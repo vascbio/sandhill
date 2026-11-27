@@ -74,6 +74,7 @@ impl Workbench {
         if id == GuidedStepId::Samples {
             self.sc_maybe_read();
         }
+        self.py_recheck(id);
     }
 
     /// Opens the step after `id`.
@@ -160,7 +161,11 @@ impl Workbench {
             return;
         };
         let Some(session) = loaded else {
-            self.quick_fail("R isn't ready yet. Wait for the tables to load.");
+            self.quick_fail(if self.guide_is_python() {
+                crate::quick::single_cell::python::WAITING
+            } else {
+                "R isn't ready yet. Wait for the tables to load."
+            });
             return;
         };
         if running {
@@ -169,8 +174,10 @@ impl Workbench {
         let busy = busy.to_string();
         self.update_quick(|q| {
             q.busy = Some(busy);
+            q.progress = None;
             q.error = None;
             q.missing_packages.clear();
+            q.problem = None;
             q.sentence = None;
         });
         let started = std::time::Instant::now();
@@ -185,6 +192,7 @@ impl Workbench {
             let mut results = Vec::new();
             let mut failed = None;
             let mut missing = Vec::new();
+            let mut stopped = None;
             if !blocked {
                 for request in &requests {
                     let run = daemon.call::<QuickResult>(Call::QuickRun {
@@ -196,8 +204,9 @@ impl Workbench {
                     match run.await {
                         Ok(result) => {
                             if let Some(problem) = result.problem {
-                                failed = Some(problem.message);
-                                missing = problem.missing_packages;
+                                failed = Some(problem.message.clone());
+                                missing = problem.missing_packages.clone();
+                                stopped = Some(problem);
                                 break;
                             }
                             results.push(result);
@@ -216,7 +225,10 @@ impl Workbench {
             {
                 return;
             }
-            wb.update_quick(|q| q.busy = None);
+            wb.update_quick(|q| {
+                q.busy = None;
+                q.progress = None;
+            });
             if let Some(inputs) = inputs {
                 wb.guide.links.update(|l| l.update(inputs));
             }
@@ -231,6 +243,7 @@ impl Workbench {
                 Some(err) => wb.update_quick(|q| {
                     q.error = Some(err);
                     q.missing_packages = missing;
+                    q.problem = stopped;
                 }),
                 None => {
                     done(&wb, requests, results);

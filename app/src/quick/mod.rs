@@ -223,6 +223,13 @@ pub struct Quick {
     pub busy: Option<String>,
     pub error: Option<String>,
     pub missing_packages: Vec<String>,
+    /// Why the last guided run stopped, as the daemon said it.
+    pub problem: Option<sandhill_proto::QuickProblem>,
+    /// What a running Python step last printed ("Checking cell quality…
+    /// finding doublets in stim1"), shown in place of `busy`.
+    pub progress: Option<String>,
+    /// The Python a Python analysis runs in (`single_cell::python`).
+    pub python: single_cell::python::PythonUse,
     /// R or its kernel is missing: Welcome → R and Python sets it up.
     pub not_ready: bool,
     /// What the last plot shows.

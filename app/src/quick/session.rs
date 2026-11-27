@@ -330,15 +330,20 @@ impl Workbench {
                 });
             });
         }
-        match quick_kernel(&self.kernels.get_untracked()) {
-            Some(kernel) => {
-                self.update_quick(|quick| {
-                    quick.not_ready = false;
-                    quick.busy = Some("Starting R…".into());
-                });
-                self.bottom.console.use_kernel(self, kernel);
-            }
-            None => self.update_quick(|quick| quick.not_ready = true),
+        // A guided analysis's record says whether it runs in R or Python:
+        // read for the first time, its kernel starts once it is.
+        let python = self
+            .with_quick_untracked(|q| {
+                q.analysis
+                    .as_ref()
+                    .map(super::single_cell::python::is_python)
+            })
+            .flatten();
+        let start_later = record == GuideRecord::Analysis && python.is_none();
+        match python {
+            _ if start_later => {}
+            Some(true) => self.py_start(),
+            _ => self.quick_start_r(),
         }
         let analysis = (record == GuideRecord::Analysis).then(|| {
             daemon.call::<GuidedAnalysis>(Call::GuidedRead {
@@ -367,8 +372,18 @@ impl Workbench {
             });
             // A guided analysis's record, and where its linked inputs are.
             if let Some(analysis) = analysis {
+                let python = analysis
+                    .as_ref()
+                    .is_ok_and(super::single_cell::python::is_python);
                 wb.sc_load_record(analysis);
                 wb.guided_check_links();
+                if start_later {
+                    if python {
+                        wb.py_start();
+                    } else {
+                        wb.quick_start_r();
+                    }
+                }
             }
             wb.quick_show_enrichment_numbers();
             let current = wb.bottom.console.current_session_untracked();
@@ -376,8 +391,23 @@ impl Workbench {
         });
     }
 
+    /// The session's R: the newest R kernel, IRkernel first, in the Console.
+    fn quick_start_r(&self) {
+        match quick_kernel(&self.kernels.get_untracked()) {
+            Some(kernel) => {
+                self.update_quick(|quick| {
+                    quick.not_ready = false;
+                    quick.busy = Some("Starting R…".into());
+                });
+                self.bottom.console.use_kernel(self, kernel);
+            }
+            None => self.update_quick(|quick| quick.not_ready = true),
+        }
+    }
+
     /// The R session became ready (or another one did): the tables are read
-    /// into it.
+    /// into it. A Python analysis takes only its chosen Python's session
+    /// (`single_cell::python::run`).
     pub fn quick_session_changed(&self, current: Option<(String, String)>, failed: Option<String>) {
         let Some((record, analysis_read, card_read, loaded_in)) = self.with_quick_untracked(|q| {
             (
@@ -391,6 +421,9 @@ impl Workbench {
         };
         if record == GuideRecord::Analysis && !analysis_read {
             return;
+        }
+        if self.guide_is_python() {
+            return self.py_session_changed(current, failed);
         }
         let Some((session, language)) = current else {
             if let Some(err) = failed {

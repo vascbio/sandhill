@@ -19,6 +19,7 @@ use crate::workbench::Workbench;
 
 pub mod compare;
 pub mod pathways;
+pub mod python;
 mod run;
 pub mod view;
 
@@ -38,6 +39,8 @@ pub struct ScGuide {
     pub sheet_loading: bool,
     pub sheet_error: Option<String>,
     pub form: Option<ScForm>,
+    /// A Python analysis's choices (`python::PyForm`).
+    pub py: Option<python::PyForm>,
     pub compare: Option<compare::CompareForm>,
     pub pathways: Option<pathways::PathwaysForm>,
     pub names: HashMap<String, NameField>,

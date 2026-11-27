@@ -70,7 +70,7 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
         GuidedStepId::Samples if single_cell => "cells, genes and conditions",
         GuidedStepId::Quality if single_cell => "which cells to keep",
-        GuidedStepId::Normalise => "prepare the cells for clustering",
+        GuidedStepId::Normalise => "which genes vary, and the main differences between cells",
         GuidedStepId::Clusters => "which cells are alike",
         GuidedStepId::Markers => "the genes that stand out in each cluster",
         GuidedStepId::Names => "what each cluster may be",
@@ -84,7 +84,7 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
 }
 
 /// What the open step explains first.
-fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
+pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
         GuidedStepId::Normalise => "",
         GuidedStepId::Samples if single_cell => {
@@ -320,6 +320,11 @@ pub fn result_tiles(counts: DirectionalCounts, total: &'static str) -> View {
 }
 
 pub fn number_tile(label: &'static str, value: u64, color: AdaptiveColor) -> View {
+    text_tile(label, count(value), color)
+}
+
+/// A result's tile whose value isn't a count ("0.6", Resolution, chosen).
+pub fn text_tile(label: &'static str, value: String, color: AdaptiveColor) -> View {
     let p = gp();
     view()
         .flex_none()
@@ -331,7 +336,7 @@ pub fn number_tile(label: &'static str, value: u64, color: AdaptiveColor) -> Vie
         .rounded(px(look::RADIUS))
         .bg(p.chrome)
         .child(
-            text(count(value))
+            text(value)
                 .text_size(move || px(look::title()))
                 .line_height(look::title_line())
                 .font_weight(FontWeight::SEMIBOLD)
@@ -375,7 +380,7 @@ pub fn result_table(label: impl Into<String>, button: View) -> View {
         .child(button)
 }
 
-fn look_at_note(text: &'static str) -> View {
+pub(crate) fn look_at_note(text: &'static str) -> View {
     view()
         .gap(px(look::GAP_2))
         .max_w(px(GUIDE_PROSE))
@@ -463,6 +468,11 @@ pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
         sample_names(q).map(|s| s.len())
     };
     let mut facts = analysis.kind.label().to_string();
+    // "Single-cell RNA-seq · Python, OmicVerse 2.4.3 · human · 4 samples".
+    if sc::python::is_python(analysis) {
+        facts.push_str(" · ");
+        facts.push_str(&sc::python::header_language(&q.python, analysis));
+    }
     if let Some(organism) = organism {
         facts.push_str(&format!(" · {organism}"));
     }
@@ -568,6 +578,7 @@ fn frame(s: &Shown) -> View {
     let open = open_step(&s.analysis, s.q.step_open);
     let selected = open.and_then(|id| step(&s.analysis, id)).cloned();
     let single_cell = s.single_cell();
+    let python = sc::python::is_python(&s.analysis);
     let mut rows = Vec::new();
     for (ix, step) in s.analysis.steps.iter().enumerate() {
         let samples = (step.id == GuidedStepId::Samples).then(|| {
@@ -580,7 +591,11 @@ fn frame(s: &Shown) -> View {
                 purpose(step.id, single_cell).into()
             }
         });
-        let summary = step_summary(step, samples, purpose(step.id, single_cell));
+        let summary = if python {
+            sc::python::step_summary(step, samples, purpose(step.id, single_cell))
+        } else {
+            step_summary(step, samples, purpose(step.id, single_cell))
+        };
         rows.push(step_row(
             s,
             ix,
@@ -626,9 +641,13 @@ fn frame(s: &Shown) -> View {
             .min_h(px(0.0))
             .child(
                 scroll().flex_1().min_h(px(0.0)).child(
-                    step_body(s, &step)
-                        .px(px(look::PANE_PAD_X))
-                        .py(px(look::PANE_PAD_Y)),
+                    if python {
+                        sc::python::view::step_body(s, &step)
+                    } else {
+                        step_body(s, &step)
+                    }
+                    .px(px(look::PANE_PAD_X))
+                    .py(px(look::PANE_PAD_Y)),
                 ),
             )
             .child(footer(s, &step)),
@@ -722,7 +741,7 @@ fn step_row(
 }
 
 /// Where linked inputs are missing, with Locate… for each.
-fn input_problems(s: &Shown) -> Option<View> {
+pub(crate) fn input_problems(s: &Shown) -> Option<View> {
     let p = gp();
     if s.links.status_error.is_none() && !s.links.has_missing() {
         return None;
@@ -1278,6 +1297,10 @@ type Outputs = &'static [(&'static str, &'static str)];
 fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
     use GuidedStepId as Step;
     let single_cell = s.single_cell();
+    if sc::python::is_python(&s.analysis) {
+        let automatic = s.sc.py.as_ref().is_none_or(|f| f.automatic);
+        return sc::python::outputs(id, automatic);
+    }
     match id {
         Step::Quality if single_cell => (
             &[
@@ -1478,7 +1501,7 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
     }
 }
 
-fn preview(s: &Shown, id: GuidedStepId) -> View {
+pub(crate) fn preview(s: &Shown, id: GuidedStepId) -> View {
     let (plots, tables) = outputs(s, id);
     if plots.is_empty() && tables.is_empty() {
         return view();
@@ -1516,22 +1539,50 @@ fn preview(s: &Shown, id: GuidedStepId) -> View {
 
 // ---- The footer --------------------------------------------------------------
 
-fn footer(s: &Shown, step: &GuidedStep) -> View {
+/// What the footer works out from the step: its line and what its buttons
+/// may do.
+struct FooterState {
+    message: String,
+    mark: &'static str,
+    color: AdaptiveColor,
+    ready_before: bool,
+    ready: bool,
+    skip: bool,
+    ran: bool,
+    run_blocked: bool,
+    /// A Python step that can't run in the chosen Python, or whose run
+    /// stopped for a package or OmicVerse's version.
+    open_ready: bool,
+    /// A step Python can't run yet: its line, and no buttons.
+    not_yet: bool,
+}
+
+/// The footer's line for the open step, as drawn (the check aid's `guide
+/// state`).
+pub fn footer_text(s: &Shown, step: &GuidedStep) -> String {
+    footer_state(s, step).message
+}
+
+fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let p = gp();
     let q = &s.q;
     let id = step.id;
     let single_cell = s.single_cell();
     let busy = s.busy();
     let analysis = &s.analysis;
+    let python = sc::python::is_python(analysis);
+    // Marker genes onward have no Python runner yet.
+    let not_yet = python && !sc::python::runs_in_python(id);
     let ready_before = !single_cell || id == GuidedStepId::Report || sc::ready_before(analysis, id);
-    let compare_problem = (single_cell && id == GuidedStepId::Compare && ready_before)
+    let compare_problem = (single_cell && !not_yet && id == GuidedStepId::Compare && ready_before)
         .then(|| sc::compare::design(q).and_then(|d| d.description().err()))
         .flatten();
-    let pathways_problem = if single_cell && id == GuidedStepId::Pathways && ready_before {
-        sc::view::pathways_problem(s)
-    } else {
-        None
-    };
+    let pathways_problem =
+        if single_cell && !not_yet && id == GuidedStepId::Pathways && ready_before {
+            sc::view::pathways_problem(s)
+        } else {
+            None
+        };
     let sample_problem = (id == GuidedStepId::Samples)
         .then(|| samples_problem(s))
         .flatten();
@@ -1563,13 +1614,36 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
             _ => None,
         }
     };
-    let problem = q
-        .error
-        .clone()
+    // Python: why the chosen Python can't run the step; a stopped run's
+    // reason (the doublet fallback's first clause); the line the step
+    // printed last.
+    let doublets = s.sc.py.as_ref().is_none_or(|f| f.cutoffs.doublets);
+    let blocked = python
+        .then(|| sc::python::block(&q.python, id, doublets).map(|b| b.text()))
+        .flatten();
+    let stopped_for_python = python
+        && q.error.is_some()
+        && q.problem.as_ref().is_some_and(|problem| {
+            !problem.missing_packages.is_empty() || problem.python_compatibility.is_some()
+        });
+    let error = q.error.clone().map(|error| {
+        let fallback = python
+            && q.problem
+                .as_ref()
+                .is_some_and(|problem| problem.doublet_fallback.is_some());
+        sc::python::footer_reason(&error, fallback)
+    });
+    let busy_line = if python {
+        q.progress.clone().or_else(|| q.busy.clone())
+    } else {
+        q.busy.clone()
+    };
+    let problem = error
         .or_else(|| s.links.status_error.clone())
         .or_else(|| s.links.status.missing.first().map(|input| input.message()))
-        .or_else(|| q.busy.clone())
-        .or_else(|| (!ready_before).then(|| "Finish the earlier steps first.".into()))
+        .or(busy_line)
+        .or_else(|| blocked.clone())
+        .or_else(|| (!ready_before && !not_yet).then(|| "Finish the earlier steps first.".into()))
         .or(sample_problem)
         .or_else(|| compare_problem.map(str::to_string))
         .or_else(|| pathways_problem.or(bulk_problem).map(str::to_string))
@@ -1583,9 +1657,19 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
                 None
             }
         })
-        .or_else(|| (busy && q.loaded_in.is_none()).then(|| "Waiting for R.".into()));
+        .or_else(|| {
+            (busy && q.loaded_in.is_none() && !not_yet).then(|| {
+                if python {
+                    sc::python::WAITING.into()
+                } else {
+                    "Waiting for R.".into()
+                }
+            })
+        });
     let (message, mark, color) = if let Some(problem) = &problem {
         (problem.clone(), "warning", p.warn)
+    } else if not_yet {
+        (sc::python::NOT_YET.into(), "circle", p.muted)
     } else if id == GuidedStepId::Report {
         if ready {
             ("Report written".into(), "step.done", p.ok)
@@ -1603,6 +1687,43 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     } else {
         ("Run this step to continue.".into(), "circle", p.muted)
     };
+    FooterState {
+        message,
+        mark,
+        color,
+        ready_before,
+        ready,
+        skip,
+        ran,
+        run_blocked: busy
+            || !ready_before
+            || compare_problem.is_some()
+            || pathways_problem.is_some()
+            || bulk_problem.is_some()
+            || blocked.is_some()
+            || stopped_for_python,
+        open_ready: blocked.is_some() || stopped_for_python,
+        not_yet,
+    }
+}
+
+fn footer(s: &Shown, step: &GuidedStep) -> View {
+    let p = gp();
+    let id = step.id;
+    let single_cell = s.single_cell();
+    let busy = s.busy();
+    let FooterState {
+        message,
+        mark,
+        color,
+        ready_before,
+        ready,
+        skip,
+        ran,
+        run_blocked,
+        open_ready,
+        not_yet,
+    } = footer_state(s, step);
     let mark: View = if mark == "circle" {
         view()
             .size(move || px(look::icon_small()))
@@ -1633,6 +1754,9 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
                 .min_w(px(0.0))
                 .test_id("guided-footer-message"),
         );
+    if not_yet {
+        return bar;
+    }
     if ready_before && let Some(change) = change_button(s, step, busy) {
         bar = bar.child(change);
     }
@@ -1645,14 +1769,16 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
             .test_id("guided-report-render"),
         );
     }
-    if let Some(run) = run_button(
-        s,
-        step,
-        busy || !ready_before
-            || compare_problem.is_some()
-            || pathways_problem.is_some()
-            || bulk_problem.is_some(),
-    ) {
+    // The way to R and Python, before Run, as drawn.
+    if open_ready {
+        bar = bar.child(
+            small_button("Open R and Python", Kind::Plain, true, || {
+                crate::welcome::show_page(crate::welcome::Page::Ready)
+            })
+            .test_id("guided-open-ready"),
+        );
+    }
+    if let Some(run) = run_button(s, step, run_blocked) {
         bar = bar.child(run);
     }
     if id != GuidedStepId::Report && (id == GuidedStepId::Samples || ran || skip) {
@@ -1705,6 +1831,7 @@ pub fn samples_table(s: &Shown) -> View {
 /// looked for or missing, R, a sheet still reading, or a failed check.
 fn samples_problem(s: &Shown) -> Option<String> {
     let q = &s.q;
+    let python = sc::python::is_python(&s.analysis);
     if s.links.locating.is_some() {
         return Some("Looking for the input files...".into());
     }
@@ -1712,16 +1839,31 @@ fn samples_problem(s: &Shown) -> Option<String> {
         return Some("Find the missing input files first.".into());
     }
     if q.not_ready {
-        return Some("Set up R first.".into());
+        return Some(if python {
+            q.python.unusable.unwrap_or(sc::python::NO_PYTHON).into()
+        } else {
+            "Set up R first.".into()
+        });
     }
     if let Some(busy) = &q.busy {
-        return Some(busy.clone());
+        return Some(if python {
+            q.progress.clone().unwrap_or_else(|| busy.clone())
+        } else {
+            busy.clone()
+        });
+    }
+    if python && let Some(blocked) = sc::python::block(&q.python, GuidedStepId::Samples, true) {
+        return Some(blocked.text());
     }
     if s.sc.sheet_loading {
         return Some("Reading the sample sheet...".into());
     }
     if q.loaded_in.is_none() {
-        return Some("Waiting for R...".into());
+        return Some(if python {
+            sc::python::WAITING.into()
+        } else {
+            "Waiting for R...".into()
+        });
     }
     let checks = if s.single_cell() {
         s.wb.sc_sample_checks()
@@ -1757,8 +1899,28 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
     let q = &s.q;
     let single_cell = s.single_cell();
     let form = s.sc.form.as_ref();
+    let py = s.sc.py.as_ref();
+    let python = sc::python::is_python(&s.analysis);
     type Run = fn(&Workbench);
     let (label, run, invalid): (&str, Run, bool) = match step.id {
+        // Python's runs: Run is off while Change… is open or a choice
+        // doesn't read.
+        Step::Quality if python => (
+            "Run the Quality Check",
+            Workbench::py_run_quality,
+            py.is_none_or(|f| f.cutoff_fields.is_some()),
+        ),
+        Step::Normalise if python => (
+            "Normalise Cells",
+            Workbench::py_run_normalise,
+            py.is_none_or(|f| f.normalisation().is_none()),
+        ),
+        Step::Clusters if python => (
+            "Find Clusters",
+            Workbench::py_run_clusters,
+            py.is_none_or(|f| f.clustering().is_none()),
+        ),
+        _ if python => return None,
         Step::Samples | Step::Normalise => return None,
         Step::Quality if single_cell => (
             "Run the Quality Check",
@@ -1845,6 +2007,45 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
     let b = |label: &str, act: Box<dyn Fn()>| {
         small_button(label, Kind::Plain, !busy, act).test_id("guided-change")
     };
+    if sc::python::is_python(&s.analysis) {
+        return Some(match id {
+            // Sample sheets are read with R's table tools, which a Python
+            // session doesn't have: a factor is added by hand.
+            GuidedStepId::Samples => b(
+                "Change...",
+                Box::new(move || {
+                    let add = wb.clone();
+                    drop(popup_menu(vec![MenuItem::new("Add Factor").on_select(
+                        move || {
+                            crate::quick::samples::view::show_edit(
+                                &add,
+                                crate::quick::samples::SampleEdit::AddFactor,
+                            )
+                        },
+                    )]));
+                }),
+            ),
+            GuidedStepId::Quality => {
+                let opened = s.sc.py.as_ref()?.cutoff_fields.is_some();
+                b(
+                    if opened { "Hide Choices" } else { "Change..." },
+                    Box::new(move || {
+                        if opened {
+                            wb.py_close_cutoffs(false);
+                        } else {
+                            wb.py_open_cutoffs();
+                        }
+                    }),
+                )
+            }
+            // Before a run their choices show; after it, Change… shows them.
+            GuidedStepId::Normalise | GuidedStepId::Clusters if finished(step.status) => b(
+                if toggled { "Hide Choices" } else { "Change..." },
+                Box::new(move || wb.guided_toggle_choices(id)),
+            ),
+            _ => return None,
+        });
+    }
     Some(match id {
         GuidedStepId::Samples => b(
             "Change...",

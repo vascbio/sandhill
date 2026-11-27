@@ -541,7 +541,9 @@ fn reads_input(analysis: &GuidedAnalysis, request: &QuickRequest) -> bool {
             analysis.inputs.iter().any(|input| input.file == *file)
         }
         QuickRequest::LoadGeoCounts { .. } => true,
-        QuickRequest::ScRead { .. } | QuickRequest::ScQuality { .. } => true,
+        QuickRequest::ScRead { .. }
+        | QuickRequest::ScQuality { .. }
+        | QuickRequest::ScQualityPython { .. } => true,
         _ => false,
     }
 }

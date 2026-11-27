@@ -458,6 +458,10 @@ impl Workbench {
     /// Data Explorer (Open as Table), also in Variables.
     pub fn guided_sync_samples(&self, open: bool) {
         let Some(daemon) = self.daemon() else { return };
+        // The table is R code; a Python analysis's session is Python.
+        if self.guide_is_python() {
+            return;
+        }
         let made = self
             .with_quick_untracked(|q| {
                 let session = q.loaded_in.clone()?;

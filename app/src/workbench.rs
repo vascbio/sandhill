@@ -2218,6 +2218,8 @@ impl Workbench {
         self.bottom.session_event(self, &event);
         self.side.event(self, &event);
         crate::missing_packages::event(self, &event);
+        // A running Python Guide step's progress, for its footer.
+        self.guided_progress(&event);
         let mine =
             matches!(self.session.get_untracked(), Session::Ready(ref s) if *s == event.session);
         if !mine {

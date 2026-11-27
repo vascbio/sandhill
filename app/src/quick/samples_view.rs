@@ -253,6 +253,12 @@ pub fn your_samples(
     } else {
         view().flex_row().items_stretch().gap(px(look::GAP_8))
     };
+    // The cards read sheets and make the table in R: a Python analysis
+    // has the table alone (as drawn).
+    let python = q
+        .analysis
+        .as_ref()
+        .is_some_and(crate::quick::single_cell::python::is_python);
     view()
         .w_full()
         .gap(px(look::GAP_6))
@@ -263,7 +269,7 @@ pub fn your_samples(
                 .text_color(p.text)
                 .test_id("your-samples-summary"),
         )
-        .child(layout.child(table).child(cards))
+        .child(layout.child(table).children((!python).then_some(cards)))
 }
 
 /// An explored table's sample factors: the table without Keep, beside the

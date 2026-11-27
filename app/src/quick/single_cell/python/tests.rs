@@ -1,0 +1,670 @@
+//! The Python Guide's words and choices, against the background program's
+//! fields (`crates/daemon/assets/quick/python_*.py`) and the drawings.
+
+use std::collections::BTreeMap;
+
+use sandhill_proto::{
+    GuidedAnalysis, GuidedCheck, GuidedKind, GuidedLanguage, GuidedOmicverseCompatibility,
+    GuidedOutcome, GuidedPythonKernel, GuidedPythonPin, GuidedPythonPinState,
+    GuidedPythonReadiness, GuidedStatus, GuidedStep, GuidedStepId, KernelspecInfo,
+    OmicversePrivacy, QuickRequest, ScPythonClustering, ScPythonCutoffs, ScPythonNormalisation,
+    ScPythonQualityMode,
+};
+use serde_json::json;
+
+use super::*;
+
+fn kernel(
+    id: &str,
+    version: Option<&str>,
+    compatibility: GuidedOmicverseCompatibility,
+    environment: Option<&str>,
+    missing: &[&str],
+) -> GuidedPythonKernel {
+    GuidedPythonKernel {
+        kernel: id.into(),
+        display_name: format!("Python 3.12 ({})", environment.unwrap_or("system")),
+        environment: environment.map(str::to_owned),
+        python_version: Some("3.12.16".into()),
+        pinned: false,
+        omicverse_version: version.map(str::to_owned),
+        compatibility,
+        package_versions: BTreeMap::new(),
+        missing_packages: missing.iter().map(|p| (*p).to_owned()).collect(),
+        omicverse_privacy: OmicversePrivacy::Reviewed,
+    }
+}
+
+fn answer(pin: Option<&str>, selected: Option<GuidedPythonKernel>) -> GuidedPythonReadiness {
+    GuidedPythonReadiness {
+        pinned: GuidedPythonPin {
+            name: "sandhill-omicverse".into(),
+            folder: None,
+            kernel: pin.map(str::to_owned),
+            state: if pin.is_some() {
+                GuidedPythonPinState::Ready
+            } else {
+                GuidedPythonPinState::NotMade
+            },
+            packages: Vec::new(),
+            measurements: None,
+            can_repair: false,
+            problems: Vec::new(),
+        },
+        selected,
+    }
+}
+
+fn spec(name: &str, language: &str, env: Option<&str>) -> KernelspecInfo {
+    KernelspecInfo {
+        name: name.into(),
+        display_name: name.into(),
+        language: language.into(),
+        env: env.map(str::to_owned),
+        version: None,
+        engine: None,
+    }
+}
+
+fn used(kernel: GuidedPythonKernel, pin: Option<&str>) -> PythonUse {
+    PythonUse {
+        kernel: Some(kernel.kernel.clone()),
+        ready: Some(answer(pin, Some(kernel))),
+        unusable: None,
+    }
+}
+
+#[test]
+fn omicverse_kernels_are_asked_about_first_and_r_never() {
+    let kernels = [
+        spec("python3", "python", None),
+        spec("ir", "R", None),
+        spec("conda-env-ov24-py", "python", Some("OmicVerse-2.4")),
+        spec("conda-env-work-py", "Python", Some("work")),
+        spec("omicverse-dev", "python", None),
+    ];
+    assert_eq!(
+        probe_order(&kernels),
+        [
+            "conda-env-ov24-py",
+            "omicverse-dev",
+            "python3",
+            "conda-env-work-py"
+        ]
+    );
+}
+
+#[test]
+fn the_pin_runs_the_analysis_else_the_first_python_with_omicverse() {
+    use GuidedOmicverseCompatibility::*;
+    let pinned = answer(
+        Some("conda-env-sandhill-omicverse-py"),
+        Some(kernel(
+            "conda-env-sandhill-omicverse-py",
+            Some("2.4.3"),
+            Tested,
+            Some("sandhill-omicverse"),
+            &[],
+        )),
+    );
+    let (chosen, ready) = choose(Some(&pinned), &[], 3).unwrap();
+    assert_eq!(chosen, "conda-env-sandhill-omicverse-py");
+    assert_eq!(ready, pinned);
+
+    // No pin: the person's own OmicVerse, the first not missing; an
+    // older one counts (it is refused with its reason, and the pin offered).
+    let none = answer(None, None);
+    let probed = vec![
+        (
+            "python3".to_string(),
+            answer(
+                None,
+                Some(kernel("python3", None, Missing, None, &["omicverse"])),
+            ),
+        ),
+        (
+            "conda-env-old-py".to_string(),
+            answer(
+                None,
+                Some(kernel(
+                    "conda-env-old-py",
+                    Some("2.3.2"),
+                    TooOld,
+                    Some("old"),
+                    &[],
+                )),
+            ),
+        ),
+        (
+            "conda-env-new-py".to_string(),
+            answer(
+                None,
+                Some(kernel(
+                    "conda-env-new-py",
+                    Some("2.4.1"),
+                    Untested,
+                    Some("new"),
+                    &[],
+                )),
+            ),
+        ),
+    ];
+    assert_eq!(
+        choose(Some(&none), &probed, 3).unwrap().0,
+        "conda-env-old-py"
+    );
+    assert_eq!(choose(None, &probed[2..], 3).unwrap().0, "conda-env-new-py");
+    // A wrapper whose Python can't be read before it starts still runs.
+    let wrapper = (
+        "wrapped".to_string(),
+        answer(None, Some(kernel("wrapped", None, Unchecked, None, &[]))),
+    );
+    assert!(usable(&wrapper.1));
+    assert_eq!(choose(Some(&none), &[wrapper], 1).unwrap().0, "wrapped");
+
+    // None usable: what is missing.
+    assert_eq!(choose(Some(&none), &probed[..1], 1), Err(NO_OMICVERSE));
+    assert_eq!(choose(Some(&none), &[], 0), Err(NO_PYTHON));
+}
+
+#[test]
+fn each_state_says_why_a_step_cannot_run() {
+    use GuidedOmicverseCompatibility::*;
+    let unusable = PythonUse {
+        unusable: Some(NO_OMICVERSE),
+        ..PythonUse::default()
+    };
+    assert_eq!(
+        block(&unusable, GuidedStepId::Samples, true).map(|b| b.text()),
+        Some("Missing Python packages: omicverse.".into())
+    );
+    // Steps with no Python runner yet say so in the footer instead.
+    assert_eq!(block(&unusable, GuidedStepId::Markers, true), None);
+
+    let old = used(
+        kernel("k", Some("2.3.2"), TooOld, Some("omicverse"), &[]),
+        None,
+    );
+    assert_eq!(
+        block(&old, GuidedStepId::Quality, true).map(|b| b.text()),
+        Some("OmicVerse 2.3.2 is older than the guided analysis needs (2.4 or newer).".into())
+    );
+
+    // The doublet finder only matters to the Quality check with doublets on.
+    let own = used(
+        kernel(
+            "k",
+            Some("2.4.1"),
+            Untested,
+            Some("omicverse"),
+            &["pyscdblfinder", "pydeseq2"],
+        ),
+        None,
+    );
+    assert_eq!(block(&own, GuidedStepId::Samples, true), None);
+    assert_eq!(block(&own, GuidedStepId::Quality, false), None);
+    let missing = block(&own, GuidedStepId::Quality, true).unwrap();
+    assert_eq!(missing.text(), "Missing Python packages: pyscdblfinder.");
+    assert_eq!(
+        own_environment_note(&own, 1).as_deref(),
+        Some(
+            "Your environment omicverse doesn't have it; Sandhill won't install into it without asking."
+        )
+    );
+    assert_eq!(
+        own_environment_note(&own, 2).as_deref(),
+        Some(
+            "Your environment omicverse doesn't have them; Sandhill won't install into it without asking."
+        )
+    );
+    // The pin isn't the person's own environment.
+    let pin = used(
+        kernel(
+            "pin",
+            Some("2.4.3"),
+            Tested,
+            Some("sandhill-omicverse"),
+            &["scanpy"],
+        ),
+        Some("pin"),
+    );
+    assert!(pin.is_pin());
+    assert_eq!(own_environment_note(&pin, 1), None);
+    assert_eq!(
+        block(&pin, GuidedStepId::Normalise, true).map(|b| b.text()),
+        Some("Missing Python packages: scanpy.".into())
+    );
+
+    // A stopped fallback gives its first clause in the footer, and the
+    // whole reason stays for the page.
+    let fallback = "The doublet finder fell back to Scrublet, so the step stopped: scDblFinder (Python) couldn’t start in sandhill-omicverse (pyscdblfinder could not be loaded: No module named 'xgboost').";
+    assert_eq!(
+        footer_reason(fallback, true),
+        "The doublet finder fell back to Scrublet, so the step stopped."
+    );
+    assert_eq!(footer_reason(fallback, false), fallback);
+    assert_eq!(
+        footer_reason("Missing Python packages: pyscdblfinder.", false),
+        "Missing Python packages: pyscdblfinder."
+    );
+    assert_eq!(
+        too_old(Some("2.3.2")),
+        "OmicVerse 2.3.2 is older than the guided analysis needs (2.4 or newer)."
+    );
+}
+
+#[test]
+fn the_busy_line_follows_what_the_step_prints() {
+    assert_eq!(
+        progress_line("Checking cell quality… finding doublets in stim1\n").as_deref(),
+        Some("Checking cell quality… finding doublets in stim1")
+    );
+    assert_eq!(
+        progress_line(
+            "Choosing a resolution: 5 of 14 tried…\nChoosing a resolution: 6 of 14 tried…\n"
+        )
+        .as_deref(),
+        Some("Choosing a resolution: 6 of 14 tried…")
+    );
+    assert_eq!(
+        progress_line("Reading ctrl1…\n").as_deref(),
+        Some("Reading ctrl1…")
+    );
+    // The reply (its JSON escapes "…") and stray output are never shown.
+    assert_eq!(
+        progress_line("\nSANDHILL_QUICK_abc:{\"sentence\":\"Kept 2,598 of 2,700\\u2026\"}\n"),
+        None
+    );
+    assert_eq!(progress_line("{\"facts\": {\"cells\": 3}}"), None);
+    assert_eq!(progress_line(""), None);
+}
+
+fn cutoffs(mode: ScPythonQualityMode, genes: f64, doublets: bool) -> ScPythonCutoffs {
+    ScPythonCutoffs {
+        mode,
+        min_genes: genes,
+        doublets,
+        ..ScPythonCutoffs::default()
+    }
+}
+
+#[test]
+fn the_rules_line_says_what_omicverse_removes() {
+    use ScPythonQualityMode::*;
+    // A cell right on a cutoff is removed.
+    assert_eq!(
+        rules(&ScPythonCutoffs::default()),
+        "OmicVerse keeps cells with more than 500 counts, more than 250 genes and below 20% mitochondrial; genes in at least 3 cells are kept; doublets found with OmicVerse's scDblFinder, after the other filters."
+    );
+    assert_eq!(
+        rules(&cutoffs(Fixed, 250.0, false)),
+        "OmicVerse keeps cells with more than 500 counts, more than 250 genes and below 20% mitochondrial; genes in at least 3 cells are kept."
+    );
+    // Fewer genes than the final 200: that rule is said too.
+    assert_eq!(
+        rules(&ScPythonCutoffs {
+            min_counts: 1500.0,
+            min_genes: 150.0,
+            max_mito: 12.5,
+            ..ScPythonCutoffs::default()
+        }),
+        "OmicVerse keeps cells with more than 1,500 counts, more than 150 genes and below 12.5% mitochondrial; cells then need at least 200 genes; genes in at least 3 cells are kept; doublets found with OmicVerse's scDblFinder, after the other filters."
+    );
+    assert_eq!(
+        rules(&cutoffs(Mads, 250.0, true)),
+        "OmicVerse keeps cells less than 5 median absolute deviations from their sample's median counts and genes, either way, and below 20% mitochondrial; where a lower bound comes out zero or less, more than 500 counts or more than 250 genes instead; cells then need at least 200 genes; genes in at least 3 cells are kept; doublets found with OmicVerse's scDblFinder, after the other filters."
+    );
+    assert_eq!(
+        rules(&cutoffs(Mads, 250.0, false)),
+        "OmicVerse keeps cells less than 5 median absolute deviations from their sample's median counts and genes, either way, and below 20% mitochondrial; where a lower bound comes out zero or less, more than 500 counts or more than 250 genes instead; cells then need at least 200 genes; genes in at least 3 cells are kept."
+    );
+    assert_eq!(
+        modes_line(),
+        "Fixed cutoffs are OmicVerse's own. Deviations in each sample: cells 5 or more deviations from their sample's median counts or genes, either way."
+    );
+}
+
+fn quality_row(value: serde_json::Value) -> PySample {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn the_table_has_the_rows_drawn_for_each_mode() {
+    // Fixed cutoffs, as python_quality.py returns them.
+    let fixed = quality_row(json!({
+        "sample": "ctrl1", "cells": 2904, "kept": 2701, "removed": 203,
+        "low_genes": 48, "low_counts": 61, "high_genes": null, "high_counts": null,
+        "high_mito": 37, "below_final_min_genes": 0, "doublets": 57,
+        "min_counts": 500.0, "max_counts": null, "min_genes": 250.0, "max_genes": null,
+        "max_mito": 20.0, "high_hb": 3, "high_hb_kept": 3, "max_hb": 5,
+        "median_hb": 0.0123, "median_ribo": 31.2, "cells_scored": 2758,
+    }));
+    let table = quality_table(&fixed, "scDblFinder (Python)");
+    assert_eq!(table.title, "ctrl1 · 2,701 of 2,904 cells kept");
+    let rows = |rows: &[[String; 3]]| {
+        rows.iter()
+            .map(|r| r.iter().map(String::as_str).collect::<Vec<_>>().join(" | "))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        rows(&table.reasons),
+        [
+            "Few counts | 61 | 500",
+            "Few genes | 48 | 250",
+            "High % mito. | 37 | 20%",
+            "Doublets | 57 | scDblFinder (Python)",
+        ]
+    );
+    assert_eq!(
+        rows(&table.shares),
+        [
+            "Read share | Median | Cells above 5%",
+            "% hemoglobin | 0.01 | 3, kept",
+            "% ribosomal | 31.2 | Not filtered",
+        ]
+    );
+
+    // Deviations in each sample: too many counts and genes, the final 200
+    // genes when it removed some, doublets off.
+    let mads = quality_row(json!({
+        "sample": "stim1", "cells": 3012, "kept": 2650, "removed": 362,
+        "low_genes": 40, "low_counts": 52, "high_genes": 12, "high_counts": 30,
+        "high_mito": 41, "below_final_min_genes": 4, "doublets": null,
+        "min_counts": 812.4567, "max_counts": 24510.0, "min_genes": 250.0, "max_genes": 5321.25,
+        "max_mito": 20.0, "high_hb": 12, "high_hb_kept": 9, "max_hb": 5,
+        "median_hb": 0.004, "median_ribo": null, "cells_scored": null,
+    }));
+    let table = quality_table(&mads, "Not checked");
+    assert_eq!(
+        rows(&table.reasons),
+        [
+            "Few counts | 52 | 812.46",
+            "Few genes | 40 | 250",
+            "Too many counts | 30 | 24,510",
+            "Too many genes | 12 | 5,321.25",
+            "High % mito. | 41 | 20%",
+            "Fewer than 200 genes after the first checks | 4 | ",
+            "Doublets | Not checked | ",
+        ]
+    );
+    assert_eq!(
+        rows(&table.shares)[1..],
+        [
+            "% hemoglobin | <0.01 | 12: 9 kept, 3 removed",
+            "% ribosomal | Not measured | Not filtered",
+        ]
+    );
+}
+
+fn analysis(steps: Vec<GuidedStep>) -> GuidedAnalysis {
+    GuidedAnalysis {
+        version: 1,
+        kind: GuidedKind::SingleCell,
+        language: GuidedLanguage::Python,
+        name: "kang-pbmc".into(),
+        inputs: Vec::new(),
+        geo_symbol_package: None,
+        steps,
+        report_file: None,
+        report_sha256: None,
+    }
+}
+
+fn ran(id: GuidedStepId, status: GuidedStatus, facts: serde_json::Value) -> GuidedStep {
+    GuidedStep {
+        status,
+        facts,
+        ..GuidedStep::new(id)
+    }
+}
+
+#[test]
+fn the_header_names_the_language_and_omicverse() {
+    use GuidedOmicverseCompatibility::*;
+    let mut a = analysis(vec![ran(
+        GuidedStepId::Samples,
+        GuidedStatus::Done,
+        json!({"python": {"omicverse_version": "2.4.1"}}),
+    )]);
+    let none = PythonUse::default();
+    assert_eq!(header_language(&none, &a), "Python, OmicVerse 2.4.1");
+    let pin = used(
+        kernel(
+            "pin",
+            Some("2.4.3"),
+            Tested,
+            Some("sandhill-omicverse"),
+            &[],
+        ),
+        Some("pin"),
+    );
+    assert_eq!(header_language(&pin, &a), "Python, OmicVerse 2.4.3");
+    a.steps[0].facts = serde_json::Value::Null;
+    assert_eq!(header_language(&none, &a), "Python");
+    assert!(is_python(&a));
+    a.language = GuidedLanguage::R;
+    assert!(!is_python(&a));
+}
+
+#[test]
+fn the_rail_says_what_each_python_step_found() {
+    let samples = ran(GuidedStepId::Samples, GuidedStatus::Done, json!({}));
+    assert_eq!(
+        step_summary(
+            &samples,
+            Some("4 samples · 2 conditions (control 2, stimulated 2)".into()),
+            "cells, genes and conditions"
+        ),
+        "4 samples · 2 conditions"
+    );
+    let quality = ran(
+        GuidedStepId::Quality,
+        GuidedStatus::Done,
+        json!({"samples": [{"kept": 5000}, {"kept": 5982}], "kept": 10982}),
+    );
+    assert_eq!(
+        step_summary(&quality, None, "which cells to keep"),
+        "10,982 cells kept"
+    );
+    let normalise = ran(
+        GuidedStepId::Normalise,
+        GuidedStatus::Done,
+        json!({"variable_genes": 2000, "dims": 50}),
+    );
+    assert_eq!(
+        step_summary(&normalise, None, "which genes vary"),
+        "2,000 variable genes · 50 dimensions"
+    );
+    let clusters = ran(
+        GuidedStepId::Clusters,
+        GuidedStatus::Done,
+        json!({"clusters": [{"cluster": "1"}, {"cluster": "2"}, {"cluster": "3"}, {"cluster": "4"}, {"cluster": "5"}, {"cluster": "6"}, {"cluster": "7"}, {"cluster": "8"}, {"cluster": "9"}], "cluster_count": 9}),
+    );
+    assert_eq!(
+        step_summary(&clusters, None, "which cells are alike"),
+        "9 clusters"
+    );
+    let not_run = GuidedStep::new(GuidedStepId::Normalise);
+    assert_eq!(
+        step_summary(
+            &not_run,
+            None,
+            "which genes vary, and the main differences between cells"
+        ),
+        "which genes vary, and the main differences between cells"
+    );
+
+    // A warning, as drawn: its first clause, the first word lowercased
+    // unless it is a name.
+    let mut warned = ran(GuidedStepId::Quality, GuidedStatus::Warning, json!({}));
+    let check = |outcome, text: &str| GuidedCheck {
+        outcome,
+        text: text.into(),
+    };
+    warned.checks = vec![
+        check(
+            GuidedOutcome::Warning,
+            "Tested with OmicVerse 2.4.3; this Python has 2.4.1. The methods say which version ran.",
+        ),
+        check(
+            GuidedOutcome::Pass,
+            "Every sample kept more than half of its cells.",
+        ),
+    ];
+    assert_eq!(
+        step_summary(&warned, None, "which cells to keep"),
+        "1 warning: tested with OmicVerse 2.4.3; this Python has 2.4.1"
+    );
+    warned.checks[0].text = "Protection not confirmed for this kernel (Python 3.12 (omicverse)): its launcher may drop Sandhill's OmicVerse block. The methods will say so.".into();
+    assert_eq!(
+        step_summary(&warned, None, "which cells to keep"),
+        "1 warning: protection not confirmed for this kernel (Python 3.12 (omicverse))"
+    );
+    warned.checks[0].text = "OmicVerse 2.4.3 came with a note.".into();
+    assert_eq!(
+        step_summary(&warned, None, "which cells to keep"),
+        "1 warning: OmicVerse 2.4.3 came with a note"
+    );
+    warned.checks[1].outcome = GuidedOutcome::Warning;
+    assert_eq!(
+        step_summary(&warned, None, "which cells to keep"),
+        "2 warnings"
+    );
+}
+
+#[test]
+fn what_each_step_makes_and_says_to_look_at() {
+    let names = |(plots, tables): (Outputs, Outputs)| {
+        plots
+            .iter()
+            .chain(tables)
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(outputs(GuidedStepId::Quality, true)),
+        ["Cell quality metrics", "Quality check outcomes"]
+    );
+    assert_eq!(
+        names(outputs(GuidedStepId::Normalise, true)),
+        ["Variable genes", "PCA elbow plot"]
+    );
+    assert_eq!(
+        names(outputs(GuidedStepId::Clusters, true)),
+        [
+            "Resolution stability",
+            "UMAP by cluster",
+            "UMAP by cell-cycle phase"
+        ]
+    );
+    // Set It draws no stability curve.
+    assert_eq!(
+        names(outputs(GuidedStepId::Clusters, false)),
+        ["UMAP by cluster", "UMAP by cell-cycle phase"]
+    );
+    assert!(names(outputs(GuidedStepId::Markers, true)).is_empty());
+    assert!(runs_in_python(GuidedStepId::Clusters));
+    assert!(!runs_in_python(GuidedStepId::Markers));
+    assert!(!runs_in_python(GuidedStepId::Report));
+
+    let automatic = ran(
+        GuidedStepId::Clusters,
+        GuidedStatus::Done,
+        json!({"resolution_mode": "automatic"}),
+    );
+    assert!(look_at(&automatic).unwrap().contains("stability line"));
+    let fixed = ran(
+        GuidedStepId::Clusters,
+        GuidedStatus::Done,
+        json!({"resolution_mode": "fixed"}),
+    );
+    assert_eq!(
+        look_at(&fixed),
+        Some("whether the same clusters mix samples on the map.")
+    );
+    assert_eq!(
+        explanation(GuidedStepId::Quality),
+        Some(
+            "OmicVerse removes cells with few counts or genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet."
+        )
+    );
+    assert_eq!(explanation(GuidedStepId::Markers), None);
+}
+
+#[test]
+fn the_choices_read_as_typed_and_start_from_what_ran() {
+    use ScPythonQualityMode::*;
+    assert_eq!(
+        parse_cutoffs(Mads, " 1000 ", "0", "12.5", false),
+        Some(ScPythonCutoffs {
+            mode: Mads,
+            min_counts: 1000.0,
+            min_genes: 0.0,
+            max_mito: 12.5,
+            doublets: false,
+        })
+    );
+    // Counts and genes take numbers from 0; mitochondrial 0 to 100.
+    assert_eq!(parse_cutoffs(Fixed, "-1", "250", "20", true), None);
+    assert_eq!(parse_cutoffs(Fixed, "500", "x", "20", true), None);
+    assert_eq!(parse_cutoffs(Fixed, "500", "250", "101", true), None);
+    assert_eq!(
+        parse_normalisation("2000", "50", true),
+        Some(ScPythonNormalisation {
+            variable_genes: 2000,
+            dims: 50,
+            integrate: true,
+        })
+    );
+    assert_eq!(parse_normalisation("0", "50", false), None);
+    assert_eq!(parse_normalisation("2000", "2.5", false), None);
+    assert_eq!(
+        parse_clustering(true, "nonsense"),
+        Some(ScPythonClustering::Automatic)
+    );
+    assert_eq!(
+        parse_clustering(false, "0.8"),
+        Some(ScPythonClustering::Fixed { resolution: 0.8 })
+    );
+    assert_eq!(parse_clustering(false, "0"), None);
+    assert_eq!(resolution_text(1.0), "1.0");
+    assert_eq!(resolution_text(0.6), "0.6");
+    assert_eq!(resolution_text(0.75), "0.75");
+    assert_eq!(amount(500.0), "500");
+    assert_eq!(amount(1234.5), "1,234.5");
+    assert_eq!(amount(0.0123), "0.01");
+
+    let mut a = analysis(
+        [
+            GuidedStepId::Samples,
+            GuidedStepId::Quality,
+            GuidedStepId::Normalise,
+            GuidedStepId::Clusters,
+        ]
+        .into_iter()
+        .map(GuidedStep::new)
+        .collect(),
+    );
+    assert_eq!(last_cutoffs(&a), ScPythonCutoffs::default());
+    assert_eq!(last_clustering(&a), ScPythonClustering::Automatic);
+    let changed = ScPythonCutoffs {
+        mode: Mads,
+        ..ScPythonCutoffs::default()
+    };
+    a.steps[1].requests = vec![QuickRequest::ScQualityPython {
+        samples: Vec::new(),
+        cutoffs: changed,
+        output: sandhill_proto::SC_PYTHON_FILTERED.into(),
+    }];
+    a.steps[3].requests = vec![QuickRequest::ScClusterPython {
+        input: sandhill_proto::SC_PYTHON_NORMALISED.into(),
+        settings: ScPythonClustering::Fixed { resolution: 0.4 },
+        output: sandhill_proto::SC_PYTHON_CLUSTERED.into(),
+    }];
+    assert_eq!(last_cutoffs(&a), changed);
+    assert_eq!(
+        last_clustering(&a),
+        ScPythonClustering::Fixed { resolution: 0.4 }
+    );
+    assert_eq!(last_normalisation(&a), ScPythonNormalisation::default());
+}

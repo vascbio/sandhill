@@ -1,0 +1,585 @@
+//! The Python Guide's step pages, as drawn in
+//! `docs/design/ui/single-cell-python/screens-page.html` (its `G`): the R
+//! Guide's own parts (title, checks, tiles, figures, the footer) with
+//! OmicVerse's steps. Your samples, the Quality check, Normalise and
+//! Clusters run; Marker genes onward show their title and purpose, and
+//! the footer says they aren't ready in Python yet.
+
+use nsh_core::prelude::*;
+use sandhill_proto::{GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, ScPythonQualityMode};
+
+use super::{
+    Block, PyCutoffFields, PyForm, QualityTable, REPAIR, block, explanation, look_at, modes_line,
+    own_environment_note, quality_table, resolution_text, rules, samples as quality_samples,
+};
+use crate::look;
+use crate::quick::guided::finished;
+use crate::quick::guided::view::{
+    GUIDE_PROSE, GUIDE_RAIL, GUIDE_RESULT_SPLIT, Shown, bold, column, input_problems, look_at_note,
+    number_tile, preview, prose, row, sample_checks, step_figures, t, text_tile,
+};
+use crate::quick::single_cell::{input_names, organism, read_samples, ready_before};
+use crate::quick::view::{GUIDE_FOLD, GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
+use crate::welcome::widgets::{self, Kind};
+use crate::workbench::Workbench;
+
+/// The open step of a Python analysis: its title; why it stopped or can't
+/// run, in red, with the way to R and Python; what it is for; its rules
+/// and choices; what it makes, or what it found beside its checks.
+pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
+    let q = &s.q;
+    let id = step.id;
+    let ran = finished(step.status);
+    let busy = s.busy();
+    if ran {
+        s.wb.sync_guide_figures(step);
+    }
+    let form = s.sc.py.clone();
+    let doublets = form.as_ref().is_none_or(|f| f.cutoffs.doublets);
+    let mut page = column().child(
+        text(id.label())
+            .text_size(move || px(look::title()))
+            .line_height(look::title_line())
+            .font_weight(FontWeight::SEMIBOLD),
+    );
+    page = page.children(stopped(s, id, doublets));
+    if !ran {
+        page =
+            page.child(prose(explanation(id).unwrap_or_else(|| {
+                crate::quick::guided::view::explanation(id, true)
+            })));
+    }
+    if id == GuidedStepId::Samples && s.links.status.linked {
+        page = page.child(line(
+            "Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.",
+            gp().muted,
+        ));
+    }
+    page = page.children(input_problems(s));
+    let Some(form) = form else {
+        return page;
+    };
+    // As in R: a step whose earlier steps haven't run shows no choices.
+    let choices = if ran {
+        q.guide_choices == Some(id)
+    } else {
+        ready_before(&s.analysis, id)
+    };
+    match id {
+        GuidedStepId::Samples => page.child(samples(s, step, busy)),
+        GuidedStepId::Quality => {
+            page = page.child(t(rules(&form.cutoffs)).max_w(px(GUIDE_PROSE)));
+            if let Some(fields) = &form.cutoff_fields {
+                page = page.child(cutoffs_form(&s.wb, fields, busy));
+            }
+            if ran {
+                with_notes(s, page, quality_results(s, step), step)
+            } else {
+                before_run(s, page, step)
+            }
+        }
+        GuidedStepId::Normalise => {
+            if choices {
+                page = page.child(normalise_form(s, &form, busy));
+            }
+            if ran {
+                with_notes(s, page, normalise_results(s, step), step)
+            } else {
+                before_run(s, page, step)
+            }
+        }
+        GuidedStepId::Clusters => {
+            if choices {
+                page = page.child(clusters_form(&s.wb, &form, busy));
+            }
+            if ran {
+                with_notes(s, page, clusters_results(s, step), step)
+            } else {
+                before_run(s, page, step)
+            }
+        }
+        // Marker genes onward: the footer says they aren't ready yet.
+        _ => page,
+    }
+}
+
+/// Why the step stopped or can't run, under the title in red, and the way
+/// to R and Python when a package, OmicVerse's version or Python itself
+/// is what's missing.
+fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
+    let p = gp();
+    let q = &s.q;
+    let (text, offer) = if let Some(error) = &q.error {
+        let problem = q.problem.as_ref();
+        let mut text = error.clone();
+        // The pinned environment's doublet finder couldn't start (drawn).
+        if problem.is_some_and(|p| p.doublet_fallback.is_some()) {
+            text = format!("{text} {REPAIR}");
+        }
+        if !q.missing_packages.is_empty()
+            && let Some(note) = own_environment_note(&q.python, q.missing_packages.len())
+        {
+            text = format!("{text} {note}");
+        }
+        let offer = problem
+            .is_some_and(|p| !p.missing_packages.is_empty() || p.python_compatibility.is_some());
+        (text, offer)
+    } else {
+        let blocked = block(&q.python, id, doublets)?;
+        let mut text = blocked.text();
+        if let Block::Missing(packages) = &blocked
+            && let Some(note) = own_environment_note(&q.python, packages.len())
+        {
+            text = format!("{text} {note}");
+        }
+        (text, true)
+    };
+    let mut v = column().child(line(text, p.err).max_w(px(GUIDE_PROSE)));
+    if offer {
+        v = v.child(
+            row().child(
+                small_button("Open R and Python", Kind::Plain, true, || {
+                    crate::welcome::show_page(crate::welcome::Page::Ready)
+                })
+                .test_id("py-open-ready"),
+            ),
+        );
+    }
+    Some(v)
+}
+
+/// Before a run: the problems it found last time, then what it makes;
+/// "Finish the earlier steps first." while they haven't run (as in R).
+fn before_run(s: &Shown, page: View, step: &GuidedStep) -> View {
+    let problems: Vec<_> = step
+        .checks
+        .iter()
+        .filter(|c| c.outcome != GuidedOutcome::Pass)
+        .cloned()
+        .collect();
+    page.children(
+        (step.status != GuidedStatus::OutOfDate && !problems.is_empty())
+            .then(|| sample_checks(&problems)),
+    )
+    .child(preview(s, step.id))
+    .children(
+        (!ready_before(&s.analysis, step.id))
+            .then(|| line("Finish the earlier steps first.", gp().muted)),
+    )
+}
+
+/// What a step found, beside its checks (word for word, problems first)
+/// and what to look at; one under the other when the editor is narrow.
+fn with_notes(s: &Shown, page: View, results: View, step: &GuidedStep) -> View {
+    let notes = view()
+        .min_w(px(0.0))
+        .gap(px(look::GAP_8))
+        .children((!step.checks.is_empty()).then(|| sample_checks(&step.checks)))
+        .children(look_at(step).map(look_at_note));
+    let rail = if s.editor < GUIDE_FOLD {
+        0.0
+    } else {
+        GUIDE_RAIL
+    };
+    if s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT {
+        page.child(
+            view()
+                .flex_row()
+                .w_full()
+                .items_start()
+                .gap(px(look::GAP_12))
+                .child(results.flex_1().min_w(px(0.0)))
+                .child(notes.flex_shrink_0().w(percentage(0.4))),
+        )
+    } else {
+        page.child(results).child(notes)
+    }
+}
+
+fn results() -> View {
+    view().gap(px(look::GAP_8)).min_w(px(0.0))
+}
+
+fn sentence(step: &GuidedStep) -> Option<View> {
+    step.sentence
+        .clone()
+        .map(|text| view().child(t(text).max_w(px(GUIDE_PROSE))))
+}
+
+// ---- Your samples --------------------------------------------------------------
+
+/// Your samples: Read Samples, then the checks (the app's and the
+/// background program's, word for word), the samples and their
+/// conditions, the organism the gene names show and what was read.
+fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
+    let p = gp();
+    let read = read_samples(step);
+    let mut body = column();
+    if let Some(problem) = &s.sc.sheet_error {
+        body = body.child(line(problem.clone(), p.warn));
+    }
+    if read.is_empty() {
+        let blocked = block(&s.q.python, GuidedStepId::Samples, true).is_some();
+        return if blocked || s.q.not_ready {
+            body
+        } else if busy || s.sc.sheet_loading {
+            body.child(line("Reading the Cell Ranger samples...", p.muted))
+        } else {
+            let wb = s.wb.clone();
+            body.child(
+                row().child(
+                    small_button("Read Samples", Kind::Primary, true, move || wb.sc_read())
+                        .test_id("sc-read-samples"),
+                ),
+            )
+        };
+    }
+    let checks = s.wb.sc_sample_checks();
+    if !checks.is_empty() {
+        body = body.child(sample_checks(&checks));
+    }
+    let rows: Vec<_> = read
+        .iter()
+        .map(|r| (r.sample.clone(), Some((r.cells, r.genes))))
+        .collect();
+    let rail = if s.editor < GUIDE_FOLD {
+        0.0
+    } else {
+        GUIDE_RAIL
+    };
+    body.child(crate::quick::samples::view::your_samples(
+        &s.wb,
+        &s.q,
+        &rows,
+        None,
+        true,
+        busy,
+        s.editor - 2.0 * look::PANE_PAD_X - rail,
+    ))
+    .child(line(organism(step, &read, &s.q.card), p.muted))
+    .children(sentence(step))
+}
+
+// ---- Quality check ----------------------------------------------------------------
+
+/// Change…: Fixed cutoffs or Deviations in each sample, the three
+/// numbers, Remove doublets; hemoglobin and ribosomal shares are shown,
+/// never used (no Remove red blood cells).
+fn cutoffs_form(wb: &Workbench, fields: &PyCutoffFields, busy: bool) -> View {
+    let p = gp();
+    let mut modes = row().gap(px(look::GAP_4));
+    for (mode, label, id) in [
+        (
+            ScPythonQualityMode::Fixed,
+            "Fixed cutoffs",
+            "py-cutoffs-fixed",
+        ),
+        (
+            ScPythonQualityMode::Mads,
+            "Deviations in each sample",
+            "py-cutoffs-mads",
+        ),
+    ] {
+        let pick = wb.clone();
+        modes = modes.child(
+            pill(label, fields.mode == mode, move || {
+                if !busy {
+                    pick.py_cutoffs_mode(mode)
+                }
+            })
+            .test_id(id),
+        );
+    }
+    let valid = fields.value().is_some();
+    let (doublets, cancel, apply) = (wb.clone(), wb.clone(), wb.clone());
+    column()
+        .child(modes)
+        .child(line(modes_line(), p.muted).max_w(px(GUIDE_PROSE)))
+        .child(
+            row()
+                .child(number_field(
+                    "Fewest counts",
+                    fields.min_counts,
+                    busy,
+                    "py-counts",
+                    || {},
+                ))
+                .child(number_field(
+                    "Fewest genes",
+                    fields.min_genes,
+                    busy,
+                    "py-genes",
+                    || {},
+                )),
+        )
+        .child(number_field(
+            "Most % mitochondrial",
+            fields.max_mito,
+            busy,
+            "py-mito",
+            || {},
+        ))
+        .child(
+            row().child(t("Remove doublets")).child(
+                widgets::switch(fields.doublets, !busy, "Remove doublets", move |on| {
+                    doublets.py_change_cutoffs(|f| f.doublets = on)
+                })
+                .test_id("py-doublets"),
+            ),
+        )
+        .child(line(
+            "% hemoglobin and % ribosomal are shown for each sample; OmicVerse removes neither.",
+            p.muted,
+        ))
+        .child(
+            row()
+                .child(
+                    small_button("Cancel", Kind::Plain, true, move || {
+                        cancel.py_close_cutoffs(false)
+                    })
+                    .test_id("py-cutoffs-cancel"),
+                )
+                .child(
+                    small_button("Apply Cutoffs", Kind::Primary, !busy && valid, move || {
+                        apply.py_close_cutoffs(true)
+                    })
+                    .test_id("py-cutoffs-apply"),
+                ),
+        )
+}
+
+/// What the Quality check found: the cells read, kept and removed, what
+/// it says, OmicVerse's figures and each sample's table.
+fn quality_results(s: &Shown, step: &GuidedStep) -> View {
+    let p = gp();
+    let facts = &step.facts;
+    let n = |key: &str| facts[key].as_u64().unwrap_or(0);
+    let method = facts["doublet_method_label"].as_str().unwrap_or_default();
+    let mut tables = view().gap(px(look::GAP_8)).max_w(px(GUIDE_PROSE));
+    for sample in quality_samples(step) {
+        tables = tables.child(sample_table(&quality_table(&sample, method)));
+    }
+    results()
+        .child(
+            row()
+                .gap(px(look::GAP_6))
+                .child(number_tile("Cells read", n("cells"), p.text))
+                .child(number_tile("Cells kept", n("kept"), p.ok))
+                .child(number_tile("Cells removed", n("removed"), p.text)),
+        )
+        .children(sentence(step))
+        .children(step_figures(s, step, true))
+        .child(tables.test_id("py-quality-tables"))
+        .child(line(
+            "A cell can be counted under more than one reason.",
+            p.muted,
+        ))
+}
+
+/// One sample's table: its line, the reasons with what each removed and
+/// its cutoff, then the read shares.
+fn sample_table(table: &QualityTable) -> View {
+    let (header, reasons) = (
+        ["Reason".to_owned(), "Removed".into(), "Cutoff".into()],
+        &table.reasons,
+    );
+    let mut v = view()
+        .gap(px(look::GAP_2))
+        .child(bold(table.title.clone()))
+        .child(table_row(&header, true));
+    for cells in reasons {
+        v = v.child(table_row(cells, false));
+    }
+    for (ix, cells) in table.shares.iter().enumerate() {
+        v = v.child(table_row(cells, ix == 0));
+    }
+    v
+}
+
+fn table_row(cells: &[String; 3], header: bool) -> View {
+    let p = gp();
+    let label = if header {
+        line(cells[0].clone(), p.muted)
+    } else {
+        t(cells[0].clone())
+    };
+    view()
+        .flex_row()
+        .gap(px(look::GAP_8))
+        .child(label.flex_1().min_w(px(0.0)))
+        .child(
+            line(cells[1].clone(), p.muted)
+                .flex_1()
+                .min_w(px(0.0))
+                .text_right(),
+        )
+        .child(
+            line(cells[2].clone(), p.muted)
+                .flex_1()
+                .min_w(px(0.0))
+                .text_right(),
+        )
+}
+
+// ---- Normalise and Clusters ----------------------------------------------------------
+
+/// Normalise's choices: variable genes, PCA dimensions and, with several
+/// samples, Correct for Sample Differences.
+fn normalise_form(s: &Shown, form: &PyForm, busy: bool) -> View {
+    let p = gp();
+    let wb = &s.wb;
+    let (genes, dims, harmony) = (wb.clone(), wb.clone(), wb.clone());
+    let mut v = column()
+        .child(number_field(
+            "Variable genes",
+            form.variable_genes,
+            busy,
+            "py-variable-genes",
+            move || genes.py_settings_changed(),
+        ))
+        .child(
+            line(
+                "The genes that vary most between cells, found with Pearson residuals; PCA is computed from them. Every gene is kept for later steps.",
+                p.muted,
+            )
+            .max_w(px(GUIDE_PROSE)),
+        )
+        .child(number_field(
+            "PCA dimensions",
+            form.dims,
+            busy,
+            "py-dims",
+            move || dims.py_settings_changed(),
+        ))
+        .child(line(
+            "More dimensions keep finer differences; fewer keep the strongest.",
+            p.muted,
+        ));
+    if input_names(&s.q).nth(1).is_some() {
+        v = v
+            .child(
+                widgets::enabled(
+                    widgets::checkbox(
+                        form.integrate,
+                        "Correct for Sample Differences",
+                        move |on| harmony.py_set_integration(on),
+                    ),
+                    !busy,
+                )
+                .test_id("py-integrate"),
+            )
+            .child(line(
+                "Uses Harmony to join samples before clustering.",
+                p.muted,
+            ));
+    }
+    v
+}
+
+fn normalise_results(s: &Shown, step: &GuidedStep) -> View {
+    let p = gp();
+    let n = |key: &str| step.facts[key].as_u64().unwrap_or(0);
+    results()
+        .child(
+            row()
+                .gap(px(look::GAP_6))
+                .child(number_tile("Variable genes", n("variable_genes"), p.text))
+                .child(number_tile("Dimensions", n("dims"), p.text))
+                .child(number_tile("Genes kept", n("genes"), p.text)),
+        )
+        .children(sentence(step))
+        .children(step_figures(s, step, true))
+}
+
+/// Clusters' choice: Choose Automatically or Set It with a resolution.
+fn clusters_form(wb: &Workbench, form: &PyForm, busy: bool) -> View {
+    let p = gp();
+    let mut choice = row().child(t("Resolution"));
+    let mut pills = row().gap(px(look::GAP_4));
+    for (automatic, label, id) in [
+        (true, "Choose Automatically", "py-resolution-auto"),
+        (false, "Set It", "py-resolution-set"),
+    ] {
+        let pick = wb.clone();
+        pills = pills.child(
+            pill(label, form.automatic == automatic, move || {
+                if !busy {
+                    pick.py_set_automatic(automatic)
+                }
+            })
+            .test_id(id),
+        );
+    }
+    choice = choice.child(pills);
+    if !form.automatic {
+        let (value, changed) = (form.resolution, wb.clone());
+        let input = field(value, "")
+            .w(px(GUIDE_NUMBER_FIELD))
+            .flex_shrink_0()
+            .test_id("py-resolution")
+            .on_change(move |text: &str| {
+                value.set(text.to_string());
+                changed.py_settings_changed();
+            });
+        choice = choice.child(if busy {
+            view().opacity(0.5).disabled(true).child(input)
+        } else {
+            view().child(input)
+        });
+    }
+    column().child(choice).child(
+        line(
+            "Choose Automatically tries resolutions from 0.2 to 1.5 and keeps the one whose clusters hold together best when the cells are resampled. Higher resolution makes more, smaller clusters.",
+            p.muted,
+        )
+        .max_w(px(GUIDE_PROSE)),
+    )
+}
+
+fn clusters_results(s: &Shown, step: &GuidedStep) -> View {
+    let p = gp();
+    let facts = &step.facts;
+    let n = |key: &str| facts[key].as_u64().unwrap_or(0);
+    let resolution = facts["resolution"]
+        .as_f64()
+        .map(resolution_text)
+        .unwrap_or_default();
+    let label = if facts["resolution_mode"] == "automatic" {
+        "Resolution, chosen"
+    } else {
+        "Resolution"
+    };
+    results()
+        .child(
+            row()
+                .gap(px(look::GAP_6))
+                .child(number_tile("Clusters", n("cluster_count"), p.text))
+                .child(number_tile("Cells", n("cells"), p.text))
+                .child(text_tile(label, resolution, p.text)),
+        )
+        .children(sentence(step))
+        .children(step_figures(s, step, true))
+}
+
+/// A labelled number field; `changed` runs as it is typed in.
+fn number_field(
+    label: &'static str,
+    value: Signal<String>,
+    disabled: bool,
+    id: &str,
+    changed: impl Fn() + 'static,
+) -> View {
+    let input = field(value, "")
+        .w(px(GUIDE_NUMBER_FIELD))
+        .flex_shrink_0()
+        .test_id(id)
+        .on_change(move |s: &str| {
+            value.set(s.to_string());
+            changed();
+        });
+    row().child(t(label)).child(if disabled {
+        view().opacity(0.5).disabled(true).child(input)
+    } else {
+        view().child(input)
+    })
+}

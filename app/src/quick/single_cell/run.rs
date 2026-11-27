@@ -25,7 +25,8 @@ impl Workbench {
                 if analysis.kind == GuidedKind::SingleCell {
                     let settings = last_cluster_settings(&analysis);
                     let cutoffs = last_cutoffs(&analysis);
-                    let (form, compare, pathways) = self.in_window(|| {
+                    let python = python::is_python(&analysis);
+                    let (form, py, compare, pathways) = self.in_window(|| {
                         (
                             ScForm {
                                 cutoffs,
@@ -34,12 +35,14 @@ impl Workbench {
                                 resolution: field(settings.resolution.to_string()),
                                 integrate: settings.integrate,
                             },
+                            python.then(|| python::PyForm::new(&analysis)),
                             CompareForm::new(&analysis),
                             PathwaysForm::new(&analysis),
                         )
                     });
                     self.guide.sc.update(|sc| {
                         sc.form = Some(form);
+                        sc.py = py;
                         sc.compare = Some(compare);
                         sc.pathways = Some(pathways);
                     });
@@ -87,16 +90,18 @@ impl Workbench {
         if samples.is_empty() {
             return self.quick_fail("The analysis has no Cell Ranger samples.");
         }
+        // Python reads them as the Your samples step (`guided_step: samples`).
+        let python = self.guide_is_python();
         self.guided_run(
-            None,
+            python.then_some(GuidedStepId::Samples),
             "Reading the Cell Ranger matrices…",
             vec![QuickRequest::ScRead { samples }],
-            |wb, requests, mut results| {
+            move |wb, requests, mut results| {
                 let result = results.remove(0);
                 let [QuickRequest::ScRead { samples }] = requests.as_slice() else {
                     return;
                 };
-                let checks = sample_checks(&facts_list(&result.facts["samples"]), samples);
+                let checks = read_checks(&result.facts, samples, python);
                 wb.guide.links.update(|l| l.reread_matrices = false);
                 wb.guided_update(|a| {
                     if let Some(s) = step_mut(a, GuidedStepId::Samples) {
@@ -433,7 +438,7 @@ impl Workbench {
         self.sc_run_step(GuidedStepId::Names, "Saving cluster names…", request);
     }
 
-    fn sc_run_step(&self, id: GuidedStepId, busy: &str, request: QuickRequest) {
+    pub(super) fn sc_run_step(&self, id: GuidedStepId, busy: &str, request: QuickRequest) {
         if !self
             .with_quick_untracked(|q| analysis(q).is_some_and(|a| ready_before(a, id)))
             .unwrap_or(false)
@@ -475,9 +480,11 @@ impl Workbench {
                         QuickRequest::ScNames { output, .. } => {
                             vec![output.clone(), NAMES_CSV.into()]
                         }
-                        QuickRequest::ScCompare { .. } | QuickRequest::ScPathways { .. } => {
-                            facts_list(&facts["outputs"])
-                        }
+                        QuickRequest::ScCompare { .. }
+                        | QuickRequest::ScPathways { .. }
+                        | QuickRequest::ScQualityPython { .. }
+                        | QuickRequest::ScNormalisePython { .. }
+                        | QuickRequest::ScClusterPython { .. } => facts_list(&facts["outputs"]),
                         _ => Vec::new(),
                     }
                 } else {
@@ -671,5 +678,21 @@ pub fn sc_sample_checks_of(q: &Quick) -> Vec<GuidedCheck> {
     let Some(s) = step(a, GuidedStepId::Samples) else {
         return Vec::new();
     };
-    sample_checks(&read_samples(s), &samples(a, factors(&q.card)))
+    read_checks(
+        &s.facts,
+        &samples(a, factors(&q.card)),
+        python::is_python(a),
+    )
+}
+
+/// What reading the samples found: R's checks of the matrices and the
+/// conditions, and in Python the background program's own (`facts.checks`:
+/// which OmicVerse runs, and a launcher that may drop the privacy block),
+/// word for word.
+fn read_checks(facts: &Value, samples: &[ScSample], python: bool) -> Vec<GuidedCheck> {
+    let mut checks = sample_checks(&facts_list(&facts["samples"]), samples);
+    if python && !checks.is_empty() {
+        checks.extend(facts_list::<GuidedCheck>(&facts["checks"]));
+    }
+    checks
 }
