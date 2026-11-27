@@ -953,29 +953,19 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
             annotation.genome
         ))
     });
-    let python = analysis.language == GuidedLanguage::Python;
-    let wrapper = python
-        && done
-            .iter()
-            .any(|step| step.facts["python"]["omicverse_privacy"] == "protection_not_confirmed");
-    geo_method
-        .as_deref()
-        .into_iter()
-        .chain(geo_symbols.as_deref())
-        .chain(done.iter().flat_map(|step| {
-            let recorded = python
-                .then(|| step.facts["methods"].as_str())
-                .flatten()
-                .filter(|methods| Some(*methods) != step.methods.as_deref());
-            step.methods.as_deref().into_iter().chain(recorded)
-        }))
-        .chain(
-            wrapper.then_some("Protection not confirmed for this kernel during the recorded run."),
-        )
-        .map(str::trim)
-        .filter(|m| !m.is_empty())
-        .map(str::to_owned)
-        .collect()
+    let mut methods: Vec<_> = geo_method.into_iter().chain(geo_symbols).collect();
+    if analysis.language == GuidedLanguage::Python {
+        methods.extend(super::python_report::methods(done));
+    } else {
+        methods.extend(
+            done.iter()
+                .filter_map(|step| step.methods.as_deref())
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    methods
 }
 
 fn cell_types(step: &GuidedStep) -> impl Iterator<Item = (&str, &[serde_json::Value])> {
@@ -2256,6 +2246,38 @@ mod tests {
         assert!(report.contains("CPU mode, with OmicVerse 2.4.3"));
         assert!(
             report.contains("Protection not confirmed for this kernel during the recorded run.")
+        );
+    }
+
+    #[test]
+    fn python_report_separates_legacy_methods_into_one_paragraph_per_step() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = made(dir.path());
+        let mut analysis = read(&project).unwrap();
+        analysis.kind = GuidedKind::SingleCell;
+        analysis.language = GuidedLanguage::Python;
+        let runtime = "Python 3.12.12, CPU mode, with OmicVerse 2.4.3. Environment: Sandhill's pinned sandhill-omicverse. Sandhill blocked OmicVerse’s location lookup and usage report during this analysis.";
+        let python = serde_json::json!({
+            "python_version": "3.12.12", "omicverse_version": "2.4.3", "pinned": true
+        });
+        let mut samples = GuidedStep::new(GuidedStepId::Samples);
+        samples.status = GuidedStatus::Done;
+        samples.methods = Some("The conditions were control and stimulated.".into());
+        samples.facts = serde_json::json!({"python": python, "methods": format!("Read filtered 10x matrices with Scanpy in {runtime}")});
+        let mut quality = GuidedStep::new(GuidedStepId::Quality);
+        quality.status = GuidedStatus::Done;
+        quality.methods = Some(format!(
+            "Read filtered 10x matrices with Scanpy in {runtime} Low-quality cells were removed."
+        ));
+        quality.facts = serde_json::json!({"python": python, "methods": quality.methods});
+        analysis.steps = vec![samples, quality];
+        assert_eq!(
+            report_methods(&analysis, &completed_steps(&analysis)),
+            [
+                runtime,
+                "The conditions were control and stimulated. Scanpy read the filtered 10x matrices and counted cells and genes in each sample.",
+                "Low-quality cells were removed."
+            ],
         );
     }
 

@@ -14,7 +14,7 @@ def sccoda_pair(ov, obs, counts, assigned, higher, lower, ad, np, pd):
     expected = counts.loc[samples]
     expected = expected.loc[:, (expected > 0).any(axis=0)]
     if len(expected.columns) < 2:
-        raise GuideProblem("scCODA needs at least two cell types in this comparison.")
+        raise GuideProblem(sccoda_cell_types_shortfall(len(expected.columns)))
     if not ((expected == 0).mean() < 0.05).any():
         raise GuideProblem("No cell type was present in enough samples for scCODA to choose a reference.")
 

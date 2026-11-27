@@ -17,8 +17,8 @@ use tokio::sync::broadcast::error::RecvError;
 use super::*;
 use crate::quick::geo;
 use crate::quick::{
-    archive, folder, guided, guided_python, install, own, pathway_libraries, python, record, run,
-    scsa, setup,
+    archive, folder, guide_workbook, guided, guided_python, install, own, pathway_libraries,
+    python, record, run, scsa, setup,
 };
 use crate::quick::{
     env_actions, env_updates, environments, package_search, python_report, python_run,
@@ -853,6 +853,14 @@ impl Daemon {
         let root = PathBuf::from(projects::normalize(&project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
         let info = self.session_info(&session)?;
+        let session_language = crate::cells::normalize_language(&info.language);
+        let sheet_request = matches!(
+            request,
+            QuickRequest::Sheets { .. }
+                | QuickRequest::Load { .. }
+                | QuickRequest::Pairs { .. }
+                | QuickRequest::Factors { .. }
+        );
         let python_step = match request {
             QuickRequest::ScQualityPython { .. } => Some(GuidedStepId::Quality),
             QuickRequest::ScNormalisePython { .. } => Some(GuidedStepId::Normalise),
@@ -876,14 +884,15 @@ impl Daemon {
                 | QuickRequest::ScPathways { .. }
         ) || python_step.is_some();
         let guide = root.join(sandhill_proto::GUIDED_RECORD).is_file()
-            && (guided_step.is_some() || single_cell);
+            && (guided_step.is_some()
+                || single_cell
+                || sheet_request && session_language == "python");
         let language = if guide {
             guided::read(&root)?.language
         } else {
             GuidedLanguage::R
         };
-        if !crate::cells::normalize_language(&info.language).eq_ignore_ascii_case(language.label())
-        {
+        if !session_language.eq_ignore_ascii_case(language.label()) {
             if guide {
                 bail!(
                     "This analysis runs in {}, and this session is {}.",
@@ -897,11 +906,20 @@ impl Daemon {
             );
         }
         let python = language == GuidedLanguage::Python;
-        let figure_step = if python {
+        let python_sheet = python && sheet_request;
+        if python {
             ensure!(
                 info.project.as_deref() == root.to_str(),
                 "Start a Python session for this analysis first."
             );
+        }
+        let figure_step = if python_sheet {
+            ensure!(
+                guided_step.is_none(),
+                "Read the sample sheet before running the step."
+            );
+            None
+        } else if python {
             let step = match (python_step, &request) {
                 (Some(step), _) => step,
                 (_, QuickRequest::ScRead { .. }) => GuidedStepId::Samples,
@@ -950,10 +968,40 @@ impl Daemon {
             ensure!(python_step.is_none(), "This step needs a Python analysis.");
             guided_step
         };
-        let resolved = match run::resolve(&root, &request) {
-            Err(error) if python => return quick_problem(format!("{error:#}")),
+        let mut resolved = match run::resolve(&root, &request) {
+            Err(error) if python && !python_sheet => return quick_problem(format!("{error:#}")),
             result => result?,
         };
+        let mut staged_sheet = None;
+        if python_sheet {
+            match &mut resolved {
+                QuickRequest::Sheets { file } => {
+                    ensure!(guide_workbook::is_excel(file), "Choose an Excel workbook.");
+                    let file = file.clone();
+                    let sheets = blocking(move || guide_workbook::sheets(&file)).await?;
+                    return Ok(serde_json::to_value(QuickResult {
+                        sheets,
+                        ..Default::default()
+                    })?);
+                }
+                QuickRequest::Load { file, sheet, .. } => {
+                    ensure!(
+                        sandhill_proto::quick_table_stem(file).is_some(),
+                        "Choose a sample sheet."
+                    );
+                    if guide_workbook::is_excel(file) {
+                        let (original, selected) = (file.clone(), sheet.clone());
+                        let staged = blocking(move || {
+                            guide_workbook::stage_sheet(&original, selected.as_deref())
+                        })
+                        .await?;
+                        *file = staged.path().to_string_lossy().into_owned();
+                        staged_sheet = Some(staged);
+                    }
+                }
+                _ => {}
+            }
+        }
         let figures = run::figure_target(&root, figure_step, &request)?;
         self.quietly_for(
             &session,
@@ -974,19 +1022,27 @@ impl Daemon {
         .await?;
         let token = uuid::Uuid::new_v4().simple().to_string();
         let code = if python {
-            let own = self.own_folder();
-            let project = root.clone();
-            let kernel = info.kernel;
-            let context = blocking(move || {
-                Ok(guided_python::run_context(
-                    &crate::kernelspecs::Search::from_env()
-                        .in_project(Some(&project))
-                        .in_own(own),
-                    &kernel,
-                ))
-            })
-            .await?;
-            python_run::visible_code(&resolved, &token, &context, figures.as_ref())?
+            let context = if python_sheet {
+                None
+            } else {
+                let own = self.own_folder();
+                let record = self.install_record();
+                let project = root.clone();
+                let kernel = info.kernel;
+                Some(
+                    blocking(move || {
+                        Ok(guided_python::run_context(
+                            &crate::kernelspecs::Search::from_env()
+                                .in_project(Some(&project))
+                                .in_own(own),
+                            &record,
+                            &kernel,
+                        ))
+                    })
+                    .await?,
+                )
+            };
+            python_run::visible_code(&resolved, &token, context.as_ref(), figures.as_ref())?
         } else {
             run::visible_code(&resolved, &token, &root, figures.as_ref())?
         };
@@ -1013,6 +1069,7 @@ impl Daemon {
             Ok(result) => result?,
             Err(_) => bail!("This took too long; the {name} session may still be busy"),
         }
+        drop(staged_sheet);
         let mut stdout = String::new();
         for (msg_type, content) in self.journal.run_events(&started.run, i64::MAX)? {
             match msg_type.as_str() {
@@ -1022,7 +1079,7 @@ impl Daemon {
                 "error" => {
                     let fallback = format!("{name} stopped");
                     let message = content["evalue"].as_str().unwrap_or(&fallback).trim();
-                    if python {
+                    if python && !python_sheet {
                         return quick_problem(message.to_string());
                     }
                     bail!("{}", message.strip_prefix("Error: ").unwrap_or(message));
@@ -1033,7 +1090,7 @@ impl Daemon {
         let reply = run::reply(&stdout, &token)?;
         let mut result = run::result(&request, reply)?;
         if let Some(problem) = &result.problem {
-            if guide {
+            if guide && !python_sheet {
                 return Ok(serde_json::to_value(result)?);
             }
             bail!("{}", problem.message);

@@ -1,5 +1,7 @@
 //! The Python Guide, through a separate daemon and real ipykernel.
 
+#[path = "guided_python/background_fixes.rs"]
+mod background_fixes;
 mod common;
 #[path = "guided_python/phase_five.rs"]
 mod phase_five;
@@ -1520,7 +1522,22 @@ async fn check_and_repair_restores_a_separate_real_pin() {
         wheel.canonicalize().unwrap(),
         runtime.canonicalize().unwrap()
     );
-    let kernel = daemon.pinned_kernel().await.expect("the repaired kernel");
+    let kernel = if let Some(other) = pinned_python() {
+        // A base-only pin in another Conda installation can be listed
+        // first. The repaired, recorded prefix must still supply scCODA.
+        let other = other.parent().unwrap().parent().unwrap();
+        fs::write(
+            daemon.home.join(".conda/environments.txt"),
+            format!("{}\n{}\n", other.display(), prefix.display()),
+        )
+        .unwrap();
+        let chosen = daemon.ready(None).await.pinned;
+        assert_eq!(chosen.folder.as_deref(), prefix.to_str());
+        assert_eq!(chosen.sccoda, GuidedScCodaState::Ready);
+        chosen.kernel.expect("the recorded pin with scCODA")
+    } else {
+        ready.pinned.kernel.expect("the repaired kernel")
+    };
     let project = root.to_str().unwrap();
     let session = daemon.start(kernel, project).await;
     daemon.execute(&session, OFFLINE).await;

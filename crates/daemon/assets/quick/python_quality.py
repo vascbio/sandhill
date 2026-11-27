@@ -258,9 +258,10 @@ def summarize_quality(obs, samples, reasons, bounds, kept, cutoffs, calls, check
             "median_ribo": float(median["ribo_perc"]) if np.isfinite(median["ribo_perc"]) else None,
             "cells_scored": int(obs.loc[calls.index, "sample"].eq(name).sum()) if calls is not None else None,
         })
-        text = f"Kept {retained:,} of {cells:,} cells in {name}"
-        causes = [f"{reason_counts[key]:,} {label.lower()}" for key, label in QC_REASONS.items()
-                  if reason_counts[key]]
+        text = kept_cells(retained, cells, name)
+        causes = [f"{counted(reason_counts[key], 'cell', 'cells')} with {label.lower()}"
+                  if key != "doublets" else counted(reason_counts[key], "doublet", "doublets")
+                  for key, label in QC_REASONS.items() if reason_counts[key]]
         sentences.append(text + (f": {', '.join(causes)}." if causes else "."))
         if not retained:
             checks.append(check("fail", f"Sample '{name}' kept no cells. Review its quality cutoffs."))
@@ -269,7 +270,7 @@ def summarize_quality(obs, samples, reasons, bounds, kept, cutoffs, calls, check
             checks.append(check("warning", f"Sample '{name}' kept {compared} of its cells "
                                           f"({retained:,} of {cells:,}). Review its quality cutoffs."))
         if hb_cells * 100 >= cells:
-            checks.append(check("warning", f"Sample '{name}': {hb_cells:,} of {cells:,} cells had more "
+            checks.append(check("warning", f"Sample '{name}': {hb_cells:,} of {counted(cells, 'cell', 'cells')} had more "
                                           f"than {HB_DISPLAY_PERCENT}% hemoglobin. Hemoglobin is measured only."))
     if all(2 * row["kept"] > row["cells"] for row in rows):
         checks.append(check("pass", "Every sample kept more than half of its cells."))
@@ -289,7 +290,7 @@ def run_omicverse_quality(ov, adata, mode, thresholds, doublets):
 
 def sc_quality_python(request, context, figures):
     facts = runtime(context, samples=False)
-    facts["methods"] = "Read filtered 10x matrices with Scanpy in " + facts["methods"]
+    facts["methods"] = "Scanpy read the filtered 10x matrices for quality filtering."
     samples = request["samples"]
     cutoffs = request["cutoffs"]
     doublets = cutoffs["doublets"]

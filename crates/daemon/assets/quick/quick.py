@@ -105,12 +105,17 @@ def runtime(context, *, samples=True):
             "Sandhill's OmicVerse block. The methods will say so.",
         ))
     methods = f"Python {python_version}, CPU mode, with OmicVerse {version}."
-    if samples:
-        methods = "Read filtered 10x matrices with Scanpy in " + methods
     if pinned:
         methods += " Environment: Sandhill's pinned sandhill-omicverse."
     elif environment:
         methods += f" Environment: {environment}."
+    if context.get("shared_pin_name") and environment == "sandhill-omicverse":
+        home = Path.home()
+        folder = f"~/{prefix.relative_to(home)}" if prefix.is_relative_to(home) else str(prefix)
+        owner = "the one Sandhill made at " if pinned and context.get("made_by_sandhill") else ""
+        choice = f"More than one environment is named sandhill-omicverse. This run used {owner}{folder}."
+        checks.append(check("pass", choice))
+        methods += " " + choice
     privacy_methods = {
         "reviewed": "Sandhill blocked OmicVerse’s location lookup and usage report during this analysis.",
         "not_reviewed": "Sandhill blocked the known OmicVerse usage report, but this version has not been reviewed for other reporting.",
@@ -120,7 +125,7 @@ def runtime(context, *, samples=True):
         methods += " " + privacy_methods[privacy]
     return {
         "checks": checks,
-        "methods": methods,
+        "methods": "",
         "python": {
             "environment": environment,
             "pinned": pinned,
@@ -129,6 +134,7 @@ def runtime(context, *, samples=True):
             "compatibility": compatibility,
             "omicverse_privacy": privacy,
             "mode": "cpu",
+            "methods": methods,
         },
     }
 
@@ -219,6 +225,7 @@ def sample_facts(sample, sc, pd, np):
 
 def sc_read(samples, context):
     facts = runtime(context)
+    facts["methods"] = "Scanpy read the filtered 10x matrices and counted cells and genes in each sample."
     need_packages(("scanpy", "anndata", "numpy", "pandas", "scipy", "h5py"))
     with contextlib.redirect_stdout(io.StringIO()):
         import numpy as np
@@ -265,6 +272,10 @@ def sc_read(samples, context):
 
 def run_guide(request, context, figures, source=None):
     action = request["action"]
+    if action == "load":
+        return load_guide_sheet(request)
+    if action in ("pairs", "factors"):
+        return guide_sheet_factors(request)
     if action == "sc_read":
         return sc_read(request["samples"], context)
     if action == "sc_quality_python":
@@ -289,6 +300,8 @@ def run_guide(request, context, figures, source=None):
 def sandhill_quick(request_json, token, context_json, figures_json="null"):
     try:
         result = run_guide(json.loads(request_json), json.loads(context_json), json.loads(figures_json))
+        if "methods" in result.get("facts", {}):
+            result["facts"]["methods"] = result["facts"]["methods"].strip()
     except GuideProblem as error:
         result = error.reply()
     except ModuleNotFoundError as error:

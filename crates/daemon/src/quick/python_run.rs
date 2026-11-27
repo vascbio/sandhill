@@ -21,6 +21,10 @@ pub(super) const SCRIPT: &str = concat!(
     "\n",
     include_str!("../../assets/quick/quick.py"),
     "\n",
+    include_str!("../../assets/quick/python_words.py"),
+    "\n",
+    include_str!("../../assets/quick/python_sheets.py"),
+    "\n",
     include_str!("../../assets/quick/python_figures.py"),
     "\n",
     include_str!("../../assets/quick/python_quality.py"),
@@ -93,14 +97,14 @@ pub(crate) fn define_code() -> String {
 pub(crate) fn visible_code(
     request: &QuickRequest,
     token: &str,
-    context: &RunContext,
+    context: Option<&RunContext>,
     figures: Option<&FigureTarget>,
 ) -> Result<String> {
     Ok(format!(
         "_sandhill_quick_py({}, {}, {}, {})",
         literal(&serde_json::to_string(request)?),
         literal(token),
-        literal(&serde_json::to_string(context)?),
+        literal(&serde_json::to_string(&context)?),
         literal(&serde_json::to_string(&figures)?),
     ))
 }

@@ -343,6 +343,5 @@ def sc_pathways_python(request, context, figures, source=None):
                     "No genes passed the Compare conditions cutoffs.")
     else:
         facts["status"] = "tested"
-        sentence = (f"{terms:,} {'term passed' if terms == 1 else 'terms passed'} the adjusted p-value cutoff."
-                    if terms else "No terms passed the adjusted p-value cutoff.")
+        sentence = f"{counted(terms, 'term', 'terms').capitalize()} passed the adjusted p-value cutoff."
     return dict(facts=facts, sentence=sentence, tables=tables, figures=saved)

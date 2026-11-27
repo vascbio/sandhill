@@ -10,6 +10,7 @@ pub(crate) mod env_updates;
 pub(crate) mod environments;
 pub mod folder;
 pub(crate) mod geo;
+pub(crate) mod guide_workbook;
 pub mod guided;
 mod guided_openmp;
 pub(crate) mod guided_python;

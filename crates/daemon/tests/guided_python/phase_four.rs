@@ -124,7 +124,7 @@ async fn python_compare_sums_samples_and_checks_replication_before_testing() {
             .sentence
             .as_deref()
             .unwrap()
-            .contains("stimulated has 1")
+            .contains("There is only 1 stimulated sample.")
     );
     assert_eq!(shares_only.facts["shares_tested"], false);
     assert_eq!(shares_only.facts["sccoda"]["status"], "too_few_samples");
@@ -194,12 +194,18 @@ async fn python_compare_sums_samples_and_checks_replication_before_testing() {
         small["reason"]
             .as_str()
             .unwrap()
-            .contains("only 1 stimulated sample has 10")
+            .contains("Only 1 stimulated sample has 10 or more of them.")
     );
     for id in [5, 6] {
         let unnamed = cell_type(&result, &format!("Unknown (cluster {id})"));
         assert_eq!(unnamed["compared"], false);
         assert_eq!(unnamed["cells"], 48);
+        assert!(
+            unnamed["reason"]
+                .as_str()
+                .unwrap()
+                .starts_with("No control sample has 10 or more of them.")
+        );
     }
     figures(
         &project,

@@ -140,10 +140,13 @@ fn probe(found: &Found, search: &Search) -> Option<python::PythonPackages> {
     python::inspect_omicverse(&found.dir.kernelspec, search, &probe_names(), TESTED)
 }
 
-fn found_pin(search: &Search) -> Option<PathBuf> {
-    kernelspecs::conda_envs(search)
+fn pin_folders(search: &Search) -> Vec<PathBuf> {
+    let mut folders: Vec<_> = kernelspecs::conda_envs(search)
         .into_iter()
-        .find(|prefix| kernelspecs::conda_name(prefix) == NAME)
+        .filter(|prefix| kernelspecs::conda_name(prefix) == NAME)
+        .collect();
+    folders.sort_unstable();
+    folders
 }
 
 /// A name or a match with the pin does not give Sandhill permission to
@@ -168,7 +171,7 @@ pub(super) fn can_repair(record_path: &Path, prefix: &Path) -> bool {
 }
 
 fn repair_target(search: &Search, record_path: &Path) -> Option<PathBuf> {
-    kernelspecs::conda_envs(search)
+    pin_folders(search)
         .into_iter()
         .find(|prefix| can_repair(record_path, prefix))
 }
@@ -291,7 +294,9 @@ pub(crate) fn readiness(
     use GuidedPythonPinState::*;
     let platform = platform();
     let repair = repair_target(search, record_path);
-    let installed = repair.clone().or_else(|| found_pin(search));
+    let installed = repair
+        .clone()
+        .or_else(|| pin_folders(search).into_iter().next());
     let folder = installed
         .clone()
         .or_else(|| python::find_tool(search).map(|(_, root)| root.join("envs").join(NAME)));
@@ -302,7 +307,6 @@ pub(crate) fn readiness(
     let pinned = installed.as_deref().and_then(|prefix| {
         found.iter().find(|k| {
             !k.duplicate
-                && k.env.as_deref() == Some(NAME)
                 && kernelspecs::program(&k.dir.kernelspec, search)
                     .and_then(|path| path.parent()?.parent().map(Path::to_path_buf))
                     .is_some_and(|at| kernelspecs::canonical(&at) == kernelspecs::canonical(prefix))
@@ -381,9 +385,11 @@ pub(crate) struct RunContext {
     pub protection_confirmed: bool,
     pub needs_openmp_repair: bool,
     pub sccoda: GuidedScCodaState,
+    pub shared_pin_name: bool,
+    pub made_by_sandhill: bool,
 }
 
-pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
+pub(crate) fn run_context(search: &Search, record: &Path, kernel: &str) -> RunContext {
     let inspected = kernelspecs::discover(search)
         .into_iter()
         .find(|found| found.dir.kernel_name == kernel && is_python(found))
@@ -397,6 +403,9 @@ pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
             guided_sccoda::requested(&probe.prefix),
             &sccoda_problems(&probe.prefix, Some(probe)),
         )
+    });
+    let shared_pin_name = inspected.as_ref().is_some_and(|probe| {
+        probe.prefix.file_name().is_some_and(|name| name == NAME) && pin_folders(search).len() > 1
     });
     RunContext {
         tested: TESTED,
@@ -412,6 +421,11 @@ pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
             }),
         pinned_prefix: pinned.map(|probe| probe.prefix.clone()),
         sccoda,
+        shared_pin_name,
+        made_by_sandhill: shared_pin_name
+            && inspected
+                .as_ref()
+                .is_some_and(|probe| can_repair(record, &probe.prefix)),
     }
 }
 
@@ -443,7 +457,7 @@ pub(super) fn install_plan(
             .context("Sandhill can repair only the sandhill-omicverse environment it made.")?
     } else {
         ensure!(
-            found_pin(search).is_none(),
+            pin_folders(search).is_empty(),
             "{NAME} already exists on this computer."
         );
         root.join("envs").join(NAME)

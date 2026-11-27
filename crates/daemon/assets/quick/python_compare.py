@@ -306,21 +306,21 @@ def sc_compare_python(request, context, figures):
             index=ordered, columns=cell_types, fill_value=0,
         )
         sizes = {condition: sum(assigned[name] == condition for name in ordered) for condition in conditions}
-        short = [f"{name} has {n}" for name, n in sizes.items() if n < 2]
+        short = [sample_shortfall(n, name) for name, n in sizes.items() if n < 2]
         global_reason = ("Comparing conditions needs at least 2 samples in each condition. "
-                         + ", ".join(short) + ".") if short else None
+                         + " ".join(short)) if short else None
         rows = []
         for label, folder in zip(cell_types, compare_names(cell_types, 255)):
             keep = set(counts.index[counts[label] >= min_cells])
             retained = {condition: sum(assigned[name] == condition for name in keep) for condition in conditions}
-            reasons = [f"only {n} {condition} {'sample has' if n == 1 else 'samples have'} {min_cells} or more of them"
+            reasons = [sample_shortfall(n, condition, min_cells)
                        for condition, n in retained.items() if n < 2]
-            reason = global_reason or ("; ".join(reasons) if reasons else None)
+            reason = global_reason or (" ".join(reasons) if reasons else None)
             rows.append(dict(cell_type=label, folder=folder, compared=reason is None, reason=reason,
                              cells=int(counts[label].sum()), samples=retained,
                              left_out=[s["name"] for s in samples if s["name"] not in keep], comparisons=[]))
             if reason and not global_reason:
-                facts["checks"].append(check("warning", f"{label}: {reason}."))
+                facts["checks"].append(check("warning", f"Could not compare {label}. {reason}"))
 
         compared = sum(row["compared"] for row in rows)
         paths, tables, volcanoes, designs = [], [], [], []
@@ -380,18 +380,22 @@ def sc_compare_python(request, context, figures):
 
     if global_reason:
         status = "shares_only"
-        sentence = (f"{global_reason} With one sample, a difference between conditions can't be told apart "
-                    "from a difference between samples. The figure shows each sample's share of each cell type.")
+        sentence = global_reason
+        if 1 in sizes.values():
+            sentence += (" With one sample, a difference between conditions can't be told apart "
+                         "from a difference between samples.")
+        sentence += " The figure shows each sample's share of each cell type."
         facts["checks"].insert(0, check("fail", sentence))
     elif not compared:
         status = "no_eligible_cell_types"
-        sentence = f"None of the {len(rows):,} cell types kept at least 2 samples in every condition."
+        sentence = "No cell type kept at least 2 samples in every condition."
     else:
         status = "compared"
         best = max([row for row in records if row["comparison"] is not None], key=lambda row: row["higher"] + row["lower"])
         if best["higher"] + best["lower"]:
             sentence = (f"In {compared:,} of {len(rows):,} cell types: most changed in {best['cell_type']} "
-                        f"for {best['comparison']} ({best['higher']:,} genes higher, {best['lower']:,} lower).")
+                        f"for {best['comparison']} ({counted(best['higher'], 'gene', 'genes')} higher, "
+                        f"{counted(best['lower'], 'gene', 'genes')} lower).")
         else:
             sentence = f"Compared {compared:,} of {len(rows):,} cell types. No genes passed the cutoffs."
     facts.update(status=status, reason=sentence if status != "compared" else None,

@@ -87,6 +87,95 @@ fn rows(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
+pub(super) fn methods(done: &[&GuidedStep]) -> Vec<String> {
+    let mut runtimes = Vec::new();
+    let mut paragraphs = Vec::new();
+    let mut wrapper = false;
+    for step in done {
+        let python = &step.facts["python"];
+        let runtime = python["methods"].as_str().or_else(|| {
+            step.facts["methods"]
+                .as_str()
+                .or(step.methods.as_deref())
+                .and_then(|text| legacy_runtime(text, python))
+        });
+        if let Some(runtime) = runtime
+            && !runtimes.contains(&runtime)
+        {
+            runtimes.push(runtime);
+        }
+        let mut lines = Vec::new();
+        for text in [step.methods.as_deref(), step.facts["methods"].as_str()]
+            .into_iter()
+            .flatten()
+        {
+            let text = step_method(text.trim(), runtime, step.id);
+            if !text.is_empty() && !lines.contains(&text) {
+                lines.push(text);
+            }
+        }
+        if !lines.is_empty() {
+            paragraphs.push(lines.join(" "));
+        }
+        wrapper |= python["omicverse_privacy"] == "protection_not_confirmed";
+    }
+    runtimes
+        .into_iter()
+        .chain(
+            wrapper.then_some("Protection not confirmed for this kernel during the recorded run."),
+        )
+        .map(str::to_owned)
+        .chain(paragraphs)
+        .collect()
+}
+
+const LEGACY_READ: &str = "Read filtered 10x matrices with Scanpy in ";
+
+/// Older records kept the setup and the step's description in one string.
+fn legacy_runtime<'a>(text: &'a str, python: &Value) -> Option<&'a str> {
+    let text = text.strip_prefix(LEGACY_READ).unwrap_or(text);
+    let version = python["python_version"].as_str()?;
+    let omicverse = python["omicverse_version"].as_str()?;
+    let tail = text.strip_prefix(&format!(
+        "Python {version}, CPU mode, with OmicVerse {omicverse}."
+    ))?;
+    let environment = if python["pinned"] == true {
+        Some("Sandhill's pinned sandhill-omicverse")
+    } else {
+        python["environment"].as_str()
+    };
+    let tail = environment
+        .and_then(|name| tail.strip_prefix(&format!(" Environment: {name}.")))
+        .unwrap_or(tail);
+    let privacy = tail.trim_start();
+    let tail = if privacy.starts_with("Sandhill blocked OmicVerse’s location lookup")
+        || privacy.starts_with("Sandhill blocked the known OmicVerse usage report")
+        || privacy.starts_with("Sandhill could not confirm OmicVerse usage reporting")
+    {
+        privacy.find('.').map_or(tail, |end| &privacy[end + 1..])
+    } else {
+        tail
+    };
+    Some(&text[..text.len() - tail.len()])
+}
+
+fn step_method<'a>(text: &'a str, runtime: Option<&str>, id: GuidedStepId) -> &'a str {
+    let Some(runtime) = runtime else { return text };
+    if let Some(method) = text.strip_prefix(runtime) {
+        return method.trim();
+    }
+    match text
+        .strip_prefix(LEGACY_READ)
+        .and_then(|m| m.strip_prefix(runtime))
+    {
+        Some(method) if method.trim().is_empty() && id == GuidedStepId::Samples => {
+            "Scanpy read the filtered 10x matrices and counted cells and genes in each sample."
+        }
+        Some(method) => method.trim(),
+        None => text,
+    }
+}
+
 fn compare(out: &mut String, step: &GuidedStep) {
     pictures(
         out,
@@ -211,7 +300,7 @@ pub(crate) fn render_python(
             .and_then(|name| Some((direct_kernel(search, &name)?, name)))
             .context("Choose a direct Python kernel for the report, or make sandhill-omicverse on R and Python.")?
     };
-    let context = guided_python::run_context(search, &kernel);
+    let context = guided_python::run_context(search, record, &kernel);
     if context.needs_openmp_repair {
         bail!(
             "Use Check and Repair on R and Python for sandhill-omicverse before making the HTML."
