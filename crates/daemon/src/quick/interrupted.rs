@@ -123,16 +123,25 @@ fn write(path: &Path, marker: &Marker) -> Result<()> {
     crate::files::write_atomic(path, &serde_json::to_vec(marker)?)
 }
 
+struct Current {
+    record: PathBuf,
+    marker: PathBuf,
+}
+
 /// The marker of the job this worker process runs.
-static CURRENT: Mutex<Option<PathBuf>> = Mutex::new(None);
+static CURRENT: Mutex<Option<Current>> = Mutex::new(None);
 
 /// Removes the marker when the install ends, however it ends.
 pub(super) struct Guard(PathBuf);
 
 impl Drop for Guard {
     fn drop(&mut self) {
+        // Keep cleanup under the same lock as the snapshot read and write.
+        let mut current = CURRENT.lock().unwrap();
+        if current.as_ref().is_some_and(|job| job.marker == self.0) {
+            *current = None;
+        }
         let _ = fs::remove_file(&self.0);
-        *CURRENT.lock().unwrap() = None;
     }
 }
 
@@ -226,21 +235,25 @@ pub(super) fn begin(record: &Path, job: &Job) -> Result<Option<Guard>> {
     };
     fs::create_dir_all(dir(record))?;
     let path = path(record, &marker.id)?;
+    let mut current = CURRENT.lock().unwrap();
     write(&path, &marker)?;
-    *CURRENT.lock().unwrap() = Some(path.clone());
+    *current = Some(Current {
+        record: record.to_path_buf(),
+        marker: path.clone(),
+    });
     Ok(Some(Guard(path)))
 }
 
 /// A step-3 snapshot was begun (its pending folder); an interruption can
 /// be undone from it. The lock is held across reading and writing the
 /// marker, so two snapshots begun at once both stay on it.
-pub(super) fn note_snapshot(pending: &Path) {
+pub(super) fn note_snapshot(record: &Path, pending: &Path) {
     let current = CURRENT.lock().unwrap();
-    if let Some(path) = current.as_ref()
-        && let Some(mut marker) = read(path)
+    if let Some(job) = current.as_ref().filter(|job| job.record == record)
+        && let Some(mut marker) = read(&job.marker)
     {
         marker.undo.push(pending.to_path_buf());
-        let _ = write(path, &marker);
+        let _ = write(&job.marker, &marker);
     }
 }
 
@@ -439,9 +452,13 @@ mod tests {
         assert!(list(&record).is_empty());
         let pending = dir.path().join("undo/.pending-x");
         fs::create_dir_all(&pending).unwrap();
-        note_snapshot(&pending);
+        let other_record = dir.path().join("other").join(record::FILE);
+        note_snapshot(&other_record, &pending);
+        assert!(markers(&record)[0].undo.is_empty());
+        note_snapshot(&record, &pending);
         assert!(markers(&record)[0].undo.contains(&pending));
         drop(guard);
+        note_snapshot(&record, &pending);
         assert!(markers(&record).is_empty());
         // Jobs that make nothing to finish or undo leave no marker.
         assert!(begin(&record, &Job::Remove(Vec::new())).unwrap().is_none());

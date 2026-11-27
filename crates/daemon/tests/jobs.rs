@@ -19,10 +19,17 @@ use sandhill_proto::{Call, JobSpec, TERMINAL_JOB, TerminalExit, TerminalInfo};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Busy for a few seconds, so its CPU can be measured, then fails.
-const BUSY: &str = r#"echo "start $1 in $(pwd)"
-end=$(( $(date +%s) + 3 ))
-while [ "$(date +%s)" -lt "$end" ]; do :; done
+/// Stays alive for metrics and restart/stop until this test lets it finish.
+const WAIT_FOR_RELEASE: &str = r#"echo "start $1 in $(pwd)"
+deadline=$((SECONDS + 90))
+: > .test-job-started
+until [ -f .finish-test-job ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+        echo "The test didn't release the job."
+        exit 124
+    fi
+    sleep 0.1
+done
 echo "done"
 exit 3
 "#;
@@ -95,15 +102,17 @@ async fn jobs_run_in_the_background() {
     let (_daemon, mut client) = start(&root.join("state")).await;
     let project_path = project.to_string_lossy().into_owned();
 
-    let script = project.join("busy.sh");
-    std::fs::write(&script, BUSY).unwrap();
+    let script = project.join("waiting.sh");
+    let release = project.join(".finish-test-job");
+    let ready = project.join(".test-job-started");
+    std::fs::write(&script, WAIT_FOR_RELEASE).unwrap();
     let spec = job(Some(&script), Some("lane1"));
     let busy = client
         .start_job(spec.clone(), Some(&project_path))
         .await
         .unwrap();
     assert_eq!(busy.kind, TERMINAL_JOB);
-    assert_eq!(busy.title, "busy.sh");
+    assert_eq!(busy.title, "waiting.sh");
     assert_eq!(busy.job, Some(spec));
     assert!(busy.running);
     // On a Mac, the Mac stays awake while it runs.
@@ -121,19 +130,23 @@ async fn jobs_run_in_the_background() {
     }
 
     // Its CPU and memory, the CPU once it has been measured twice.
-    let mut usage = None;
-    for _ in 0..20 {
-        let stats = client.system_stats(None).await.unwrap();
-        usage = stats.jobs.into_iter().find(|j| j.terminal == busy.id);
-        if usage.as_ref().is_some_and(|u| u.cpu.is_some()) {
-            break;
+    let usage = tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let stats = client.system_stats(None).await.unwrap();
+            if let Some(usage) = stats.jobs.into_iter().find(|j| j.terminal == busy.id)
+                && usage.cpu.is_some()
+            {
+                return usage;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
-    }
-    let usage = usage.expect("system_stats did not list the job");
+    })
+    .await
+    .expect("system_stats did not show the job with a CPU measurement");
     assert!(usage.rss > 0, "{usage:?}");
     assert!(usage.cpu.is_some_and(|cpu| cpu >= 0.0), "{usage:?}");
 
+    std::fs::write(&release, b"").unwrap();
     let (log, exit) = finish(&mut client, &busy.id).await;
     assert!(
         log.contains(&format!("start lane1 in {}", project.display())),
@@ -146,7 +159,9 @@ async fn jobs_run_in_the_background() {
     let stats = client.system_stats(None).await.unwrap();
     assert!(!stats.jobs.iter().any(|j| j.terminal == busy.id));
 
-    // Running it again keeps its log; stopping it keeps the job.
+    // Keep the restarted job waiting until Stop reaches it.
+    std::fs::remove_file(release).unwrap();
+    std::fs::remove_file(&ready).unwrap();
     let again: TerminalInfo = client
         .call(Call::RestartTerminal {
             terminal: busy.id.clone(),
@@ -159,6 +174,13 @@ async fn jobs_run_in_the_background() {
         .unwrap();
     assert!(again.running);
     assert!(again.started_ms >= ended.started_ms);
+    tokio::time::timeout(TIMEOUT, async {
+        while !ready.is_file() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the restarted script did not start");
     client.stop_terminal(&busy.id).await.unwrap();
     let stopped = tokio::time::timeout(TIMEOUT, async {
         loop {
@@ -172,7 +194,8 @@ async fn jobs_run_in_the_background() {
     .await
     .expect("the job did not stop");
     let exit = stopped.exit.unwrap();
-    assert!(exit.code != Some(3), "{exit:?}");
+    // The login shell can report a hangup as its own exit code.
+    assert!(!matches!(exit.code, Some(0 | 3 | 124)), "{exit:?}");
     assert!(exit.ended_ms >= again.started_ms);
 
     // A command line runs in the user's shell.

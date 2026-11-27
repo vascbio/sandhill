@@ -231,7 +231,7 @@ pub(super) fn begin(record_path: &Path, title: String, tracks: Vec<Track>) -> Re
         &pending.dir.path().join(PENDING),
         &serde_json::to_vec(&(&pending.id, &pending.snapshot))?,
     )?;
-    super::interrupted::note_snapshot(pending.dir.path());
+    super::interrupted::note_snapshot(record_path, pending.dir.path());
     Ok(pending)
 }
 
