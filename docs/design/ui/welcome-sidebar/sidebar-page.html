@@ -126,7 +126,7 @@
   </header>
 
   <h2>What is wrong today</h2>
-  <p class="how">Today's column, drawn from <code>app/src/welcome/mod.rs</code>, with This Mac connected and a server, lab-gpu, not connected. Left: all of it. Right: the same column in a window 600 points high.</p>
+  <p class="how">Today's column, drawn from <code>app/src/welcome/mod.rs</code>, with This Mac connected and a server, lab-gpu, not connected: all of it, and the same column in a window 600 points high.</p>
   <div class="szs">
     <figure class="gx-figure"><div class="gx-frame"><div data-draw="today-full"></div></div><figcaption>All of it</figcaption></figure>
     <figure class="gx-figure"><div class="gx-frame"><div data-draw="today-600"></div></div><figcaption>600 high: Agents, Skills, Connectors and Usage are below the fold</figcaption></figure>
@@ -150,7 +150,16 @@
   </gx-wide>
 
   <h2>Three directions</h2>
-  <p class="how">Each column below shows the same state, This Mac connected and lab-gpu not, with Agents open, so only the organisation differs. “Hidden at 600” counts the rows out of sight in a window 600 points high, at General's usual Interface size (14), with two devices. A larger Interface size makes every row taller, and each extra server adds a row.</p>
+  <p class="how">Today's column and the three designs, side by side and whole, in the same state: This Mac connected, lab-gpu not, Agents open. Only the organisation differs.</p>
+  <gx-wide>
+    <div class="szs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="all-today"></div></div><figcaption>Today</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="all-a"></div></div><figcaption>A. Named groups, same pages</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="all-b"></div></div><figcaption>B. Fewer rows</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="all-c"></div></div><figcaption>C. Each device holds its pages</figcaption></figure>
+    </div>
+  </gx-wide>
+  <p class="how">Below, each design in a window 600 points high, as on a MacBook. “Hidden at 600” counts the rows out of sight there, at General's usual Interface size (14), with two devices. A larger Interface size makes every row taller, and each extra server adds a row.</p>
   <gx-wide>
     <div class="gx-options" style="--gx-option-min:300px">
       <section data-question="Q-A" data-choice="A">
@@ -303,13 +312,13 @@
   <h2>The bottom group's name</h2>
   <p class="how">All three directions end with the group that holds General. Sandhill → Settings… (⌘,) opens General, so “Settings” matches the menu people already use. “Manage” is what you chose before.</p>
   <div class="gx-options" style="--gx-option-min:300px">
-    <section data-question="Q-B" data-choice="Settings"><span class="gx-ribbon">Recommended</span><h3>A. Settings</h3><div class="gx-frame"><div data-draw="name-settings"></div></div></section>
-    <section data-question="Q-B" data-choice="Manage"><h3>B. Manage, as today</h3><div class="gx-frame"><div data-draw="name-manage"></div></div></section>
+    <section data-question="Q-B" data-choice="Settings"><span class="gx-ribbon">Recommended</span><h3>Settings</h3><div class="gx-frame"><div data-draw="name-settings"></div></div></section>
+    <section data-question="Q-B" data-choice="Manage"><h3>Manage, as today</h3><div class="gx-frame"><div data-draw="name-manage"></div></div></section>
   </div>
   <gx-question tag="Q-B" title="What should the group that holds General be called?">
     <p>Drawn here in direction B. The name is the same question in A and C.</p>
-    <gx-choice value="Settings" recommended>A. Settings</gx-choice>
-    <gx-choice value="Manage">B. Manage, as today</gx-choice>
+    <gx-choice value="Settings" recommended>Settings</gx-choice>
+    <gx-choice value="Manage">Manage, as today</gx-choice>
   </gx-question>
 
   <h2>Build it?</h2>
@@ -519,9 +528,13 @@ var W = (function () {
     'today-full': function () { return sideOnly(today(D2)); },
     'today-600': function () { return sideOnly(today(D2), 600); },
     'pick-ready': PICK.ready, 'pick-files': PICK.files, 'pick-agents': PICK.agents, 'pick-res': PICK.res, 'pick-trust': PICK.trust,
-    'cmp-a': function () { return sideOnly(dirA(D2)); },
-    'cmp-b': function () { return sideOnly(dirB(D2)); },
-    'cmp-c': function () { return sideOnly(dirC(C2)); },
+    'all-today': function () { return sideOnly(today(D2)); },
+    'all-a': function () { return sideOnly(dirA(D2)); },
+    'all-b': function () { return sideOnly(dirB(D2)); },
+    'all-c': function () { return sideOnly(dirC(C2)); },
+    'cmp-a': function () { return sideOnly(dirA(D2), 600); },
+    'cmp-b': function () { return sideOnly(dirB(D2), 600); },
+    'cmp-c': function () { return sideOnly(dirC(C2), 600); },
     'a-main': function () { return win(dirA(D2), agentsToday(), 780); },
     'a-first': function () { return win(dirA(F1), setup(), 600); },
     'a-600': function () { return win(dirA(D2), agentsToday(), 600); },
