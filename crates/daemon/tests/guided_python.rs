@@ -1,6 +1,8 @@
 //! The Python Guide, through a separate daemon and real ipykernel.
 
 mod common;
+#[path = "guided_python/phase_two.rs"]
+mod phase_two;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

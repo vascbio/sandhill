@@ -17,9 +17,15 @@ pub(super) const SCRIPT: &str = concat!(
     "\n",
     include_str!("../../assets/quick/quick.py"),
     "\n",
+    include_str!("../../assets/quick/python_figures.py"),
+    "\n",
     include_str!("../../assets/quick/python_quality.py"),
     "\n",
     include_str!("../../assets/quick/python_quality_plots.py"),
+    "\n",
+    include_str!("../../assets/quick/python_normalise.py"),
+    "\n",
+    include_str!("../../assets/quick/python_clusters.py"),
 );
 
 /// JSON strings are also Python string literals.

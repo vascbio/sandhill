@@ -102,7 +102,9 @@ def runtime(context, *, samples=True):
             f"Protection not confirmed for this kernel ({kernel_name}): its launcher may drop "
             "Sandhill's OmicVerse block. The methods will say so.",
         ))
-    methods = f"Read filtered 10x matrices with Scanpy in Python {python_version}, CPU mode, with OmicVerse {version}."
+    methods = f"Python {python_version}, CPU mode, with OmicVerse {version}."
+    if samples:
+        methods = "Read filtered 10x matrices with Scanpy in " + methods
     if pinned:
         methods += " Environment: Sandhill's pinned sandhill-omicverse."
     elif environment:
@@ -267,6 +269,10 @@ def sandhill_quick(request_json, token, context_json, figures_json="null"):
             result = sc_read(request["samples"], context)
         elif request["action"] == "sc_quality_python":
             result = sc_quality_python(request, context, json.loads(figures_json))
+        elif request["action"] == "sc_normalise_python":
+            result = sc_normalise_python(request, context, json.loads(figures_json))
+        elif request["action"] == "sc_cluster_python":
+            result = sc_cluster_python(request, context, json.loads(figures_json))
         else:
             raise GuideProblem("This step is not available in Python yet.")
     except GuideProblem as error:

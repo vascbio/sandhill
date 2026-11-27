@@ -1293,6 +1293,24 @@ pub enum QuickRequest {
         #[serde(default = "default_sc_python_output")]
         output: String,
     },
+    /// Shift-log normalisation, Pearson variable genes, PCA and optional Harmony.
+    ScNormalisePython {
+        #[serde(default = "default_sc_python_output")]
+        input: String,
+        #[serde(default)]
+        settings: crate::ScPythonNormalisation,
+        #[serde(default = "default_sc_python_normalised")]
+        output: String,
+    },
+    /// Neighbours, UMAP, Leiden, the optional stability curve and cell-cycle scores.
+    ScClusterPython {
+        #[serde(default = "default_sc_python_normalised")]
+        input: String,
+        #[serde(default)]
+        settings: crate::ScPythonClustering,
+        #[serde(default = "default_sc_python_clustered")]
+        output: String,
+    },
     /// Single-cell, "Clusters": from `input` (`results/sc_filtered.rds`),
     /// scop's `RunStandardWorkflow` (or `RunIntegration` with Harmony):
     /// normalising, variable genes, PCA (an elbow plot), neighbours,
@@ -1388,6 +1406,14 @@ pub enum QuickRequest {
 
 fn default_sc_python_output() -> String {
     crate::SC_PYTHON_FILTERED.into()
+}
+
+fn default_sc_python_normalised() -> String {
+    crate::SC_PYTHON_NORMALISED.into()
+}
+
+fn default_sc_python_clustered() -> String {
+    crate::SC_PYTHON_CLUSTERED.into()
 }
 
 fn default_sc_compared() -> String {

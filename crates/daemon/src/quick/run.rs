@@ -12,7 +12,8 @@ use sandhill_proto::{
     GuidedLanguage, GuidedOutcome, GuidedStepId, Known, QuickColumn, QuickComparison, QuickDeBatch,
     QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch,
     QuickProblem, QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind,
-    QuickValues, SC_PYTHON_FILTERED, ScSample, hex,
+    QuickValues, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED, ScPythonClustering,
+    ScSample, hex,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -392,6 +393,50 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 output: sc_path(sc_write_at(&root, output, "h5ad")?)?,
             }
         }
+        QuickRequest::ScNormalisePython {
+            input,
+            settings,
+            output,
+        } => {
+            if settings.variable_genes == 0 || settings.dims == 0 {
+                bail!("Choose a positive number of variable genes and PCA dimensions.");
+            }
+            let (input, output) = sc_python_pair(
+                folder,
+                input,
+                SC_PYTHON_FILTERED,
+                output,
+                SC_PYTHON_NORMALISED,
+            )?;
+            QuickRequest::ScNormalisePython {
+                input,
+                settings: *settings,
+                output,
+            }
+        }
+        QuickRequest::ScClusterPython {
+            input,
+            settings,
+            output,
+        } => {
+            if let ScPythonClustering::Fixed { resolution } = settings
+                && (!resolution.is_finite() || *resolution <= 0.)
+            {
+                bail!("Choose a Leiden resolution greater than zero.");
+            }
+            let (input, output) = sc_python_pair(
+                folder,
+                input,
+                SC_PYTHON_NORMALISED,
+                output,
+                SC_PYTHON_CLUSTERED,
+            )?;
+            QuickRequest::ScClusterPython {
+                input,
+                settings: *settings,
+                output,
+            }
+        }
         QuickRequest::ScCluster {
             input,
             settings,
@@ -683,6 +728,25 @@ fn sc_path(path: PathBuf) -> Result<String> {
         .context("a file name in the analysis folder can't be read")
 }
 
+fn sc_python_pair(
+    folder: &Path,
+    input: &str,
+    expected_input: &str,
+    output: &str,
+    expected_output: &str,
+) -> Result<(String, String)> {
+    let root = folder.canonicalize()?;
+    if sc_relative(&root, input)? != expected_input
+        || sc_relative(&root, output)? != expected_output
+    {
+        bail!("This step reads {expected_input} and saves {expected_output}.");
+    }
+    Ok((
+        sc_path(sc_object(&root, input, "h5ad")?)?,
+        sc_path(sc_write_at(&root, output, "h5ad")?)?,
+    ))
+}
+
 fn sc_object_pair(
     root: &Path,
     input: &str,
@@ -741,6 +805,8 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             relative(output)?;
         }
         QuickRequest::ScCluster { input, output, .. }
+        | QuickRequest::ScNormalisePython { input, output, .. }
+        | QuickRequest::ScClusterPython { input, output, .. }
         | QuickRequest::ScNames { input, output, .. } => {
             relative(input)?;
             relative(output)?;
@@ -921,7 +987,10 @@ pub(crate) fn figure_target(
         (Step::Quality, QuickRequest::ScQuality { .. } | QuickRequest::ScQualityPython { .. }) => {
             ("quality-check", None)
         }
-        (Step::Clusters, QuickRequest::ScCluster { .. }) => ("clusters", None),
+        (Step::Normalise, QuickRequest::ScNormalisePython { .. }) => ("normalise", None),
+        (Step::Clusters, QuickRequest::ScCluster { .. } | QuickRequest::ScClusterPython { .. }) => {
+            ("clusters", None)
+        }
         (Step::Markers, QuickRequest::ScMarkers { .. }) => ("marker-genes", None),
         (Step::Names, QuickRequest::ScNames { .. }) => ("name-the-clusters", None),
         (Step::Compare, QuickRequest::ScCompare { .. }) => ("compare-conditions", None),
@@ -1349,6 +1418,8 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
         QuickRequest::ScRead { .. }
         | QuickRequest::ScQuality { .. }
         | QuickRequest::ScQualityPython { .. }
+        | QuickRequest::ScNormalisePython { .. }
+        | QuickRequest::ScClusterPython { .. }
         | QuickRequest::ScCluster { .. }
         | QuickRequest::ScNames { .. } => {
             result.sentence = sc_sentence(&reply)?;

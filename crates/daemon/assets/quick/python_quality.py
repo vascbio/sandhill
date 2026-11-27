@@ -1,8 +1,6 @@
 """The Python Guide's Quality check, called after the privacy bootstrap."""
 import functools
-import tempfile
 import warnings
-from unittest.mock import patch
 
 
 FINAL_MIN_GENES = 200
@@ -291,6 +289,7 @@ def run_omicverse_quality(ov, adata, mode, thresholds, doublets):
 
 def sc_quality_python(request, context, figures):
     facts = runtime(context, samples=False)
+    facts["methods"] = "Read filtered 10x matrices with Scanpy in " + facts["methods"]
     samples = request["samples"]
     cutoffs = request["cutoffs"]
     doublets = cutoffs["doublets"]
@@ -320,7 +319,7 @@ def sc_quality_python(request, context, figures):
         mads = cutoffs["mode"] == "mads"
         thresholds = {"mito_perc": cutoffs["max_mito"] / 100,
                       "nUMIs": cutoffs["min_counts"], "detected_genes": cutoffs["min_genes"]}
-        with quality_plot_style(ov):
+        with guide_plot_style(ov):
             try:
                 with trace.observe() if doublets else contextlib.nullcontext():
                     filtered = run_omicverse_quality(ov, adata, "mads" if mads else "seurat", thresholds, doublets)
@@ -356,14 +355,18 @@ def sc_quality_python(request, context, figures):
             rows, sentences = summarize_quality(adata.obs, samples, reasons, bounds, kept, cutoffs, calls, checks, np)
             save = all(row["kept"] for row in rows)
             output = Path(request["output"])
+            designs = []
             if figures:
                 progress("drawing figures")
-            saved_figures = publish_quality(output, filtered if save else None, figures,
-                                            ov, adata.obs, reasons, rows, mads, ad, pd)
+                designs = [
+                    ("cell-quality-metrics", "Cell quality metrics", quality_violins(ov, adata.obs, rows, mads, ad)),
+                    ("filter-outcomes", "Quality check outcomes", quality_outcomes(ov, adata.obs, reasons, pd)),
+                ]
+            saved_figures = publish_guided_object(output, filtered if save else None, figures, designs)
 
     if saved_figures:
         with warnings.catch_warnings():
-            display_quality(output.parent.parent, saved_figures)
+            display_guide_figures(output.parent.parent, saved_figures)
     if save:
         sentences.append(f"Saved {output.name}.")
     method_text = {

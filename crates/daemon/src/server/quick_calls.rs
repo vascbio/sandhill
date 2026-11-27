@@ -743,17 +743,22 @@ impl Daemon {
         let root = PathBuf::from(projects::normalize(&project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
         let info = self.session_info(&session)?;
+        let python_step = match request {
+            QuickRequest::ScQualityPython { .. } => Some(GuidedStepId::Quality),
+            QuickRequest::ScNormalisePython { .. } => Some(GuidedStepId::Normalise),
+            QuickRequest::ScClusterPython { .. } => Some(GuidedStepId::Clusters),
+            _ => None,
+        };
         let single_cell = matches!(
             request,
             QuickRequest::ScRead { .. }
                 | QuickRequest::ScQuality { .. }
-                | QuickRequest::ScQualityPython { .. }
                 | QuickRequest::ScCluster { .. }
                 | QuickRequest::ScMarkers { .. }
                 | QuickRequest::ScNames { .. }
                 | QuickRequest::ScCompare { .. }
                 | QuickRequest::ScPathways { .. }
-        );
+        ) || python_step.is_some();
         let guide = root.join(sandhill_proto::GUIDED_RECORD).is_file()
             && (guided_step.is_some() || single_cell);
         let language = if guide {
@@ -781,12 +786,17 @@ impl Daemon {
                 info.project.as_deref() == root.to_str(),
                 "Start a Python session for this analysis first."
             );
-            let step = match request {
-                QuickRequest::ScRead { .. } => GuidedStepId::Samples,
-                QuickRequest::ScQualityPython { .. } => GuidedStepId::Quality,
-                QuickRequest::ScQuality { .. } => {
+            let step = match (python_step, &request) {
+                (Some(step), _) => step,
+                (_, QuickRequest::ScRead { .. }) => GuidedStepId::Samples,
+                (_, QuickRequest::ScQuality { .. }) => {
                     return quick_problem(
                         "Use the Python Quality check cutoffs for this analysis.".into(),
+                    );
+                }
+                (_, QuickRequest::ScCluster { .. }) => {
+                    return quick_problem(
+                        "Use the Python Clusters settings for this analysis.".into(),
                     );
                 }
                 _ => {
@@ -801,10 +811,7 @@ impl Daemon {
             );
             Some(step)
         } else {
-            ensure!(
-                !matches!(request, QuickRequest::ScQualityPython { .. }),
-                "This Quality check needs a Python analysis."
-            );
+            ensure!(python_step.is_none(), "This step needs a Python analysis.");
             guided_step
         };
         let resolved = match run::resolve(&root, &request) {

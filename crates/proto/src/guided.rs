@@ -781,6 +781,38 @@ impl Default for ScPythonCutoffs {
 }
 
 pub const SC_PYTHON_FILTERED: &str = "results/sc_filtered.h5ad";
+pub const SC_PYTHON_NORMALISED: &str = "results/sc_normalised.h5ad";
+pub const SC_PYTHON_CLUSTERED: &str = "results/sc_clustered.h5ad";
+
+/// The Python Guide computes PCA once, before trying clustering settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScPythonNormalisation {
+    pub variable_genes: u32,
+    pub dims: u32,
+    pub integrate: bool,
+}
+
+impl Default for ScPythonNormalisation {
+    fn default() -> Self {
+        Self {
+            variable_genes: 2000,
+            dims: 50,
+            integrate: false,
+        }
+    }
+}
+
+/// How the Python Guide chooses the Leiden resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum ScPythonClustering {
+    #[default]
+    Automatic,
+    Fixed {
+        resolution: f64,
+    },
+}
 
 /// How the clusters are found: PCA dimensions used, the clustering
 /// resolution, and whether samples are joined with Harmony first.
