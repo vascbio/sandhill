@@ -1,7 +1,9 @@
 //! Work a press starts runs to its end, though the press's own change draws
 //! again the part of the page that drew the button (`crate::tasks`): nsh
 //! ends a task with the owner it was started under, and a press runs under
-//! that part. Each case here hung or showed old data before:
+//! that part. Each case here hung, did nothing or showed old data before:
+//! - Open Folder… on an empty Recent opens the folder chosen (the press
+//!   turns Welcome to This Mac's page, drawing Recent away);
 //! - Recent, chosen from another page, reads each device's projects again;
 //! - a device tab on Agents connects the server, which ends in Connected or
 //!   in why not, never in Connecting… for good;
@@ -117,9 +119,12 @@ fn pressed_work_runs_to_its_end() {
         serde_json::json!([SERVER]).to_string(),
     )
     .unwrap();
-    // A folder with a file, for the chooser; a project opened later.
+    // A folder with a file, for the chooser; a folder opened from Recent;
+    // a project opened later.
     std::fs::create_dir_all(home.join("data")).unwrap();
     std::fs::write(home.join("data/counts.tsv"), "gene\tA\n").unwrap();
+    let first = root.join("projects/atac");
+    std::fs::create_dir_all(&first).unwrap();
     let project = root.join("projects/gbm");
     std::fs::create_dir_all(&project).unwrap();
     let ssh = root.join("ssh");
@@ -161,6 +166,19 @@ fn pressed_work_runs_to_its_end() {
     // Nothing is recent yet, so Welcome turned to Start an Analysis once
     // it had read This Mac's projects.
     app.wait_for_within("text:What do you have?", long).unwrap();
+
+    // ---- Open Folder… on an empty Recent opens the folder chosen ----
+    app.press("id:page-projects").unwrap();
+    app.wait_for_within("id:recent-empty >> id:recent-open-folder", long)
+        .unwrap();
+    app.on_pick_paths(vec![first.clone()]).unwrap();
+    app.press("id:recent-open-folder").unwrap();
+    app.wait_for_within("text:Trust atac?", long)
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press("text:Open in Restricted Mode").unwrap();
+    app.wait_for_gone("text:Trust atac?", long).unwrap();
+    // The project window's Welcome button brings Welcome back.
+    app.press("id:welcome").unwrap();
 
     // ---- Recent reads the projects again when it is chosen ----
     app.press("id:page-general").unwrap();
