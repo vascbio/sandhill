@@ -22,6 +22,13 @@ pub(crate) fn sheets(file: &str) -> Result<Vec<String>> {
 /// Stage values for the Python kernel. The original file and sheet stay
 /// in the returned table and the temporary file lives only for the call.
 pub(crate) fn stage_sheet(file: &str, sheet: Option<&str>) -> Result<NamedTempFile> {
+    let rows = values(file, sheet)?;
+    let mut staged = tempfile::Builder::new().suffix(".json").tempfile()?;
+    serde_json::to_writer(staged.as_file_mut(), &rows)?;
+    Ok(staged)
+}
+
+pub(super) fn values(file: &str, sheet: Option<&str>) -> Result<Vec<Vec<Option<String>>>> {
     let mut book = open_workbook_auto(file).context("Could not read the workbook.")?;
     let cells = match sheet {
         Some(sheet) => book.worksheet_range(sheet),
@@ -30,8 +37,7 @@ pub(crate) fn stage_sheet(file: &str, sheet: Option<&str>) -> Result<NamedTempFi
             .context("The workbook has no sheets.")?,
     }
     .context("Could not read the selected sheet.")?;
-    let mut staged = tempfile::Builder::new().suffix(".json").tempfile()?;
-    let rows: Vec<Vec<_>> = cells
+    Ok(cells
         .rows()
         .map(|row| {
             row.iter()
@@ -41,7 +47,5 @@ pub(crate) fn stage_sheet(file: &str, sheet: Option<&str>) -> Result<NamedTempFi
                 })
                 .collect()
         })
-        .collect();
-    serde_json::to_writer(staged.as_file_mut(), &rows)?;
-    Ok(staged)
+        .collect())
 }

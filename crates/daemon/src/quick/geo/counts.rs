@@ -766,18 +766,7 @@ fn delimited(
 
 // ---------------------------------------------------------------- Excel
 
-fn xlsx(source: &Source, input: impl Read) -> Result<Table> {
-    workbook(input, |text, strings| {
-        let mut builder = Builder::new(source);
-        sheet_rows(text, strings, |fields| builder.row(fields))?;
-        builder.finish()
-    })
-}
-
-fn workbook<T>(
-    mut input: impl Read,
-    mut sheet: impl FnMut(&str, &[String]) -> Result<T>,
-) -> Result<T> {
+fn xlsx(source: &Source, mut input: impl Read) -> Result<Table> {
     let mut bytes = Vec::new();
     input
         .by_ref()
@@ -792,7 +781,7 @@ fn workbook<T>(
     let strings = shared_strings(&mut zip)?;
     let mut first_error = None;
     for path in sheet_paths(&mut zip)? {
-        match read_entry(&mut zip, &path).and_then(|text| sheet(&text, &strings)) {
+        match read_entry(&mut zip, &path).and_then(|text| sheet_table(source, &text, &strings)) {
             Ok(table) => return Ok(table),
             Err(err) => {
                 first_error.get_or_insert(err);
@@ -905,12 +894,9 @@ fn cell_text(cell: roxmltree::Node<'_, '_>, strings: &[String]) -> Result<String
     })
 }
 
-fn sheet_rows(
-    text: &str,
-    strings: &[String],
-    mut take_row: impl FnMut(&[String]) -> Result<()>,
-) -> Result<()> {
+fn sheet_table(source: &Source, text: &str, strings: &[String]) -> Result<Table> {
     let doc = roxmltree::Document::parse(text)?;
+    let mut builder = Builder::new(source);
     let mut fields: Vec<String> = Vec::new();
     for row in doc.descendants().filter(|n| n.has_tag_name("row")) {
         fields.clear();
@@ -927,30 +913,21 @@ fn sheet_rows(
         while fields.last().is_some_and(String::is_empty) {
             fields.pop();
         }
-        take_row(&fields)?;
+        builder.row(&fields)?;
     }
-    Ok(())
+    builder.finish()
 }
 
-/// Small sample sheets use the same cell and delimiter handling as count tables.
+/// Small text tables use the same delimiter handling as GEO counts.
 pub(in crate::quick) fn sample_sheet(name: &str, input: impl Read) -> Result<Vec<Vec<String>>> {
-    fn collect(rows: &mut Vec<Vec<String>>, fields: &[String]) -> Result<()> {
+    let mut rows = Vec::new();
+    delimited(input, name, |fields| {
         ensure!(rows.len() < 10_000, "The sample sheet has too many rows.");
         if fields.iter().any(|field| !field.is_empty()) {
             rows.push(fields.to_vec());
         }
         Ok(())
-    }
-    if name.ends_with(".xlsx") {
-        return workbook(input, |text, strings| {
-            let mut rows = Vec::new();
-            sheet_rows(text, strings, |fields| collect(&mut rows, fields))?;
-            ensure!(!rows.is_empty(), "The sheet is empty.");
-            Ok(rows)
-        });
-    }
-    let mut rows = Vec::new();
-    delimited(input, name, |fields| collect(&mut rows, fields))?;
+    })?;
     Ok(rows)
 }
 

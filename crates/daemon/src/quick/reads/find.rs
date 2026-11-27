@@ -11,7 +11,7 @@ use sandhill_proto::{
     ReadsSheet,
 };
 
-use crate::quick::{folder, geo};
+use crate::quick::{folder, geo, guide_workbook};
 
 pub(super) fn extension(path: &str) -> Option<&'static str> {
     let lower = path.to_ascii_lowercase();
@@ -360,12 +360,24 @@ pub(crate) fn read_sheet(path: &str) -> Result<ReadsSheet> {
         input.metadata()?.len() <= 5_000_000,
         "The sample sheet is larger than 5 MB."
     );
-    let lower = path.to_string_lossy().to_ascii_lowercase();
-    ensure!(
-        !lower.ends_with(".xls"),
-        "Save the sample sheet as .xlsx, CSV or TSV."
-    );
-    let mut rows = geo::counts::sample_sheet(&lower, input)?.into_iter();
+    let text_path = path
+        .to_str()
+        .context("Choose a sample sheet with a text path.")?;
+    let rows = if guide_workbook::is_excel(text_path) {
+        guide_workbook::values(text_path, None)?
+            .into_iter()
+            .map(|row| {
+                row.into_iter()
+                    .map(|cell| cell.unwrap_or_default().trim().to_owned())
+                    .collect::<Vec<_>>()
+            })
+            .filter(|row| row.iter().any(|cell| !cell.is_empty()))
+            .collect()
+    } else {
+        geo::counts::sample_sheet(&text_path.to_ascii_lowercase(), input)?
+    };
+    ensure!(rows.len() <= 10_000, "The sample sheet has too many rows.");
+    let mut rows = rows.into_iter();
     let headers = rows.next().context("The sample sheet is empty.")?;
     let keys: Vec<_> = headers
         .iter()
