@@ -1,0 +1,553 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Welcome's sidebar: three ways to organise it</title>
+<style>
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .why { margin: 0; padding-left: 18px; } .why li { margin: 5px 0; }
+  .szs { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; }
+  .szs > figure { margin: 0; min-width: 0; max-width: 100%; }
+  [data-draw] { width: max-content; margin: 0 auto; }
+  .tblwrap { overflow-x: auto; }
+  .tblwrap table { min-width: 640px; }
+  .tblwrap td, .tblwrap th { vertical-align: top; }
+  .old { color: var(--gx-muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+  .bad { color: var(--gx-bad); white-space: nowrap; }
+  .good { color: var(--gx-good); white-space: nowrap; }
+
+  /* ---- Sandhill as built (app/src/look.rs, welcome/mod.rs, welcome/widgets.rs), at Interface size 14 ---- */
+  .sh { --bg: #0a0a0a; --text: #fafafa; --mu: rgba(250,250,250,.85); --mu2: #a3a3a3; --line: #262626; --ac: #8dacd5; --onac: #142844;
+    --ok: #4ade80; --warn: #facc15; --err: #f87171; --chunk: #262626; --side: #121212; --wall: #171717;
+    --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08);
+    --capbg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12); --tabsh: 0 1px 2px rgba(10,10,10,.35);
+    --stripbg: rgba(10,10,10,.82);
+    color: var(--text); font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
+  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --mu: #737373; --mu2: #737373; --line: #e5e5e5; --ac: #142844; --onac: #ffffff;
+    --ok: #22c55e; --warn: #eab308; --err: #ef4444; --chunk: #f5f5f5; --side: #f7f7f7; --wall: #f0f0f0;
+    --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08);
+    --capbg: rgba(10,10,10,.055); --capon: #ffffff; --raised: #ffffff; --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10);
+    --stripbg: rgba(255,255,255,.82); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p, .sh h1, .sh h2, .sh h3, .sh ul, .sh li { margin: 0; padding: 0; font-size: inherit; line-height: inherit; color: inherit; font-weight: inherit; border: 0; }
+  .sh .ic { display: inline-block; flex: none; vertical-align: middle; }
+  .sh .mut { font-size: 12px; line-height: 16px; color: var(--mu); }
+  .sh .cap { font-size: 12px; line-height: 16px; font-weight: 600; }
+  .sh .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+  .sh .num { font-variant-numeric: tabular-nums; }
+  .sh .flex { flex: 1; min-width: 0; }
+
+  /* The Welcome window: sidebar on glass, solid page column, the title strip over both */
+  .wwin { width: 1036px; border-radius: 12px; background: var(--wall); box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 24px 60px rgba(0,0,0,.35); display: flex; overflow: hidden; position: relative; }
+  .sonly { width: 260px; border-radius: 12px; background: var(--wall); box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 16px 40px rgba(0,0,0,.30); display: flex; overflow: hidden; position: relative; }
+  .side { width: 260px; flex: none; background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; position: relative; }
+  .sonly .side { border-right: 0; }
+  .list { flex: 1; min-height: 0; overflow: hidden; padding: 43px 12px 8px; display: flex; flex-direction: column; gap: 2px; position: relative; }
+  .hd { flex: none; padding: 6px 8px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--mu); white-space: nowrap; }
+  .hd.mt { margin-top: 12px; }
+  .it { flex: none; display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 8px; border-radius: 6px; color: var(--mu); white-space: nowrap; }
+  .it.dev { color: var(--text); }
+  .it.on { background: var(--raised); box-shadow: var(--tabsh); color: var(--text); }
+  .it.sub { padding-left: 24px; }
+  .it .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .it .chev { display: inline-flex; color: var(--mu2); margin-left: 2px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; }
+  .dot.ok { background: var(--ok); }
+  .dot.off { border: 1px solid var(--mu); }
+  .thumb { position: absolute; right: 3px; width: 5px; border-radius: 3px; background: var(--mu2); opacity: .55; }
+  .brand { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px; }
+  .crane { width: 62px; height: 62px; display: block; background: url("data:image/png;base64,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") center / contain no-repeat; }
+  .ver { display: flex; gap: 5px; white-space: nowrap; } .ver b { font-weight: 600; } .ver span { color: var(--mu); }
+  .motto { font-size: 12px; line-height: 16px; color: var(--mu); text-align: center; white-space: nowrap; }
+  .main { flex: 1; min-width: 0; background: var(--bg); padding: 59px 28px 28px; overflow: hidden; }
+  .col { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 12px; }
+  .lights { position: absolute; left: 12px; top: 10px; display: flex; gap: 8px; z-index: 3; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; display: block; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .strip { position: absolute; top: 0; left: 260px; right: 0; height: 31px; background: var(--stripbg); z-index: 2; }
+  .theme { position: absolute; right: 7px; top: 3px; width: 25px; height: 25px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--mu2); }
+  .theme > span { display: inline-flex; } .theme .td { display: none; }
+  [data-gx-theme=light] .theme .tl { display: none; } [data-gx-theme=light] .theme .td { display: inline-flex; }
+  .sh .b { font-weight: 600; }
+  .act { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .act .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+
+  /* Page parts (widgets.rs) */
+  .phead { display: flex; flex-direction: column; gap: 6px; }
+  .ptitle { font-size: 26px; line-height: 32px; font-weight: 700; }
+  .pdet { font-size: 13px; line-height: 18px; color: var(--mu); }
+  .tabs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .tab { display: inline-flex; align-items: center; gap: 6px; height: 19px; padding: 0 8px; border-radius: 99px; font-size: 13px; color: var(--mu); white-space: nowrap; flex: none; }
+  .tab.on { background: var(--capon); box-shadow: var(--tabsh); color: var(--text); }
+  .tab .ic { color: var(--text); }
+  .track { display: inline-flex; align-items: center; gap: 1px; height: 23px; padding: 0 2px; border-radius: 99px; background: var(--capbg); flex: none; }
+  .bar2 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .rowx { display: flex; align-items: center; gap: 6px; }
+  .rowx .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ibtn { width: 19px; height: 19px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu2); flex: none; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 25px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chunk); color: var(--text); font-size: 13px; white-space: nowrap; flex: none; }
+  .btn.row { height: 19px; padding: 0 8px; }
+  .btn.pri { background: var(--ac); border-color: var(--ac); color: var(--onac); }
+  .brow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .sw { width: 28px; height: 16px; border-radius: 8px; background: var(--ac); position: relative; flex: none; display: inline-block; }
+  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .sw.off { background: var(--chunk); } .sw.off::after { right: auto; left: 2px; }
+  .cbx { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--mu2); display: inline-block; flex: none; position: relative; }
+  .cbx.on { background: var(--ac); border-color: var(--ac); }
+  .cbx.on::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid var(--onac); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .sgroup { display: flex; flex-direction: column; gap: 6px; }
+  .shd { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--mu); }
+  .box { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .srow { display: flex; align-items: center; gap: 12px; min-height: 27px; padding: 8px 12px; }
+  .box > * + * { border-top: 1px solid var(--line); }
+  .srow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .small { font-size: 12px; line-height: 16px; }
+  /* A page column on its own, for a part of a page */
+  .pagecut { width: 776px; background: var(--bg); border-radius: 12px; box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 16px 40px rgba(0,0,0,.28); padding: 20px 28px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .snip { width: 380px; background: var(--bg); border-radius: 12px; box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 10px 28px rgba(0,0,0,.25); padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .snip .lbl { font-size: 13px; line-height: 18px; font-weight: 600; }
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the coordinator">
+  <header>
+    <span class="gx-eyebrow">Sandhill · Welcome · the left column</span>
+    <h1>Welcome's sidebar: three ways to organise it</h1>
+    <p class="gx-lede">You said the groups in Welcome's left column don't seem well organised. Below: what is wrong with them today, then three ways to fix it, drawn at real size in the app's built look. Switch the page to Light to see the other theme.</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>14</b> rows today</span>
+      <span class="gx-chip"><b>8</b> of them under Manage</span>
+      <span class="gx-chip"><b>4</b> rows hidden on a MacBook</span>
+      <span class="gx-chip"><b>3</b> directions</span>
+      <span class="gx-chip"><b>3</b> questions</span>
+    </div>
+  </header>
+
+  <h2>What is wrong today</h2>
+  <p class="how">Today's column, drawn from <code>app/src/welcome/mod.rs</code>, with This Mac connected and a server, lab-gpu, not connected. Left: all of it. Right: the same column in a window 600 points high.</p>
+  <div class="szs">
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="today-full"></div></div><figcaption>All of it</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="today-600"></div></div><figcaption>600 high: Agents, Skills, Connectors and Usage are below the fold</figcaption></figure>
+  </div>
+  <ul class="why">
+    <li><b>Manage is eight rows of four different kinds</b>: this Mac's choices (General), upkeep of each device (Resources and Storage, On This Computer), safety (Trusted Folders), and four AI pages (Agents, Skills, Connectors, Usage) with nothing grouping them. The settled list in <code>docs/decisions/window.md</code> has only four rows under Manage. Skills, Connectors and Usage (2026-11-16) and On This Computer (2026-11-20) were each added by their own plan, and nobody looked at the column as a whole.</li>
+    <li><b>It is taller than the window on a MacBook.</b> Welcome opens half the screen high but never under 600 points. On any MacBook at its usual resolution, half the screen is less than 600, so Welcome opens at 600. The crane at the foot takes 149 points, leaving 451 for the rows. Today's rows need 570, so the last four are out of sight until you scroll. Each extra server pushes one more row out.</li>
+    <li><b>Some names don't say what they hold.</b> “On This Computer” also shows servers, and the page's title says “This Computer” on a server too. “Manage” says nothing about what is under it.</li>
+    <li><b>Pages about devices choose the device in five different ways</b> (below), and they remember three different “current” devices. One is the sidebar's, used by the agents' pages and Resources and Storage. R and Python keeps its own, and On This Computer keeps another. So “Open R and Python” in a server window sets the sidebar's device, but R and Python ignores it. It shows the device it showed last, which is This Mac at first. I found this by reading the code, not by running the app. The AI pane's links (Sign in on Agents, the usage line, Open Agents) don't say a device at all.</li>
+    <li><b>Where I disagree with moving R and Python:</b> it looks like upkeep, but people reach it mostly just before an analysis. The first run lands on it, and eight buttons across the app say “Open R and Python” when something blocks an analysis. It belongs near the top, so every direction except C keeps it under Start.</li>
+  </ul>
+  <h3>Five ways a page chooses its device today</h3>
+  <gx-wide>
+    <div class="szs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="pick-ready"></div></div><figcaption>R and Python: buttons, only when two devices are connected</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="pick-files"></div></div><figcaption>On This Computer: buttons</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="pick-agents"></div></div><figcaption>Agents, Skills, Connectors, Usage: tabs</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="pick-res"></div></div><figcaption>Resources and Storage: ticks, several at once</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="pick-trust"></div></div><figcaption>Trusted Folders: every device in one list</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h2>Three directions</h2>
+  <p class="how">Each column below shows the same state, This Mac connected and lab-gpu not, with Agents open, so only the organisation differs. “Hidden at 600” counts the rows out of sight in a window 600 points high, at General's usual Interface size (14), with two devices. A larger Interface size makes every row taller, and each extra server adds a row.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:300px">
+      <section data-question="Q-A" data-choice="A">
+        <h3>A. Named groups, same pages</h3>
+        <p class="how">Every page keeps its row. Manage splits into <b>AI</b> and <b>Settings</b>; On This Computer becomes Sandhill's Files.</p>
+        <div class="gx-frame"><div data-draw="cmp-a"></div></div>
+        <div class="gx-stats">
+          <div class="gx-stat"><small>Rows</small><b>14</b></div>
+          <div class="gx-stat"><small>Hidden at 600</small><b>4 rows</b></div>
+          <div class="gx-stat"><small>Decisions changed</small><b>3, names</b></div>
+        </div>
+      </section>
+      <section data-question="Q-A" data-choice="B">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>B. Fewer rows</h3>
+        <p class="how">Pages that belong together are joined. Skills, Connectors and Usage become <b>tabs inside Agents</b>. Sandhill's Files opens from Resources and Storage. Manage becomes <b>Settings</b>.</p>
+        <div class="gx-frame"><div data-draw="cmp-b"></div></div>
+        <div class="gx-stats">
+          <div class="gx-stat"><small>Rows</small><b>10</b></div>
+          <div class="gx-stat"><small>Hidden at 600</small><b>none</b></div>
+          <div class="gx-stat"><small>Decisions changed</small><b>5</b></div>
+        </div>
+      </section>
+      <section data-question="Q-A" data-choice="C">
+        <h3>C. Each device holds its pages</h3>
+        <p class="how">R and Python, Agents, and Resources and Storage sit <b>under the device they work on</b>. The device you choose opens. Only app-wide pages stay in Settings.</p>
+        <div class="gx-frame"><div data-draw="cmp-c"></div></div>
+        <div class="gx-stats">
+          <div class="gx-stat"><small>Rows</small><b>10</b></div>
+          <div class="gx-stat"><small>Hidden at 600</small><b>none</b></div>
+          <div class="gx-stat"><small>Decisions changed</small><b>7</b></div>
+        </div>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-A" title="Which way should Welcome's left column be organised?">
+    <p>I recommend B. It gives the calmest column, three short groups that all show on a MacBook, with the least to relearn. R and Python stays where the first run and the “Open R and Python” buttons expect it, and the device rows don't change. C answers “which device is this page about?” best, but it moves R and Python and the agents' on/off switches, and it drops acting on several devices at once in Resources and Storage. A is the smallest change, but it makes the column taller, so on a MacBook its last group is out of sight.</p>
+    <gx-choice value="A">A. Named groups, same pages<small>Clearer names, nothing moves between pages; taller, and its last group scrolls on a MacBook.</small></gx-choice>
+    <gx-choice value="B" recommended>B. Fewer rows<small>Ten rows in three groups, all on screen; four pages become tabs or are opened from another page.</small></gx-choice>
+    <gx-choice value="C">C. Each device holds its pages<small>The column shows which device a page is about; more of today's decisions change.</small></gx-choice>
+  </gx-question>
+
+  <h2>A. Named groups, same pages</h2>
+  <p class="how">The four AI pages get a group of their own, and what is left of Manage becomes Settings. No page changes inside, except that the Sandhill's Files page now names the device it shows.</p>
+  <div class="tblwrap"><table>
+    <thead><tr><th>Today</th><th>A</th></tr></thead>
+    <tbody>
+      <tr><td>Group <span class="old">Manage</span></td><td>Group <b>Settings</b>: General, Resources and Storage, Sandhill's Files, Trusted Folders</td></tr>
+      <tr><td>Agents, Skills, Connectors, Usage under Manage</td><td>New group <b>AI</b>: Agents, Skills, Connectors, Usage. Under it, “Usage” reads as the agents' usage without a new name.</td></tr>
+      <tr><td>Row <span class="old">On This Computer</span></td><td>Row <b>Sandhill's Files</b></td></tr>
+      <tr><td>Page title <span class="old">What Sandhill Has Put on This Computer</span></td><td><b>What Sandhill Has Put on This Mac</b> (or “on lab-gpu”: the device shown)</td></tr>
+    </tbody>
+  </table></div>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Two devices, Agents open"><figure class="gx-figure"><div class="gx-frame"><div data-draw="a-main"></div></div><figcaption>The whole column. The Agents page is today's</figcaption></figure></section>
+      <section data-tab="First run"><figure class="gx-figure"><div class="gx-frame"><div data-draw="a-first"></div></div><figcaption>The first time Sandhill runs, at 600 high: R and Python with its set-up steps. Settings is out of sight below</figcaption></figure></section>
+      <section data-tab="At 600 high"><figure class="gx-figure"><div class="gx-frame"><div data-draw="a-600"></div></div><figcaption>On a MacBook: the Settings group (General, Resources and Storage, Sandhill's Files, Trusted Folders) is below the fold. ⌘, still opens General</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+  <p class="how"><b>Settled decisions that change</b>, names only: the sidebar's list in <code>window.md</code>; “Welcome's Manage section starts with General” in <code>window.md</code> (Settings), which becomes “Settings”; and “Manage → What Sandhill Has Put on This Computer” in <code>devices.md</code>, which becomes “Settings → Sandhill's Files”. One new rule, the same in A and B: a page about one device shows the device chosen in Welcome, and a link from a project window or its AI pane brings that window's device.</p>
+
+  <h2>B. Fewer rows (recommended)</h2>
+  <p class="how">Two joins, both already half there in the app. The four agent pages are already built as one page with one row of device tabs. Joined, they become one page with four tabs. Resources and Storage already ends with a row that opens On This Computer. That row stays and the sidebar row goes, the way Explore a Table's row went on 2026-11-22: its page opens from Start an Analysis, with Start an Analysis selected.</p>
+  <div class="tblwrap"><table>
+    <thead><tr><th>Today</th><th>B</th></tr></thead>
+    <tbody>
+      <tr><td>Group <span class="old">Manage</span> (8 rows)</td><td>Group <b>Settings</b> (4 rows): General, Agents, Resources and Storage, Trusted Folders</td></tr>
+      <tr><td>Rows <span class="old">Skills</span>, <span class="old">Connectors</span>, <span class="old">Usage</span></td><td><b>Tabs inside Agents</b>: Agents · Skills · Connectors · Usage, beside the device tabs. Each tab is the old page, unchanged below</td></tr>
+      <tr><td>Row <span class="old">On This Computer</span></td><td>No row. Resources and Storage's last row, now called <b>Sandhill's Files</b>, opens it, and Resources and Storage stays selected</td></tr>
+      <tr><td>Page title <span class="old">What Sandhill Has Put on This Computer</span></td><td><b>What Sandhill Has Put on This Mac</b> (or “on lab-gpu”)</td></tr>
+      <tr><td>Device buttons on R and Python and the files page</td><td>The same device tabs as Agents, on every page about one device. All of them follow the device chosen in Welcome</td></tr>
+    </tbody>
+  </table></div>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Two devices, Agents open"><figure class="gx-figure"><div class="gx-frame"><div data-draw="b-main"></div></div><figcaption>Agents with its four tabs on the left and the device tabs on the right; below them, today's page</figcaption></figure></section>
+      <section data-tab="First run"><figure class="gx-figure"><div class="gx-frame"><div data-draw="b-first"></div></div><figcaption>The first run, at 600 high: everything shows</figcaption></figure></section>
+      <section data-tab="At 600 high"><figure class="gx-figure"><div class="gx-frame"><div data-draw="b-600"></div></div><figcaption>On a MacBook with two devices: everything shows. A third server pushes Trusted Folders below the fold</figcaption></figure></section>
+      <section data-tab="Inside: the Skills tab"><figure class="gx-figure"><div class="gx-frame"><div data-draw="b-skills"></div></div><figcaption>Skills is now a tab of Agents, and everything below the tabs is today's Skills page. The AI pane's usage line opens the Usage tab</figcaption></figure></section>
+      <section data-tab="Inside: Sandhill's Files"><figure class="gx-figure"><div class="gx-frame"><div data-draw="b-res"></div></div><figcaption>The foot of Resources and Storage: its last row opens the files page</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="b-files"></div></div><figcaption>The files page, with Resources and Storage still selected. Its title names the device, and a Back button at its foot returns, as on Explore a Table</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+  <p class="how"><b>Settled decisions that change</b>: the sidebar's list and “Manage section” in <code>window.md</code>; where What Sandhill Has Put on This Computer is reached, in <code>devices.md</code>; “Welcome → Skills”, “Welcome → Connectors” and Usage as “a Welcome page beside Agents” in <code>agents.md</code>, which become tabs of Agents. Plus the device rule above. Nothing about what any page does changes, and “Sign in on Agents”, approved on 2026-11-27, still names a row.</p>
+
+  <h2>C. Each device holds its pages</h2>
+  <p class="how">A device row opens to show the pages about that device. Choosing a device opens it and closes the others, as the title bar shows one device at a time. The pages lose their device buttons, and their titles name the device instead. The agents' tabs and the files page are joined as in B.</p>
+  <div class="tblwrap"><table>
+    <thead><tr><th>Today</th><th>C</th></tr></thead>
+    <tbody>
+      <tr><td>Start: Recent, Start an Analysis, <span class="old">R and Python</span></td><td>Start: Recent, Start an Analysis</td></tr>
+      <tr><td>R and Python, Agents, Resources and Storage as rows of their own</td><td>Under each device: <b>R and Python</b>, <b>Agents</b> (with Skills, Connectors, Usage as tabs), <b>Resources and Storage</b> (opening Sandhill's Files)</td></tr>
+      <tr><td>Group <span class="old">Manage</span></td><td>Group <b>Settings</b>: General, Trusted Folders</td></tr>
+      <tr><td>The agents' on/off switches, on Agents</td><td>On <b>General</b>, in its AI agents group: they are this Mac's choice for every device</td></tr>
+      <tr><td>Page titles <span class="old">Agents</span>, <span class="old">R and Python</span>…</td><td><b>Agents on This Mac</b>, <b>R and Python on lab-gpu</b>…</td></tr>
+      <tr><td>Resources and Storage: several devices ticked at once</td><td>One device at a time. The uninstall card still ticks devices</td></tr>
+    </tbody>
+  </table></div>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Two devices, Agents open"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-main"></div></div><figcaption>This Mac open, with Agents chosen under it. The page names the device and has no device tabs</figcaption></figure></section>
+      <section data-tab="First run"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-first"></div></div><figcaption>The first run, at 600 high: This Mac opens with R and Python chosen</figcaption></figure></section>
+      <section data-tab="At 600 high"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-600"></div></div><figcaption>On a MacBook with one device open: everything shows</figcaption></figure></section>
+      <section data-tab="Choosing lab-gpu"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-srv"></div></div><figcaption>Choosing lab-gpu opens it and closes This Mac, so lab-gpu moves up three rows under the pointer. Its pages show even before it connects</figcaption></figure></section>
+      <section data-tab="Inside: General's AI agents"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-general"></div></div><figcaption>The on/off switches move to General, beside its existing AI agents choice</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+  <p class="how"><b>Settled decisions that change</b>: the sidebar's list and “Manage section” in <code>window.md</code>; “Start → R and Python” in <code>window.md</code>; “Agents are turned on or off on Welcome → Agents” in <code>agents.md</code>, which moves to General; Skills, Connectors and Usage becoming tabs (<code>agents.md</code>); Resources and Storage acting on one device at a time (<code>window.md</code>, <code>devices.md</code>); and where the files page is reached (<code>devices.md</code>).</p>
+
+  <h2>Every way into Welcome, and where it lands</h2>
+  <p class="how">Each place in the app that opens a Welcome page, with the page and the device it shows. A red mark means the device can be the wrong one today.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Links into Welcome">
+        <div class="tblwrap"><table>
+          <thead><tr><th>From</th><th>Today</th><th>A</th><th>B</th><th>C</th></tr></thead>
+          <tbody>
+            <tr><td>Sandhill starts; the house button; Window → New Window; the last project closing</td><td>Recent, or Start an Analysis when nothing is recent · every device</td><td>Same</td><td>Same</td><td>Same</td></tr>
+            <tr><td>Title bar +, and the device menu's Open on Another Device…</td><td>The device's page · the window's device</td><td>Same</td><td>Same</td><td>Same; the device opens</td></tr>
+            <tr><td>Device menu: Manage resources and storage…; Free up space (Packages, the missing-packages bar, an install's review)</td><td>Resources and Storage · the window's device ticked</td><td>Same</td><td>Same</td><td>That device → Resources and Storage</td></tr>
+            <tr><td>⌘, and Sandhill → Settings…</td><td>General</td><td>Settings → General</td><td>Settings → General</td><td>Settings → General</td></tr>
+            <tr><td>Model popup: Manage Accounts… and “Sign in on Agents”; AI pane: Open Agents</td><td>Agents · <span class="bad">the device Welcome showed last</span></td><td>AI → Agents · the window's device</td><td>Settings → Agents · the window's device</td><td>The window's device → Agents</td></tr>
+            <tr><td>AI pane: the usage line</td><td>Usage · <span class="bad">the device Welcome showed last</span></td><td>AI → Usage · the window's device</td><td>Agents, Usage tab · the window's device</td><td>The window's device → Agents, Usage tab</td></tr>
+            <tr><td>Explore a Table: Set Up an AI Helper…</td><td>Agents · the device Welcome showed last</td><td>AI → Agents · This Mac</td><td>Settings → Agents · This Mac</td><td>This Mac → Agents</td></tr>
+            <tr><td>Open R and Python in Explore a Table, Start an Analysis, the Guide, a missing-packages error</td><td>R and Python · <span class="bad">the device it showed last</span></td><td>Start → R and Python · the project's device</td><td>Start → R and Python · the project's device</td><td>The project's device → R and Python</td></tr>
+            <tr><td>In a server window: the lock's Open R and Python, and the kernel list's Open R and Python… (No kernels found)</td><td>R and Python · <span class="bad">not the server: the device it showed last</span></td><td>R and Python · the server</td><td>R and Python · the server</td><td>The server → R and Python</td></tr>
+            <tr><td>A stopped install's notice, on any Welcome page</td><td>R and Python · that install's device</td><td>Same</td><td>Same</td><td>That device → R and Python</td></tr>
+            <tr><td>The first run</td><td>Start → R and Python, set-up steps · This Mac</td><td>Same</td><td>Same</td><td>This Mac → R and Python; This Mac opens</td></tr>
+            <tr><td>An empty Recent: Start an Analysis; Open Folder…</td><td>Start an Analysis; This Mac's folder window</td><td>Same</td><td>Same</td><td>Same</td></tr>
+            <tr><td>Resources and Storage: What Sandhill Has Put on This Computer → Open</td><td>On This Computer, its own row selected</td><td>Sandhill's Files, its own row selected</td><td>The files page; Resources and Storage stays selected</td><td>The files page, under the device</td></tr>
+            <tr><td>The files page: What Sandhill Installed</td><td>R and Python with its record open · that device</td><td>Same</td><td>Same</td><td>That device → R and Python</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+      <section data-tab="Words that name a place">
+        <div class="tblwrap"><table>
+          <thead><tr><th>Words in the app (where)</th><th>A</th><th>B</th><th>C</th></tr></thead>
+          <tbody>
+            <tr><td>“Everything here works without AI. To set up a helper, go to Manage, then Agents in Welcome.” (Explore a Table)</td><td>“…go to AI, then Agents in Welcome.”</td><td>“…go to Settings, then Agents in Welcome.”</td><td>“…open This Mac, then Agents, in Welcome.”</td></tr>
+            <tr><td>“This agent is turned off. Choose an agent on Welcome → Agents.” (AI pane)</td><td>Unchanged</td><td>Unchanged</td><td>“This agent is turned off. Turn it on in Welcome → General.”</td></tr>
+            <tr><td>“Plan limits on Welcome → Usage” (the usage line, as VoiceOver reads it)</td><td>Unchanged</td><td>“Plan limits on Welcome → Agents → Usage”</td><td>As B</td></tr>
+            <tr><td>Page title “What Sandhill Has Put on This Computer”</td><td colspan="3">“What Sandhill Has Put on This Mac”, or the server's name, in all three</td></tr>
+            <tr><td>“Sign in on Agents” (model popup); “Manage resources and storage…” (device menu); “Free up space in Resources and Storage.” (GEO); “Wait for Resources and Storage to finish, then try again.” (files page); “…What Sandhill Installed under R and Python in Welcome.” (IRkernel); “You can also set up later from R and Python in Welcome.” (first run)</td><td colspan="3">Unchanged in all three: each still names a row or page that exists</td></tr>
+          </tbody>
+        </table></div>
+      </section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>The bottom group's name</h2>
+  <p class="how">All three directions end with the group that holds General. Sandhill → Settings… (⌘,) opens General, so “Settings” matches the menu people already use. “Manage” is what you chose before.</p>
+  <div class="gx-options" style="--gx-option-min:300px">
+    <section data-question="Q-B" data-choice="Settings"><span class="gx-ribbon">Recommended</span><h3>A. Settings</h3><div class="gx-frame"><div data-draw="name-settings"></div></div></section>
+    <section data-question="Q-B" data-choice="Manage"><h3>B. Manage, as today</h3><div class="gx-frame"><div data-draw="name-manage"></div></div></section>
+  </div>
+  <gx-question tag="Q-B" title="What should the group that holds General be called?">
+    <p>Drawn here in direction B. The name is the same question in A and C.</p>
+    <gx-choice value="Settings" recommended>A. Settings</gx-choice>
+    <gx-choice value="Manage">B. Manage, as today</gx-choice>
+  </gx-question>
+
+  <h2>Build it?</h2>
+  <section data-question="Q-C" data-choice="as drawn">
+    <h3>The chosen direction, as drawn</h3>
+    <p class="how">Building it means: the column, the joins and renames in its table, the device rule, the reworded lines in “Words that name a place”, and the settled decisions above written up with today's date. The app's checks and its own tests of Welcome are updated with it.</p>
+  </section>
+  <gx-question tag="Q-C" title="Build the direction you picked as drawn, or change something?">
+    <gx-choice value="as drawn" recommended>Build it as drawn</gx-choice>
+    <gx-choice value="change something">Change something<small>Say what in the note.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+<script>
+var SYS = {"history": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" /> <path d=\"M12 7v5l4 2\" />"}, "plan": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M13 5h8\" /> <path d=\"M13 12h8\" /> <path d=\"M13 19h8\" /> <path d=\"m3 17 2 2 4-4\" /> <path d=\"m3 7 2 2 4-4\" />"}, "package": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\" /> <path d=\"M12 22V12\" /> <polyline points=\"3.29 7 12 12 20.71 7\" /> <path d=\"m7.5 4.27 9 5.15\" />"}, "device.mac": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\" /> <line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\" /> <line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\" />"}, "device.server": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\" /> <rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\" /> <line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\" /> <line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\" />"}, "add": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" /> <path d=\"M12 5v14\" />"}, "settings": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" /> <circle cx=\"12\" cy=\"12\" r=\"3\" />"}, "cpu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 20v2\" /> <path d=\"M12 2v2\" /> <path d=\"M17 20v2\" /> <path d=\"M17 2v2\" /> <path d=\"M2 12h2\" /> <path d=\"M2 17h2\" /> <path d=\"M2 7h2\" /> <path d=\"M20 12h2\" /> <path d=\"M20 17h2\" /> <path d=\"M20 7h2\" /> <path d=\"M7 20v2\" /> <path d=\"M7 2v2\" /> <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" /> <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" />"}, "folder": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"}, "lock": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"16\" r=\"1\" /> <rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" /> <path d=\"M7 10V7a5 5 0 0 1 10 0v3\" />"}, "agent": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 8V4H8\" /> <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" /> <path d=\"M2 14h2\" /> <path d=\"M20 14h2\" /> <path d=\"M15 13v2\" /> <path d=\"M9 13v2\" />"}, "skill": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72\" /> <path d=\"m14 7 3 3\" /> <path d=\"M5 6v4\" /> <path d=\"M19 14v4\" /> <path d=\"M10 2v2\" /> <path d=\"M7 8H3\" /> <path d=\"M21 16h-4\" /> <path d=\"M11 3H9\" />"}, "link": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" /> <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" />"}, "usage": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m12 14 4-4\" /> <path d=\"M3.34 19a10 10 0 1 1 17.32 0\" />"}, "more": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"1\" /> <circle cx=\"19\" cy=\"12\" r=\"1\" /> <circle cx=\"5\" cy=\"12\" r=\"1\" />"}, "theme.light": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"4\" /> <path d=\"M12 2v2\" /> <path d=\"M12 20v2\" /> <path d=\"m4.93 4.93 1.41 1.41\" /> <path d=\"m17.66 17.66 1.41 1.41\" /> <path d=\"M2 12h2\" /> <path d=\"M20 12h2\" /> <path d=\"m6.34 17.66-1.41 1.41\" /> <path d=\"m19.07 4.93-1.41 1.41\" />"}, "theme.dark": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\" />"}, "chevron.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m9 18 6-6-6-6\" />"}, "chevron.down": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m6 9 6 6 6-6\" />"}, "check": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 6 9 17l-5-5\" />"}, "refresh": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" /> <path d=\"M21 3v5h-5\" /> <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" /> <path d=\"M8 16H3v5\" />"}, "star": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />"}, "disk": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 16h.01\" /> <path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" /> <path d=\"M21.946 12.013H2.054\" /> <path d=\"M6 16h.01\" />"}, "warning": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" /> <path d=\"M12 9v4\" /> <path d=\"M12 17h.01\" />"}};
+var MARK = {"claude": "<g style=\"flex:none;line-height:1\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path fill=\"#D97757\" d=\"m4.709 15.955 4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a3 3 0 0 1-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312z\" /></g><title>Claude Code</title>", "codex": "<g fill=\"none\" transform=\"matrix(0.16 0 0 0.16 0 0)\"><path fill=\"currentColor\" d=\"M93.06 40.937c1.25-3.437 1.563-6.875 1.25-10.312-.312-3.438-1.562-6.875-3.125-10C88.373 15.937 84.31 12.187 79.623 10c-5-2.188-10.313-2.813-15.625-1.563-2.5-2.5-5.313-4.687-8.438-6.25S48.685 0 45.248 0c-5.313 0-10.625 1.562-15 4.687a24.16 24.16 0 0 0-9.063 12.5c-3.75.938-6.875 2.5-10 4.375-2.812 2.188-5 5-6.875 7.813-2.812 4.687-3.75 10-3.125 15.312a27.2 27.2 0 0 0 6.25 14.375c-1.25 3.438-1.562 6.875-1.25 10.313.313 3.437 1.563 6.875 3.125 10 2.813 4.687 6.875 8.437 11.563 10.625 5 2.187 10.312 2.812 15.625 1.562 2.5 2.5 5.312 4.688 8.437 6.25S51.81 100 55.248 100c5.312 0 10.625-1.563 15-4.688s7.5-7.5 9.062-12.5c3.438-.625 6.875-2.187 9.688-4.375 2.812-2.187 5.312-4.687 6.875-7.812 2.812-4.688 3.75-10 3.125-15.313C98.373 50 96.498 45 93.06 40.937m-37.5 52.5c-5 0-8.75-1.562-12.187-4.375 0 0 .312-.312.625-.312l20-11.563c.625-.312.937-.625 1.25-1.25s.312-.937.312-1.562V46.25l8.438 5v23.125c.312 10.937-8.438 19.062-18.438 19.062M15.248 76.25c-2.188-3.75-3.125-8.125-2.188-12.5 0 0 .313.312.625.312l20 11.563c.625.312.938.312 1.563.312s1.25 0 1.562-.312l24.375-14.063v9.688L40.873 83.125c-4.375 2.5-9.375 3.125-14.063 1.875-5-1.25-9.062-4.375-11.562-8.75M9.935 32.812c2.188-3.75 5.625-6.562 9.688-8.125v23.75c0 .625 0 1.25.312 1.563.313.625.625.937 1.25 1.25L45.56 65.312l-8.437 5-20-11.562c-4.375-2.5-7.5-6.563-8.75-11.25s-.938-10.313 1.562-14.688M78.998 48.75 54.623 34.687l8.437-5 20 11.563c3.125 1.875 5.625 4.375 7.188 7.5s2.5 6.562 2.187 10.312c-.312 3.438-1.562 6.875-3.75 9.688-2.187 2.812-5 5-8.437 6.25V51.25c0-.625 0-1.25-.313-1.563 0 0-.312-.625-.937-.937m8.437-12.5s-.312-.313-.625-.313l-20-11.562c-.625-.313-.937-.313-1.562-.313s-1.25 0-1.563.313L39.31 38.437V28.75l20.313-11.875c3.125-1.875 6.562-2.5 10.312-2.5 3.438 0 6.875 1.25 10 3.437 2.813 2.188 5.313 5 6.563 8.125s1.562 6.875.937 10.313m-52.5 17.5-8.437-5V25.312c0-3.437.937-7.187 2.812-10 1.875-3.125 4.688-5.312 7.813-6.875s6.875-2.187 10.312-1.562c3.438.312 6.875 1.875 9.688 4.062 0 0-.313.313-.625.313l-20 11.562c-.625.313-.938.625-1.25 1.25s-.313.938-.313 1.563zm4.375-10 10.938-6.25 10.937 6.25v12.5L50.248 62.5 39.31 56.25z\" /></g><title>Codex</title>"};
+var W = (function () {
+  function I(name, size) {
+    var d = SYS[name];
+    if (!d) return '';
+    var g = d.g.replace(/stroke-width="[^"]*"/, 'stroke-width="' + (24 / size).toFixed(3) + '"');
+    return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 16 16" aria-hidden="true"><g ' + g + '>' + d['in'] + '</g></svg>';
+  }
+  function M(kind, size) { return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 16 16" aria-hidden="true">' + MARK[kind] + '</svg>'; }
+
+  /* ---- The sidebar (welcome/mod.rs: sidebar_heading, sidebar_row, the device rows) ---- */
+  function P(ic, label, sel) { return { ic: ic, label: label, on: label === sel }; }
+  function S(ic, label, sel, dev) { return { ic: ic, label: label, sub: 1, on: (dev + '/' + label) === sel }; }
+  function D(kind, label, link, sel, chev) { return { dev: kind, label: label, link: link, on: label === sel, chev: chev }; }
+  function H(t, first) { return { h: t, first: first }; }
+  function row(r) {
+    if (r.h) return '<div class="hd' + (r.first ? '' : ' mt') + '">' + r.h + '</div>';
+    var cls = 'it' + (r.dev ? ' dev' : '') + (r.sub ? ' sub' : '') + (r.on ? ' on' : '');
+    var ic = r.dev ? I(r.dev === 'mac' ? 'device.mac' : 'device.server', 14) : I(r.ic, 14);
+    var tail = '';
+    if (r.dev) tail += '<span class="dot ' + r.link + '"></span>';
+    if (r.chev) tail += '<span class="chev">' + I(r.chev === 'open' ? 'chevron.down' : 'chevron.right', 12) + '</span>';
+    return '<div class="' + cls + '">' + ic + '<span class="nm">' + r.label + '</span>' + tail + '</div>';
+  }
+  var BRAND = '<div class="brand"><i class="crane"></i><div class="ver"><b>Sandhill</b><span>0.1.0</span></div><div class="motto">Elegance in discovery.</div></div>';
+  /* The list's height, as the app lays it out at Interface size 14: 43 above, 8 below, rows 27, headings 28, 12 before a later heading, 2 between. */
+  function listHeight(rows) {
+    var h = 43 + 8 + (rows.length - 1) * 2;
+    rows.forEach(function (r) { h += r.h ? 28.2 + (r.first ? 0 : 12) : 27; });
+    return h;
+  }
+  function side(rows, winH) {
+    var list = listHeight(rows), room = winH - 149.1, thumb = '';
+    if (list > room + 4) {
+      var th = Math.max(24, (room - 6) * room / list);
+      thumb = '<i class="thumb" style="top:3px;height:' + th.toFixed(0) + 'px"></i>';
+    }
+    return '<div class="side"><div class="list">' + rows.map(row).join('') + thumb + '</div>' + BRAND + '</div>';
+  }
+  function sideOnly(rows, h) {
+    h = h || Math.ceil(listHeight(rows) + 149.1);
+    return '<div class="sh sonly" style="height:' + h + 'px">' + '<span class="lights"><i></i><i></i><i></i></span>' + side(rows, h) + '</div>';
+  }
+  function win(rows, body, h) {
+    return '<div class="sh wwin" style="height:' + h + 'px"><span class="lights"><i></i><i></i><i></i></span>' + side(rows, h) +
+      '<div class="main"><div class="col">' + body + '</div></div>' +
+      '<div class="strip"><span class="theme"><span class="tl">' + I('theme.light', 16) + '</span><span class="td">' + I('theme.dark', 16) + '</span></span></div></div>';
+  }
+
+  /* Today's column and the three directions. o.sel: the selected row; o.one: only This Mac (the first run). */
+  function devs(o, chevs) {
+    var r = [D('mac', 'This Mac', 'ok', o.sel, chevs && chevs.mac)];
+    if (chevs && chevs.mac === 'open') r = r.concat(chevs.macRows);
+    if (!o.one) {
+      r.push(D('srv', 'lab-gpu', 'off', o.sel, chevs && chevs.srv));
+      if (chevs && chevs.srv === 'open') r = r.concat(chevs.srvRows);
+    }
+    r.push(P('add', 'Connect to Server…', o.sel));
+    return r;
+  }
+  function today(o) {
+    return [H('Start', 1), P('history', 'Recent', o.sel), P('plan', 'Start an Analysis', o.sel), P('package', 'R and Python', o.sel), H('Devices')]
+      .concat(devs(o))
+      .concat([H('Manage'), P('settings', 'General', o.sel), P('cpu', 'Resources and Storage', o.sel), P('folder', 'On This Computer', o.sel), P('lock', 'Trusted Folders', o.sel),
+        P('agent', 'Agents', o.sel), P('skill', 'Skills', o.sel), P('link', 'Connectors', o.sel), P('usage', 'Usage', o.sel)]);
+  }
+  function dirA(o) {
+    return [H('Start', 1), P('history', 'Recent', o.sel), P('plan', 'Start an Analysis', o.sel), P('package', 'R and Python', o.sel), H('Devices')]
+      .concat(devs(o))
+      .concat([H('AI'), P('agent', 'Agents', o.sel), P('skill', 'Skills', o.sel), P('link', 'Connectors', o.sel), P('usage', 'Usage', o.sel),
+        H(o.head || 'Settings'), P('settings', 'General', o.sel), P('cpu', 'Resources and Storage', o.sel), P('folder', "Sandhill's Files", o.sel), P('lock', 'Trusted Folders', o.sel)]);
+  }
+  function dirB(o) {
+    return [H('Start', 1), P('history', 'Recent', o.sel), P('plan', 'Start an Analysis', o.sel), P('package', 'R and Python', o.sel), H('Devices')]
+      .concat(devs(o))
+      .concat([H(o.head || 'Settings'), P('settings', 'General', o.sel), P('agent', 'Agents', o.sel), P('cpu', 'Resources and Storage', o.sel), P('lock', 'Trusted Folders', o.sel)]);
+  }
+  function dirC(o) {
+    var open = o.open || 'This Mac';
+    function under(dev) { return [S('package', 'R and Python', o.sel, dev), S('agent', 'Agents', o.sel, dev), S('cpu', 'Resources and Storage', o.sel, dev)]; }
+    var ch = open === 'This Mac'
+      ? { mac: 'open', macRows: under('This Mac'), srv: 'closed' }
+      : { mac: 'closed', srv: 'open', srvRows: under('lab-gpu') };
+    return [H('Start', 1), P('history', 'Recent', o.sel), P('plan', 'Start an Analysis', o.sel), H('Devices')]
+      .concat(devs(o, ch))
+      .concat([H('Settings'), P('settings', 'General', o.sel), P('lock', 'Trusted Folders', o.sel)]);
+  }
+
+  /* ---- Page parts ---- */
+  function head(t, d) { return '<div class="phead"><div class="ptitle">' + t + '</div><div class="pdet">' + d + '</div></div>'; }
+  function tab(inner, on) { return '<span class="tab' + (on ? ' on' : '') + '">' + inner + '</span>'; }
+  function devTabs(sel) { return '<div class="tabs">' + tab(I('device.mac', 14) + 'This Mac', sel === 'mac') + tab(I('device.server', 14) + 'lab-gpu', sel === 'srv') + '</div>'; }
+  function track(labels, on) { return '<span class="track">' + labels.map(function (l) { return tab(l, l === on); }).join('') + '</span>'; }
+  var TABS4 = ['Agents', 'Skills', 'Connectors', 'Usage'];
+  function account(name, desc, def, signIn) {
+    return '<div class="rowx"><div class="t"><span class="cap">' + name + '</span><span class="mut">' + desc + '</span></div>' +
+      (def ? '<span class="mut">Default for new chats</span>' : '') + (signIn ? '<span class="btn row">Sign In</span>' : '') +
+      '<span class="ibtn">' + I('more', 14) + '</span></div>';
+  }
+  function agentCards(sw) {
+    function top(kind, name, line) {
+      return '<div class="rowx" style="gap:6px">' + M(kind, 24) + '<div class="t"><span class="cap">' + name + '</span><span class="mut">' + line + '</span></div>' +
+        (sw ? '<span class="sw"></span>' : '') + '</div>';
+    }
+    return '<div style="display:flex;flex-direction:column;gap:8px">' +
+      '<div class="card">' + top('codex', 'Codex', '0.142.0 · Codex app-server · your ChatGPT plan') +
+        account('Personal', 'Signed in', true) + account('Lab', 'Signed in') + '<div><span class="btn row">+ Add Account…</span></div></div>' +
+      '<div class="card">' + top('claude', 'Claude Code', '2.1.40 · Terminal · your Claude plan') +
+        account('Personal', 'Signed in', true) + account('Work', 'Signed out', false, true) + '<div><span class="btn row">+ Add Account…</span></div></div>' +
+      '</div>';
+  }
+  var AGENTS_HEAD = head('Agents', 'Choose which agents Sandhill offers, and the accounts they run on.');
+  function agentsToday() { return AGENTS_HEAD + devTabs('mac') + agentCards(true); }
+  function agentsB(on) {
+    var det = {
+      Agents: 'Choose which agents Sandhill offers, and the accounts they run on.',
+      Skills: 'Skills the agents can use.',
+      Connectors: 'Connectors the agents can use.',
+      Usage: 'What the agents in Sandhill’s conversations used.'
+    }[on];
+    return head('Agents', det) + '<div class="bar2">' + track(TABS4, on) + '<span class="flex"></span>' + devTabs('mac') + '</div>';
+  }
+  function agentsC() {
+    return head('Agents on This Mac', 'The agents installed here, the accounts they run on, and what they can use. Turn agents on or off in General.') +
+      '<div class="bar2">' + track(TABS4, 'Agents') + '</div>' + agentCards(false);
+  }
+  function setup() {
+    return '<div class="mut">Set up R and Python · Step 1 of 3</div>' +
+      '<div class="ptitle">Where should Sandhill’s R and Python come from?</div>' +
+      '<div class="mut">We found R 4.4.2 (CRAN) and Python 3.12.7 (Homebrew) on this computer.</div>' +
+      '<div class="mut">You can also set up later from R and Python in Welcome.</div>' +
+      '<div class="box">' +
+        '<div class="srow"><div class="t"><span>Use what’s on this computer</span><span class="mut">Suggested. Sandhill uses the R, Python and tools already here, and asks before adding anything.</span></div><span class="btn pri">Selected</span></div>' +
+        '<div class="srow"><div class="t"><span>Everything in one folder</span><span class="mut">Sandhill sets up its own R and Python, separate from the rest of this computer.</span></div><span class="btn">Choose</span></div>' +
+      '</div>' +
+      '<div class="brow"><span class="btn">Set up later</span><span class="flex"></span><span class="btn pri">Continue</span></div>';
+  }
+  function skillsTab() {
+    return agentsB('Skills') +
+      '<div class="brow"><span class="btn row">Add from GitHub…</span><span class="btn row">Add from Folder or Zip…</span></div>' +
+      '<div class="card"><span class="cap">Installed</span><span class="mut">No skills installed. Add one from Suggested below, or from a folder or zip.</span></div>' +
+      '<div class="card"><span class="cap">Suggested</span>' +
+        '<div class="rowx"><div class="t"><span class="cap">Single-cell RNA QC</span><span class="mut">Quality control of scRNA-seq data (.h5ad, .h5) with scverse best practices: MAD-based filtering and QC plots.</span><span class="mut">Apache-2.0</span></div><span class="btn row">Add…</span></div>' +
+        '<div class="rowx"><div class="t"><span class="cap">Nextflow and nf-core</span><span class="mut">Run nf-core pipelines (rnaseq, sarek, atacseq) on local FASTQs or public GEO/SRA data, including samplesheets.</span><span class="mut">Apache-2.0</span></div><span class="btn row">Add…</span></div>' +
+      '</div>';
+  }
+  function resFoot() {
+    function act(t, d, b) { return '<div class="act"><div class="t"><span class="b">' + t + '</span><span class="mut">' + d + '</span></div><div class="brow" style="flex:none">' + b + '</div></div>'; }
+    return '<div class="b">Actions</div>' +
+      act('Stop background work', 'Stops kernels, terminals, jobs and agents on the ticked devices, then their backend. Nothing is deleted. Read restarts only the backend.', '<span class="btn">Stop…</span>') +
+      act('Clean ticked storage', 'Tick removable storage above. History needs its own tick; cleaning app settings closes Sandhill.', '<span class="btn">Clean…</span>') +
+      act('Sandhill’s Files', 'See Sandhill’s files and installs, or review what uninstalling would remove.', '<span class="btn">Open</span>');
+  }
+  function filesTop() {
+    function f(name, place, size) { return '<div class="srow"><div class="t"><span>' + name + '</span><span class="mut mono">' + place + '</span></div><span class="mut num">' + size + '</span></div>'; }
+    return '<div class="ptitle">What Sandhill Has Put on This Mac</div>' + devTabs('mac') +
+      '<div class="brow"><span class="flex">Sandhill’s folder: ~/.sandhill. Listed files: 2.6 GB.</span><span class="btn">Show in Finder</span><span class="btn">Read Again</span></div>' +
+      '<div class="sgroup"><div class="shd">Sandhill’s folder</div><div class="box">' +
+        f('environment', '~/.sandhill/environment', '1.9 GB') + f('state', '~/.sandhill/state', '412 MB') + f('cache', '~/.sandhill/cache', '236 MB') + f('bin', '~/.sandhill/bin', '61 MB') +
+      '</div></div>';
+  }
+  function generalC() {
+    function sw(label, det, on) { return '<div class="srow"><div class="t"><span>' + label + '</span><span class="mut">' + det + '</span></div><span class="sw' + (on ? '' : ' off') + '"></span></div>'; }
+    return '<div class="sgroup"><div class="shd">AI agents</div><div class="box">' +
+      sw('Claude Code', 'Offered in Sandhill on every device.', true) +
+      sw('Codex', 'Offered in Sandhill on every device.', true) +
+      sw('Use PubOmixR for AI-made R plots', 'Agents write your PubOmixR theme and colours into the R plots they make. Applies to new conversations.', true) +
+      '</div></div>';
+  }
+  function devicePageSrv() {
+    return '<div class="phead"><div style="display:flex;align-items:center;gap:12px"><div class="ptitle flex">lab-gpu</div><span class="btn">Connect</span></div><div class="pdet">Not connected</div></div>' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;min-height:27px;gap:12px"><span>Connect automatically</span><span class="sw"></span></div>' +
+      '<div class="mut" style="font-size:14px;line-height:19px;padding:24px 0">Connect to see this device’s projects. Kernels and other work on the server keep running while Welcome is disconnected.</div>';
+  }
+
+  /* Today's five device choosers, as each page draws it */
+  function snip(title, body) { return '<div class="sh snip"><div class="lbl">' + title + '</div>' + body + '</div>'; }
+  var PICK = {
+    ready: function () { return snip('R and Python', '<div class="brow"><span class="btn pri">This Mac</span><span class="btn">lab-gpu</span></div>'); },
+    files: function () { return snip('What Sandhill Has Put on This Computer', '<div class="brow"><span class="btn pri">This Mac</span><span class="btn">lab-gpu</span></div>'); },
+    agents: function () { return snip('Agents', devTabs('mac')); },
+    res: function () { return snip('Resources and Storage', '<div class="brow"><span class="rowx"><span class="cbx on"></span>This Mac</span><span class="rowx"><span class="cbx"></span>lab-gpu</span><span class="flex"></span><span class="btn">Read</span></div>'); },
+    trust: function () {
+      return snip('Trusted Folders', '<div class="box">' +
+        '<div class="srow" style="gap:4px;padding:4px 12px">' + I('device.mac', 14) + '<span style="width:80px;flex:none">This Mac</span><span class="mono small flex">~/Documents/gbm-study</span></div>' +
+        '<div class="srow" style="gap:4px;padding:4px 12px">' + I('device.server', 14) + '<span style="width:80px;flex:none">lab-gpu</span><span class="mono small flex">~/projects/scrna-2026</span></div></div>');
+    }
+  };
+
+  var D2 = { sel: 'Agents' }, F1 = { sel: 'R and Python', one: true };
+  var C2 = { sel: 'This Mac/Agents' }, CF = { sel: 'This Mac/R and Python', one: true };
+  var DRAW = {
+    'today-full': function () { return sideOnly(today(D2)); },
+    'today-600': function () { return sideOnly(today(D2), 600); },
+    'pick-ready': PICK.ready, 'pick-files': PICK.files, 'pick-agents': PICK.agents, 'pick-res': PICK.res, 'pick-trust': PICK.trust,
+    'cmp-a': function () { return sideOnly(dirA(D2)); },
+    'cmp-b': function () { return sideOnly(dirB(D2)); },
+    'cmp-c': function () { return sideOnly(dirC(C2)); },
+    'a-main': function () { return win(dirA(D2), agentsToday(), 780); },
+    'a-first': function () { return win(dirA(F1), setup(), 600); },
+    'a-600': function () { return win(dirA(D2), agentsToday(), 600); },
+    'b-main': function () { return win(dirB(D2), agentsB('Agents') + agentCards(true), 780); },
+    'b-first': function () { return win(dirB(F1), setup(), 600); },
+    'b-600': function () { return win(dirB(D2), agentsB('Agents') + agentCards(true), 600); },
+    'b-skills': function () { return win(dirB(D2), skillsTab(), 600); },
+    'b-res': function () { return '<div class="sh pagecut">' + resFoot() + '</div>'; },
+    'b-files': function () { return win(dirB({ sel: 'Resources and Storage' }), filesTop(), 600); },
+    'c-main': function () { return win(dirC(C2), agentsC(), 780); },
+    'c-first': function () { return win(dirC(CF), setup(), 600); },
+    'c-600': function () { return win(dirC(C2), agentsC(), 600); },
+    'c-srv': function () { return win(dirC({ sel: 'lab-gpu', open: 'lab-gpu' }), devicePageSrv(), 600); },
+    'c-general': function () { return '<div class="sh pagecut">' + generalC() + '</div>'; },
+    'name-settings': function () { return sideOnly(dirB(D2)); },
+    'name-manage': function () { return sideOnly(dirB({ sel: 'Agents', head: 'Manage' })); }
+  };
+  function drawAll() {
+    document.querySelectorAll('[data-draw]').forEach(function (el) {
+      var f = DRAW[el.getAttribute('data-draw')];
+      if (f) el.innerHTML = f();
+    });
+  }
+  return { drawAll: drawAll };
+})();
+W.drawAll();
+</script>
+</body>
+</html>
