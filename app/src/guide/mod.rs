@@ -12,10 +12,13 @@
 //!   (`quick::view`, Explore a Table's port).
 //! - `layout`: the guided layout and each project's remembered panes.
 //! - `figures`: saved step figures as thumbnails.
+//! - `start_again`: the ☰ menu's Start Again in R… (or Python…) in a
+//!   single-cell analysis, and its card.
 
 pub mod checks;
 pub mod figures;
 pub mod layout;
+pub mod start_again;
 
 use nsh_core::prelude::*;
 
@@ -50,6 +53,8 @@ pub struct Guide {
     pub chooser: Signal<Option<crate::welcome::folder_dialog::FolderDialog>>,
     /// The single-cell steps' forms.
     pub sc: Signal<crate::quick::single_cell::ScGuide>,
+    /// Start Again's card, while it asks.
+    pub start_again: Signal<Option<start_again::Asking>>,
 }
 
 impl Default for Guide {
@@ -71,6 +76,7 @@ impl Guide {
             links: signal(Default::default()),
             chooser: signal(None),
             sc: signal(Default::default()),
+            start_again: signal(None),
         }
     }
 }
@@ -233,7 +239,9 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
 }
 
 /// The ☰ menu's Guide rows, for a project with a Guide: the guided layout
-/// (checked while on) and Close Guide or Show Guide.
+/// (checked while on) and Close Guide or Show Guide; for a single-cell
+/// analysis, Start Again in the other language, set apart (drawn as
+/// `startAgain`).
 pub fn menu_rows(
     wb: &Workbench,
     open: Signal<bool>,
@@ -245,7 +253,24 @@ pub fn menu_rows(
             return None;
         }
         let guided = wb.guide.guided.get();
-        let (layout_wb, guide_wb) = (wb.clone(), wb.clone());
+        let (layout_wb, guide_wb, again_wb) = (wb.clone(), wb.clone(), wb.clone());
+        let again = wb.start_again_language().map(|language| {
+            view()
+                .gap(px(look::GAP_2))
+                .child(look::menu_separator())
+                .child(
+                    row(
+                        "mm-start-again",
+                        None,
+                        &start_again::menu_label(language),
+                        "",
+                    )
+                    .on_press(move || {
+                        open.set(false);
+                        again_wb.ask_start_again();
+                    }),
+                )
+        });
         Some(
             view()
                 .child(
@@ -275,7 +300,8 @@ pub fn menu_rows(
                         open.set(false);
                         guide_wb.toggle_guide_from_menu();
                     }),
-                ),
+                )
+                .child(again),
         )
     })
     .into_element()

@@ -17,6 +17,10 @@
 //!   doublets), `py-apply` (Apply Cutoffs) and `py-cancel` (Cancel);
 //!   Normalise's `py-variable-genes N` and `py-dims N` (typed); Clusters'
 //!   `py-resolution auto|N` (Choose Automatically, or Set It with N typed);
+//! - `start-again`: the ☰ menu's Start Again in R… (or Python…) in a
+//!   single-cell analysis, which opens its card; `start-again-cancel` and
+//!   `start-again-confirm`: the card's Cancel and Start Again in R (which
+//!   makes the new analysis, only ever with a test home and a test daemon);
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `figure N`: the open step's figure thumbnail N (from 1), pressed;
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
@@ -155,6 +159,16 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             let (sample, reason) = arg.split_once(' ').ok_or("leave SAMPLE REASON")?;
             wb.guided_leave_out(sample.to_string(), reason.to_string());
         }
+        "start-again" => {
+            if nsh_core::prelude::untracked(|| wb.start_again_language()).is_none() {
+                return Err(
+                    "only a single-cell analysis starts again in the other language".into(),
+                );
+            }
+            wb.ask_start_again();
+        }
+        "start-again-cancel" => wb.cancel_start_again(),
+        "start-again-confirm" => wb.start_again(),
         "state" => return Ok(Some(state(wb))),
         other => return Err(format!("unknown Guide command {other:?}")),
     }
@@ -201,10 +215,22 @@ fn state(wb: &Workbench) -> String {
     let (busy, error, loaded) = wb
         .with_quick_untracked(|q| (q.busy.clone(), q.error.clone(), q.loaded_in.is_some()))
         .unwrap_or_default();
+    let again = wb.guide.start_again.get_untracked().map(|a| {
+        format!(
+            "; start again: {} as {:?}{}{}",
+            a.language.label(),
+            a.name,
+            if a.busy { ", busy" } else { "" },
+            a.error
+                .map(|e| format!(", error {e:?}"))
+                .unwrap_or_default()
+        )
+    });
     format!(
-        "guide: tab {visible}, shown {shown}, guided layout {guided}; {panes}; R {}; busy {busy:?}; error {error:?}; steps: {steps}{}",
+        "guide: tab {visible}, shown {shown}, guided layout {guided}; {panes}; R {}; busy {busy:?}; error {error:?}; steps: {steps}{}{}",
         if loaded { "ready" } else { "not ready" },
-        python_state(wb).unwrap_or_default()
+        python_state(wb).unwrap_or_default(),
+        again.unwrap_or_default()
     )
 }
 
