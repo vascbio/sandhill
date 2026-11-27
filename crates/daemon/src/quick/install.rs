@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     InstallChoice, InstallPrefs, InstallTool, InstallToolInfo, InstalledKey, JobSpec, NewRuntime,
-    PackageAction, PackagePlan, PreferredTool, QuickCondaTool, RuntimePlan,
+    PackageAction, PackagePlan, PreferredTool, QuickCondaTool, RuntimePlan, ScPathwayLibrary,
 };
 use serde::{Deserialize, Serialize};
 
@@ -353,6 +353,7 @@ pub(crate) enum Job {
     Packages(PackagePlan),
     Runtime(RuntimePlan),
     ScsaDatabase(PathBuf),
+    PathwayLibrary(PathBuf, ScPathwayLibrary),
     OwnSetup(super::own::Work),
     Environment(super::env_actions::Work),
     ProjectSetup(super::project_packages::Work),
@@ -513,6 +514,9 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
         Job::Packages(plan) => super::package_plan::run(record_path, &plan),
         Job::Runtime(plan) => runtime_plan::run(record_path, &plan),
         Job::ScsaDatabase(project) => super::scsa::download(&project),
+        Job::PathwayLibrary(project, library) => {
+            super::pathway_libraries::download(&project, library)
+        }
         Job::OwnSetup(plan) => super::own::run(record_path, &plan),
         Job::Environment(work) => super::env_actions::run(record_path, work).await,
         Job::ProjectSetup(work) => super::project_packages::run(record_path, work).await,

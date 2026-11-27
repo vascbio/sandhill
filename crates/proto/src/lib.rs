@@ -1232,6 +1232,21 @@ pub enum Call {
     RunScsaDownload {
         project: String,
     },
+    /// Lists the Python Pathways choices and their local state. Downloads nothing.
+    PathwayLibraries {
+        project: String,
+        organism: ScPathwaySpecies,
+    },
+    /// Reviews a single reference file and its source. Downloads nothing.
+    PlanPathwayDownload {
+        project: String,
+        library: ScPathwayLibrary,
+    },
+    /// After approval, fetch and check the reviewed reference. Returns QuickInstalling.
+    RunPathwayDownload {
+        project: String,
+        library: ScPathwayLibrary,
+    },
     /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
     /// the folder `parent/name` with `data/` (links to `inputs` and the
     /// optional `sheet`, all absolute paths), `results/`, an Explore card

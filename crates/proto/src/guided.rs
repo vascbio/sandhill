@@ -820,6 +820,77 @@ pub struct ScsaDownloadPlan {
     pub refused: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScPathwaySpecies {
+    Human,
+    Mouse,
+}
+
+/// The exact releases of the Python Guide's local reference files.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScPathwayLibrary {
+    #[default]
+    #[serde(rename = "go_bp_2021")]
+    GoBp2021,
+    #[serde(rename = "go_cc_2021")]
+    GoCc2021,
+    #[serde(rename = "go_mf_2021")]
+    GoMf2021,
+    #[serde(rename = "reactome_2022")]
+    Reactome2022,
+    #[serde(rename = "wikipathways_human_2021")]
+    WikiPathwaysHuman2021,
+    #[serde(rename = "wikipathways_mouse_2019")]
+    WikiPathwaysMouse2019,
+    #[serde(rename = "kegg_human_2021")]
+    KeggHuman2021,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScGeneSetState {
+    Missing,
+    Ready,
+    Invalid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScGeneSetSource {
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScGeneSetInfo {
+    pub library: ScPathwayLibrary,
+    pub label: String,
+    pub year: u16,
+    pub native_species: ScPathwaySpecies,
+    pub sources: Vec<ScGeneSetSource>,
+    pub bytes: u64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScGeneSetDownloadPlan {
+    #[serde(flatten)]
+    pub info: ScGeneSetInfo,
+    pub state: ScGeneSetState,
+    /// Absolute destination. The file's parent is the folder in the review.
+    pub file: String,
+    pub reason: String,
+    pub free_mb: Option<u64>,
+    pub refused: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScPathwayLibraries {
+    pub libraries: Vec<ScGeneSetDownloadPlan>,
+    pub mouse_note: Option<String>,
+}
+
 /// The Python Guide computes PCA once, before trying clustering settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]

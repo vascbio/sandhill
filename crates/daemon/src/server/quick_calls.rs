@@ -9,14 +9,16 @@ use sandhill_proto::{
     EVENT_RUN_FINISHED, EnvAction, EnvMode, GeoAuthorChoice, GeoAuthorMatch, GeoMatchMethod,
     GeoSample, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStepId, InstalledKey, NewRuntime,
     OwnSetup, PackageChange, QuickAgentTool, QuickArchiveSelection, QuickCard, QuickInstalling,
-    QuickProblem, QuickRequest, QuickResult, ScsaDatabaseState,
+    QuickProblem, QuickRequest, QuickResult, ScGeneSetState, ScPathwayLibrary, ScPathwaySpecies,
+    ScsaDatabaseState,
 };
 use tokio::sync::broadcast::error::RecvError;
 
 use super::*;
 use crate::quick::geo;
 use crate::quick::{
-    archive, folder, guided, guided_python, install, own, python, record, run, scsa, setup,
+    archive, folder, guided, guided_python, install, own, pathway_libraries, python, record, run,
+    scsa, setup,
 };
 use crate::quick::{env_actions, env_updates, environments, package_search, python_run};
 use crate::terminal::Launch;
@@ -768,6 +770,68 @@ impl Daemon {
                 install::Job::ScsaDatabase(root),
                 log,
                 "Get the Database",
+            )
+        })
+        .await
+    }
+
+    pub(super) async fn pathway_libraries(
+        &self,
+        project: String,
+        organism: ScPathwaySpecies,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?).canonicalize()?;
+        self.trusted(vec![root.clone()], "check the Pathways libraries")
+            .await?;
+        let libraries = blocking(move || pathway_libraries::libraries(&root, organism)).await?;
+        Ok(serde_json::to_value(libraries)?)
+    }
+
+    pub(super) async fn plan_pathway_download(
+        &self,
+        project: String,
+        library: ScPathwayLibrary,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?).canonicalize()?;
+        self.trusted(vec![root.clone()], "review a Pathways download")
+            .await?;
+        let key = (root.clone(), library);
+        self.pathway_download_reviews.lock().unwrap().remove(&key);
+        let plan = blocking(move || pathway_libraries::plan(&root, library)).await?;
+        if plan.state != ScGeneSetState::Ready && plan.refused.is_none() {
+            self.pathway_download_reviews.lock().unwrap().insert(key);
+        }
+        Ok(serde_json::to_value(plan)?)
+    }
+
+    pub(super) async fn run_pathway_download(
+        &self,
+        project: String,
+        library: ScPathwayLibrary,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?).canonicalize()?;
+        self.trusted(vec![root.clone()], "download a Pathways library")
+            .await?;
+        ensure!(
+            self.pathway_download_reviews
+                .lock()
+                .unwrap()
+                .remove(&(root.clone(), library)),
+            "Review this gene set download before starting it."
+        );
+        let executable = self.options.executable.clone();
+        let record = self.install_record();
+        self.quick_job(move |log| {
+            let plan = pathway_libraries::plan(&root, library)?;
+            if let Some(refused) = plan.refused {
+                bail!("{refused}");
+            }
+            install::launch(
+                &executable,
+                &record,
+                install::Job::PathwayLibrary(root, library),
+                log,
+                "Download Pathways gene sets",
             )
         })
         .await

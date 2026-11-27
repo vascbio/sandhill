@@ -1,0 +1,131 @@
+[
+  {
+    "library": "go_bp_2021",
+    "label": "GO biological process 2021",
+    "year": 2021,
+    "native_species": "human",
+    "file": "GO_Biological_Process_2021.txt",
+    "sources": [
+      {
+        "name": "Stanford Digital Repository",
+        "url": "https://stacks.stanford.edu/file/cv694yk7414/GO_Biological_Process_2021.txt"
+      },
+      {
+        "name": "figshare",
+        "url": "https://ndownloader.figshare.com/files/39820720"
+      }
+    ],
+    "bytes": 1537117,
+    "sha256": "f7b6bf0af09d16c7e0bc6345658d548863a22caecca60f1ec6b4a9849f0b4f24"
+  },
+  {
+    "library": "go_cc_2021",
+    "label": "GO cellular component 2021",
+    "year": 2021,
+    "native_species": "human",
+    "file": "GO_Cellular_Component_2021.txt",
+    "sources": [
+      {
+        "name": "Stanford Digital Repository",
+        "url": "https://stacks.stanford.edu/file/cv694yk7414/GO_Cellular_Component_2021.txt"
+      },
+      {
+        "name": "figshare",
+        "url": "https://ndownloader.figshare.com/files/39820714"
+      }
+    ],
+    "bytes": 275406,
+    "sha256": "225cfc6f36fe8172746111f70ecfcdf146d298ded893254f7063807ea3a533fc"
+  },
+  {
+    "library": "go_mf_2021",
+    "label": "GO molecular function 2021",
+    "year": 2021,
+    "native_species": "human",
+    "file": "GO_Molecular_Function_2021.txt",
+    "sources": [
+      {
+        "name": "Stanford Digital Repository",
+        "url": "https://stacks.stanford.edu/file/cv694yk7414/GO_Molecular_Function_2021.txt"
+      },
+      {
+        "name": "figshare",
+        "url": "https://ndownloader.figshare.com/files/39820711"
+      }
+    ],
+    "bytes": 337792,
+    "sha256": "a56aeb489d62964a36b9205981e32758853d63dea9774945eaffaaaf415a725c"
+  },
+  {
+    "library": "reactome_2022",
+    "label": "Reactome 2022",
+    "year": 2022,
+    "native_species": "human",
+    "file": "Reactome_2022.txt",
+    "sources": [
+      {
+        "name": "Stanford Digital Repository",
+        "url": "https://stacks.stanford.edu/file/cv694yk7414/Reactome_2022.txt"
+      },
+      {
+        "name": "figshare",
+        "url": "https://ndownloader.figshare.com/files/39820702"
+      }
+    ],
+    "bytes": 780732,
+    "sha256": "0bf59633eb23282dca52735ab0f1b134b90a3b0d64f12d34ae26e131fb1a716a"
+  },
+  {
+    "library": "wikipathways_human_2021",
+    "label": "WikiPathways 2021 human",
+    "year": 2021,
+    "native_species": "human",
+    "file": "WikiPathway_2021_Human.txt",
+    "sources": [
+      {
+        "name": "Stanford Digital Repository",
+        "url": "https://stacks.stanford.edu/file/cv694yk7414/WikiPathway_2021_Human.txt"
+      },
+      {
+        "name": "figshare",
+        "url": "https://ndownloader.figshare.com/files/39820705"
+      }
+    ],
+    "bytes": 188411,
+    "sha256": "6e7c49de59ac8d29a235fe3a994536deb55c3d2c351d71608379d4887888f04d"
+  },
+  {
+    "library": "wikipathways_mouse_2019",
+    "label": "WikiPathways 2019 mouse",
+    "year": 2019,
+    "native_species": "mouse",
+    "file": "WikiPathways_2019_Mouse.txt",
+    "sources": [
+      {
+        "name": "Stanford Digital Repository",
+        "url": "https://stacks.stanford.edu/file/cv694yk7414/WikiPathways_2019_Mouse.txt"
+      },
+      {
+        "name": "figshare",
+        "url": "https://ndownloader.figshare.com/files/39820717"
+      }
+    ],
+    "bytes": 63863,
+    "sha256": "6ebc776484ffea26aeadbbc6466f52b7022d62901738fa7ae5694805b1b19439"
+  },
+  {
+    "library": "kegg_human_2021",
+    "label": "KEGG 2021 human, from Enrichr",
+    "year": 2021,
+    "native_species": "human",
+    "file": "KEGG_2021_Human.gmt",
+    "sources": [
+      {
+        "name": "Enrichr",
+        "url": "https://maayanlab.cloud/Enrichr/geneSetLibrary?mode=text&libraryName=KEGG_2021_Human"
+      }
+    ],
+    "bytes": 209631,
+    "sha256": "566763b3402ee1f06612cc48b57e2a0f3f92a9a9e7d1871cc2da9f940e2d609a"
+  }
+]
