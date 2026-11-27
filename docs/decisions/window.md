@@ -378,9 +378,23 @@ differs, this wins.
   Remove doublets, with no Remove red blood cells; its rules say what
   OmicVerse keeps (a cell exactly on a cutoff is removed), and its table
   names the doublet method that ran. Normalise and Clusters are as drawn.
-  When Name the clusters is built, SCSA's and the AI helper's suggestions
-  show side by side, each marked with where it comes from (Juanjose,
-  2026-11-27).
+  SCSA's and the AI helper's suggestions show side by side, SCSA's first,
+  each marked with where it comes from and with its own Use; neither
+  fills a name without a click (Juanjose, 2026-11-27). The later steps as
+  built (2026-11-27): every Python step has its screen, so the "isn't
+  ready in Python yet" line is gone. A one-time download (SCSA's
+  database on Name the clusters, a gene set library on Pathways) is said
+  in a line with its measured size before anything runs; its review opens
+  under that line (what and the folder inside the analysis, why, size and
+  free space, the source) and the download runs as a job there. Pathways'
+  button reads "Download and Find Pathways" until the library is in the
+  analysis, and Pathways runs once it is downloaded. Open Table in a
+  Python analysis reads the step's saved CSV into the Guide's Python
+  session with pandas, in the Console, then shows it in the data
+  explorer. The Report shows the methods as the report wrote them under
+  the file it wrote. R and Python offers the scCODA add-on as a row on
+  the card of the sandhill-omicverse Sandhill made, with Add scCODA… and
+  its review.
   When the Guide's R or Python stops (2026-11-27), by a crash or from the
   Console, the step that was running says so in its footer and on its
   page: which language stopped, that the step didn't finish, and that
