@@ -1043,7 +1043,7 @@ var G = (function () {
     var methods = 'Counting the reads. Reads were trimmed with fastp 1.4.0 and counted with Salmon 2.12.0 against the GENCODE 50 transcripts (GRCh38.p14), with the whole genome as decoy. Salmon found the library type, paired-end, stranded (reverse), and corrected for sequence and GC bias. tximport 1.38 added the transcripts up to genes as length-scaled counts, rounded to whole numbers, so the counts are estimates. 12 samples, 28.1 to 34.2 million read pairs each; none left out. MultiQC 1.35 gathered the measurements. The steps are in results/reads/count_reads.sh.';
     var page = title('Report') + prose('One document with every step’s figures, explanations and methods, to share or keep with the results. Its code is folded away: a click shows it.') +
       '<div class="sent">Wrote report.qmd.</div><div class="brow">' + RB('Open report.qmd') + RB('Show the HTML in Finder') + '</div>' +
-      '<div class="box" style="max-width:560px;padding:8px 12px;display:flex;flex-direction:column;gap:4px"><b>Methods, as the report writes them</b><span class="mu">' + methods + '</span>' +
+      '<div style="max-width:560px;padding:8px 12px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:12px"><b>Methods, as the report writes them</b><span class="mu">' + methods + '</span>' +
       '<span class="mu">fastp: Chen et al. 2018. Salmon: Patro et al. 2017. tximport: Soneson et al. 2015. MultiQC: Ewels et al. 2016. GENCODE: Frankish et al. 2023.</span></div>';
     return pane({ state: ['done', 'done', 'warn', 'done', 'done', 'done', 'done', 'done'], sel: 7, page: page, h: 520, foot: { msg: 'written', btns: B('Make the HTML') + B('Write Again') } });
   }
