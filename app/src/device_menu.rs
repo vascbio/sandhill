@@ -24,6 +24,7 @@ use sandhill_proto::{
 };
 
 use crate::icons::icon;
+use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
 use crate::shell::Shell;
 use crate::welcome::host_label;
@@ -1267,6 +1268,7 @@ fn details_card(wb: &Workbench) -> View {
     untracked(|| watch(wb));
     let wb = wb.clone();
     look::float_surface()
+        .pops_in()
         .w(px(260.0))
         .max_h(px(420.0))
         .p(px(10.0))
@@ -1373,6 +1375,7 @@ fn log_card(wb: &Workbench) -> View {
                 .p(px(16.0))
                 .gap(px(look::GAP_12))
                 .on_float()
+                .rises_in()
                 .test_id("log-card")
                 .on_press(|| {})
                 .child(text(format!("sandhilld log on {host}")).font_weight(FontWeight::SEMIBOLD))

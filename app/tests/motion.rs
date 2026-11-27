@@ -1,0 +1,180 @@
+//! Motion (look refresh steps 8 and 17): one raised pill behind a strip's
+//! tabs follows the picked tab, sliding to the next one on the soft spring;
+//! with the Mac's Reduce Motion it is on the new tab at once. On nsh's
+//! headless driver, in a home of its own.
+
+#![cfg(target_os = "macos")]
+
+use std::time::Duration;
+
+use nsh_core::{platform::Os, prelude::*};
+use nsh_engine::EngineConfig;
+use nsh_testing::{Headless, windowed_root};
+use sandhill::look;
+
+const TABS: [&str; 3] = ["Variables", "Kernels", "Help"];
+
+#[component]
+fn Strip() -> impl IntoElement {
+    let picked = signal(0usize);
+    let refs: Vec<ElementRef> = TABS.iter().map(|_| element_ref()).collect();
+    let pill_refs = refs.clone();
+    let mut track = look::capsule(look::tab_track())
+        .relative()
+        .test_id("track")
+        .gap(px(1.0))
+        .child(look::tab_pill(
+            move || pill_refs.get(picked.get()).copied(),
+            || (look::tab_track() - look::tab_h()) / 2.0,
+        ));
+    for (i, (label, r)) in TABS.iter().zip(refs).enumerate() {
+        track = track.child(
+            view()
+                .test_id(&format!("tab-{i}"))
+                .element_ref(&r)
+                .on_press(move || picked.set(i))
+                .child(dynamic(move || look::pill_tab(label, picked.get() == i))),
+        );
+    }
+    view().p(px(20.0)).child(track)
+}
+
+/// As the title bar's file tabs: the tabs are rebuilt on every pick, in a
+/// row of their own, and the pill outside them keeps one ref per tab.
+#[component]
+fn Rebuilt() -> impl IntoElement {
+    let picked = signal(0usize);
+    let owner = Owner::current();
+    let refs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<ElementRef>::new()));
+    let ref_of = {
+        let refs = refs.clone();
+        move |i: usize| -> ElementRef {
+            let mut refs = refs.borrow_mut();
+            while refs.len() <= i {
+                refs.push(owner.run(element_ref));
+            }
+            refs[i]
+        }
+    };
+    let pill_ref = ref_of.clone();
+    view().p(px(20.0)).child(
+        view()
+            .relative()
+            .flex_row()
+            .items_center()
+            .test_id("row")
+            .child(look::tab_pill(move || Some(pill_ref(picked.get())), || 0.0))
+            .child(dynamic(move || {
+                let now = picked.get();
+                let mut row = view()
+                    .flex_row()
+                    .items_center()
+                    .child(look::capsule_divider());
+                for (i, label) in TABS.iter().enumerate() {
+                    row = row.child(
+                        look::pill_tab(label, now == i)
+                            .test_id(&format!("tab-{i}"))
+                            .element_ref(&ref_of(i))
+                            .on_press(move || picked.set(i)),
+                    );
+                }
+                row
+            })),
+    )
+}
+
+fn start_rebuilt() -> Headless {
+    let mut config = EngineConfig::new(windowed_root::<Rebuilt>());
+    config.environment.os = Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(500.0), px(120.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within("id:tab-0", Duration::from_secs(5))
+        .unwrap();
+    app
+}
+
+fn start(reduce_motion: bool) -> Headless {
+    let mut config = EngineConfig::new(windowed_root::<Strip>());
+    config.environment.os = Os::MacOs;
+    config.environment.reduce_motion = reduce_motion;
+    config.viewport = nsh_core::geometry::size(px(500.0), px(120.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within("id:tab-0", Duration::from_secs(5))
+        .unwrap();
+    app
+}
+
+/// The pill's left edge and width, and tab `i`'s.
+fn spans(app: &Headless, i: usize) -> ((f32, f32), (f32, f32)) {
+    let s = app.screen();
+    let at = |sel: &str| {
+        let b = s.layout(sel).unwrap().unwrap().bounds;
+        (b.origin.x.0, b.size.width.0)
+    };
+    (at("id:tab-pill"), at(&format!("id:tab-{i}")))
+}
+
+fn on(app: &Headless, i: usize) -> bool {
+    let ((px_, pw), (tx, tw)) = spans(app, i);
+    (px_ - tx).abs() < 0.5 && (pw - tw).abs() < 0.5
+}
+
+fn home() -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    // SAFETY: each test file is its own process, and these run one at a
+    // time on the same home layout.
+    unsafe {
+        std::env::set_var("HOME", home.path());
+        std::env::remove_var("SANDHILL_APPEARANCE");
+    }
+    home
+}
+
+#[test]
+fn the_pill_follows_the_picked_tab() {
+    let _home = home();
+    let wait = Duration::from_secs(5);
+
+    // Motion on: the pill starts on the first tab and ends on the one
+    // picked, each time.
+    let mut app = start(false);
+    app.wait_until("the pill on the first tab", wait, |_| true)
+        .unwrap();
+    assert!(on(&app, 0), "{:?}", spans(&app, 0));
+    app.press("id:tab-2").unwrap();
+    app.wait_until("the pill on Help", wait, |s| {
+        let b = |sel: &str| s.layout(sel).unwrap().unwrap().bounds;
+        (b("id:tab-pill").origin.x.0 - b("id:tab-2").origin.x.0).abs() < 0.5
+    })
+    .unwrap();
+    assert!(on(&app, 2), "{:?}", spans(&app, 2));
+    app.press("id:tab-1").unwrap();
+    app.wait_until("the pill on Kernels", wait, |s| {
+        let b = |sel: &str| s.layout(sel).unwrap().unwrap().bounds;
+        (b("id:tab-pill").origin.x.0 - b("id:tab-1").origin.x.0).abs() < 0.5
+    })
+    .unwrap();
+    assert!(on(&app, 1), "{:?}", spans(&app, 1));
+    drop(app);
+
+    // Reduce Motion: the pill is on the new tab at once, in the same frame
+    // as the press.
+    let mut app = start(true);
+    assert!(on(&app, 0), "{:?}", spans(&app, 0));
+    app.press("id:tab-2").unwrap();
+    app.wait_for_within("id:tab-2", wait).unwrap();
+    assert!(on(&app, 2), "at once: {:?}", spans(&app, 2));
+    drop(app);
+
+    // Tabs rebuilt on each pick, nested in a row of their own: the pill
+    // outside them still lands on the picked one.
+    let mut app = start_rebuilt();
+    assert!(on(&app, 0), "{:?}", spans(&app, 0));
+    app.press("id:tab-2").unwrap();
+    app.wait_until("the pill on the rebuilt Help", wait, |s| {
+        let b = |sel: &str| s.layout(sel).unwrap().unwrap().bounds;
+        (b("id:tab-pill").origin.x.0 - b("id:tab-2").origin.x.0).abs() < 0.5
+    })
+    .unwrap();
+    assert!(on(&app, 2), "{:?}", spans(&app, 2));
+}

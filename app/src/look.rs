@@ -7,6 +7,9 @@
 //! version, so a size given as a closure (`move || px(look::small())`)
 //! changes at once in every window when General changes it.
 
+pub mod motion;
+use motion::Moves as _;
+
 use std::cell::RefCell;
 
 use nsh_core::LineHeight;
@@ -748,6 +751,8 @@ pub fn menu() -> View {
         .gap(px(GAP_2))
         .text_size(move || px(label()))
         .text_color(p.text)
+        // Opens with a short fade and a slight grow (motion).
+        .pops_in()
 }
 
 /// A menu row's height: 24 at the default size, growing with General's
@@ -897,6 +902,47 @@ pub fn tab(label: &str, picked: bool) -> View {
 
 /// A tab led by an icon (a document's, in the title bar).
 pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> View {
+    tab_as(label, picked, lead, true)
+}
+
+/// A tab in a strip with a sliding pill ([`tab_pill`]): the pill behind it
+/// shows it is picked, so only its text colour changes.
+pub fn pill_tab(label: &str, picked: bool) -> View {
+    tab_as(label, picked, None, false)
+}
+
+/// [`pill_tab`] led by an icon.
+pub fn pill_tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> View {
+    tab_as(label, picked, lead, false)
+}
+
+/// The picked tab's raised pill, drawn once behind a strip's tabs: it
+/// follows the picked tab (`target`) and slides to the next on the soft
+/// spring (`motion::slide`; at once with Reduce Motion), `inset` from the
+/// strip's top and bottom. Hidden while nothing is picked (Juanjose,
+/// 2026-11-26: the picked tab slides).
+pub fn tab_pill(
+    target: impl Fn() -> Option<ElementRef> + 'static,
+    inset: impl Fn() -> f32 + Copy + 'static,
+) -> View {
+    let p = palette();
+    let target = std::rc::Rc::new(target);
+    let (follow, none) = (target.clone(), target);
+    raise(
+        view()
+            .absolute()
+            .top(move || px(inset()))
+            .bottom(move || px(inset()))
+            .rounded_full()
+            .bg(p.cap_on),
+    )
+    .test_id("tab-pill")
+    .follow(move || follow())
+    .follow_transition(motion::slide)
+    .style_when(move || none().is_none(), |s| s.hidden())
+}
+
+fn tab_as(label: &str, picked: bool, lead: Option<AnyElement>, raised: bool) -> View {
     let p = palette();
     let mut t = view()
         .flex_row()
@@ -913,7 +959,9 @@ pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> Vie
                 .number_of_lines(1),
         );
     if picked {
-        t = raise(t.bg(p.cap_on));
+        if raised {
+            t = raise(t.bg(p.cap_on));
+        }
     } else {
         t = t.hover(move |s| s.bg(p.ink(BUTTON_HOVER)));
     }

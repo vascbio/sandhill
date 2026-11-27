@@ -14,6 +14,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::QuickTableKind;
 
 use super::{KeepReason, Quick};
+use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, Palette};
 use crate::welcome::widgets::{self, Kind, Size, Tip as _};
 use crate::workbench::Workbench;
@@ -347,6 +348,7 @@ fn over_window(card: View) -> AnyElement {
                 .p(px(20.0))
                 .gap(px(look::GAP_12))
                 .on_float()
+                .rises_in()
                 // A click on the card is not outside it.
                 .on_press(|| {}),
         )

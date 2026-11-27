@@ -5,6 +5,7 @@
 use nsh_core::prelude::*;
 
 use crate::icons::icon;
+use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, Palette, palette};
 
 /// Welcome's palette: secondary text sits on translucent panes and the
@@ -411,6 +412,7 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
                         .gap(px(look::GAP_12))
                         .p(px(20.0))
                         .on_float()
+                        .rises_in()
                         .text_color(p.text)
                         // Cards read at the body size; their details small.
                         .text_size(move || px(look::body()))

@@ -108,6 +108,7 @@ pub fn same_code(current: &str, before: &str) -> bool {
 
 use nsh_core::prelude::*;
 
+use crate::look::motion::Moves as _;
 use crate::look::{self, palette};
 
 /// Rows of a comparison of a cell's code: removed on red, added on green,
@@ -207,6 +208,7 @@ pub fn edited_label(
                                 // The shared floating surface (the look
                                 // refresh).
                                 look::float_surface()
+                                    .pops_in()
                                     .w(px(400.0))
                                     .p(px(6.0))
                                     .gap(px(4.0))

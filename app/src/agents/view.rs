@@ -19,6 +19,7 @@ use super::{
     composer, kind_of, turned_off,
 };
 use crate::look::Off as _;
+use crate::look::motion::Moves as _;
 use crate::{
     icons::{agent as agent_mark, icon},
     look::{self, palette},
@@ -176,7 +177,11 @@ fn header(wb: &Workbench) -> AnyElement {
                 &workbench,
                 crate::layout::Panel::Agents,
             )))
-            .child((open == Some(Menu::Actions)).then(|| header_popup(chat_actions(&workbench, c))))
+            .child((open == Some(Menu::Actions)).then(|| {
+                // Its own scope: Remove… asking in it doesn't open it again.
+                let (workbench, c) = (workbench.clone(), c.clone());
+                header_popup(dynamic(move || chat_actions(&workbench, c.clone())).into_element())
+            }))
     })
     .into_element()
 }
@@ -194,6 +199,7 @@ fn header_popup(content: AnyElement) -> View {
                 .p(px(look::GAP_6))
                 .gap(px(look::GAP_4))
                 .max_h(px(310.0))
+                .pops_in()
                 .child(scroll().child(content)),
         )
 }
@@ -1172,6 +1178,8 @@ fn work(
         }));
     let header = if state.ended() {
         header.cursor_pointer().on_press(move || {
+            // The steps open and close smoothly (motion).
+            look::motion::smoothly();
             open_turns.update(|o| {
                 if !o.remove(&turn) {
                     o.insert(turn.clone());
@@ -1317,6 +1325,7 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
                 .cursor_pointer()
                 .test_id("agent-step")
                 .on_press(move || {
+                    look::motion::smoothly();
                     open_steps.update(|o| {
                         if !o.remove(&key) {
                             o.insert(key.clone());
@@ -2477,11 +2486,19 @@ fn composer_popup(
         Menu::Context => 360.0,
         _ => frame.get().size.width.0.max(190.0),
     };
+    // Each in a scope of its own, so a press inside doesn't build the popup
+    // again (it would open again); the @ and # list follows typing, so it
+    // never moves.
+    let follows_typing = matches!(menu, Menu::Mention { .. });
+    let own = |make: fn(&Workbench) -> AnyElement| {
+        let wb = wb.clone();
+        dynamic(move || make(&wb)).into_element()
+    };
     let contents = match menu {
-        Menu::Models => model_popup(wb),
-        Menu::Mode => mode_popup(wb),
-        Menu::Context => context_popup(wb),
-        Menu::Account => account_popup(wb),
+        Menu::Models => own(model_popup),
+        Menu::Mode => own(mode_popup),
+        Menu::Context => own(context_popup),
+        Menu::Account => own(account_popup),
         Menu::Mention {
             sign,
             query,
@@ -2514,6 +2531,7 @@ fn composer_popup(
                     .p(px(look::GAP_6))
                     .gap(px(look::GAP_4))
                     .w(px(width))
+                    .when(!follows_typing, |v| v.pops_in())
                     .child(contents),
             ),
     )

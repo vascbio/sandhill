@@ -13,6 +13,7 @@ use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
 use crate::layout::{BottomTab, ConsoleTab, Layout, Panel, Split, TopTab};
+use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
 use crate::panes::{self, Tab};
 use crate::workbench::{SaveAnswer, Workbench};
@@ -282,7 +283,27 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
     let diff_shown = wb.git.diff_shown;
     let guide = wb.guide;
     let p = palette();
-    dynamic(move || {
+    // One ref per file, kept by this lasting scope, so the pill outside the
+    // rebuilt tabs slides from one to the next (Juanjose, 2026-11-26).
+    let owner = Owner::current();
+    let refs = std::rc::Rc::new(std::cell::RefCell::new(std::collections::HashMap::<
+        String,
+        ElementRef,
+    >::new()));
+    let ref_of = move |rel: &str| -> ElementRef {
+        *refs
+            .borrow_mut()
+            .entry(rel.to_string())
+            .or_insert_with(|| owner.run(element_ref))
+    };
+    let pill_ref = ref_of.clone();
+    let front = computed(move || {
+        if diff_shown.get() || guide.selected.get() {
+            return None;
+        }
+        open.get().filter(|rel| tabs.with(|t| t.contains(rel)))
+    });
+    let tabs_row = dynamic(move || {
         let list = tabs.get();
         if list.is_empty() {
             return None;
@@ -340,8 +361,9 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                         )
                         .into_element()
                 };
-                let mut tab = look::tab_with_icon(&label, front, Some(lead))
+                let mut tab = look::pill_tab_with_icon(&label, front, Some(lead))
                     .group()
+                    .element_ref(&ref_of(&rel))
                     .test_id(&format!("file-tab-{rel}"))
                     .tooltip(look::tip(&rel))
                     .on_press(move || {
@@ -385,8 +407,20 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             }
         }
         Some(row)
-    })
-    .into_element()
+    });
+    if !picked {
+        return tabs_row.into_element();
+    }
+    view()
+        .relative()
+        .flex_row()
+        .items_center()
+        .child(look::tab_pill(
+            move || front.get().map(|rel| pill_ref(&rel)),
+            || 0.0,
+        ))
+        .child(tabs_row)
+        .into_element()
 }
 
 fn shown_is(open: Signal<Option<String>>, rel: &str) -> bool {
@@ -642,6 +676,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                         .p(px(20.0))
                         .gap(px(look::GAP_12))
                         .on_float()
+                        .rises_in()
                         .test_id("close-card")
                         .on_press(|| {})
                         .child(
@@ -1040,18 +1075,31 @@ fn side_frame(
     let l = wb.layout;
     let collapsed = computed(move || l.collapsed(panel));
     let floating = computed(move || panes::floats(picked.get()) && !collapsed.get());
+    // One raised pill behind the tabs slides to the picked one (Juanjose,
+    // 2026-11-26; the tabs themselves only change their text colour).
+    let refs: Vec<(Tab, ElementRef)> = tabs.iter().map(|t| (t.2, element_ref())).collect();
+    let pill_refs = refs.clone();
     let mut track = look::capsule(look::tab_track())
+        .relative()
         .gap(px(1.0))
-        .flex_shrink(1.0);
-    for (label, id, tab) in tabs.iter().copied() {
+        .flex_shrink(1.0)
+        .child(look::tab_pill(
+            move || {
+                let now = picked.get();
+                pill_refs.iter().find(|(t, _)| *t == now).map(|(_, r)| *r)
+            },
+            || (look::tab_track() - look::tab_h()) / 2.0,
+        ));
+    for ((label, id, tab), (_, r)) in tabs.iter().copied().zip(refs) {
         track = track.child(
             view()
                 .test_id(id)
+                .element_ref(&r)
                 .on_press(move || {
                     picked.set(tab);
                     l.reveal(panel);
                 })
-                .child(dynamic(move || look::tab(label, picked.get() == tab))),
+                .child(dynamic(move || look::pill_tab(label, picked.get() == tab))),
         );
     }
     let strip = strip_row(false)
@@ -1341,6 +1389,7 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                         .p(px(20.0))
                         .gap(px(look::GAP_12))
                         .on_float()
+                        .rises_in()
                         // A click on the card is not outside it.
                         .on_press(|| {})
                         .child(

@@ -149,7 +149,18 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   only for a picked item); this Mac is the monitor on a stand everywhere;
   R and Python is `package`; a favourite's star fills. The old pane-height
   drawings and sidebar toggles are retired. File pictures in tabs and
-  project capsules sit `icon_gap()` from their names (step 28). Remove Atom Material entirely. File and folder icons keep Gruvbox's
+  project capsules sit `icon_gap()` from their names (step 28).
+- Motion (Juanjose, 2026-11-26, question 5; `look::motion`, one helper):
+  small and quick, about 0.2 s on one soft spring with no bounce. One
+  raised pill behind a strip's tabs slides to the picked tab (the pane
+  strips and the title bar's file tabs); Sandhill's menus and popups
+  open with a short fade and a grow from 96% (the @ and # list, the
+  completion list, the signature hint and the hover box, which follow
+  typing or the pointer, don't move); cards fade and rise 4 points;
+  notices slide up 8 points; a turn's steps and a step's details fold and
+  unfold smoothly. Closing is instant. Numbers don't count up, nothing
+  loops but a working spinner, menus the Mac draws itself are left
+  alone, and with the Mac's Reduce Motion on everything lands at once. Remove Atom Material entirely. File and folder icons keep Gruvbox's
   shapes but not its colours (Juanjose, 2026-11-14): `build.py` repaints each
   Gruvbox hue in the matching Xcode Default/Apple colour (blue `#41a1c0`,
   red `#fc6a5d`, yellow `#d0bf69`, green `#78c88a`, teal `#67b7a4`, orange

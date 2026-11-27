@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 
+use crate::look::motion::Moves as _;
 use crate::look::{self, palette};
 use crate::panes::files::archive::{self, ArchiveTask};
 use crate::workbench::Workbench;
@@ -237,7 +238,9 @@ fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
     let Item { id, kind } = item.get_untracked();
     // The floating surface (Juanjose, 2026-11-26; the shared rules), each
     // card with a small mark of its kind.
+    // Each card slides up and fades in as it arrives (motion).
     let surface = look::float_on(view(), look::RADIUS)
+        .slides_up()
         .flex_none()
         .w_full()
         .p(px(look::GAP_8))

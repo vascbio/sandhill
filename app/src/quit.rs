@@ -18,6 +18,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::Call;
 
 use crate::daemon::Daemon;
+use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
 use crate::shell::Shell;
 use crate::welcome::{self, host_label};
@@ -405,6 +406,7 @@ fn card_view(s: &State) -> View {
                 .p(px(20.0))
                 .gap(px(look::GAP_12))
                 .on_float()
+                .rises_in()
                 .test_id("quit-card")
                 .on_press(|| {})
                 .child(

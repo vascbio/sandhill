@@ -11,6 +11,7 @@
 //! installations without it (`panes/packages/irkernel.rs`).
 
 use crate::look::Floats as _;
+use crate::look::motion::Moves as _;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -328,9 +329,10 @@ fn view_card(card: &Card) -> View {
         .justify_center()
         .bg(p.scrim)
         .on_press(move || backdrop.close())
-        .child(dynamic(move || {
+        // The card rises once as it opens; its contents change in place.
+        .child(view().rises_in().child(dynamic(move || {
             body.dialog.get().map(|d| card_body(&body, &d))
-        }))
+        })))
 }
 
 fn card_body(card: &Card, d: &Dialog) -> View {
