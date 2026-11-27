@@ -85,6 +85,7 @@
   .tbl th, .tbl td { padding: 0 8px; height: 27px; text-align: left; white-space: nowrap; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 400; }
   .tbl thead th { border-top: 0; background: var(--ink6); font-weight: 600; }
   .tbl tbody tr:nth-child(even) td { background: var(--ink3); }
+  .tbl.wrap td { white-space: normal; height: auto; min-height: 27px; padding: 5px 8px; vertical-align: top; }
   .tbl td.r, .tbl th.r { text-align: right; font-variant-numeric: tabular-nums; }
   .fig { display: block; border-radius: 6px; }
   .figbox { display: flex; flex-direction: column; gap: 6px; }
@@ -193,26 +194,26 @@
   </div>
 
   <h2>Choosing the language</h2>
-  <p class="how">After “Single-cell RNA-seq”, Start an Analysis asks once. A puts the question in its own step, like the page’s other questions; B puts it as a row at the top of Your files.</p>
+  <p class="how">After “Single-cell RNA-seq”, Start an Analysis asks once. B is the approved plan as written (sections 5 and 9): a “Work in: R / Python” row under the Single-cell RNA-seq choice. A changes the plan: the question gets a step of its own, like the page’s other questions.</p>
   <gx-wide>
     <div class="gx-options" style="--gx-option-min:1060px">
-      <section data-question="Q-A" data-choice="its own step"><span class="gx-ribbon">Recommended</span><h3>A. Its own step</h3><div class="gx-frame"><div data-draw="lang-a"></div></div></section>
-      <section data-question="Q-A" data-choice="a row in Your files"><h3>B. A row in Your files</h3><div class="gx-frame"><div data-draw="lang-b"></div></div></section>
+      <section data-question="Q-A" data-choice="its own step"><span class="gx-ribbon">Recommended</span><h3>A. Its own step (changes the plan)</h3><div class="gx-frame"><div data-draw="lang-a"></div></div></section>
+      <section data-question="Q-A" data-choice="a row under Single-cell RNA-seq"><h3>B. A row under Single-cell RNA-seq (the plan as approved)</h3><div class="gx-frame"><div data-draw="lang-b"></div></div></section>
     </div>
   </gx-wide>
   <gx-question tag="Q-A" title="Where should the language be chosen?">
-    <p>A has room to say what each language needs and how they differ, before any files are chosen. B is one step shorter, but the readiness line and the comparison crowd the file list.</p>
-    <gx-choice value="its own step" recommended>A. Its own step</gx-choice>
-    <gx-choice value="a row in Your files">B. A row in Your files</gx-choice>
+    <p>B is what Juanjose approved in the plan: one row under Single-cell RNA-seq, no extra step. A changes that. It gives the question a step of its own, with room to say what each language needs and how they differ, before any files are chosen. In B, the row must be set before the Single-cell RNA-seq box is clicked, since that box moves on at once, and the comparison has no room beside it.</p>
+    <gx-choice value="its own step" recommended>A. Its own step (changes the plan)</gx-choice>
+    <gx-choice value="a row under Single-cell RNA-seq">B. A row under Single-cell RNA-seq, as planned</gx-choice>
   </gx-question>
 
   <h3>The same choice, in its other states</h3>
   <gx-wide>
     <gx-tabs>
-      <section data-tab="Python not ready yet"><figure class="gx-figure"><div class="gx-frame"><div data-draw="lang-missing"></div></div><figcaption>The Python line in warn colour until sandhill-omicverse is made; choosing Python still works, and the first step says what to make</figcaption></figure></section>
+      <section data-tab="Python not ready yet"><figure class="gx-figure"><div class="gx-frame"><div data-draw="lang-missing"></div></div><figcaption>The Python line in warn colour until sandhill-omicverse is made; choosing Python still works, and the first step says what to make. The size is a placeholder until phase 0</figcaption></figure></section>
       <section data-tab="Your own OmicVerse"><figure class="gx-figure"><div class="gx-frame"><div data-draw="lang-own"></div></div><figcaption>When the chosen Python is the person’s own: its version, and that results will carry a note</figcaption></figure></section>
       <section data-tab="How the two differ"><figure class="gx-figure"><div class="gx-frame"><div data-draw="lang-compare"></div></div><figcaption>The comparison from the plan, opened from the row under the two choices</figcaption></figure></section>
-      <section data-tab="A study in GEO"><figure class="gx-figure"><div class="gx-frame"><div data-draw="geo"></div></div><figcaption>The study card asks with a “Work in:” row, built like its “Download on:” row (GEO’s buttons are row-sized)</figcaption></figure></section>
+      <section data-tab="A study in GEO"><figure class="gx-figure"><div class="gx-frame"><div data-draw="geo"></div></div><figcaption>The study card asks with a “Work in:” row, built like its “Download on:” row (GEO’s buttons are row-sized). The size is a placeholder until phase 0</figcaption></figure></section>
       <section data-tab="Start Again in R…"><figure class="gx-figure"><div class="gx-frame"><div data-draw="again"></div></div><figcaption>The ☰ menu row, and the card that asks; this analysis stays as it is</figcaption></figure></section>
     </gx-tabs>
   </gx-wide>
@@ -244,14 +245,14 @@
       <section data-tab="Quality check: Change..."><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-qc-change"></div></div><figcaption>Fixed cutoffs (OmicVerse’s own) or its deviation rule; the three numbers; doublets on or off; no Remove red blood cells</figcaption></figure></section>
       <section data-tab="Quality check: done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-qc"></div></div><figcaption>The table names the doublet method that really ran; OmicVerse’s violins</figcaption></figure></section>
       <section data-tab="Normalise"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-norm"></div></div><figcaption>New: variable genes, dimensions, Correct for Sample Differences (off at first)</figcaption></figure></section>
-      <section data-tab="Normalise: done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-norm-done"></div></div><figcaption>Every gene kept, raw counts included, for Compare conditions</figcaption></figure></section>
-      <section data-tab="Clusters"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-clu"></div></div><figcaption>Choose Automatically, with its stability curve, the chosen resolution as a tile, and the cell-cycle map</figcaption></figure></section>
+      <section data-tab="Normalise: done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-norm-done"></div></div><figcaption>Every gene kept, raw counts included, for Compare conditions; the variable genes (mean against residual variance) and the PCA elbow plot</figcaption></figure></section>
+      <section data-tab="Clusters"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-clu"></div></div><figcaption>Choose Automatically, with its stability curve (your cells against the same data with each gene shuffled across cells), the chosen resolution as a tile, and the cell-cycle map</figcaption></figure></section>
       <section data-tab="Marker genes"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-mk"></div></div><figcaption>Wilcoxon, so no method to choose; OmicVerse’s dot plot</figcaption></figure></section>
-      <section data-tab="Name the clusters"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-names"></div></div><figcaption>SCSA’s suggestion beside the AI helper’s, each taking a click; SCSA’s database fetched once, asked first</figcaption></figure></section>
+      <section data-tab="Name the clusters"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-names"></div></div><figcaption>SCSA’s suggestion beside the AI helper’s, each taking a click; SCSA’s database fetched once, asked first. Its size is a placeholder until phase 0</figcaption></figure></section>
       <section data-tab="Compare: before"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-cmp-change"></div></div><figcaption>Change... has no method choice: PyDESeq2 is a line of text</figcaption></figure></section>
       <section data-tab="Compare: done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-cmp"></div></div><figcaption>Until scCODA is added: the shares figure, said to be without a test</figcaption></figure></section>
       <section data-tab="Compare: with scCODA"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-cmp-sccoda"></div></div><figcaption>Later: credible changes, in scCODA’s own words, not p-values</figcaption></figure></section>
-      <section data-tab="Pathways"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-pw"></div></div><figcaption>The gene sets by name and year; the one-time download said before Run</figcaption></figure></section>
+      <section data-tab="Pathways"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-pw"></div></div><figcaption>The gene sets by name and year; the one-time download said before Run. Its size is a placeholder until phase 0</figcaption></figure></section>
       <section data-tab="Pathways: mouse"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-pw-mouse"></div></div><figcaption>The mouse limitation said plainly, above the choices</figcaption></figure></section>
       <section data-tab="Report"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-report"></div></div><figcaption>As in R, in Python; the methods name OmicVerse, the environment and the privacy block</figcaption></figure></section>
     </gx-tabs>
@@ -394,7 +395,7 @@ var FIG = (function () {
     return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '>' + grad + '<rect width="100%" height="100%" fill="#fff"/>' +
       '<rect x="' + x0 + '" y="' + y0 + '" width="' + genes.length * cw + '" height="' + groups * rh + '" fill="none" stroke="#000" stroke-width=".6"/>' + heads + out.join('') + rl + gl + cb + '</svg>';
   }
-  /* The resolution curve: auto_resolution's stability (real, matched random) per resolution */
+  /* The resolution curve: auto_resolution's stability per resolution, for the real data and its null (each gene's values shuffled across cells, Lange et al. 2004) */
   function resCurve(o) {
     o = o || {}; var W = o.w || 430, H = o.h || 220, x0 = 46, y0 = 18, pw = W - 66, ph = H - 58;
     var res = [], real = [], nul = [];
@@ -416,8 +417,8 @@ var FIG = (function () {
       '<text x="' + (bx + 7) + '" y="' + (sy(real[best]) - 8) + '" font-size="10.5">chosen ' + res[best].toFixed(1) + '</text>' +
       '<text x="' + (x0 + pw / 2) + '" y="' + (H - 8) + '" font-size="11" text-anchor="middle">resolution</text>' +
       '<text transform="translate(12,' + (y0 + ph / 2) + ') rotate(-90)" font-size="11" text-anchor="middle">stability (ARI)</text>' +
-      '<line x1="' + (x0 + pw - 120) + '" y1="' + (y0 + ph - 34) + '" x2="' + (x0 + pw - 104) + '" y2="' + (y0 + ph - 34) + '" stroke="#1F577B" stroke-width="1.6"/><text x="' + (x0 + pw - 100) + '" y="' + (y0 + ph - 30.5) + '" font-size="10">your cells</text>' +
-      '<line x1="' + (x0 + pw - 120) + '" y1="' + (y0 + ph - 20) + '" x2="' + (x0 + pw - 104) + '" y2="' + (y0 + ph - 20) + '" stroke="#A56BA7" stroke-width="1.6" stroke-dasharray="4 3"/><text x="' + (x0 + pw - 100) + '" y="' + (y0 + ph - 16.5) + '" font-size="10">shuffled cells</text></svg>';
+      '<line x1="' + (x0 + pw - 132) + '" y1="' + (y0 + ph - 34) + '" x2="' + (x0 + pw - 116) + '" y2="' + (y0 + ph - 34) + '" stroke="#1F577B" stroke-width="1.6"/><text x="' + (x0 + pw - 112) + '" y="' + (y0 + ph - 30.5) + '" font-size="10">your cells</text>' +
+      '<line x1="' + (x0 + pw - 132) + '" y1="' + (y0 + ph - 20) + '" x2="' + (x0 + pw - 116) + '" y2="' + (y0 + ph - 20) + '" stroke="#A56BA7" stroke-width="1.6" stroke-dasharray="4 3"/><text x="' + (x0 + pw - 112) + '" y="' + (y0 + ph - 16.5) + '" font-size="10">each gene shuffled</text></svg>';
   }
   /* OmicVerse's quality violins: counts, genes, % mito per sample */
   function qcViolins(o) {
@@ -480,7 +481,42 @@ var FIG = (function () {
       '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + ph) + 'H' + (W - 90) + '" fill="none" stroke="#000" stroke-width=".8"/>' + out + lg +
       '<text transform="translate(14,' + (y0 + ph / 2) + ') rotate(-90)" font-size="10" text-anchor="middle">Cells</text></svg>';
   }
-  return { qcOutcome: qcOutcome, ovUmap: ovUmap, rUmap: rUmap, ovDotplot: ovDotplot, resCurve: resCurve, qcViolins: qcViolins, volcano: volcano, shares: shares, SC: SC };
+  /* Normalise: each gene's mean against its Pearson residual variance, the 2,000 most variable marked */
+  function hvg(o) {
+    o = o || {}; var W = o.w || 400, H = o.h || 300, x0 = 46, y0 = 16, pw = W - 62, ph = H - 54;
+    var r = rng(11), out = [], top = [];
+    for (var k = 0; k < 1400; k++) {
+      var lm = -3 + Math.pow(r(), 0.7) * 4.6, lv = Math.max(-0.35, 0.02 + gauss(r) * 0.13 + Math.max(0, lm + 1) * 0.04);
+      var hi = r() < 0.06 + Math.max(0, lm) * 0.05; if (hi) lv = 0.35 + Math.abs(gauss(r)) * 0.55 + Math.max(0, lm) * 0.25;
+      (hi ? top : out).push([lm, Math.min(1.9, lv)]);
+    }
+    var sx = function (v) { return x0 + (v + 3) / 4.8 * pw; }, sy = function (v) { return y0 + (2 - v) / 2.4 * ph; };
+    var dot = function (p, c) { return '<circle cx="' + sx(p[0]).toFixed(1) + '" cy="' + sy(p[1]).toFixed(1) + '" r="1.5" fill="' + c + '"/>'; };
+    var ticks = [-3, -2, -1, 0, 1].map(function (t) { return '<line x1="' + sx(t) + '" y1="' + (y0 + ph) + '" x2="' + sx(t) + '" y2="' + (y0 + ph + 4) + '" stroke="#000"/><text x="' + sx(t) + '" y="' + (y0 + ph + 15) + '" font-size="9.5" text-anchor="middle">10<tspan dy="-4" font-size="7">' + t + '</tspan></text>'; }).join('') +
+      [0, 1, 2].map(function (t) { return '<line x1="' + (x0 - 4) + '" y1="' + sy(t) + '" x2="' + x0 + '" y2="' + sy(t) + '" stroke="#000"/><text x="' + (x0 - 7) + '" y="' + (sy(t) + 3.5) + '" font-size="9.5" text-anchor="end">10<tspan dy="-4" font-size="7">' + t + '</tspan></text>'; }).join('');
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' +
+      out.map(function (p) { return dot(p, '#c8c8c8'); }).join('') + top.map(function (p) { return dot(p, '#1F577B'); }).join('') +
+      '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + ph) + 'H' + (x0 + pw) + '" fill="none" stroke="#000" stroke-width=".9"/>' + ticks +
+      '<text x="' + (x0 + pw / 2) + '" y="' + (H - 6) + '" font-size="11" text-anchor="middle">mean expression</text>' +
+      '<text transform="translate(12,' + (y0 + ph / 2) + ') rotate(-90)" font-size="11" text-anchor="middle">residual variance</text>' +
+      '<circle cx="' + (x0 + 12) + '" cy="' + (y0 + 8) + '" r="3.5" fill="#1F577B"/><text x="' + (x0 + 20) + '" y="' + (y0 + 11.5) + '" font-size="10">2,000 most variable</text>' +
+      '<circle cx="' + (x0 + 12) + '" cy="' + (y0 + 23) + '" r="3.5" fill="#c8c8c8"/><text x="' + (x0 + 20) + '" y="' + (y0 + 26.5) + '" font-size="10">other genes</text></svg>';
+  }
+  /* Normalise: the share of variation each of the 50 PCA dimensions explains */
+  function elbow(o) {
+    o = o || {}; var W = o.w || 400, H = o.h || 300, x0 = 46, y0 = 16, pw = W - 62, ph = H - 54;
+    var v = []; for (var i = 1; i <= 50; i++) v.push(0.0042 + 0.09 * Math.exp(-(i - 1) / 2.2) + 0.012 * Math.exp(-(i - 1) / 9));
+    var lo = Math.log10(0.003), hi = Math.log10(0.12);
+    var sx = function (i) { return x0 + (i - 1) / 49 * pw; }, sy = function (x) { return y0 + (hi - Math.log10(x)) / (hi - lo) * ph; };
+    var ticks = [1, 10, 20, 30, 40, 50].map(function (t) { return '<line x1="' + sx(t) + '" y1="' + (y0 + ph) + '" x2="' + sx(t) + '" y2="' + (y0 + ph + 4) + '" stroke="#000"/><text x="' + sx(t) + '" y="' + (y0 + ph + 15) + '" font-size="9.5" text-anchor="middle">' + t + '</text>'; }).join('') +
+      [0.005, 0.01, 0.05, 0.1].map(function (t) { return '<line x1="' + (x0 - 4) + '" y1="' + sy(t) + '" x2="' + x0 + '" y2="' + sy(t) + '" stroke="#000"/><text x="' + (x0 - 7) + '" y="' + (sy(t) + 3.5) + '" font-size="9.5" text-anchor="end">' + t + '</text>'; }).join('');
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' +
+      '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + ph) + 'H' + (x0 + pw) + '" fill="none" stroke="#000" stroke-width=".9"/>' + ticks +
+      v.map(function (x, k) { return '<circle cx="' + sx(k + 1).toFixed(1) + '" cy="' + sy(x).toFixed(1) + '" r="2.6" fill="#1F577B"/>'; }).join('') +
+      '<text x="' + (x0 + pw / 2) + '" y="' + (H - 6) + '" font-size="11" text-anchor="middle">PCA dimension</text>' +
+      '<text transform="translate(12,' + (y0 + ph / 2) + ') rotate(-90)" font-size="11" text-anchor="middle">share of variation</text></svg>';
+  }
+  return { hvg: hvg, elbow: elbow, qcOutcome: qcOutcome, ovUmap: ovUmap, rUmap: rUmap, ovDotplot: ovDotplot, resCurve: resCurve, qcViolins: qcViolins, volcano: volcano, shares: shares, SC: SC };
 })();
 /* Welcome: Start an Analysis and R and Python, as built (welcome/start_analysis, welcome/ready), with the Python additions. */
 var W = (function () {
@@ -523,7 +559,7 @@ var W = (function () {
       ['Doublets', 'scDblFinder, before other filters', 'OmicVerse’s scDblFinder, after them'], ['Normalising', '10,000 counts per cell, then log', '500,000 per cell, then log'],
       ['Dimensions, neighbours', '30, 20', '50, 15'], ['Clusters', 'Louvain, resolution 0.5', 'Leiden, resolution chosen automatically'],
       ['Compare conditions', 'DESeq2 (scop)', 'PyDESeq2, on the same added-up counts'], ['Shares of cell types', 'propeller', 'Figure only, then scCODA'], ['Pathways', 'scop’s gene sets', 'Enrichr’s 2021 and 2022 libraries'], ['Figures', 'scop’s, D3 colours', 'OmicVerse’s own look']];
-    return '<div class="cbody"><div class="tbl"><table><thead><tr><th></th><th>R</th><th>Python</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td class="mu">' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+    return '<div class="cbody"><div class="tbl wrap"><table><thead><tr><th></th><th>R</th><th>Python</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td class="mu">' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
   }
   /* The GEO study card with its Work in row (Row-size buttons, as the device row) */
   function geoCard(lang) {
@@ -582,17 +618,18 @@ var W = (function () {
       k(true, 'Single-cell in Python', 'Scanpy, clustering, joining batches, plots.', 'scanpy, anndata, python-igraph, leidenalg, harmonypy, seaborn, scikit-learn', 'The guided single-cell analysis in Python uses its own environment, sandhill-omicverse, made when you start one.') +
       '</div></div>';
   }
-  /* The alternative: the choice as a row at the top of "Your files" */
-  function filesRow() {
+  /* The plan as approved (sections 5 and 9): a "Work in: R / Python" row under Single-cell RNA-seq in "What did you sequence?" */
+  function kindRow() {
     var body = head('Start an Analysis', 'Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.') +
-      '<div class="brow" style="gap:6px"><span>Work in:</span>' + btn('R') + btn('Python', 'pri') + '<span class="sm mu">OmicVerse 2.4.3 in sandhill-omicverse. Ready.</span></div>' +
-      '<div class="h2b">Your files</div><div class="mu">Choose each sample’s outs folder, its filtered_feature_bc_matrix folder or the .h5 file. ⌘-click picks several at once. Sandhill links to the filtered matrix, not the rest of the Cell Ranger output.</div>' +
-      ['~/data/kang/ctrl1/outs', '~/data/kang/ctrl2/outs', '~/data/kang/stim1/outs', '~/data/kang/stim2/outs'].map(function (s) { return '<div class="brow"><span class="flex ell">' + s + '</span>' + btn('Remove') + '</div>'; }).join('') +
-      '<div class="mu">A sample sheet can say which condition each sample is in.</div><div class="brow"><span class="lbl110">Sample sheet</span><span>~/data/kang/samples.csv</span></div>' +
-      '<div class="brow">' + btn('Back') + btn('Add Samples…') + btn('Remove the Sample Sheet') + btn('Continue', 'pri') + '</div>';
+      '<div class="h2b">What did you sequence?</div>' +
+      choice('Bulk RNA-seq', 'Gene expression across samples, starting from a count table (one column of counts per sample).') +
+      choice('Single-cell RNA-seq', 'Cells and their genes, starting from Cell Ranger output (one folder per sample).') +
+      '<div style="padding-left:12px;display:flex;flex-direction:column;gap:6px"><div class="brow" style="gap:6px"><span>Work in:</span>' + btn('R', 'row') + btn('Python', 'row pri') + '</div>' +
+      '<span class="sm mu">Python runs in sandhill-omicverse: OmicVerse 2.4.3, at the versions Sandhill tested. Ready.</span></div>' +
+      '<div class="brow">' + btn('Back') + '</div>';
     return win('Start an Analysis', body, 660);
   }
-  return { startLanguage: startLanguage, filesRow: filesRow, geoCard: geoCard, readyPage: readyPage, kits: kits, svgI: svgI, btn: btn, chev: chev, done: done, win: win, head: head };
+  return { startLanguage: startLanguage, kindRow: kindRow, geoCard: geoCard, readyPage: readyPage, kits: kits, svgI: svgI, btn: btn, chev: chev, done: done, win: win, head: head };
 })();
 /* The Guide in Python: the R Guide's parts as built, with OmicVerse's steps. */
 var G = (function () {
@@ -695,7 +732,7 @@ var G = (function () {
       foot: { msg: 'run', btns: B('Normalise Cells', 'pri') } });
     return pane({ state: st(3, '', 2), sel: 2, page: title('Normalise') + split(tiles([['2,000', 'Variable genes'], ['50', 'Dimensions'], ['33,538', 'Genes kept']]) +
       '<div class="sent">Normalised 10,982 cells to 500,000 counts each, then log; 2,000 variable genes by Pearson residuals; 50 PCA dimensions. Raw counts kept for every gene. Saved sc_normalised.h5ad.</div>' +
-      figs([['Variable genes', FIG.volcano({ w: 300, h: 225 })], ['PCA elbow plot', FIG.resCurve({ w: 300, h: 225 })]]), notes(chk('ok', 'Raw counts kept for all 33,538 genes in layers[‘counts’]; Compare conditions reads them.'), 'where the PCA line flattens: dimensions past it add little.')),
+      figs([['Variable genes', FIG.hvg({ w: 400, h: 300 })], ['PCA elbow plot', FIG.elbow({ w: 400, h: 300 })]]), notes(chk('ok', 'Raw counts kept for all 33,538 genes in layers[‘counts’]; Compare conditions reads them.'), 'where the PCA line flattens: dimensions past it add little.')),
       foot: { msg: 'ready', btns: B('Change...') + B('Run Again') + B('Continue', 'pri') } });
   }
   function clusters(o) {
@@ -812,7 +849,7 @@ var G = (function () {
 (function () {
   var box = function (svg) { return '<div style="background:#fff;border-radius:8px;padding:6px;display:inline-block">' + svg + '</div>'; };
   var D = {
-    'lang-a': function () { return W.startLanguage('ready'); }, 'lang-b': function () { return W.filesRow(); },
+    'lang-a': function () { return W.startLanguage('ready'); }, 'lang-b': function () { return W.kindRow(); },
     'lang-missing': function () { return W.startLanguage('missing'); }, 'lang-own': function () { return W.startLanguage('own'); },
     'lang-compare': function () { return W.startLanguage('compare'); }, 'geo': function () { return W.geoCard('py'); }, 'again': function () { return G.startAgain(); },
     'ready-offer': function () { return W.readyPage('offer'); }, 'ready-review': function () { return W.readyPage('review'); }, 'ready-made': function () { return W.readyPage('made'); },

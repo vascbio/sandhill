@@ -500,15 +500,17 @@ built, the Guide and Welcome as they are in `app/src`), at real size, in
 dark and light: `docs/design/ui/single-cell-python/screens-page.html`.
 What each drawing settles:
 
-1. **Choosing the language:** its own step in Start an Analysis after
-   Single-cell RNA-seq ("Work in R or Python?"), two choices built like
-   the page's others, each with one line saying what it needs (Python:
-   sandhill-omicverse ready, not made yet with its size, or the person's
-   own OmicVerse and its version), and a row that opens the plan's
-   comparison. A GEO study asks with a "Work in: R / Python" row, built
-   like its "Download on:" row. "Start Again in R…" (or Python) is a ☰
-   menu row, asked in a card; nothing is removed. (Page question A: its
-   own step, or a row in Your files.)
+1. **Choosing the language:** recommended, its own step in Start an
+   Analysis after Single-cell RNA-seq ("Work in R or Python?"), two
+   choices built like the page's others, each with one line saying what
+   it needs (Python: sandhill-omicverse ready, not made yet with its
+   size, or the person's own OmicVerse and its version), and a row that
+   opens the plan's comparison. This changes sections 5 and 9, which put
+   a "Work in: R / Python" row under the Single-cell RNA-seq choice; that
+   row is drawn too, as the other answer (page question A). A GEO study
+   asks with a "Work in: R / Python" row, built like its "Download on:"
+   row. "Start Again in R…" (or Python) is a ☰ menu row, asked in a
+   card; nothing is removed.
 2. **Getting ready:** sandhill-omicverse is offered as its own row on
    R and Python, with "Make…"; the ask-first review shows what, why,
    size, free space, time, the tool and both commands (conda, then pip
@@ -533,22 +535,26 @@ What each drawing settles:
    names the doublet method that ran, "scDblFinder (Python)".
 5. **Normalise:** variable genes 2,000, PCA dimensions 50, Correct for
    Sample Differences off at first; the result says every gene and its
-   raw counts are kept.
+   raw counts are kept, and shows the variable genes (each gene's mean
+   against its residual variance) and the PCA elbow plot.
 6. **Clusters:** "Choose Automatically" or "Set It" as pills; after a
    run, the chosen resolution as a tile, the stability curve (your cells
-   against shuffled cells, 0.2 to 1.5) as a figure, and a cell-cycle map.
+   against OmicVerse's null, the same data with each gene's values
+   shuffled across cells, 0.2 to 1.5) as a figure, and a cell-cycle map.
    Clusters are numbered from 1, as in R.
 7. **Marker genes:** Wilcoxon, so no method to choose; OmicVerse's dot
    plot; the "exploratory" wording kept.
 8. **Name the clusters:** SCSA's suggestion and the AI helper's, each
    marked with where it comes from and taking a click; SCSA's database
-   fetched once, asked first. (Page question B: both shown, or one at a
+   fetched once, asked first (its size is a placeholder until phase 0).
+   (Page question B: both shown, or one at a
    time.)
 9. **Compare conditions, Change...:** no method choice; PyDESeq2 is a
    line of text. Until scCODA is added, the shares figure says it has no
    test; with scCODA, "credible change" in its own words, no p-values.
 10. **Pathways:** gene sets named with their year; the one-time download
-    said before Run (the button reads "Download and Find Pathways"); for
+    said before Run (the button reads "Download and Find Pathways"; the
+    size is a placeholder until phase 0); for
     mouse, the limitation said plainly above the choices.
 11. **Report:** as in R, in Python; the methods name OmicVerse, the
     environment, CPU mode and the privacy block.
@@ -561,7 +567,14 @@ language step's lines; "Starting Python…", "Checking cell quality…
 finding doublets in stim1", "Choosing a resolution: 6 of 14 tried…",
 "Waiting for Python."; "Missing Python packages: …"; "OmicVerse 2.3.2
 is older than the guided analysis needs (2.4 or newer)."; "Tested with
-OmicVerse 2.4.3; this Python has 2.4.1."; each step's explanation.
+OmicVerse 2.4.3; this Python has 2.4.1."; on Your samples, "OmicVerse
+2.4.3 in sandhill-omicverse, the version Sandhill tested."; and the
+Guide's check for a wrapper kernel, "Protection not confirmed for this
+kernel (…): its launcher may drop Sandhill's OmicVerse block. The
+methods will say so." (`docs/decisions/editor-and-kernels.md` settles
+only the card's line and the methods lines, so the Guide's wording is
+new); each step's explanation. The sizes for sandhill-omicverse,
+SCSA's database and the gene sets are placeholders until phase 0.
 
 The page's last question (C) asks whether to build these screens as
 drawn.
