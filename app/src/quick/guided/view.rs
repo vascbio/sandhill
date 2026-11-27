@@ -1950,6 +1950,7 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
             Workbench::py_run_clusters,
             py.is_none_or(|f| f.clustering().is_none()),
         ),
+        Step::Markers if python => ("Find Marker Genes", Workbench::py_run_markers, py.is_none()),
         _ if python => return None,
         Step::Samples | Step::Normalise => return None,
         Step::Quality if single_cell => (

@@ -93,8 +93,14 @@ pub fn runs_in_python(id: GuidedStepId) -> bool {
             | GuidedStepId::Quality
             | GuidedStepId::Normalise
             | GuidedStepId::Clusters
+            | GuidedStepId::Markers
     )
 }
+
+/// Under Marker genes' title, before and after it runs (the runner's own
+/// words, `python_markers.py`).
+pub const MARKERS_CAUTION: &str =
+    "Markers describe clusters. They aren't evidence that a condition changed a gene.";
 
 // ---- Which Python ----------------------------------------------------------
 
@@ -359,7 +365,9 @@ pub fn header_language(python: &PythonUse, analysis: &GuidedAnalysis) -> String 
 
 /// A Python step's line in the rail: R's (`guided::step_summary`), but a
 /// warning reads as drawn ("1 warning: tested with OmicVerse 2.4.3; this
-/// Python has 2.4.1") and Normalise says its genes and dimensions.
+/// Python has 2.4.1"), Normalise says its genes and dimensions, Marker
+/// genes the clusters with markers ("9 clusters with markers") and Name
+/// the clusters how many are named ("9 of 9 named").
 pub fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -> String {
     if step.status == GuidedStatus::Warning
         && samples.is_none()
@@ -367,21 +375,40 @@ pub fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -
     {
         return summary;
     }
-    if step.id == GuidedStepId::Normalise
-        && finished(step.status)
-        && let (Some(genes), Some(dims)) = (
-            step.facts["variable_genes"].as_u64(),
-            step.facts["dims"].as_u64(),
-        )
-    {
-        let plural = |n: u64, one: &str, many: &str| {
-            format!("{} {}", count(n), if n == 1 { one } else { many })
-        };
-        return format!(
-            "{} · {}",
-            plural(genes, "variable gene", "variable genes"),
-            plural(dims, "dimension", "dimensions")
-        );
+    let plural =
+        |n: u64, one: &str, many: &str| format!("{} {}", count(n), if n == 1 { one } else { many });
+    let facts = &step.facts;
+    if finished(step.status) {
+        match step.id {
+            GuidedStepId::Normalise => {
+                if let (Some(genes), Some(dims)) =
+                    (facts["variable_genes"].as_u64(), facts["dims"].as_u64())
+                {
+                    return format!(
+                        "{} · {}",
+                        plural(genes, "variable gene", "variable genes"),
+                        plural(dims, "dimension", "dimensions")
+                    );
+                }
+            }
+            GuidedStepId::Markers => {
+                if let Some(top) = facts["top"].as_array() {
+                    let with = top
+                        .iter()
+                        .filter(|row| row["genes"].as_array().is_some_and(|g| !g.is_empty()))
+                        .count() as u64;
+                    return format!("{} with markers", plural(with, "cluster", "clusters"));
+                }
+            }
+            GuidedStepId::Names => {
+                if let (Some(names), Some(named)) =
+                    (facts["names"].as_array(), facts["named"].as_u64())
+                {
+                    return format!("{} of {} named", count(named), count(names.len() as u64));
+                }
+            }
+            _ => {}
+        }
     }
     crate::quick::guided::step_summary(step, samples, purpose)
 }
@@ -474,6 +501,9 @@ pub fn look_at(step: &GuidedStep) -> Option<&'static str> {
             "whether the chosen resolution sits where the stability line is still high, and whether the same clusters mix samples on the map.",
         ),
         GuidedStepId::Clusters => Some("whether the same clusters mix samples on the map."),
+        GuidedStepId::Markers => Some(
+            "larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene.",
+        ),
         _ => None,
     }
 }
@@ -521,6 +551,13 @@ pub fn outputs(id: GuidedStepId, automatic: bool) -> (Outputs, Outputs) {
         ),
         GuidedStepId::Clusters if automatic => (&[STABILITY, MAPS[0], MAPS[1]], &[]),
         GuidedStepId::Clusters => (&MAPS, &[]),
+        GuidedStepId::Markers => (
+            &[(
+                "Top cluster marker genes",
+                "Compare the genes that stand out in each cluster.",
+            )],
+            &[("Marker genes", "Read the marker statistics by cluster.")],
+        ),
         _ => (&[], &[]),
     }
 }

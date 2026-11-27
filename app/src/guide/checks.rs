@@ -70,6 +70,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Quality => wb.py_run_quality(),
             GuidedStepId::Normalise => wb.py_run_normalise(),
             GuidedStepId::Clusters => wb.py_run_clusters(),
+            GuidedStepId::Markers => wb.py_run_markers(),
             _ => return Err(NOT_YET.into()),
         },
         "run" => {

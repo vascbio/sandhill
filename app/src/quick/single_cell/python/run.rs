@@ -3,10 +3,12 @@
 //! person's own OmicVerse), following what a running step prints,
 //! Change… and the runs. Nothing here holds the session across an await.
 
+use std::time::Duration;
+
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Event, GuidedStepId, QuickRequest, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED,
-    SC_PYTHON_NORMALISED, ScPythonQualityMode,
+    Call, Event, GuidedStepId, QuickRequest, RunStarted, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED,
+    SC_PYTHON_NORMALISED, ScPythonQualityMode, Variables,
 };
 
 use super::{
@@ -406,4 +408,85 @@ impl Workbench {
             },
         );
     }
+
+    /// Find Marker Genes: OmicVerse's Wilcoxon test on the clustered cells
+    /// (no method to choose).
+    pub fn py_run_markers(&self) {
+        if self.py_blocked(GuidedStepId::Markers) {
+            return;
+        }
+        self.sc_run_step(
+            GuidedStepId::Markers,
+            "Finding marker genes…",
+            QuickRequest::ScMarkersPython {
+                input: SC_PYTHON_CLUSTERED.into(),
+            },
+        );
+    }
+
+    /// Open Table in a Python analysis: the background program keeps its
+    /// tables only as files, so the step's CSV is read into the Guide's
+    /// Python session with pandas (in the Console, as run by Sandhill) and
+    /// shown in the data explorer once it is there.
+    pub fn py_open_table(&self, table: String, file: String) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let Some(session) = self
+            .with_quick_untracked(|q| q.loaded_in.clone().filter(|_| q.busy.is_none()))
+            .flatten()
+        else {
+            return;
+        };
+        let name = table_variable(&table);
+        let started = daemon.call_in_order::<RunStarted>(Call::Execute {
+            session: session.clone(),
+            code: read_table_code(&name, &file),
+            cell: None,
+            quiet: false,
+            by: Some("Sandhill".into()),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            if started.await.is_err() {
+                return wb.quick_fail("The table couldn't be read.");
+            }
+            // Ten seconds at most for pandas to read it.
+            for _ in 0..100 {
+                let listed = daemon.call::<Variables>(Call::ListVariables {
+                    session: session.clone(),
+                    path: Vec::new(),
+                });
+                if listed
+                    .await
+                    .is_ok_and(|v| v.variables.iter().any(|v| v.name == name))
+                {
+                    wb.guided_view_table(name);
+                    return;
+                }
+                timer(Duration::from_millis(100)).await;
+            }
+            wb.quick_fail("The table couldn't be read.");
+        });
+    }
+}
+
+/// A table's name as a Python variable: letters, digits and underscores,
+/// not starting with a digit.
+pub fn table_variable(table: &str) -> String {
+    let mut name: String = table
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
+        name.insert(0, '_');
+    }
+    name
+}
+
+/// pandas reading `file` (relative to the project, the session's folder)
+/// into `name`.
+pub fn read_table_code(name: &str, file: &str) -> String {
+    let quoted = serde_json::to_string(file).unwrap_or_else(|_| format!("{file:?}"));
+    format!("{name} = __import__(\"pandas\").read_csv({quoted})")
 }

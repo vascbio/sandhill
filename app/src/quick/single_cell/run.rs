@@ -484,7 +484,11 @@ impl Workbench {
                         | QuickRequest::ScPathways { .. }
                         | QuickRequest::ScQualityPython { .. }
                         | QuickRequest::ScNormalisePython { .. }
-                        | QuickRequest::ScClusterPython { .. } => facts_list(&facts["outputs"]),
+                        | QuickRequest::ScClusterPython { .. }
+                        | QuickRequest::ScMarkersPython { .. }
+                        | QuickRequest::ScNamesPython { .. }
+                        | QuickRequest::ScComparePython { .. }
+                        | QuickRequest::ScPathwaysPython { .. } => facts_list(&facts["outputs"]),
                         _ => Vec::new(),
                     }
                 } else {

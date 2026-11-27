@@ -204,10 +204,10 @@ fn an_omicverse_older_than_2_4_is_refused_and_not_started() {
         GuidedStepId::Quality,
         GuidedStepId::Normalise,
         GuidedStepId::Clusters,
+        GuidedStepId::Markers,
     ] {
         assert_eq!(block(&python, id, true), Some(refusal.clone()), "{id:?}");
     }
-    assert_eq!(block(&python, GuidedStepId::Markers, true), None);
 }
 
 #[test]
@@ -221,8 +221,10 @@ fn each_state_says_why_a_step_cannot_run() {
         block(&unusable, GuidedStepId::Samples, true).map(|b| b.text()),
         Some("Missing Python packages: omicverse.".into())
     );
-    // Steps with no Python runner yet say so in the footer instead.
-    assert_eq!(block(&unusable, GuidedStepId::Markers, true), None);
+    assert_eq!(
+        block(&unusable, GuidedStepId::Markers, true).map(|b| b.text()),
+        Some("Missing Python packages: omicverse.".into())
+    );
 
     let old = used(
         kernel("k", Some("2.3.2"), TooOld, Some("omicverse"), &[]),
@@ -633,9 +635,12 @@ fn what_each_step_makes_and_says_to_look_at() {
         names(outputs(GuidedStepId::Clusters, false)),
         ["UMAP by cluster", "UMAP by cell-cycle phase"]
     );
-    assert!(names(outputs(GuidedStepId::Markers, true)).is_empty());
+    assert_eq!(
+        names(outputs(GuidedStepId::Markers, true)),
+        ["Top cluster marker genes", "Marker genes"]
+    );
     assert!(runs_in_python(GuidedStepId::Clusters));
-    assert!(!runs_in_python(GuidedStepId::Markers));
+    assert!(runs_in_python(GuidedStepId::Markers));
     assert!(!runs_in_python(GuidedStepId::Report));
 
     let automatic = ran(
@@ -738,4 +743,68 @@ fn the_choices_read_as_typed_and_start_from_what_ran() {
         ScPythonClustering::Fixed { resolution: 0.4 }
     );
     assert_eq!(last_normalisation(&a), ScPythonNormalisation::default());
+}
+
+#[test]
+fn marker_genes_says_what_it_found_and_opens_its_table_from_the_file() {
+    // As python_markers.py returns it: the rail counts the clusters with
+    // markers, the page says what to look at and the caution, word for word.
+    let markers = ran(
+        GuidedStepId::Markers,
+        GuidedStatus::Done,
+        json!({"rows": 1757, "genes_tested": 13714, "method": "wilcoxon", "exploratory": true,
+               "top": [{"cluster": "1", "genes": ["LYZ", "S100A9"]}, {"cluster": "2", "genes": ["CCR7"]},
+                       {"cluster": "3", "genes": []}],
+               "outputs": ["results/sc_markers.csv"]}),
+    );
+    assert_eq!(
+        step_summary(&markers, None, "the genes that stand out in each cluster"),
+        "2 clusters with markers"
+    );
+    assert_eq!(
+        look_at(&markers),
+        Some(
+            "larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene."
+        )
+    );
+    assert_eq!(
+        MARKERS_CAUTION,
+        "Markers describe clusters. They aren't evidence that a condition changed a gene."
+    );
+    // Before it runs: the purpose; out of date: R's line.
+    let mut waiting = markers.clone();
+    waiting.status = GuidedStatus::NotRun;
+    assert_eq!(
+        step_summary(&waiting, None, "the genes that stand out in each cluster"),
+        "the genes that stand out in each cluster"
+    );
+    waiting.status = GuidedStatus::OutOfDate;
+    assert_eq!(
+        step_summary(&waiting, None, "the genes that stand out in each cluster"),
+        "Out of date: run it again"
+    );
+    // A cluster the test couldn't compare is the step's warning.
+    let mut warned = markers;
+    warned.status = GuidedStatus::Warning;
+    warned.checks = vec![GuidedCheck {
+        outcome: GuidedOutcome::Warning,
+        text: "Cluster 3: no markers were returned with these filters.".into(),
+    }];
+    assert_eq!(
+        step_summary(&warned, None, "the genes that stand out in each cluster"),
+        "1 warning: cluster 3"
+    );
+
+    // Open Table reads the saved file with pandas into a Python name.
+    assert_eq!(run::table_variable("sc_markers"), "sc_markers");
+    assert_eq!(run::table_variable("pb_CD14+ Mono"), "pb_CD14__Mono");
+    assert_eq!(run::table_variable("2nd"), "_2nd");
+    assert_eq!(
+        run::read_table_code("sc_markers", "results/sc_markers.csv"),
+        "sc_markers = __import__(\"pandas\").read_csv(\"results/sc_markers.csv\")"
+    );
+    assert_eq!(
+        run::read_table_code("t", "results/pseudobulk/B \"naive\"/a.csv"),
+        "t = __import__(\"pandas\").read_csv(\"results/pseudobulk/B \\\"naive\\\"/a.csv\")"
+    );
 }

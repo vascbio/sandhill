@@ -1,22 +1,23 @@
 //! The Python Guide's step pages, as drawn in
 //! `docs/design/ui/single-cell-python/screens-page.html` (its `G`): the R
 //! Guide's own parts (title, checks, tiles, figures, the footer) with
-//! OmicVerse's steps. Your samples, the Quality check, Normalise and
-//! Clusters run; Marker genes onward show their title and purpose, and
-//! the footer says they aren't ready in Python yet.
+//! OmicVerse's steps.
 
 use nsh_core::prelude::*;
-use sandhill_proto::{GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, ScPythonQualityMode};
+use sandhill_proto::{
+    GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, SC_PYTHON_MARKERS, ScPythonQualityMode,
+};
 
 use super::{
-    Block, PyCutoffFields, PyForm, QualityTable, REPAIR, block, explanation, look_at, modes_line,
-    own_environment_note, quality_table, resolution_text, rules, samples as quality_samples,
+    Block, MARKERS_CAUTION, PyCutoffFields, PyForm, QualityTable, REPAIR, block, explanation,
+    look_at, modes_line, own_environment_note, quality_table, resolution_text, rules,
+    samples as quality_samples,
 };
 use crate::look;
 use crate::quick::guided::finished;
 use crate::quick::guided::view::{
     GUIDE_PROSE, GUIDE_RAIL, GUIDE_RESULT_SPLIT, Shown, bold, column, input_problems, look_at_note,
-    number_tile, preview, prose, row, sample_checks, step_figures, t, text_tile,
+    number_tile, preview, prose, result_table, row, sample_checks, step_figures, t, text_tile,
 };
 use crate::quick::single_cell::{input_names, organism, read_samples, ready_before};
 use crate::quick::view::{GUIDE_FOLD, GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
@@ -98,7 +99,16 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 before_run(s, page, step)
             }
         }
-        // Marker genes onward: the footer says they aren't ready yet.
+        // Wilcoxon only, so nothing to choose; the caution before and after.
+        GuidedStepId::Markers => {
+            page = page.child(line(MARKERS_CAUTION, gp().muted).max_w(px(GUIDE_PROSE)));
+            if ran {
+                with_notes(s, page, markers_results(s, step, busy), step)
+            } else {
+                before_run(s, page, step)
+            }
+        }
+        // Name the clusters onward: the footer says they aren't ready yet.
         _ => page,
     }
 }
@@ -564,6 +574,37 @@ fn clusters_results(s: &Shown, step: &GuidedStep) -> View {
         )
         .children(sentence(step))
         .children(step_figures(s, step, true))
+}
+
+// ---- Marker genes ----------------------------------------------------------------
+
+/// What Marker genes found: the marker rows, what it says, OmicVerse's dot
+/// plot and the table.
+fn markers_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
+    let p = gp();
+    let rows = step.facts["rows"].as_u64().unwrap_or(0);
+    let mut v = results()
+        .child(row().child(number_tile("Marker rows", rows, p.text)))
+        .children(sentence(step))
+        .children(step_figures(s, step, true));
+    if step.outputs.iter().any(|f| f == SC_PYTHON_MARKERS) {
+        v = v.child(result_table(
+            "Marker genes",
+            table_button(&s.wb, "sc_markers", SC_PYTHON_MARKERS, busy),
+        ));
+    }
+    v
+}
+
+/// Open Table for a table a Python step saved: read from its file into
+/// the Python session, then shown in the data explorer.
+pub fn table_button(wb: &Workbench, table: &str, file: &str, busy: bool) -> View {
+    let id = format!("py-open-table-{table}");
+    let (wb, table, file) = (wb.clone(), table.to_owned(), file.to_owned());
+    small_button("Open Table", Kind::Plain, !busy, move || {
+        wb.py_open_table(table.clone(), file.clone())
+    })
+    .test_id(&id)
 }
 
 /// A labelled number field; `changed` runs as it is typed in.
