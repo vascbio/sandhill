@@ -442,8 +442,36 @@ fn the_header_names_the_language_and_omicverse() {
     a.steps[0].facts = serde_json::Value::Null;
     assert_eq!(header_language(&none, &a), "Python");
     assert!(is_python(&a));
+
+    // The whole strip, as drawn: the language and OmicVerse, then R's facts.
+    a.steps[0].facts = json!({"organism": "human"});
+    a.inputs = ["ctrl1", "ctrl2", "stim1", "stim2"]
+        .into_iter()
+        .map(|sample| sandhill_proto::GuidedInput {
+            role: sandhill_proto::GuidedInputRole::CellRanger,
+            file: format!("data/{sample}/filtered_feature_bc_matrix"),
+            sha256: String::new(),
+            source: format!("/lab/{sample}"),
+            downloaded: None,
+            sample: Some(sample.into()),
+        })
+        .collect();
+    let q = crate::quick::Quick {
+        analysis: Some(a.clone()),
+        python: pin,
+        ..crate::quick::Quick::default()
+    };
+    assert_eq!(
+        crate::quick::guided::view::header_facts(&q, &a),
+        "Single-cell RNA-seq · Python, OmicVerse 2.4.3 · human · 4 samples"
+    );
     a.language = GuidedLanguage::R;
     assert!(!is_python(&a));
+    // R's stays as it was.
+    assert_eq!(
+        crate::quick::guided::view::header_facts(&q, &a),
+        "Single-cell RNA-seq · human · 4 samples"
+    );
 }
 
 #[test]
