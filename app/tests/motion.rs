@@ -1,12 +1,14 @@
 //! Motion (look refresh steps 8 and 17): one raised pill behind a strip's
 //! tabs follows the picked tab, sliding to the next one on the soft spring;
-//! with the Mac's Reduce Motion it is on the new tab at once. On nsh's
-//! headless driver, in a home of its own.
+//! with the Mac's Reduce Motion it is on the new tab at once; and what
+//! opens faded or small is at rest by the failsafe's deadline even when its
+//! animation never runs. On nsh's headless driver, in a home of its own.
 
 #![cfg(target_os = "macos")]
 
 use std::time::Duration;
 
+use nsh_core::animation::MotionChannel;
 use nsh_core::{platform::Os, prelude::*};
 use nsh_engine::EngineConfig;
 use nsh_testing::{Headless, windowed_root};
@@ -100,6 +102,85 @@ fn Menu() -> impl IntoElement {
             move || open.get(),
             || look::menu().test_id("menu").child(text("Copy")),
         ))
+}
+
+/// A view opened as Sandhill's menus open, but with nothing played: what
+/// a menu would be if nsh never ran its animation. Every 10 ms it reads its
+/// opacity and scale where they move (not where a test tool lands them),
+/// and writes the first reading, and when it was first at rest, counted
+/// from when it opened.
+#[component]
+fn Stuck() -> impl IntoElement {
+    let opened = std::time::Instant::now();
+    let m = look::motion::opening(&look::motion::pop());
+    let first = signal(None::<(f32, f32, u128)>);
+    let rest = signal(None::<u128>);
+    drop(set_interval(Duration::from_millis(10), move || {
+        drop(spawn(async move {
+            let opacity = m.value(MotionChannel::Opacity).value().await;
+            let scale = m.value(MotionChannel::Scale).value().await;
+            let at = opened.elapsed().as_millis();
+            if first.get_untracked().is_none() {
+                first.set(Some((opacity, scale, at)));
+            }
+            if rest.get_untracked().is_none() && opacity > 0.999 && (scale - 1.0).abs() < 1e-3 {
+                rest.set(Some(at));
+            }
+        }));
+    }));
+    view()
+        .p(px(20.0))
+        .child(view().test_id("stuck").size(px(40.0)).bind_motion(&m))
+        .child(dynamic(move || {
+            let line = match (first.get(), rest.get()) {
+                (Some((o, s, at)), Some(done)) => format!("first {o:.2} {s:.2} {at} rest {done}"),
+                _ => "reading".to_string(),
+            };
+            text(line).test_id("seen")
+        }))
+}
+
+/// The failsafe, proved without a test tool landing any animation: a view
+/// whose animation never runs is first seen faded and small, then fully
+/// shown at full size about 0.3 s after it opened, by the timer.
+#[test]
+fn a_view_whose_animation_never_runs_is_shown_by_the_deadline() {
+    let _home = home();
+    let mut config = EngineConfig::new(windowed_root::<Stuck>());
+    config.environment.os = Os::MacOs;
+    config.environment.reduce_motion = false;
+    config.viewport = nsh_core::geometry::size(px(300.0), px(200.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_until("the stuck view read at rest", Duration::from_secs(3), |s| {
+        s.texts().iter().any(|t| t.starts_with("first "))
+    })
+    .unwrap();
+    let line = app
+        .screen()
+        .texts()
+        .into_iter()
+        .find(|t| t.starts_with("first "))
+        .unwrap();
+    eprintln!("failsafe: {line}");
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    let (opacity, scale, first_at, rest_at): (f32, f32, u128, u128) = (
+        parts[1].parse().unwrap(),
+        parts[2].parse().unwrap(),
+        parts[3].parse().unwrap(),
+        parts[5].parse().unwrap(),
+    );
+    // Seen stuck first: faded and small, before the deadline.
+    assert!(
+        opacity < 0.01 && (scale - look::motion::POP_FROM).abs() < 0.01,
+        "{line}"
+    );
+    assert!(first_at < look::motion::SHOWN_BY_MS as u128, "{line}");
+    // Then at rest, by the timer: not before the deadline, and soon after.
+    let deadline = look::motion::SHOWN_BY_MS as u128;
+    assert!(
+        rest_at >= deadline - 20 && rest_at <= deadline + 300,
+        "{line}"
+    );
 }
 
 fn start_menu(reduce_motion: bool) -> Headless {

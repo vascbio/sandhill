@@ -1211,7 +1211,8 @@ fn work(
                 let mut list = view()
                     .test_id("agent-steps")
                     .gap(px(look::GAP_4 + 1.0))
-                    .pl(px(look::GAP_2));
+                    .pl(px(look::GAP_2))
+                    .fades_in();
                 for line in chat::story::lines(&parts, untracked(|| now.get())) {
                     list = list.child(story_line(&workbench, line, now));
                 }
@@ -1338,7 +1339,7 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
         .child(when(
             move || shown.get(),
             move || {
-                let mut details = view().gap(px(look::GAP_4));
+                let mut details = view().gap(px(look::GAP_4)).fades_in();
                 for step in &steps {
                     details = details.child(step_detail(&workbench, step));
                 }

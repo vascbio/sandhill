@@ -6,9 +6,19 @@
 //! don't count up, nothing loops but a working spinner, menus the Mac
 //! draws itself are left alone, and with the Mac's Reduce Motion on
 //! everything lands where it ends at once.
+//!
+//! A failsafe (2026-11-26): whatever becomes of its animation, a view that
+//! opens faded, small or offset is fully shown, at full size and in place
+//! [`SHOWN_BY_MS`] after it opens (a one-shot timer puts its motion at
+//! rest), so a menu can fail to animate but never stay hidden. The steps'
+//! content fades in through the same helper; the platform's own fade for
+//! what a layout change brings in is not used, since only display frames
+//! finish it and nothing can.
+
+use std::time::Duration;
 
 use nsh_core::animation::{Easing, KeyframeTiming, MotionChannel, MotionSpec};
-use nsh_core::element::{Spring, motion, reduce_motion};
+use nsh_core::element::{Motion, Spring, motion, reduce_motion, set_timeout};
 use nsh_core::prelude::*;
 use nsh_core::{LayoutAnimation, LayoutCurve, LayoutTransition};
 
@@ -21,6 +31,10 @@ pub const POP_FROM: f32 = 0.96;
 /// How far a card rises into place, and a notice slides up.
 pub const CARD_RISE: f32 = 4.0;
 pub const NOTICE_RISE: f32 = 8.0;
+/// The failsafe's deadline: a view that opens faded, small or offset is
+/// at rest this long after it opens, whatever becomes of its animation
+/// (which settles in about 0.2 s).
+pub const SHOWN_BY_MS: u64 = 300;
 
 /// The one soft spring: critically damped (no bounce), settling in about
 /// 0.2 s.
@@ -69,13 +83,46 @@ pub fn slide_up() -> MotionSpec {
         .spring(spring())
 }
 
+/// The steps' content as it unfolds: it fades in.
+pub fn fade() -> MotionSpec {
+    MotionSpec::new(timing(DURATION_MS))
+        .values(MotionChannel::Opacity, [0.0, 1.0])
+        .spring(spring())
+}
+
+/// A motion where `spec` starts, with the failsafe armed: at rest (fully
+/// shown, full size, in place) [`SHOWN_BY_MS`] from now whatever becomes
+/// of its animation; the timer goes with the view's owner. Nothing plays
+/// yet ([`entrance`] plays it).
+pub fn opening(spec: &MotionSpec) -> Motion {
+    let m = motion();
+    for (channel, start) in spec.start_values() {
+        m.value(channel).set(start);
+    }
+    drop(set_timeout(Duration::from_millis(SHOWN_BY_MS), move || {
+        m.stop();
+        m.reset();
+    }));
+    m
+}
+
+/// An entrance: from where `spec` starts, played at once (landing at its
+/// end with Reduce Motion), and at rest by [`SHOWN_BY_MS`] in any case.
+pub fn entrance(spec: MotionSpec) -> Motion {
+    let m = opening(&spec);
+    drop(m.play(spec));
+    m
+}
+
 fn timing(ms: f32) -> KeyframeTiming {
     KeyframeTiming::new(ms).easing(Easing::EaseOut)
 }
 
 /// The layout change about to happen (the steps folding or unfolding) moves
-/// there smoothly: frames on the soft spring, what comes in fading in and
-/// what goes fading out. Nothing with Reduce Motion.
+/// there smoothly: frames on the soft spring and what goes fading out.
+/// What comes in fades in by itself ([`Moves::fades_in`], with the
+/// failsafe), not by the platform's fade, which only display frames
+/// finish. Nothing with Reduce Motion.
 pub fn smoothly() {
     if let Some(animation) = smooth_layout(moves()) {
         nsh_core::element::animate_layout(animation);
@@ -84,13 +131,10 @@ pub fn smoothly() {
 
 /// [`smoothly`]'s animation when things move (`moving`).
 pub fn smooth_layout(moving: bool) -> Option<LayoutAnimation> {
-    moving.then(|| {
-        let fade = LayoutTransition::new(LayoutCurve::EaseOut, DURATION_MS);
-        LayoutAnimation {
-            create: Some(fade),
-            update: Some(LayoutTransition::spring(spring())),
-            delete: Some(LayoutTransition::new(LayoutCurve::EaseOut, POP_MS)),
-        }
+    moving.then(|| LayoutAnimation {
+        create: None,
+        update: Some(LayoutTransition::spring(spring())),
+        delete: Some(LayoutTransition::new(LayoutCurve::EaseOut, POP_MS)),
     })
 }
 
@@ -102,19 +146,25 @@ pub trait Moves {
     fn rises_in(self) -> Self;
     /// A notice: fades in and slides up 8 points.
     fn slides_up(self) -> Self;
+    /// The steps' content as it unfolds: fades in.
+    fn fades_in(self) -> Self;
 }
 
 impl Moves for View {
     fn pops_in(self) -> Self {
-        self.bind_motion(&motion().entering(pop()))
+        self.bind_motion(&entrance(pop()))
     }
 
     fn rises_in(self) -> Self {
-        self.bind_motion(&motion().entering(rise()))
+        self.bind_motion(&entrance(rise()))
     }
 
     fn slides_up(self) -> Self {
-        self.bind_motion(&motion().entering(slide_up()))
+        self.bind_motion(&entrance(slide_up()))
+    }
+
+    fn fades_in(self) -> Self {
+        self.bind_motion(&entrance(fade()))
     }
 }
 
@@ -140,6 +190,9 @@ mod tests {
         assert!(slide.run_ms() <= 250.0, "{}", slide.run_ms());
         let layout = smooth_layout(true).unwrap();
         assert!(layout.update.is_some() && layout.delete.is_some());
+        // Nothing comes in by the platform's fade, which only display
+        // frames finish: what unfolds fades in with the failsafe.
+        assert!(layout.create.is_none());
     }
 
     /// The entrances start where the plan's values say and end at rest.
@@ -155,6 +208,20 @@ mod tests {
         assert_eq!(
             ends(&slide_up(), MotionChannel::TranslateY),
             (NOTICE_RISE, 0.0)
+        );
+        assert_eq!(ends(&fade(), MotionChannel::Opacity), (0.0, 1.0));
+    }
+
+    /// The failsafe's deadline comes after the spring settles, and soon:
+    /// an animation that runs is never cut short, one that doesn't is
+    /// over within a third of a second.
+    #[test]
+    fn the_failsafe_comes_after_the_spring() {
+        let settle = spring().settle_ms();
+        let deadline = Duration::from_millis(SHOWN_BY_MS).as_secs_f32() * 1000.0;
+        assert!(
+            deadline > settle && deadline <= 300.0,
+            "{settle} {deadline}"
         );
     }
 }

@@ -270,3 +270,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   is not built). Numbers don't count up, nothing
   loops but a working spinner, menus the Mac draws itself are left
   alone, and with the Mac's Reduce Motion on everything lands at once.
+  A failsafe (2026-11-26, asked for before Juanjose first sees motion):
+  whatever opens faded, small or offset (menus, popups, cards, notices,
+  the steps' content) is fully shown, at full size and in place 0.3 s
+  after it opens even if its animation never runs, so a menu can fail
+  to animate but never stay hidden. The unfolding steps fade in through
+  the same helper, not by the platform's fade, which only display frames
+  can finish.
