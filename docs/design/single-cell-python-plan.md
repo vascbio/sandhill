@@ -185,9 +185,11 @@ phase 6.
 
 ## 5. Living beside R
 
-- **Choosing** (answer 5): once, when the analysis starts. Under
-  Single-cell RNA-seq in Start an Analysis, and on a GEO study's card, a
-  row "Work in: R / Python". The language is written into the analysis's
+- **Choosing** (answer 5): once, when the analysis starts. In Start an
+  Analysis, a step of its own after Single-cell RNA-seq, "Work in R or
+  Python?" (Juanjose, 2026-11-27; first planned as a row under the
+  Single-cell RNA-seq choice); on a GEO study's card, a row "Work in: R /
+  Python". The language is written into the analysis's
   record and, with the kind, decides its step list; older analyses read
   as R. "Start Again in Python…" (or R) makes a new analysis with the
   same data and samples and no results.
@@ -316,8 +318,9 @@ phase 6.
 For the designer, following `docs/design/look-refresh-plan.md`; nothing
 is drawn here.
 
-1. **Start an Analysis** under Single-cell RNA-seq, and **the GEO study
-   card**: "Work in: R / Python", each with one line (ready, or what is
+1. **Start an Analysis**, a step of its own after Single-cell RNA-seq
+   ("Work in R or Python?"; Juanjose, 2026-11-27), and **the GEO study
+   card** ("Work in: R / Python"), each with one line (ready, or what is
    missing), and the Python environment used.
 2. **R and Python:** the OmicVerse environment's card (its pinned
    versions, "Ready for single-cell in Python", Make…, size and time in
@@ -578,5 +581,15 @@ only the card's line and the methods lines, so the Guide's wording is
 new); each step's explanation. The sizes for sandhill-omicverse,
 SCSA's database and the gene sets are placeholders until phase 0.
 
-The page's last question (C) asks whether to build these screens as
-drawn.
+## Juanjose's answers on the screens (2026-11-27)
+
+1. **Where the language is chosen:** its own step in Start an Analysis,
+   after Single-cell RNA-seq (sections 5 and 9 now say so).
+2. **SCSA and the AI helper's name suggestions:** both shown, each marked
+   with where it comes from.
+3. **The screens:** build them as drawn.
+4. **The two new Guide lines:** approved as worded: "OmicVerse 2.4.3 in
+   sandhill-omicverse, the version Sandhill tested." on Your samples, and
+   "Protection not confirmed for this kernel (…): its launcher may drop
+   Sandhill's OmicVerse block. The methods will say so." for a wrapper
+   kernel.
