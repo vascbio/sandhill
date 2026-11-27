@@ -79,14 +79,29 @@ differs, this wins.
   there, closing Welcome; closing the main window (or its last project)
   brings Welcome back; closing Welcome alone quits (with the background-work
   question). Welcome's sidebar and content reach the window top; the sidebar
-  is Start (Recent, Start an Analysis, R and Python),
-  Devices, then Manage (General, Resources and Storage, Trusted Folders,
-  Agents), one row selected with its page on the right; it opens on
-  Recent, or on Start an Analysis when nothing is recent (Juanjose,
-  2026-11-19: Start replaced the Projects row under Devices; 2026-11-21:
-  Start an Analysis added; 2026-11-22: the Explore a Table row removed,
-  as Start an Analysis → A table someone gave me opens the same page,
-  with Start an Analysis selected). A device has one name everywhere (Juanjose,
+  is Start (Recent, Start an Analysis, R and Python), Devices (each
+  device, Connect to Server…), then Settings (General, Agents, Resources
+  and Storage, Trusted Folders), one row selected with its page on the
+  right; it opens on Recent, or on Start an Analysis when nothing is
+  recent (Juanjose, 2026-11-19: Start replaced the Projects row under
+  Devices; 2026-11-21: Start an Analysis added; 2026-11-22: the Explore a
+  Table row removed, as Start an Analysis → A table someone gave me opens
+  the same page, with Start an Analysis selected). Ten rows in three
+  groups (Juanjose, 2026-11-27, `docs/design/ui/welcome-sidebar/sidebar-page.html`,
+  direction B, questions 189–191): Skills, Connectors and Usage are tabs
+  of Agents, and Sandhill's Files opens from Resources and Storage, each
+  keeping its row selected, so at 600 points high with two devices every
+  row shows and the column doesn't scroll (before, Manage had eight rows
+  of four kinds and its last four were out of sight on a MacBook). The
+  device rule (Juanjose, 2026-11-27): every Welcome page about one device
+  (Agents and its tabs, R and Python, Sandhill's Files) shows the same
+  device tabs and the device chosen in Welcome, and choosing one there
+  chooses it for all of them; a link from a project window or its AI pane
+  brings that window's device (a server window's "Open R and Python"
+  shows the server's, also when Welcome wasn't open), and the links that
+  speak of this Mac (Explore a Table's, Start an Analysis's) bring This
+  Mac. While something runs in R and Python on one device, that page
+  stays on it and Welcome's choice follows it. A device has one name everywhere (Juanjose,
   2026-11-15): the one given it, else "This Mac" ("This computer" off a
   Mac) or the server's ssh name, in Welcome, title-bar capsules, cards and
   menus. Recent lists the tables explored, then Pinned
@@ -135,7 +150,9 @@ differs, this wins.
   the same way (Juanjose, 2026-11-18): Variables' Import asks for its dataset
   in the system's window on this Mac and in Sandhill's chooser, in its file
   mode, on servers, instead of a file list of its own.
-- Settings (Juanjose, 2026-11-15): Welcome's Manage section starts with
+- Settings (Juanjose, 2026-11-15): Welcome's Settings group (called
+  Manage until 2026-11-27, when Juanjose named it as Sandhill → Settings…
+  and ⌘, which open it, question 190) starts with
   General, this Mac's choices for every project: the theme (System, Light,
   Dark), notebooks' runs in the Console and plots in Plots, suggesting the
   next cell, following the AI's edits, wrapping long lines per kind of
@@ -482,7 +499,7 @@ differs, this wins.
   and Repair), Undo Last Change (Sandhill's last change to it), and More
   (New Environment, Duplicate, Export, Import, Delete, asked in its row).
   Every action shows its plan and command before it runs. Claude Code and
-  Codex moved to Manage → Agents.
+  Codex moved to Settings → Agents.
   A simpler R and Python page (Juanjose, 2026-11-22;
   `docs/design/r-and-python-page-plan.md`): the page first answers
   whether R and Python are ready. Where they come from is one line under

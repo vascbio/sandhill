@@ -105,6 +105,13 @@ differs, this wins.
   conversation and the context panel. Every other name, and every other
   agent's, stays exactly as the agent sends it.
 - New conversation starts with Codex (Juanjose, 2026-11-14).
+  Welcome → Agents (in Settings) has four tabs, Agents · Skills ·
+  Connectors · Usage, beside the device tabs, each the page it was
+  (Juanjose, 2026-11-27, `docs/design/ui/welcome-sidebar/sidebar-page.html`:
+  Skills, Connectors and Usage were sidebar rows of their own). Its pages
+  show the device chosen in Welcome, and a link from a project window or
+  its AI pane (Manage Accounts…, Open Agents, the usage line) brings that
+  window's device; Explore a Table's Set Up an AI Helper… brings This Mac.
   Agents are turned on or off on Welcome → Agents (Juanjose, 2026-11-15), a
   choice of this Mac for every device: off, an agent is not offered, never
   asked for models, accounts or quota, and its old chats take no messages.
@@ -236,8 +243,8 @@ differs, this wins.
   (ACP session request, per-run extensions/overlays); never edit `~/.omp`,
   and touch `~/.pi` only to add a `sandhill` entry to `agent/mcp.json` if pi
   cannot take MCP per run.
-- Skills (Juanjose, 2026-11-16; `docs/design/done/skills-plan.md`): Welcome → Skills
-  installs skills (folders with a `SKILL.md`) per device, from Sandhill's
+- Skills (Juanjose, 2026-11-16; `docs/design/done/skills-plan.md`): Welcome →
+  Agents → Skills installs skills (folders with a `SKILL.md`) per device, from Sandhill's
   Suggested list, GitHub, or a folder or zip on the Mac, after a card shows
   the source, licence, files and any scripts; Copy to… sends one to another
   device. Sandhill keeps them in its own state folder and gives them to
@@ -249,7 +256,7 @@ differs, this wins.
   skills for other tools until Juanjose asks. No automatic updates. Connectors
   come after skills, in their own plan.
 - Connectors (Juanjose, 2026-11-16; `docs/design/done/connectors-plan.md`):
-  Welcome → Connectors adds MCP servers per device (Sandhill's list, a web
+  Welcome → Agents → Connectors adds MCP servers per device (Sandhill's list, a web
   address with an optional key, or a command), with Copy to…. The daemon
   holds the connections and every agent reaches them through Sandhill's
   tool server (`list_connectors`, `query_connector`, `call_connector`), never
@@ -271,13 +278,13 @@ differs, this wins.
   the agent.
   Moved (Juanjose, 2026-11-20; `docs/design/clean-footprint-plan.md`): the
   agents are not part of R and Python, so installing them and their
-  status moved from Getting Ready to Manage → Agents, beside signing in.
+  status moved from Getting Ready to Settings → Agents, beside signing in.
   Official ways only (Juanjose, 2026-11-20; `docs/design/clean-footprint-plan.md`,
   section 5): Codex installs with Homebrew (`brew install --cask codex`)
   when Homebrew is there, else npm; each install is recorded and removed
   the same way if the user ticks it at uninstall. Sandhill writes into an
   agent's own settings only when asked: Antigravity gets Sandhill's tools
-  only after "Let Antigravity use Sandhill's tools" in Manage → Agents,
+  only after "Let Antigravity use Sandhill's tools" in Settings → Agents,
   and that exact entry is taken out when withdrawn or at uninstall.
 - Exploring tables (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`):
   Claude Code and Codex work in the session folder. Sandhill tells them
@@ -298,7 +305,7 @@ differs, this wins.
   (`CLAUDE_CONFIG_DIR`/`CODEX_HOME`) linking back to the user's folder for
   everything but the login, signed in once by the agent itself; Antigravity's
   added accounts are Gemini API keys, its own Google login changes only for
-  the whole device. The quota panel on Welcome → Usage can switch the
+  the whole device. The quota panel on Welcome → Agents → Usage can switch the
   active conversation's account; at a limit the chat also offers
   "Continue with <account>". Nothing switches by itself. With no
   switchable conversation shown, the panel's "Use for new chats" sets
@@ -311,15 +318,17 @@ differs, this wins.
   cards show banked resets and "Use Now…" (the soonest to expire, confirmed
   inline, through Codex's own app-server); Claude Code cannot report its
   limit resets, so its cards link to claude.ai Settings → Usage.
-  Welcome → Usage shows the 5h and 7d limits of each signed-in agent in
+  Welcome → Agents → Usage shows the 5h and 7d limits of each signed-in agent in
   capsules, as the share left ("5h 62%  7d 88%", "–" until checked).
   Clicking a capsule opens its quota panel. In the main window, usage
   shows only as one quiet line under the AI pane's message box: what is
   left of the conversation's account limit closest to running out and
   when it resets, from what the agent reported by itself or the last saved
-  check; nothing is asked to fill it. A click opens Welcome → Usage
-  (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`; before, from
-  2026-11-23, usage wasn't shown in the main window). Amber under 30%
+  check; nothing is asked to fill it. A click opens Welcome → Agents →
+  Usage (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`; before,
+  from 2026-11-23, usage wasn't shown in the main window), on the
+  window's device (Juanjose, 2026-11-27; VoiceOver reads "Plan limits on
+  Welcome → Agents → Usage"). Amber under 30%
   left, red under 10%; a saved check says how old it is; the line hides
   once the window resets or when nothing is known.
   Posit Assistant, OpenScience, Oh My Pi and pi have no quota to show
@@ -332,7 +341,7 @@ differs, this wins.
   device, until its window resets; the panel says beside each Refresh
   button how old the numbers are ("Updated 3h ago").
 - Usage (Juanjose, 2026-11-16; `docs/design/done/usage-stats-plan.md`): a
-  Welcome page beside Agents, one device at a time, like `omp stats`. For
+  tab of Welcome → Agents, one device at a time, like `omp stats`. For
   7 days, 30 days, 90 days or a year: requests, tokens (in and out), cache
   rate, estimated cost and active days; a bar for each day, coloured by
   agent; tables by agent and model and by project. Sandhill counts only

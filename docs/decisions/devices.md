@@ -80,8 +80,14 @@ where an older plan differs, this wins.
   folders for the app id, a temporary socket folder, and the Antigravity
   entry when asked for.
 - What Sandhill has put here, and uninstalling (Juanjose, 2026-11-20;
-  `docs/design/clean-footprint-plan.md`, section 7): Manage → What
-  Sandhill Has Put on This Computer lists, any time and per device,
+  `docs/design/clean-footprint-plan.md`, section 7): Sandhill's Files,
+  the last row of Settings → Resources and Storage, opens What Sandhill
+  Has Put on This Mac (or on the server's name) with Resources and
+  Storage still selected, the device tabs of every page about one device
+  and a Back button at its foot (Juanjose, 2026-11-27,
+  `docs/design/ui/welcome-sidebar/sidebar-page.html`: it was the sidebar
+  row On This Computer, whose title said This Computer on a server too).
+  It shows the device chosen in Welcome, and lists, any time and per device,
   Sandhill's folder part by part with sizes, the places the system
   decides (macOS's folders for `dev.sandhill.ide`, the Keychain entry,
   the temporary socket folder), agent settings entries Sandhill added,
