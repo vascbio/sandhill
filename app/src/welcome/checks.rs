@@ -64,7 +64,8 @@
 //! - `geo-…`: its GEO stages (`start_analysis::geo::checks`), with a
 //!   single-cell study's Work in row (`geo-language r|python`);
 //! - `close`: closes the dialog or menu over Welcome;
-//! - `state`: logs the page, the devices' links and the open projects.
+//! - `state`: logs the page, the device chosen in Welcome, the devices'
+//!   links and the open projects.
 
 use super::{Dialog, Link, Menu, Page, Welcome, prefs};
 use nsh_core::prelude::*;
@@ -276,8 +277,9 @@ pub async fn run(line: &str) -> Result<String, String> {
                 v
             });
             return Ok(format!(
-                ": page {:?}, devices {}, open {:?}, servers {:?}",
+                ": page {:?}, chosen device {}, devices {}, open {:?}, servers {:?}",
                 w.page.get_untracked(),
+                w.selected_host.get_untracked(),
                 links.join(" "),
                 w.open.get_untracked(),
                 w.servers.get_untracked()

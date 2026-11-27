@@ -249,6 +249,22 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
     );
     assert!(!app.screen().enabled("id:guided-continue").unwrap());
     assert!(!app.screen().matches("id:sc-read-samples").unwrap());
+    // It brings Welcome up on R and Python for the project's device, This
+    // Mac here (Juanjose, 2026-11-27, the device rule).
+    app.press("id:guided-open-ready").unwrap();
+    app.wait_for_within("id:device-tab-local", wait).unwrap();
+    assert!(
+        app.screen()
+            .accessibility_state("id:device-tab-local")
+            .unwrap()
+            .selected
+    );
+    let row = app
+        .screen()
+        .view_style("id:welcome-sidebar >> id:page-ready")
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.background_color, Some(0xFFFFFFFF), "{row:?}");
 
     // A step Python can't run yet says so instead of Run.
     app.press("id:guided-step-5").unwrap();

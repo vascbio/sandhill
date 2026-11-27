@@ -431,6 +431,11 @@ impl Welcome {
         if self.footprint.running() && page != Page::Footprint {
             return;
         }
+        // Resources and Storage opens again with this device ticked, also
+        // when it was open with another (not while an action runs there).
+        if page == Page::Resources {
+            self.resources.leave();
+        }
         self.selected_host.set(host.to_string());
         self.show_page(page);
     }

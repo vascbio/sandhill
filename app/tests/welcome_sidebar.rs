@@ -487,10 +487,26 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
             .is_some_and(|v| v.background_color == Some(0xFFFFFFFF))
     })
     .unwrap();
+    // Resources and Storage open on This Mac…
+    app.press("id:device-local").unwrap();
+    app.press("id:page-resources").unwrap();
+    app.wait_until("This Mac ticked", long, |s| {
+        s.accessibility_state("id:resources-tick-local")
+            .is_ok_and(|a| a.checked == Some(nsh_core::Checked::True))
+    })
+    .unwrap();
+    app.wait_until("Resources and Storage has read", long, |s| {
+        s.enabled("id:resources-read").unwrap_or(false)
+    })
+    .unwrap();
+    // …then the server window's Manage resources and storage…: the server
+    // is the one ticked.
     app.press("id:server-resources").unwrap();
-    app.wait_for_within("id:resources-tick-lab-gpu", long)
-        .unwrap();
-    assert!(checked(&app, "id:resources-tick-lab-gpu"));
+    app.wait_until("lab-gpu ticked", long, |s| {
+        s.accessibility_state("id:resources-tick-lab-gpu")
+            .is_ok_and(|a| a.checked == Some(nsh_core::Checked::True))
+    })
+    .unwrap();
     assert!(!checked(&app, "id:resources-tick-local"));
     only_raised(&app, "page-resources");
 

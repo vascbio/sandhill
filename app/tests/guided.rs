@@ -110,6 +110,14 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
         .unwrap();
     app.wait_for_within("text:Everything in one folder", long)
         .unwrap();
+    // The first run is Start → R and Python (raised, as the selected row
+    // is), on This Mac (Juanjose, 2026-11-27, the ways into Welcome).
+    let row = app
+        .screen()
+        .view_style("id:welcome-sidebar >> id:page-ready")
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.background_color, Some(0xFFFFFFFF), "{row:?}");
     app.press("id:setup-later").unwrap();
     wait_settings(&home, |s| s["environmentSetupDeferred"] == true);
 
