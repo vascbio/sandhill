@@ -450,13 +450,13 @@ fn the_model_popup_lists_models_beside_their_levels() {
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
-    // The row of pills is made again with each report of the running turn
-    // (the context ring joins it, Stop turns back into Send): a press
-    // while it is remade can be lost, so press once the turn has ended.
+    // The row of pills is made again with each report of the conversation
+    // (the context ring joins it, Stop turns back into Send), and a press
+    // that reaches a pill just replaced is lost: once the turn has ended,
+    // press until the popup shows.
     app.wait_for_within("id:agent-context", wait).unwrap();
     app.wait_for_within("label:Send", wait).unwrap();
-    app.press("id:agent-model").unwrap();
-    app.wait_for_within("id:model-picker", wait).unwrap();
+    open_popup(&mut app);
     app.wait_for_within(
         "text:Claude Code needs a new conversation; this one is with Codex.",
         wait,
@@ -479,6 +479,25 @@ fn the_model_popup_lists_models_beside_their_levels() {
     support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
+}
+
+/// Presses the model pill until the popup shows, three times at most: a
+/// press can reach a row of pills that the conversation's latest report
+/// has just replaced, and is then lost (not a second press that closes it:
+/// each is made only while the popup isn't showing).
+fn open_popup(app: &mut Headless) {
+    for _ in 0..3 {
+        if !app.screen().matches("id:model-picker").unwrap() {
+            app.press("id:agent-model").unwrap();
+        }
+        if app
+            .wait_for_within("id:model-picker", Duration::from_secs(5))
+            .is_ok()
+        {
+            return;
+        }
+    }
+    panic!("the model popup didn't open");
 }
 
 fn write_json(path: &Path, value: serde_json::Value) {
