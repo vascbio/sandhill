@@ -43,6 +43,7 @@ mod package_calls;
 mod package_scan;
 mod project_package_calls;
 mod quick_calls;
+mod reads_calls;
 mod request_helpers;
 mod session_calls;
 mod session_helpers;
@@ -97,6 +98,8 @@ pub struct Daemon {
     own_copy_plan: Mutex<Option<(sandhill_proto::OwnSetup, crate::quick::own::Work)>>,
     guided_runtime_review: Mutex<Option<sandhill_proto::RuntimePlan>>,
     scsa_download_reviews: Mutex<HashSet<PathBuf>>,
+    reads_reviews: Mutex<HashMap<PathBuf, sandhill_proto::ReadsPlan>>,
+    reads_gate: tokio::sync::Mutex<()>,
     pathway_download_reviews: Mutex<HashSet<(PathBuf, sandhill_proto::ScPathwayLibrary)>>,
     pub(crate) maintenance: AtomicBool,
     pub(crate) stopping: AtomicBool,
@@ -174,6 +177,8 @@ impl Daemon {
             own_copy_plan: Mutex::default(),
             guided_runtime_review: Mutex::default(),
             scsa_download_reviews: Mutex::default(),
+            reads_reviews: Mutex::default(),
+            reads_gate: tokio::sync::Mutex::new(()),
             pathway_download_reviews: Mutex::default(),
             next_connection: AtomicU64::new(1),
             options,
@@ -422,6 +427,34 @@ impl Daemon {
             }
             Call::RunPathwayDownload { project, library } => {
                 self.run_pathway_download(project, library).await?
+            }
+            Call::FindReads { folder } => self.find_reads(folder).await?,
+            Call::ReadReadsSheet { path } => self.read_reads_sheet(path).await?,
+            Call::CreateReads {
+                parent,
+                name,
+                selection,
+            } => self.create_reads(parent, name, selection).await?,
+            Call::SaveReads { project, selection } => self.save_reads(project, selection).await?,
+            Call::PlanReads { project, options } => self.plan_reads(project, options).await?,
+            Call::StartReads {
+                project,
+                review,
+                allow_scheduler_node,
+            } => {
+                self.start_reads(project, review, allow_scheduler_node)
+                    .await?
+            }
+            Call::ContinueReads { project } => self.continue_reads(project).await?,
+            Call::ReadsState { project } => self.reads_state(project).await?,
+            Call::StopReads { project } => self.stop_reads(project).await?,
+            Call::CleanReads { project } => self.clean_reads(project).await?,
+            Call::ListReadsReferences => self.list_reads_references().await?,
+            Call::SetReadsReferenceFolder { folder } => {
+                self.set_reads_reference_folder(folder).await?
+            }
+            Call::RemoveReadsReference { reference } => {
+                self.remove_reads_reference(reference).await?
             }
             Call::GuidedCreate {
                 language,

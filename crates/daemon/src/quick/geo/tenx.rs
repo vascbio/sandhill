@@ -393,6 +393,7 @@ pub(super) fn create(
                 // The Guide opens one matrix directory per sample. The three
                 // records above track where each file in that directory came from.
                 inputs.push(GuidedInput {
+                    bytes: None,
                     role: GuidedInputRole::CellRanger,
                     file: format!("data/{matrix}"),
                     sha256: hex(&digest.finalize()),
@@ -429,7 +430,7 @@ fn keep_file(
         Some(index),
         task,
         |mut download| {
-            let limit = space.limit(download.total.unwrap_or_default())?;
+            let limit = space.limit(download.body.total.unwrap_or_default())?;
             // The project is discarded on failure; a retry truncates this file
             // and starts both checksums again from before the failed transfer.
             let mut output = BufWriter::with_capacity(BUFFER, File::create(path)?);
@@ -443,7 +444,7 @@ fn keep_file(
                     file.name
                 );
             }
-            let copy_limit = limit.saturating_add(1).saturating_sub(download.bytes);
+            let copy_limit = limit.saturating_add(1).saturating_sub(download.body.bytes);
             let mut reader = download.by_ref().take(copy_limit);
             let local = if gzip || compress {
                 let mut hashed = DigestWriter {
@@ -468,7 +469,7 @@ fn keep_file(
             };
             output.flush()?;
             let saved = output.get_ref().metadata()?.len();
-            space.limit(download.bytes.max(saved))?;
+            space.limit(download.body.bytes.max(saved))?;
             let source = download.finish()?;
             let local = local.unwrap_or_else(|| source.clone());
             Ok((source, local, saved, hash))

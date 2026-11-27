@@ -16,8 +16,8 @@ use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis, GuidedAuthorCounts, GuidedDownload,
     GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedLanguage,
-    GuidedMissingInput, GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId,
-    QuickCard, QuickRequest, hex,
+    GuidedMissingInput, GuidedOutcome, GuidedReads, GuidedReportWritten, GuidedStatus, GuidedStep,
+    GuidedStepId, QuickCard, QuickRequest, hex,
 };
 use sha2::{Digest, Sha256};
 
@@ -103,6 +103,7 @@ pub fn create(
             symlink(&source, &to)
                 .with_context(|| format!("cannot link {} into the analysis", source.display()))?;
             linked.push(GuidedInput {
+                bytes: None,
                 role: *role,
                 file: format!("data/{file_name}"),
                 sha256: file_sha256(&to)?,
@@ -127,6 +128,19 @@ pub(super) fn create_with_inputs(
     name: &str,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard)>,
 ) -> Result<PathBuf> {
+    create_prepared(kind, language, parent, name, |data| {
+        let (inputs, card) = prepare(data)?;
+        Ok((inputs, card, None))
+    })
+}
+
+pub(super) fn create_prepared(
+    kind: GuidedKind,
+    language: GuidedLanguage,
+    parent: &str,
+    name: &str,
+    prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
+) -> Result<PathBuf> {
     anyhow::ensure!(
         kind == GuidedKind::SingleCell || language == GuidedLanguage::R,
         "Bulk RNA-seq runs in R."
@@ -140,26 +154,28 @@ pub(super) fn create_with_inputs(
         if language == GuidedLanguage::Python {
             super::python_run::write_templates(&dest)?;
         }
-        let (inputs, card) = prepare(&data)?;
+        let (inputs, card, reads) = prepare(&data)?;
         folder::save_card(&dest, &card)?;
-        save_record(
-            &dest,
-            &GuidedAnalysis {
-                version: VERSION,
-                kind,
-                language,
-                name: name.trim().to_string(),
-                inputs,
-                geo_symbol_package: None,
-                steps: kind
-                    .steps_in(language)
-                    .iter()
-                    .map(|&id| GuidedStep::new(id))
-                    .collect(),
-                report_file: None,
-                report_sha256: None,
-            },
-        )?;
+        let mut analysis = GuidedAnalysis {
+            version: VERSION,
+            kind,
+            language,
+            name: name.trim().to_string(),
+            inputs,
+            reads,
+            geo_symbol_package: None,
+            steps: Vec::new(),
+            report_file: None,
+            report_sha256: None,
+        };
+        analysis.add_missing_steps();
+        if analysis.reads.is_some() {
+            analysis.steps[0].status = GuidedStatus::Done;
+            analysis.steps[0]
+                .outputs
+                .push(sandhill_proto::READS_SHEET.into());
+        }
+        save_record(&dest, &analysis)?;
         Ok(fs::canonicalize(&dest)?)
     })();
     if made.is_err() {
@@ -242,10 +258,9 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     let bytes = fs::read(&path).with_context(|| format!("{} can't be read", path.display()))?;
     let mut analysis: GuidedAnalysis = serde_json::from_slice(&bytes)
         .with_context(|| format!("{} can't be read", path.display()))?;
-    if analysis.kind == GuidedKind::SingleCell
+    if (analysis.kind == GuidedKind::SingleCell || analysis.reads.is_some())
         && analysis
-            .kind
-            .steps_in(analysis.language)
+            .step_order()
             .iter()
             .any(|id| !analysis.steps.iter().any(|step| step.id == *id))
     {
@@ -272,6 +287,9 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
 /// A recorded input's link, not following symlinks in its parent path.
 /// Older analyses have regular files or folders here and need no Locate.
 pub(super) fn input_link(project: &Path, input: &GuidedInput) -> Result<Option<PathBuf>> {
+    if input.role == GuidedInputRole::Counts && input.file == sandhill_proto::READS_COUNTS {
+        return Ok(None);
+    }
     let at = inside(project, &input.file)?;
     if !at.starts_with(project.join("data")) {
         bail!(
@@ -340,6 +358,7 @@ fn links_status(project: &Path, analysis: &GuidedAnalysis) -> Result<GuidedInput
 /// provenance and the link itself records the latest location.
 pub fn locate(project: &Path, file: &str, replacement: &str) -> Result<GuidedInputsStatus> {
     const MISMATCH: &str = "This isn't the same file the analysis started with.";
+    let _lock = record_lock(project)?;
     let analysis = read(project)?;
     let input = analysis
         .inputs
@@ -347,6 +366,10 @@ pub fn locate(project: &Path, file: &str, replacement: &str) -> Result<GuidedInp
         .find(|input| input.file == file)
         .context("That file isn't a recorded input of this analysis.")?;
     let at = input_link(project, input)?.context("That input isn't a link.")?;
+    anyhow::ensure!(
+        input.role != GuidedInputRole::Fastq || !input.sha256.is_empty(),
+        "Choose this file again in Your reads. It hasn't been counted yet."
+    );
     let chosen = Path::new(replacement);
     if !chosen.is_absolute() {
         bail!("Choose a file or folder with a full path.");
@@ -387,6 +410,7 @@ pub fn locate(project: &Path, file: &str, replacement: &str) -> Result<GuidedInp
 /// outside the folder is kept by its copy in `data/`,
 /// so the report runs anywhere.
 pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
+    let _lock = record_lock(project)?;
     let stored = read(project)?;
     if analysis.version != VERSION {
         bail!(
@@ -406,10 +430,10 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
         .steps
         .iter()
         .map(|step| step.id)
-        .eq(kind.steps_in(stored.language).iter().copied())
+        .eq(stored.step_order().iter().copied())
     {
-        let labels: Vec<String> = kind
-            .steps_in(stored.language)
+        let labels: Vec<String> = stored
+            .step_order()
             .iter()
             .map(|id| id.label().to_string())
             .collect();
@@ -445,11 +469,17 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
             *request = kept;
         }
     }
+    if stored.reads.is_some() {
+        // The background job can finish while the Guide is saving Your
+        // samples. Its steps and provenance are authoritative.
+        analysis.steps[..3].clone_from_slice(&stored.steps[..3]);
+    }
     save_record(
         project,
         &GuidedAnalysis {
             name: stored.name,
             inputs: stored.inputs,
+            reads: stored.reads,
             geo_symbol_package: stored.geo_symbol_package,
             report_file: stored.report_file,
             report_sha256: stored.report_sha256,
@@ -467,6 +497,7 @@ pub(crate) fn record_geo_symbol_package(
     if !project.join(GUIDED_RECORD).is_file() {
         return Ok(());
     }
+    let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
     let Some((counts, _)) = analysis.downloaded_counts() else {
         return Ok(());
@@ -504,6 +535,7 @@ pub(crate) fn record_geo_symbol_package(
 /// Writes the report from the record, dated today, never over a report the
 /// user changed, and records it as the Report step's output.
 pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
+    let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
     match analysis.language {
         GuidedLanguage::R => run::write_templates(project)?,
@@ -536,6 +568,7 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
 
 /// Adds the rendered page to the Report step's outputs.
 pub fn mark_rendered(project: &Path, html: &str) -> Result<()> {
+    let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
     if let Some(step) = analysis
         .steps
@@ -782,6 +815,7 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
                 GuidedInputRole::CellRanger => "a filtered Cell Ranger matrix",
                 GuidedInputRole::SeriesMatrix => "the GEO series matrix",
                 GuidedInputRole::GeneAnnotation => "the GEO gene annotation",
+                GuidedInputRole::Fastq => "a FASTQ read file",
             };
             let sha = input.sha256.get(..12).unwrap_or(&input.sha256);
             format!("{role} `{}` (SHA-256 `{sha}`)", input.file)
@@ -1258,7 +1292,10 @@ fn explanation(kind: GuidedKind, language: GuidedLanguage, id: GuidedStepId) -> 
         GuidedStepId::Names => {
             "The names are the user's interpretations of the clusters from their marker genes, not verified cell identities. A cluster can remain Unknown when the evidence is weak."
         }
-        GuidedStepId::Report => "",
+        GuidedStepId::Reads
+        | GuidedStepId::CountReads
+        | GuidedStepId::ReadQuality
+        | GuidedStepId::Report => "",
     }
 }
 
@@ -1404,7 +1441,25 @@ const REFERENCES: &[(&str, &str)] = &[
     ),
 ];
 
-fn save_record(project: &Path, analysis: &GuidedAnalysis) -> Result<()> {
+pub(super) fn record_lock(project: &Path) -> Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = project.join(".sandhill");
+    anyhow::ensure!(
+        dir.symlink_metadata()?.is_dir(),
+        "The analysis record folder has moved."
+    );
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(dir.join(".analysis-record.lock"))?;
+    lock.lock().context("cannot lock the analysis record")?;
+    Ok(lock)
+}
+
+pub(super) fn save_record(project: &Path, analysis: &GuidedAnalysis) -> Result<()> {
     write_atomic(
         &project.join(GUIDED_RECORD),
         &serde_json::to_vec_pretty(analysis)?,
@@ -2095,11 +2150,13 @@ mod tests {
         steps[3].status = GuidedStatus::OutOfDate;
         steps[3].methods = Some("clusterProfiler's enrichGO.".into());
         GuidedAnalysis {
+            reads: None,
             language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,
             name: "Treated: \"vs\" control".into(),
             inputs: vec![GuidedInput {
+                bytes: None,
                 role: GuidedInputRole::Counts,
                 file: "data/counts.csv".into(),
                 sha256: "0123456789abcdef0123".into(),

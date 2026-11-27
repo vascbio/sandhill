@@ -34,3 +34,7 @@ zeromq = { version = "0.7", default-features = false }
 # stored output; unoptimized it takes seconds on a debug build's executable.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# The reads review verifies the local GENCODE archives before offering reuse.
+[profile.dev.package.md-5]
+opt-level = 3

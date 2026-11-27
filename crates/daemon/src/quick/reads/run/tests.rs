@@ -1,0 +1,369 @@
+use super::*;
+use crate::quick::reads::reference::tests::{FIXTURE, serve_fixture, tool};
+use crate::quick::test_common::tempdir;
+use sandhill_proto::{ReadsOrganism, ReadsSelection, ReadsToolsState};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Stdio};
+use std::time::Instant;
+
+fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(65);
+    while !ready() {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+fn start_script(project: &Path, gate: &Path, log: &str) -> Child {
+    let log = File::create(project.join(log)).unwrap();
+    Command::new("/bin/bash")
+        .arg(READS_SCRIPT)
+        .current_dir(project)
+        .env("SANDHILL_TEST_GATE", gate)
+        .stdout(log.try_clone().unwrap())
+        .stderr(log)
+        .process_group(0)
+        .spawn()
+        .unwrap()
+}
+
+#[test]
+fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
+    let Some((salmon, fastp, multiqc, rscript)) = tool("salmon")
+        .zip(tool("fastp"))
+        .zip(tool("multiqc").zip(tool("Rscript")))
+        .map(|((a, b), (c, d))| (a, b, c, d))
+    else {
+        eprintln!("skipping the FASTQ run: Salmon, fastp, MultiQC and Rscript are needed");
+        return;
+    };
+    if !Command::new(&rscript)
+        .args([
+            "--vanilla",
+            "-e",
+            "quit(status=if(requireNamespace('tximport',quietly=TRUE)) 0 else 1)",
+        ])
+        .status()
+        .is_ok_and(|exit| exit.success())
+    {
+        eprintln!("skipping the FASTQ run: R needs tximport");
+        return;
+    }
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (reference, web) = serve_fixture(&root.join("references"));
+    let _reference = reference::prepare(&reference, &salmon, 2, &|| Ok(()), |_| Ok(())).unwrap();
+    web.join().unwrap();
+
+    let found = crate::quick::reads::find::find(&Path::new(FIXTURE).join("fastq")).unwrap();
+    assert_eq!(found.samples.len(), 6);
+    assert_eq!(found.samples[0].lanes.len(), 2);
+    assert_eq!(found.samples.last().unwrap().lanes[0].read2, None);
+    let project = crate::quick::reads::create(
+        root.to_str().unwrap(),
+        "study with spaces",
+        ReadsSelection {
+            organism: ReadsOrganism::Human,
+            samples: found.samples,
+            sample_sheet: None,
+        },
+    )
+    .unwrap();
+    let bin = root.join("tools/bin");
+    fs::create_dir_all(&bin).unwrap();
+    for (name, program) in [
+        ("salmon", salmon),
+        ("multiqc", multiqc),
+        ("Rscript", rscript),
+    ] {
+        symlink(program, bin.join(name)).unwrap();
+    }
+    // Pause the second sample on the first pass, so Stop doesn't depend on
+    // how much faster the next test machine runs the real tools.
+    let script_path = bin.join("fastp");
+    fs::write(&script_path, format!(
+        "#!/bin/bash\nif [[ \"$*\" == *control2* ]]; then\n  for i in $(seq 1 300); do\n    [[ -e \"$SANDHILL_TEST_GATE\" ]] && break\n    sleep .1\n  done\nfi\nexec {} \"$@\"\n",
+        shell_quote(&fastp.to_string_lossy()),
+    )).unwrap();
+    fs::set_permissions(&script_path, fs::Permissions::from_mode(0o700)).unwrap();
+    let tools = ReadsToolsPlan {
+        name: "fixture tools".into(),
+        folder: bin.parent().unwrap().to_string_lossy().into_owned(),
+        tool: "fixture".into(),
+        state: ReadsToolsState::Ready,
+        packages: vec![],
+        download_bytes: 0,
+        installed_bytes: 0,
+        steps: vec![],
+    };
+    let analysis = guided::read(&project).unwrap();
+    let samples = samples(&project, &analysis).unwrap();
+    plain_dir(&project.join(CONTROL)).unwrap();
+    quick_run::write_templates(&project).unwrap();
+    fs::write(
+        project.join(READS_SCRIPT),
+        script(&samples, &analysis, &tools, &reference, 2, false, 0).unwrap(),
+    )
+    .unwrap();
+
+    // The broken compressed FASTQ is in the test home. The repo fixture
+    // and everything else linked by the count are read-only.
+    let damaged = analysis
+        .inputs
+        .iter()
+        .find(|input| input.sample.as_deref() == Some("treated2"))
+        .unwrap();
+    let link = project.join(&damaged.file);
+    let good = fs::read_link(&link).unwrap();
+    let broken = root.join("truncated.fastq.gz");
+    fs::write(&broken, &fs::read(&good).unwrap()[..500]).unwrap();
+    fs::remove_file(&link).unwrap();
+    symlink(&broken, &link).unwrap();
+
+    event(&project, "begin", "", "").unwrap();
+    let gate = root.join("continue");
+    let mut job = start_script(&project, &gate, "first.log");
+    wait_until("control2 trimming", || {
+        let progress = read_progress(&project).unwrap();
+        progress
+            .samples
+            .get("control2")
+            .is_some_and(|state| state.0 == ReadsSampleStage::Trimming)
+            || job.try_wait().unwrap().is_some()
+    });
+    assert!(
+        job.try_wait().unwrap().is_none(),
+        "{}",
+        fs::read_to_string(project.join("first.log")).unwrap()
+    );
+    assert!(complete(&project, "control1"));
+    let first = destination(&project, "control1").join("salmon/quant.sf");
+    let modified = fs::metadata(&first).unwrap().modified().unwrap();
+    assert!(!complete(&project, "control2"));
+    // SAFETY: this child is unreaped, and created its own process group.
+    unsafe { libc::kill(-(job.id() as i32), libc::SIGTERM) };
+    assert!(!job.wait().unwrap().success());
+    let stopped = state(&project, None).unwrap();
+    assert_eq!(stopped.stage, ReadsStage::Stopped);
+    assert_eq!(stopped.completed_samples, 1);
+    assert_eq!(stopped.samples[1].stage, ReadsSampleStage::Waiting);
+    fs::write(&gate, "").unwrap();
+
+    event(&project, "begin", "", "").unwrap();
+    let mut job = start_script(&project, &gate, "second.log");
+    wait_until("the continued count", || job.try_wait().unwrap().is_some());
+    assert!(
+        job.wait().unwrap().success(),
+        "{}",
+        fs::read_to_string(project.join("second.log")).unwrap()
+    );
+    let progress = read_progress(&project).unwrap();
+    assert_eq!(progress.samples["treated2"].0, ReadsSampleStage::Failed);
+    assert!(
+        progress.samples["treated2"]
+            .1
+            .as_deref()
+            .unwrap()
+            .contains("damaged")
+    );
+    assert!(complete(&project, "treated3"));
+    assert_eq!(fs::metadata(&first).unwrap().modified().unwrap(), modified);
+    assert!(
+        fs::read_to_string(project.join("second.log"))
+            .unwrap()
+            .contains("Keeping the finished counts for control1")
+    );
+    let path = project.join(READS_COUNTS);
+    assert!(
+        !fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .contains("treated2")
+    );
+    fs::remove_file(&link).unwrap();
+    symlink(good, &link).unwrap();
+
+    event(&project, "begin", "", "").unwrap();
+    let mut job = start_script(&project, &gate, "third.log");
+    wait_until("the fixed count", || job.try_wait().unwrap().is_some());
+    assert!(
+        job.wait().unwrap().success(),
+        "{}",
+        fs::read_to_string(project.join("third.log")).unwrap()
+    );
+    let progress = read_progress(&project).unwrap();
+    assert!(progress.summed);
+    assert!(progress.report_ready);
+    assert!(progress.samples["treated2"].0 == ReadsSampleStage::Done);
+    let raw_progress = fs::read_to_string(project.join(PROGRESS)).unwrap();
+    assert!(raw_progress.contains("\tcontrol1\tcounting\n"));
+    assert!(raw_progress.contains("\t\tadding_up_counts\n"));
+    assert!(raw_progress.contains("\t\tmaking_report\n"));
+    assert!(raw_progress.contains("\tcontrol1\tdone\n"));
+    assert_eq!(raw_progress.matches("\tcontrol1\ttrimming\n").count(), 1);
+    assert_eq!(fs::metadata(&first).unwrap().modified().unwrap(), modified);
+    let mut digests = HashMap::new();
+    sync_completed(&project, &samples, &mut digests, true).unwrap();
+    stage(&project, "done", "").unwrap();
+    let ended = state(&project, None).unwrap();
+    assert_eq!(ended.stage, ReadsStage::Done);
+    assert_eq!(ended.completed_samples, 6);
+    assert_eq!(ended.counts.as_deref(), Some(READS_COUNTS));
+    assert_eq!(ended.multiqc_report.as_deref(), Some(MULTIQC));
+    assert!(
+        ended
+            .samples
+            .iter()
+            .all(|row| row.percent_counted.is_some_and(|mapped| mapped > 95.))
+    );
+    let html = fs::read_to_string(project.join(MULTIQC)).unwrap();
+    assert!(html.contains("fastp") && html.contains("Salmon"));
+    for sample in &samples {
+        assert!(
+            !fs::read_dir(destination(&project, &sample.name))
+                .unwrap()
+                .flatten()
+                .any(|file| file.file_name().to_string_lossy().starts_with("trimmed-"))
+        );
+    }
+    let updated = guided::read(&project).unwrap();
+    assert!(updated.inputs.iter().all(|file| file.sha256.len() == 64));
+    assert!(
+        updated
+            .inputs
+            .iter()
+            .any(|file| file.file == READS_COUNTS && file.role.is_counts())
+    );
+
+    let expected = fs::read_to_string(Path::new(FIXTURE).join("expected.tsv")).unwrap();
+    check_counts(&project, &fs::read_to_string(path).unwrap(), &expected);
+    check_guide(&project);
+}
+
+fn check_counts(project: &Path, counts: &str, expected: &str) {
+    let mut actual = counts.lines();
+    let header = actual.next().unwrap().split('\t').collect::<Vec<_>>();
+    assert_eq!(&header[..2], &["gene_id", "gene_name"]);
+    let mut known = expected.lines();
+    let names = known
+        .next()
+        .unwrap()
+        .split('\t')
+        .skip(1)
+        .collect::<Vec<_>>();
+    assert_eq!(header[2..], names);
+    let actual: HashMap<_, _> = actual
+        .map(|line| {
+            let cells = line.split('\t').collect::<Vec<_>>();
+            assert!(!cells[1].is_empty());
+            (
+                cells[0],
+                cells[2..]
+                    .iter()
+                    .map(|s| s.parse::<i64>().unwrap())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(actual.len(), 36);
+    let truth = known
+        .map(|line| {
+            let (gene, counts) = line.split_once('\t').unwrap();
+            (
+                gene,
+                counts
+                    .split('\t')
+                    .map(|n| n.parse::<i64>().unwrap())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<HashMap<_, _>>();
+    let annotation = fs::read_to_string(Path::new(FIXTURE).join("transcripts.fa")).unwrap();
+    let genes: HashMap<_, _> = annotation
+        .lines()
+        .filter_map(|line| line.strip_prefix('>')?.split_once('|'))
+        .collect();
+    for (i, sample) in names.iter().enumerate() {
+        let mut errors = 0;
+        let quant =
+            fs::read_to_string(destination(project, sample).join("salmon/quant.sf")).unwrap();
+        for row in quant.lines().skip(1) {
+            let (tx, n) = row.split_once('\t').unwrap();
+            let gene = genes[tx];
+            let raw = n.rsplit_once('\t').unwrap().1.parse::<f64>().unwrap();
+            let expected = truth[gene][i];
+            assert!(
+                (raw - expected as f64).abs() <= (3 + expected / 15) as f64,
+                "{sample} {gene}: Salmon assigned {raw}, expected {expected}"
+            );
+            let scaled = actual[gene][i];
+            errors += (scaled - expected).abs();
+            if *sample != "treated3" {
+                assert!(
+                    (scaled - expected).abs() <= 6 + expected / 3,
+                    "{sample} {gene}: tximport scaled to {scaled}, expected {expected}"
+                );
+            }
+        }
+        let raw_total: i64 = truth.values().map(|row| row[i]).sum();
+        let total: i64 = actual.values().map(|row| row[i]).sum();
+        // Bias corrections may redistribute reads within a library,
+        // especially for the single-end sample. Check the full profile too.
+        assert!(
+            errors * 3 < raw_total,
+            "{sample}: sum of gene count errors {errors}, total {raw_total}"
+        );
+        assert!(
+            (total - raw_total).abs() < 30,
+            "{sample}: counts total {total}, expected {raw_total}"
+        );
+    }
+}
+
+fn check_guide(project: &Path) {
+    let Some(rscript) = crate::agents::find("Rscript") else {
+        eprintln!(
+            "skipping Your samples, Quality check and Find changed genes: Rscript is missing"
+        );
+        return;
+    };
+    let result = Command::new(rscript).args(["--vanilla", "-e", r#"
+      if (!requireNamespace("DESeq2", quietly=TRUE)) quit(status=44)
+      source(".sandhill/quick.R")
+      path <- "results/reads/gene_counts.tsv"
+      s <- sandhill_quick(list(action="load", name="counts", file=path))
+      stopifnot(s$table$rows == 36L)
+      samples <- names(counts)[-(1:2)]
+      groups <- sub("[0-9]+$", "", samples)
+      sample_info <- data.frame(sample=samples, condition=groups)
+      factor <- sandhill_quick(list(action="factors", table="sample_info", key="sample"))$factors[[1]]
+      stopifnot(setequal(factor$levels, c("control", "treated")))
+      assignments <- factor$assignments
+      q <- sandhill_quick(list(action="quality", table="counts", settings=list(samples=samples, groups=assignments)))
+      stopifnot(length(q$facts$libraries) == 6L, length(q$facts$checks) > 0L)
+      out <- list(name="changed", comparison=list(higher="treated", lower="control"),
+          contrast=list(kind="levels", factor="condition", higher="treated", lower="control"))
+      sandhill_quick(list(action="differential", table="counts", settings=list(method="deseq2",
+          design=list(formula="~ condition", factors=list(list(name="condition", levels=c("control","treated"),
+            assignments=assignments, reference="control"))), batch=list(mode="none"),
+          gene="gene_id", label="gene_name", samples=samples, cutoffs=list(padj=0.05, lfc=1),
+          outputs=list(out), normalized="normalized", directory="results")))
+      truth <- read.delim(commandArgs(TRUE)[1])
+      result <- read.csv("results/changed.csv", check.names=FALSE)
+      higher <- result$gene_id[!is.na(result$padj) & result$padj < .05 & result$log2FoldChange > 1]
+      stopifnot(setequal(higher, truth$gene_id[1:2]))
+    "#]).arg(Path::new(FIXTURE).join("expected.tsv"))
+        .current_dir(project).stdin(Stdio::null()).output().unwrap();
+    if result.status.code() == Some(44) {
+        eprintln!("skipping the R Guide: DESeq2 is missing");
+        return;
+    }
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}

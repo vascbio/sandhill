@@ -1,0 +1,249 @@
+//! Bulk RNA-seq from FASTQ files. The daemon owns the review and the record;
+//! a job owns the work so that it outlives a connection or daemon restart.
+
+pub(crate) mod find;
+pub(crate) mod plan;
+pub(crate) mod reference;
+pub mod run;
+pub(crate) mod tools;
+
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, ensure};
+use sandhill_proto::{
+    GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedReads,
+    QuickCard, ReadsSelection,
+};
+
+use super::{folder, guided};
+
+pub(crate) fn create(parent: &str, name: &str, mut selection: ReadsSelection) -> Result<PathBuf> {
+    find::validate(&mut selection)?;
+    guided::create_prepared(
+        GuidedKind::BulkRnaseq,
+        GuidedLanguage::R,
+        parent,
+        name,
+        |data| {
+            let inputs = link(data, &selection)?;
+            let card = QuickCard {
+                sources: inputs.iter().map(|file| file.source.clone()).collect(),
+                organism: Some(sandhill_proto::Known::found(
+                    selection.organism.name().to_owned(),
+                )),
+                ..QuickCard::default()
+            };
+            Ok((
+                inputs,
+                card,
+                Some(GuidedReads {
+                    selection,
+                    reference: None,
+                    tools: Vec::new(),
+                }),
+            ))
+        },
+    )
+}
+
+pub(crate) fn save_selection(
+    project: &Path,
+    mut selection: ReadsSelection,
+) -> Result<GuidedAnalysis> {
+    let _lease = run::try_project_lock(project)?;
+    let _record = guided::record_lock(project)?;
+    let mut analysis = guided::read(project)?;
+    let reads = analysis
+        .reads
+        .as_mut()
+        .context("This analysis doesn't start from FASTQ.")?;
+    ensure!(
+        reads.reference.is_none() && !run::has_work(project),
+        "The samples are fixed after counting starts."
+    );
+    find::validate(&mut selection)?;
+    let data = project.join("data");
+    ensure!(
+        fs::symlink_metadata(&data)?.is_dir(),
+        "The analysis data folder has moved."
+    );
+    let sheet = data.join("reads.csv");
+    let former = fs::read(&sheet)?;
+    let linked = link(&data, &selection)?;
+    let old = std::mem::replace(&mut analysis.inputs, linked);
+    let organism = selection.organism;
+    reads.selection = selection;
+    if let Err(error) = guided::save_record(project, &analysis) {
+        let _ = crate::files::write_atomic(&sheet, &former);
+        for input in analysis.inputs {
+            if let Ok(Some(path)) = guided::input_link(project, &input) {
+                let _ = fs::remove_file(path);
+            }
+        }
+        return Err(error);
+    }
+    for input in old {
+        if let Ok(Some(path)) = guided::input_link(project, &input) {
+            let _ = fs::remove_file(path);
+        }
+    }
+    let mut card = folder::card(project)?;
+    card.organism = Some(sandhill_proto::Known::found(organism.name().to_owned()));
+    card.sources = analysis
+        .inputs
+        .iter()
+        .map(|file| file.source.clone())
+        .collect();
+    folder::save_card(project, &card)?;
+    Ok(analysis)
+}
+
+fn link(data: &Path, selection: &ReadsSelection) -> Result<Vec<GuidedInput>> {
+    let group = uuid::Uuid::new_v4().simple().to_string();
+    let reads = data.join("reads");
+    if !reads.exists() {
+        fs::create_dir(&reads)?;
+    }
+    ensure!(
+        fs::symlink_metadata(&reads)?.is_dir(),
+        "The analysis reads folder has moved."
+    );
+    let mut sheet = String::from("sample,fastq_1,fastq_2,strandedness\n");
+    let mut files = Vec::new();
+    let result = (|| {
+        for sample in selection.samples.iter().filter(|s| s.included) {
+            for (lane, row) in sample.lanes.iter().enumerate() {
+                let mut paths = [String::new(), String::new()];
+                for (mate, file) in row.files().enumerate() {
+                    let extension = find::extension(&file.path).context("Choose a FASTQ file.")?;
+                    let name = format!(
+                        "{group}-{}-{}_R{}{extension}",
+                        sample.name,
+                        lane + 1,
+                        mate + 1
+                    );
+                    symlink(Path::new(&file.path).canonicalize()?, reads.join(&name))?;
+                    let path = format!("data/reads/{name}");
+                    paths[mate] = path.clone();
+                    files.push(GuidedInput {
+                        role: GuidedInputRole::Fastq,
+                        file: path,
+                        source: file.path.clone(),
+                        bytes: Some(file.bytes),
+                        sha256: String::new(),
+                        downloaded: None,
+                        sample: Some(sample.name.clone()),
+                    });
+                }
+                // Relative to the sheet, so a project can move.
+                let [r1, r2] =
+                    paths.map(|p| find::csv_field(p.strip_prefix("data/").unwrap_or(&p)));
+                writeln!(sheet, "{},{r1},{r2},auto", sample.name)?;
+            }
+        }
+        if let Some(path) = &selection.sample_sheet {
+            let source = folder::table_path(path)?.canonicalize()?;
+            let name = source
+                .file_name()
+                .and_then(|s| s.to_str())
+                .context("The sample sheet needs a name.")?;
+            let link = format!("{group}-{name}");
+            let hash = guided::file_sha256(&source)?;
+            symlink(&source, reads.join(&link))?;
+            files.push(GuidedInput {
+                role: GuidedInputRole::SampleSheet,
+                file: format!("data/reads/{link}"),
+                bytes: Some(fs::metadata(&source)?.len()),
+                source: source.to_string_lossy().into_owned(),
+                sha256: hash,
+                downloaded: None,
+                sample: None,
+            });
+        }
+        crate::files::write_atomic(&data.join("reads.csv"), sheet.as_bytes())
+    })();
+    if let Err(err) = result {
+        if let Some(project) = data.parent() {
+            for file in files {
+                let _ = fs::remove_file(project.join(file.file));
+            }
+        }
+        return Err(err);
+    }
+    Ok(files)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Sample {
+    name: String,
+    lanes: Vec<Vec<String>>,
+}
+
+pub(super) fn samples(project: &Path, analysis: &GuidedAnalysis) -> Result<Vec<Sample>> {
+    let selection = &analysis
+        .reads
+        .as_ref()
+        .context("This analysis doesn't start from FASTQ.")?
+        .selection;
+    let mut by_sample = HashMap::<&str, Vec<String>>::new();
+    for input in analysis
+        .inputs
+        .iter()
+        .filter(|input| input.role == GuidedInputRole::Fastq)
+    {
+        let sample = input
+            .sample
+            .as_deref()
+            .context("Read file without a sample.")?;
+        let at = guided::input_link(project, input)?
+            .context("A read input must be linked in data/reads.")?;
+        ensure!(
+            at.parent() == Some(project.join("data/reads").as_path()),
+            "A read input is outside data/reads."
+        );
+        by_sample
+            .entry(sample)
+            .or_default()
+            .push(input.file.clone());
+    }
+    selection
+        .samples
+        .iter()
+        .filter(|sample| sample.included)
+        .map(|sample| {
+            ensure!(
+                sample.name == find::sample_name(&sample.name) && sample.name.len() <= 100,
+                "A name in Your reads is invalid."
+            );
+            let mut paths = by_sample
+                .remove(sample.name.as_str())
+                .unwrap_or_default()
+                .into_iter();
+            let lanes = sample
+                .lanes
+                .iter()
+                .map(|lane| {
+                    (0..lane.files().count())
+                        .map(|_| {
+                            paths
+                                .next()
+                                .context("A read input is missing from the analysis record.")
+                        })
+                        .collect::<Result<Vec<_>>>()
+                })
+                .collect::<Result<Vec<_>>>()?;
+            ensure!(
+                paths.next().is_none() && !sample.lanes.is_empty(),
+                "The read inputs don't match Your reads."
+            );
+            Ok(Sample {
+                name: sample.name.clone(),
+                lanes,
+            })
+        })
+        .collect()
+}

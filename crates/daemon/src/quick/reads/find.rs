@@ -1,0 +1,542 @@
+//! Turn file names and sample sheets into the same editable sample table.
+
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, ensure};
+use sandhill_proto::{
+    ReadsExcluded, ReadsFile, ReadsFound, ReadsLane, ReadsLayout, ReadsSample, ReadsSelection,
+    ReadsSheet,
+};
+
+use crate::quick::{folder, geo};
+
+pub(super) fn extension(path: &str) -> Option<&'static str> {
+    let lower = path.to_ascii_lowercase();
+    [".fastq.gz", ".fq.gz", ".fastq", ".fq"]
+        .into_iter()
+        .find(|extension| lower.ends_with(extension))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mate {
+    First,
+    Second,
+    Single,
+    Index,
+}
+
+fn number(token: &str, prefix: char, width: Option<usize>) -> bool {
+    token.strip_prefix(prefix).is_some_and(|n| digits(n, width))
+}
+
+fn digits(token: &str, width: Option<usize>) -> bool {
+    !token.is_empty()
+        && width.is_none_or(|n| token.len() == n)
+        && token.bytes().all(|c| c.is_ascii_digit())
+}
+
+fn split(stem: &str) -> Option<(&str, &str)> {
+    stem.trim_end_matches(['_', '.']).rsplit_once(['_', '.'])
+}
+
+/// Illumina's optional sample/lane/chunk numbers are independent of the mate.
+fn parts(mut stem: &str) -> (&str, String, Mate) {
+    let mut chunk = None;
+    if let Some((name, token)) = split(stem)
+        && digits(token, Some(3))
+        && split(name).is_some_and(|(_, end)| mate(end) != Mate::Single)
+    {
+        chunk = Some(token);
+        stem = name;
+    }
+    let mut read = Mate::Single;
+    if let Some((name, token)) = split(stem) {
+        read = mate(token);
+        if read != Mate::Single {
+            stem = name;
+        }
+    }
+    let mut lane = "";
+    while let Some((name, token)) = split(stem) {
+        let upper = token.to_ascii_uppercase();
+        if lane.is_empty() && number(&upper, 'L', Some(3)) {
+            lane = token;
+        } else if !number(&upper, 'S', None) {
+            break;
+        }
+        stem = name;
+    }
+    let lane = lane.to_ascii_uppercase();
+    let lane = match (lane.is_empty(), chunk) {
+        (true, Some(chunk)) => chunk.to_owned(),
+        (false, Some(chunk)) if chunk != "001" => format!("{lane}.{chunk}"),
+        _ => lane,
+    };
+    (stem, lane, read)
+}
+
+fn mate(token: &str) -> Mate {
+    match token.to_ascii_uppercase().as_str() {
+        "R1" | "1" => Mate::First,
+        "R2" | "2" => Mate::Second,
+        "I1" | "I2" => Mate::Index,
+        _ => Mate::Single,
+    }
+}
+
+pub(super) fn sample_name(name: &str) -> String {
+    let name = geo::safe_name(name.trim());
+    // These are the two annotation columns in the count table.
+    if ["gene_id", "gene_name"].contains(&name.to_ascii_lowercase().as_str()) {
+        format!("X{name}")
+    } else {
+        name
+    }
+}
+
+fn unique(base: String, names: &mut HashSet<String>) -> String {
+    if names.insert(base.to_ascii_lowercase()) {
+        return base;
+    }
+    (2..)
+        .map(|suffix| format!("{base}.{suffix}"))
+        .find(|name| names.insert(name.to_ascii_lowercase()))
+        .expect("unlimited sample names")
+}
+
+fn visit(root: &Path, depth: u8, files: &mut Vec<ReadsFile>) -> Result<()> {
+    for entry in fs::read_dir(root).with_context(|| format!("Can't read {}.", root.display()))? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let path = entry.path();
+        if kind.is_dir() && depth > 0 {
+            if !entry.file_name().as_encoded_bytes().starts_with(b".") {
+                visit(&path, depth - 1, files)?;
+            }
+        } else if let Some(name) = path.to_str()
+            && extension(name).is_some()
+            && let Ok(info) = fs::metadata(&path)
+            && info.is_file()
+        {
+            files.push(ReadsFile {
+                path: name.to_owned(),
+                bytes: info.len(),
+            });
+        }
+    }
+    Ok(())
+}
+
+type Bucket = BTreeMap<(PathBuf, String), BTreeMap<String, Vec<(Mate, ReadsFile)>>>;
+
+fn excluded(file: ReadsFile, reason: &str) -> ReadsExcluded {
+    ReadsExcluded {
+        file,
+        reason: reason.into(),
+    }
+}
+
+pub(crate) fn find(root: &Path) -> Result<ReadsFound> {
+    ensure!(
+        root.is_absolute(),
+        "Choose a full path for the reads folder."
+    );
+    let root = root
+        .canonicalize()
+        .context("Can't open the reads folder.")?;
+    let mut files = Vec::new();
+    visit(&root, 2, &mut files)?;
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let mut groups = Bucket::new();
+    let mut aside = Vec::new();
+    for file in files {
+        let path = Path::new(&file.path);
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        let stem = &name[..name.len() - extension(name).expect("FASTQ extension").len()];
+        let (sample, mut lane, read) = parts(stem);
+        if stem.to_ascii_lowercase().starts_with("undetermined") {
+            aside.push(excluded(
+                file,
+                "The sequencer did not assign it to a sample.",
+            ));
+        } else if read == Mate::Index {
+            aside.push(excluded(file, "This is a barcode index read."));
+        } else {
+            let parent = path.parent().unwrap_or(&root);
+            let dir = parent.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            let parent = if parent != root && number(&dir.to_ascii_uppercase(), 'L', Some(3)) {
+                if lane.is_empty() {
+                    lane = dir.to_ascii_uppercase();
+                }
+                parent.parent().unwrap_or(&root)
+            } else {
+                parent
+            };
+            let key = (parent.to_path_buf(), sample.to_owned());
+            groups
+                .entry(key)
+                .or_default()
+                .entry(lane)
+                .or_default()
+                .push((read, file));
+        }
+    }
+    let paired = groups.values().flat_map(BTreeMap::values).any(|files| {
+        files.iter().any(|(read, _)| *read == Mate::First)
+            && files.iter().any(|(read, _)| *read == Mate::Second)
+    });
+    let mut names = HashSet::new();
+    let mut folders = BTreeMap::new();
+    for (parent, _) in groups.keys() {
+        *folders.entry(parent.clone()).or_insert(0) += 1;
+    }
+    let mut samples = Vec::new();
+    for ((parent, stem), lanes) in groups {
+        let folder_name = parent.file_name().and_then(|s| s.to_str());
+        let base = match folder_name {
+            Some(folder) if parent != root && folders[&parent] == 1 => folder,
+            _ => &stem,
+        };
+        let mut kept = Vec::new();
+        for (lane, mut files) in lanes {
+            files.sort_by_key(|(mate, _)| match mate {
+                Mate::First => 0,
+                Mate::Second => 1,
+                _ => 2,
+            });
+            if matches!(files.as_slice(), [(Mate::First, _), (Mate::Second, _)]) {
+                let (_, read2) = files.pop().expect("second read");
+                let (_, read1) = files.pop().expect("first read");
+                kept.push(ReadsLane {
+                    lane,
+                    read1,
+                    read2: Some(read2),
+                });
+            } else if matches!(files.as_slice(), [(Mate::Single, _)])
+                || (!paired && matches!(files.as_slice(), [(Mate::First, _)]))
+            {
+                let (_, read1) = files.pop().expect("one read");
+                kept.push(ReadsLane {
+                    lane,
+                    read1,
+                    read2: None,
+                });
+            } else {
+                let reason = if files.len() > 1 {
+                    "More than one file claims the same read in this lane."
+                } else if files[0].0 == Mate::Second {
+                    "Read 2 has no matching read 1."
+                } else {
+                    "Read 1 has no matching read 2 among these paired reads."
+                };
+                aside.extend(files.into_iter().map(|(_, file)| excluded(file, reason)));
+            }
+        }
+        // A sample cannot be partly single and partly paired. Keep its pairs
+        // and leave any ambiguous single files visible for correction.
+        if kept.iter().any(|lane| lane.read2.is_some()) {
+            kept.retain(|lane| {
+                if lane.read2.is_none() {
+                    aside.push(excluded(
+                        lane.read1.clone(),
+                        "This sample's other lanes have pairs.",
+                    ));
+                    return false;
+                }
+                true
+            });
+        }
+        if !kept.is_empty() {
+            samples.push(ReadsSample {
+                name: unique(sample_name(base), &mut names),
+                included: true,
+                lanes: kept,
+            });
+        }
+    }
+    let mut single = false;
+    let mut paired = false;
+    let bytes = samples
+        .iter()
+        .flat_map(|sample| &sample.lanes)
+        .map(|lane| {
+            single |= lane.read2.is_none();
+            paired |= lane.read2.is_some();
+            lane.files().map(|file| file.bytes).sum::<u64>()
+        })
+        .sum();
+    let layout = match (single, paired) {
+        (false, false) => ReadsLayout::Empty,
+        (true, false) => ReadsLayout::SingleEnd,
+        (false, true) => ReadsLayout::PairedEnd,
+        (true, true) => ReadsLayout::Mixed,
+    };
+    aside.sort_by(|a, b| a.file.path.cmp(&b.file.path));
+    Ok(ReadsFound {
+        folder: root.to_string_lossy().into_owned(),
+        samples,
+        excluded: aside,
+        layout,
+        bytes,
+    })
+}
+
+fn file_at(path: &Path) -> Result<ReadsFile> {
+    let path = path.to_str().context("A reads path must be text.")?;
+    ensure!(
+        Path::new(path).is_absolute() && extension(path).is_some(),
+        "Choose a FASTQ file at a full path: {path}."
+    );
+    let info = fs::metadata(path).with_context(|| format!("Can't open {path}."))?;
+    ensure!(
+        info.is_file() && info.len() > 0,
+        "{path} isn't a nonempty FASTQ file."
+    );
+    Ok(ReadsFile {
+        path: path.to_owned(),
+        bytes: info.len(),
+    })
+}
+
+pub(super) fn validate(selection: &mut ReadsSelection) -> Result<()> {
+    let mut names = HashSet::new();
+    let mut sources = HashSet::new();
+    ensure!(
+        selection.samples.len() <= 5_000,
+        "There are too many samples."
+    );
+    for sample in &mut selection.samples {
+        ensure!(!sample.name.trim().is_empty(), "Give each sample a name.");
+        sample.name = sample_name(&sample.name);
+        ensure!(
+            sample.name.len() <= 100,
+            "Sample names can have up to 100 characters."
+        );
+        ensure!(
+            names.insert(sample.name.to_ascii_lowercase()),
+            "More than one sample is named {}.",
+            sample.name
+        );
+        if !sample.included {
+            continue;
+        }
+        let paired = sample
+            .lanes
+            .first()
+            .context("An included sample needs some reads.")?
+            .read2
+            .is_some();
+        for lane in &mut sample.lanes {
+            ensure!(
+                lane.read2.is_some() == paired,
+                "Use either single or paired reads throughout {}.",
+                sample.name
+            );
+            for file in std::iter::once(&mut lane.read1).chain(lane.read2.as_mut()) {
+                *file = file_at(Path::new(&file.path))?;
+                let info = fs::metadata(&file.path)?;
+                ensure!(
+                    sources.insert((info.dev(), info.ino())),
+                    "{} is used more than once.",
+                    file.path
+                );
+            }
+        }
+    }
+    ensure!(
+        selection.samples.iter().any(|sample| sample.included),
+        "Tick at least one sample to count."
+    );
+    Ok(())
+}
+
+pub(crate) fn read_sheet(path: &str) -> Result<ReadsSheet> {
+    let path = folder::table_path(path)?;
+    let input = fs::File::open(&path)?;
+    ensure!(
+        input.metadata()?.len() <= 5_000_000,
+        "The sample sheet is larger than 5 MB."
+    );
+    let lower = path.to_string_lossy().to_ascii_lowercase();
+    ensure!(
+        !lower.ends_with(".xls"),
+        "Save the sample sheet as .xlsx, CSV or TSV."
+    );
+    let mut rows = geo::counts::sample_sheet(&lower, input)?.into_iter();
+    let headers = rows.next().context("The sample sheet is empty.")?;
+    let keys: Vec<_> = headers
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .collect();
+    let sample = keys
+        .iter()
+        .position(|name| matches!(name.as_str(), "sample" | "sample_id" | "sample_name"))
+        .context("Give the sheet a sample column.")?;
+    let rows = rows
+        .map(|mut row| {
+            ensure!(
+                row.len() <= headers.len(),
+                "A row has more columns than the header."
+            );
+            row.resize(headers.len(), String::new());
+            ensure!(!row[sample].is_empty(), "Each row needs a sample name.");
+            Ok(row)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    ensure!(!rows.is_empty(), "The sample sheet has no samples.");
+    if let Some(r1) = keys.iter().position(|key| key == "fastq_1") {
+        let r2 = keys.iter().position(|key| key == "fastq_2");
+        let parent = path.parent().context("No folder for the sample sheet.")?;
+        let reads_at = |file: &str| file_at(&parent.join(file));
+        let mut samples = Vec::<ReadsSample>::new();
+        let mut indexes = BTreeMap::new();
+        let mut used = HashSet::new();
+        for row in rows {
+            let at = *indexes.entry(row[sample].clone()).or_insert_with(|| {
+                samples.push(ReadsSample {
+                    name: unique(sample_name(&row[sample]), &mut used),
+                    included: true,
+                    lanes: Vec::new(),
+                });
+                samples.len() - 1
+            });
+            let lanes = &mut samples[at].lanes;
+            lanes.push(ReadsLane {
+                lane: (lanes.len() + 1).to_string(),
+                read1: reads_at(&row[r1])?,
+                read2: r2
+                    .filter(|&i| !row[i].is_empty())
+                    .map(|i| reads_at(&row[i]))
+                    .transpose()?,
+            });
+        }
+        return Ok(ReadsSheet::NfCore { samples });
+    }
+    let columns: Vec<_> = headers
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, key)| (i != sample).then_some(key))
+        .collect();
+    let mut ids = Vec::new();
+    let rows = rows
+        .into_iter()
+        .map(|mut row| {
+            ids.push(row.remove(sample));
+            row
+        })
+        .collect();
+    Ok(ReadsSheet::Conditions {
+        samples: ids,
+        columns,
+        rows,
+    })
+}
+
+pub(super) fn csv_field(path: &str) -> String {
+    if path.contains([',', '"', '\r', '\n']) {
+        format!("\"{}\"", path.replace('"', "\"\""))
+    } else {
+        path.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::quick::test_common::tempdir;
+
+    #[derive(serde::Deserialize)]
+    struct Names {
+        files: Vec<String>,
+        samples: BTreeMap<String, Vec<(String, Option<String>)>>,
+        excluded: Vec<String>,
+    }
+
+    #[test]
+    fn finds_samples_pairs_lanes_plain_reads_and_files_set_aside() {
+        let cases: Vec<Names> = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/reads-names.json"
+        ))
+        .unwrap();
+        for case in cases {
+            let dir = tempdir().unwrap();
+            let root = dir.path().canonicalize().unwrap();
+            for path in &case.files {
+                let path = root.join(path);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, b"reads").unwrap();
+            }
+            let found = find(&root).unwrap();
+            let relative = |file: &ReadsFile| {
+                Path::new(&file.path)
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            let actual: BTreeMap<_, _> = found
+                .samples
+                .iter()
+                .map(|sample| {
+                    (
+                        sample.name.clone(),
+                        sample
+                            .lanes
+                            .iter()
+                            .map(|lane| (relative(&lane.read1), lane.read2.as_ref().map(relative)))
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .collect();
+            assert_eq!(actual, case.samples, "{:?}", case.files);
+            assert_eq!(
+                found
+                    .excluded
+                    .iter()
+                    .map(|row| relative(&row.file))
+                    .collect::<Vec<_>>(),
+                case.excluded
+            );
+        }
+    }
+
+    #[test]
+    fn reads_lane_rows_and_condition_labels_from_sheets() {
+        let dir = tempdir().unwrap();
+        for name in ["a1.fq", "a2.fq", "a3.fq", "a4.fq"] {
+            fs::write(dir.path().join(name), b"reads").unwrap();
+        }
+        let sheet = dir.path().join("reads.csv");
+        fs::write(
+            &sheet,
+            "sample,fastq_1,fastq_2,strandedness\nKO,a1.fq,a2.fq,auto\nKO,a3.fq,a4.fq,auto\n",
+        )
+        .unwrap();
+        let ReadsSheet::NfCore { samples } = read_sheet(sheet.to_str().unwrap()).unwrap() else {
+            panic!()
+        };
+        assert_eq!(samples[0].name, "KO");
+        assert_eq!(samples[0].lanes.len(), 2);
+        assert!(
+            samples[0].lanes[1]
+                .read2
+                .as_ref()
+                .unwrap()
+                .path
+                .ends_with("a4.fq")
+        );
+        let sheet = dir.path().join("groups.tsv");
+        fs::write(&sheet, "condition\tsample\nbaseline\tKO\n").unwrap();
+        assert_eq!(
+            read_sheet(sheet.to_str().unwrap()).unwrap(),
+            ReadsSheet::Conditions {
+                columns: vec!["condition".into()],
+                samples: vec!["KO".into()],
+                rows: vec![vec!["baseline".into()]],
+            }
+        );
+    }
+}

@@ -72,6 +72,7 @@ impl Shown {
 /// What a step is for, on its line before it runs.
 fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
+        GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::ReadQuality => "",
         GuidedStepId::Samples if single_cell => "cells, genes and conditions",
         GuidedStepId::Quality if single_cell => "which cells to keep",
         GuidedStepId::Normalise => "which genes vary, and the main differences between cells",
@@ -90,7 +91,10 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
 /// What the open step explains first.
 pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
-        GuidedStepId::Normalise => "",
+        GuidedStepId::Normalise
+        | GuidedStepId::Reads
+        | GuidedStepId::CountReads
+        | GuidedStepId::ReadQuality => "",
         GuidedStepId::Samples if single_cell => {
             "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
         }
@@ -1513,7 +1517,9 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
                 ),
             ],
         ),
-        Step::Samples | Step::Normalise => (&[], &[]),
+        Step::Samples | Step::Normalise | Step::Reads | Step::CountReads | Step::ReadQuality => {
+            (&[], &[])
+        }
     }
 }
 
@@ -1933,6 +1939,7 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
     }
     type Run = fn(&Workbench);
     let (label, run, invalid): (&str, Run, bool) = match step.id {
+        Step::Reads | Step::CountReads | Step::ReadQuality => return None,
         // Python's runs: Run is off while Change… is open or a choice
         // doesn't read.
         Step::Quality if python => (

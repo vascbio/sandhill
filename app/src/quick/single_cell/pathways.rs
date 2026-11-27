@@ -199,6 +199,7 @@ mod tests {
     fn record(organism: &str) -> GuidedAnalysis {
         let kind = GuidedKind::SingleCell;
         let mut analysis = GuidedAnalysis {
+            reads: None,
             language: Default::default(),
             version: 1,
             kind,

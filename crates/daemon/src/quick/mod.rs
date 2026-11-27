@@ -4,6 +4,7 @@
 
 pub(crate) mod archive;
 mod cell_ranger;
+mod download;
 pub(crate) mod env_actions;
 mod env_check;
 pub(crate) mod env_updates;
@@ -31,6 +32,7 @@ pub(crate) mod project_packages;
 pub mod python;
 pub(crate) mod python_report;
 pub(crate) mod python_run;
+pub mod reads;
 pub mod recognise;
 pub mod record;
 pub mod run;

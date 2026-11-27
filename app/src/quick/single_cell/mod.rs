@@ -502,6 +502,7 @@ mod tests {
 
     fn analysis() -> GuidedAnalysis {
         GuidedAnalysis {
+            reads: None,
             language: Default::default(),
             version: 1,
             kind: GuidedKind::SingleCell,
@@ -533,6 +534,7 @@ mod tests {
 
     fn input(role: GuidedInputRole, file: &str, sample: Option<&str>) -> GuidedInput {
         GuidedInput {
+            bytes: None,
             role,
             file: file.into(),
             sample: sample.map(str::to_owned),

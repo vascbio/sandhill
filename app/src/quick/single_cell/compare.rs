@@ -247,6 +247,7 @@ mod tests {
 
     fn record(kind: GuidedKind) -> GuidedAnalysis {
         GuidedAnalysis {
+            reads: None,
             language: Default::default(),
             version: 1,
             kind,

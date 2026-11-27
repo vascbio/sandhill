@@ -451,6 +451,7 @@ fn the_table_has_the_rows_drawn_for_each_mode() {
 
 fn analysis(steps: Vec<GuidedStep>) -> GuidedAnalysis {
     GuidedAnalysis {
+        reads: None,
         version: 1,
         kind: GuidedKind::SingleCell,
         language: GuidedLanguage::Python,
@@ -501,6 +502,7 @@ fn the_header_names_the_language_and_omicverse() {
     a.inputs = ["ctrl1", "ctrl2", "stim1", "stim2"]
         .into_iter()
         .map(|sample| sandhill_proto::GuidedInput {
+            bytes: None,
             role: sandhill_proto::GuidedInputRole::CellRanger,
             file: format!("data/{sample}/filtered_feature_bc_matrix"),
             sha256: String::new(),

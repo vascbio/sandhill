@@ -87,7 +87,14 @@ fn folder(path: &Path) -> Result<PathBuf> {
     };
     check(&path)?;
     ensure!(
-        !path.exists() || own_env::marked(&path) || fs::read_dir(&path)?.next().is_none(),
+        !path.exists()
+            || own_env::marked(&path)
+            || fs::read_dir(&path)?.all(|entry| {
+                entry.is_ok_and(|entry| {
+                    entry.file_name() == super::reads::tools::DIRECTORY
+                        && super::reads::tools::owned_directory(&entry.path())
+                })
+            }),
         "The folder already has files that aren't Sandhill's. Choose an empty folder."
     );
     Ok(path)
@@ -736,6 +743,15 @@ pub(crate) fn removable(folder: &Path) -> Result<()> {
 /// Called only while the install worker holds the lock, after kernels stop.
 pub(crate) fn remove(record: &Path, folder: &Path) -> Result<()> {
     removable(folder)?;
+    let reads = folder.join(super::reads::tools::DIRECTORY);
+    let _reads = if super::reads::tools::owned_directory(&reads) {
+        Some(
+            super::reads::tools::lease(&reads, false, false)
+                .context("A reads job is using the tools in this folder.")?,
+        )
+    } else {
+        None
+    };
     fs::remove_dir_all(folder).with_context(|| format!("Couldn't remove {}.", folder.display()))?;
     if let Some(home) = install::home().and_then(|home| home.canonicalize().ok())
         && let Some(parent) = folder
@@ -1055,5 +1071,18 @@ mod tests {
         fs::write(marker, "Sandhill").unwrap();
         assert!(folder(temp.path()).is_ok());
         assert!(removable(temp.path()).is_ok());
+    }
+
+    #[test]
+    fn read_tools_do_not_block_a_later_r_and_python_setup() {
+        let temp = super::super::test_common::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let reads = root.join(super::super::reads::tools::DIRECTORY);
+        fs::create_dir(&reads).unwrap();
+        assert!(folder(&root).is_err());
+        fs::write(reads.join(".sandhill-rnaseq-managed"), "sandhill-rnaseq").unwrap();
+        assert_eq!(folder(&root).unwrap(), root);
+        remove_partial(&root);
+        assert!(reads.is_dir());
     }
 }

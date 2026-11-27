@@ -20,6 +20,7 @@ mod install;
 mod packages;
 mod projects;
 mod quick;
+mod reads;
 mod sessions;
 mod skills;
 mod system;
@@ -37,6 +38,7 @@ pub use install::*;
 pub use packages::*;
 pub use projects::*;
 pub use quick::*;
+pub use reads::*;
 pub use sessions::*;
 pub use skills::*;
 pub use system::*;
@@ -1246,6 +1248,66 @@ pub enum Call {
     RunPathwayDownload {
         project: String,
         library: ScPathwayLibrary,
+    },
+    /// Finds and groups FASTQ files. Returns [ReadsFound].
+    FindReads {
+        folder: String,
+    },
+    /// Reads a conditions or nf-core sample sheet. Returns [ReadsSheet].
+    ReadReadsSheet {
+        path: String,
+    },
+    /// Makes and trusts a bulk FASTQ analysis. Returns the new project path.
+    CreateReads {
+        parent: String,
+        name: String,
+        selection: ReadsSelection,
+    },
+    /// Saves the sample table and organism before counting. Returns [GuidedAnalysis].
+    SaveReads {
+        project: String,
+        selection: ReadsSelection,
+    },
+    /// Reviews the exact work before network access or installation. Returns [ReadsPlan].
+    PlanReads {
+        project: String,
+        #[serde(default)]
+        options: ReadsOptions,
+    },
+    /// Approves the review and starts the job. Returns [ReadsRunState].
+    StartReads {
+        project: String,
+        review: String,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    /// Starts another job for the remaining samples under the original approval.
+    /// Returns [ReadsRunState].
+    ContinueReads {
+        project: String,
+    },
+    /// Returns [ReadsRunState] from disk and the current job, if any.
+    ReadsState {
+        project: String,
+    },
+    /// Stops the job (also cancels a download). Returns [ReadsRunState].
+    StopReads {
+        project: String,
+    },
+    /// Removes unfinished sample work after confirmation. Returns [ReadsRunState].
+    CleanReads {
+        project: String,
+    },
+    /// Lists the reference root and managed indexes. Returns [ReadsReferences].
+    ListReadsReferences,
+    /// Remembers where to put new references. Null selects the default.
+    /// Returns [ReadsReferences].
+    SetReadsReferenceFolder {
+        folder: Option<String>,
+    },
+    /// Removes an idle, managed index after confirmation. Returns [ReadsReferences].
+    RemoveReadsReference {
+        reference: ReadsReferenceUsed,
     },
     /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
     /// the folder `parent/name` with `data/` (links to `inputs` and the

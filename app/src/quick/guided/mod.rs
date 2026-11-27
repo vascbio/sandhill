@@ -822,6 +822,7 @@ mod tests {
     #[test]
     fn samples_and_quality_exclusions_apply_at_their_own_steps() {
         let mut analysis = GuidedAnalysis {
+            reads: None,
             language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,
@@ -948,6 +949,7 @@ mod tests {
     #[test]
     fn a_changed_step_puts_the_steps_after_it_out_of_date_and_opens_the_first_not_done() {
         let mut analysis = GuidedAnalysis {
+            reads: None,
             language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,
@@ -1061,6 +1063,7 @@ mod tests {
             }),
         };
         let mut analysis = GuidedAnalysis {
+            reads: None,
             language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,
@@ -1097,6 +1100,7 @@ mod tests {
     fn input_checks_distinguish_originals_from_saved_results() {
         let mut analysis = ran_with(QuickEnrichMethod::ClusterProfiler);
         analysis.inputs.push(GuidedInput {
+            bytes: None,
             file: "data/counts.csv".into(),
             role: GuidedInputRole::Counts,
             sha256: String::new(),
@@ -1156,6 +1160,7 @@ mod tests {
         let mut analysis = ran_with(QuickEnrichMethod::ClusterProfiler);
         analysis.geo_symbol_package = Some("org.Mm.eg.db".into());
         analysis.inputs.push(GuidedInput {
+            bytes: None,
             file: table.file.clone(),
             role: GuidedInputRole::Counts,
             sha256: String::new(),
@@ -1190,6 +1195,7 @@ mod tests {
         ));
 
         analysis.inputs.push(GuidedInput {
+            bytes: None,
             file: "data/annotation.tsv.gz".into(),
             role: GuidedInputRole::GeneAnnotation,
             sha256: String::new(),
@@ -1220,6 +1226,7 @@ mod tests {
         table.labels = Some(Known::found(GEO_SYMBOL_COLUMN.into()));
         let mut analysis = ran_with(QuickEnrichMethod::ClusterProfiler);
         analysis.inputs.push(GuidedInput {
+            bytes: None,
             file: table.file.clone(),
             role: GuidedInputRole::AuthorCounts,
             sha256: String::new(),

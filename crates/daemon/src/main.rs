@@ -166,6 +166,14 @@ enum Command {
     /// Apply a confirmed installation plan in a job that can outlive the daemon.
     #[command(hide = true)]
     InstallWorker { record: PathBuf, job: String },
+    /// Prepare and count FASTQs under the background job host.
+    #[command(hide = true)]
+    ReadsWorker {
+        #[arg(long)]
+        project: PathBuf,
+        #[arg(long)]
+        record: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -213,6 +221,9 @@ async fn run(cli: Cli) -> Result<()> {
     };
     let socket = cli.socket.clone().unwrap_or_else(|| state.socket_path());
     match cli.command {
+        Command::ReadsWorker { project, record } => {
+            sandhill_daemon::quick::reads::run::worker(&project, &record)
+        }
         Command::DescribeH5ad { path } => sandhill_daemon::h5ad::worker(&path),
         Command::InstallWorker { record, job } => {
             sandhill_daemon::quick::install::worker(&record, &job).await

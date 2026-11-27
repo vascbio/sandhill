@@ -88,6 +88,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Compare => wb.py_run_compare(),
             GuidedStepId::Pathways => wb.py_pathways_go(),
             GuidedStepId::Report => wb.guided_report(false),
+            GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::ReadQuality => {
+                return Err("Use the FASTQ daemon requests for this step.".into());
+            }
             GuidedStepId::Changed => {
                 return Err("a Python analysis has no Changed genes step".into());
             }
@@ -97,6 +100,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 .guided_analysis()
                 .is_some_and(|a| a.kind == sandhill_proto::GuidedKind::SingleCell);
             match (open()?, single_cell) {
+                (GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::ReadQuality, _) => {
+                    return Err("Use the FASTQ daemon requests for this step.".into());
+                }
                 (GuidedStepId::Samples, _) => return Err("Your samples has no Run".into()),
                 (GuidedStepId::Quality, true) => wb.sc_run_quality(),
                 (GuidedStepId::Quality, false) => wb.guided_run_quality(),

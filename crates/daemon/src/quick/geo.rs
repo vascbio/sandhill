@@ -1,6 +1,6 @@
 //! Start a guided analysis with GEO bulk counts or per-sample 10x matrices.
 
-mod counts;
+pub(super) mod counts;
 mod supplementary;
 mod tenx;
 
@@ -230,16 +230,10 @@ struct Geo {
 
 impl Geo {
     fn new() -> Self {
-        let download = ureq::Agent::config_builder()
-            .timeout_connect(Some(Duration::from_secs(15)))
-            .timeout_per_read(Some(Duration::from_secs(15)))
-            .proxy(sources::proxy().and_then(|proxy| ureq::Proxy::new(&proxy).ok()))
-            .build()
-            .new_agent();
         Self {
             metadata: sources::http(Duration::from_secs(25)),
             biosample: sources::http(Duration::from_secs(8)),
-            download,
+            download: super::download::agent(),
             web: origin("SANDHILL_GEO_WEB", WEB),
             ftp: origin("SANDHILL_GEO_FTP", FTP),
             eutils: origin("SANDHILL_GEO_EUTILS", EUTILS),
@@ -964,11 +958,7 @@ struct DownloadStatus {
 }
 
 fn connection_reset(err: &anyhow::Error) -> bool {
-    let io_err = match err.downcast_ref::<ureq::Error>() {
-        Some(ureq::Error::Io(err)) => Some(err),
-        _ => err.downcast_ref::<io::Error>(),
-    };
-    io_err.is_some_and(|err| err.kind() == io::ErrorKind::ConnectionReset)
+    super::download::connection_error(err) == Some(io::ErrorKind::ConnectionReset)
 }
 
 /// A GET that asks again after NCBI's brief refusals (403, 429, 5xx) and
@@ -1004,10 +994,8 @@ fn not_reached(err: anyhow::Error) -> anyhow::Error {
 }
 
 struct Download<'a> {
-    reader: ureq::BodyReader<'static>,
+    body: super::download::Body,
     task: &'a Task,
-    bytes: u64,
-    total: Option<u64>,
     hash: Sha256,
 }
 
@@ -1024,20 +1012,15 @@ impl<'a> Download<'a> {
         write: impl Fn(Self) -> Result<T>,
     ) -> Result<T> {
         let attempt = || Self::open(geo, url, stage, index, task).and_then(&write);
-        let result = match attempt() {
-            Err(err)
-                if connection_reset(&err)
-                    || matches!(
-                        err.downcast_ref::<ureq::Error>(),
-                        Some(ureq::Error::StatusCode(403 | 429 | 500..=599))
-                    ) =>
-            {
+        let result = super::download::retry(
+            attempt,
+            |err| connection_reset(err) || super::download::http_busy(err),
+            || {
                 task.check()?;
                 std::thread::sleep(DOWNLOAD_BACKOFF);
-                attempt()
-            }
-            result => result,
-        };
+                Ok(())
+            },
+        );
         result.map_err(|err| match err.downcast_ref::<ureq::Error>() {
             Some(ureq::Error::StatusCode(status)) => DownloadStatus {
                 file: file.to_owned(),
@@ -1067,29 +1050,19 @@ impl<'a> Download<'a> {
         } else {
             request.call()?
         };
-        if !response.status().is_success() {
-            return Err(ureq::Error::StatusCode(response.status().as_u16()).into());
-        }
-        let total = response
-            .headers()
-            .get("content-length")
-            .and_then(|n| n.to_str().ok()?.parse().ok());
-        task.transfer(stage, total, index);
+        let body = super::download::Body::open(response)?;
+        task.transfer(stage, body.total, index);
         Ok(Self {
-            reader: response.into_body().into_reader(),
+            body,
             task,
-            bytes: 0,
-            total,
             hash: Sha256::new(),
         })
     }
 
     fn finish(self) -> Result<String> {
         self.task.check()?;
-        ensure!(
-            self.total.is_none_or(|total| total == self.bytes),
-            "The download from GEO ended before the whole file arrived."
-        );
+        self.body
+            .complete("The download from GEO ended before the whole file arrived.")?;
         Ok(hex(&self.hash.finalize()))
     }
 }
@@ -1097,10 +1070,9 @@ impl<'a> Download<'a> {
 impl Read for Download<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
         self.task.check()?;
-        let n = self.reader.read(buffer)?;
+        let n = self.body.read(buffer)?;
         self.hash.update(&buffer[..n]);
-        self.bytes += n as u64;
-        self.task.state.lock().unwrap().progress.done = self.bytes;
+        self.task.state.lock().unwrap().progress.done = self.body.bytes;
         Ok(n)
     }
 }
@@ -1136,7 +1108,7 @@ impl<W: Write> Write for DigestWriter<W> {
     }
 }
 
-fn safe_name(title: &str) -> String {
+pub(super) fn safe_name(title: &str) -> String {
     let mut name = String::with_capacity(title.len());
     for ch in title.chars() {
         name.push(if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_') {
@@ -1338,6 +1310,7 @@ impl Provenance<'_> {
         sha256: String,
     ) -> GuidedInput {
         GuidedInput {
+            bytes: None,
             role,
             file: format!("data/{name}"),
             sha256,
@@ -1901,6 +1874,7 @@ fn finish_inputs(
     let sheet = format!("{}_samples.tsv", study.accession);
     let sha256 = sample_sheet(&data.join(&sheet), chosen, &labels, columns)?;
     inputs.push(GuidedInput {
+        bytes: None,
         role: GuidedInputRole::SampleSheet,
         file: format!("data/{sheet}"),
         sha256,

@@ -128,7 +128,7 @@ fn cpu_percent() -> Option<f64> {
     (total > 0).then(|| (busy as f64 / total as f64 * 100.0).clamp(0.0, 100.0))
 }
 
-fn cores() -> u32 {
+pub(crate) fn cores() -> u32 {
     // SAFETY: sysconf only reads a system setting.
     let n = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
     u32::try_from(n).ok().filter(|&n| n > 0).unwrap_or(1)
@@ -205,7 +205,7 @@ fn load_average() -> Option<f64> {
 }
 
 #[cfg(target_os = "linux")]
-fn memory() -> Option<MemoryStats> {
+pub(crate) fn memory() -> Option<MemoryStats> {
     parse_meminfo(&std::fs::read_to_string("/proc/meminfo").ok()?)
 }
 
@@ -374,7 +374,7 @@ fn load_average() -> Option<f64> {
 /// Used memory as Activity Monitor counts it: app memory (anonymous pages
 /// that can't be purged), wired memory and the compressor's pages.
 #[cfg(target_os = "macos")]
-fn memory() -> Option<MemoryStats> {
+pub(crate) fn memory() -> Option<MemoryStats> {
     let total = sysctl_bytes("hw.memsize")?;
     let total = u64::from_ne_bytes(total.get(..8)?.try_into().ok()?);
     let mut info = std::mem::MaybeUninit::<libc::vm_statistics64>::zeroed();

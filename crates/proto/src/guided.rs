@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GeoMatchMethod, QuickPlot, QuickRequest};
+use crate::{GeoMatchMethod, GuidedReads, QuickPlot, QuickRequest};
 
 /// `.sandhill/analysis.json`, relative to the project.
 pub const GUIDED_RECORD: &str = ".sandhill/analysis.json";
@@ -23,8 +23,10 @@ pub struct GuidedAnalysis {
     pub language: GuidedLanguage,
     /// The name the user gave it, which is also the folder's.
     pub name: String,
-    /// The inputs in `data/`.
+    /// The linked inputs in `data/` and the generated FASTQ count table.
     pub inputs: Vec<GuidedInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reads: Option<GuidedReads>,
     /// The Bioconductor package that supplied symbols for downloaded GEO
     /// counts, if used. A downloaded GEO annotation is recorded in `inputs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,12 +42,29 @@ pub struct GuidedAnalysis {
 }
 
 impl GuidedAnalysis {
+    pub fn step_order(&self) -> &'static [GuidedStepId] {
+        if self.kind == GuidedKind::BulkRnaseq && self.reads.is_some() {
+            use GuidedStepId::*;
+            return &[
+                Reads,
+                CountReads,
+                ReadQuality,
+                Samples,
+                Quality,
+                Changed,
+                Pathways,
+                Report,
+            ];
+        }
+        self.kind.steps_in(self.language)
+    }
+
     /// Adds, not run, the steps of its kind that a record made by an
     /// earlier Sandhill lacks (a single-cell analysis made before Compare
     /// conditions and Pathways, 2026-11-22), keeping the kind's order.
     pub fn add_missing_steps(&mut self) {
-        let mut steps = Vec::with_capacity(self.kind.steps_in(self.language).len());
-        for &id in self.kind.steps_in(self.language) {
+        let mut steps = Vec::with_capacity(self.step_order().len());
+        for &id in self.step_order() {
             match self.steps.iter().position(|step| step.id == id) {
                 Some(at) => steps.push(self.steps.swap_remove(at)),
                 None => steps.push(GuidedStep::new(id)),
@@ -70,7 +89,7 @@ impl GuidedAnalysis {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GuidedKind {
-    /// Bulk RNA-seq from a count table.
+    /// Bulk RNA-seq from counts or FASTQ files.
     BulkRnaseq,
     /// Single-cell RNA-seq with Seurat from Cell Ranger output (phase 3,
     /// Juanjose, 2026-11-21; `docs/design/guided-analysis-plan.md`, section 4).
@@ -250,6 +269,8 @@ pub struct GuidedInput {
     pub sha256: String,
     /// The original source when the analysis was made.
     pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     /// GEO provenance, including checksums before any local filtering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub downloaded: Option<GuidedDownload>,
@@ -306,6 +327,7 @@ pub enum GuidedInputRole {
     SampleSheet,
     SeriesMatrix,
     GeneAnnotation,
+    Fastq,
     /// One sample's filtered Cell Ranger matrix (never its BAM or raw
     /// matrix).
     CellRanger,
@@ -352,6 +374,7 @@ impl GuidedMissingInput {
             GuidedInputRole::GeneAnnotation => {
                 format!("The gene annotation isn't at {source} any more.")
             }
+            GuidedInputRole::Fastq => format!("The read file isn't at {source} any more."),
             GuidedInputRole::CellRanger => match &self.sample {
                 Some(sample) => format!("The matrix for {sample} isn't at {source} any more."),
                 None => format!("The Cell Ranger matrix isn't at {source} any more."),
@@ -363,6 +386,9 @@ impl GuidedMissingInput {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GuidedStepId {
+    Reads,
+    CountReads,
+    ReadQuality,
     /// Which samples belong to which group, and batches.
     Samples,
     /// Bulk: library sizes, count distribution, PCA and sample correlation;
@@ -392,6 +418,9 @@ pub enum GuidedStepId {
 impl GuidedStepId {
     pub fn label(self) -> &'static str {
         match self {
+            Self::Reads => "Your reads",
+            Self::CountReads => "Count the reads",
+            Self::ReadQuality => "Read quality",
             Self::Samples => "Your samples",
             Self::Quality => "Quality check",
             Self::Normalise => "Normalise",

@@ -248,6 +248,7 @@ impl Matrix {
         symlink(&source, &dest)
             .with_context(|| format!("cannot link {} into the analysis", source.display()))?;
         Ok(GuidedInput {
+            bytes: None,
             role: GuidedInputRole::CellRanger,
             file: format!("data/{sample}/{basename}"),
             sha256: matrix_sha256(&dest, self.files)?,

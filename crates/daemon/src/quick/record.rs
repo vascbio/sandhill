@@ -23,6 +23,7 @@ pub const AGENT: &str = "agent";
 pub(crate) const AGENT_FOLDER: &str = "agent-folder";
 pub const PYTHON_ENV: &str = "python-env";
 pub const CONDA_ENV: &str = "conda-env";
+pub(super) const READS_ENV: &str = "reads-environment";
 pub const IPYKERNEL: &str = "ipykernel";
 pub const MINIFORGE: &str = "miniforge";
 pub const BREW: &str = "brew";
@@ -39,6 +40,7 @@ const KINDS: &[&str] = &[
     AGENT_FOLDER,
     PYTHON_ENV,
     CONDA_ENV,
+    READS_ENV,
     IPYKERNEL,
     MINIFORGE,
     BREW,
@@ -603,7 +605,7 @@ fn check_where(
                 PYTHON_ENV | CONDA_ENV if prefix.exists() => Status::Changed,
                 OWN_ENVIRONMENT if crate::own_env::marked(prefix) => Status::Ours,
                 OWN_ENVIRONMENT if prefix.exists() => Status::Changed,
-                RENV_LIBRARY if prefix.symlink_metadata().is_ok() => {
+                RENV_LIBRARY | READS_ENV if prefix.symlink_metadata().is_ok() => {
                     if directory_identity(prefix).as_deref() == Some(version) {
                         Status::Ours
                     } else {
@@ -751,7 +753,7 @@ fn removal_command(group: &[&QuickInstalled], search: &Search) -> Option<String>
         ]),
         _ if group.len() > 1 => return None,
         KERNEL | MINIFORGE => quote(["rm", "-rf", &item.place]),
-        RENV_LIBRARY => quote(["/bin/rm", "-rf", "--", &item.place]),
+        RENV_LIBRARY | READS_ENV => quote(["/bin/rm", "-rf", "--", &item.place]),
         AGENT => {
             let program = match (item.name.as_str(), item.place.as_str()) {
                 ("codex", "npm") => crate::agents::find("npm"),
@@ -844,7 +846,7 @@ fn conda_needed(prefix: &Path, removing: &HashSet<&str>) -> HashSet<String> {
 pub(crate) fn is_container(item: &QuickInstalled) -> bool {
     matches!(
         item.kind.as_str(),
-        PYTHON_ENV | CONDA_ENV | MINIFORGE | R_CRAN | RENV_LIBRARY
+        PYTHON_ENV | CONDA_ENV | MINIFORGE | R_CRAN | RENV_LIBRARY | READS_ENV
     )
 }
 
@@ -986,6 +988,18 @@ pub(super) fn remove(record: &Path, keys: &[InstalledKey]) -> Result<()> {
     {
         let names: Vec<_> = group.iter().map(|i| i.name.as_str()).collect();
         println!("Removing {} from {}.", names.join(", "), group[0].place);
+        let _reads = if group[0].kind == READS_ENV {
+            match super::reads::tools::removal_lease(Path::new(&group[0].place)) {
+                Ok(lease) => Some(lease),
+                Err(err) => {
+                    println!("{err}");
+                    failed += 1;
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         if run_command(&command).is_ok() {
             continue;
         }
