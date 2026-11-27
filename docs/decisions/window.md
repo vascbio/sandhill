@@ -369,8 +369,11 @@ differs, this wins.
   same kernel again in the project and runs the step again; earlier steps
   keep their saved results. A kernel that stops between steps needs no
   words: the next Run starts it. The same for R and Python, in the Guide
-  only; the Console and notebooks restart their own kernels. The words
-  wait for Juanjose's approval.
+  only; the Console and notebooks restart their own kernels. Juanjose
+  approved these words, and the Python screens' other new lines (the
+  "isn't ready in Python yet" line, Python's start and wait lines, the
+  own-environment and repair lines on R and Python, and the Quality
+  check's corrected rules line), on 2026-11-27.
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or
