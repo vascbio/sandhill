@@ -48,7 +48,7 @@ exactly that: read, not seen running.
 | UMAP | minimum distance 0.3 | minimum distance 0.5 |
 | Marker genes | Wilcoxon: higher, in 25% of cells, log2 fold change 0.25 | OmicVerse Wilcoxon on all kept genes (question 1) |
 | Compare conditions | scop's DESeq2 | OmicVerse's pseudobulk, then PyDESeq2 |
-| Shares of cell types | propeller | scCODA (question 5) |
+| Shares of cell types | propeller | Figure only in phase 4. scCODA comes later. |
 | Pathways | scop's gene sets | Enrichr's 2021 and 2022 libraries |
 | Figures | scop's, D3 colours | OmicVerse's own look |
 
@@ -109,7 +109,7 @@ default in a later release can't change a result unnoticed.
 | Clusters | `ov.pp.neighbors(n_neighbors=15, n_pcs=50)` on the PCA or Harmony result, `ov.pp.umap(min_dist=0.5)`, `ov.pp.leiden(resolution=…)` or `ov.single.auto_resolution(...)` (which one starts is question 1); `ov.pp.score_genes_cell_cycle` shown on the UMAP. | `results/sc_clustered.h5ad` | Resolution, or choose it automatically. |
 | Marker genes | `ov.single.find_markers(groupby='cluster', method='wilcoxon', pts=True)` on the log values of all kept genes. | `results/sc_markers.csv` with the R columns. OmicVerse's dot plot of the top markers. | |
 | Name the clusters | The user's names, with separate suggestions from the signed-in AI helper and local OmicVerse SCSA. | `results/sc_named.h5ad`, `results/sc_cluster_names.csv`, and a UMAP coloured by name. | Names. |
-| Compare conditions | `ov.single.pseudobulk`, then `ov.bulk.pyDEG(...).deg_analysis(method='DEseq2')` per cell type; scCODA for shares (question 5). | `results/pseudobulk/`, R's files and columns | Cutoffs. |
+| Compare conditions | `ov.single.pseudobulk`, then `ov.bulk.pyDEG(...).deg_analysis(method='DEseq2')` per cell type. The shares figure is descriptive. | `results/pseudobulk/`, R's files and columns | Cutoffs and minimum cells per sample. |
 | Pathways | `ov.bulk.geneset_enrichment` or `ov.bulk.pyGSEA` per cell type and comparison. | `results/pathways/`, `results/genesets/` | Library, over-representation or GSEA, cutoffs. |
 | Report | `report.qmd` in Python. | `report.qmd`, `report.html` | As in R. |
 
@@ -200,15 +200,20 @@ or leave the field blank to save “Unknown”.
   10, the settled rule.
 - A cell type is compared only when every condition keeps 2 samples;
   with one sample in a condition the step explains and shows shares
-  only, as in R.
+  only, as in R. With one condition it is skipped.
 - Per cell type, `ov.bulk.pyDEG(counts).deg_analysis(group1=other
   condition's samples, group2=reference samples, method='DEseq2',
-  alpha=0.05, cooks_filter=True, independent_filter=True)`. This is
+  alpha=0.05, cooks_filter=True, independent_filter=True,
+  multipletests_method='fdr_bh', n_cpus=1)`. Sandhill passes the chosen
+  adjusted p-value cutoff as `alpha` (0.05 by default). This is
   OmicVerse's wrapper of PyDESeq2: design `~ condition`, the Wald test,
   no shrinking of fold changes (scop has none either). With three or more
   conditions, each is compared with the reference. `normalize()` is never
   called first: it replaces the counts.
-- Which genes count as changed: question 1.
+- A gene counts as changed when adjusted p is below 0.05 and absolute
+  log2 fold change is above 1. Both cutoffs can be changed. The table
+  includes `pct_higher` and `pct_lower`, the fraction of retained samples
+  in each group with a nonzero count for that gene, as in R.
 - Measuring: on Kang et al. 2018, R's DESeq2 is given the very same
   added-up counts; the fold changes, adjusted p-values and lists of
   changed genes are compared and the numbers written into this plan for
@@ -299,7 +304,8 @@ phase 6.
   replaces the wheel's private copy with a link to the library in the
   pinned environment. The install review lists this step and its package.
   The Mac regression test checks that the kernel loads one OpenMP library
-  and runs Quality check with its normal thread settings. The Linux pin
+  and runs Quality check with its normal thread settings. It kept 2,598
+  of 2,700 PBMC3k cells and called 97 doublets. The Linux pin
   uses the same link for either wheel build, pointing to conda-forge's
   `libgomp`. Both Linux wheel layouts and their required symbols were
   checked. A native Linux kernel run still needs testing.
@@ -436,8 +442,8 @@ is drawn here.
 7. **Marker genes:** Wilcoxon with OmicVerse's marker dot plot.
 8. **Name the clusters:** an SCSA suggestion beside the AI's, and the
    one-time download of SCSA's database (question 4).
-9. **Compare conditions, Change…:** DESeq2 only, so the method becomes
-   a line of text; the shares result in scCODA's words (question 5).
+9. **Compare conditions, Change…:** PyDESeq2 is a line of text. The
+   shares figure is descriptive until scCODA is added (question 5).
 10. **Pathways:** the library list, the download row before it happens,
     and the mouse note.
 
@@ -464,7 +470,7 @@ Sizes: small about a day, medium a few days, large about a week.
 | 1. Quality check | `ov.pp.qc`, the doublet check, Change Cutoffs…. | PBMC3k results below. | Planted bad cells and doublets removed, deviation and doublets choices tested, a missing doublet package named, and no network requests. | Medium |
 | 2. Normalise and Clusters | Preprocess to Leiden, Harmony, automatic resolution, cell cycle, figures. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | Same seed, same clusters; full counts kept; Harmony's result found; the full stability curve and pick checked offline. | Medium |
 | 3. Markers and names | Markers, Name the clusters, AI and SCSA suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted markers in their cluster only. Local human and mouse SCSA, download review, saving names and reading them back, and no network during analysis. | Small |
-| 4. Compare conditions | Pseudobulk, pyDEG with PyDESeq2, the measure against R; scCODA if chosen. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes; the table beside R's. | The pseudobulk plan's planted-genes test and its 10-cell and 2-sample rules. | Medium |
+| 4. Compare conditions | Pseudobulk, pyDEG with PyDESeq2, and a shares figure. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes; results beside R's on the same counts. | The pseudobulk plan's planted-genes test, 10-cell and 2-sample rules, one condition, and the local Kang comparison. | Medium |
 | 5. Pathways | Gene sets saved, ORA and GSEA, figures, mouse. | Kang et al. 2018: a virus or interferon response tops the genes higher in stimulated monocytes. | Runs again from saved gene sets offline. | Medium |
 | 6. Report and comparison | `report.qmd` in Python; the R-against-Python record; the agents' guide moved. | Both reports; the comparison written into this plan. | The report renders; a changed report is never written over. | Medium |
 | 7. GEO and finish | GEO single-cell studies in Python; decisions into `docs/decisions/`. | A GEO study from Welcome to Report. | The GEO test with Python. | Small |
@@ -547,6 +553,51 @@ and other B-cell genes. In the same fixture, all 14 planted markers
 appeared only for their own clusters. The real-kernel tests recorded no
 network attempts during the marker, naming or SCSA runs.
 
+### Phase 4 measurements on the local Kang 2018 copy
+
+Both Guides used the same 24,155 cells from 16 samples (8 control, 8
+stimulated) and the same seven R Guide cell-type labels. The Python
+test read those exact cells and raw counts. It checked each sample
+sheet and every summed count against R's files before the comparison.
+Both fitted `~ condition`. R used scop 0.9.2 and DESeq2 1.52.0. Python
+used OmicVerse 2.4.3 and PyDESeq2 0.7.0, with no network requests.
+To repeat the comparison, set `SANDHILL_KANG2018_FILTERED` to the local
+10x copy and `SANDHILL_KANG2018_PARITY` to a test folder. Run the R Kang
+Guide test first to save the matched inputs, then the Python Kang
+comparison test to check the sums and write `measurements.json`.
+
+Changed means adjusted p below 0.05 and absolute log2 fold change
+above 1. The overlap counts genes called changed by both Guides out of
+all those called by either. Every shared call agreed in direction. The
+correlation uses the finite log2 fold changes reported by both Guides.
+
+| Cell type | R higher / lower | Python higher / lower | Changed by both / either | Fold-change correlation |
+|---|---:|---:|---:|---:|
+| CD4 T cells | 355 / 73 | 372 / 87 | 423 / 464 | 0.99999 |
+| CD8 T cells | 119 / 4 | 140 / 9 | 122 / 150 | 0.99848 |
+| NK cells | 210 / 37 | 237 / 60 | 247 / 297 | 0.99994 |
+| B cells | 342 / 101 | 370 / 128 | 438 / 503 | 0.99997 |
+| Dendritic cells | 444 / 134 | 498 / 183 | 575 / 684 | 0.99989 |
+| CD14+ Monocytes | 1,137 / 882 | 1,188 / 1,012 | 2,015 / 2,204 | 0.99998 |
+| FCGR3A+ Monocytes | 487 / 223 | 524 / 305 | 710 / 829 | 0.99999 |
+
+CD14+ monocytes used all 16 samples. ISG15 and IFI6 were higher after
+stimulation in both Guides.
+
+| Gene | R log2 fold change | Python log2 fold change | R adjusted p | Python adjusted p |
+|---|---:|---:|---:|---:|
+| ISG15 | +7.17982 | +7.17975 | 3.18 × 10⁻⁴⁵ | 1.65 × 10⁻⁵⁰ |
+| IFI6 | +4.51643 | +4.51643 | 3.60 × 10⁻²² | 2.32 × 10⁻²² |
+
+The fold changes and directions agree closely on this dataset. Python
+called more genes changed in each cell type. In CD14+ monocytes, 185
+passed only in Python and four passed only in R. The two Guides use
+different rules before adjusting p-values. PyDESeq2 applies independent
+filtering, leaving finite adjusted p-values and fold changes for 9,970
+CD14+ monocyte genes. scop reapplies Benjamini–Hochberg to its 14,872
+non-missing p-values for that type. The comparison leaves both Guides'
+tested methods in place for Juanjose to review.
+
 ### Phase 0 handoff for the screens
 
 - **Choose and reopen the language.** `GuidedCreate.language` and
@@ -618,7 +669,7 @@ network attempts during the marker, naming or SCSA runs.
   explicit unfiltered barcode mask. A renamed raw matrix without either
   marker can be indistinguishable from a filtered matrix. Conditions are
   on the existing project card. See [the requests and results](../../crates/proto/src/quick.rs).
-- **Later screens.** Python Compare conditions through Report, including
+- **Later screens.** Python Pathways and Report, including
   their progress, facts, figures, downloads and sizes, still need their phases.
   The existing GEO download can create a Python record for a
   10x study. Phase 7 covers the full GEO workflow. An unchecked wrapper's
@@ -821,6 +872,58 @@ network attempts during the marker, naming or SCSA runs.
   [guided.rs](../../crates/proto/src/guided.rs) and
   [lib.rs](../../crates/proto/src/lib.rs).
 
+### Phase 4 handoff for the screens
+
+- **Compare Conditions.** Call `QuickRun` with `guided_step: compare` and
+  `ScComparePython` (`action: sc_compare_python`) in the analysis's Python
+  session. `input` defaults to `results/sc_named.h5ad` and `directory`
+  to `results/pseudobulk`. Supply `samples[]` with `path`, `name`, and
+  optional `condition`, and `conditions[]` in the order set in Your samples.
+  The first is the reference. `settings: ScPythonCompareSettings` has
+  `min_cells` (“Fewest cells of a cell type in a sample”, default 10) and
+  `cutoffs: QuickCutoffs` with `padj` (“Adjusted p below”, default 0.05)
+  and `lfc` (“|log2 fold change| above”, default 1). The method line is
+  “PyDESeq2 (DESeq2 in Python, through OmicVerse), ~ condition”. With the
+  defaults, “Changed: adjusted p below 0.05 and more than 2-fold (|log2
+  fold change| above 1).”
+- **Comparison results.** `table` is “Comparison summary”
+  (`results/pseudobulk/summary.csv`). `tables[]` holds “Changed genes”
+  for the tested comparisons. `facts.cell_types[]` has `cell_type`,
+  `folder`, `compared`, `reason` (null for eligible types), `cells`,
+  `samples` (retained counts keyed by condition), `left_out` (sample names),
+  and `comparisons[]` with `higher`, `lower`, `table`, `file`, `tested`,
+  `up` (“Higher”) and `down` (“Lower”). The standard result fields include
+  `sentence`, `facts.checks`, `facts.methods`, `facts.python`, `facts.outputs`,
+  `figures[]` (`label` and `file`), `plot_run`, and `problem`.
+  `facts.checks[]` contains `outcome` (`pass`, `warning`, or `fail`) and
+  `text`. Every result reports
+  `facts.method: pydeseq2`, `design: "~ condition"`, `min_cells`,
+  `min_samples: 2`, and `cutoffs`. Save the finished result through `GuidedSave`.
+- **Figures.** “Genes higher and lower by cell type”, “Volcano: ‹cell type›:
+  ‹higher› vs ‹lower›”, and “Each sample’s share of each cell type”.
+  `facts.shares_tested` is false and `facts.shares` is empty.
+  Display `facts.shares_note`: “Testing whether a cell type’s share
+  changed (scCODA) is coming later. The figure shows each sample’s share
+  of each cell type, without a test.” scCODA results are a later part.
+- **When it can't test.** `facts.status` is `compared`, `shares_only`
+  (fewer than 2 samples in a condition), `no_eligible_cell_types` (enough
+  assigned samples, but all types fall below the rule), or `skipped` (fewer
+  than two assigned conditions). `facts.reason` is the ready-to-show
+  reason or null when compared. `shares_only` offers just the shares
+  figure and the descriptive summary. Its sentence names the conditions
+  that are short and explains “With one sample, a difference between
+  conditions can't be told apart from a difference between samples.”
+  `no_eligible_cell_types` also
+  reports each type's reason. `skipped` returns no figures or tables and
+  explains “Your samples are all in one condition, so there is nothing to
+  compare. Give each sample its condition in Your samples to compare them.”
+  A skipped run has `facts.shares_note: null`.
+- **Progress.** The session stream sends “Checking which samples can be
+  compared…”, “Adding up raw counts by sample and cell type…” and
+  “Comparing ‹cell type›… ‹higher› vs ‹lower›”. See [the requests and
+  results](../../crates/proto/src/quick.rs), [the settings](../../crates/proto/src/guided.rs),
+  and [the runner](../../crates/daemon/assets/quick/python_compare.py).
+
 ## 11. Settled decisions this touches
 
 Written into `docs/decisions/window.md`, with the date, once approved:
@@ -840,8 +943,10 @@ Written into `docs/decisions/window.md`, with the date, once approved:
 - **OmicVerse changes fast and has one main group behind it:** about 27
   releases in a year, four in five days this month. Sandhill stays
   behind on purpose, and every move costs a round of pin tests.
-- **PyDESeq2 is not DESeq2.** If phase 4 finds it not close enough, the
-  step is held back and the choice returns to Juanjose.
+- **PyDESeq2 release check.** The same-count comparison above shows
+  close agreement in direction and fold change and more changed genes
+  from Python. Juanjose can use the measurements to review the step
+  before it ships. If the differences are too large, hold the step back.
 - **scCODA** has two problems read in OmicVerse's code: the condition
   column must be named `condition` (Sandhill's is), and limiting it to
   two conditions doesn't reach the model, so Sandhill passes it an
