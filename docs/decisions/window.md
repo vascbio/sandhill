@@ -584,7 +584,12 @@ differs, this wins.
   installed version with Update to the pinned one while older, the version
   once ready, nothing when the check isn't available; the change goes
   through the package confirmation, and after an update the row asks to
-  restart R that was running. Enrichment tables from other programs keep Sandhill's copy of
+  restart R that was running. When PubOmixR isn't installed, Explore's
+  charts that only take its style (the Up/Down chart) still draw, in
+  ggplot2's plain style, and their summary says the full style comes
+  after installing PubOmixR from Getting Ready; the volcano and pathway
+  plots, which PubOmixR draws, still need it (Juanjose, 2026-11-27).
+  Enrichment tables from other programs keep Sandhill's copy of
   the look. A gene counts as changed when its adjusted p is below the
   cutoff and its |log2 fold change| is greater than the threshold (Juanjose,
   2026-11-21; it was "at least"), the same rule as PubOmixR's.
