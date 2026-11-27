@@ -1,0 +1,610 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Model and effort picker: three directions</title>
+<style>
+  /* ---- Sandhill as built (app/src/look.rs), at Interface size 14 ---- */
+  .sh { --bg: #0a0a0a; --text: #fafafa; --muted: #a3a3a3; --faint: rgba(82,82,82,.9); --line: #262626; --accent: #8dacd5; --onac: #142844;
+    --warn: #facc15; --capbg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12);
+    --float: #1c1c1c; --fedge: rgba(255,255,255,.09); --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5);
+    --tabsh: 0 1px 2px rgba(10,10,10,.35); --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --ink10: rgba(250,250,250,.10);
+    --ink24: rgba(250,250,250,.24); --pane: #0f0f0f; --wall: #171717; --pedge: rgba(255,255,255,.07);
+    --tint: rgba(141,172,213,.20); --warmtint: rgba(250,204,21,.22); --focus: rgba(141,172,213,.6);
+    color: var(--text); font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
+  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --muted: #737373; --faint: rgba(163,163,163,.9); --line: #e5e5e5; --accent: #142844; --onac: #ffffff;
+    --warn: #eab308; --capbg: rgba(10,10,10,.055); --capon: #ffffff; --raised: #ffffff;
+    --float: #ffffff; --fedge: rgba(0,0,0,.08); --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14);
+    --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10); --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --ink10: rgba(10,10,10,.10);
+    --ink24: rgba(10,10,10,.24); --pane: #fcfcfc; --wall: #f0f0f0; --pedge: rgba(10,10,10,.08);
+    --tint: rgba(20,40,68,.09); --warmtint: rgba(234,179,8,.20); --focus: rgba(20,40,68,.6); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p, .sh ul, .sh li { margin: 0; padding: 0; }
+  .sh .ic { display: inline-block; flex: none; vertical-align: middle; }
+  .sh .mu { color: var(--muted); } .sh .fa { color: var(--faint); } .sh .sm { font-size: 12px; } .sh .b { font-weight: 600; }
+  .sh .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sh .grow { flex: 1; min-width: 0; }
+  /* Where a popup is drawn: the bottom of the AI pane, the popup over the message box */
+  .stage { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 14px 14px 0; background: var(--wall); border-radius: 12px; }
+  .pane { width: 100%; background: var(--pane); border: 1px solid var(--pedge); border-radius: 12px 12px 0 0; border-bottom: 0; padding: 0 0 6px; }
+  /* The floating surface (look::float_surface): 12 corners, hairline, soft shadow, 6 inside */
+  .pop { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); padding: 6px; display: flex; flex-direction: column; gap: 6px; flex: none; }
+  .pop.fixed { width: 380px; height: 360px; }
+  .pop.menu { gap: 2px; }
+  /* Menu rows (look::menu_row): 24 high, 6 inside, 6 corners, 13 text, a 14 lead slot */
+  .mrow { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; font-size: 13px; color: var(--text); flex: none; white-space: nowrap; }
+  .mrow .lead { width: 14px; flex: none; display: inline-flex; justify-content: center; }
+  .mrow.hov { background: var(--ink8); }
+  .mrow.sel { background: var(--raised); box-shadow: var(--tabsh); }
+  .mrow.kb { background: var(--ink8); box-shadow: inset 0 0 0 1px var(--focus); }
+  .mrow.off { color: var(--faint); }
+  .mrow .tag { font-size: 12px; color: var(--faint); flex: none; }
+  .mrow .tail { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
+  .mhead { display: flex; align-items: center; gap: 6px; padding: 5px 6px 1px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; flex: none; }
+  .mhead .note { font-weight: 400; color: var(--faint); }
+  .msep { height: 1px; margin: 3px 6px; background: var(--line); flex: none; }
+  .mline { padding: 2px 6px 4px 26px; font-size: 12px; color: var(--muted); line-height: 16px; white-space: normal; }
+  .scroll { overflow-y: auto; overflow-x: hidden; min-height: 0; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: var(--ink24) transparent; }
+  .scroll::-webkit-scrollbar { width: 6px; } .scroll::-webkit-scrollbar-thumb { background: var(--ink24); border-radius: 3px; }
+  /* Tabs in a track (look::tab): 19 high in a 23 track, round, 13 text, the picked one raised */
+  .track { display: flex; align-items: center; gap: 2px; height: 23px; padding: 0 2px; border-radius: 999px; background: var(--capbg); flex: none; }
+  .tab { display: inline-flex; align-items: center; gap: 6px; height: 19px; padding: 0 8px; border-radius: 999px; font-size: 13px; color: var(--muted); white-space: nowrap; flex: none; }
+  .track { min-width: 0; max-width: 100%; }
+  .tab { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+  .tab.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .tab.icononly { padding: 0 3px; }
+  /* Today's rail and its pieces (agents/view.rs model_popup) */
+  .rail { width: 32px; flex: none; display: flex; flex-direction: column; gap: 4px; }
+  .ibtn { width: 23px; height: 23px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+  .rbtn { width: 19px; height: 19px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .rbtn.on { background: var(--ink6); }
+  .cap { display: flex; align-items: center; height: 19px; padding: 0 6px; border-radius: 999px; background: var(--capbg); font-size: 12px; color: var(--muted); flex: none; }
+  /* Today's effort bar (effort_bar): a 25 capsule, the accent fill to the chosen level, ticks for the rest */
+  .tbar { position: relative; height: 25px; border-radius: 999px; background: var(--capbg); flex: none; }
+  .tbar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 12px 6px 6px 12px; background: var(--accent); }
+  .tbar .fill::after { content: ""; position: absolute; top: 6px; bottom: 6px; right: 4px; width: 2px; border-radius: 1px; background: var(--onac); }
+  .tbar .tick { position: absolute; top: 6px; bottom: 6px; width: 1px; background: var(--faint); }
+  .tbar .nm { position: absolute; left: 8px; top: 0; bottom: 0; display: flex; align-items: center; font-size: 12px; color: var(--onac); }
+  /* A: the named bar: every level named, a soft fill to the chosen level */
+  .nbar { position: relative; height: 25px; border-radius: 999px; background: var(--capbg); display: flex; flex: none; }
+  .nbar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--tint); }
+  .nbar .fill::after { content: ""; position: absolute; top: 6px; bottom: 6px; right: 5px; width: 2px; border-radius: 1px; background: var(--accent); }
+  .nbar.warm .fill { background: var(--warmtint); } .nbar.warm .fill::after { background: var(--warn); }
+  .nbar .seg { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .nbar .seg.under { color: var(--accent); } .nbar.warm .seg.under { color: var(--text); }
+  .nbar .seg.on { font-weight: 600; }
+  .nbar .seg.hov::before { content: ""; position: absolute; inset: 3px 2px; border-radius: 999px; background: var(--ink8); }
+  .nbar.set { justify-content: center; align-items: center; font-size: 12px; color: var(--muted); }
+  /* Rising bars, as the model pill's (effort_ticks): 3 wide, 2 apart, 5 to 11 high */
+  .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; flex: none; }
+  .bars i { width: 3px; border-radius: 1px; background: var(--faint); display: block; }
+  .bars i.on { background: var(--muted); }
+  .bars.text i.on { background: var(--text); }
+  .bars.warm i.on { background: var(--warn); }
+  /* B: two columns */
+  .cols { flex: 1; min-height: 0; display: flex; gap: 6px; }
+  .cols .left { width: 226px; flex: none; }
+  .cols .vline { width: 1px; background: var(--line); flex: none; margin: 2px 0; }
+  .cols .right { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .lvnote { padding: 2px 6px; font-size: 12px; color: var(--muted); line-height: 16px; white-space: normal; }
+  /* The message box and its row of pills (composer_box, composer_actions) */
+  .mbox { margin: 0 6px; border: 1px solid var(--ink24); border-radius: 12px; }
+  .mbox .ph { padding: 8px 8px 0; font-size: 14px; color: var(--muted); }
+  .mbox .hint { padding: 1px 8px 0; font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .prow { display: flex; align-items: center; gap: 4px; padding: 4px; min-width: 0; }
+  .pill { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 999px; background: var(--capbg); font-size: 12px; color: var(--text); white-space: nowrap; flex: none; min-width: 0; }
+  .pill.shrink { flex: 0 1 auto; }
+  .pill.open { background: var(--ink10); }
+  .pill .ell { flex: 0 1 auto; }
+  .ring { width: 12px; height: 12px; border-radius: 50%; flex: none; background: conic-gradient(var(--muted) 0 42%, var(--ink10) 42% 100%); -webkit-mask: radial-gradient(circle, transparent 3.5px, #000 4px); mask: radial-gradient(circle, transparent 3.5px, #000 4px); }
+  .send { width: 25px; height: 25px; border-radius: 50%; background: var(--capbg); color: var(--faint); display: inline-flex; align-items: center; justify-content: center; flex: none; margin-left: 2px; }
+  .spacer { flex: 1 1 0; min-width: 0; }
+  .allow { padding: 2px 12px 0; font-size: 12px; color: var(--muted); }
+  /* A few labelled pictures, side by side and wrapping */
+  .row2 { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; justify-content: center; }
+  .row2 > figure { margin: 0; min-width: 0; max-width: 100%; }
+  [data-draw] { width: max-content; margin: 0 auto; }
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .keys td:first-child, .keys th:first-child { white-space: nowrap; }
+  kbd { font: 12px/1 var(--font-mono, ui-monospace, Menlo, monospace); padding: 2px 5px; border-radius: 5px; border: 1px solid var(--gx-line); white-space: nowrap; }
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the agent">
+  <header>
+    <span class="gx-eyebrow">AI pane · the model pill’s popup</span>
+    <h1>Choosing the model and the thinking effort</h1>
+    <p class="gx-lede">Today’s popup and three different ways to redo it, each drawn at real size in the app’s built look, with the pill it opens from.</p>
+    <div class="gx-chips"><span class="gx-chip"><b>3</b> directions</span><span class="gx-chip"><b>15</b> states each</span><span class="gx-chip">Recommended: <b>B</b></span><span class="gx-chip"><b>3</b> questions</span></div>
+  </header>
+
+  <h2>Today</h2>
+  <p class="how">Drawn from <code>agents/view.rs</code> (<code>model_popup</code>, <code>effort_bar</code>) at Interface size 14, over the message box it opens from. The first tab is your picture.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Your picture"><figure class="gx-figure"><img src="today-light.png" alt="Today’s popup in light: a rail of three marks, ten Codex models with stars, a Medium effort bar and Accounts…" style="width:392px;max-width:100%;height:auto;box-sizing:border-box"><figcaption>Your picture (light): GPT-6.1 Terra at Medium; its bar has six levels</figcaption></figure></section>
+      <section data-tab="Codex"><figure class="gx-figure"><div class="gx-frame"><div data-draw="T-codex"></div></div><figcaption>The same, drawn from the code, in both looks</figcaption></figure></section>
+      <section data-tab="Claude Code"><figure class="gx-figure"><div class="gx-frame"><div data-draw="T-claude"></div></div><figcaption>Another agent’s tab hides the effort bar</figcaption></figure></section>
+      <section data-tab="Favorites"><figure class="gx-figure"><div class="gx-frame"><div data-draw="T-fav"></div></div><figcaption>The Favorites star on the rail never shows as picked</figcaption></figure></section>
+      <section data-tab="In a conversation"><figure class="gx-figure"><div class="gx-frame"><div data-draw="T-convo"></div></div><figcaption>Inside a Codex conversation Claude Code’s models are faint, with no reason given</figcaption></figure></section>
+      <section data-tab="Strongest"><figure class="gx-figure"><div class="gx-frame"><div data-draw="T-max"></div></div><figcaption>Max: the fill turns warm; the other four levels are unnamed ticks under it</figcaption></figure></section>
+      <section data-tab="No longer offered"><figure class="gx-figure"><div class="gx-frame"><div data-draw="T-gone"></div></div><figcaption>A favourite Codex no longer lists shows its raw ID and “(unavailable)”</figcaption></figure></section>
+      <section data-tab="Accounts…"><figure class="gx-figure"><div class="gx-frame"><div data-draw="T-account"></div></div><figcaption>Accounts… replaces the popup with a second one</figcaption></figure></section>
+      <section data-tab="Closed"><figure class="gx-figure"><div class="gx-frame"><div data-draw="T-closed"></div></div><figcaption>The pill: the agent’s mark, the name (“Opus 5.5” is shortened to “Opus”, “GPT-6.2-Sol” is not) and the effort as small bars</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+  <h3>What is wrong with it</h3>
+  <ul>
+    <li><b>The effort bar names one level.</b> The others are ticks whose names show only as tooltips, and the fill covers the levels below the chosen one, so you can’t tell what a click picks or how many levels there are (GPT-6.1 Terra has six). The solid fill, navy in light, is the heaviest thing in the popup.</li>
+    <li><b>Stars everywhere.</b> One on every row, most of them hollow; and the Favorites star on the rail has no picked look at all.</li>
+    <li><b>The agents are unnamed marks</b> on the rail; the picked one has only a 6% wash, not the raised look picked things have elsewhere.</li>
+    <li><b>The check sits at the far right</b>, beside the star, not before the name as in every other menu.</li>
+    <li><b>“Accounts…” is a filled capsule</b>, so it reads as a field, and it swaps the whole popup for another one.</li>
+    <li><b>Ten models in one flat list.</b> The names and their order are Codex’s own (its display names, in the order it lists them); “GPT-6.1 Terra” is how Codex spells it. Nothing says which one Codex starts with.</li>
+    <li><b>Inside a conversation</b> another agent’s models are faint, with no word of why.</li>
+    <li><b>The keyboard does nothing</b> but Escape.</li>
+  </ul>
+  <div class="gx-callout"><b>Two things are better than they look.</b> The popup is already on the floating surface and pops in (look refresh, 2026-11-26): the white sheet in your picture is that surface in light. And the line under the message box already shows what is left of the account’s limit; the popup doesn’t repeat it, and context size is only known once the agent has said it.</div>
+
+  <h2>Three directions</h2>
+  <p class="how">The same rules in all three: the check before the name; a star only on favourites (filled, muted) and under the pointer; the agent’s own order, with Codex’s starting model marked “Default”; the list opens with the chosen model in view; the account is a row with its name and ›, opening the accounts in place; another agent’s models in a conversation say why they are faint. No descriptions written by Sandhill. A and B keep the pill as it is.</p>
+  <h3>Direction A in every state</h3>
+  <p class="how">Today’s layout with every part named: the agents as tabs across the top, the models as a menu, and the effort bar at the foot with each level written in it. The fill still reaches the chosen level and springs, softer than today.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Codex"><div class="gx-frame"><div data-draw="A-codex"></div></div></section>
+      <section data-tab="Claude Code"><div class="gx-frame"><div data-draw="A-claude"></div></div></section>
+      <section data-tab="Pointed at"><figure class="gx-figure"><div class="gx-frame"><div data-draw="A-hover"></div></div><figcaption>The pointer on GPT-6.1-Sol shows its star; on High, a light wash</figcaption></figure></section>
+      <section data-tab="Strongest"><div class="gx-frame"><div data-draw="A-max"></div></div></section>
+      <section data-tab="Six levels"><figure class="gx-figure"><div class="gx-frame"><div data-draw="A-six"></div></div><figcaption>Six levels, Codex’s own names, none to extra high: they fit at Interface size 14 and not much larger</figcaption></figure></section>
+      <section data-tab="Three levels"><div class="gx-frame"><div data-draw="A-three"></div></div></section>
+      <section data-tab="No levels"><figure class="gx-figure"><div class="gx-frame"><div data-draw="A-none"></div></div><figcaption>When OpenScience returns (it is paused): no levels. With four agents the tabs that aren’t picked keep only their mark</figcaption></figure></section>
+      <section data-tab="Posit Assistant"><figure class="gx-figure"><div class="gx-frame"><div data-draw="A-posit"></div></div><figcaption>When Posit Assistant returns: it chooses its own model</figcaption></figure></section>
+      <section data-tab="Favorites"><div class="gx-frame"><div data-draw="A-fav"></div></div></section>
+      <section data-tab="In a conversation"><div class="gx-frame"><div data-draw="A-convo"></div></div></section>
+      <section data-tab="Scrolled"><div class="gx-frame"><div data-draw="A-long"></div></div></section>
+      <section data-tab="No longer offered"><div class="gx-frame"><div data-draw="A-gone"></div></div></section>
+      <section data-tab="Account"><div class="gx-frame"><div data-draw="A-account"></div></div></section>
+      <section data-tab="Closed"><div class="gx-frame"><div data-draw="A-closed"></div></div></section>
+      <section data-tab="Narrowest pane"><figure class="gx-figure"><div class="gx-frame"><div data-draw="A-narrow"></div></div><figcaption>The AI pane at its narrowest, 300 points, in a new conversation; once the context ring shows there is no room for the name, even today</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h3>Direction B in every state</h3>
+  <p class="how">One list of models, grouped Favorites, Claude Code, Codex, and beside it the chosen model’s levels, each named, with bars that rise to the strongest. Picking a model keeps the popup open with its levels; picking a level closes it. No rail, no bar.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Codex"><div class="gx-frame"><div data-draw="B-codex"></div></div></section>
+      <section data-tab="Claude Code"><div class="gx-frame"><div data-draw="B-claude"></div></div></section>
+      <section data-tab="Pointed at"><figure class="gx-figure"><div class="gx-frame"><div data-draw="B-hover"></div></div><figcaption>The pointer on GPT-6.1-Sol shows its star; on High, a light wash</figcaption></figure></section>
+      <section data-tab="Strongest"><div class="gx-frame"><div data-draw="B-max"></div></div></section>
+      <section data-tab="Six levels"><figure class="gx-figure"><div class="gx-frame"><div data-draw="B-six"></div></div><figcaption>Six levels, Codex’s own names, none to extra high</figcaption></figure></section>
+      <section data-tab="Three levels"><div class="gx-frame"><div data-draw="B-three"></div></div></section>
+      <section data-tab="No levels"><figure class="gx-figure"><div class="gx-frame"><div data-draw="B-none"></div></div><figcaption>When OpenScience returns (it is paused): no levels</figcaption></figure></section>
+      <section data-tab="Posit Assistant"><figure class="gx-figure"><div class="gx-frame"><div data-draw="B-posit"></div></div><figcaption>When Posit Assistant returns: it chooses its own model</figcaption></figure></section>
+      <section data-tab="Favorites"><div class="gx-frame"><div data-draw="B-fav"></div></div></section>
+      <section data-tab="In a conversation"><div class="gx-frame"><div data-draw="B-convo"></div></div></section>
+      <section data-tab="Scrolled"><div class="gx-frame"><div data-draw="B-long"></div></div></section>
+      <section data-tab="No longer offered"><div class="gx-frame"><div data-draw="B-gone"></div></div></section>
+      <section data-tab="Account"><div class="gx-frame"><div data-draw="B-account"></div></div></section>
+      <section data-tab="Closed"><div class="gx-frame"><div data-draw="B-closed"></div></div></section>
+      <section data-tab="Narrowest pane"><figure class="gx-figure"><div class="gx-frame"><div data-draw="B-narrow"></div></div><figcaption>The AI pane at its narrowest, 300 points, in a new conversation; once the context ring shows there is no room for the name, even today</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h3>Direction C in every state</h3>
+  <p class="how">The model and the effort get a pill each, and each opens a plain menu: the models grouped by agent, the levels as a short list. Every choice is a menu pick; the bar goes. The pill row gets one more pill.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Codex"><div class="gx-frame"><div data-draw="C-codex"></div></div></section>
+      <section data-tab="Effort menu"><div class="gx-frame"><div data-draw="C-effortmenu"></div></div></section>
+      <section data-tab="Claude Code"><div class="gx-frame"><div data-draw="C-claude"></div></div></section>
+      <section data-tab="Pointed at"><div class="gx-frame"><div data-draw="C-hover"></div></div></section>
+      <section data-tab="Strongest"><div class="gx-frame"><div data-draw="C-effortmenu-max"></div></div></section>
+      <section data-tab="Six levels"><div class="gx-frame"><div data-draw="C-effortmenu-six"></div></div></section>
+      <section data-tab="No levels"><figure class="gx-figure"><div class="gx-frame"><div data-draw="C-none"></div></div><figcaption>When OpenScience returns: with no levels there is no effort pill</figcaption></figure></section>
+      <section data-tab="Posit Assistant"><div class="gx-frame"><div data-draw="C-posit"></div></div></section>
+      <section data-tab="Favorites"><div class="gx-frame"><div data-draw="C-fav"></div></div></section>
+      <section data-tab="In a conversation"><div class="gx-frame"><div data-draw="C-convo"></div></div></section>
+      <section data-tab="Scrolled"><div class="gx-frame"><div data-draw="C-long"></div></div></section>
+      <section data-tab="No longer offered"><div class="gx-frame"><div data-draw="C-gone"></div></div></section>
+      <section data-tab="Account"><div class="gx-frame"><div data-draw="C-account"></div></div></section>
+      <section data-tab="Closed"><div class="gx-frame"><div data-draw="C-closed"></div></div></section>
+      <section data-tab="Narrowest pane"><figure class="gx-figure"><div class="gx-frame"><div data-draw="C-narrow"></div></div><figcaption>At 300 points the effort pill drops its name and the model’s name shortens first; once the context ring shows, the row no longer fits</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h3>The three, side by side</h3>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:470px">
+      <section data-question="Q-A" data-choice="A. Named tabs, a named bar">
+        <h3>A. Named tabs, a named bar</h3>
+        <p class="how">Today’s layout with every part named: the agents as tabs across the top, the models as a menu, and the effort bar at the foot with each level written in it. The fill still reaches the chosen level and springs, softer than today.</p>
+        <div class="gx-stats"><div class="gx-stat"><small>Six level names</small><b>Just fit</b></div><div class="gx-stat"><small>Effort</small><b>1 click, at the foot</b></div><div class="gx-stat"><small>Pill</small><b>As today</b></div></div>
+        <div class="gx-frame"><div data-draw="A-codex"></div></div>
+      </section>
+      <section data-question="Q-A" data-choice="B. Models and levels side by side">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>B. Models and levels side by side</h3>
+        <p class="how">One list of models, grouped Favorites, Claude Code, Codex, and beside it the chosen model’s levels, each named, with bars that rise to the strongest. Picking a model keeps the popup open with its levels; picking a level closes it. No rail, no bar.</p>
+        <div class="gx-stats"><div class="gx-stat"><small>Six level names</small><b>Fit easily</b></div><div class="gx-stat"><small>Effort</small><b>1 click, at the right</b></div><div class="gx-stat"><small>Pill</small><b>As today</b></div></div>
+        <div class="gx-frame"><div data-draw="B-codex"></div></div>
+      </section>
+      <section data-question="Q-A" data-choice="C. Two pills">
+        <h3>C. Two pills</h3>
+        <p class="how">The model and the effort get a pill each, and each opens a plain menu: the models grouped by agent, the levels as a short list. Every choice is a menu pick; the bar goes. The pill row gets one more pill.</p>
+        <div class="gx-stats"><div class="gx-stat"><small>Six level names</small><b>Fit easily</b></div><div class="gx-stat"><small>Effort</small><b>1 click, own pill</b></div><div class="gx-stat"><small>Pill</small><b>Two; tight at 300</b></div></div>
+        <div class="gx-frame"><div data-draw="C-codex"></div></div>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-A" title="Which direction should the popup take?">
+    <p>A keeps today’s shape and names everything, but six level names only just fit in the bar. B puts the levels beside the models, so six, three or none all fit, and the effort is always in the same place; it drops the bar you chose on 2026-11-12. C splits the pill in two, which crowds the pill row when the AI pane is narrow. I recommend B.</p>
+    <gx-choice value="A. Named tabs, a named bar">A. Named tabs, a named bar</gx-choice>
+    <gx-choice value="B. Models and levels side by side" recommended>B. Models and levels side by side</gx-choice>
+    <gx-choice value="C. Two pills">C. Two pills</gx-choice>
+  </gx-question>
+
+  <h2>Codex’s names</h2>
+  <p class="how">Codex spells one of its ten names with a space. Sandhill can show them as sent, or write a name like its model ID when that is the only difference (any other name stays as Codex sends it).</p>
+  <div class="gx-options" style="--gx-option-min:260px">
+    <section data-question="Q-B" data-choice="As Codex sends them"><h3>A. As Codex sends them</h3><div class="gx-frame"><div data-draw="names-sent"></div></div></section>
+    <section data-question="Q-B" data-choice="Like their IDs"><span class="gx-ribbon">Recommended</span><h3>B. Like their IDs</h3><div class="gx-frame"><div data-draw="names-ids"></div></div></section>
+  </div>
+  <gx-question tag="Q-B" title="How should Codex’s model names be written?">
+    <p>B reads evenly and matches what you type in Codex itself (<code>gpt-6.1-terra</code>); A never changes a word Codex chose.</p>
+    <gx-choice value="As Codex sends them">A. As Codex sends them</gx-choice>
+    <gx-choice value="Like their IDs" recommended>B. Like their IDs</gx-choice>
+  </gx-question>
+
+  <h2>From the keyboard</h2>
+  <p class="how">The caret stays in the message box, as with the @ list: while the popup is open the arrows and Return go to it, and Up recalls earlier messages again once it closes.</p>
+  <table class="keys">
+    <thead><tr><th>Key</th><th>A</th><th>B</th><th>C</th></tr></thead>
+    <tbody>
+      <tr><td><kbd>/model</kbd></td><td colspan="3">Typed at the start of a message, a new Sandhill entry in the “/” list, as in Claude Code’s and Codex’s own: opens the popup (in C, the model menu; <kbd>/effort</kbd> opens the effort menu)</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Move through the models</td><td>Move within the column</td><td>Move within the menu</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Lower or raise the effort</td><td>Go between models and levels</td><td>Nothing</td></tr>
+      <tr><td><kbd>Tab</kbd></td><td>The next agent’s tab</td><td>Nothing</td><td>Nothing</td></tr>
+      <tr><td><kbd>Return</kbd></td><td>Picks the model and closes</td><td>A model: picks it, stays open; a level: picks it and closes</td><td>Picks and closes</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td colspan="3">Closes, keeping what was picked</td></tr>
+    </tbody>
+  </table>
+  <gx-wide>
+    <div class="row2">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="B-kb1"></div></div><figcaption>B: the keyboard on GPT-6.2-Astra (a wash and a focus ring)</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="B-kb2"></div></div><figcaption>B: after →, the keyboard is on the levels</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h2>What moves</h2>
+  <p class="how">Within the look refresh’s motion rules: about 0.2 seconds, nothing loops, and with the Mac’s Reduce Motion everything lands at once.</p>
+  <table>
+    <thead><tr><th></th><th>A</th><th>B</th><th>C</th></tr></thead>
+    <tbody>
+      <tr><td>Opening</td><td colspan="3">Fades in over 0.16 s and grows from 96%, from the message box’s right end; fades out over 0.12 s</td></tr>
+      <tr><td>A new level</td><td>The fill springs to it (today’s spring), the names it passes turn the accent</td><td>The check moves; the bars of the picked level fill</td><td>The menu closes; the pill’s bars change</td></tr>
+      <tr><td>A new model</td><td>The popup closes</td><td>The levels column fades across in 0.12 s when the new model’s levels differ</td><td>The menu closes</td></tr>
+      <tr><td>Another agent</td><td>The picked tab’s raised pill slides, 0.2 s</td><td>Nothing: it is one list</td><td>Nothing</td></tr>
+    </tbody>
+  </table>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="B opening"><figure class="gx-figure"><div class="gx-frame"><div data-draw="M-open"></div></div><figcaption>At its first frame: faint and at 96%, growing from the message box’s right end</figcaption></figure></section>
+      <section data-tab="B, another model"><figure class="gx-figure"><div class="gx-frame"><div data-draw="M-model"></div></div><figcaption>GPT-6.1 Terra picked: its six levels fade in where Sol’s four were</figcaption></figure></section>
+      <section data-tab="B, a level picked"><figure class="gx-figure"><div class="gx-frame"><div data-draw="M-level"></div></div><figcaption>High picked: the popup has closed and the pill’s bars show it</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>What each direction changes in the settled decisions</h2>
+  <p class="how">You settled these in <code>docs/decisions/agents.md</code> on 2026-11-12, 2026-11-14 and 2026-11-16.</p>
+  <table>
+    <thead><tr><th>Decision</th><th>A</th><th>B</th><th>C</th></tr></thead>
+    <tbody>
+      <tr><td>Effort is one segmented bar (2026-11-12): the fill reaches the chosen level and carries its name, ticks divide the rest, clicks and drags snap, the fill springs and glows, the strongest level is warm, no explanatory paragraph</td><td>Kept, except: every level is named in place of ticks, and the fill is a soft tint, not solid</td><td>The bar goes: a short list of named levels with rising bars; the strongest still turns warm; no drag</td><td>The bar goes: a menu of named levels; the strongest still turns warm; no drag</td></tr>
+      <tr><td>The popup (2026-11-14): fixed 380×360, icon-only agent tabs on a 32-point left rail, alphabetical, Favorites first, names in tooltips; the list scrolls</td><td>Named tabs across the top instead of the rail (marks only for the others when there are four agents or more); the rest kept</td><td>No tabs or rail: one list with a heading per agent, Favorites first, then alphabetical; same size</td><td>Two menus sized to their content instead of one fixed popup</td></tr>
+      <tr><td>The message box (2026-11-16 and 2026-11-26): one model pill with the agent’s mark, the name and the effort as small bars</td><td>Kept</td><td>Kept</td><td>Two pills: the model (mark and name) and the effort (bars and name)</td></tr>
+      <tr><td>Effort-variant siblings share one row, levels map to real IDs (2026-11-14)</td><td colspan="3">Kept</td></tr>
+      <tr><td>The “/” list (2026-11-16)</td><td colspan="3">Gains Sandhill’s own “/model” (and in C “/effort”)</td></tr>
+    </tbody>
+  </table>
+  <p class="how">New words to read before they ship: “Default” (Codex’s starting model), “No longer offered”, “… needs a new conversation; this one is with …”, “… sets its own effort”, “Posit Assistant chooses its model in its own settings.”, “Switching keeps this conversation: it resumes on the other account.” and “Sign in on Agents”.</p>
+
+  <section data-question="Q-C" data-choice="Build it as drawn"><h3>Build it as drawn</h3><div class="gx-frame"><div data-draw="B-codex"></div></div></section>
+  <gx-question tag="Q-C" title="Build it as drawn, or change something?">
+    <p>The direction you pick above, the names as you pick them, and the keys and the motion as drawn.</p>
+    <gx-choice value="Build it as drawn" recommended>Build it as drawn</gx-choice>
+    <gx-choice value="Change something">Change something<small>Say what in the note.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+<script>
+var IC = {"star": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />\n</g>"}, "star.filled": {"vb": "0 0 16 16", "body": "<g fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />\n</g>"}, "check": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M20 6 9 17l-5-5\" />\n</g>"}, "chevron.right": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"m9 18 6-6-6-6\" />\n</g>"}, "chevron.down": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"m6 9 6 6 6-6\" />\n</g>"}, "add": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />\n</g>"}, "arrow.up": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"m5 12 7-7 7 7\" />\n  <path d=\"M12 19V5\" />\n</g>"}, "search": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />\n</g>"}, "more": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"19\" cy=\"12\" r=\"1\" />\n  <circle cx=\"5\" cy=\"12\" r=\"1\" />\n</g>"}, "claude": {"vb": "0 0 16 16", "body": "<g style=\"flex:none;line-height:1\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path fill=\"#D97757\" d=\"m4.709 15.955 4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a3 3 0 0 1-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312z\" /></g>"}, "codex": {"vb": "0 0 16 16", "body": "<g fill=\"none\" transform=\"matrix(0.16 0 0 0.16 0 0)\"><path fill=\"currentColor\" d=\"M93.06 40.937c1.25-3.437 1.563-6.875 1.25-10.312-.312-3.438-1.562-6.875-3.125-10C88.373 15.937 84.31 12.187 79.623 10c-5-2.188-10.313-2.813-15.625-1.563-2.5-2.5-5.313-4.687-8.438-6.25S48.685 0 45.248 0c-5.313 0-10.625 1.562-15 4.687a24.16 24.16 0 0 0-9.063 12.5c-3.75.938-6.875 2.5-10 4.375-2.812 2.188-5 5-6.875 7.813-2.812 4.687-3.75 10-3.125 15.312a27.2 27.2 0 0 0 6.25 14.375c-1.25 3.438-1.562 6.875-1.25 10.313.313 3.437 1.563 6.875 3.125 10 2.813 4.687 6.875 8.437 11.563 10.625 5 2.187 10.312 2.812 15.625 1.562 2.5 2.5 5.312 4.688 8.437 6.25S51.81 100 55.248 100c5.312 0 10.625-1.563 15-4.688s7.5-7.5 9.062-12.5c3.438-.625 6.875-2.187 9.688-4.375 2.812-2.187 5.312-4.687 6.875-7.812 2.812-4.688 3.75-10 3.125-15.313C98.373 50 96.498 45 93.06 40.937m-37.5 52.5c-5 0-8.75-1.562-12.187-4.375 0 0 .312-.312.625-.312l20-11.563c.625-.312.937-.625 1.25-1.25s.312-.937.312-1.562V46.25l8.438 5v23.125c.312 10.937-8.438 19.062-18.438 19.062M15.248 76.25c-2.188-3.75-3.125-8.125-2.188-12.5 0 0 .313.312.625.312l20 11.563c.625.312.938.312 1.563.312s1.25 0 1.562-.312l24.375-14.063v9.688L40.873 83.125c-4.375 2.5-9.375 3.125-14.063 1.875-5-1.25-9.062-4.375-11.562-8.75M9.935 32.812c2.188-3.75 5.625-6.562 9.688-8.125v23.75c0 .625 0 1.25.312 1.563.313.625.625.937 1.25 1.25L45.56 65.312l-8.437 5-20-11.562c-4.375-2.5-7.5-6.563-8.75-11.25s-.938-10.313 1.562-14.688M78.998 48.75 54.623 34.687l8.437-5 20 11.563c3.125 1.875 5.625 4.375 7.188 7.5s2.5 6.562 2.187 10.312c-.312 3.438-1.562 6.875-3.75 9.688-2.187 2.812-5 5-8.437 6.25V51.25c0-.625 0-1.25-.313-1.563 0 0-.312-.625-.937-.937m8.437-12.5s-.312-.313-.625-.313l-20-11.562c-.625-.313-.937-.313-1.562-.313s-1.25 0-1.563.313L39.31 38.437V28.75l20.313-11.875c3.125-1.875 6.562-2.5 10.312-2.5 3.438 0 6.875 1.25 10 3.437 2.813 2.188 5.313 5 6.563 8.125s1.562 6.875.937 10.313m-52.5 17.5-8.437-5V25.312c0-3.437.937-7.187 2.812-10 1.875-3.125 4.688-5.312 7.813-6.875s6.875-2.187 10.312-1.562c3.438.312 6.875 1.875 9.688 4.062 0 0-.313.313-.625.313l-20 11.562c-.625.313-.938.625-1.25 1.25s-.313.938-.313 1.563zm4.375-10 10.938-6.25 10.937 6.25v12.5L50.248 62.5 39.31 56.25z\" /></g>"}, "openscience": {"vb": "0 0 16 16", "body": "<!-- Official mark: https://syntheticsciences.ai/img/logo.svg --><g fill=\"none\" transform=\"matrix(0.0347826 0 0 0.0347826 -26.7826 -12.3826)\"><path d=\"M1121.22,577.27c33.62-36.6,51.16-72.98,35.14-96.82-16.02-23.84-56.33-21.34-102.92-4.03-1.2-3.83-2.45-7.56-3.76-11.2-1.15-3.21-2.34-6.34-3.57-9.37-3.57-8.87-7.48-16.98-11.69-24.16-1.35-2.29-2.73-4.5-4.14-6.59-12.18-18.12-26.67-28.64-43.11-27.52-28.65,1.95-46.64,38.12-54.95,87.11-1.44,8.48-2.58,17.34-3.44,26.47-1.18,12.43-1.82,25.37-1.95,38.53-.11,10.84.13,21.83.72,32.83.01.33.03.65.05.98.12,2.31.27,4.63.43,6.94.16,2.31.33,4.62.52,6.93.03.33.05.66.09.99.58,7.02,1.3,14.02,2.16,20.96.48,3.91,1.01,7.8,1.58,11.65.77,5.24,1.61,10.43,2.54,15.54,2.76-1.19,5.54-2.42,8.33-3.7,5.49-2.51,11.02-5.19,16.57-8.02,5.92-3.02,11.85-6.21,17.77-9.55,9.72-5.48,19.4-11.37,28.89-17.57,1.94-1.27,3.88-2.55,5.8-3.84,1.93-1.29,3.84-2.6,5.75-3.92.35-.25.71-.49,1.06-.74,7.97-5.53,15.77-11.27,23.32-17.17-.35-.21-.71-.42-1.07-.63-7.89-4.67-16.01-9.17-24.26-13.46-1.5-.78-3.01-1.56-4.52-2.32-.29-.15-.58-.3-.88-.45-2.07-1.05-4.15-2.09-6.23-3.11-2.08-1.02-4.17-2.03-6.27-3.02-.29-.14-.59-.28-.88-.42-9.96-4.7-20.05-9.08-30.12-13.07-4.88-1.94-9.76-3.78-14.62-5.53.11-3.5.25-6.98.44-10.4.21-3.83.47-7.61.78-11.32.77-9.32,1.86-18.27,3.25-26.77,1.34-8.23,2.97-16.03,4.87-23.3,6.31-24.09,14.66-37.73,21.51-42.34,1.62-1.09,3.16-1.67,4.56-1.77,4.95-.34,12.32,5.08,20.19,17.32,3.84,5.95,7.78,13.53,11.64,22.84.12.3.24.6.36.9,1.35,3.29,2.65,6.71,3.9,10.24,1.29,3.64,2.53,7.4,3.72,11.28,2.53,8.23,4.82,16.96,6.85,26.08,8.45-4,16.76-7.53,24.8-10.58,7.8-2.95,15.37-5.44,22.62-7.43,29.69-8.14,47.12-5.6,51.24.52,4.12,6.13-.12,23.23-18.87,47.64-4.58,5.96-9.74,12.03-15.43,18.14-10.17-7.23-21.06-14.26-32.4-20.95-9.33-5.52-18.97-10.8-28.78-15.78-.29-.15-.58-.3-.88-.45-2.07-1.05-4.15-2.09-6.23-3.11-2.08-1.02-4.17-2.03-6.27-3.02-.29-.14-.59-.28-.88-.42-9.96-4.7-20.05-9.08-30.12-13.07-8.38-3.33-16.75-6.39-25.03-9.14-1.21,7.69-2.17,15.8-2.86,24.13-.08.94-.15,1.89-.22,2.85,9.87,3.43,19.96,7.35,30.14,11.71,7.82,3.35,15.7,6.96,23.57,10.82,5.5,2.7,10.92,5.46,16.21,8.3h0c2.28,1.21,4.54,2.45,6.78,3.69,6.08,3.38,12.01,6.83,17.74,10.34,3.63,2.22,7.18,4.47,10.65,6.74,3.21,2.09,6.35,4.2,9.42,6.33-2.74,2.53-5.57,5.05-8.47,7.55-8.08,7.02-16.72,13.97-25.82,20.77-6.81,5.1-13.88,10.11-21.16,15.01-7.28,4.89-14.59,9.54-21.89,13.92-9.73,5.85-19.44,11.23-28.99,16.06-3.42,1.73-6.81,3.4-10.19,4.99-8.45,3.99-16.75,7.53-24.8,10.58-7.8,2.95-15.37,5.44-22.61,7.43-29.68,8.14-47.13,5.6-51.24-.53-4.11-6.12.12-23.23,18.87-47.64,4.58-5.96,9.74-12.03,15.42-18.14,1.58-1.7,3.21-3.4,4.86-5.1.65-.66,1.3-1.33,1.96-1.99.55-.55,1.1-1.11,1.65-1.66.51-.5,1.01-1.01,1.53-1.51.7-.69,1.4-1.37,2.11-2.06,1.42-1.37,2.86-2.75,4.33-4.12.9-.84,1.81-1.68,2.72-2.52-1.02-.71-2.04-1.42-3.04-2.13-.95-.68-1.9-1.36-2.84-2.03-.86-.62-1.71-1.25-2.56-1.87-.65-.48-1.29-.95-1.93-1.43-.48-.36-.97-.72-1.44-1.08-.5-.37-.99-.74-1.48-1.12-.51-.39-1.02-.78-1.52-1.17-.06-.04-.11-.08-.16-.12-.74-.57-1.47-1.13-2.19-1.71-1.5-1.18-2.97-2.36-4.41-3.54-6.46-5.28-12.4-10.58-17.74-15.87-21.89-21.64-28.41-38.01-25.17-44.64,3.25-6.63,20.18-11.51,50.7-7.48,3.84.51,7.77,1.13,11.79,1.88.87-9.01,2.03-17.77,3.43-26.03.02-.12.04-.25.06-.37-32.8-5.95-60.83-4.83-77.54,6.4-5.32,3.58-9.49,8.19-12.3,13.92-12.63,25.79,9.69,59.45,47.97,91.14-33.62,36.59-51.17,72.98-35.15,96.81,16.02,23.84,56.34,21.34,102.92,4.03,8.06-2.99,16.31-6.43,24.65-10.25,11.35-5.2,22.88-11.11,34.34-17.58,9.72-5.48,19.4-11.37,28.89-17.57,1.94-1.27,3.88-2.55,5.8-3.84,1.93-1.29,3.84-2.6,5.75-3.92,9.33-6.45,18.43-13.18,27.18-20.11,10.32-8.17,20.15-16.61,29.25-25.16,6.46,5.28,12.4,10.58,17.74,15.87,21.89,21.64,28.41,38.01,25.16,44.64-3.25,6.62-20.18,11.51-50.7,7.48-3.83-.5-7.76-1.14-11.78-1.88-3.8-.71-7.69-1.51-11.63-2.41-.91-.21-1.82-.42-2.74-.64-.14-.03-.29-.06-.42-.1-.78-.19-1.56-.38-2.34-.58-.82-.2-1.64-.41-2.46-.62-1.07-.28-2.15-.56-3.22-.85-.9-.24-1.81-.49-2.72-.74-.69-.19-1.37-.38-2.05-.58-3.32-.94-6.68-1.94-10.06-3-.78,9.32-1.86,18.27-3.25,26.77-1.34,8.23-2.97,16.03-4.87,23.3-7.8,29.78-18.71,43.61-26.07,44.11-7.36.5-20.06-11.72-31.82-40.17-1.48-3.57-2.9-7.29-4.27-11.15-8.26,3.76-16.42,7.13-24.26,10.04-.12.04-.24.09-.35.13,14.84,41.38,36.18,69.45,62.52,67.65,6.37-.44,12.21-2.56,17.53-6.14,18.64-12.52,30.96-42.87,37.41-80.98,3.92.87,7.78,1.66,11.58,2.34,32.8,5.95,60.83,4.83,77.54-6.4,5.33-3.58,9.5-8.18,12.31-13.91,12.63-25.79-9.69-59.45-47.97-91.14ZM970.22,575.07c7.34,3.14,14.73,6.52,22.12,10.12-5.58,3.66-11.17,7.17-16.76,10.51-6.52,3.92-13.02,7.62-19.48,11.09-.62-5.98-1.15-12.04-1.56-18.15-.47-6.85-.79-13.64-.98-20.34,5.51,2.12,11.07,4.38,16.66,6.77Z\" fill=\"currentColor\" />\n</g>"}, "posit": {"vb": "0 0 16 16", "body": "<g fill=\"none\" transform=\"matrix(0.355556 0 0 0.355556 -0.32 -0.711111)\"><path fill=\"none\" d=\"M0 0h176v47.904H0z\" /><path d=\"M96.959 11.68c7.92 0 13.504 5.393 13.504 12.883S104.881 37.4 96.959 37.4c-7.923 0-13.41-5.393-13.41-12.837s5.487-12.882 13.41-12.882m0 19.279c3.77 0 6.346-2.387 6.346-6.396 0-4.008-2.862-6.441-6.346-6.441s-6.252 2.338-6.252 6.441c0 3.628 2.53 6.396 6.252 6.396M140.9 1.535c2.243 0 3.865 1.606 3.865 3.727 0 2.228-1.622 3.832-3.865 3.832-2.433 0-3.914-1.604-3.914-3.832s1.622-3.727 3.914-3.727m-3.484 10.614h6.919v24.814h-6.919zm10.043 0h4.725V6.375h6.919v5.774h7.478v6.441h-7.478v8.063c0 3.006.668 4.152 2.53 4.152 1.622 0 2.912-.573 4.247-1.622l3.525 4.37c-1.719 1.813-5.052 3.694-8.439 3.694-5.201 0-8.78-2.817-8.78-8.542V18.587h-4.725v-6.441zm-13.625 3.034c-1.696-1.627-5.213-3.73-10.209-3.73-7.115 0-11.3 2.942-11.3 7.766 0 7.488 11.926 7.67 14.743 9.322.509.284.811.68.629 1.256-.529 1.66-7.214 2.471-12.143-2.294l-4.022 4.794c1.791 2.37 5.741 5.154 12.149 5.154 5.953 0 11.1-2.412 11.1-7.91 0-4.93-4.592-6.912-8.675-8.073-1.161-.32-2.284-.583-3.256-.844-1.61-.412-3.766-.875-3.421-2.077.627-2.185 7.803-.817 10.312 1.48l4.101-4.842zM56.61 12.207h6.93V13.5c1.288-1.194 3.632-1.816 5.545-1.816 7.552 0 12.238 5.211 12.238 12.573 0 7.363-4.876 13.193-12.43 13.193-2.389 0-4.589-.382-5.354-1.244v10.422h-6.93zm6.93 8.747v7.935c.764 1.146 2.437 2.103 4.396 2.103 3.873 0 6.214-2.438 6.214-6.214 0-4.397-2.197-6.643-5.832-6.643-2.295 0-3.87 1.146-4.779 2.819\" fill=\"#404041\" /><path d=\"m10.071 19.562 2.05-.913 9.265-4.129 2.021-.9 22.384-9.98v12.036l-9.051 3.886-2.047-.913 9.463-4.065V6.175L25.428 14.52l-2.021.903-9.227 4.111-2.047.913-6.528 2.909v2.159l6.429 2.868 2.046.913 9.47 4.218 2.01.895 18.596 8.289V34.2l-9.363-4.02 2.05-.912 8.948 3.842v12.12l-22.233-9.91-2.008-.895-9.53-4.244-2.048-.913-6.004-2.679v-4.305z\" fill=\"#ee6331\" /><path d=\"m25.492 24.392 9.189-3.945-2.05-.913-11.314 4.858 11.414 4.904 2.047-.913z\" fill=\"#ee6331\" /><path d=\"m12.034 28.383 2.046.913 9.327-4.006-2.087-.898zm2.146-8.849-2.047.913 9.187 3.945 2.087-.895z\" fill=\"#447099\" /><path d=\"m36.74 19.562-2.047-.913-9.265-4.129-2.021-.9L1.023 3.64v12.036l9.048 3.886 2.05-.913-9.463-4.065V6.175l18.728 8.345 2.021.903 9.227 4.111 2.047.913 6.528 2.909v2.159l-6.428 2.868-2.047.913-9.47 4.218-2.011.895-18.595 8.289V34.2l9.363-4.02-2.05-.912-8.948 3.842v12.12l22.233-9.91 2.008-.895 9.53-4.244 2.048-.913 6.004-2.679v-4.305z\" fill=\"#447099\" /><path d=\"M174.117 14.29c0 1.24-.974 2.213-2.241 2.213-1.266 0-2.253-.975-2.253-2.213s1-2.187 2.253-2.187 2.241.974 2.241 2.187m-3.934 0c0 .974.719 1.747 1.706 1.747.988 0 1.668-.773 1.668-1.734 0-.962-.706-1.76-1.681-1.76-.974 0-1.693.788-1.693 1.747m1.348 1.146h-.507v-2.187c.2-.041.481-.067.839-.067.415 0 .602.067.76.161.12.092.213.266.213.481 0 .24-.187.427-.453.507v.025c.212.08.332.24.399.532.066.333.107.466.161.548h-.547c-.067-.08-.108-.279-.174-.532-.041-.24-.174-.348-.453-.348h-.241v.88zm.013-1.24h.24c.279 0 .507-.093.507-.32 0-.2-.146-.333-.466-.333-.133 0-.228.013-.279.025v.627z\" fill=\"#404041\" /></g>"}, "pi": {"vb": "0 0 16 16", "body": "<g transform=\"matrix(0.032 0 0 0.032 -4.8 -4.8)\"><path fill=\"#F09082\" d=\"M165.29 165.29H517.36V400H400V282.65H165.29Z\" />\n  <path fill=\"#4D9ABF\" d=\"M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z\" />\n  <path fill=\"#F1BE58\" d=\"M517.36 400H634.72V634.72H517.36Z\" />\n</g>"}, "omp": {"vb": "0 0 16 16", "body": "<g transform=\"matrix(0.4 0 0 0.4 -4.8 -6.4)\"><defs>\n    <linearGradient id=\"agent-omp-g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#ed4abf\" />\n      <stop offset=\".5\" stop-color=\"#9b4dff\" />\n      <stop offset=\"1\" stop-color=\"#5ad8e6\" />\n    </linearGradient>\n  </defs>\n  <rect width=\"64\" height=\"64\" rx=\"12\" fill=\"none\" />\n  <path fill=\"url(#agent-omp-g)\" d=\"M14 16h36v8H40v32h-8V24h-6v22h-8V24h-4z\" />\n</g>"}, "antigravity": {"vb": "0 0 16 16", "body": "<g fill=\"none\" transform=\"matrix(0.0888889 0 0 0.0888889 0 0)\"><path d=\"M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z\" fill=\"#3186FF\" />\n<mask id=\"agent-antigravity-mask0_6001_409\" style=\"mask-type:alpha\" maskUnits=\"userSpaceOnUse\" x=\"22\" y=\"28\" width=\"136\" height=\"125\">\n<path d=\"M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z\" fill=\"white\" />\n</mask>\n<g mask=\"url(#agent-antigravity-mask0_6001_409)\">\n<g filter=\"url(#agent-antigravity-filter0_f_6001_409)\">\n<ellipse cx=\"36.6225\" cy=\"43.0872\" rx=\"36.6225\" ry=\"43.0872\" transform=\"matrix(-0.112784 0.99362 -0.99362 -0.112781 106.557 -26.4847)\" fill=\"#FFE432\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter1_f_6001_409)\">\n<ellipse cx=\"155.163\" cy=\"54.9292\" rx=\"47.4118\" ry=\"48.4541\" transform=\"rotate(76.9243 155.163 54.9292)\" fill=\"#FC413D\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter2_f_6001_409)\">\n<ellipse cx=\"14.6006\" cy=\"65.4425\" rx=\"49.5515\" ry=\"64.192\" transform=\"rotate(74.1257 14.6006 65.4425)\" fill=\"#00B95C\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter3_f_6001_409)\">\n<ellipse cx=\"14.6006\" cy=\"65.4425\" rx=\"49.5515\" ry=\"64.192\" transform=\"rotate(74.1257 14.6006 65.4425)\" fill=\"#00B95C\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter4_f_6001_409)\">\n<ellipse cx=\"18.1226\" cy=\"67.414\" rx=\"48.5679\" ry=\"53.4688\" transform=\"rotate(45.6065 18.1226 67.414)\" fill=\"#00B95C\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter5_f_6001_409)\">\n<ellipse cx=\"121.837\" cy=\"166.945\" rx=\"46.6356\" ry=\"44.9084\" transform=\"rotate(76.9243 121.837 166.945)\" fill=\"#3186FF\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter6_f_6001_409)\">\n<ellipse cx=\"53.9456\" cy=\"56.8997\" rx=\"53.9456\" ry=\"56.8997\" transform=\"matrix(-0.409539 0.912293 -0.912294 -0.409537 162.811 -25.895)\" fill=\"#FBBC04\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter7_f_6001_409)\">\n<path d=\"M4.21557 239.063C-25.3231 227.467 25.1577 132.061 37.7105 100.085C50.2634 68.1097 84.3853 51.5888 113.924 63.1848C143.463 74.7809 178.474 138.65 165.921 170.626C153.368 202.601 33.7543 250.659 4.21557 239.063Z\" fill=\"#3186FF\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter8_f_6001_409)\">\n<path d=\"M183.197 120.315C175.289 129.545 154.652 124.839 137.102 109.803C119.553 94.7668 111.738 75.0955 119.646 65.8656C127.554 56.6357 148.191 61.3423 165.74 76.3782C183.289 91.414 191.105 111.085 183.197 120.315Z\" fill=\"#749BFF\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter9_f_6001_409)\">\n<ellipse cx=\"148.928\" cy=\"36.7252\" rx=\"71.1018\" ry=\"44.199\" transform=\"rotate(34.0763 148.928 36.7252)\" fill=\"#FC413D\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter10_f_6001_409)\">\n<ellipse cx=\"37.848\" cy=\"46.0346\" rx=\"38.1008\" ry=\"22.1575\" transform=\"rotate(112.516 37.848 46.0346)\" fill=\"#FFEE48\" />\n</g>\n</g>\n<defs>\n<filter id=\"agent-antigravity-filter0_f_6001_409\" x=\"4.09591\" y=\"-44.1761\" width=\"111.037\" height=\"98.4416\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"6.25234\" />\n</filter>\n<filter id=\"agent-antigravity-filter1_f_6001_409\" x=\"46.2974\" y=\"-53.0009\" width=\"217.731\" height=\"215.86\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"30.2268\" />\n</filter>\n<filter id=\"agent-antigravity-filter2_f_6001_409\" x=\"-100.018\" y=\"-36.7558\" width=\"229.238\" height=\"204.397\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"25.6957\" />\n</filter>\n<filter id=\"agent-antigravity-filter3_f_6001_409\" x=\"-100.018\" y=\"-36.7558\" width=\"229.238\" height=\"204.397\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"25.6957\" />\n</filter>\n<filter id=\"agent-antigravity-filter4_f_6001_409\" x=\"-84.3985\" y=\"-35.003\" width=\"205.042\" height=\"204.834\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"25.6957\" />\n</filter>\n<filter id=\"agent-antigravity-filter5_f_6001_409\" x=\"27.9915\" y=\"71.5493\" width=\"187.691\" height=\"190.791\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"24.4184\" />\n</filter>\n<filter id=\"agent-antigravity-filter6_f_6001_409\" x=\"-11.8808\" y=\"-98.7085\" width=\"201.38\" height=\"197.45\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"22.1301\" />\n</filter>\n<filter id=\"agent-antigravity-filter7_f_6001_409\" x=\"-44.4432\" y=\"19.9522\" width=\"252.513\" height=\"260.404\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"19.7631\" />\n</filter>\n<filter id=\"agent-antigravity-filter8_f_6001_409\" x=\"81.1915\" y=\"25.7722\" width=\"140.46\" height=\"134.637\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"17.6843\" />\n</filter>\n<filter id=\"agent-antigravity-filter9_f_6001_409\" x=\"55.1499\" y=\"-47.2531\" width=\"187.555\" height=\"167.957\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"14.9365\" />\n</filter>\n<filter id=\"agent-antigravity-filter10_f_6001_409\" x=\"-24.2633\" y=\"-27.1515\" width=\"124.223\" height=\"146.372\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"18.4865\" />\n</filter>\n</defs>\n</g>"}, "generic": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"#808080\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M12 6V2H8\" />\n  <path d=\"M15 11v2\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"M20 16a2 2 0 0 1-2 2H8.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 4 20.286V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z\" />\n  <path d=\"M9 11v2\" />\n</g>"}};
+/* The model and effort popup, today and in three directions, from app/src/agents/view.rs (model_popup, effort_bar,
+   composer_actions) and composer.rs (known_models, listed_models, effort_name). One state object per drawing. */
+var MP = (function () {
+  function ic(name, size, color, extra) {
+    var d = IC[name];
+    if (!d) return '';
+    var body = d.body.replace(/stroke-width="2"/g, 'stroke-width="' + (24 / size).toFixed(3) + '"');
+    return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="' + d.vb + '" aria-hidden="true"' +
+      ' style="' + (color ? 'color:' + color + ';' : '') + (extra || '') + '">' + body + '</svg>';
+  }
+  /* The agents as the app knows them: Claude Code's fixed list, Codex's as it lists them (the names and order of your picture). */
+  var AG = {
+    claude: { name: 'Claude Code', ask: 'Ask Claude…', mode: 'Manual', models: [['claude-fable-5-1', 'Fable 5.1'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'], account: 'Personal' },
+    codex: { name: 'Codex', ask: 'Ask Codex…', mode: 'Default', models: [['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.2-astra', 'GPT-6.2-Astra'], ['gpt-6.1-terra', 'GPT-6.1 Terra'], ['gpt-6.1-sol', 'GPT-6.1-Sol'],
+      ['gpt-6-astra', 'GPT-6-Astra'], ['gpt-6-sol', 'GPT-6-Sol'], ['gpt-6-luna', 'GPT-6-Luna'], ['gpt-5.6-sol', 'GPT-5.6-Sol'], ['gpt-5.6-terra', 'GPT-5.6-Terra'], ['gpt-5.6-luna', 'GPT-5.6-Luna']],
+      efforts: ['low', 'medium', 'high', 'xhigh'], def: 'gpt-6.2-sol', account: 'Personal' },
+    openscience: { name: 'OpenScience', ask: 'Ask OpenScience…', mode: 'Build', models: [['', 'OpenScience’s configured model']], efforts: [], account: '' },
+    posit: { name: 'Posit Assistant', ask: 'Ask Posit Assistant…', mode: 'Agent', own: true, models: [], efforts: [], account: '' }
+  };
+  /* Levels a model lists when they differ from its agent's (examples: six as Codex's own names go, three). */
+  var EFF = { 'codex:gpt-6.1-terra': ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'], 'codex:gpt-5.6-luna': ['low', 'medium', 'high'] };
+  var TODAY_TERRA = ['low', 'medium', 'high', 'xhigh', 'max', 'max2']; /* your picture: six levels, Medium second; only Medium's name shows */
+  function levels(kind, id, s) { return (s && s.today && kind === 'codex' && id === 'gpt-6.1-terra') ? TODAY_TERRA : (EFF[kind + ':' + id] || AG[kind].efforts); }
+  function ename(e) { return e === 'xhigh' ? 'Extra high' : e.charAt(0).toUpperCase() + e.slice(1); }
+  function label(kind, id) {
+    if (kind === 'codex' && id === 'gpt-5.5-sol') return 'gpt-5.5-sol';
+    var m = AG[kind].models.filter(function (m) { return m[0] === id; })[0];
+    return m ? m[1] : id;
+  }
+  /* Question B: Codex's names spelled like their IDs ("GPT-6.1 Terra" becomes "GPT-6.1-Terra"), else as sent. */
+  function shown(s, kind, id, raw) {
+    if (s.names === 'ids' && kind === 'codex' && raw.replace(/ /g, '-').toLowerCase() === id) return raw.replace(/ /g, '-');
+    return raw;
+  }
+  function shortModel(l) { var m = l.match(/^(.*) (\d[\d.]*)$/); return m ? m[1] : l; }
+  function bars(i, n, cls) {
+    var h = '';
+    for (var k = 0; k < n; k++) h += '<i class="' + (k <= i ? 'on' : '') + '" style="height:' + Math.round(5 + 6 * k / (Math.max(n, 2) - 1)) + 'px"></i>';
+    return '<span class="bars' + (cls ? ' ' + cls : '') + '">' + h + '</span>';
+  }
+  var S0 = { agents: ['claude', 'codex'], kind: 'codex', model: 'gpt-6.2-sol', effort: 'medium', tab: 'codex', favs: ['claude:claude-opus-5-5', 'codex:gpt-6.2-sol', 'codex:gpt-6.2-astra', 'codex:gpt-6.1-terra'],
+    hover: null, hoverLv: null, convo: false, scroll: 0, accounts: false, kb: null, kbLv: null, names: 'sent', width: 420, popup: true, menu: 'model' };
+  function st(o) { var s = {}, k; for (k in S0) s[k] = S0[k]; for (k in o || {}) s[k] = o[k]; return s; }
+  function chosenLevels(s) { return AG[s.kind].own ? [] : levels(s.kind, s.model, s); }
+  function key(k, id) { return k + ':' + id; }
+  function usable(s, k) { return !s.convo || k === s.kind; }
+
+  /* ---------- the message box's pills ---------- */
+  function modelPill(s, open) {
+    var lv = chosenLevels(s), i = lv.indexOf(s.effort);
+    var name = AG[s.kind].own ? 'Posit Assistant' : shortModel(shown(s, s.kind, s.model, label(s.kind, s.model)));
+    if (s.dir === 'C') {
+      var m = '<span class="pill shrink' + (open && s.menu === 'model' ? ' open' : '') + '">' + ic(s.kind, 12) + '<span class="ell">' + name + '</span></span>';
+      if (!lv.length) return m;
+      return m + '<span class="pill' + (open && s.menu === 'effort' ? ' open' : '') + '">' + bars(i, lv.length, i === lv.length - 1 ? 'warm' : 'text') + (s.width < 360 ? '' : '<span>' + ename(s.effort) + '</span>') + '</span>';
+    }
+    return '<span class="pill shrink' + (open ? ' open' : '') + '">' + ic(s.kind, 12) + '<span class="ell">' + name + '</span>' + (lv.length ? '<span style="margin-left:2px;display:inline-flex">' + bars(i, lv.length) + '</span>' : '') + '</span>';
+  }
+  function mbox(s, open) {
+    var a = AG[s.kind];
+    return '<div class="mbox"><div class="ph">' + a.ask + '</div>' + (s.convo ? '<div style="height:14px"></div>' : '<div class="hint">@ files and variables · # cells · / commands</div>') +
+      '<div class="prow"><span class="ibtn">' + ic('add', 14) + '</span><span class="pill">' + a.mode + '</span><span class="pill">Code File</span>' +
+      (s.convo ? '<span class="pill"><span class="ring"></span><span class="mu">42%</span></span>' : '') +
+      '<span class="spacer"></span>' + modelPill(s, open) + '<span class="send">' + ic('arrow.up', 14) + '</span></div></div>';
+  }
+  function stage(s, popup) {
+    var al = s.dir === 'C' && s.menu === 'effort' ? 'margin-right:30px' : s.dir === 'C' ? 'margin-right:' + (chosenLevels(s).length ? 112 : 30) + 'px' : 'margin-right:6px';
+    return '<div class="sh stage" style="width:' + s.width + 'px">' + (popup ? '<div style="align-self:flex-end;' + al + '">' + popup + '</div>' : '') +
+      '<div class="pane">' + mbox(s, !!popup) + (s.convo ? '<div class="allow">5-hour: 69% left · resets in 2h 40m</div>' : '') + '</div></div>';
+  }
+
+  /* ---------- today, as built ---------- */
+  function today(s) {
+    s.today = true;
+    var rail = '<div class="rail"><span class="ibtn">' + ic('star', 14) + '</span>' + s.agents.map(function (k) {
+      return '<span class="rbtn' + (s.tab === k ? ' on' : '') + '">' + ic(k, 14) + '</span>';
+    }).join('') + '</div>';
+    var rows = [];
+    var cands = s.tab === 'fav' ? s.favs.map(function (f) { var p = f.split(':'); return [p[0], p[1]]; }) : AG[s.tab].models.map(function (m) { return [s.tab, m[0]]; });
+    cands.forEach(function (c) {
+      var k = c[0], id = c[1], fav = s.favs.indexOf(key(k, id)) >= 0, on = k === s.kind && id === s.model;
+      var nm = label(k, id) + (k === 'codex' && id === 'gpt-5.5-sol' ? ' (unavailable)' : '');
+      rows.push('<div style="display:flex;align-items:center;gap:4px"><div class="mrow grow' + (usable(s, k) ? '' : ' off') + (s.hover === key(k, id) ? ' hov' : '') + '" style="flex:1"><span class="ell">' + nm + '</span></div>' +
+        (on ? ic('check', 14, 'var(--text)') : '') + '<span class="ibtn">' + (fav ? ic('star.filled', 14, 'var(--text)') : ic('star', 14)) + '</span></div>');
+    });
+    var bar = '';
+    if (s.tab === 'fav' || s.tab === s.kind) {
+      var lv = chosenLevels(s), i = Math.max(0, lv.indexOf(s.effort)), n = lv.length;
+      if (!n) bar = '<div class="tbar" style="display:flex;align-items:center;padding-left:8px"><span class="sm mu">Set by the agent</span></div>';
+      else {
+        var t = '';
+        for (var k = i + 1; k < n; k++) t += '<span class="tick" style="left:' + (100 * k / n).toFixed(2) + '%"></span>';
+        var warm = n > 1 && i === n - 1;
+        bar = '<div class="tbar">' + t + '<span class="fill" style="width:' + (100 * (i + 1) / n).toFixed(2) + '%' + (warm ? ';background:var(--warn)' : '') + '"></span><span class="nm">' + ename(s.effort) + '</span></div>';
+      }
+    }
+    return '<div class="sh pop fixed" style="flex-direction:row">' + rail + '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">' +
+      '<div class="scroll" style="flex:1;gap:4px">' + rows.join('') + '</div>' + bar + '<div class="cap">Accounts…</div></div></div>';
+  }
+  function todayAccounts(s) {
+    return '<div class="sh pop" style="width:380px;gap:4px"><div class="sm b" style="padding:0 0 2px">Accounts</div>' +
+      '<div class="mrow">Personal ✓</div><div class="mrow">Lab</div><div><span class="pill" style="height:19px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--capbg)">Manage accounts…</span></div></div>';
+  }
+
+  /* ---------- shared pieces of the new popups ---------- */
+  function star(s, k, id, hov) {
+    var fav = s.favs.indexOf(key(k, id)) >= 0;
+    if (fav) return ic('star.filled', 12, 'var(--muted)');
+    return hov ? ic('star', 12, 'var(--muted)') : '';
+  }
+  function modelRow(s, k, id, o) {
+    o = o || {};
+    var raw = label(k, id), gone = k === 'codex' && id === 'gpt-5.5-sol';
+    var on = k === s.kind && id === s.model, hov = s.hover === key(k, id), kb = s.kb === key(k, id), off = !usable(s, k) || gone;
+    return '<div class="mrow' + (hov ? ' hov' : '') + (kb ? ' kb' : '') + (off ? ' off' : '') + '"><span class="lead">' + (on ? ic('check', 14, 'var(--text)') : '') + '</span>' +
+      (o.mark ? ic(k, 12) : '') + '<span class="ell">' + shown(s, k, id, raw) + '</span>' +
+      (gone ? '<span class="tag">No longer offered</span>' : '') + (k === 'codex' && id === AG.codex.def && !o.mark ? '<span class="tag">Default</span>' : '') +
+      '<span class="tail">' + star(s, k, id, hov || kb) + '</span></div>';
+  }
+  function accountRow(s) {
+    var a = AG[s.kind];
+    if (!a.account) return '';
+    return '<div class="mrow' + (s.hover === 'account' ? ' hov' : '') + '"><span class="lead"></span><span class="mu ell">' + a.name + ' account</span><span class="tail"><span style="color:var(--text)">' + a.account + '</span>' + ic('chevron.right', 12) + '</span></div>';
+  }
+  function accountsPane(s) {
+    var a = AG[s.kind];
+    return '<div class="mrow"><span class="lead">' + ic('chevron.right', 12, 'var(--muted)', 'transform:scaleX(-1)') + '</span><span class="b">' + a.name + ' accounts</span></div><div class="msep"></div>' +
+      '<div class="mrow"><span class="lead">' + ic('check', 14, 'var(--text)') + '</span><span>Personal</span><span class="tag" style="margin-left:auto">Default for new chats</span></div>' +
+      '<div class="mrow' + (s.hover === 'lab' ? ' hov' : '') + '"><span class="lead"></span><span>Lab</span></div>' +
+      '<div class="mrow off"><span class="lead"></span><span>Teaching</span><span class="tag" style="margin-left:auto">Sign in on Agents</span></div>' +
+      '<div class="mline" style="padding-left:26px">Switching keeps this conversation: it resumes on the other account.</div>' +
+      '<div class="msep"></div><div class="mrow"><span class="lead"></span><span>Manage Accounts…</span></div>';
+  }
+  function ownLine(k) { return '<div class="mline">Posit Assistant chooses its model in its own settings.</div>'; }
+  function convoNote(s, k) { return '<div class="mline">' + AG[k].name + ' needs a new conversation; this one is with ' + AG[s.kind].name + '.</div>'; }
+
+  /* ---------- A: named tabs above, a named effort bar at the foot ---------- */
+  function dirA(s) {
+    var many = s.agents.length > 2;
+    var tabs = '<div class="track"><span class="tab' + (s.tab === 'fav' ? ' on' : '') + '">' + ic(s.tab === 'fav' ? 'star.filled' : 'star', 14) + 'Favorites</span>' + s.agents.map(function (k) {
+      var on = s.tab === k, name = !many || on;
+      return '<span class="tab' + (on ? ' on' : '') + (name ? '' : ' icononly') + '">' + ic(k, 14) + (name ? '<span class="ell">' + AG[k].name + '</span>' : '') + '</span>';
+    }).join('') + '</div>';
+    var body = '';
+    if (s.accounts) return '<div class="sh pop fixed">' + accountsPane(s) + '</div>';
+    if (s.tab === 'fav') body = s.favs.map(function (f) { var p = f.split(':'); return modelRow(s, p[0], p[1], { mark: true }); }).join('');
+    else if (AG[s.tab].own) body = ownLine(s.tab);
+    else body = (usable(s, s.tab) ? '' : convoNote(s, s.tab)) + AG[s.tab].models.map(function (m) { return modelRow(s, s.tab, m[0]); }).join('');
+    var lv = chosenLevels(s), i = lv.indexOf(s.effort), n = lv.length, bar;
+    if (AG[s.kind].own) bar = '<div class="nbar set">Posit Assistant sets its own effort</div>';
+    else if (!n) bar = '<div class="nbar set">' + AG[s.kind].name + ' sets its own effort</div>';
+    else {
+      var warm = n > 1 && i === n - 1;
+      bar = '<div class="nbar' + (warm ? ' warm' : '') + '"><span class="fill" style="width:' + (100 * (i + 1) / n).toFixed(2) + '%"></span>' + lv.map(function (e, k) {
+        return '<span class="seg' + (k <= i ? ' under' : '') + (k === i ? ' on' : '') + (s.hoverLv === e ? ' hov' : '') + (s.kbLv === e ? ' hov' : '') + '"><span style="position:relative">' + ename(e) + '</span></span>';
+      }).join('') + '</div>';
+    }
+    return '<div class="sh pop fixed">' + tabs + '<div class="scroll" data-scroll="' + s.scroll + '" style="flex:1">' + body + '</div><div class="msep" style="margin:0 6px"></div>' + bar + accountRow(s) + '</div>';
+  }
+
+  /* ---------- B: models and levels side by side ---------- */
+  function levelRows(s) {
+    if (AG[s.kind].own) return '<div class="lvnote">Posit Assistant sets its own effort.</div>';
+    var lv = chosenLevels(s), i = lv.indexOf(s.effort), n = lv.length;
+    if (!n) return '<div class="lvnote">' + AG[s.kind].name + ' sets its own effort.</div>';
+    return lv.map(function (e, k) {
+      var on = k === i;
+      return '<div class="mrow' + (s.hoverLv === e ? ' hov' : '') + (s.kbLv === e ? ' kb' : '') + '"><span class="lead">' + (on ? ic('check', 14, 'var(--text)') : '') + '</span><span class="ell">' + ename(e) + '</span><span class="tail">' +
+        bars(k, n, on ? (k === n - 1 && n > 1 ? 'warm' : 'text') : '') + '</span></div>';
+    }).join('');
+  }
+  function groupedList(s, o) {
+    o = o || {};
+    var h = '';
+    if (s.favs.length) h += '<div class="mhead">Favorites</div>' + s.favs.map(function (f) { var p = f.split(':'); return modelRow(s, p[0], p[1], { mark: true }); }).join('');
+    s.agents.forEach(function (k) {
+      h += '<div class="mhead">' + ic(k, 12) + AG[k].name + (usable(s, k) ? '' : '<span class="note">· a new conversation</span>') + '</div>';
+      if (AG[k].own) { h += ownLine(k); return; }
+      h += AG[k].models.map(function (m) { return modelRow(s, k, m[0]); }).join('');
+    });
+    return h;
+  }
+  function dirB(s) {
+    if (s.accounts) return '<div class="sh pop fixed">' + accountsPane(s) + '</div>';
+    return '<div class="sh pop fixed"><div class="cols"><div class="left scroll" data-scroll="' + s.scroll + '">' + groupedList(s) + '</div><div class="vline"></div>' +
+      '<div class="right"><div class="mhead">Effort</div>' + levelRows(s) + '</div></div><div class="msep" style="margin:0 6px"></div>' + accountRow(s) + '</div>';
+  }
+
+  /* ---------- C: two pills, two plain menus ---------- */
+  function dirC(s) {
+    if (s.menu === 'effort') {
+      return '<div class="sh pop menu" style="width:200px"><div class="mhead">Effort · ' + shown(s, s.kind, s.model, label(s.kind, s.model)) + '</div>' + levelRows(s) + '</div>';
+    }
+    if (s.accounts) return '<div class="sh pop menu" style="width:280px">' + accountsPane(s) + '</div>';
+    return '<div class="sh pop menu" style="width:280px;max-height:360px"><div class="scroll" data-scroll="' + s.scroll + '" style="flex:1">' + groupedList(s) + '</div><div class="msep"></div>' + accountRow(s) + '</div>';
+  }
+
+  function popup(s) { return s.dir === 'today' ? (s.accounts ? todayAccounts(s) : today(s)) : s.dir === 'A' ? dirA(s) : s.dir === 'B' ? dirB(s) : dirC(s); }
+  function draw(o) { var s = st(o); return s.popup ? stage(s, popup(s)) : stage(s, ''); }
+  function pop(o) { return popup(st(o)); }
+  /* After drawing: put scrolled lists where their state says. */
+  /* Lists in hidden tabs have no size yet, so each is put in place when it first gets one. */
+  function place(el) {
+    var v = el.getAttribute('data-scroll');
+    if (v === 'end') { el.scrollTop = el.scrollHeight; return; }
+    if (v === 'chosen') {
+      var c = el.querySelector('.lead svg');
+      if (c) { var r = c.closest('.mrow').getBoundingClientRect(), b = el.getBoundingClientRect(); if (r.bottom > b.bottom - 8) el.scrollTop += r.top - b.top - 72; }
+      return;
+    }
+    el.scrollTop = +v || 0;
+  }
+  var watcher = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(function (all) {
+    all.forEach(function (e) { if (e.contentRect.height > 0 && !e.target.placed) { e.target.placed = true; place(e.target); } });
+  }) : null;
+  function settle(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-scroll]'), function (el) {
+      if (el.getBoundingClientRect().height > 0) { el.placed = true; place(el); } else if (watcher) watcher.observe(el);
+    });
+  }
+  function nameList(s) {
+    s = st(s);
+    return '<div class="sh pop menu" style="width:220px">' + AG.codex.models.map(function (m) { return '<div class="mrow"><span class="lead"></span><span>' + shown(s, 'codex', m[0], m[1]) + '</span></div>'; }).join('') + '</div>';
+  }
+  return { draw: draw, pop: pop, settle: settle, nameList: nameList, st: st, AG: AG };
+})();
+(function () {
+  var FAV3 = ['codex:gpt-6.2-sol', 'codex:gpt-6.2-astra', 'codex:gpt-6.1-terra'];
+  var GONE = ['claude:claude-opus-5-5', 'codex:gpt-6.2-sol', 'codex:gpt-5.5-sol', 'codex:gpt-6.2-astra'];
+  var MORE = ['claude', 'codex', 'openscience'], MOST = ['claude', 'codex', 'openscience', 'posit'];
+  /* Each state once; every direction draws it its own way. */
+  var STATES = {
+    codex: {},
+    claude: { kind: 'claude', model: 'claude-opus-5-5', effort: 'high', tab: 'claude' },
+    hover: { hover: 'codex:gpt-6.1-sol', hoverLv: 'high' },
+    max: { kind: 'claude', model: 'claude-opus-5-5', effort: 'max', tab: 'claude' },
+    six: { model: 'gpt-6.1-terra', effort: 'medium' },
+    three: { model: 'gpt-5.6-luna', effort: 'medium' },
+    none: { agents: MORE, kind: 'openscience', model: '', effort: '', tab: 'openscience', favs: [] },
+    posit: { agents: MOST, kind: 'posit', model: '', effort: '', tab: 'posit', favs: [], scroll: 'end' },
+    fav: { tab: 'fav', scroll: 0 },
+    convo: { convo: true, tab: 'claude', scroll: 0 },
+    long: { scroll: 'end' },
+    gone: { favs: GONE, tab: 'fav', scroll: 0 },
+    account: { accounts: true, hover: 'lab' },
+    closed: { popup: false },
+    narrow: { popup: false, width: 300 },
+    kb1: { kb: 'codex:gpt-6.2-astra' },
+    kb2: { kbLv: 'high' },
+    kbc: { menu: 'effort', kbLv: 'high' }
+  };
+  function merge(a, b) { var o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; return o; }
+  var D = {};
+  ['A', 'B', 'C'].forEach(function (d) {
+    Object.keys(STATES).forEach(function (k) {
+      D[d + '-' + k] = function () { return MP.draw(merge({ dir: d, scroll: 'chosen' }, STATES[k])); };
+    });
+    D[d + '-effortmenu'] = function () { return MP.draw({ dir: d, menu: 'effort', scroll: 'chosen' }); };
+    D[d + '-effortmenu-max'] = function () { return MP.draw(merge({ dir: d, menu: 'effort' }, STATES.max)); };
+    D[d + '-effortmenu-six'] = function () { return MP.draw(merge({ dir: d, menu: 'effort' }, STATES.six)); };
+  });
+  /* Today, as built (your picture: GPT-6.1 Terra at Medium, six levels; three favourites) */
+  var T0 = { dir: 'today', model: 'gpt-6.1-terra', effort: 'medium', favs: FAV3, scroll: 0 };
+  D['T-codex'] = function () { return MP.draw(T0); };
+  D['T-claude'] = function () { return MP.draw(merge(T0, { tab: 'claude' })); };
+  D['T-fav'] = function () { return MP.draw(merge(T0, { tab: 'fav' })); };
+  D['T-convo'] = function () { return MP.draw(merge(T0, { convo: true, tab: 'claude' })); };
+  D['T-gone'] = function () { return MP.draw(merge(T0, { tab: 'fav', favs: GONE })); };
+  D['T-max'] = function () { return MP.draw(merge(T0, { kind: 'claude', model: 'claude-opus-5-5', effort: 'max', tab: 'claude' })); };
+  D['T-account'] = function () { return MP.draw(merge(T0, { accounts: true })); };
+  D['T-closed'] = function () { return MP.draw(merge(T0, { popup: false })); };
+  /* Question B: Codex's names */
+  D['names-sent'] = function () { return MP.nameList({ names: 'sent' }); };
+  D['names-ids'] = function () { return MP.nameList({ names: 'ids' }); };
+  /* Motion frames, direction B */
+  D['M-open'] = function () { return MP.draw({ dir: 'B', scroll: 'chosen' }).replace('<div style="align-self:flex-end;', '<div style="opacity:.45;transform:scale(.96);transform-origin:100% 100%;align-self:flex-end;'); };
+  D['M-model'] = function () { return MP.draw({ dir: 'B', model: 'gpt-6.1-terra', scroll: 'chosen' }).replace('<div class="right">', '<div class="right" style="opacity:.55">'); };
+  D['M-level'] = function () { return MP.draw({ dir: 'B', model: 'gpt-6.1-terra', effort: 'high', popup: false }); };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-draw]'), function (el) {
+    var f = D[el.getAttribute('data-draw')];
+    if (f) { el.innerHTML = f(); MP.settle(el); }
+  });
+})();
+</script>
+</body>
+</html>
