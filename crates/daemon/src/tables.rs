@@ -202,6 +202,18 @@ __WALK__
         .tab <- utils::head(.tab, 10)
         for (.i in seq_along(.tab)) .line("SANDHILL_TOP", .j - 1, .tab[[.i]], .esc(names(.tab)[[.i]]))
       }
+      # The values in a plot's order, over all rows (so a filter never
+      # recolours them): a factor's levels in use, text sorted as factor()
+      # sorts it, FALSE before TRUE; at most 20, and not one per row.
+      if (.k %in% c("category", "text", "logical")) {
+        .a <- .part(.j, seq_len(.n))
+        .a <- .a[!is.na(.a)]
+        .lv <- tryCatch(
+          if (is.factor(.a)) levels(droplevels(.a)) else sort(unique(as.character(.a))),
+          error = function(e) character(0))
+        if (length(.lv) && length(.lv) <= 20 && length(.lv) < length(.a))
+          .line("SANDHILL_LEVELS", .j - 1, .esc(.lv))
+      }
     }
   }
   if (.mode == "export") {
@@ -364,6 +376,22 @@ __WALK__
                     counts = present.astype(str).value_counts()
                 for value, count in list(counts.items())[:10]:
                     line("SANDHILL_TOP", c, int(count), esc(str(value)))
+            # The values in a plot's order, over all rows (a filter never
+            # recolours them): a category's own order of those in use, text
+            # sorted, False before True; at most 20, and not one per row.
+            if k in ("category", "text", "logical"):
+                whole = t.iloc[:, c].dropna()
+                try:
+                    if k == "category":
+                        levels = list(whole.cat.remove_unused_categories().cat.categories)
+                    elif k == "logical":
+                        levels = sorted(set(bool(x) for x in whole.tolist()))
+                    else:
+                        levels = sorted(set(whole.astype(str).tolist()))
+                except TypeError:
+                    levels = []
+                if 0 < len(levels) <= 20 and len(levels) < len(whole):
+                    line("SANDHILL_LEVELS", c, *[esc(str(v)) for v in levels])
     if mode == "export":
         import os
         os.makedirs(os.path.dirname(file) or ".", exist_ok=True)
@@ -592,7 +620,14 @@ pub fn parse_summary(stdout: &str) -> Summary {
                     median,
                     histogram,
                     top: Vec::new(),
+                    levels: Vec::new(),
                 });
+            }
+            Some("SANDHILL_LEVELS") => {
+                let column = number(fields.next()) as u32;
+                if let Some(summary) = parsed.columns.iter_mut().rfind(|c| c.column == column) {
+                    summary.levels = fields.map(unescape).collect();
+                }
             }
             Some("SANDHILL_TOP") => {
                 let column = number(fields.next()) as u32;

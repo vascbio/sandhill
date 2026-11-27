@@ -528,6 +528,49 @@ async fn rows_error(client: &Client, session: &str, path: &[&str]) -> String {
         .to_string()
 }
 
+/// The values of category, text and yes-or-no columns in a plot's order,
+/// over all rows (look refresh step 30): a factor's levels in use (an
+/// unused one left out), text sorted, FALSE before TRUE; none for numbers,
+/// for 25 values, or for one value per row; and a filter changes nothing.
+async fn check_levels(client: &mut Client, session: &str, flags: [&str; 2]) {
+    let levels = |summary: &TableSummary| -> Vec<Vec<String>> {
+        summary.columns.iter().map(|c| c.levels.clone()).collect()
+    };
+    let want = |flags: [&str; 2]| -> Vec<Vec<String>> {
+        let v = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        vec![
+            v(&["b", "a", "c"]),
+            v(&["x", "y", "z"]),
+            v(&flags),
+            vec![],
+            vec![],
+            vec![],
+        ]
+    };
+    let all = tokio::time::timeout(
+        TIMEOUT,
+        client.table_summary(session, &["lv".into()], &[], ""),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(all.rows, 30);
+    assert_eq!(levels(&all), want(flags));
+    let filtered = tokio::time::timeout(
+        TIMEOUT,
+        client.table_summary(session, &["lv".into()], &[filter(1, "=", &["x"])], ""),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(filtered.rows, 10);
+    assert_eq!(
+        levels(&filtered),
+        want(flags),
+        "a filter never changes them"
+    );
+}
+
 #[tokio::test]
 async fn r_tables_are_read_filtered_sorted_and_exported() {
     let kernel = if have_kernel("ark").await {
@@ -557,6 +600,15 @@ async fn r_tables_are_read_filtered_sorted_and_exported() {
     let table = |name: &str| all.iter().find(|v| v.name == name).unwrap().table;
     assert!(table("meta") && table("m") && !table("fit"));
     check_meta(&client, &session, "meta", &["chr"], ["fct", "int", "dbl"]).await;
+    run(
+        &mut client,
+        &session,
+        "lv <- data.frame(grp = factor(rep(c('a', 'b', 'c'), 10), levels = c('b', 'a', 'c', 'unused')), txt = rep(c('z', 'y', 'x'), 10), flag = rep(c(TRUE, FALSE, TRUE), 10), many = c(sprintf('v%02d', 1:25), sprintf('v%02d', 1:5)), id = sprintf('id%02d', 1:30), n = 1:30, stringsAsFactors = FALSE)",
+        None,
+        None,
+    )
+    .await;
+    check_levels(&mut client, &session, ["FALSE", "TRUE"]).await;
 
     let m = rows(&client, &session, &["m"], 0, &[], &[]).await;
     assert!(m.matrix);
@@ -633,6 +685,15 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
         ["category", "Int64", "float64"],
     )
     .await;
+    run(
+        &mut client,
+        &session,
+        "lv = pd.DataFrame({'grp': pd.Categorical(['a', 'b', 'c'] * 10, categories=['b', 'a', 'c', 'unused']), 'txt': ['z', 'y', 'x'] * 10, 'flag': [True, False, True] * 10, 'many': [f'v{i:02d}' for i in range(1, 26)] + [f'v{i:02d}' for i in range(1, 6)], 'id': [f'id{i:02d}' for i in range(1, 31)], 'n': list(range(1, 31))})",
+        None,
+        None,
+    )
+    .await;
+    check_levels(&mut client, &session, ["False", "True"]).await;
 
     let m = rows(&client, &session, &["m"], 0, &[], &[]).await;
     assert!(m.matrix);

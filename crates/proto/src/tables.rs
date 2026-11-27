@@ -193,6 +193,14 @@ pub struct ColumnSummary {
     /// left out when there are too many different values.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub top: Vec<ValueCount>,
+    /// A category, text or yes-or-no column's values in a plot's order (a
+    /// factor's levels, text sorted A to Z, FALSE before TRUE), counted
+    /// over all rows, whatever the filters: when there are at most 20 and
+    /// not one per row (an ID column), for the Data Explorer's value
+    /// colours (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`,
+    /// "Data Explorer colours"). Empty otherwise, or from an older daemon.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

@@ -250,6 +250,11 @@ by sentence); where an older plan differs, this wins.
   (count on hover), and the shown checkbox last. Folded statistics: a wide
   histogram between min and max with mean and median, or each common value
   with a share bar (click filters to it), then "N distinct · N missing".
+  With the summaries, R and Python send each category, text or yes-or-no
+  column's values in a plot's order (a factor's levels in use, text sorted
+  A to Z, FALSE before TRUE; a pandas category's own order), counted over
+  all rows so a filter never changes them, when there are at most 20 and
+  not one per row (Juanjose, 2026-11-26; look refresh step 30).
   Clicking a column scrolls the table to it. Columns start as wide as their
   first rows' measured values (at most 320px); a whole-column selection
   uses the lighter tint.
