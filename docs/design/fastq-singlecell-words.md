@@ -45,8 +45,9 @@ single-cell action.
 - “Count [N] libraries on [device]” with the existing setup ending when
   something needs to be downloaded or built.
 - “[Memory] of memory. Counting single-cell reads needs at least 16 GB.”
-  “Building the single-cell index needs at least 24 GB.” The disk row shows “Analysis and mapping files” and “Single-cell index
-  and GENCODE reference” where space needs to be explained.
+  “Building the single-cell index needs at least 24 GB.” The disk row
+  can show “Analysis and mapping files,” “Single-cell read-counting tools,”
+  and “Single-cell index and GENCODE reference.”
 - “Add simpleaf to sandhill-rnaseq for single-cell reads. About [size] once
   installed.” or “Single-cell add-on ready · [package versions].”
 - “[Reference] · Genome and annotation from GENCODE, [size] to download.”
@@ -57,6 +58,12 @@ single-cell action.
 - The existing lines show total download, free space and time. The
   refusal offers “Use a Server…,” “Free Up Space,” or
   “Choose Another Folder…” using the device or disk results.
+- A memory refusal says “[Device] has [memory] of memory; building the
+  single-cell index needs 24 GB.” With an existing index it says “[Device]
+  has [memory] of memory; counting [organism] reads needs 16 GB.”
+- The review can also say “Choose human or mouse for counting single-cell
+  reads,” “Single-cell reads use the exon and intron index,” or “Enter
+  between 1 and 100,000 cells loaded.”
 
 ## 4. Count the reads
 
@@ -131,6 +138,9 @@ single-cell action.
 - “[Library] uses [kit]. This analysis has libraries from more than one
   kit.” “Continue to count each library with its own kit.”
 - “Couldn’t get the [kit] barcode list.” “Try the download again.”
+  “The [kit] barcode list has changed since the review.”
+- “The tools have changed. Review the setup again.” “Couldn’t set up
+  simpleaf for counting reads.”
 - “No cells were found in [library].” “Sandhill found [N] cells in
   [library]. The Guide opens libraries of up to 100,000 cells.”
 - “Install the read-counting tools to draw the barcode rank plots.”
@@ -157,8 +167,10 @@ single-cell action.
   “Ready for counting single-cell reads” and “Counting single-cell reads
   (simpleaf [version]).” The existing package list gives the pins and
   the sizes line adds “About [size] installed.”
-- “Adding the single-cell tools,” “The single-cell add-on is ready,” and
-  “Repair the single-cell add-on for sandhill-rnaseq.”
+- “Add simpleaf to count single-cell reads,” “Setting up the single-cell
+  add-on,” “Adding the single-cell tools,” and “The single-cell add-on is
+  ready.” The repair review says “Repair the single-cell add-on for
+  sandhill-rnaseq” and uses “Repair.”
 - “Single-cell index (exons and introns), piscem [version],” then the
   existing date, uses, free size and Remove wording.
 - “[Kit] barcode list,” “Checksum verified,” “Checksum needs checking,”
@@ -187,4 +199,6 @@ single-cell action.
   and EmptyDrops.
 - **Start Again in R… / Python…** — “Sandhill makes a new analysis,
   [name], and copies the counted cells and raw droplet matrices. The new
-  Guide starts at Your samples.”
+  Guide starts at Your samples.” It can ask “Finish counting at least
+  one library before starting again.” If a count has been moved, it says
+  “A counted library folder has moved.”
