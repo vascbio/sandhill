@@ -1,8 +1,8 @@
-//! The model and effort popup (Juanjose, 2026-11-27: direction B of
-//! `docs/design/ui/model-picker/picker-page.html`), opened from the model
-//! pill and from "/model", against a fresh home, an isolated daemon and a
-//! Codex stand-in that lists models with five, six, four, three and no
-//! levels. It never contacts a provider.
+//! The model and effort popup (Juanjose, 2026-11-27: built as drawn on
+//! `docs/design/ui/model-picker-2/picker-page.html`), opened from the
+//! model pill and from "/model", against a fresh home, an isolated daemon
+//! and a Codex stand-in that lists models with five, six, four, three and
+//! no levels, and an older Sol. It never contacts a provider.
 
 #![cfg(target_os = "macos")]
 
@@ -47,8 +47,8 @@ fn python() -> Option<PathBuf> {
 }
 
 /// Codex's model list (`model/list`'s `data`): GPT-6.2-Sol is its default
-/// and stops at Max, GPT-6.1 Terra comes with a space, one model has no
-/// levels and one is hidden.
+/// and stops at Max, GPT-6.1 Terra comes with a space, GPT-6.1-Sol is an
+/// older Sol, one model has no levels and one is hidden.
 fn codex_models() -> serde_json::Value {
     let model = |id: &str, name: &str, efforts: &[&str], default: bool| {
         json!({"id": id, "model": id, "displayName": name, "isDefault": default,
@@ -78,6 +78,12 @@ fn codex_models() -> serde_json::Value {
             false
         ),
         model(
+            "gpt-6.1-sol",
+            "GPT-6.1-Sol",
+            &["low", "medium", "high", "xhigh", "max"],
+            false
+        ),
+        model(
             "gpt-5.6-luna",
             "GPT-5.6-Luna",
             &["low", "medium", "high"],
@@ -98,37 +104,8 @@ where
     config
 }
 
-/// Waits until `selector` matches `n` views.
-fn wait_count(app: &mut Headless, selector: &str, n: usize, wait: Duration) {
-    app.wait_until(&format!("{n} views of {selector}"), wait, |s| {
-        s.count(selector) == Ok(n)
-    })
-    .unwrap();
-}
-
-/// The level the check is on, in the levels column.
-fn checked_level(app: &Headless) -> Option<&'static str> {
-    [
-        "None",
-        "Minimal",
-        "Low",
-        "Medium",
-        "High",
-        "Extra high",
-        "Max",
-    ]
-    .into_iter()
-    .find(|name| {
-        app.screen()
-            .matches(&format!(
-                "id:model-picker-levels >> label:{name} >> id:agent-effort-check"
-            ))
-            .unwrap()
-    })
-}
-
 #[test]
-fn the_model_popup_lists_models_beside_their_levels() {
+fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     let (Some(exe), Some(python)) = (sandhilld(), python()) else {
         eprintln!("skipping: build sandhilld and install Python first");
         return;
@@ -161,13 +138,6 @@ fn the_model_popup_lists_models_beside_their_levels() {
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
     .unwrap();
-    // Favourites: Opus 5.5 and one Codex no longer offers.
-    let app_folder = home.join(sandhill_proto::APP_PATH);
-    std::fs::create_dir_all(&app_folder).unwrap();
-    write_json(
-        &app_folder.join("gpui.json"),
-        json!({"favouriteModels": ["claude:claude-opus-5-5", "codex:gpt-5.5-sol"]}),
-    );
     // A second Codex account, and a third signed out.
     let accounts = home.join(sandhill_proto::ACCOUNTS_PATH);
     for (slug, name) in [("lab", "Lab"), ("teaching", "Teaching")] {
@@ -226,134 +196,109 @@ fn the_model_popup_lists_models_beside_their_levels() {
     app.press("id:trust-folder").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
 
-    // The pill opens one list: Favorites, then Claude Code and Codex,
-    // each model in its agent's order, beside the chosen model's levels.
+    // A new conversation's code goes to the Console; the pill names the
+    // model as Claude's are named, with its level in words.
+    app.wait_for_within("id:agent-code-target >> text:Console", wait)
+        .unwrap();
+    let pill = |app: &Headless, words: &str| {
+        app.screen()
+            .matches(&format!("id:agent-model >> text:{words}"))
+            .unwrap()
+    };
+
+    // The pill opens Codex's page: its tab beside Claude Code's, the
+    // levels' names across the top, the newest of each family.
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:model-picker", wait).unwrap();
-    app.wait_for_within("id:model-picker-models >> text:GPT-6.2-Astra", wait)
-        .unwrap();
-    let list = "id:model-picker-models";
-    for words in ["Favorites", "Claude Code", "Codex", "Opus 5.5", "Haiku 5.5"] {
+    app.wait_for_within("label:Astra 6.2", wait).unwrap();
+    for (kind, words) in [("codex", "Codex"), ("claude", "Claude Code")] {
         assert!(
             app.screen()
-                .matches(&format!("{list} >> text:{words}"))
+                .matches(&format!("id:model-picker-tab-{kind} >> text:{words}"))
                 .unwrap(),
             "{words}"
         );
     }
-    // Codex's name with a space is written like its ID; the hidden model
-    // isn't offered.
-    assert!(
-        app.screen()
-            .matches(&format!("{list} >> text:GPT-6.1-Terra"))
-            .unwrap()
-    );
+    for words in ["Sol 6.2", "Astra 6.2", "Terra 6.1", "Luna 5.6", "Mini 5.6"] {
+        assert!(
+            app.screen().matches(&format!("label:{words}")).unwrap(),
+            "{words}"
+        );
+    }
+    for level in [
+        "None",
+        "Minimal",
+        "Low",
+        "Medium",
+        "High",
+        "Extra high",
+        "Max",
+    ] {
+        assert!(
+            app.screen()
+                .matches(&format!("id:model-picker-level >> text:{level}"))
+                .unwrap(),
+            "{level}"
+        );
+    }
     assert!(!app.screen().shows("GPT-6.1 Terra"));
+    assert!(!app.screen().shows("GPT-6.2-Sol"));
     assert!(!app.screen().shows("Hidden Model"));
-    // Codex starts with GPT-6.2-Sol: "Default", and the check on it with
-    // nothing picked; it stops at Max.
-    assert!(
-        app.screen()
-            .matches(&format!("{list} >> text:Default"))
-            .unwrap()
-    );
-    wait_count(&mut app, "id:agent-effort-option", 5, wait);
-    assert_eq!(checked_level(&app), Some("Medium"));
-    assert!(
-        app.screen()
-            .matches("id:model-picker-levels >> text:Max")
-            .unwrap()
-    );
-    // A favourite Codex no longer offers: its ID, faint, "Not offered now";
-    // it can't be picked.
-    assert!(
-        app.screen()
-            .matches(&format!("{list} >> text:Not offered now"))
-            .unwrap()
-    );
-    assert!(
-        app.screen()
-            .matches(&format!("{list} >> text:gpt-5.5-sol"))
-            .unwrap()
-    );
-    app.press("label:gpt-5.5-sol").ok();
-    wait_count(&mut app, "id:agent-effort-option", 5, wait);
-    // The account row names the account; it opens the accounts in place.
+    // Sol 6.2 starts at its own level, Medium.
+    assert!(pill(&app, "Sol 6.2") && pill(&app, "Medium"));
+    // Six levels, three, none: a dot only where a model has the level.
+    assert!(app.screen().matches("label:Astra 6.2 Minimal").unwrap());
+    assert!(app.screen().matches("label:Luna 5.6 High").unwrap());
+    assert!(!app.screen().matches("label:Luna 5.6 Extra high").unwrap());
+    assert!(app.screen().shows("Codex sets its own effort."));
+    // The older Sol is folded under Older models.
+    assert!(!app.screen().matches("label:Sol 6.1").unwrap());
+    app.wait_for_within("id:model-picker-older >> text:Older models", wait)
+        .unwrap();
+
+    // A click on a dot picks the model at that level; the popup stays
+    // open and the pill changes.
+    app.press("label:Astra 6.2 Minimal").unwrap();
+    app.wait_until("the pill says Astra 6.2 Minimal", wait, |s| {
+        s.matches("id:agent-model >> text:Astra 6.2") == Ok(true)
+            && s.matches("id:agent-model >> text:Minimal") == Ok(true)
+    })
+    .unwrap();
+    assert!(app.screen().matches("id:model-picker").unwrap());
+    // A click on a name keeps the level when the model has it, else its
+    // own: Luna has no Minimal, so Medium.
+    app.press("label:Luna 5.6").unwrap();
+    app.wait_until("the pill says Luna 5.6 Medium", wait, |s| {
+        s.matches("id:agent-model >> text:Luna 5.6") == Ok(true)
+            && s.matches("id:agent-model >> text:Medium") == Ok(true)
+    })
+    .unwrap();
+    // A model with no levels: no level in the pill.
+    app.press("id:model-picker-own-effort").unwrap();
+    app.wait_for_within("id:agent-model >> text:Mini 5.6", wait)
+        .unwrap();
+    assert!(!pill(&app, "Medium"));
+
+    // Older models opens in place; a chosen older model keeps its row
+    // when they fold.
+    app.press("id:model-picker-older").unwrap();
+    app.wait_for_within("label:Sol 6.1", wait).unwrap();
+    app.press("label:Sol 6.1 High").unwrap();
+    app.wait_for_within("id:agent-model >> text:Sol 6.1", wait)
+        .unwrap();
+    app.press("id:model-picker-older").unwrap();
+    app.wait_until("Older models folded", wait, |s| {
+        s.matches("label:Sol 6.1 High") == Ok(true) && s.matches("label:Sol 6.1 Low") == Ok(true)
+    })
+    .unwrap();
+    assert!(app.screen().matches("label:Sol 6.1").unwrap());
+
+    // The account row opens the accounts in a menu of their own; the
+    // popup stays open behind it, and choosing one closes only the menu.
     app.wait_for_within("id:agent-account >> text:Codex account", wait)
         .unwrap();
-    assert!(
-        app.screen()
-            .matches("id:agent-account >> text:Default")
-            .unwrap()
-    );
-
-    // Picking a model keeps the popup open with its levels: six, three,
-    // and none.
-    app.press("label:GPT-6.2-Astra").unwrap();
-    wait_count(&mut app, "id:agent-effort-option", 6, wait);
-    assert!(app.screen().matches("id:model-picker").unwrap());
-    assert!(
-        app.screen()
-            .matches("id:model-picker-levels >> text:Minimal")
-            .unwrap()
-    );
-    app.press("label:GPT-5.6-Luna").unwrap();
-    wait_count(&mut app, "id:agent-effort-option", 3, wait);
-    app.press("label:GPT-5.6-Mini").unwrap();
-    app.wait_for_within("text:Codex sets its own effort.", wait)
-        .unwrap();
-    wait_count(&mut app, "id:agent-effort-option", 0, wait);
-    // The pill shows no bars for a model with no levels.
-    assert!(
-        !app.screen()
-            .matches("id:agent-model >> id:agent-effort-ticks")
-            .unwrap()
-    );
-    // A level's pick closes the popup; the pill's bars show it.
-    app.press("label:GPT-6.2-Sol").unwrap();
-    wait_count(&mut app, "id:agent-effort-option", 5, wait);
-    app.press("label:High").unwrap();
-    app.wait_for_gone("id:model-picker", wait).unwrap();
-    app.wait_for_within("id:agent-model >> id:agent-effort-ticks", wait)
-        .unwrap();
-    app.press("id:agent-model").unwrap();
-    app.wait_for_within("id:model-picker", wait).unwrap();
-    wait_count(&mut app, "id:agent-effort-option", 5, wait);
-    assert_eq!(checked_level(&app), Some("High"));
-
-    // A star adds a favourite without picking it; the star takes it off.
-    let terra = "id:agent-model-option >> text:GPT-6.1-Terra";
-    assert_eq!(app.screen().count(terra).unwrap(), 1);
-    let stars = app.screen().count("id:agent-toggle-favourite").unwrap();
-    let middle = |app: &Headless, selector: &str| {
-        let b = app.screen().layout(selector).unwrap().unwrap().bounds;
-        b.origin.y.0 + b.size.height.0 / 2.0
-    };
-    let star = (0..stars)
-        .find(|i| {
-            (middle(&app, &format!("id:agent-toggle-favourite >> nth={i}")) - middle(&app, terra))
-                .abs()
-                < 4.0
-        })
-        .expect("GPT-6.1-Terra's star");
-    app.hover(terra).unwrap();
-    app.press(&format!("id:agent-toggle-favourite >> nth={star}"))
-        .unwrap();
-    wait_count(&mut app, terra, 2, wait);
-    assert_eq!(checked_level(&app), Some("High"));
-    let saved: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(app_folder.join("gpui.json")).unwrap()).unwrap();
-    assert!(
-        saved["favouriteModels"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("codex:gpt-6.1-terra"))
-    );
-
-    // The account row opens the accounts in place: the one used checked,
-    // the one for new chats named, one signed out faint; back returns.
     app.press("id:agent-account").unwrap();
-    app.wait_for_within("id:model-picker-accounts >> text:Codex accounts", wait)
+    app.wait_for_within("id:model-picker-accounts", wait)
         .unwrap();
     for words in [
         "Lab",
@@ -369,19 +314,59 @@ fn the_model_popup_lists_models_beside_their_levels() {
             "{words}"
         );
     }
+    // The popup stays open behind the menu: its tabs show.
+    assert!(app.screen().matches("id:model-picker-tab-codex").unwrap());
     assert!(
         !app.screen()
             .shows("Switching keeps this conversation: it resumes on the other account.")
     );
-    app.press("id:agent-accounts-back").unwrap();
-    app.wait_for_within("id:model-picker-models", wait).unwrap();
-    // Escape closes, keeping what was picked.
+    app.press("id:model-picker-accounts >> label:Lab").unwrap();
+    app.wait_for_gone("id:model-picker-accounts", wait).unwrap();
+    app.wait_for_within("id:model-picker-tab-codex", wait)
+        .unwrap();
+    app.wait_for_within("id:agent-account >> text:Lab", wait)
+        .unwrap();
+    // Escape closes the menu alone, then the popup.
+    app.press("id:agent-account").unwrap();
+    app.wait_for_within("id:model-picker-accounts", wait)
+        .unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:model-picker-accounts", wait).unwrap();
+    assert!(app.screen().matches("id:model-picker").unwrap());
     app.press_key("escape").unwrap();
     app.wait_for_gone("id:model-picker", wait).unwrap();
 
-    // "/model" opens the popup (no chip), the keyboard on the chosen model:
-    // ↓ and Return pick the next model and stay; → goes to its levels, ↓
-    // and Return pick a level and close.
+    // Claude Code's page: Fable 5.2 leads, nine older; another agent's
+    // model starts a new conversation with it.
+    app.press("id:agent-model").unwrap();
+    app.wait_for_within("id:model-picker", wait).unwrap();
+    app.press("id:model-picker-tab-claude").unwrap();
+    app.wait_for_within("label:Fable 5.2", wait).unwrap();
+    assert!(app.screen().matches("label:Older models · 9").unwrap());
+    assert!(!app.screen().matches("label:Fable 5.1").unwrap());
+    app.press("label:Sonnet 5.5 High").unwrap();
+    app.wait_until("Sonnet 5.5 High picked", wait, |s| {
+        s.matches("id:agent-model >> text:Sonnet 5.5") == Ok(true)
+            && s.matches("id:agent-model >> text:High") == Ok(true)
+    })
+    .unwrap();
+    app.wait_for_within("id:agent-account >> text:Claude Code account", wait)
+        .unwrap();
+    app.press("id:model-picker-tab-codex").unwrap();
+    app.wait_for_within("label:Sol 6.2 Max", wait).unwrap();
+    app.press("label:Sol 6.2 Max").unwrap();
+    app.wait_until("Sol 6.2 Max picked", wait, |s| {
+        s.matches("id:agent-model >> text:Sol 6.2") == Ok(true)
+            && s.matches("id:agent-model >> text:Max") == Ok(true)
+    })
+    .unwrap();
+    // Return before any arrow closes, as a Mac menu does.
+    app.press_key("enter").unwrap();
+    app.wait_for_gone("id:model-picker", wait).unwrap();
+
+    // "/model" opens the popup with the ring on the chosen model: ↓ goes
+    // to Astra 6.2 (Max is past its last level, so Extra high), ← to High,
+    // and Return picks it and closes.
     app.type_text("id:agent-composer", "/mod").unwrap();
     app.wait_for_within("id:agent-mention-item", wait).unwrap();
     assert!(
@@ -392,81 +377,38 @@ fn the_model_popup_lists_models_beside_their_levels() {
     app.press_key("enter").unwrap();
     app.wait_for_within("id:model-picker", wait).unwrap();
     assert!(!app.screen().matches("id:agent-refs").unwrap());
-    wait_count(&mut app, "id:agent-effort-option", 5, wait);
     app.press_key("down").unwrap();
-    app.press_key("enter").unwrap();
-    wait_count(&mut app, "id:agent-effort-option", 6, wait);
-    assert!(app.screen().matches("id:model-picker").unwrap());
-    app.press_key("right").unwrap();
-    app.press_key("down").unwrap();
+    app.press_key("left").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_gone("id:model-picker", wait).unwrap();
+    assert!(pill(&app, "Astra 6.2") && pill(&app, "High"));
     // The box kept the caret and nothing was sent.
     assert!(!app.screen().matches("id:agent-transcript").unwrap());
-    app.press("id:agent-model").unwrap();
-    app.wait_for_within("id:model-picker", wait).unwrap();
-    wait_count(&mut app, "id:agent-effort-option", 6, wait);
-    // GPT-6.2-Astra (the model after Sol), at the level after Medium.
-    assert_eq!(checked_level(&app), Some("High"));
 
-    // The list opens with the chosen model in view: the last of Codex's.
-    app.press("label:GPT-5.6-Mini").unwrap();
-    app.wait_for_within("text:Codex sets its own effort.", wait)
-        .unwrap();
-    app.press_key("escape").unwrap();
-    app.wait_for_gone("id:model-picker", wait).unwrap();
-    app.press("id:agent-model").unwrap();
-    app.wait_for_within("id:model-picker", wait).unwrap();
-    app.wait_for_within("id:agent-model-check", wait).unwrap();
-    let bounds = |app: &Headless, selector: &str| {
-        app.screen()
-            .layout(selector)
-            .unwrap()
-            .unwrap_or_else(|| panic!("{selector}"))
-            .bounds
-    };
-    let shown = bounds(&app, "id:model-picker-models");
-    let check = bounds(&app, "id:agent-model-check");
-    assert!(
-        check.origin.y.0 >= shown.origin.y.0
-            && check.origin.y.0 + check.size.height.0 <= shown.origin.y.0 + shown.size.height.0,
-        "{check:?} in {shown:?}"
-    );
-
-    // Another agent's model starts a new conversation with it.
-    app.press("label:Sonnet 5.5").unwrap();
-    app.wait_for_within("id:agent-account >> text:Claude Code account", wait)
-        .unwrap();
-    wait_count(&mut app, "id:agent-effort-option", 5, wait);
-    app.press("label:GPT-6.2-Sol").unwrap();
-    app.wait_for_within("id:agent-account >> text:Codex account", wait)
-        .unwrap();
-    app.press_key("escape").unwrap();
-    app.wait_for_gone("id:model-picker", wait).unwrap();
-
-    // In a Codex conversation, Claude Code's models are faint and say why;
-    // the accounts say what switching does.
+    // In a Codex conversation, Claude Code's page is faint and says why,
+    // with no account row; the accounts say what switching does.
     app.type_text("id:agent-composer", "Say hello").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:model-picker", wait).unwrap();
+    app.press("id:model-picker-tab-claude").unwrap();
     app.wait_for_within(
         "text:Claude Code needs a new conversation; this one is with Codex.",
         wait,
     )
     .unwrap();
-    app.press("label:Haiku 5.5").ok();
-    app.wait_for_within("id:agent-account >> text:Codex account", wait)
-        .unwrap();
-    assert!(app.screen().matches("id:model-picker").unwrap());
+    assert!(!app.screen().matches("id:agent-account").unwrap());
+    app.press("id:model-picker-tab-codex").unwrap();
+    app.wait_for_within("id:agent-account", wait).unwrap();
     app.press("id:agent-account").unwrap();
     app.wait_for_within(
         "text:Switching keeps this conversation: it resumes on the other account.",
         wait,
     )
     .unwrap();
+    app.press_key("escape").unwrap();
     app.press_key("escape").unwrap();
     app.wait_for_gone("id:model-picker", wait).unwrap();
 

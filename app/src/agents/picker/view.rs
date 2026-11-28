@@ -17,7 +17,6 @@ use super::{
 };
 use crate::agents::{Agents, KINDS, Menu, composer, kind_of, turned_off};
 use crate::icons::{agent as agent_mark, icon};
-use crate::look::motion::Moves as _;
 use crate::look::{self, motion, palette};
 use crate::{settings, welcome, workbench::Workbench};
 
@@ -172,9 +171,18 @@ pub(in crate::agents) fn popup(wb: &Workbench) -> AnyElement {
     // The dot under the pointer: its model and column.
     let pointed: Signal<Option<(Option<String>, usize)>> = signal(None);
     let body_wb = wb.clone();
+    let picker = a.picker;
     view()
         .relative()
         .max_h(px(MAX_HEIGHT))
+        // Room for the accounts' menu over it, so a press on it is inside.
+        .min_h(move || {
+            px(if picker.with(|s| s.accounts) {
+                200.0
+            } else {
+                0.0
+            })
+        })
         .gap(px(look::GAP_6))
         .test_id("model-picker")
         .child(tabs(wb, shown))
@@ -186,8 +194,10 @@ pub(in crate::agents) fn popup(wb: &Workbench) -> AnyElement {
             (!columns.is_empty()).then(|| heads(columns, a.picker, pointed))
         }))
         .child(
+            // As tall as its rows, scrolling once the popup is at its
+            // tallest.
             scroll()
-                .flex_1()
+                .flex_shrink(1.0)
                 .min_h(px(0.0))
                 .test_id("model-picker-models")
                 .child(dynamic(move || {
@@ -289,7 +299,7 @@ fn tabs(wb: &Workbench, shown: Memo<Now>) -> View {
                         selected: picked,
                         ..Default::default()
                     })
-                    .test_id("model-picker-tab")
+                    .test_id(&format!("model-picker-tab-{kind}"))
                     .on_press(move || wb.agents.show_page(&wb, go.clone()));
                 if picked && on_tabs {
                     tab = ringed(tab).rounded_full();
@@ -923,67 +933,68 @@ fn lead(chosen: bool) -> View {
 /// does inside a conversation, and Manage Accounts…. Choosing an account
 /// closes only this menu.
 fn accounts_menu(wb: &Workbench) -> View {
+    let picker = wb.agents.picker;
     let wb = wb.clone();
-    view().child(dynamic(move || {
-        if !wb.agents.picker.with(|s| s.accounts) {
-            return None;
-        }
-        let a = &wb.agents;
-        let kind = a.provider();
-        let (_, rows) = accounts_of(&wb, &kind);
-        let in_conversation = a.current().is_some();
-        let p = palette();
-        let mut menu = look::float_surface()
-            .absolute()
-            .right(px(0.0))
-            .bottom(px(look::menu_row_h() + look::GAP_4))
-            .w(px(MENU_WIDTH))
-            .p(px(look::GAP_6))
-            .gap(px(look::GAP_2))
-            .test_id("model-picker-accounts")
-            .pops_in();
-        for row in rows {
-            menu = menu.child(account_option(&wb, row, in_conversation));
-        }
-        if in_conversation {
-            menu = menu.child(
-                view().px(px(look::GAP_6)).child(
-                    text("Switching keeps this conversation: it resumes on the other account.")
-                        .text_size(move || px(look::small()))
-                        .text_color(p.muted),
-                ),
-            );
-        }
-        let manage = wb.agents.menu;
-        // Agents on this window's device.
-        let host = wb.host.clone();
-        Some(
-            menu.child(look::menu_separator()).child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .min_h(move || px(look::menu_row_h()))
-                    .px(px(look::GAP_6))
-                    .gap(move || px(look::icon_gap()))
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .cursor_pointer()
-                    .role(AccessibilityRole::Menuitem)
-                    .label("Manage Accounts…")
-                    .test_id("agent-manage-accounts")
-                    .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
-                    .on_press(move || {
-                        manage.set(None);
-                        welcome::show_page_on(welcome::Page::Accounts, &host);
-                    })
-                    .child(lead(false))
-                    .child(
-                        text("Manage Accounts…")
-                            .text_size(move || px(look::label()))
-                            .text_color(p.text),
+    look::float_surface()
+        .absolute()
+        .right(px(0.0))
+        .bottom(px(look::menu_row_h() + look::GAP_4))
+        .w(px(MENU_WIDTH))
+        .p(px(look::GAP_6))
+        .test_id("model-picker-accounts")
+        .style_when(move || !picker.with(|s| s.accounts), |s| s.hidden())
+        .child(dynamic(move || {
+            if !wb.agents.picker.with(|s| s.accounts) {
+                return None;
+            }
+            let a = &wb.agents;
+            let kind = a.provider();
+            let (_, rows) = accounts_of(&wb, &kind);
+            let in_conversation = a.current().is_some();
+            let p = palette();
+            let mut menu = view().gap(px(look::GAP_2));
+            for row in rows {
+                menu = menu.child(account_option(&wb, row, in_conversation));
+            }
+            if in_conversation {
+                menu = menu.child(
+                    view().px(px(look::GAP_6)).child(
+                        text("Switching keeps this conversation: it resumes on the other account.")
+                            .text_size(move || px(look::small()))
+                            .text_color(p.muted),
                     ),
-            ),
-        )
-    }))
+                );
+            }
+            let manage = wb.agents.menu;
+            // Agents on this window's device.
+            let host = wb.host.clone();
+            Some(
+                menu.child(look::menu_separator()).child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .min_h(move || px(look::menu_row_h()))
+                        .px(px(look::GAP_6))
+                        .gap(move || px(look::icon_gap()))
+                        .rounded(px(look::CONTROL_RADIUS))
+                        .cursor_pointer()
+                        .role(AccessibilityRole::Menuitem)
+                        .label("Manage Accounts…")
+                        .test_id("agent-manage-accounts")
+                        .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
+                        .on_press(move || {
+                            manage.set(None);
+                            welcome::show_page_on(welcome::Page::Accounts, &host);
+                        })
+                        .child(lead(false))
+                        .child(
+                            text("Manage Accounts…")
+                                .text_size(move || px(look::label()))
+                                .text_color(p.text),
+                        ),
+                ),
+            )
+        }))
 }
 
 /// An account's row: choosing one switches the conversation (it resumes on

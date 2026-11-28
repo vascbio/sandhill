@@ -2141,6 +2141,9 @@ fn handle_keys(
     if key == "Escape" {
         if let Some(Menu::Mention { typed, .. }) = menu {
             close_mention(a, reference, typed);
+        } else if menu == Some(Menu::Models) && a.picker.with_untracked(|s| s.accounts) {
+            // The accounts' menu over the model popup closes alone.
+            a.picker_key(wb, super::picker::Key::Escape);
         } else if menu.is_some() {
             a.menu.set(None);
         } else if let Some(c) = a.current().filter(Conversation::active) {
