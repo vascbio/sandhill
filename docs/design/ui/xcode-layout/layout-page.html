@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="ghostex-page" content="v2">
-<title>Project window: an Xcode-style layout</title>
+<title>Project window: Juanjose's design</title>
 <style>
   /* ---- Page bits (the kit paints the page itself) ---- */
   .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
@@ -385,6 +385,67 @@
   .nb, .out, .tx, .cout, .sbody { scrollbar-width: none; }
   .nb::-webkit-scrollbar, .out::-webkit-scrollbar, .tx::-webkit-scrollbar, .cout::-webkit-scrollbar, .sbody::-webkit-scrollbar { display: none; }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  /* ---- Juanjose's design (2026-11-28, his reference picture): three flat columns, icon
+     tabs in the side columns, nothing floats. Sizes at Interface size 14, from look.rs. ---- */
+  .win.jd { flex-direction: column; }
+  .tbj .pn2 { font-weight: 600; }
+  .ftab { display: inline-flex; align-items: center; gap: 6px; height: 25px; padding: 0 10px; border-radius: 99px; font-size: 13px; color: var(--mu); white-space: nowrap; flex: none; }
+  .ftab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); padding-right: 5px; }
+  .capgrp { display: inline-flex; align-items: center; gap: 1px; height: 25px; padding: 0 1px; border-radius: 99px; background: var(--cap); flex: none; }
+  .capgrp .cb { width: 23px; height: 23px; }
+  .jcols { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--hair); }
+  .jcol { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+  .jcol.side { background: var(--side); flex: none; }
+  .jcol.side.l { border-right: 1px solid var(--hair); }
+  .jcol.side.r { border-left: 1px solid var(--hair); }
+  .jcol.mid { flex: 1; background: var(--ed); }
+  .itabs { flex: none; height: 34px; display: flex; align-items: center; justify-content: space-around; padding: 0 6px; border-bottom: 1px solid var(--hair); }
+  .itab { width: 38px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; position: relative; }
+  .itab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
+  .itab .bdot { position: absolute; right: 6px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+  .fr.sel { background: var(--selr); box-shadow: var(--tabsh); border-radius: 6px; margin: 0 6px; padding-left: 22px; padding-right: 6px; }
+  .jump2 { flex: none; height: 34px; display: flex; align-items: center; gap: 5px; padding: 0 6px 0 12px; font-size: 13px; color: var(--mu); border-bottom: 1px solid var(--hair); white-space: nowrap; min-width: 0; }
+  .jump2 .seg { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
+  .jump2 .seg > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .jump2 .seg.last { color: var(--fg); flex: none; }
+  .jump2 .chv { color: var(--fa); display: inline-flex; flex: none; }
+  .vd { width: 1px; height: 14px; background: var(--div); flex: none; margin: 0 3px; }
+  .runrow { flex: none; height: 30px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 0 6px; border-bottom: 1px solid var(--hair); }
+  .runrow > .l { justify-self: start; display: flex; align-items: center; min-width: 0; }
+  .runrow > .c { justify-self: center; display: flex; align-items: center; min-width: 0; }
+  .runrow > .r { justify-self: end; display: flex; align-items: center; min-width: 0; }
+  .code { flex: 1; min-height: 0; overflow: auto; padding: 8px 0; font: 14px/20px "SF Mono", ui-monospace, Menlo, monospace; scrollbar-width: none; }
+  .code::-webkit-scrollbar { display: none; }
+  .code .ln2 { display: flex; white-space: pre; }
+  .code .no { width: 50px; padding-right: 18px; text-align: right; color: var(--fa); flex: none; }
+  .code .tx2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .code .ln2.cur { background: rgba(127,127,127,.07); }
+  .cpanel { flex: none; display: flex; flex-direction: column; background: var(--solid); border-top: 1px solid var(--hair); min-height: 0; }
+  .chead { flex: none; height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; font-size: 13px; white-space: nowrap; min-width: 0; }
+  .cpanel:not(.folded) .chead { border-bottom: 1px solid var(--hair); }
+  .chead .ctitle { padding-left: 4px; font-size: 13px; }
+  .cbody { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px 0; font: 14px/20px "SF Mono", ui-monospace, Menlo, monospace; white-space: pre; scrollbar-width: none; }
+  .cbody::-webkit-scrollbar { display: none; }
+  .caret { display: inline-block; width: 1px; height: 16px; background: var(--fg); vertical-align: -3px; }
+  .rot { transform: rotate(180deg); }
+  .pcard { margin: 10px 10px 8px; border: 1px solid var(--cline); border-radius: 12px; background: var(--code); display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .pcard .ptools { flex: none; display: flex; justify-content: flex-end; gap: 2px; padding: 6px 6px 0; }
+  .pcard .pimg { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px 10px 12px; }
+  .pcard .pimg .plot { border-radius: 4px; }
+  .pthumbs { flex: none; display: flex; gap: 8px; justify-content: center; padding: 0 10px 12px; }
+  .pth { width: 92px; height: 70px; border-radius: 8px; background: #fff; overflow: hidden; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--cline); flex: none; }
+  .pth.on { box-shadow: 0 0 0 2px var(--mu); }
+  .subhead { flex: none; height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--hair); font-size: 13px; min-width: 0; }
+  .i-folder { -webkit-mask-image: url(../icons/system/folder.svg); mask-image: url(../icons/system/folder.svg); }
+  .i-cpu { -webkit-mask-image: url(../icons/system/cpu.svg); mask-image: url(../icons/system/cpu.svg); }
+  .i-package { -webkit-mask-image: url(../icons/system/package.svg); mask-image: url(../icons/system/package.svg); }
+  .i-help { -webkit-mask-image: url(../icons/system/help.svg); mask-image: url(../icons/system/help.svg); }
+  .i-terminal { -webkit-mask-image: url(../icons/system/terminal.svg); mask-image: url(../icons/system/terminal.svg); }
+  .i-doc-log { -webkit-mask-image: url(../icons/system/doc.log.svg); mask-image: url(../icons/system/doc.log.svg); }
+  .i-eye { -webkit-mask-image: url(../icons/system/context.show.svg); mask-image: url(../icons/system/context.show.svg); }
+  /* Plots has no icon in Sandhill's set yet: Lucide's chart-line, drawn as Sandhill's controls are. */
+  .i-chart { -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v16a2 2 0 0 0 2 2h16'/><path d='m19 9-5 5-4-4-3 3'/></svg>"); mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M3 3v16a2 2 0 0 0 2 2h16'/><path d='m19 9-5 5-4-4-3 3'/></svg>"); }
+  .fi-figures { background-image: url(../icons/folders/figures.svg); } [data-gx-theme=light] .fi-figures { background-image: url(../icons/folders/figures.light.svg); }
 </style>
 </head>
 <body>
@@ -392,282 +453,226 @@
 <gx-questions submit="Send to the coordinator">
   <header>
     <span class="gx-eyebrow">Sandhill · the project window</span>
-    <h1>Project window: an Xcode-style layout</h1>
-    <p class="gx-lede">Today's window, then three ways to lay it out like the newest Xcode, drawn at a 14-inch MacBook Pro's size in Sandhill's own colours, sizes and icons. Five questions follow, one per part, so you can mix.</p>
-    <div class="gx-chips"><span class="gx-chip"><b>Xcode 27.2</b> newest, Oct 29, 2026</span><span class="gx-chip"><b>1512 × 945</b> window</span><span class="gx-chip"><b>B</b> recommended</span><span class="gx-chip"><b>5</b> questions</span></div>
+    <h1>Project window: your design, drawn in Sandhill's look</h1>
+    <p class="gx-lede">Your picture, then the window it describes at a 14-inch MacBook Pro's size, with real content and Sandhill's own colours, sizes and icons. Six questions cover what the picture leaves open, each with my recommendation.</p>
+    <div class="gx-chips"><span class="gx-chip"><b>1512 × 945</b> window</span><span class="gx-chip"><b>3</b> views, and today</span><span class="gx-chip"><b>6</b> questions</span></div>
   </header>
 
-  <h2>What the newest Xcode does</h2>
-  <p class="how">From Apple's own pages (links at the end); where a card says how Xcode has long looked, or how macOS 26 apps draw it, Apple's Xcode 27 pages don't say it. A few Xcode words, once: the <b>navigator</b> is the sidebar on the left, the <b>inspector</b> is the sidebar on the right that shows details about what you are working on, the <b>jump bar</b> is the path line under the editor's tabs, and the <b>debug area</b> is the area under the editor.</p>
-  <div class="gx-grid" style="--gx-grid-min:220px">
-    <div class="gx-card"><h4>Toolbar</h4><p>Run and Stop at the left, as always. Since 27 the build's progress shows under the window's title, and the middle holds a New Conversation button and the scheme-and-destination picker (what to run, and where). Editor buttons at the right. You can add, remove and reorder its items.</p></div>
-    <div class="gx-card"><h4>Navigator, left</h4><p>Floats as a pane of glass above the window. Full height, with the window's red, yellow and green buttons on it, is how macOS 26 apps draw it. A button above it swaps in the coding assistant's list of conversations (⌘0).</p></div>
-    <div class="gx-card"><h4>Editor</h4><p>Tabs (pinned tabs and a start page came in Xcode 26), and a jump bar under them. In 27 the back and forward and editor buttons moved from the jump bar up into the toolbar.</p></div>
-    <div class="gx-card"><h4>Coding agents</h4><p>New in 27: a conversation opens in the editor area, as a tab or a split pane, with the agent's changes, plans and previews beside it. The toolbar shows when an agent is working or needs you.</p></div>
-    <div class="gx-card"><h4>Inspector, right</h4><p>Details about what is selected, on the right side. Apple draws it as glass that runs edge to edge beside the content, where the navigator floats.</p></div>
-    <div class="gx-card"><h4>Debug area and bottom bar</h4><p>Under the editor, as Xcode has long looked: variables on the left, the console on the right, folding to a thin bar. In 27 the Git branch picker "moved to the bottom bar"; the drawings read that as this bar.</p></div>
-  </div>
-  <div class="gx-callout">In the Xcode-style window, panes follow Xcode's way (your answer to question 321, 2026-11-28). Only the left sidebar floats: a glass pane with rounded corners, full height, with the window's buttons on it. The right column runs edge to edge beside the content, as Apple's inspector does. The editor, the Console, Variables and the rest of the bottom area sit flat and solid, split by thin lines. Today's window, in the first tab, stays as built, for comparison.</div>
+  <h2>Your picture</h2>
+  <p><img src="juanjose-reference.png" alt="Juanjose's picture of the window: a left column with icon tabs and the file tree, an R script with the Console under it, and a right column with icon tabs showing a dot plot"></p>
+  <p class="how">Made with an AI image tool, so its code, Console text and plot labels are placeholders. The drawings below use real content.</p>
 
-  <h2>The whole window</h2>
+  <h2>The window</h2>
   <p class="how">Flip through the tabs. <b>Fit</b> shows the whole window on this page; <b>Real size</b> shows it point for point (scroll sideways). The light and dark switch beside the page's title flips the drawings too.</p>
   <div class="sizebar"><span class="gx-seg" id="sizeseg"><button type="button" aria-pressed="true" data-z="fit">Fit</button><button type="button" aria-pressed="false" data-z="real">Real size</button></span><span>A 14-inch MacBook Pro at its default size: 1512 × 945 points under the menu bar.</span></div>
   <gx-wide size="full">
     <gx-tabs>
+      <section data-tab="R script and plot">
+        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v1"></div></div><figcaption>As in your picture: Seurat's markers in an R script, the Console under it, and the dot plot it made in Plots, with the earlier plots as thumbnails. The left column shows Files.</figcaption></figure>
+      </section>
+      <section data-tab="Notebook with the AI">
+        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v2"></div></div><figcaption>The single-cell notebook with a conversation in the right column's AI tab, and the AnnData object in Variables. Drawn with my recommended answers: Variables as the left list tab (question 322), Terminal and Jobs as tabs in the Console's header (question 323). The Console is folded to its header.</figcaption></figure>
+      </section>
+      <section data-tab="Guided analysis">
+        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v3"></div></div><figcaption>A guided analysis: the left column starts hidden, the Guide is the first tab in the title bar, its header row takes the jump bar's place, the Console starts folded, and the AI tab is open.</figcaption></figure>
+      </section>
       <section data-tab="Today">
-        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="today"></div></div><figcaption>Today, from window.rs, layout.rs and cells.rs: the 31-point title bar, then columns 1 : 2 : 1 (373, 746 and 373 points here)</figcaption></figure>
-        <div class="gx-grid" style="--gx-grid-min:260px">
-          <div class="gx-card"><h4>Title bar</h4><p>This Mac's capsule, then one capsule per project with the open files inside the active one, and +. At the right: Home, the three column buttons, search and the menu.</p></div>
-          <div class="gx-card"><h4>Three columns</h4><p>Variables, Kernels, Help, Packages over Files, Git, Plots, Viewer; the notebook with Console, Terminal and Jobs under it; the AI pane on the right.</p></div>
-          <div class="gx-card"><h4>Pane bars</h4><p>Run All and the kernel sit on the notebook's own bar. Every pane bar ends with its size buttons (fold, fill, maximize); the AI pane has maximize.</p></div>
-        </div>
-      </section>
-      <section data-tab="A. Xcode's five areas">
-        <section data-question="Q316" data-choice="A">
-          <h3>A. Xcode's five areas</h3>
-          <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="a"></div></div><figcaption>Only the navigator floats; the editor (the conversation split beside the notebook) and the area under it sit flat; the inspector runs edge to edge</figcaption></figure>
-          <div class="gx-grid" style="--gx-grid-min:260px">
-            <div class="gx-card"><h4>What moves where</h4><ul class="cl">
-              <li>Left, the one floating pane, full height: Files, Git, Kernels and Packages. The speech-bubble button above them swaps in the list of conversations (Xcode 27's coding assistant list).</li>
-              <li>Middle: the notebook with its tabs and a jump bar. A conversation opens as a pane beside the notebook, or as a tab.</li>
-              <li>Right, edge to edge: an inspector with Variables, Help, Plots and Viewer. Under the editor, flat: Console, Terminal and Jobs, with the branch.</li>
-              <li>Toolbar: Run All and Stop, the project's name with what runs under it, New Conversation, and one picker for the device and kernel.</li></ul></div>
-            <div class="gx-card"><h4>What gets better</h4><ul class="cl">
-              <li>The closest copy of Xcode 27.</li>
-              <li>Several conversations open at once, side by side or as tabs, with room to review an agent's changes.</li>
-              <li>The jump bar's last part jumps to any cell or heading.</li></ul></div>
-            <div class="gx-card"><h4>What it costs</h4><ul class="cl">
-              <li>The notebook gets the least room: 556 points here, against 746 today, because the conversation and the inspector share the editor's width.</li>
-              <li>The AI is no longer always on screen: opening another file in that pane, or closing its tab, hides it.</li>
-              <li>The most to build: conversations as editor tabs, a Conversations list, an inspector.</li></ul></div>
-          </div>
-          <p class="settled"><b>Settled decisions it changes:</b> the three columns and pane groups (window.md, 2026-11-02); the AI pane's right column and its plain header (window.md); the title bar's capsules, file tabs and six buttons (window.md, 2026-11-06, 2026-11-23, 2026-11-26 question 16); pane size buttons (2026-11-26); the editor's one bar (editor-and-kernels.md); history inside the AI pane (agents.md, 2026-11-26); the floating panes (look.md, 2026-11-05, kept 2026-11-26), which question 321 replaces in this window.</p>
-        </section>
-      </section>
-      <section data-tab="B. The AI in its own column">
-        <section data-question="Q316" data-choice="B">
-          <h3>B. Xcode's frame, the AI in its own column <span class="gx-ribbon">Recommended</span></h3>
-          <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="b"></div></div><figcaption>Only the navigator floats; the editor and, under it, Variables beside the Console sit flat; the AI pane runs edge to edge where Xcode keeps its inspector</figcaption></figure>
-          <div class="gx-grid" style="--gx-grid-min:260px">
-            <div class="gx-card"><h4>What moves where</h4><ul class="cl">
-              <li>Left, the one floating pane, full height: Files, Git, Packages and Kernels, then Plots, Viewer and Help below. Files' + and filter move to the sidebar's foot, as in Xcode.</li>
-              <li>Middle, flat and solid: the notebook with its tabs and a jump bar. Under it, Variables beside the Console, Terminal and Jobs, as Xcode shows variables beside its console.</li>
-              <li>Right: the AI pane, running edge to edge under the toolbar, where Xcode keeps its inspector.</li>
-              <li>Toolbar: the same as A.</li></ul></div>
-            <div class="gx-card"><h4>What gets better</h4><ul class="cl">
-              <li>The notebook, the Console with Variables, and the conversation are all on screen at once.</li>
-              <li>The AI pane stays where it is today, whatever the editor shows, and its code still goes to the document in front or the Console.</li>
-              <li>The notebook gets 856 points here, 110 more than today; one button hides the sidebar for more.</li></ul></div>
-            <div class="gx-card"><h4>What it costs</h4><ul class="cl">
-              <li>It parts from Xcode 27 on the AI, the area you care about most: Xcode moved conversations into the editor.</li>
-              <li>Variables folds away with the bottom area, which the guided layout does (today it hides there with the left column).</li>
-              <li>The editor gets two bars (tabs and the jump bar), and switching projects takes one more click.</li></ul></div>
-          </div>
-          <p class="settled"><b>Settled decisions it changes:</b> the three columns and pane groups (window.md, 2026-11-02); the title bar's capsules, file tabs and six buttons (window.md, 2026-11-06, 2026-11-23, 2026-11-26 question 16); pane size buttons and the middle-column button (window.md, 2026-11-13, 2026-11-26); the editor's one bar (editor-and-kernels.md); the floating panes (look.md, 2026-11-05, kept 2026-11-26), which question 321 replaces in this window. The AI pane keeps its place, header and history.</p>
-        </section>
-      </section>
-      <section data-tab="C. Today's columns, Xcode's toolbar">
-        <section data-question="Q316" data-choice="C">
-          <h3>C. Today's columns under Xcode's toolbar</h3>
-          <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="c"></div></div><figcaption>Today's panes and places in Xcode's way: the left column floats full height, the notebook and the Console sit flat, the AI pane runs edge to edge; the toolbar arranged as Xcode 26's, with the activity in the middle</figcaption></figure>
-          <div class="gx-grid" style="--gx-grid-min:260px">
-            <div class="gx-card"><h4>What moves where</h4><ul class="cl">
-              <li>Toolbar: the project capsules stay (names only), then Run All, Stop and the device-and-kernel picker; what runs shows in the middle; New Conversation joins the column buttons.</li>
-              <li>File tabs move onto the notebook's own bar, where Run All and the kernel were, so it stays one bar.</li>
-              <li>The panes keep their places: columns 1 : 2 : 1, the pane groups, the size buttons. In Xcode's way the left column becomes one floating sidebar, full height with the window's buttons on it, and the AI pane runs edge to edge.</li></ul></div>
-            <div class="gx-card"><h4>What gets better</h4><ul class="cl">
-              <li>The least change: every pane stays where you know it.</li>
-              <li>Run, Stop and what is running are always in the same place.</li></ul></div>
-            <div class="gx-card"><h4>What it costs</h4><ul class="cl">
-              <li>No jump bar and no inspector, and the toolbar is tight beside the wide sidebar.</li>
-              <li>The left column keeps its 373 points even when you only need the notebook.</li></ul></div>
-          </div>
-          <p class="settled"><b>Settled decisions it changes:</b> the title bar's layout (window.md, 2026-11-06 and 2026-11-23): the device capsule joins the kernel picker and the file tabs leave the title bar; Run All and the kernel leave the notebook's bar; the floating panes (look.md, 2026-11-05, kept 2026-11-26), which question 321 replaces in this window.</p>
-        </section>
+        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="today"></div></div><figcaption>Today's window, for comparison: floating panes, three columns 1 : 2 : 1, text tabs and size buttons on every pane.</figcaption></figure>
       </section>
     </gx-tabs>
   </gx-wide>
-  <gx-question tag="Q316" title="Which overall arrangement should the project window have?">
-    <p>One arrangement for the whole window, so pick one; the questions below let you mix its parts. A is the closest copy of Xcode 27, B keeps the AI pane as its own column, C keeps today's panes in their places. A mix is welcome in the note.</p>
-    <gx-choice value="A">A. Xcode's five areas<small>The conversation beside the notebook; an inspector on the right.</small></gx-choice>
-    <gx-choice value="B" recommended>B. Xcode's frame, the AI in its own column<small>Variables beside the Console; the AI pane on the right, full height.</small></gx-choice>
-    <gx-choice value="C">C. Today's columns under Xcode's toolbar<small>Today's panes in their places, in Xcode's toolbar and look.</small></gx-choice>
-  </gx-question>
+  <div class="gx-grid" style="--gx-grid-min:240px">
+    <div class="gx-card"><h4>Title bar</h4><p>As today, with the sidebar button after the window's red, yellow and green buttons, and the open files as tabs after the project. At the right: Home, the Console's and the right column's buttons together, search and the menu.</p></div>
+    <div class="gx-card"><h4>Left column</h4><p>Icon tabs, the way Xcode picks a navigator: Files, Variables, Git, Kernels and Packages. One shows at a time, full height.</p></div>
+    <div class="gx-card"><h4>Middle</h4><p>A jump bar (the file's path; its last part jumps to any cell or heading), the row with Run, the kernel and Save, the editor with line numbers, and the Console under it with a fold button.</p></div>
+    <div class="gx-card"><h4>Right column</h4><p>Icon tabs for AI, Plots, Viewer and Help. Plots shows the current plot in a card, with zoom, fill and pop-out, and the earlier plots as thumbnails.</p></div>
+    <div class="gx-card"><h4>Flat panes</h4><p>Nothing floats: the three columns meet edge to edge, split by thin lines. The editor and the Console are solid; the side columns are the window's glass.</p></div>
+  </div>
+  <div class="gx-callout">Drawn with Sandhill's own icons. Two have none yet: Plots' chart is drawn in Lucide's style, the family Sandhill's controls come from, and Viewer's eye is today's "Share what I'm looking at" icon, so one of them would get a new drawing. A picked icon tab is raised and keeps the text colour (your picture's blue icon isn't followed), because Sandhill never colours an icon with the accent.</div>
 
-  <h2>A guided analysis in B</h2>
-  <p class="how">The same rules as today's guided layout, in B's frame: the Guide is the pinned first tab (no ×), the left sidebar starts hidden, the bottom area (Variables, Console, Terminal and Jobs) starts folded to its bars, and the AI pane is on the right when an agent is signed in. With the sidebar hidden nothing floats: the editor runs from the window's left edge. View → Full Layout opens the sidebar and the bottom area. Run All is faint while the Guide is in front, since each step has its own Run and Continue; the picker shows the R the Guide uses.</p>
-  <gx-wide size="full">
-    <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="guided"></div></div><figcaption>A single-cell analysis in R, on its Marker genes step (example data, human PBMC)</figcaption></figure>
-  </gx-wide>
-
-  <h2>Where the AI pane goes</h2>
-  <p class="how">The AI pane in each place, as a quarter-size map of the window. The highlighted area is the AI.</p>
-  <gx-wide><div class="gx-options" style="--gx-option-min:380px">
-    <section data-question="Q317" data-choice="own column">
-      <h3>a. Its own column, on the right <span class="gx-ribbon">Recommended</span></h3>
-      <div class="gx-frame"><div data-draw="map-ai-col"></div></div>
-      <p class="how">Where it is today (B and C). Always on screen; the notebook keeps its width; a conversation could later also open as a tab for a long review.</p>
+  <h2>Where Variables goes</h2>
+  <p class="how">Your picture's left column has five icon tabs: a folder, a list, a branch, a chip and a box. I read them as Files, Variables, Git, Kernels and Packages. That gives every pane of today's left column a place, since Help, Plots and Viewer move right. Variables could also live elsewhere:</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:560px">
+    <section data-question="Q322" data-choice="left list tab">
+      <h3>a. The list tab on the left <span class="gx-ribbon">Recommended</span></h3>
+      <div class="gx-frame"><div data-draw="q22a"></div></div>
+      <p class="how">Files, Variables, Git, Kernels, Packages. Variables stays next to Files as today, full height for a big object.</p>
     </section>
-    <section data-question="Q317" data-choice="in the editor">
-      <h3>b. In the editor, beside the notebook</h3>
-      <div class="gx-frame"><div data-draw="map-ai-editor"></div></div>
-      <p class="how">Xcode 27's way (A): a pane or a tab of the editor, with the list of conversations in the left sidebar. Hidden whenever another file takes that pane.</p>
+    <section data-question="Q322" data-choice="right column tab">
+      <h3>b. A tab of the right column</h3>
+      <div class="gx-frame"><div data-draw="q22b"></div></div>
+      <p class="how">Beside AI, Plots, Viewer and Help. The left list icon then becomes the file's outline.</p>
     </section>
-    <section data-question="Q317" data-choice="left sidebar">
-      <h3>c. In the left sidebar</h3>
-      <div class="gx-frame"><div data-draw="map-ai-left"></div></div>
-      <p class="how">Xcode 26's way: the conversation takes the left sidebar's place, and Files sits behind a button. Narrow, and Files and the AI never show together.</p>
+    <section data-question="Q322" data-choice="beside the console">
+      <h3>c. Beside the Console</h3>
+      <div class="gx-frame"><div data-draw="q22c"></div></div>
+      <p class="how">A tab of the Console panel, as Xcode shows variables beside its console. It hides while the Console is folded.</p>
     </section>
   </div></gx-wide>
-  <gx-question tag="Q317" title="Where should the AI pane live?">
-    <p>The AI pane has one home, so the choices exclude each other. I recommend its own column: it stays on screen whatever the editor shows, and the notebook keeps its width. b is the closest copy of Xcode.</p>
-    <gx-choice value="own column" recommended>a. Its own column, on the right</gx-choice>
-    <gx-choice value="in the editor">b. In the editor, beside the notebook</gx-choice>
-    <gx-choice value="left sidebar">c. In the left sidebar</gx-choice>
+  <gx-question tag="Q322" title="What are the left column's icon tabs, and where does Variables go?">
+    <p>One place for Variables, so pick one. I recommend a: Variables stays next to Files, as it is today, and each of the five icons opens one pane.</p>
+    <gx-choice value="left list tab" recommended>a. The list tab on the left</gx-choice>
+    <gx-choice value="right column tab">b. A tab of the right column</gx-choice>
+    <gx-choice value="beside the console">c. Beside the Console</gx-choice>
   </gx-question>
 
-  <h2>What goes in the toolbar</h2>
-  <p class="how">Each row is one change, drawn at real size. A row you leave unpicked keeps today's way.</p>
-  <div data-question="Q318">
-    <article data-pick="run and stop" data-recommended>
-      <h4>Run All and Stop at the toolbar's left</h4>
-      <p>▶ runs the document in front (Run All for a notebook, the whole file for a script); ■ stops what it is running. They leave the notebook's bar.</p>
-      <div class="gx-frame"><div data-draw="pc-run"></div></div>
+  <h2>Terminal and Jobs</h2>
+  <p class="how">Your picture's Console panel has only its name and a fold button. Today Terminal and Jobs are tabs beside the Console.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:600px">
+    <section data-question="Q323" data-choice="console header tabs">
+      <h3>a. Tabs in the Console's header <span class="gx-ribbon">Recommended</span></h3>
+      <div class="gx-frame"><div data-draw="q23a"></div></div>
+      <p class="how">Console, Terminal and Jobs, as today. The Console's own kernel picker and tools sit at the header's right, and the fold button folds all three.</p>
+    </section>
+    <section data-question="Q323" data-choice="terminal tab and jobs left">
+      <h3>b. Terminal as a file tab, Jobs on the left</h3>
+      <div class="gx-frame"><div data-draw="q23b"></div></div>
+      <p class="how">A Terminal opens beside the files in the title bar; Jobs becomes a sixth icon tab on the left.</p>
+    </section>
+    <section data-question="Q323" data-choice="right column tabs">
+      <h3>c. Both in the right column</h3>
+      <div class="gx-frame"><div data-draw="q23c"></div></div>
+      <p class="how">Terminal and Jobs become right-column tabs, beside AI, Plots, Viewer and Help.</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q323" title="Where should Terminal and Jobs go?">
+    <p>Pick one: the choices place both at once. I recommend a: nothing to relearn, and the panel's fold button keeps all three out of the way.</p>
+    <gx-choice value="console header tabs" recommended>a. Tabs in the Console's header</gx-choice>
+    <gx-choice value="terminal tab and jobs left">b. Terminal as a file tab, Jobs on the left</gx-choice>
+    <gx-choice value="right column tabs">c. Both in the right column</gx-choice>
+  </gx-question>
+
+  <h2>The right column's tabs</h2>
+  <p class="how">Each row is one tab, drawn in its place in the right column's header. Pick the tabs the column should have, in the order listed.</p>
+  <div data-question="Q324">
+    <article data-pick="AI" data-recommended>
+      <h4>AI</h4>
+      <p>Conversations with Claude Code and Codex, as the first tab. The cost: while Plots or Help shows, the conversation is hidden, so a dot on the AI tab says when an agent is working or waiting for you.</p>
+      <div class="gx-frame"><div data-draw="q24ai"></div></div>
     </article>
-    <article data-pick="device and kernel picker" data-recommended>
-      <h4>One picker for the device and the kernel</h4>
-      <p>Like Xcode's run destination: the device's part opens today's device menu (rings first); the kernel's part opens the kernel picker for the document in front. The Console keeps its own picker for the file it is bound to.</p>
-      <div class="gx-frame"><div data-draw="pc-dest"></div></div>
+    <article data-pick="Plots" data-recommended>
+      <h4>Plots</h4>
+      <p>The current plot in a card, with zoom, fill and pop-out, and the earlier plots as thumbnails under it.</p>
+      <div class="gx-frame"><div data-draw="q24plots"></div></div>
     </article>
-    <article data-pick="activity under the name" data-recommended>
-      <h4>What is running, under the project's name</h4>
-      <p>The cell running and for how long, jobs, and Restricted when the folder isn't trusted, as Xcode 27 shows build progress under the window's title.</p>
-      <div class="gx-frame"><div data-draw="pc-title"></div></div>
+    <article data-pick="Viewer" data-recommended>
+      <h4>Viewer</h4>
+      <p>Web pages, reports and widgets, such as an HTML report or a MultiQC page.</p>
+      <div class="gx-frame"><div data-draw="q24viewer"></div></div>
     </article>
-    <article data-pick="new conversation" data-recommended>
-      <h4>New Conversation, with the agents' state</h4>
-      <p>In the middle, as in Xcode 27. Beside it, a conversation that needs you ("Codex waiting for you"), or a spinner while one works; a click goes to it.</p>
-      <div class="gx-frame"><div data-draw="pc-conv"></div></div>
+    <article data-pick="Help" data-recommended>
+      <h4>Help</h4>
+      <p>R and Python documentation for the word under the cursor, or for a ? typed in the Console.</p>
+      <div class="gx-frame"><div data-draw="q24help"></div></div>
     </article>
-    <article data-pick="file tabs in the editor" data-recommended>
-      <h4>File tabs on the editor, with a jump bar</h4>
-      <p>The open files leave the title bar's capsule for the editor's own tabs (the Guide pinned first). Under them, the jump bar: the file's path, and a last part that jumps to any cell or heading.</p>
-      <div class="gx-frame"><div data-draw="pc-tabs"></div></div>
-    </article>
-    <article data-pick="area buttons at both ends" data-recommended>
-      <h4>Area buttons at both ends</h4>
-      <p>The left sidebar's button on the sidebar (at the toolbar's left while it's hidden), the AI pane's at the right end, and the bottom area's at the end of its own bar. Hiding the editor moves to the View menu.</p>
-      <div class="gx-frame"><div data-draw="pc-areas"></div></div>
-    </article>
-    <article data-pick="projects in a menu" data-recommended>
-      <h4>Other projects in a menu on the project's name</h4>
-      <p>Replaces the project capsules. The cost, plainly: switching takes two clicks instead of one, and a project's attention dot moves into the menu (with one dot on the name). Recommended because the name now carries the activity line.</p>
-      <div class="gx-frame"><div data-draw="pc-projects"></div></div>
+    <article data-pick="Outline">
+      <h4>Outline</h4>
+      <p>The file in front's headings, cells and functions as a list. Not recommended: the jump bar's last part already opens the same list.</p>
+      <div class="gx-frame"><div data-draw="q24outline"></div></div>
     </article>
   </div>
-  <gx-question tag="Q318" multiple title="Which of these should the toolbar have?">
-    <p>Pick as many as you like; each row is independent. Home, search and the menu stay at the right end either way.</p>
+  <gx-question tag="Q324" multiple title="Which tabs should the right column have?">
+    <p>Pick any; a row left unpicked leaves that tab out.</p>
   </gx-question>
 
-  <h2>The side panes</h2>
-  <p class="how">Which panes share the left sidebar, the right one and the bottom area. The highlighted areas are the side panes.</p>
+  <h2>The Run, kernel and Save row</h2>
+  <p class="how">Drawn at real size, 766 points wide.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min:820px">
+    <section data-question="Q325" data-choice="own row">
+      <h3>a. Its own row under the jump bar <span class="gx-ribbon">Recommended</span></h3>
+      <div class="gx-frame"><div data-draw="q25a"></div></div>
+      <p class="how">As in your picture, and like today's editor bar: Run on the left, the kernel in the middle, Save on the right.</p>
+    </section>
+    <section data-question="Q325" data-choice="in the jump bar">
+      <h3>b. Joined to the jump bar</h3>
+      <div class="gx-frame"><div data-draw="q25b"></div></div>
+      <p class="how">One row instead of two, so 30 more points for code; a long path and the kernel's name then share the row.</p>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q325" title="Should Run, the kernel and Save keep their own row?">
+    <p>Pick one. I recommend a, as drawn: each control keeps its place whatever the path's length.</p>
+    <gx-choice value="own row" recommended>a. Its own row under the jump bar</gx-choice>
+    <gx-choice value="in the jump bar">b. Joined to the jump bar</gx-choice>
+  </gx-question>
+
+  <h2>Column widths</h2>
+  <p class="how">The whole window at a quarter of its size, with each column's width in points.</p>
   <gx-wide><div class="gx-options" style="--gx-option-min:380px">
-    <section data-question="Q319" data-choice="xcode split">
-      <h3>a. Xcode's split</h3>
-      <div class="gx-frame"><div data-draw="map-side-a"></div></div>
-      <p class="how">What you browse on the left (Files, Git, Kernels, Packages, conversations); what you look at on the right (Variables, Help, Plots, Viewer). As in A.</p>
+    <section data-question="Q326" data-choice="one two one">
+      <h3>a. 1 : 2 : 1, as today <span class="gx-ribbon">Recommended</span></h3>
+      <div class="gx-frame"><div data-draw="q26a"></div></div>
+      <p class="how">As in your picture: 372, 766 and 372 points here.</p>
     </section>
-    <section data-question="Q319" data-choice="by kind">
-      <h3>b. By kind, Variables by the Console <span class="gx-ribbon">Recommended</span></h3>
-      <div class="gx-frame"><div data-draw="map-side-b"></div></div>
-      <p class="how">The left sidebar: what you browse above, what you look at below. Variables sits beside the Console whose kernel it shows. As in B.</p>
+    <section data-question="Q326" data-choice="one three one">
+      <h3>b. Narrower sides, 1 : 3 : 1</h3>
+      <div class="gx-frame"><div data-draw="q26b"></div></div>
+      <p class="how">302, 906 and 302 points: more room for code, less for the plot and the conversation.</p>
     </section>
-    <section data-question="Q319" data-choice="today's groups">
-      <h3>c. Today's two groups</h3>
-      <div class="gx-frame"><div data-draw="map-side-c"></div></div>
-      <p class="how">Variables, Kernels, Help, Packages over Files, Git, Plots, Viewer, as today. As in C.</p>
+    <section data-question="Q326" data-choice="fixed sides">
+      <h3>c. Fixed side widths</h3>
+      <div class="gx-frame"><div data-draw="q26c"></div></div>
+      <p class="how">The left 260 and the right 340 on every screen; the editor takes the rest (910 here).</p>
     </section>
   </div></gx-wide>
-  <gx-question tag="Q319" title="How should the side panes be grouped?">
-    <p>One grouping, so pick one. I recommend b: what you browse and what you look at each get their half of the sidebar, and Variables sits beside the Console it follows.</p>
-    <gx-choice value="xcode split">a. Xcode's split</gx-choice>
-    <gx-choice value="by kind" recommended>b. By kind, Variables by the Console</gx-choice>
-    <gx-choice value="today's groups">c. Today's two groups</gx-choice>
+  <gx-question tag="Q326" title="How wide should the columns be?">
+    <p>Pick one. Either way the edges drag, and the widths are remembered per project, as today. I recommend a: it is your picture's and today's proportion.</p>
+    <gx-choice value="one two one" recommended>a. 1 : 2 : 1, as today</gx-choice>
+    <gx-choice value="one three one">b. Narrower sides, 1 : 3 : 1</gx-choice>
+    <gx-choice value="fixed sides">c. Fixed side widths</gx-choice>
   </gx-question>
 
-  <h2>The bottom area</h2>
-  <p class="how">Drawn at real size, 850 points wide, flat and solid as in B. Folded, each keeps its bar, as Xcode keeps its debug bar.</p>
-  <gx-wide><div class="gx-options" style="--gx-option-min:900px">
-  <section data-question="Q320" data-choice="console only">
-    <h3>a. Console, Terminal and Jobs across the editor</h3>
-    <div class="gx-frame"><div data-draw="bot-a"></div></div>
-    <p class="how">Today's bottom area, with Xcode 27's branch at the right of its bar.</p>
-  </section>
-  <section data-question="Q320" data-choice="variables beside console">
-    <h3>b. Variables beside the Console <span class="gx-ribbon">Recommended</span></h3>
-    <div class="gx-frame"><div data-draw="bot-b"></div></div>
-    <p class="how">Xcode's variables view and console. See what each line made while you type the next one.</p>
-  </section>
-  </div></gx-wide>
-  <gx-question tag="Q320" title="What should the bottom area hold?">
-    <p>Pick one. Variables already shows the Console's kernel (editor-and-kernels.md, 2026-11-13), so the two sit well together; the price is a narrower Console.</p>
-    <gx-choice value="console only">a. Console, Terminal and Jobs across the editor</gx-choice>
-    <gx-choice value="variables beside console" recommended>b. Variables beside the Console</gx-choice>
+  <h2>How columns hide</h2>
+  <p class="how">Each row is one way; they can work together.</p>
+  <div data-question="Q327">
+    <article data-pick="sidebar button" data-recommended>
+      <h4>The sidebar button hides the left column</h4>
+      <p>Right after the window's red, yellow and green buttons, as in your picture and in Xcode.</p>
+      <div class="gx-frame"><div data-draw="q27a"></div></div>
+    </article>
+    <article data-pick="capsule buttons" data-recommended>
+      <h4>The two buttons at the right hide the Console and the right column</h4>
+      <p>Together in one capsule, as in your picture.</p>
+      <div class="gx-frame"><div data-draw="q27b"></div></div>
+    </article>
+    <article data-pick="console fold" data-recommended>
+      <h4>The Console's chevron folds it to its header</h4>
+      <p>The editor takes the room, and a click on the header brings the Console back.</p>
+    </article>
+    <article data-pick="drag to hide" data-recommended>
+      <h4>Dragging a column past its narrowest hides it</h4>
+      <p>Each edge drags; past the narrowest width, the column hides, as in Xcode.</p>
+    </article>
+    <article data-pick="narrow window">
+      <h4>A narrow window hides the side columns by itself</h4>
+      <p>The right column first, then the left, and they come back as the window widens. Not recommended: panes that move on their own can surprise.</p>
+    </article>
+  </div>
+  <gx-question tag="Q327" multiple title="How should columns hide?">
+    <p>Pick any. Today the title bar's three column buttons and each pane's size buttons do this; your picture has neither the size buttons nor a button for the middle column.</p>
   </gx-question>
 
-  <h2>Where today's pieces go</h2>
+  <h2>Settled decisions this design changes</h2>
   <div class="tblwrap"><table class="tbl">
-    <thead><tr><th>Today</th><th>A</th><th>B</th><th>C</th></tr></thead>
+    <thead><tr><th>Settled decision</th><th>In this design</th></tr></thead>
     <tbody>
-      <tr><td>This Mac's capsule (its menu with the rings, its dots)</td><td>First half of the device-and-kernel picker; menu and dots unchanged</td><td>As A</td><td>As A</td></tr>
-      <tr><td>Restricted</td><td>Under the project's name, with the lock</td><td>As A</td><td>In the activity in the middle</td></tr>
-      <tr><td>Project capsules and +</td><td>A menu on the project's name</td><td>As A</td><td>Capsules stay, names only</td></tr>
-      <tr><td>File tabs and the Guide tab</td><td>The editor's tabs, the Guide pinned first</td><td>As A</td><td>The notebook's own bar</td></tr>
-      <tr><td>Home, search, the menu</td><td>Toolbar, right end</td><td>As A</td><td>As A</td></tr>
-      <tr><td>The three column buttons</td><td>Sidebar's on the sidebar, inspector's at the right, the bottom area's on its bar; Hide Editor in the View menu</td><td>As A, the AI pane's at the right</td><td>Kept</td></tr>
-      <tr><td>Run All and the kernel picker</td><td>Toolbar ▶ ■ and the picker</td><td>As A</td><td>As A</td></tr>
-      <tr><td>Suggest, wrap, Save, outline</td><td>The jump bar; the outline is its last part</td><td>As A</td><td>Kept on the notebook's bar</td></tr>
-      <tr><td>The Console's bar and its own picker</td><td>Kept, with the branch</td><td>Kept, beside Variables</td><td>Kept</td></tr>
-      <tr><td>The AI pane's name, +, history, maximize</td><td>A tab; + is New Conversation; history in the sidebar</td><td>Kept, and New Conversation in the toolbar</td><td>As B</td></tr>
-      <tr><td>Pane size buttons</td><td>Area buttons, dragging, View → Show Editor Only</td><td>As A; the AI pane keeps maximize</td><td>Kept</td></tr>
-      <tr><td>The notices at the bottom right</td><td>Kept</td><td>Kept</td><td>Kept</td></tr>
-      <tr><td>Every pane a rounded card floating on the glass</td><td>Only the left sidebar floats; the editor and the area under it sit flat; the inspector runs edge to edge</td><td>As A, with the AI pane edge to edge</td><td>As A: the left column floats, the AI pane runs edge to edge</td></tr>
+      <tr><td>Three columns 1 : 2 : 1 and the pane groups (window.md, 2026-11-02)</td><td><span class="chg">Changes</span>: the left column holds Files, Variables, Git, Kernels and Packages as icon tabs; Help, Plots and Viewer move right; the widths are question 326</td></tr>
+      <tr><td>The AI pane is the right column, shown by default (window.md, 2026-11-02, 2026-11-19)</td><td><span class="chg">Changes</span>: the AI is the right column's first tab, beside Plots, Viewer and Help</td></tr>
+      <tr><td>Floating panes on the glass, the editor solid (look.md, 2026-11-05; kept 2026-11-26)</td><td><span class="chg">Changes</span>: flat columns, edge to edge; nothing floats</td></tr>
+      <tr><td>Pane tabs are text pills in a track (look.md, 2026-11-14)</td><td><span class="chg">Changes</span>: the side columns use icon tabs; the Console's header keeps text tabs</td></tr>
+      <tr><td>Size buttons on every pane bar, always shown (window.md, 2026-11-13, 2026-11-26)</td><td><span class="chg">Changes</span>: none in your picture; question 327</td></tr>
+      <tr><td>The title bar's buttons: Home, three column buttons, search, menu (window.md, 2026-11-26, question 16)</td><td><span class="chg">Changes</span>: the sidebar button moves after the window's buttons, the middle column's button goes, and the Console's and right column's buttons share a capsule</td></tr>
+      <tr><td>Open files inside the active project's capsule (window.md, 2026-11-06)</td><td><span class="chg">Changes</span>: the files are tabs of their own, after the project's capsule</td></tr>
+      <tr><td>The editor's one bar for its actions (editor-and-kernels.md, The editor)</td><td><span class="chg">Changes</span>: a jump bar above the Run row (question 325)</td></tr>
+      <tr><td>Console, Terminal and Jobs under the editor (window.md, 2026-11-02)</td><td><span class="part">Partly</span>: the Console stays; Terminal and Jobs are question 323</td></tr>
+      <tr><td>Guided layout (window.md, 2026-11-21 to 2026-11-23)</td><td><span class="part">Adapted</span>: the left column hidden, the Console folded, the AI tab open</td></tr>
+      <tr><td>One icon, one meaning (look.md, 2026-11-26)</td><td><span class="part">Needs care</span>: the chip means Manage Resources today, the box R and Python, the eye "Share what I'm looking at"</td></tr>
+      <tr><td>The accent is never an icon's colour (look.md, 2026-11-26)</td><td><span class="kept">Kept</span>: a picked icon tab is raised, its icon in the text colour</td></tr>
+      <tr><td>The device capsule and its menu; no status bar (window.md, 2026-11-23)</td><td><span class="kept">Kept</span></td></tr>
     </tbody>
   </table></div>
-
-  <h2>Settled decisions each direction changes</h2>
-  <div class="tblwrap"><table class="tbl">
-    <thead><tr><th>Settled decision</th><th>A</th><th>B</th><th>C</th></tr></thead>
-    <tbody>
-      <tr><td>Three columns 1 : 2 : 1 and the pane groups (window.md, 2026-11-02)</td><td><span class="chg">Changes</span></td><td><span class="chg">Changes</span></td><td><span class="kept">Kept</span></td></tr>
-      <tr><td>The AI pane is the right column, shown by default, with its name as plain text (window.md)</td><td><span class="chg">Changes</span></td><td><span class="kept">Kept</span></td><td><span class="kept">Kept</span></td></tr>
-      <tr><td>Title bar: the device capsule, one capsule per project with its open files, and + (window.md, 2026-11-06, 2026-11-23)</td><td><span class="chg">Changes</span></td><td><span class="chg">Changes</span></td><td><span class="part">Partly</span>: capsules stay, files move</td></tr>
-      <tr><td>The title bar's six buttons: Home, three column buttons, search, menu (window.md, 2026-11-26, question 16)</td><td><span class="chg">Changes</span></td><td><span class="chg">Changes</span></td><td><span class="part">Partly</span>: New Conversation joins</td></tr>
-      <tr><td>Size buttons on every pane bar, always shown (window.md, 2026-11-13, 2026-11-26)</td><td><span class="chg">Changes</span></td><td><span class="chg">Changes</span></td><td><span class="kept">Kept</span></td></tr>
-      <tr><td>The middle-column button hides the editor (window.md, 2026-11-13)</td><td><span class="chg">To the View menu</span></td><td><span class="chg">To the View menu</span></td><td><span class="kept">Kept</span></td></tr>
-      <tr><td>The editor's one bar for its actions and size buttons (editor-and-kernels.md, The editor)</td><td><span class="chg">Changes</span></td><td><span class="chg">Changes</span></td><td><span class="kept">Kept</span>: tabs join it</td></tr>
-      <tr><td>Run All and the kernel picker on the notebook's bar (cells.rs)</td><td><span class="chg">Toolbar</span></td><td><span class="chg">Toolbar</span></td><td><span class="chg">Toolbar</span></td></tr>
-      <tr><td>Guided layout: the Guide first, the left hidden, the Console folded, the AI on the right (window.md, 2026-11-21 to 2026-11-23)</td><td><span class="part">Adapted</span></td><td><span class="part">Adapted</span>: Variables folds too</td><td><span class="kept">Kept</span></td></tr>
-      <tr><td>Floating panes on the glass, the editor solid (look.md, 2026-11-05; kept 2026-11-26)</td><td><span class="chg">Changes</span>: only the sidebar floats (question 321)</td><td><span class="chg">Changes</span>: only the sidebar floats (question 321)</td><td><span class="chg">Changes</span>: only the sidebar floats (question 321)</td></tr>
-      <tr><td>The title bar's file tabs, their close button and sliding pill (look.md, 2026-11-26)</td><td><span class="chg">To the editor</span></td><td><span class="chg">To the editor</span></td><td><span class="chg">To the editor</span></td></tr>
-      <tr><td>Conversation history inside the AI pane (agents.md, 2026-11-26)</td><td><span class="chg">To the sidebar</span></td><td><span class="kept">Kept</span></td><td><span class="kept">Kept</span></td></tr>
-      <tr><td>No status bar (window.md, 2026-11-23)</td><td><span class="kept">Kept</span></td><td><span class="kept">Kept</span></td><td><span class="kept">Kept</span></td></tr>
-    </tbody>
-  </table></div>
-
-  <h2>What I read</h2>
-  <ul class="src">
-    <li>Apple Developer, releases: Xcode 27 (Sept 14, 2026), 27.1 (Oct 15), 27.2 (Oct 29), 27.3 beta 2 (Nov 16): <a href="https://developer.apple.com/news/releases/">developer.apple.com/news/releases</a></li>
-    <li>Xcode 27 release notes (the coding assistant "moved out of the navigator into the editor area"; New Conversation in the toolbar): <a href="https://developer.apple.com/documentation/xcode-release-notes/xcode-27-release-notes">Xcode 27 release notes</a>, <a href="https://developer.apple.com/documentation/xcode-release-notes/xcode-27_1-release-notes">27.1</a>, <a href="https://developer.apple.com/documentation/xcode-release-notes/xcode-27_2-release-notes">27.2</a></li>
-    <li>WWDC26, What's new in Xcode 27 (the toolbar, activity under the title, the branch picker in the bottom bar, conversations as editors): <a href="https://developer.apple.com/videos/play/wwdc2026/258/">session 258</a>, and Apple's guide <a href="https://developer.apple.com/wwdc26/guides/xcode/">What's new in Xcode</a></li>
-    <li>WWDC26, Xcode, agents, and you (transcript and artifacts side by side, the next-conversation button): <a href="https://developer.apple.com/videos/play/wwdc2026/259/">session 259</a></li>
-    <li>Apple's article Writing code with intelligence in Xcode (the Coding Assistant button above the navigator, ⌘0): <a href="https://developer.apple.com/documentation/xcode/writing-code-with-intelligence-in-xcode">developer.apple.com</a></li>
-    <li>WWDC25, Build an AppKit app with the new design (sidebars float as glass; inspectors are edge-to-edge glass; toolbar items grouped on glass): <a href="https://developer.apple.com/videos/play/wwdc2025/310/">session 310</a>; What's new in Xcode 26 (start page, pinned tabs): <a href="https://developer.apple.com/videos/play/wwdc2025/247/">session 247</a></li>
-    <li>Human Interface Guidelines for macOS: <a href="https://developer.apple.com/design/human-interface-guidelines/sidebars">Sidebars</a>, <a href="https://developer.apple.com/design/human-interface-guidelines/toolbars">Toolbars</a>, <a href="https://developer.apple.com/design/human-interface-guidelines/windows">Windows</a>, <a href="https://developer.apple.com/design/human-interface-guidelines/split-views">Split views</a>, <a href="https://developer.apple.com/design/human-interface-guidelines/materials">Materials</a></li>
-    <li>Apple Newsroom, June 8, 2026 (Xcode 27's agents and Device Hub): <a href="https://www.apple.com/newsroom/2026/06/apple-aids-app-development-with-new-intelligence-frameworks-and-advanced-tools/">apple.com/newsroom</a></li>
-  </ul>
-  <p class="how">The plan beside this page: docs/design/xcode-layout-plan.md. No app code was changed.</p>
+  <p class="how">This design replaces the Xcode-style directions A, B and C and their questions 316 to 320; they stay in the plan beside this page (docs/design/xcode-layout-plan.md) as history. No app code was changed.</p>
 </gx-questions>
+
 <script>
 (function () {
   'use strict';
@@ -772,7 +777,7 @@
     s += '<rect x="492" y="174" width="106" height="11" fill="url(#redg)" stroke="#000" stroke-width=".5"/>';
     return s + '</symbol>';
   }
-  document.getElementById('plotdefs').innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><defs>' + umapFig() + umapOne() + umapClu() + dotFig('dotfig', 0) + dotFig('dotfig1', 1) + '</defs></svg>';
+  document.getElementById('plotdefs').innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><defs>' + umapFig() + umapOne() + umapClu() + dotFig('dotfig', 0) + dotFig('dotfig1', 1) + seuDot() + fScatter() + '</defs></svg>';
   function useFig(id, vw, vh, style) { return '<svg class="plot" viewBox="0 0 ' + vw + ' ' + vh + '" style="' + style + '" aria-hidden="true"><use href="#' + id + '" width="' + vw + '" height="' + vh + '"/></svg>'; }
 
   /* ---------- Parts ---------- */
@@ -901,7 +906,7 @@
     return '<div class="ai">' + strip + '<div class="tx">' + (o.body || conv()) + '</div>' + box(o.codex) + ALLOW + '</div>';
   }
 
-  /* ---------- Whole windows ---------- */
+  /* ---------- Today's window ---------- */
   function winToday() {
     var tb = '<div class="tb31">' + '<span class="lights"><i></i><i></i><i></i></span>' +
       '<span class="capx">' + ic('device.mac') + '<span>This Mac</span>' + dot('ok') + '</span>' +
@@ -918,51 +923,7 @@
       '<div class="col" style="flex:1"><div class="pane ed" style="flex:585 1 0">' + edStrip + notebook(746, 557) + '</div><div class="pane" style="flex:316 1 0">' + consolePane({ today: 1, plotH: 196 }) + '</div></div>' +
       '<div class="col" style="width:373px;flex:none"><div class="pane" style="flex:1">' + aiPane() + '</div></div></div></div>';
   }
-  function navPane(kind) {
-    var head = '<div class="navhead">' + LIGHTS + (kind === 'a' ? '<span class="cb bad">' + ic('chat', 's16') + '<span class="bdot"></span></span>' : '') + (kind === 'c' ? '' : cb('layout.left.on', 'on')) + '</div>';
-    var foot = '<div class="navfoot">' + ib('add') + '<span class="fld">' + ic('filter', 's12') + 'Filter</span>' + ib('sort') + '</div>';
-    if (kind === 'a') return '<div class="pane nav">' + head + '<div class="strip">' + track(['Files', 'Git', 'Kernels', 'Packages'], 'Files') + '</div>' + FILEROWS + '<div class="flex"></div>' + foot + '</div>';
-    if (kind === 'c') return '<div class="pane nav wide">' + head +
-      '<div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Variables') + '<span class="flex"></span>' + pb() + '</div><div class="grp">' + varsBody(true) + '</div>' +
-      '<div class="strip top">' + track(['Files', 'Git', 'Plots', 'Viewer'], 'Files') + '<span class="flex"></span>' + ib('sort') + ib('add') + ib('refresh') + pb() + '</div><div class="grp">' + FILEROWS + '</div></div>';
-    return '<div class="pane nav">' + head + '<div class="strip">' + track(['Files', 'Git', 'Packages', 'Kernels'], 'Files') + '</div>' + FILEROWS + '<div class="flex"></div>' + foot +
-      '<div class="strip">' + track(['Plots', 'Viewer', 'Help'], 'Plots') + '<span class="flex"></span>' + ib('zoom') + ib('share') + '</div>' +
-      '<div class="plotbox" style="flex:none;height:300px">' + useFig('umapone', 380, 240, 'width:236px') + '</div></div>';
-  }
-  // Xcode's way (question 321): the sidebar floats; the editor and the bottom area are flat and
-  // solid; the right column runs edge to edge.
-  function flatWin(o) {
-    return '<div class="mk win xw" data-w="1512">' + (o.nav || '') + '<div class="main">' + o.tb +
-      '<div class="flatrow' + (o.nav ? '' : ' edge') + '"><div class="fcol">' + o.center + '</div>' +
-      '<div class="fpane rcol" style="width:' + o.rightW + 'px">' + o.right + '</div></div></div></div>';
-  }
-  function winA() {
-    var nb = '<div class="fpane ed" style="flex:1"><div class="strip">' + docTabs() + '</div>' + jump(true) + notebook(556, 531) + '</div>';
-    var cvTabs = '<span class="track"><span class="tab on x">' + fi('claude', 's12') + 'Name the PBMC clusters<span class="xc">' + ic('close', 's10') + '</span></span><span class="tab">' + ic('codex', 's12') + 'QC cutoffs<span class="waitdot"></span></span></span>';
-    var cv = '<div class="fpane ed" style="width:379px;flex:none"><div class="strip">' + cvTabs + '</div><div class="ai"><div class="tx end">' + conv(true) + '</div>' + box() + ALLOW + '</div></div>';
-    var insp = '<div class="strip">' + track(['Variables', 'Help', 'Plots', 'Viewer'], 'Variables') + '</div>' + varsBody(false);
-    return flatWin({ nav: navPane('a'), tb: tbX(RUNNING), rightW: 300, right: insp,
-      center: '<div class="fsplit" style="flex:583 1 0">' + nb + cv + '</div><div class="fpane bot" style="flex:315 1 0">' + consolePane({ branch: 1, plotH: 196 }) + '</div>' });
-  }
-  function winB() {
-    var ed = '<div class="fpane ed" style="flex:583 1 0"><div class="strip">' + docTabs() + '</div>' + jump() + notebook(856, 531) + '</div>';
-    var vars = '<div class="fpane bot" style="width:330px;flex:none"><div class="strip"><span class="ptitle">Variables</span><span class="flex"></span>' + ib('data.import') + ib('refresh') + '</div>' + varsBody(false) + '</div>';
-    var cons = '<div class="fpane bot" style="flex:1">' + consolePane({ narrow: 1, sessW: 170, plotH: 196 }) + '</div>';
-    return flatWin({ nav: navPane('b'), tb: tbX(RUNNING), rightW: 380, right: aiPane(),
-      center: ed + '<div class="fsplit bot" style="flex:315 1 0">' + vars + cons + '</div>' });
-  }
-  function winC() {
-    var caps = '<span class="capx proj">' + fi('project') + '<span class="pn ell">sandhill-sample</span><span class="xc">' + ic('close', 's12') + '</span></span>' +
-      '<span class="capx proj off">' + fi('project') + '<span class="pn ell">pbmc-3-samples</span></span>' + cb('add');
-    var tb = '<div class="tb46 flow tight">' + caps + runStop({}) + dest() + '<span class="sp"></span>' +
-      '<span class="actv"><span class="spin"></span><span class="ell">Running cell 9 · 8s</span></span><span class="sp"></span>' +
-      cb('edit.compose') + '<span class="cgrp">' + cb('layout.left.on', 'on') + cb('layout.middle.on', 'on') + cb('layout.right.on', 'on') + '</span>' + cb('welcome') + RIGHT3 + '</div>';
-    var edStrip = '<div class="strip">' + docTabs() + '<span class="flex"></span>' + ib('sparkle.ai') + '<span class="tl2">' + ic('sparkle') + 'Suggest</span>' + ib('editor.wrap') + '<span class="tl2 fa">' + ic('doc.save') + 'Save</span>' + ib('outline') + pb() + '</div>';
-    return flatWin({ nav: navPane('c'), tb: tb, rightW: 373, right: aiPane(),
-      center: '<div class="fpane ed" style="flex:583 1 0">' + edStrip + notebook(752, 555) + '</div><div class="fpane bot" style="flex:315 1 0">' + consolePane({ today: 1, plotH: 196 }) + '</div>' });
-  }
-
-  /* ---------- The guided analysis in B ---------- */
+  /* ---------- The guided analysis ---------- */
   var STEPS = [['done', 'Your samples', '3 samples · 8,113 cells'], ['done', 'Quality check', '7,402 cells kept'], ['done', 'Clusters', '7 clusters'],
     ['done', 'Marker genes', 'Top genes of 7 clusters', 1], ['todo', 'Name the clusters', 'Name each cluster'], ['todo', 'Compare conditions', 'Waits for the names'],
     ['todo', 'Pathways', 'Waits for the comparison'], ['todo', 'Report', 'Figures, tables and methods']];
@@ -989,87 +950,199 @@
       '<p>No cluster mixes T-cell and monocyte markers, so doublets look rare after the Quality check. Cluster 7 is small (63 cells) with <span class="icode">PPBP</span> and <span class="icode">PF4</span> on top: platelets, which are expected in blood.</p>' +
       '<div class="acts">' + ib('edit.copy') + ib('edit.compose') + '<span class="tm num">10:41</span></div><div class="chips"><span class="pl">Show each cluster\'s mitochondrial share</span><span class="pl">Suggest names for every cluster</span></div>';
   }
-  function winGuided() {
-    var tb = tbX({ lights: 1, navBtn: 'off', runOff: 1, stopOff: 1, name: 'pbmc-3-samples', act: 'Marker genes done', kmark: 'rlang', kernel: 'R 4.6.2 · Ark', kdot: 'ok' });
-    var ed = '<div class="fpane ed" style="flex:1"><div class="strip">' + docTabs({ guide: 1 }) + '</div>' + guide() + '</div>';
-    var folded = '<div class="fsplit bot" style="flex:none"><div class="fpane bot" style="width:330px;flex:none"><div class="strip" style="border-bottom:0"><span class="ptitle">Variables</span><span class="flex"></span></div></div>' +
-      '<div class="fpane bot" style="flex:1"><div class="strip" style="border-bottom:0">' + track(['Console', 'Terminal', 'Jobs'], 'Console') + '<span class="flex"></span><span class="kpick"><span class="ell">Guide · R 4.6.2 · Ark</span>' + dot('ok') + ic('chevron.down', 's12 mu') + '</span>' + ib('pane.bottom') + '</div></div></div>';
-    return flatWin({ nav: '', tb: tb, rightW: 380, right: aiPane({ title: 'Low-quality clusters', body: convGuided(), codex: 1 }), center: ed + folded });
+  /* ---------- Seurat's plots for the R script (symbols, drawn once) ---------- */
+  function seuDot() {
+    var G = ['PPBP', 'CST3', 'FCER1A', 'MS4A7', 'FCGR3A', 'LYZ', 'CD14', 'NKG7', 'GNLY', 'GZMK', 'CD8A', 'S100A4', 'IL7R', 'CCR7', 'CD79A', 'MS4A1'];
+    var HI = { PPBP: { 8: [1, 1] }, CST3: { 1: [.98, .8], 5: [.95, .75], 7: [1, .9] }, FCER1A: { 7: [.9, 1] }, MS4A7: { 5: [.9, .9], 1: [.4, .3] },
+      FCGR3A: { 5: [.97, 1], 6: [.5, .4] }, LYZ: { 1: [1, 1], 5: [.9, .6], 7: [.95, .7] }, CD14: { 1: [.8, .9] }, NKG7: { 6: [1, 1], 4: [.6, .5] }, GNLY: { 6: [.95, 1] },
+      GZMK: { 4: [.6, .9] }, CD8A: { 4: [.7, .9] }, S100A4: { 2: [.95, .9], 4: [.8, .6], 6: [.85, .6], 1: [.7, .4], 5: [.75, .5] },
+      IL7R: { 0: [.7, .7], 2: [.75, .8], 4: [.3, .3] }, CCR7: { 0: [.6, .9], 2: [.4, .5] }, CD79A: { 3: [.95, 1], 7: [.3, .3] }, MS4A1: { 3: [.9, 1] } };
+    var x0 = 58, y0 = 18, cw = 25, rh = 34, r = rng(11), GREY = [211, 211, 211], BLUE = [0, 0, 255];
+    var s = '<symbol id="seudot" viewBox="0 0 400 610"><rect width="400" height="610" fill="#fff"/><g ' + FONT + ' fill="#000">';
+    G.forEach(function (g, i) { s += '<text x="' + (x0 - 7) + '" y="' + (y0 + i * rh + rh / 2 + 3.5) + '" font-size="10" text-anchor="end">' + g + '</text>'; });
+    for (var c = 0; c < 9; c++) s += '<text x="' + (x0 + c * cw + cw / 2) + '" y="' + (y0 + 16 * rh + 15) + '" font-size="10" text-anchor="middle">' + c + '</text>';
+    s += '<text x="' + (x0 + 4.5 * cw) + '" y="' + (y0 + 16 * rh + 34) + '" font-size="11" text-anchor="middle">Cluster</text>';
+    var lx = x0 + 9 * cw + 20;
+    s += '<text x="' + lx + '" y="44" font-size="10">Average</text><text x="' + lx + '" y="56" font-size="10">Expression</text>';
+    s += '<text x="' + (lx + 18) + '" y="71" font-size="9">2</text><text x="' + (lx + 18) + '" y="101" font-size="9">1</text><text x="' + (lx + 18) + '" y="131" font-size="9">0</text><text x="' + (lx + 18) + '" y="161" font-size="9">-1</text>';
+    s += '<text x="' + lx + '" y="196" font-size="10">Percent</text><text x="' + lx + '" y="208" font-size="10">Expressed</text></g>';
+    G.forEach(function (g, i) {
+      for (var c = 0; c < 9; c++) {
+        var v = (HI[g] && HI[g][c]) || [0.02 + r() * 0.14, 0.04 + r() * 0.12];
+        if (v[0] < 0.045) continue;
+        s += '<circle cx="' + (x0 + c * cw + cw / 2) + '" cy="' + (y0 + i * rh + rh / 2) + '" r="' + (0.6 + v[0] * 8.4).toFixed(1) + '" fill="' + lerp([GREY, BLUE], v[1]) + '"/>';
+      }
+    });
+    s += '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + 16 * rh) + 'H' + (x0 + 9 * cw) + '" fill="none" stroke="#000" stroke-width="1"/>';
+    s += '<defs><linearGradient id="seug" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="rgb(211,211,211)"/><stop offset="1" stop-color="rgb(0,0,255)"/></linearGradient></defs>';
+    s += '<rect x="' + lx + '" y="64" width="11" height="100" fill="url(#seug)"/>';
+    [25, 50, 75, 100].forEach(function (p, k) {
+      var cy = 226 + k * 22;
+      s += '<circle cx="' + (lx + 6) + '" cy="' + cy + '" r="' + (0.6 + p / 100 * 8.4).toFixed(1) + '" fill="#000"/><text x="' + (lx + 22) + '" y="' + (cy + 3.5) + '" font-size="9" ' + FONT + '>' + p + '</text>';
+    });
+    return s + '</symbol>';
+  }
+  function fScatter() {
+    var r = rng(5), s = '<symbol id="fscatter" viewBox="0 0 300 220"><rect width="300" height="220" fill="#fff"/>';
+    s += '<g ' + FONT + ' fill="#000"><text x="160" y="16" font-size="12" text-anchor="middle">0.95</text><text x="162" y="212" font-size="10" text-anchor="middle">nCount_RNA</text><text transform="translate(14 110) rotate(-90)" font-size="10" text-anchor="middle">nFeature_RNA</text></g>';
+    for (var i = 0; i < 240; i++) {
+      var t = Math.pow(r(), 1.7), x = 40 + t * 240, y = 188 - Math.sqrt(t) * 150 + gauss(r) * 5;
+      s += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="1.7" fill="#F8766D"/>';
+    }
+    return s + '<path d="M34 24V192H290" fill="none" stroke="#000" stroke-width="1"/></symbol>';
   }
 
-  /* ---------- Maps ---------- */
-  var S = 356 / 1512;
-  function area(a) {
-    var lines = a.t ? a.t.split('<br>').map(function (l) { return l ? '<span class="lb">' + l + '</span>' : '<span class="lbsp"></span>'; }).join('') : '';
-    return '<div class="a' + (a.k ? ' ' + a.k : '') + '" style="left:' + (a.x * S).toFixed(1) + 'px;top:' + (a.y * S).toFixed(1) + 'px;width:' + (a.w * S).toFixed(1) + 'px;height:' + (a.h * S).toFixed(1) + 'px">' + lines + (a.lines ? '<span class="ln" style="width:70%"></span><span class="ln" style="width:85%"></span><span class="ln" style="width:55%"></span>' : '') + '</div>';
+  /* ---------- Juanjose's design (his picture, 2026-11-28) ---------- */
+  var LW = 372, RW = 372;
+  var LTABS = [['folder', 'Files'], ['outline', 'Variables'], ['git.branch', 'Git'], ['cpu', 'Kernels'], ['package', 'Packages']];
+  var RTABS = [['chat', 'AI'], ['chart', 'Plots'], ['eye', 'Viewer'], ['help', 'Help']];
+  function itabs(list, on, dots) {
+    return '<div class="itabs">' + list.map(function (t, i) {
+      return '<span class="itab' + (i === on ? ' on' : '') + '" title="' + t[1] + '">' + ic(t[0], 's16') + (dots && dots[i] ? '<span class="bdot"></span>' : '') + '</span>';
+    }).join('') + '</div>';
   }
-  // The first area is the floating sidebar, navW points wide, with the window's buttons on it.
-  function map(areas, navW) {
-    areas[0].k = (areas[0].k ? areas[0].k + ' ' : '') + 'fl under';
-    var x0 = Math.round((7 + navW) * S + 8);
-    var bars = '<span class="tbk" style="left:' + x0 + 'px;top:3px;width:30px"></span><span class="tbk" style="left:' + (x0 + 90) + 'px;top:3px;width:84px"></span><span class="tbk" style="left:316px;top:3px;width:32px"></span>';
-    return '<div class="mk map"><span class="lt" style="left:7px;top:5px"><i></i><i></i><i></i></span>' + bars + areas.map(area).join('') + '</div>';
+  var LIGHTS31 = '<span class="lights"><i></i><i></i><i></i></span>';
+  function ftab(t) {
+    var pic = t[0].charAt(0) === '!' ? ic(t[0].slice(1), 's12') : fi(t[0], 's12');
+    return '<span class="ftab' + (t[2] ? ' on' : '') + '">' + pic + '<span>' + t[1] + '</span>' + (t[2] && !t[3] ? '<span class="xc">' + ic('close', 's10') + '</span>' : '') + '</span>';
   }
-  function mapAiCol() {
-    return map([{ x: 7, y: 7, w: 262, h: 931, t: 'Files<br>Git' }, { x: 276, y: 46, w: 856, h: 583, k: 'ed', t: 'Notebook' }, { x: 276, y: 630, w: 330, h: 315, k: 'bt', t: 'Variables' },
-      { x: 607, y: 630, w: 525, h: 315, k: 'bt', t: 'Console' }, { x: 1132, y: 46, w: 380, h: 899, k: 'hl', t: 'AI', lines: 1 }], 262);
+  var CAPGRP = '<span class="capgrp">' + cb('pane.bottom', 'on') + cb('layout.right.on', 'on') + '</span>';
+  function tbJ(o) {
+    return '<div class="tb31 tbj">' + LIGHTS31 + cb(o.side === 'off' ? 'layout.left' : 'layout.left.on', o.side === 'off' ? '' : 'on') +
+      '<span class="capx">' + ic('device.mac') + '<span>This Mac</span>' + dot('ok') + '</span><span class="cdiv"></span>' +
+      '<span class="capx">' + fi('project') + '<span class="pn2">' + o.project + '</span></span>' + o.tabs.map(ftab).join('') + cb('add') +
+      '<span class="flex"></span>' + cb('welcome') + CAPGRP + '<span class="cgrp">' + cb('search') + cb('menu') + '</span></div>';
   }
-  function mapAiEditor() {
-    return map([{ x: 7, y: 7, w: 262, h: 931, t: 'Files<br>Git' }, { x: 276, y: 46, w: 556, h: 583, k: 'ed', t: 'Notebook' }, { x: 833, y: 46, w: 379, h: 583, k: 'ed hl', t: 'AI', lines: 1 },
-      { x: 276, y: 630, w: 936, h: 315, k: 'bt', t: 'Console' }, { x: 1212, y: 46, w: 300, h: 899, t: 'Variables' }], 262);
+  var JFILES = [{ d: 1, i: 'data', n: 'data' }, { d: 1, i: 'notebooks', n: 'notebooks' }, { d: 1, open: 1, i: 'results', n: 'results' }, { d: 1, c: 1, i: 'figures', n: 'figures' },
+    { d: 1, open: 1, i: 'scripts', n: 'scripts' }, { c: 1, i: 'rscript', n: '02_markers.R', sz: '1.1 KB', on: 1 }, { i: 'readme', n: 'README.md', sz: '3.7 KB' }];
+  function jfrow(f) {
+    return '<div class="fr' + (f.c ? ' c' : '') + (f.on ? ' sel' : '') + '">' + (f.d ? ic(f.open ? 'chevron.down' : 'chevron.right', 's12 fa') : '<span class="sp12"></span>') + fi(f.i) + '<span class="ell">' + f.n + '</span>' + (f.sz ? '<span class="sz num">' + f.sz + '</span>' : '') + '</div>';
   }
-  function mapAiLeft() {
-    return map([{ x: 7, y: 7, w: 330, h: 931, k: 'hl', t: 'AI', lines: 1 }, { x: 344, y: 46, w: 868, h: 583, k: 'ed', t: 'Notebook' }, { x: 344, y: 630, w: 868, h: 315, k: 'bt', t: 'Console' },
-      { x: 1212, y: 46, w: 300, h: 899, t: 'Variables' }], 330);
+  var JFILEROWS = '<div style="padding-top:6px;flex:none">' + JFILES.map(jfrow).join('') + '</div>';
+  function jumpJ(segs, tools) {
+    return '<div class="jump2">' + segs.map(function (s, i) {
+      return (i ? '<span class="chv">' + ic('chevron.right', 's10') + '</span>' : '') + '<span class="seg' + (i === segs.length - 1 ? ' last' : '') + '">' + (s[0].charAt(0) === '!' ? ic(s[0].slice(1), 's12') : fi(s[0], 's12')) + '<span>' + s[1] + '</span>' + (i === segs.length - 1 && s[2] ? ic('chevron.down', 's10 mu') : '') + '</span>';
+    }).join('') + '<span class="flex"></span>' + (tools || '') + '</div>';
   }
-  function mapSideA() {
-    return map([{ x: 7, y: 7, w: 262, h: 931, k: 'hl', t: 'Files<br>Git<br>Kernels<br>Packages' }, { x: 276, y: 46, w: 556, h: 583, k: 'ed', t: 'Notebook' }, { x: 833, y: 46, w: 379, h: 583, k: 'ed', t: 'AI' },
-      { x: 276, y: 630, w: 936, h: 315, k: 'bt', t: 'Console · Terminal · Jobs' }, { x: 1212, y: 46, w: 300, h: 899, k: 'hl', t: 'Variables<br>Help<br>Plots<br>Viewer' }], 262);
+  var JTOOLS = ib('history') + ib('outline') + '<span class="vd"></span>' + ib('editor.wrap');
+  var JSEG_R = [['project', 'sandhill-sample'], ['scripts', 'scripts'], ['rscript', '02_markers.R']];
+  function kp(mark, name, d) { return '<span class="kpick">' + fi(mark, 's12') + '<span class="ell">' + name + '</span>' + dot(d) + ic('chevron.down', 's12 mu') + '</span>'; }
+  function runRow(o) {
+    return '<div class="runrow"><span class="l"><span class="tl2">' + ic('run') + o.run + '</span></span><span class="c">' + kp(o.mark, o.kernel, o.dot) + '</span>' +
+      '<span class="r"><span class="tl2' + (o.saved ? ' fa' : '') + '">' + ic('doc.save') + 'Save</span></span></div>';
   }
-  function mapSideB() {
-    return map([{ x: 7, y: 7, w: 262, h: 931, k: 'hl', t: 'Files<br>Git<br>Packages<br>Kernels<br><br>Plots<br>Viewer<br>Help' }, { x: 276, y: 46, w: 856, h: 583, k: 'ed', t: 'Notebook' },
-      { x: 276, y: 630, w: 330, h: 315, k: 'bt hl', t: 'Variables' }, { x: 607, y: 630, w: 525, h: 315, k: 'bt', t: 'Console<br>Terminal<br>Jobs' }, { x: 1132, y: 46, w: 380, h: 899, t: 'AI' }], 262);
+  var RUN_R = { run: 'Run', mark: 'rlang', kernel: 'R 4.6.2 · Ark', dot: 'ok', saved: true };
+  var RCODE = [
+    '<span class="fn">library</span>(Seurat)',
+    '<span class="fn">library</span>(ggplot2)',
+    '',
+    'pbmc &lt;- <span class="fn">readRDS</span>(<span class="s">"results/pbmc3k_clustered.rds"</span>)',
+    '',
+    '<span class="cm"># Markers for every cluster, against all other cells</span>',
+    'markers &lt;- <span class="fn">FindAllMarkers</span>(pbmc, <span class="ar">only.pos</span> = <span class="k">TRUE</span>,',
+    '                          <span class="ar">min.pct</span> = <span class="n">0.25</span>, <span class="ar">logfc.threshold</span> = <span class="n">0.25</span>)',
+    '<span class="fn">write.csv</span>(markers, <span class="s">"results/markers.csv"</span>, <span class="ar">row.names</span> = <span class="k">FALSE</span>)',
+    '',
+    '<span class="cm"># The usual PBMC markers: one dot per gene and cluster</span>',
+    'features &lt;- <span class="fn">c</span>(<span class="s">"MS4A1"</span>, <span class="s">"CD79A"</span>, <span class="s">"CCR7"</span>, <span class="s">"IL7R"</span>, <span class="s">"S100A4"</span>, <span class="s">"CD8A"</span>,',
+    '              <span class="s">"GZMK"</span>, <span class="s">"GNLY"</span>, <span class="s">"NKG7"</span>, <span class="s">"CD14"</span>, <span class="s">"LYZ"</span>, <span class="s">"FCGR3A"</span>,',
+    '              <span class="s">"MS4A7"</span>, <span class="s">"FCER1A"</span>, <span class="s">"CST3"</span>, <span class="s">"PPBP"</span>)',
+    '<span class="fn">DotPlot</span>(pbmc, <span class="ar">features</span> = features) +',
+    '  <span class="fn">coord_flip</span>()',
+    '',
+    '<span class="fn">ggsave</span>(<span class="s">"results/figures/markers_dotplot.pdf"</span>, <span class="ar">width</span> = <span class="n">6</span>, <span class="ar">height</span> = <span class="n">7</span>)'];
+  function codeView(lines, total, cur) {
+    var out = '';
+    for (var i = 0; i < total; i++) out += '<div class="ln2' + (i === cur ? ' cur' : '') + '"><span class="no">' + (i + 1) + '</span><span class="tx2">' + (lines[i] || '') + '</span></div>';
+    return '<div class="code">' + out + '</div>';
   }
-  function mapSideC() {
-    return map([{ x: 7, y: 7, w: 373, h: 931, k: 'hl', t: 'Variables<br>Kernels<br>Help<br>Packages<br><br>Files<br>Git<br>Plots<br>Viewer' }, { x: 387, y: 46, w: 752, h: 583, k: 'ed', t: 'Notebook' },
-      { x: 387, y: 630, w: 752, h: 315, k: 'bt', t: 'Console · Terminal · Jobs' }, { x: 1139, y: 46, w: 373, h: 899, t: 'AI' }], 373);
+  var PR = '<span class="mu">&gt;</span> ', PC = '<span class="mu">+</span> ';
+  var RCON = ['Calculating cluster 5', 'Calculating cluster 6', 'Calculating cluster 7', 'Calculating cluster 8',
+    PR + '<span class="fn">nrow</span>(markers)', '[1] 4826',
+    PR + '<span class="fn">DotPlot</span>(pbmc, <span class="ar">features</span> = features) +', PC + '  <span class="fn">coord_flip</span>()',
+    PR + '<span class="fn">ggsave</span>(<span class="s">"results/figures/markers_dotplot.pdf"</span>, <span class="ar">width</span> = <span class="n">6</span>, <span class="ar">height</span> = <span class="n">7</span>)'].join('\n');
+  // The Console panel: its header (the name, or tabs), the fold button, then the output and the input box.
+  function consolePanel(o) {
+    var head = '<div class="chead">' + (o.tabs ? track(o.tabs, o.tabs[0]) : '<span class="ctitle">Console</span>') + '<span class="flex"></span>' + (o.tools || '') +
+      '<span class="ib">' + ic('chevron.down', o.folded ? 's12 rot' : 's12') + '</span></div>';
+    if (o.folded) return '<div class="cpanel folded">' + head + '</div>';
+    return '<div class="cpanel" style="height:' + o.h + 'px">' + head + '<div class="cbody">' + o.body + '</div><div class="cin"><span class="mu">' + (o.prompt || '&gt;') + '</span></div></div>';
+  }
+  function consoleTools(name, d) { return kp(name.indexOf('R ') === 0 ? 'rlang' : 'py', name, d) + ib('refresh') + ib('power') + ib('interrupt') + ib('more'); }
+  function plotsBody() {
+    var card = '<div class="pcard"><div class="ptools">' + ib('zoom') + ib('pane.maximize') + ib('window.pop-out') + '</div><div class="pimg">' + useFig('seudot', 400, 610, 'width:330px') + '</div></div>';
+    var thumbs = '<div class="pthumbs"><span class="pth on">' + useFig('seudot', 400, 610, 'height:66px') + '</span><span class="pth">' + useFig('fscatter', 300, 220, 'width:88px') + '</span><span class="pth">' + useFig('umapclu', 330, 240, 'width:88px') + '</span></div>';
+    return card + thumbs;
+  }
+  function subhead(title) { return '<div class="subhead"><span class="ttl">' + title + '</span><span class="flex"></span>' + ib('add') + ib('history') + '</div>'; }
+  function leftCol(on, body) { return '<div class="jcol side l" style="width:' + LW + 'px">' + itabs(LTABS, on) + body + '</div>'; }
+  function rightCol(on, body, dots) { return '<div class="jcol side r" style="width:' + RW + 'px">' + itabs(RTABS, on, dots) + body + '</div>'; }
+  function winJ(tb, left, mid, right) { return '<div class="mk win jd" data-w="1512">' + tb + '<div class="jcols">' + left + '<div class="jcol mid">' + mid + '</div>' + right + '</div></div>'; }
+
+  function view1() {
+    var mid = jumpJ(JSEG_R, JTOOLS) + runRow(RUN_R) + codeView(RCODE, 26, 15) + consolePanel({ body: RCON, h: 315 });
+    return winJ(tbJ({ project: 'sandhill-sample', tabs: [['rscript', '02_markers.R', 1], ['notebook', '01_pbmc3k_scanpy.ipynb', 0]] }),
+      leftCol(0, JFILEROWS), mid, rightCol(1, plotsBody()));
+  }
+  var C9 = 'names = [<span class="s">\'CD4 T\'</span>, <span class="s">\'CD8 T\'</span>, <span class="s">\'B\'</span>, <span class="s">\'CD14 Mono\'</span>, <span class="s">\'NK\'</span>, <span class="s">\'FCGR3A Mono\'</span>, <span class="s">\'Platelets\'</span>]\n' +
+    'adata.obs[<span class="s">\'cell_type\'</span>] = adata.obs[<span class="s">\'leiden\'</span>].cat.rename_categories(names)\n' +
+    'sc.pl.umap(adata, <span class="ar">color</span>=<span class="s">\'cell_type\'</span>)';
+  var CELL9 = '<div class="cell">' + C9 + '</div><div class="out"><div class="runl"><span class="spin" style="vertical-align:-2px;margin-right:6px"></span>#9  Running  8s</div></div>';
+  function view2() {
+    var mid = jumpJ([['project', 'sandhill-sample'], ['notebooks', 'notebooks'], ['notebook', '01_pbmc3k_scanpy.ipynb'], ['!outline', 'Cell 8', 1]], JTOOLS) +
+      runRow({ run: 'Run All', mark: 'py', kernel: KNAME, dot: 'busy' }) + notebook(766, 818).slice(0, -6) + CELL9 + '</div>' + consolePanel({ tabs: ['Console', 'Terminal', 'Jobs'], folded: true });
+    var ai = subhead('Name the PBMC clusters') + '<div class="ai"><div class="tx">' + conv() + '</div>' + box() + ALLOW + '</div>';
+    return winJ(tbJ({ project: 'sandhill-sample', tabs: [['rscript', '02_markers.R', 0], ['notebook', '01_pbmc3k_scanpy.ipynb', 1]] }),
+      leftCol(1, varsBody(true)), mid, rightCol(0, ai));
+  }
+  function view3() {
+    var mid = guide() + consolePanel({ tabs: ['Console', 'Terminal', 'Jobs'], folded: true });
+    var ai = subhead('Low-quality clusters') + '<div class="ai"><div class="tx">' + convGuided() + '</div>' + box(true) + ALLOW + '</div>';
+    return winJ(tbJ({ side: 'off', project: 'pbmc-3-samples', tabs: [['!skill', 'Guide', 1, 1], ['table', 'samples.tsv', 0]] }), '', mid, rightCol(0, ai));
   }
 
-  /* ---------- Pieces for the toolbar question ---------- */
-  function piece(inner, cls) { return '<div class="mk piece' + (cls ? ' ' + cls : '') + '"><div class="row46">' + inner + '</div></div>'; }
-  function pcRun() { return piece(cb('layout.left.on', 'on') + runStop({}) + titleBlock(RUNNING)); }
-  function pcDest() { return piece(dest()); }
-  function pcTitle() {
-    return '<div style="display:flex;flex-direction:column;gap:12px">' + piece(titleBlock(RUNNING)) + piece(titleBlock({ name: 'sandhill-sample', act: 'Python 3.12 idle · 2 jobs' })) +
-      piece('<span class="tt"><span class="pn">old-collaborator-repo' + ic('chevron.down', 's12 mu') + '</span><span class="act" style="color:var(--warn)">' + ic('lock', 's12') + 'Restricted · files and previews only</span></span>') + '</div>';
+  /* ---------- Pieces for the questions ---------- */
+  var VSHORT = VARS.slice(0, 5).map(vrow).join('');
+  var VFILTER = '<div class="filter"><span class="fld v">adata</span>' + ib('data.import') + ib('refresh') + '</div>';
+  function slice(inner, w) { return '<div class="mk piece slice"' + (w ? ' style="width:' + w + 'px"' : '') + '>' + inner + '</div>'; }
+  function q22a() { return slice('<div class="jcol side" style="width:372px">' + itabs(LTABS, 1) + VFILTER + VSHORT + '<div style="height:8px"></div></div>'); }
+  function q22b() { return slice('<div class="jcol side" style="width:372px">' + itabs([['chat', 'AI'], ['chart', 'Plots'], ['outline', 'Variables'], ['eye', 'Viewer'], ['help', 'Help']], 2) + VFILTER + VSHORT + '<div style="height:8px"></div></div>'); }
+  function q22c() { return slice('<div class="cpanel" style="width:520px;border-top:0"><div class="chead" style="border-bottom:1px solid var(--hair)">' + track(['Console', 'Variables'], 'Variables') + '<span class="flex"></span><span class="ib">' + ic('chevron.down', 's12') + '</span></div>' + VFILTER + VSHORT + '<div style="height:8px"></div></div>'); }
+  function q23a() {
+    return slice('<div class="cpanel" style="width:560px;border-top:0">' + '<div class="chead" style="border-bottom:1px solid var(--hair)">' + track(['Console', 'Terminal', 'Jobs'], 'Console') + '<span class="flex"></span>' + consoleTools('R 4.6.2 · Ark', 'ok') + '<span class="ib">' + ic('chevron.down', 's12') + '</span></div>' +
+      '<div class="cbody" style="flex:none;padding-bottom:8px">' + PR + '<span class="fn">nrow</span>(markers)\n[1] 4826</div></div>');
   }
-  function pcConv() {
-    return '<div style="display:flex;flex-direction:column;gap:12px">' + piece(newConv(true)) + piece('<span class="capx">' + ic('edit.compose') + 'New Conversation</span><span class="capx"><span class="spin"></span>Claude Code working</span>') + '</div>';
+  function q23b() {
+    return slice('<div class="tb31 tbj" style="padding-left:10px">' + ftab(['rscript', '02_markers.R', 1]) + ftab(['!terminal', 'Terminal', 0]) + cb('add') + '</div>' +
+      '<div class="jcol side" style="width:430px;border-top:1px solid var(--hair)">' + itabs(LTABS.concat([['doc.log', 'Jobs']]), 0) + '<div style="height:10px"></div></div>', 430);
   }
-  function pcTabs() { return '<div class="mk piece slice"><div class="band"></div><div class="fpane ed" style="width:640px;border-top:1px solid var(--hair)"><div class="strip">' + docTabs() + '</div>' + jump() + '<div style="height:16px"></div></div></div>'; }
-  function pcAreas() {
-    return '<div class="mk piece pad" style="width:640px"><div style="display:flex;align-items:center;height:30px">' + cb('layout.left.on', 'on') + runStop({}) + '<span class="flex"></span>' + cb('layout.right.on', 'on') + cb('welcome') + RIGHT3 + '</div>' +
-      '<div class="fpane bot" style="margin:8px -10px -10px;border-top:1px solid var(--hair)"><div class="strip" style="border-bottom:0">' + track(['Console', 'Terminal', 'Jobs'], 'Console') + '<span class="flex"></span><span class="tl2">' + ic('git.branch', 's12') + 'main</span>' + ib('pane.bottom') + '</div></div></div>';
+  function q23c() { return slice('<div class="jcol side" style="width:430px">' + itabs(RTABS.concat([['terminal', 'Terminal'], ['doc.log', 'Jobs']]), 0) + '<div style="height:10px"></div></div>'); }
+  function q24(i, list) { return slice('<div class="jcol side" style="width:372px">' + itabs(list || RTABS, i, i === 0 ? [1] : null) + '</div>'); }
+  function q25a() { return slice('<div class="jcol mid" style="width:766px">' + jumpJ(JSEG_R, JTOOLS) + runRow(RUN_R) + codeView(RCODE, 2) + '</div>'); }
+  function q25b() {
+    var tools = '<span class="tl2">' + ic('run') + 'Run</span>' + kp('rlang', 'R 4.6.2 · Ark', 'ok') + '<span class="tl2 fa">' + ic('doc.save') + 'Save</span><span class="vd"></span>' + JTOOLS;
+    return slice('<div class="jcol mid" style="width:766px">' + jumpJ(JSEG_R, tools) + codeView(RCODE, 2) + '</div>');
   }
-  function pcProjects() {
-    var menu = '<div class="surf menu"><div class="mh">This Mac</div>' +
-      '<div class="mi">' + ic('check', 's12') + fi('project') + '<span>sandhill-sample</span></div>' +
-      '<div class="mi hl"><span class="sp14"></span>' + fi('project') + '<span>pbmc-3-samples</span><span class="ky"><span class="waitdot"></span>Claude Code waiting</span></div>' +
-      '<div class="msep"></div><div class="mi">' + ic('welcome', 's12') + '<span>Open or Start a Project…</span></div><div class="mi">' + ic('device.mac', 's12') + '<span>Open on Another Device…</span></div></div>';
-    return '<div class="mk piece pad"><div class="row46" style="height:36px">' + runStop({}) + titleBlock({ name: 'sandhill-sample', act: 'Running cell 9 · 8s · 1 job', busy: true, attn: true }) + '</div><div style="margin:2px 0 0 54px">' + menu + '</div></div>';
+  // The whole window at a quarter of its size: the title bar, the three columns and the Console.
+  function mapJ(lw, rw) {
+    var S2 = 356 / 1512, mw = 1512 - lw - rw - 2;
+    var px = function (v) { return (v * S2).toFixed(1) + 'px'; };
+    var col = function (x, w, cls, a, b) { return '<div class="a' + cls + '" style="left:' + px(x) + ';top:' + px(31) + ';width:' + px(w) + ';height:' + px(914) + '"><span class="lb">' + a + '</span><span class="lb">' + b + '</span></div>'; };
+    return '<div class="mk map"><span class="lt" style="left:4px;top:2px"><i></i><i></i><i></i></span><span class="tbk" style="left:24px;top:1px;width:64px"></span><span class="tbk" style="left:300px;top:1px;width:48px"></span>' +
+      col(0, lw, '', 'Files', lw + ' pt') + '<div class="a ed" style="left:' + px(lw + 1) + ';top:' + px(31) + ';width:' + px(mw) + ';height:' + px(599) + '"><span class="lb">Editor</span><span class="lb">' + mw + ' pt</span></div>' +
+      '<div class="a bt" style="left:' + px(lw + 1) + ';top:' + px(631) + ';width:' + px(mw) + ';height:' + px(314) + '"><span class="lb">Console</span></div>' +
+      col(lw + mw + 2, rw, '', 'AI · Plots', rw + ' pt') + '</div>';
   }
-  function botA() {
-    return '<div class="mk piece slice"><div class="band"></div><div class="fpane bot" style="width:850px;height:256px;border-top:1px solid var(--hair)">' + consolePane({ branch: 1, plotH: 140 }) + '</div></div>';
-  }
-  function botB() {
-    return '<div class="mk piece slice"><div class="band"></div><div class="fsplit" style="width:850px;height:256px;border-top:1px solid var(--hair)"><div class="fpane bot" style="width:330px;flex:none"><div class="strip"><span class="ptitle">Variables</span><span class="flex"></span>' + ib('data.import') + ib('refresh') + '</div>' + varsBody(false) + '</div>' +
-      '<div class="fpane bot" style="flex:1">' + consolePane({ narrow: 1, sessW: 170, plotH: 140 }) + '</div></div></div>';
-  }
+  function q27a() { return slice('<div class="tb31 tbj">' + LIGHTS31 + cb('layout.left.on', 'on') + '<span class="capx">' + ic('device.mac') + '<span>This Mac</span>' + dot('ok') + '</span></div>', 300); }
+  function q27b() { return slice('<div class="tb31 tbj" style="padding-left:10px">' + cb('welcome') + CAPGRP + '<span class="cgrp">' + cb('search') + cb('menu') + '</span></div>', 210); }
 
   /* ---------- Fill the page ---------- */
-  var DRAW = { today: winToday, a: winA, b: winB, c: winC, guided: winGuided,
-    'map-ai-col': mapAiCol, 'map-ai-editor': mapAiEditor, 'map-ai-left': mapAiLeft, 'map-side-a': mapSideA, 'map-side-b': mapSideB, 'map-side-c': mapSideC,
-    'pc-run': pcRun, 'pc-dest': pcDest, 'pc-title': pcTitle, 'pc-conv': pcConv, 'pc-tabs': pcTabs, 'pc-areas': pcAreas, 'pc-projects': pcProjects, 'bot-a': botA, 'bot-b': botB };
+  var DRAW = { v1: view1, v2: view2, v3: view3, today: winToday,
+    q22a: q22a, q22b: q22b, q22c: q22c, q23a: q23a, q23b: q23b, q23c: q23c,
+    q24ai: function () { return q24(0); }, q24plots: function () { return q24(1); }, q24viewer: function () { return q24(2); }, q24help: function () { return q24(3); },
+    q24outline: function () { return q24(4, RTABS.concat([['outline', 'Outline']])); },
+    q25a: q25a, q25b: q25b, q26a: function () { return mapJ(372, 372); }, q26b: function () { return mapJ(302, 302); }, q26c: function () { return mapJ(260, 340); },
+    q27a: q27a, q27b: q27b };
   document.querySelectorAll('[data-draw]').forEach(function (el) { var f = DRAW[el.getAttribute('data-draw')]; if (f) el.innerHTML = f(); });
 
   /* ---------- Fit or real size ---------- */
