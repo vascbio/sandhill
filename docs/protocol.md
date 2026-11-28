@@ -1472,6 +1472,13 @@ parameter names.
 | `list_reads_references` | None | `ReadsReferences` |
 | `set_reads_reference_folder` | `folder` (null for the default) | `ReadsReferences` |
 | `remove_reads_reference` | `reference` from a listed entry | `ReadsReferences` |
+| `list_reads_organisms` | None | `ReadsReferenceSpecies[]` |
+| `check_reads_reference` | `reference` (the `files` choice below) | `ReadsReferenceCheck` |
+| `reads_reference_send` | `project` on the counting device | `ReadsReferenceSend` |
+| `plan_reads_reference_fetch` | `reference` from `ReadsReferenceSend` | `ReadsReferenceFetchPlan` on this Mac |
+| `fetch_reads_reference` | `reference` from the Mac's fetch plan | `QuickInstalling` |
+| `read_reads_reference_chunk` | `reference`, `file`, `offset` on the sending device | `ReadsReferenceChunk` |
+| `receive_reads_reference_chunk` | `project`, `reference`, `file`, `chunk` on the receiving device | `ReadsReferenceSendFile` |
 
 **Your reads.** `ReadsFound` fields are `folder`, `samples`, `excluded`,
 `layout` (`empty`, `single_end`, `paired_end`, `mixed`) and total
@@ -1483,12 +1490,32 @@ has `lane`, `read1` and nullable `read2`. A file has `path` and
 `samples` is the list of source names in row order, and `rows` holds
 each row's condition values in column order. Match exact names first
 and confirm guesses before passing factors to Your samples.
-A `selection` has `organism` (`human` or `mouse`), `samples` and
-optional `sample_sheet` (a source path). Use the file objects from
+A `selection` has `organism` (`human`, `mouse` or `other`),
+`samples`, optional `sample_sheet` (a source path) and optional
+`reference`. Human and mouse use their pinned GENCODE releases with
+an omitted reference choice. With `organism: "other"`, use one of
+the following reference choices.
+
+- `{kind: "ensembl", species}`, using the `species` identifier from
+  `list_reads_organisms`. Each entry has `organism`, `species`, `name`,
+  `scientific_name`, `provider`, `release` and `genome`.
+- `{kind: "files", name, annotation, genome, transcripts}`, with paths
+  on the counting device. Supply a GTF and one or both FASTA files.
+  `genome` and `transcripts` are optional. Plain and gzip files work.
+  `check_reads_reference` returns `files`, nullable `transcripts` and
+  `genes` counts, and `problems` ready to show. If only the genome
+  is given, Sandhill makes transcript sequences from the annotated
+  exons. With only transcript FASTA it uses the smaller index. A
+  supplied FASTA may have fewer transcripts than the GTF. Every
+  indexed transcript must map to a gene in the GTF.
+
+Use the file objects from
 discovery or supply paths the reader selected on this device. Saving
 replaces the linked selection before the first approval or when the quick
-check pauses before any sample finishes. Editing at a pause clears the
-count approval. Review the new selection before starting again.
+check pauses before any sample finishes. A failure with kind
+`reference_input` also allows editing before any sample finishes.
+Editing after either clears the count approval. Review the selection
+before starting again.
 
 **Review.** `options` has optional `cores` and `keep_trimmed` (false).
 `ReadsPlan` has `review`, `options`, `device_cores`, `memory_bytes`,
@@ -1511,7 +1538,9 @@ more memory. Once a sample finishes, the count keeps the same index.
   `packages` (`name`, `spec`, `source`, `version`),
   `download_bytes`, `installed_bytes` and `steps` (`what`, `command`).
 - `reference` has `reference`, `ready`, `files`
-  (`name`, `url`, `md5`, `bytes`, `ready`), `download_bytes`,
+  (`name`, `url`, `md5`, `bytes`, `ready`, optional `sha256`,
+  optional `role` of `transcripts`, `annotation`, or `genome`, and
+  optional `input` for a file the person chose), `download_bytes`, `copy_bytes`,
   `build_bytes`, `build_seconds` and `note`.
 - `space` has one row per disk with `path`, `purposes`, `free_bytes`,
   `reserve_bytes`, `needed_bytes` and `enough`.
@@ -1598,15 +1627,45 @@ If Continue adds samples, the dependent steps become out of date. Each
 and `sha256`. The checksum is filled in when its sample finishes.
 
 **Reference folder.** `ReadsReferences` has the current `folder` and
-`entries` (`reference`, `built_on`, `bytes`, `in_use`, `intact`,
+`entries` (`reference`, optional `sources_only`, `built_on`, `bytes`, `in_use`, `intact`,
 `source_bytes`, `removable_bytes`, `downloads_next_time`, `build_seconds`,
 `analyses`). `bytes` counts the index directory. `source_bytes` counts
-the release's shared downloads once on disk. `analyses` has
+the release's shared managed files, including unfinished sends. A
+`sources_only` row has no index yet, so `built_on` is empty and `bytes`
+is zero. `analyses` has
 `project`, `name` and `counting` for known projects. Each reference
 object has `organism`, `release`, `genome`, `index` (`small` or
-`full`), `folder` and `salmon_version`. Confirm removal using an entry
+`full`), `folder`, `salmon_version` and optional `origin`. Missing
+`origin` means GENCODE. Ensembl's origin is `{kind: "ensembl", species, name}`.
+A person's own is `{kind: "files", name, fingerprint}`, where the
+fingerprint covers the reference name and file checksums. Confirm removal using an entry
 from the list. The daemon refuses if a job holds that index or if the
-index has changed since it was built.
+index has changed since it was built. The folder choice is per device
+and applies to new reviews. Previously installed indexes stay at their
+original locations and remain listed.
+
+**Download on This Mac and Send.** The counting device can return
+`DownloadAndSend` as the `download_and_send` action on a reference
+network failure. Use the server's `reads_reference_send` with the
+approved, idle count. It returns `reference`, `space` on the server,
+and `files`. Each file has `name`, `bytes`, `received` and `ready`.
+Review the local download through `plan_reads_reference_fetch` (local
+`reference`, `files`, `download_bytes`, `space`, `problems`). Use
+that reply's local `reference` with `fetch_reads_reference` after
+confirmation. It returns `job` and `log`; the job finishes when the
+Mac has checked the pinned files. Use the existing job Stop action to
+cancel that download.
+
+Then use `sandhill_link::reads::send_reference` with the two attached
+clients and `project`. It reports `ReadsReferenceSendFile` as it sends
+each part. On the wire `file` is its `name` and `chunk` is
+`{offset, data}` with Base64 data and at most 1 MiB decoded. Offsets are
+bytes in the original file. The server verifies size and checksum
+before returning `ready: true`. Drop the future to stop sending, and
+call it again after reattaching to resume at the saved offsets. Call
+`continue_reads` on the server once all files are ready. The server
+builds its own index and needs the pinned counting tools. For a custom
+reference, choose files already on the counting device.
 
 **Counting tools.** `ReadsToolsReview` has `plan` (the `ReadsToolsPlan`
 above), `review`, `space` (one disk row), measured `bytes`, `in_use`,

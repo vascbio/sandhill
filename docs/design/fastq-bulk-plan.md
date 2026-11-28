@@ -408,8 +408,37 @@ from where, how big, how long the index takes, and where it goes.
 Downloads are checked against Sandhill's pinned checksums and thrown away
 when they don't match, as files for servers are.
 
-**Other organisms** are phase 3: Ensembl's files for a species picked
-from a list, or the person's own transcripts and annotation files.
+**Other organisms.** The first published choices are zebrafish
+(GRCz11) and rat (GRCr8), both pinned to [Ensembl release
+116](https://jun2026.archive.ensembl.org/info/data/ftp/index.html).
+Sandhill checks the sizes and SHA-256 digests of their files and
+uses the symbols from that release's GTF. The zebrafish pin uses the
+GTF that includes alternative scaffolds. The default GTF leaves out
+6,029 transcripts present in the published cDNA.
+
+For your own reference, choose a GTF and a genome or transcript FASTA.
+Sandhill can make the transcript sequences from the genome and GTF
+exons. A transcript FASTA alone with the GTF uses the smaller index.
+The check identifies missing transcript names, a different transcript
+version, or genome sequence names and coordinates that do not match.
+Sandhill keeps its own checked copies in the reference folder.
+
+For a server without internet access, **Download on This Mac and
+Send** downloads the same pinned files into this Mac's reference
+folder and sends them over the open Sandhill connection. A later
+attempt resumes from the bytes the server has saved. The server
+verifies the files before it builds its own index. Its counting tools
+need to be installed separately if it cannot reach their download sites.
+
+**Phase 3 Mac measurement.** Zebrafish was the smaller choice. Its
+published genome FASTA is 503 MB compressed, compared with 851 MB for
+rat. On Apple silicon (64 GB, 20 cores, 16 used), the smaller GRCz11
+index took 20.94 seconds from the start of index preparation until
+counting could check the reads. Salmon peaked at 1.82 GB resident memory
+and the daemon and its jobs together peaked at 1.96 GB, sampled every
+0.15 seconds. The index used 209 MB and the compressed reference inputs
+54.8 MB. The disk stayed above 155 GB free. The full Ensembl index
+and a real fish study are still to be tried.
 
 ## 5. The sample sheet: Your reads
 
@@ -451,8 +480,9 @@ as today. Recommended: Your samples opens for naming the groups **while
 the reads are being counted**, since that is when the person is waiting;
 its checks on the counts wait for the counts.
 
-**Organism.** Human or mouse, asked in Your reads (it decides the
-reference). The quick check (below) says when the answer looks wrong.
+**Organism.** Your reads offers human, mouse, the pinned Ensembl
+species and your own reference files. The quick check says when the
+selected reference is a poor match for a sample.
 
 **Strandedness and single or paired.** Never asked. Salmon works the
 library type out, and the step reports it per sample in plain words
