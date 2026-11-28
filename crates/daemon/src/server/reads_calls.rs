@@ -72,7 +72,7 @@ impl Daemon {
     pub(super) async fn plan_reads(
         &self,
         project: String,
-        options: ReadsOptions,
+        options: Option<ReadsOptions>,
         smaller: bool,
     ) -> Result<Value> {
         let project = self
@@ -137,7 +137,7 @@ impl Daemon {
                     &project,
                     &crate::quick::guided::read(&project)?,
                     &record,
-                    approved.options.clone(),
+                    Some(approved.options.clone()),
                     approved.reference.reference.index == ReadsIndex::Small,
                 )?;
                 if !current.problems.is_empty() {
@@ -218,12 +218,16 @@ impl Daemon {
             .reads_project(&project, "leave out the failed sample")
             .await?;
         let _gate = self.reads_gate.lock().await;
-        if self.reads_terminal(&project).is_some_and(|job| job.running) {
-            bail!("Wait for counting to finish before leaving a sample out.");
-        }
+        let running = self.reads_terminal(&project).is_some_and(|job| job.running);
         blocking({
             let project = project.clone();
-            move || run::leave_out_failed(&project, &sample)
+            move || {
+                if running {
+                    run::leave_out_running(&project, &sample)
+                } else {
+                    run::leave_out_failed(&project, &sample)
+                }
+            }
         })
         .await?;
         Ok(serde_json::to_value(self.reads_state_at(&project).await?)?)

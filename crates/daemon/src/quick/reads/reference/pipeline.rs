@@ -149,7 +149,7 @@ pub(in crate::quick::reads) fn prepare(
         build_bytes: 0,
         ..sources.reference.clone()
     };
-    super::fill_sources(&plan, &sources.release, true, check, progress)
+    super::fill_sources(&plan, &sources.release, true, false, check, progress)
 }
 
 /// Runs `work` while holding the release's build lock, which also guards

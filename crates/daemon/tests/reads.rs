@@ -1,6 +1,7 @@
 //! The same requests the Guide uses to create and review a FASTQ analysis.
 mod common;
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -25,7 +26,26 @@ async fn a_fastq_analysis_is_trusted_linked_and_reviewed_before_it_can_run() {
     let serving = tokio::spawn(async move { daemon.serve(listener).await.unwrap() });
     let client = Client::connect_unix(&socket).await.unwrap();
     let fastq = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reads/fastq");
-    let folder = fastq.to_string_lossy().into_owned();
+    let reads_folder = root.join("human reads");
+    fs::create_dir(&reads_folder).unwrap();
+    let mut checksums = String::new();
+    let digest = "d41d8cd98f00b204e9800998ecf8427e";
+    for entry in fs::read_dir(&fastq).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), reads_folder.join(entry.file_name())).unwrap();
+        writeln!(
+            checksums,
+            "{digest}  {}",
+            entry.file_name().to_string_lossy()
+        )
+        .unwrap();
+    }
+    let listed_files = checksums.lines().count();
+    let other = format!("{digest}  other-run.fastq.gz\n");
+    checksums.push_str(&other);
+    checksums.push_str(&other);
+    fs::write(reads_folder.join("MD5.txt"), checksums).unwrap();
+    let folder = reads_folder.to_string_lossy().into_owned();
     let found: ReadsFound = client
         .call(Call::FindReads {
             folder,
@@ -105,6 +125,24 @@ async fn a_fastq_analysis_is_trusted_linked_and_reviewed_before_it_can_run() {
     assert!(!reference_root.exists());
     assert!(!folder.join(READS_SCRIPT).exists());
 
+    let options = ReadsOptions {
+        cores: Some(4),
+        keep_trimmed: true,
+        ..Default::default()
+    };
+    let smaller: ReadsPlan = client
+        .call(Call::PlanReadsSmallerIndex {
+            project: project.clone(),
+            options: Some(options.clone()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(smaller.options, options);
+    assert_eq!(smaller.reference.reference.index, ReadsIndex::Small);
+    assert!(Path::new(&smaller.reference.reference.folder).starts_with(&reference_root));
+    assert!(smaller.script.contains("threads=4\n"));
+    assert!(smaller.script.contains("keep_trimmed=yes\n"));
+
     let state: ReadsRunState = client
         .call(Call::ReadsState {
             project: project.clone(),
@@ -113,6 +151,15 @@ async fn a_fastq_analysis_is_trusted_linked_and_reviewed_before_it_can_run() {
         .unwrap();
     assert_eq!(state.stage, ReadsStage::NotStarted);
     assert_eq!(state.samples.len(), 6);
+    let [list] = state.quick_check.checksums.as_slice() else {
+        panic!(
+            "expected one checksum list: {:?}",
+            state.quick_check.checksums
+        );
+    };
+    assert_eq!(list.named_files, Some(listed_files + 1));
+    assert_eq!(list.selected_files, listed_files);
+    assert_eq!(list.matched_files, 0);
     let error = client
         .call::<Value>(Call::StartReads {
             project: project.clone(),

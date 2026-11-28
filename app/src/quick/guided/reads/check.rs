@@ -335,19 +335,31 @@ pub fn checksum_line(state: &ReadsRunState, files: usize) -> Option<String> {
 /// The Checksums card's line, or None while the check hasn't reported
 /// (the lists come back with its result).
 pub fn checksum_card(state: &ReadsRunState, started: bool, files: usize) -> Option<String> {
-    let names = list_names(state);
     if !started {
-        return Some(match names {
-            Some(names) => {
-                format!("{names} is beside the reads: the quick check compares the files it lists.")
-            }
-            None => NO_CHECKSUMS.into(),
+        let lists = &state.quick_check.checksums;
+        return Some(if lists.is_empty() {
+            NO_CHECKSUMS.into()
+        } else {
+            lists
+                .iter()
+                .map(|list| {
+                    let name = words::file_name(&list.file);
+                    match list.named_files {
+                        None => format!("{name} is beside the reads: the quick check compares the files it lists."),
+                        Some(0) => format!("{name} lists no files with checksums."),
+                        Some(1) if list.selected_files == 1 => format!("{name} is beside the reads: the quick check compares the one file it lists."),
+                        Some(total) if total == list.selected_files => format!("{name} is beside the reads: the quick check compares all {total} files with it."),
+                        Some(total) => format!("{name} lists {total} {}. The quick check compares {} of them.", if total == 1 { "file" } else { "files" }, list.selected_files),
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
         });
     }
     if !ran(state) {
         return None;
     }
-    Some(match names {
+    Some(match list_names(state) {
         Some(names) => {
             let k = matched(state, files);
             if k == files {

@@ -394,6 +394,8 @@ pub(super) fn checksum_lists(sources: &HashMap<&str, &str>) -> Vec<ReadsChecksum
         .map(|file| ReadsChecksumList {
             file: file.to_string_lossy().into_owned(),
             matched_files: 0,
+            named_files: None,
+            selected_files: 0,
         })
         .collect()
 }
@@ -430,6 +432,7 @@ impl Checksums {
                 continue;
             };
             let Ok(file) = File::open(at) else { continue };
+            let mut paths = BTreeSet::new();
             // Only compare against the selected inputs. A list can contain
             // additional samples or name absolute paths to unrelated files.
             for row in BufReader::new(file.take(16 * 1024 * 1024))
@@ -446,7 +449,13 @@ impl Checksums {
                         .or_default()
                         .push((index, digest.to_ascii_lowercase()));
                 }
+                paths.insert(path);
             }
+            list.named_files = Some(paths.len());
+            list.selected_files = paths
+                .iter()
+                .filter(|path| named.contains_key(path.as_path()))
+                .count();
         }
         Self {
             lists,

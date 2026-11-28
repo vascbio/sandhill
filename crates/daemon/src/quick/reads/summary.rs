@@ -662,6 +662,18 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
     if analysis.reads_counts() == Some(sandhill_proto::PIPELINE_COUNTS) {
         return super::pipeline::quality::methods(analysis, done);
     }
+    quick_methods(analysis, done)
+}
+
+pub(in crate::quick) fn quick_methods(
+    analysis: &GuidedAnalysis,
+    done: &[&GuidedStep],
+) -> Option<String> {
+    if analysis.kind != sandhill_proto::GuidedKind::BulkRnaseq
+        || analysis.reads_counts() != Some(sandhill_proto::READS_COUNTS)
+    {
+        return None;
+    }
     let reads = analysis.reads.as_ref()?;
     let reference = reads.reference.as_ref()?;
     let quality = saved(analysis)?;
@@ -676,58 +688,106 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
             )
     };
     let index = match reference.index {
-        sandhill_proto::ReadsIndex::Full => "full index with the genome as decoy",
-        sandhill_proto::ReadsIndex::Small => "smaller, transcripts-only index",
-        sandhill_proto::ReadsIndex::SingleCell => "single-cell index",
+        sandhill_proto::ReadsIndex::Full => "the whole genome as decoy",
+        sandhill_proto::ReadsIndex::Small => "the smaller index (transcripts only)",
+        sandhill_proto::ReadsIndex::SingleCell => return None,
     };
     let name = reference.organism_name();
     let source = match &reference.origin {
         sandhill_proto::ReadsReferenceOrigin::Files { fingerprint, .. } => {
             format!("the user-supplied {name} reference (SHA-256 {fingerprint})")
         }
+        sandhill_proto::ReadsReferenceOrigin::Ensembl { .. } => format!(
+            "the {name} Ensembl {} transcripts ({})",
+            reference.release, reference.genome
+        ),
         _ => format!(
-            "{name} {} release {} ({})",
+            "the {} {} transcripts ({})",
             reference.origin.provider(),
             reference.release,
             reference.genome
         ),
     };
     let mut text = format!(
-        "Reads were trimmed with {}. {} counted reads against {source} using the {index}, automatic library-type detection, and sequence and GC bias correction. {} summed transcript estimates to genes using length-scaled TPM. Gene counts are estimates rounded to whole numbers.",
+        "Counting the reads. Reads were trimmed with {} and counted with {} against {source}, with {index}.",
         tool("fastp"),
         tool("Salmon"),
+    );
+    let libraries = types(&quality.samples);
+    match libraries.keys().copied().collect::<Vec<_>>().as_slice() {
+        [] => text.push_str(" Salmon corrected for sequence and GC bias."),
+        [one] => {
+            let _ = write!(
+                text,
+                " Salmon found the library type, {}, and corrected for sequence and GC bias.",
+                library_label(one)
+            );
+        }
+        many => {
+            let labels = many
+                .iter()
+                .map(|code| library_label(code))
+                .collect::<Vec<_>>();
+            let _ = write!(
+                text,
+                " Salmon found several library types ({}). It corrected for sequence and GC bias.",
+                labels.join("; ")
+            );
+        }
+    }
+    let _ = write!(
+        text,
+        " {} added the transcripts up to genes as length-scaled counts, rounded to whole numbers, so the counts are estimates.",
         tool("tximport"),
     );
-    if quality.multiqc_report.is_some() {
+    let n = quality.samples.len();
+    let _ = write!(text, " {n} {}", if n == 1 { "sample" } else { "samples" });
+    let layout = quality.samples.first().filter(|first| {
+        quality
+            .samples
+            .iter()
+            .all(|row| row.paired == first.paired && row.reads.is_some())
+    });
+    if let Some(first) = layout
+        && let Some(bounds) = range(
+            quality
+                .samples
+                .iter()
+                .filter_map(|row| row.reads)
+                .map(|n| n as f64),
+        )
+    {
+        let depth = if bounds.0 >= 1_000_000. {
+            format!("{} million", across(bounds, |n| format!("{:.1}", n / 1e6)))
+        } else {
+            across(bounds, read_number)
+        };
         let _ = write!(
             text,
-            " {} collected the read quality measurements.",
-            tool("MultiQC")
+            ", {depth} {}{}",
+            if first.paired { "read pairs" } else { "reads" },
+            if n > 1 { " each" } else { "" },
         );
+    } else if n > 0 {
+        let depths = quality
+            .samples
+            .iter()
+            .map(|row| {
+                let depth = row.reads.map_or_else(
+                    || "input depth unavailable".into(),
+                    |reads| {
+                        format!(
+                            "{} {}",
+                            read_number(reads as f64),
+                            if row.paired { "read pairs" } else { "reads" }
+                        )
+                    },
+                );
+                format!("{} ({depth})", row.sample)
+            })
+            .collect::<Vec<_>>();
+        let _ = write!(text, ", with these input depths: {}", depths.join(", "));
     }
-    let library_sizes = quality
-        .samples
-        .iter()
-        .map(|row| {
-            let size = row.reads.map_or_else(
-                || "input depth unavailable".into(),
-                |reads| {
-                    format!(
-                        "{reads} {}",
-                        if row.paired { "read pairs" } else { "reads" }
-                    )
-                },
-            );
-            let kind = row
-                .library_type
-                .as_deref()
-                .map(library_label)
-                .unwrap_or("library type unavailable");
-            format!("{} ({size}, {kind})", row.sample)
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let _ = write!(text, " The input libraries were {library_sizes}.");
     let mut excluded = BTreeMap::new();
     for left in done.iter().flat_map(|step| &step.left_out) {
         excluded.insert(left.sample.as_str(), left.reason.as_str());
@@ -746,13 +806,19 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
             });
         }
     }
-    if !excluded.is_empty() {
+    if excluded.is_empty() {
+        text.push_str("; none left out.");
+    } else {
         let names = excluded
             .into_iter()
             .map(|(sample, reason)| format!("{sample} ({reason})"))
             .collect::<Vec<_>>();
-        let _ = write!(text, " Samples left out were {}.", names.join(", "));
+        let _ = write!(text, ". Samples left out were {}.", names.join(", "));
     }
+    if quality.multiqc_report.is_some() {
+        let _ = write!(text, " {} gathered the measurements.", tool("MultiQC"));
+    }
+    let _ = write!(text, " The steps are in {}.", sandhill_proto::READS_SCRIPT);
     Some(text)
 }
 

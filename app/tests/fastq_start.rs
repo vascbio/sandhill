@@ -318,16 +318,19 @@ fn start_from_fastq_files_and_review_the_count() {
         app.press("id:reads-review-cancel").unwrap();
         app.wait_for_gone("id:reads-review", long).unwrap();
     }
-    // Read quality and Your samples wait for the counts.
+    // Read quality waits for the counts. Your samples already lets people name groups.
     app.press("id:guided-step-3").unwrap();
     app.wait_for_within("text:Read quality shows once the reads are counted.", long)
         .unwrap();
     app.wait_for_within("text:Finish the earlier steps first.", long)
         .unwrap();
     app.press("id:guided-step-4").unwrap();
-    app.wait_for_within("text:Your samples opens once the reads are counted.", long)
-        .unwrap();
-    app.wait_for_within("text:Finish the earlier steps first.", long)
+    app.wait_for_within(
+        "text:Its checks on the counts wait for the counts. You can name the groups now.",
+        long,
+    )
+    .unwrap();
+    app.wait_for_within("text:Waiting for the counts.", long)
         .unwrap();
 
     drop(app);

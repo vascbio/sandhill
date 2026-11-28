@@ -647,6 +647,9 @@ pub struct ReadsRunState {
     pub partial: bool,
     #[serde(default)]
     pub left_out: Vec<GuidedLeftOut>,
+    /// A running bulk count is still taking exclusions before adding up genes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_leave_out: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -683,6 +686,11 @@ pub struct ReadsCheckedSample {
 pub struct ReadsChecksumList {
     pub file: String,
     pub matched_files: usize,
+    /// Distinct files with a checksum, including any outside this selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub named_files: Option<usize>,
+    #[serde(default)]
+    pub selected_files: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -37,7 +37,7 @@ pub enum Remedy {
     Send,
     ReferenceFolder,
     Organism,
-    /// Leave Out a Sample…: a failed sample, once counting has ended.
+    /// Leave Out a Sample… while counting or after a partial count.
     LeaveOut,
 }
 
@@ -184,6 +184,24 @@ pub fn of_samples(state: &ReadsRunState) -> Vec<&ReadsFailure> {
         .collect()
 }
 
+pub fn leave_out_names(state: &ReadsRunState) -> Vec<&str> {
+    if state.can_leave_out {
+        return state
+            .samples
+            .iter()
+            .map(|sample| sample.name.as_str())
+            .collect();
+    }
+    if !state.partial {
+        return Vec::new();
+    }
+    of_samples(state)
+        .into_iter()
+        .filter(|f| f.actions.contains(&ReadsAction::LeaveOut))
+        .filter_map(|f| f.sample.as_deref())
+        .collect()
+}
+
 /// A failure of the whole count in the drawn words around the background
 /// program's sentence.
 pub fn run_failure(f: &ReadsFailure, state: &ReadsRunState, device: &Device) -> Failed {
@@ -192,7 +210,7 @@ pub fn run_failure(f: &ReadsFailure, state: &ReadsRunState, device: &Device) -> 
     let setting_up = "Setting up stopped.".to_string();
     match f.kind {
         K::Memory => {
-            let building = state.completed_samples == 0;
+            let building = f.message.contains("while building the index");
             let buttons = if wants(ReadsAction::SmallerIndex) {
                 vec![Remedy::SmallerIndex]
             } else {
@@ -255,7 +273,10 @@ pub fn run_failure(f: &ReadsFailure, state: &ReadsRunState, device: &Device) -> 
             let small = ["space", "room", "free"].iter().any(|w| text.contains(w));
             Failed {
                 top: Some(setting_up),
-                message: Some(curly(&f.message)),
+                message: Some(
+                    curly(&f.message)
+                        .replace(" on this server:", &format!(" on {}:", device.inside())),
+                ),
                 advice: None,
                 buttons: vec![Remedy::ReferenceFolder],
                 footer: if small {

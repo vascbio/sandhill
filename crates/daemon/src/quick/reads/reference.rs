@@ -972,7 +972,8 @@ fn prepare_with(
             )?;
         }
     }
-    fill_sources(reference, release, approved, check, progress)?;
+    let bulk_quick = reference.reference.index != ReadsIndex::SingleCell;
+    fill_sources(reference, release, approved, bulk_quick, check, progress)?;
     if at.symlink_metadata().is_ok() {
         let saved = receipt(at)?;
         ensure!(
@@ -1033,6 +1034,7 @@ fn fill_sources(
     reference: &ReadsReferencePlan,
     release: &Path,
     approved: bool,
+    bulk_quick: bool,
     check: &dyn Fn() -> Result<()>,
     progress: &mut impl FnMut(Update) -> Result<()>,
 ) -> Result<()> {
@@ -1052,7 +1054,18 @@ fn fill_sources(
     let total = missing.iter().map(|f| f.bytes).sum::<u64>();
     let needed = reference.build_bytes.saturating_add(total);
     if approved && needed > 0 {
-        check_disk(release, &reference.reference, needed)?;
+        if bulk_quick {
+            let disk = super::plan::disk_space(release, purpose(&reference.reference), needed)?;
+            ensure!(
+                disk.enough,
+                failure::Reported(failure::reference_space(
+                    release.parent().unwrap_or(release),
+                    &disk,
+                ))
+            );
+        } else {
+            check_disk(release, &reference.reference, needed)?;
+        }
     }
     let agent = download::agent();
     let mut done = 0;
@@ -1084,10 +1097,22 @@ fn fill_sources(
                     })
                 })
             {
-                return error.context(failure::Reported(failure::reference_folder(
-                    &release.to_string_lossy(),
-                    "Writing the reference file failed.",
-                )));
+                let issue = if bulk_quick {
+                    super::plan::disk_space(release, purpose(&reference.reference), needed)
+                        .ok()
+                        .filter(|disk| !disk.enough)
+                        .map(|disk| {
+                            failure::reference_space(release.parent().unwrap_or(release), &disk)
+                        })
+                } else {
+                    None
+                };
+                return error.context(failure::Reported(issue.unwrap_or_else(|| {
+                    failure::reference_folder(
+                        &release.to_string_lossy(),
+                        "Writing the reference file failed.",
+                    )
+                })));
             }
             if file.input.is_some() {
                 let issue = failure::reference_input(&error.to_string());
@@ -1126,7 +1151,14 @@ fn fetch_sources(
         build_seconds: 0,
         note: String::new(),
     };
-    fill_sources(&plan, parts(&plan.reference)?.0, true, &check, progress)
+    fill_sources(
+        &plan,
+        parts(&plan.reference)?.0,
+        true,
+        false,
+        &check,
+        progress,
+    )
 }
 
 pub(super) fn purpose(reference: &ReadsReferenceUsed) -> &'static str {

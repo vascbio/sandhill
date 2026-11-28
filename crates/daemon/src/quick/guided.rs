@@ -693,7 +693,8 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     analysis.report_file = Some(file.clone());
     let methods = (analysis.language == GuidedLanguage::Python)
         .then(|| report_methods(&analysis, &completed_steps(&analysis)).join("\n\n"))
-        .filter(|text| !text.is_empty());
+        .filter(|text| !text.is_empty())
+        .or_else(|| super::reads::summary::quick_methods(&analysis, &completed_steps(&analysis)));
     if let Some(step) = analysis
         .steps
         .iter_mut()
@@ -1075,14 +1076,16 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
         // After the counting's own paragraph, before the later steps'.
         let at = methods
             .iter()
-            .position(|method| method.starts_with("Reads were"))
+            .position(|method| {
+                method.starts_with("Reads were") || method.starts_with("Counting the reads.")
+            })
             .map_or(0, |at| at + 1);
         methods.insert(at.min(methods.len()), paragraph.to_owned());
     }
     if !methods.is_empty() {
         out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
     }
-    let cited: Vec<&str> = REFERENCES
+    let mut cited: Vec<&str> = REFERENCES
         .iter()
         .filter(|(package, _)| {
             methods.iter().any(|method| {
@@ -1092,6 +1095,21 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
         })
         .map(|(_, reference)| *reference)
         .collect();
+    if methods
+        .iter()
+        .any(|method| method.starts_with("Counting the reads."))
+        && let Some(reference) = analysis
+            .reads
+            .as_ref()
+            .and_then(|reads| reads.reference.as_ref())
+    {
+        use sandhill_proto::ReadsReferenceOrigin::*;
+        cited.extend(match reference.origin {
+            Gencode => Some("GENCODE (Mudge et al., 2025). *Nucleic Acids Research* 53, D966–D975. <https://doi.org/10.1093/nar/gkae1078>."),
+            Ensembl { .. } => Some("Ensembl (Dyer et al., 2025). *Nucleic Acids Research* 53, D948–D957. <https://doi.org/10.1093/nar/gkae1071>."),
+            Files { .. } => None,
+        });
+    }
     if !cited.is_empty() {
         out.push_str("## References\n\n");
         for reference in cited {

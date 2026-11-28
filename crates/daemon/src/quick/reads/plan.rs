@@ -48,7 +48,7 @@ pub(crate) fn prepare(
     project: &Path,
     analysis: &GuidedAnalysis,
     record: &Path,
-    options: ReadsOptions,
+    options: Option<ReadsOptions>,
     smaller: bool,
 ) -> Result<ReadsPlan> {
     let reads = analysis
@@ -57,15 +57,20 @@ pub(crate) fn prepare(
         .context("This analysis doesn't start from FASTQ.")?;
     let samples = samples(project, analysis)?;
     let approved = run::approved_plan(project)?;
-    if let Some(previous) = &approved {
-        ensure!(
-            options == ReadsOptions::default() || options == previous.options,
-            "Keep the original settings when continuing the count."
-        );
-    }
-    let options = approved
-        .as_ref()
-        .map_or(options, |previous| previous.options.clone());
+    let counted = run::reference_fixed(project)?;
+    let options = match &approved {
+        Some(previous) if !smaller || counted => {
+            ensure!(
+                options.as_ref().is_none_or(|options| {
+                    *options == ReadsOptions::default() || *options == previous.options
+                }),
+                "Keep the original settings when continuing the count."
+            );
+            previous.options.clone()
+        }
+        Some(previous) => options.unwrap_or_else(|| previous.options.clone()),
+        None => options.unwrap_or_default(),
+    };
     let cores = crate::system::cores();
     let memory = crate::system::memory().map(|memory| memory.total);
     let single_cell = analysis.kind == GuidedKind::SingleCell;
@@ -86,7 +91,6 @@ pub(crate) fn prepare(
     let spec = tools::for_reads(single_cell);
     let environment = tools::environment()?;
     let tools = spec.plan(&environment);
-    let counted = run::reference_fixed(project)?;
     let reference_root = if let Some(previous) = &approved
         && counted
     {

@@ -1250,6 +1250,8 @@ pub enum Call {
     /// Reviews counting with the small index before any sample has finished.
     PlanReadsSmallerIndex {
         project: String,
+        #[serde(default)]
+        options: Option<ReadsOptions>,
     },
     /// Approves the review and starts the job. Returns [ReadsRunState].
     StartReads {
@@ -1270,7 +1272,8 @@ pub enum Call {
         sample: String,
         decision: ReadsCheckDecision,
     },
-    /// Keeps the published counts and records that a failed sample was left out.
+    /// Leaves a sample out of an active bulk count or keeps the partial counts
+    /// after a failed sample is left out. Returns [ReadsRunState].
     LeaveOutFailedRead {
         project: String,
         sample: String,

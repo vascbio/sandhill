@@ -16,7 +16,7 @@ use super::reads;
 use super::run::results_of;
 use super::{
     DirectionalCounts, bulk_counts, comparison_label, comparisons_text, count, counts_table,
-    cutoffs_text, finished, open_step, pathways_text, samples_left_out, step, step_summary,
+    cutoffs_text, finished, listed, open_step, pathways_text, samples_left_out, step, step_summary,
 };
 use crate::guide::figures;
 use crate::icons::icon;
@@ -985,7 +985,10 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             }
             body
         }
-        GuidedStepId::Report => body.children(report_files(s, step)),
+        GuidedStepId::Report => body.children(report_files(s, step)).children(
+            ran.then(|| quick_count_methods(&s.analysis, step))
+                .flatten(),
+        ),
         _ => body,
     };
     if let Some(header) = header {
@@ -1481,6 +1484,49 @@ pub(crate) fn report_files(s: &Shown, step: &GuidedStep) -> Option<View> {
         ));
     }
     Some(r)
+}
+
+fn quick_count_methods(analysis: &GuidedAnalysis, step: &GuidedStep) -> Option<View> {
+    if analysis.kind != GuidedKind::BulkRnaseq
+        || analysis.reads_counts() != Some(sandhill_proto::READS_COUNTS)
+    {
+        return None;
+    }
+    let methods = step.methods.as_ref()?;
+    let mut citations = vec!["fastp".into(), "Salmon".into(), "tximport".into()];
+    if methods.contains("MultiQC") {
+        citations.push("MultiQC".into());
+    }
+    if let Some(reference) = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.reference.as_ref())
+    {
+        use sandhill_proto::ReadsReferenceOrigin::*;
+        citations.extend(match reference.origin {
+            Gencode => Some("GENCODE".into()),
+            Ensembl { .. } => Some("Ensembl".into()),
+            Files { .. } => None,
+        });
+    }
+    let p = gp();
+    Some(
+        view()
+            .max_w(px(GUIDE_PROSE + 80.0))
+            .gap(px(look::GAP_4))
+            .px(px(look::GAP_12))
+            .py(px(look::GAP_8))
+            .rounded(px(look::RADIUS))
+            .border_1()
+            .border_color(p.line)
+            .test_id("reads-report-methods")
+            .child(bold("Methods, as the report writes them"))
+            .child(line(methods.clone(), p.muted))
+            .child(line(
+                format!("With the citations {} ask for.", listed(&citations)),
+                p.muted,
+            )),
+    )
 }
 
 // ---- What a step makes -----------------------------------------------------------

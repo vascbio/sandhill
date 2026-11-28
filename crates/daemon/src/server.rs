@@ -441,10 +441,10 @@ impl Daemon {
             } => self.create_reads(parent, name, selection, language).await?,
             Call::SaveReads { project, selection } => self.save_reads(project, selection).await?,
             Call::PlanReads { project, options } => {
-                self.plan_reads(project, options, false).await?
+                self.plan_reads(project, Some(options), false).await?
             }
-            Call::PlanReadsSmallerIndex { project } => {
-                self.plan_reads(project, Default::default(), true).await?
+            Call::PlanReadsSmallerIndex { project, options } => {
+                self.plan_reads(project, options, true).await?
             }
             Call::StartReads {
                 project,

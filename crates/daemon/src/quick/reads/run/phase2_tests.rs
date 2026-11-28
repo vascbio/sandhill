@@ -373,7 +373,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
         let report = guided::report_text(&analysis, "2026-11-27");
         for word in [
             "Salmon 2.12.0",
-            "GENCODE release 50 (GRCh38.p14)",
+            "GENCODE 50 transcripts (GRCh38.p14)",
             "rounded to whole numbers",
             "read-pairs-per-sample.png",
             "ribosomal-rna.png",

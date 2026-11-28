@@ -974,6 +974,8 @@ pub fn phase(page: &CountPage) -> Phase {
     };
     if words::running(state.stage) {
         Phase::Running
+    } else if exclusions_pending(state) {
+        Phase::Stopped
     } else if state.counts.is_some() || page.finished {
         Phase::Done
     } else if state.stage == ReadsStage::NotStarted && state.started_at.is_none() {
@@ -981,6 +983,16 @@ pub fn phase(page: &CountPage) -> Phase {
     } else {
         Phase::Stopped
     }
+}
+
+fn exclusions_pending(state: &sandhill_proto::ReadsRunState) -> bool {
+    !state.single_cell
+        && state.can_continue
+        && state.counts.is_some()
+        && state
+            .left_out
+            .iter()
+            .any(|left| state.assignment_samples.contains(&left.sample))
 }
 
 fn explanation(page: &CountPage) -> String {
@@ -1799,8 +1811,8 @@ fn running(page: &CountPage, a: &CountActions, mut body: View) -> View {
 }
 
 /// The samples that failed while the others went on, each with what to do;
-/// then, while counting runs or once it ended (`ended`), Leave Out a
-/// Sample… (only usable once it ended) and its question in its row.
+/// Then offer Leave Out a Sample… while there is work to count, or for a
+/// failed sample after a partial count.
 fn sample_failures(
     page: &CountPage,
     a: &CountActions,
@@ -1837,7 +1849,8 @@ fn sample_failures(
     let Some(ended) = ended else {
         return body;
     };
-    if !failed.is_empty() {
+    let names = super::failures::leave_out_names(state);
+    if !failed.is_empty() || !names.is_empty() {
         let mut buttons = row();
         if ended && state.can_continue {
             buttons = buttons.child(
@@ -1845,16 +1858,13 @@ fn sample_failures(
                     .test_id("reads-continue-failed"),
             );
         }
-        if failed
-            .iter()
-            .any(|f| f.actions.contains(&sandhill_proto::ReadsAction::LeaveOut))
-        {
+        if !names.is_empty() {
             let send = a.fix.clone();
             buttons = buttons.child(
                 small_button(
                     super::failures::Remedy::LeaveOut.label(),
                     Kind::Plain,
-                    on && ended && state.partial && page.reads.leave_out_asked.is_none(),
+                    on && page.reads.leave_out_asked.is_none(),
                     move || send(cells::Fix::PickLeaveOut),
                 )
                 .test_id("reads-leave-out"),
@@ -1862,8 +1872,15 @@ fn sample_failures(
         }
         body = body.child(buttons);
     }
-    if let Some(sample) = &page.reads.leave_out_asked {
-        let (q, detail) = super::failures::leave_out_question(sample, state.completed_samples);
+    if let Some(sample) = &page.reads.leave_out_asked
+        && names.contains(&sample.as_str())
+    {
+        let (q, mut detail) = super::failures::leave_out_question(sample, state.completed_samples);
+        if state.can_leave_out {
+            detail = format!(
+                "Counting goes on for the other samples. {sample}’s files stay where they are."
+            );
+        }
         let (cancel, confirm) = (a.fix.clone(), a.fix.clone());
         let sample = sample.clone();
         let cancel: Act = Rc::new(move || cancel(cells::Fix::CancelAsk));
@@ -1872,7 +1889,7 @@ fn sample_failures(
             q,
             detail,
             "Leave Out",
-            false,
+            state.can_leave_out,
             &cancel,
             &confirm,
             "reads-leave-out-ask",
@@ -1917,6 +1934,11 @@ fn stopped(page: &CountPage, a: &CountActions, mut body: View) -> View {
                 ),
             ));
         }
+    }
+    if exclusions_pending(state) {
+        body = body.child(muted(
+            "Continue Counting to leave those samples out of the saved counts.",
+        ));
     }
     // The reference's line once its index is there: a sample counted, or
     // the quick check (which needs the index) has read.

@@ -33,15 +33,14 @@ fn start_script(project: &Path, gate: &Path, log: &str) -> Child {
         .unwrap()
 }
 
-#[test]
-fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
+fn counting_tools() -> Option<(PathBuf, PathBuf, PathBuf, PathBuf)> {
     let Some((salmon, fastp, multiqc, rscript)) = tool("salmon")
         .zip(tool("fastp"))
         .zip(tool("multiqc").zip(tool("Rscript")))
         .map(|((a, b), (c, d))| (a, b, c, d))
     else {
         eprintln!("skipping the FASTQ run: Salmon, fastp, MultiQC and Rscript are needed");
-        return;
+        return None;
     };
     if !Command::new(&rscript)
         .args([
@@ -53,8 +52,16 @@ fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
         .is_ok_and(|exit| exit.success())
     {
         eprintln!("skipping the FASTQ run: R needs tximport");
-        return;
+        return None;
     }
+    Some((salmon, fastp, multiqc, rscript))
+}
+
+#[test]
+fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
+    let Some((salmon, fastp, multiqc, rscript)) = counting_tools() else {
+        return;
+    };
     let dir = tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (reference, web) = serve_fixture(&root.join("references"));
@@ -249,6 +256,160 @@ fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
     let expected = fs::read_to_string(Path::new(FIXTURE).join("expected.tsv")).unwrap();
     check_counts(&project, &fs::read_to_string(path).unwrap(), &expected);
     check_guide(&project);
+}
+
+#[test]
+fn leaving_out_waiting_current_and_finished_samples_keeps_the_other_counts() {
+    let Some((salmon, fastp, multiqc, rscript)) = counting_tools() else {
+        return;
+    };
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (reference, web) = serve_fixture(&root.join("references"));
+    let _reference = reference::prepare(&reference, &salmon, 2, &|| Ok(()), |_| Ok(())).unwrap();
+    web.join().unwrap();
+
+    let mut found =
+        crate::quick::reads::find::find(&Path::new(FIXTURE).join("fastq"), false).unwrap();
+    found.samples.retain(|sample| sample.name != "treated3");
+    let project = crate::quick::reads::create(
+        root.to_str().unwrap(),
+        "Leave out during counting",
+        ReadsSelection {
+            organism: ReadsOrganism::Human,
+            reference: None,
+            samples: found.samples,
+            sample_sheet: None,
+        },
+        None,
+    )
+    .unwrap();
+    let bin = root.join("tools/bin");
+    fs::create_dir_all(&bin).unwrap();
+    for (name, program) in [("fastp", fastp), ("multiqc", multiqc), ("Rscript", rscript)] {
+        symlink(program, bin.join(name)).unwrap();
+    }
+    let counting = root.join("salmon-counting-control2");
+    let wrapper = bin.join("salmon");
+    fs::write(&wrapper, format!(
+        "#!/bin/bash\nif [[ \" $* \" == *' --output results/reads/work/control2/salmon '* ]]; then\n  touch {}\n  exec /bin/sleep 45\nfi\nexec {} \"$@\"\n",
+        shell_quote(&counting.to_string_lossy()), shell_quote(&salmon.to_string_lossy()),
+    )).unwrap();
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+
+    let work = super::phase2_tests::fixture_work(&project, reference, &bin);
+    event(&project, "begin", "", "").unwrap();
+    std::thread::scope(|scope| {
+        let count = scope.spawn(|| {
+            let _lease = try_project_lock(&project).unwrap();
+            run_prepared(&project, &work, &salmon)
+        });
+        wait_until("Salmon counting the second sample", || counting.is_file());
+        let progress = read_progress(&project).unwrap();
+        assert!(progress.can_leave_out());
+        assert!(complete(&project, "control1"));
+        assert_eq!(progress.samples["control2"].0, ReadsSampleStage::Counting);
+        assert!(!progress.samples.contains_key("control3"));
+
+        leave_out_running(&project, "control3").unwrap();
+        leave_out_running(&project, "control1").unwrap();
+        leave_out_running(&project, "control2").unwrap();
+        count.join().unwrap().unwrap();
+    });
+
+    let ended = state(&project, None).unwrap();
+    assert_eq!(ended.stage, ReadsStage::Done);
+    assert_eq!(
+        ended.elapsed_seconds,
+        read_progress(&project).unwrap().counting_seconds(now())
+    );
+    assert!(!ended.can_leave_out);
+    assert_eq!(ended.completed_samples, 2);
+    assert_eq!(ended.assignment_samples, ["treated1", "treated2"]);
+    assert!(leave_out_running(&project, "treated1").is_err());
+    assert!(complete(&project, "control1"));
+    assert!(!complete(&project, "control2"));
+    assert!(!project.join("results/reads/work/control2").exists());
+    assert!(
+        !project
+            .join("results/reads/logs/control3.fastp.log")
+            .exists()
+    );
+
+    let html = fs::read_to_string(project.join(MULTIQC)).unwrap();
+    assert!(html.contains("treated1"));
+    assert!(!html.contains("control1"));
+    let quality = read_quality(&project).unwrap().unwrap();
+    let names: Vec<_> = quality
+        .samples
+        .iter()
+        .map(|row| row.sample.as_str())
+        .collect();
+    assert_eq!(names, ["treated1", "treated2"]);
+
+    let report = guided::write_report(&project).unwrap();
+    let text = fs::read_to_string(project.join(report.file)).unwrap();
+    let analysis = guided::read(&project).unwrap();
+    let methods = analysis
+        .steps
+        .iter()
+        .find(|step| step.id == GuidedStepId::Report)
+        .and_then(|step| step.methods.as_deref())
+        .unwrap();
+    assert!(text.contains(methods));
+    assert!(methods.contains("GENCODE 50 transcripts (GRCh38.p14), with the smaller index"));
+    assert!(methods.contains("Salmon 2.12.0") && methods.contains("MultiQC 1.35"));
+    for name in ["control1", "control2", "control3"] {
+        assert!(methods.contains(&format!("{name} (Left out while counting.)")));
+    }
+    assert!(text.contains("10.1093/nar/gkae1078"));
+    assert!(
+        analysis
+            .inputs
+            .iter()
+            .filter(|input| input.role == GuidedInputRole::Fastq)
+            .all(|input| project.join(&input.file).is_symlink())
+    );
+}
+
+#[test]
+fn finishing_a_partial_count_later_keeps_its_active_counting_time() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut found =
+        crate::quick::reads::find::find(&Path::new(FIXTURE).join("fastq"), false).unwrap();
+    found.samples.truncate(2);
+    let project = crate::quick::reads::create(
+        root.to_str().unwrap(),
+        "Counting time",
+        ReadsSelection {
+            organism: ReadsOrganism::Human,
+            reference: None,
+            samples: found.samples,
+            sample_sheet: None,
+        },
+        None,
+    )
+    .unwrap();
+    plain_dir(&project.join(CONTROL)).unwrap();
+    fs::write(
+        project.join(PROGRESS),
+        concat!(
+            "10\tbegin\t\t\n",
+            "100\tstage\t\tcounting_samples\n",
+            "104\tstage\tstopped\t\n",
+            "1000\tbegin\t\t\n",
+            "1020\tstage\tcounting_samples\tlive_leave_out\n",
+            "1022\tsample_loop_end\t\t\n",
+            "1022\tstage\tadding_up_counts\t\n",
+            "1030\tstage\tpartial\t1 of 2 samples counted.\n",
+            "2064\tstage\tdone\t\n",
+        ),
+    )
+    .unwrap();
+    let done = state(&project, None).unwrap();
+    assert_eq!(done.stage, ReadsStage::Done);
+    assert_eq!(done.elapsed_seconds, 6);
 }
 
 pub(super) fn check_counts(project: &Path, counts: &str, expected: &str) {

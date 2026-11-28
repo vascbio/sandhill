@@ -188,6 +188,7 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     let reviewed: ReadsPlan = client
         .call(Call::PlanReadsSmallerIndex {
             project: name.clone(),
+            options: None,
         })
         .await
         .unwrap();

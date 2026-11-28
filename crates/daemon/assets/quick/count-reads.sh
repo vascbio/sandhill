@@ -32,6 +32,7 @@ logs="$out/logs"
 progress=.sandhill/reads/progress.tsv
 quant_list=.sandhill/reads/quant.tsv
 skip_samples=.sandhill/reads/skip-samples.txt
+leave_out=.sandhill/reads/leave-out.tsv
 mkdir -p "$samples" "$work" "$logs"
 
 event() {
@@ -66,15 +67,53 @@ check_space() {
 }
 
 fail_sample() {
-    event sample "$1" "failed:$2"
     if [[ -n "${3:-}" ]]; then event failed_file "$1" "$3"; fi
+    event sample "$1" "failed:$2"
     printf '%s: %s\n' "$1" "$2"
+}
+
+left_out() {
+    local excluded reason
+    [[ -f "$leave_out" ]] || return 1
+    while IFS=$'\t' read -r excluded reason; do
+        [[ "$1" != "$excluded" ]] || return 0
+    done < "$leave_out"
+    return 1
+}
+
+discard_if_left_out() {
+    left_out "$1" || return 1
+    rm -rf -- "$2"
+    printf 'Leaving out %s.\n' "$1"
+}
+
+# The sample tool execs in this shell's job group, so Stop still reaches it.
+# Leaving out a sample sends a signal only to the running tool in this shell.
+sample_tool() {
+    local name="$1"
+    shift
+    if [[ "$mode" != --samples-only ]]; then
+        "$@"
+        return
+    fi
+    if left_out "$name"; then return 0; fi
+    "$@" &
+    local tool=$!
+    while kill -0 "$tool" 2>/dev/null; do
+        if left_out "$name"; then
+            kill %% 2>/dev/null || :
+            break
+        fi
+        sleep .1
+    done
+    wait "$tool"
 }
 
 count_sample() {
     local name="$1" bytes="$2" layout="$3"
     shift 3
     local sample="$samples/$name" temporary="$work/$name"
+    if left_out "$name"; then return 0; fi
     if [[ -f "$skip_samples" ]] && grep -Fxq -- "$name" "$skip_samples"; then
         printf 'Skipping %s after the quick check.\n' "$name"
         return
@@ -96,7 +135,9 @@ count_sample() {
         source_bytes=$((source_bytes + ${size%%:*}))
     done
     if (( source_bytes * 3 / 2 > bytes )); then bytes=$((source_bytes * 3 / 2)); fi
+    if left_out "$name"; then return 0; fi
     if ! check_space "$bytes"; then
+        if left_out "$name"; then return 0; fi
         event space "$name" "$free_bytes $bytes"
         printf 'There is too little disk space to count %s.\n' "$name"
         exit 1
@@ -109,6 +150,7 @@ count_sample() {
     start=$(date +%s)
     : > "$logs/$name.fastp.log"
     for file in "$@"; do
+        if discard_if_left_out "$name" "$temporary"; then return 0; fi
         if ! hash=$(checksum "$file"); then
             fail_sample "$name" "A FASTQ file for this sample couldn't be read." "$file"
             return
@@ -135,12 +177,13 @@ count_sample() {
             args+=(--in2 "$1" --out2 "$r2" --detect_adapter_for_pe)
             shift
         fi
-        if "${lower_priority[@]}" "$fastp" "${args[@]}" --thread "$fastp_threads" \
-            --json "$temporary/$name-L${lane}.fastp.json" \
-            --html "$temporary/$name-L${lane}.fastp.html" >> "$logs/$name.fastp.log" 2>&1; then
-            :
-        else
-            event tool_exit "$name" "fastp $?"
+        local status=0
+        sample_tool "$name" "${lower_priority[@]}" "$fastp" "${args[@]}" \
+            --thread "$fastp_threads" --json "$temporary/$name-L${lane}.fastp.json" \
+            --html "$temporary/$name-L${lane}.fastp.html" >> "$logs/$name.fastp.log" 2>&1 || status=$?
+        if discard_if_left_out "$name" "$temporary"; then return 0; fi
+        if (( status != 0 )); then
+            event tool_exit "$name" "fastp $status"
             fail_sample "$name" "fastp couldn't trim this sample. Open the sample log for details."
             return
         fi
@@ -153,12 +196,13 @@ count_sample() {
     else
         args=(--unmatedReads "${first[@]}")
     fi
-    if "${lower_priority[@]}" "$salmon" quant --index "$index" --threads "$threads" \
+    local status=0
+    sample_tool "$name" "${lower_priority[@]}" "$salmon" quant --index "$index" --threads "$threads" \
         --libType A --seqBias --gcBias --no-version-check "${args[@]}" \
-        --output "$temporary/salmon" > "$logs/$name.salmon.log" 2>&1; then
-        :
-    else
-        event tool_exit "$name" "Salmon $?"
+        --output "$temporary/salmon" > "$logs/$name.salmon.log" 2>&1 || status=$?
+    if discard_if_left_out "$name" "$temporary"; then return 0; fi
+    if (( status != 0 )); then
+        event tool_exit "$name" "Salmon $status"
         fail_sample "$name" "Salmon couldn't count this sample. Open the sample log for details."
         return
     fi
@@ -178,6 +222,7 @@ count_sample() {
         rm -f -- "${first[@]}"
         if [[ "$layout" = paired ]]; then rm -f -- "${second[@]}"; fi
     fi
+    if discard_if_left_out "$name" "$temporary"; then return 0; fi
     printf '%s\n' "$(($(date +%s) - start))" > "$temporary/complete"
     # Publishing one complete directory makes a restart skip only finished samples.
     [[ ! -e "$sample" ]] || mv -- "$sample" "$work/$name.previous"
@@ -187,12 +232,25 @@ count_sample() {
 
 # Run the samples in order. Per-sample results remain in place on Continue.
 # SANDHILL_SAMPLES
+mode="${1:-}"
+if [[ "$mode" != --finish ]]; then
+    if [[ "$mode" = --samples-only ]]; then
+        event stage counting_samples live_leave_out
+    else
+        event stage '' counting_samples
+    fi
+    count_samples
+    if [[ "$mode" = --samples-only ]]; then exit 0; fi
+fi
 
 printf 'sample\tquant\n' > "$quant_list"
+included=()
 for name in "${sample_names[@]}"; do
+    if left_out "$name"; then continue; fi
     path="$samples/$name/salmon/quant.sf"
     if [[ -f "$samples/$name/complete" && -s "$path" ]]; then
         printf '%s\t%s\n' "$name" "$path" >> "$quant_list"
+        included+=("$samples/$name")
     fi
 done
 if [[ $(wc -l < "$quant_list") -le 1 ]]; then
@@ -215,7 +273,7 @@ event stage '' making_report
 # Trim and count timings stay in the sample logs. Use the report from
 # completed samples only, even if a different sample failed.
 if "${lower_priority[@]}" "$multiqc" --no-ansi --no-version-check --ignore-symlinks --force --module fastp --module salmon \
-    --outdir "$out" "$samples" > "$logs/multiqc.log" 2>&1; then
+    --outdir "$out" -- "${included[@]}" > "$logs/multiqc.log" 2>&1; then
     if [[ ! -s "$out/multiqc_report.html" ]]; then
         printf 'MultiQC did not write a report.\n'
         exit 1

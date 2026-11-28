@@ -165,7 +165,11 @@ pub(crate) fn find(root: &Path, single_cell: bool) -> Result<ReadsFound> {
         if is_alignment(name) {
             aside.push(excluded(
                 file,
-                "This is an alignment file, not FASTQ reads.",
+                if single_cell {
+                    "This is an alignment file, not FASTQ reads."
+                } else {
+                    "An alignment file, not reads."
+                },
             ));
             continue;
         }

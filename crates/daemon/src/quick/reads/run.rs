@@ -64,6 +64,7 @@ const WORK: &str = ".sandhill/reads/approved.json";
 /// beside the full pipeline's and come back with Use These Counts.
 const QUALITY: &str = ".sandhill/reads/quality.json";
 const SKIP: &str = ".sandhill/reads/skip-samples.txt";
+const LIVE_LEAVE_OUT: &str = ".sandhill/reads/leave-out.tsv";
 const OUT: &str = "results/reads";
 use summary::MULTIQC;
 pub(crate) const OUTCOME: &str = "reads-notice.json";
@@ -83,7 +84,20 @@ struct Work {
 
 fn work(project: &Path) -> Result<Work> {
     let text = fs::read(project.join(WORK)).context("Review the count before starting it.")?;
-    Ok(serde_json::from_slice(&text)?)
+    let mut work: Work = serde_json::from_slice(&text)?;
+    if work.plan.reference.reference.index != ReadsIndex::SingleCell {
+        match fs::read_to_string(project.join(LIVE_LEAVE_OUT)) {
+            Ok(choices) => work.leave_out.extend(
+                choices
+                    .lines()
+                    .filter_map(|line| line.split_once('\t'))
+                    .map(|(sample, reason)| (sample.to_owned(), reason.to_owned())),
+            ),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(work)
 }
 
 pub(super) fn approved_plan(project: &Path) -> Result<Option<ReadsPlan>> {
@@ -149,6 +163,10 @@ pub(crate) fn approve(project: &Path, plan: ReadsPlan) -> Result<()> {
     let samples = samples(project, &analysis)?;
     let previous = has_work(project).then(|| work(project)).transpose()?;
     if let Some(previous) = &previous {
+        let counted = previous
+            .samples
+            .iter()
+            .any(|sample| complete(project, &sample.name));
         ensure!(
             previous.samples.len() == samples.len()
                 && previous
@@ -162,12 +180,9 @@ pub(crate) fn approve(project: &Path, plan: ReadsPlan) -> Result<()> {
                         }
                         remembered == *after
                     })
-                && previous.plan.options == plan.options
-                && (previous.plan.reference.reference == plan.reference.reference
-                    || !previous
-                        .samples
-                        .iter()
-                        .any(|sample| complete(project, &sample.name))),
+                && (previous.plan.options == plan.options
+                    || !counted && plan.reference.reference.index == ReadsIndex::Small)
+                && (previous.plan.reference.reference == plan.reference.reference || !counted),
             "Keep the original samples, settings and reference when continuing this count."
         );
     }
@@ -212,6 +227,9 @@ pub(super) fn reset_selection(project: &Path) -> Result<()> {
     fs::remove_file(project.join(WORK))?;
     if project.join(SKIP).is_file() {
         fs::remove_file(project.join(SKIP))?;
+    }
+    if project.join(LIVE_LEAVE_OUT).is_file() {
+        fs::remove_file(project.join(LIVE_LEAVE_OUT))?;
     }
     Ok(())
 }
@@ -351,6 +369,50 @@ pub(crate) fn leave_out_failed(project: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn leave_out_running(project: &Path, name: &str) -> Result<()> {
+    // The worker takes the same lock to close the sample list before tximport.
+    let _record = guided::record_lock(project)?;
+    let mut work = work(project)?;
+    let mut progress = read_progress(project)?;
+    ensure!(
+        work.plan.reference.reference.index != ReadsIndex::SingleCell && progress.can_leave_out(),
+        "Wait for counting to finish before leaving a sample out."
+    );
+    ensure!(
+        work.samples.iter().any(|sample| sample.name == name),
+        "Choose a sample to leave out."
+    );
+    if work.leave_out.contains_key(name) {
+        return Ok(());
+    }
+    ensure!(
+        work.samples
+            .iter()
+            .filter(|s| !work.leave_out.contains_key(&s.name))
+            .count()
+            > 1,
+        "Keep at least one sample to count."
+    );
+    let analysis = guided::read(project)?;
+    classify_samples(project, &analysis, &mut progress);
+    let reason = progress
+        .failures
+        .iter()
+        .find(|issue| issue.sample.as_deref() == Some(name) && issue.kind != ReadsFailureKind::Disk)
+        .map_or("Left out while counting.", |issue| issue.message.as_str());
+    work.leave_out.insert(name.to_owned(), reason.to_owned());
+    let mut choices = String::new();
+    for (sample, reason) in &work.leave_out {
+        writeln!(
+            choices,
+            "{sample}\t{}",
+            reason.replace(['\t', '\r', '\n'], " ")
+        )?;
+    }
+    crate::files::write_atomic(&project.join(LIVE_LEAVE_OUT), choices.as_bytes())?;
+    Ok(())
+}
+
 fn upgrade_script(project: &Path, work: &mut Work) -> Result<()> {
     let old = &work.plan.script;
     let revised = if work.plan.reference.reference.index == ReadsIndex::SingleCell {
@@ -362,7 +424,7 @@ fn upgrade_script(project: &Path, work: &mut Work) -> Result<()> {
             &work.plan.barcode_lists,
         )?
     } else {
-        if old.contains("skip_samples=.sandhill/reads/skip-samples.txt") {
+        if old.contains("leave_out=.sandhill/reads/leave-out.tsv") {
             return Ok(());
         }
         let reserve = old
@@ -420,7 +482,7 @@ pub(super) fn script(
         settings,
         "threads={threads}\nfastp_threads={fastp_threads}\nkeep_trimmed={keep}\nreserve={reserve}"
     )?;
-    let mut calls = String::from("event stage '' counting_samples\n");
+    let mut calls = String::new();
     let incoming: HashMap<_, _> = analysis
         .inputs
         .iter()
@@ -431,7 +493,7 @@ pub(super) fn script(
         .map(|sample| shell_quote(&sample.name))
         .collect::<Vec<_>>()
         .join(" ");
-    writeln!(calls, "sample_names=({names})")?;
+    writeln!(calls, "sample_names=({names})\ncount_samples() {{")?;
     for sample in samples {
         let mut bytes = 0_u64;
         let inputs = sample
@@ -452,10 +514,11 @@ pub(super) fn script(
         };
         writeln!(
             calls,
-            "count_sample {} {size} {layout} {inputs}",
+            "    count_sample {} {size} {layout} {inputs}",
             shell_quote(&sample.name)
         )?;
     }
+    writeln!(calls, "}}")?;
     // Replace both markers against the original template, so a path
     // containing the other marker is never interpreted as template text.
     let (head, tail) = TEMPLATE
@@ -556,6 +619,11 @@ fn finish_failure(project: &Path, work: &Work, error: &anyhow::Error) -> Result<
         .downcast_ref::<failure::Reported>()
         .map(|e| e.0.clone())
         .unwrap_or_else(|| worker_failure(work, &progress, error));
+    let issue = if work.plan.reference.reference.index == ReadsIndex::SingleCell {
+        issue
+    } else {
+        failure::bulk_words(issue)
+    };
     report_failure(project, &issue)?;
     stage(project, "failed", &issue.message)
 }
@@ -663,13 +731,17 @@ fn run_prepared(project: &Path, work: &Work, salmon: &Path) -> Result<()> {
     if !quick_check(project, work, salmon, None)? {
         return Ok(());
     }
-    let mut child = Command::new("/bin/bash")
-        .args(["--noprofile", "--norc", READS_SCRIPT])
-        .env_remove("BASH_ENV")
-        .current_dir(project)
-        .spawn()?;
+    let script = |phase| {
+        let mut command = Command::new("/bin/bash");
+        command
+            .args(["--noprofile", "--norc", READS_SCRIPT, phase])
+            .env_remove("BASH_ENV")
+            .current_dir(project);
+        command
+    };
+    let mut child = script("--samples-only").spawn()?;
     let mut tracked = HashMap::new();
-    let exit = loop {
+    let samples_exit = loop {
         if let Some(exit) = child.try_wait()? {
             break exit;
         }
@@ -678,23 +750,51 @@ fn run_prepared(project: &Path, work: &Work, salmon: &Path) -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(300));
     };
+    check_stop()?;
+    let work = {
+        let _record = guided::record_lock(project)?;
+        event(project, "sample_loop_end", "", "")?;
+        if samples_exit.success() {
+            stage(project, "adding_up_counts", "")?;
+        }
+        self::work(project)?
+    };
+    let exit = if samples_exit.success() {
+        check_stop()?;
+        script("--finish").status()?
+    } else {
+        samples_exit
+    };
     let mut progress = read_progress(project)?;
-    classify_samples(project, &mut progress)?;
+    let analysis = guided::read(project)?;
+    let reported = progress.failures.len();
+    classify_samples(project, &analysis, &mut progress);
+    for issue in &progress.failures[reported..] {
+        report_failure(project, issue)?;
+    }
     let summed = progress.summed && project.join(READS_COUNTS).is_file();
     sync_completed(project, &work.samples, &mut tracked, summed)?;
     check_stop()?;
     if summed {
-        if let Err(error) = measure_quality(project, Some(work)) {
+        if let Err(error) = measure_quality(project, Some(&work)) {
             eprintln!("Read quality could not be recorded: {error:#}");
         }
         hand_over(project)?;
     }
     check_stop()?;
+    let total = work
+        .samples
+        .iter()
+        .filter(|sample| !work.leave_out.contains_key(&sample.name))
+        .count();
     script_result(
         exit,
         &progress,
-        tracked.len(),
-        work.samples.len() - work.leave_out.len(),
+        tracked
+            .keys()
+            .filter(|name| !work.leave_out.contains_key(*name))
+            .count(),
+        total,
         project,
     )?;
     stage(project, "done", "")
@@ -926,12 +1026,17 @@ fn quick_check(
                 checked.push(result);
             }
             Err(error) => {
-                let Some(issue) = error.downcast_ref::<failure::Reported>().map(|err| &err.0)
+                let Some(mut issue) = error
+                    .downcast_ref::<failure::Reported>()
+                    .map(|err| err.0.clone())
                 else {
                     return Err(error);
                 };
+                if cell_probe.is_none() {
+                    issue = failure::bulk_words(issue);
+                }
                 match issue.kind {
-                    ReadsFailureKind::PairMismatch => problems.push(issue.clone()),
+                    ReadsFailureKind::PairMismatch => problems.push(issue),
                     ReadsFailureKind::Disk
                     | ReadsFailureKind::Memory
                     | ReadsFailureKind::MissingTool => return Err(error),
@@ -942,7 +1047,7 @@ fn quick_check(
                             &sample.name,
                             &format!("failed:{}", issue.message),
                         )?;
-                        report_failure(project, issue)?;
+                        report_failure(project, &issue)?;
                         eprintln!("{}: {}", sample.name, issue.message);
                         skip.push(sample.name.clone());
                     }
@@ -1009,9 +1114,8 @@ fn quick_check(
     Ok(true)
 }
 
-fn classify_samples(project: &Path, progress: &mut Progress) -> Result<()> {
-    let analysis = guided::read(project)?;
-    let sources = sources(&analysis);
+fn classify_samples(project: &Path, analysis: &GuidedAnalysis, progress: &mut Progress) {
+    let sources = sources(analysis);
     for (name, (stage, detail)) in &progress.samples {
         if *stage != ReadsSampleStage::Failed
             || *name != super::find::sample_name(name)
@@ -1058,10 +1162,8 @@ fn classify_samples(project: &Path, progress: &mut Progress) -> Result<()> {
             failure::classify(ReadsStage::CountingSamples, Some(name), file, &text, killed)
         });
         issue.sample = Some(name.clone());
-        report_failure(project, &issue)?;
-        progress.failures.push(issue);
+        progress.failures.push(failure::bulk_words(issue));
     }
-    Ok(())
 }
 
 /// Samples left out by the person or by a failure, with the reason.
@@ -1181,8 +1283,11 @@ pub(crate) fn handed(project: &Path) -> Result<Option<super::counts::Handed>> {
             .map(|s| s.name)
             .collect(),
     };
-    let done = names.iter().filter(|name| complete(project, name)).count();
     let leave_out = work.map(|work| work.leave_out).unwrap_or_default();
+    let done = names
+        .iter()
+        .filter(|name| !leave_out.contains_key(*name) && complete(project, name))
+        .count();
     let left_out = left_out(project, &leave_out, &progress);
     let mut quality = saved_quality(project, &analysis);
     if let Some(quality) = &mut quality {
@@ -1231,7 +1336,12 @@ pub(crate) fn hand_over(project: &Path) -> Result<()> {
 /// Measures Read quality and saves it beside the record.
 fn measure_quality(project: &Path, work: Option<&Work>) -> Result<ReadsQuality> {
     let analysis = guided::read(project)?;
-    let samples = samples(project, &analysis)?;
+    let mut samples = samples(project, &analysis)?;
+    if analysis.kind == GuidedKind::BulkRnaseq
+        && let Some(work) = work
+    {
+        samples.retain(|sample| !work.leave_out.contains_key(&sample.name));
+    }
     let annotation =
         work.and_then(|work| reference::analysis_annotation(&work.plan.reference).ok());
     let rscript = work
@@ -1470,6 +1580,11 @@ struct Progress {
     stage: ReadsStage,
     started_at: Option<u64>,
     ended_at: Option<u64>,
+    last_at: Option<u64>,
+    counting_started_at: Option<u64>,
+    counting_ended_at: Option<u64>,
+    earlier_counting_seconds: u64,
+    accepts_leave_out: bool,
     terminal: Option<String>,
     samples: BTreeMap<String, (ReadsSampleStage, Option<String>)>,
     transfer: Option<ReadsTransfer>,
@@ -1481,6 +1596,18 @@ struct Progress {
     failures: Vec<ReadsFailure>,
     failed_files: HashMap<String, String>,
     tool_exits: HashMap<String, (String, i32)>,
+}
+
+impl Progress {
+    fn can_leave_out(&self) -> bool {
+        self.accepts_leave_out && self.stage == ReadsStage::CountingSamples
+    }
+
+    fn counting_seconds(&self, end: u64) -> u64 {
+        self.counting_started_at.map_or(0, |start| {
+            self.counting_ended_at.unwrap_or(end).saturating_sub(start)
+        })
+    }
 }
 
 fn read_progress(project: &Path) -> Result<Progress> {
@@ -1506,10 +1633,14 @@ fn read_progress(project: &Path) -> Result<Progress> {
         match kind {
             "reset" => state = Progress::default(),
             "begin" => {
+                let earlier_counting_seconds = state
+                    .earlier_counting_seconds
+                    .saturating_add(state.counting_seconds(state.last_at.unwrap_or(at)));
                 state = Progress {
                     started_at: Some(at),
                     stage: ReadsStage::WaitingForReference,
                     terminal: (!second.is_empty()).then(|| second.to_owned()),
+                    earlier_counting_seconds,
                     ..Progress::default()
                 };
             }
@@ -1526,6 +1657,10 @@ fn read_progress(project: &Path) -> Result<Progress> {
                 state.quick.sample = None;
             }
             "check_sample" => state.quick.sample = Some(first.to_owned()),
+            "sample_loop_end" => {
+                state.accepts_leave_out = false;
+                state.counting_ended_at.get_or_insert(at);
+            }
             "checked_sample" => {
                 if let Ok(sample) = serde_json::from_str(second) {
                     state.quick.samples.push(sample);
@@ -1606,8 +1741,15 @@ fn read_progress(project: &Path) -> Result<Progress> {
                     "installing_tools" => ReadsStage::InstallingTools,
                     "waiting_for_reference" => ReadsStage::WaitingForReference,
                     "building_index" => ReadsStage::BuildingIndex,
-                    "counting_samples" => ReadsStage::CountingSamples,
-                    "adding_up_counts" => ReadsStage::AddingUpCounts,
+                    "counting_samples" => {
+                        state.counting_started_at.get_or_insert(at);
+                        state.accepts_leave_out = message == "live_leave_out";
+                        ReadsStage::CountingSamples
+                    }
+                    "adding_up_counts" => {
+                        state.counting_ended_at.get_or_insert(at);
+                        ReadsStage::AddingUpCounts
+                    }
                     "making_report" => {
                         state.summed = true;
                         ReadsStage::MakingReport
@@ -1631,6 +1773,7 @@ fn read_progress(project: &Path) -> Result<Progress> {
                     "no_space" => {
                         "There is too little space on the analysis disk for the next sample.".into()
                     }
+                    "counting_samples" if state.accepts_leave_out => String::new(),
                     _ => message.into(),
                 };
                 if matches!(
@@ -1638,10 +1781,12 @@ fn read_progress(project: &Path) -> Result<Progress> {
                     ReadsStage::Done | ReadsStage::Stopped | ReadsStage::Failed
                 ) {
                     state.ended_at = Some(at);
+                    state.counting_ended_at.get_or_insert(at);
                 }
             }
             _ => {}
         }
+        state.last_at = Some(at);
     }
     Ok(state)
 }
@@ -1686,7 +1831,19 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         progress.quick.problems = unresolved(work, &progress.quick);
     }
     if progress.started_at.is_none() {
-        progress.quick.checksums = check::checksum_lists(&sources(&analysis));
+        let sources = sources(&analysis);
+        progress.quick.checksums =
+            check::Checksums::read(check::checksum_lists(&sources), &sources).lists;
+    }
+    if !single_cell {
+        classify_samples(project, &analysis, &mut progress);
+        for issue in progress
+            .failures
+            .iter_mut()
+            .chain(&mut progress.quick.problems)
+        {
+            *issue = failure::bulk_words(issue.clone());
+        }
     }
     let mut elapsed_sum = 0_u64;
     let mut completed = 0;
@@ -1757,6 +1914,11 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
             .zip(crate::system::boot_time())
             .is_some_and(|(start, boot)| boot > start);
         let issue = failure::restarted(completed, rows.len(), restarted);
+        let issue = if single_cell {
+            issue
+        } else {
+            failure::bulk_words(issue)
+        };
         progress.message = issue.message.clone();
         progress.failures.push(issue);
     }
@@ -1765,13 +1927,25 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
             .as_ref()
             .and_then(|exit| u64::try_from(exit.ended_ms / 1000).ok())
     });
-    let elapsed_seconds = progress.started_at.map_or(0, |at| {
-        progress
-            .ended_at
-            .or(duration)
-            .unwrap_or_else(now)
-            .saturating_sub(at)
+    let end = progress.ended_at.or(duration).unwrap_or_else(|| {
+        if running || single_cell {
+            now()
+        } else {
+            progress.last_at.unwrap_or(0)
+        }
     });
+    let elapsed_seconds = if !single_cell
+        && (progress.counting_started_at.is_some() || progress.earlier_counting_seconds > 0)
+    {
+        let count = progress.counting_seconds(end);
+        if progress.stage == ReadsStage::Done || progress.partial {
+            count.saturating_add(progress.earlier_counting_seconds)
+        } else {
+            count
+        }
+    } else {
+        progress.started_at.map_or(0, |at| end.saturating_sub(at))
+    };
     let remaining = rows.len().saturating_sub(completed);
     let estimates = (running
         && progress.quick.stage != ReadsCheckStage::Checking
@@ -1826,6 +2000,7 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         && work.is_some()
         && progress.stage != ReadsStage::Done
         && (progress.quick.stage != ReadsCheckStage::Paused || progress.quick.problems.is_empty());
+    let can_leave_out = !single_cell && running && progress.can_leave_out() && rows.len() > 1;
     Ok(ReadsRunState {
         single_cell,
         stage: progress.stage,
@@ -1851,6 +2026,7 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         assignment_samples,
         assignments_wait_for_counts: !counts && !cells_ready,
         partial: progress.partial && progress.stage == ReadsStage::Failed,
+        can_leave_out,
         left_out: work
             .iter()
             .flat_map(|work| &work.leave_out)

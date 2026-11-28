@@ -153,10 +153,10 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        let (options, smaller) = self
+        let (options, smaller, reviewed) = self
             .guide
             .reads
-            .with_untracked(|r| (r.options.clone(), r.smaller_index));
+            .with_untracked(|r| (r.options.clone(), r.smaller_index, r.plan.is_some()));
         self.reads_update(|r| {
             r.planning = true;
             r.plan_error = None;
@@ -165,11 +165,12 @@ impl Workbench {
         let plan = daemon.call::<ReadsPlan>(if smaller {
             Call::PlanReadsSmallerIndex {
                 project: project.clone(),
+                options: (reviewed || options != ReadsOptions::default()).then(|| options.clone()),
             }
         } else {
             Call::PlanReads {
                 project: project.clone(),
-                options,
+                options: options.clone(),
             }
         });
         let references = daemon.call::<ReadsReferences>(Call::ListReadsReferences);
@@ -181,6 +182,9 @@ impl Workbench {
                 return;
             }
             wb.reads_update(|r| {
+                if r.options != options || r.smaller_index != smaller {
+                    return;
+                }
                 r.planning = false;
                 match plan {
                     Ok(plan) => {
@@ -191,6 +195,7 @@ impl Workbench {
                                 .map(|e| e.built_on)
                         });
                         r.allow_login_node &= plan.scheduler.is_some();
+                        r.options = plan.options.clone();
                         r.plan = Some(plan);
                     }
                     Err(err) => r.plan_error = Some(format!("{err:#}")),
@@ -781,10 +786,13 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(project.as_str()) {
                 return;
             }
-            let worked = answer.is_ok();
+            let recorded = left_out
+                && answer
+                    .as_ref()
+                    .is_ok_and(|state| !words::running(state.stage));
             wb.reads_answered(answer);
             // Leaving a failed sample out changes the record's count step.
-            if worked && left_out {
+            if recorded {
                 wb.reads_read_record();
             }
         });
@@ -901,16 +909,14 @@ impl Workbench {
         });
     }
 
-    /// Leave Out a Sample…: the failed sample's question in its row; a
-    /// menu of them first when several failed.
+    /// Leave Out a Sample…: a menu when there's a choice, then the question in its row.
     fn reads_pick_leave_out(&self) {
         use nsh_core::element::desktop::{MenuItem, popup_menu};
         let names: Vec<String> = self.guide.reads.with_untracked(|r| {
             r.state.as_ref().map_or_else(Vec::new, |state| {
-                super::failures::of_samples(state)
+                super::failures::leave_out_names(state)
                     .into_iter()
-                    .filter(|f| f.actions.contains(&sandhill_proto::ReadsAction::LeaveOut))
-                    .filter_map(|f| f.sample.clone())
+                    .map(str::to_owned)
                     .collect()
             })
         });

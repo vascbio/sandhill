@@ -78,6 +78,8 @@ fn paused_state(problem: ReadsFailure) -> ReadsRunState {
     state.quick_check.checksums = vec![ReadsChecksumList {
         file: "/data/run42/MD5.txt".into(),
         matched_files: 24,
+        named_files: Some(24),
+        selected_files: 24,
     }];
     state
 }
@@ -149,6 +151,8 @@ fn QuickCheck() -> impl IntoElement {
                     checksums: vec![ReadsChecksumList {
                         file: "/data/run42/MD5.txt".into(),
                         matched_files: 0,
+                        named_files: Some(24),
+                        selected_files: 24,
                     }],
                     ..Default::default()
                 },
@@ -251,7 +255,7 @@ fn the_quick_check_reads_first_then_asks_about_a_sample() {
         "id:left-out >> text:KO_2 · Only 3% of sample KO_2’s reads match the human reference. Is this mouse?"
     ));
     for words in [
-        "MD5.txt is beside the reads: the quick check compares the files it lists.",
+        "MD5.txt is beside the reads: the quick check compares all 24 files with it.",
         "Runs first when you count, once the reference is ready: the first million reads of each sample, about a minute each.",
     ] {
         assert!(
@@ -311,7 +315,7 @@ fn cut_file() -> ReadsFailure {
     let mut f = failure(
         ReadsFailureKind::DamagedFastq,
         Some("KO_2"),
-        "KO_2_S8_R2_001.fastq.gz ends in the middle of a read or is damaged. It may not have been copied completely.",
+        "KO_2_S8_R2_001.fastq.gz ends in the middle of a read. It was probably not copied completely.",
         "Check the file against the facility's checksum and copy it again. Then continue counting, or leave this sample out.",
         &[
             ReadsAction::ReplaceFastq,
@@ -347,7 +351,7 @@ fn Failures() -> impl IntoElement {
         failure(
             ReadsFailureKind::Memory,
             None,
-            "Salmon ran out of memory while building the index. This device has 32 GB. The build needs about 30 GB.",
+            "The server ran out of memory while building the index. It has 32 GB; this needs about 30 GB.",
             "Use the smaller index or count on another device.",
             &[ReadsAction::SmallerIndex, ReadsAction::OtherDevice],
         ),
@@ -362,7 +366,7 @@ fn Failures() -> impl IntoElement {
         failure(
             ReadsFailureKind::Disk,
             Some("KO_2"),
-            "The analysis disk has 2 GB free. The next sample needs about 6 GB, plus the space Sandhill keeps free.",
+            "The disk holding the analysis is full: 2 GB free, the next sample needs about 6 GB.",
             "Free up space, then continue counting.",
             &[ReadsAction::FreeSpace, ReadsAction::Continue],
         ),
@@ -373,7 +377,10 @@ fn Failures() -> impl IntoElement {
     cut.samples[7].stage = ReadsSampleStage::Failed;
     cut.samples[8].stage = ReadsSampleStage::Counting;
     cut.can_continue = false;
+    cut.can_leave_out = true;
     cut.message = None;
+    let mut live_leave = with_state(cut.clone());
+    live_leave.leave_out_asked = Some("WT_5".into());
     let mut unexplained = counting(ReadsStage::CountingSamples);
     unexplained.samples[7] = progress("KO_2", ReadsSampleStage::Failed);
     unexplained.samples[7].message =
@@ -386,7 +393,7 @@ fn Failures() -> impl IntoElement {
         failure(
             ReadsFailureKind::MissingTool,
             None,
-            "Salmon isn't where Sandhill installed it, or couldn't start.",
+            "Salmon isn’t where Sandhill installed it.",
             "Check and repair sandhill-rnaseq, then continue counting.",
             &[ReadsAction::RepairTools, ReadsAction::Continue],
         ),
@@ -408,7 +415,7 @@ fn Failures() -> impl IntoElement {
         failure(
             ReadsFailureKind::Checksum,
             None,
-            "The reference download was damaged and was thrown away.",
+            "The download was damaged on the way and was thrown away.",
             "Try the download again.",
             &[ReadsAction::TryAgain],
         ),
@@ -419,7 +426,7 @@ fn Failures() -> impl IntoElement {
         failure(
             ReadsFailureKind::ReferenceFolder,
             None,
-            "Sandhill couldn't prepare the reference in /home/someone/.sandhill/references/human-50. The disk at /home has 4.2 GB free; the reference needs about 20 GB.",
+            "Sandhill can’t write the reference to /home/someone/.sandhill/references on this server: 4.2 GB free; it needs about 20 GB.",
             "Choose a writable reference folder with enough free space and review the count again.",
             &[ReadsAction::ChangeReferenceFolder],
         ),
@@ -462,6 +469,7 @@ fn Failures() -> impl IntoElement {
         .child(count_drawing("mem-review", &mem_review, false, false))
         .child(count_drawing("disk", &with_state(disk), false, false))
         .child(count_drawing("cut", &with_state(cut), false, false))
+        .child(count_drawing("live-leave", &live_leave, false, false))
         .child(count_drawing(
             "unexplained",
             &with_state(unexplained),
@@ -499,10 +507,13 @@ fn each_failure_says_what_happened_and_one_way_forward() {
         ("mem", "Building the index stopped."),
         (
             "mem",
-            "Salmon ran out of memory while building the index. This device has 32 GB. The build needs about 30 GB.",
+            "The server ran out of memory while building the index. It has 32 GB; this needs about 30 GB.",
         ),
         ("mem", "Use the Smaller Index"),
-        ("mem", "Salmon ran out of memory while building the index."),
+        (
+            "mem",
+            "The server ran out of memory while building the index.",
+        ),
         ("mem-review", "Set Up and Count"),
         (
             "mem-review",
@@ -511,20 +522,25 @@ fn each_failure_says_what_happened_and_one_way_forward() {
         ("disk", "Counting stopped: 7 of 12 samples are done."),
         (
             "disk",
-            "The analysis disk has 2 GB free. The next sample needs about 6 GB, plus the space Sandhill keeps free.",
+            "The disk holding the analysis is full: 2 GB free, the next sample needs about 6 GB.",
         ),
         ("disk", "Free Up Space"),
         ("disk", "The disk holding the analysis is full."),
         ("disk", "Continue Counting"),
         (
             "cut",
-            "KO_2_S8_R2_001.fastq.gz ends in the middle of a read or is damaged. It may not have been copied completely.",
+            "KO_2_S8_R2_001.fastq.gz ends in the middle of a read. It was probably not copied completely.",
         ),
         (
             "cut",
             "Check it against the facility’s checksum and copy it again; then Continue Counting counts KO_2 alone.",
         ),
         ("cut", "Leave Out a Sample…"),
+        ("live-leave", "Leave out WT_5?"),
+        (
+            "live-leave",
+            "Counting goes on for the other samples. WT_5’s files stay where they are.",
+        ),
         ("cut", "Counting the reads: sample 9 of 12. KO_2 failed."),
         ("cut", "Failed"),
         (
@@ -537,10 +553,7 @@ fn each_failure_says_what_happened_and_one_way_forward() {
         ),
         ("tool", "Counting stopped: 3 of 12 samples are done."),
         ("tool", "Check and Repair"),
-        (
-            "tool",
-            "Salmon isn’t where Sandhill installed it, or couldn’t start.",
-        ),
+        ("tool", "Salmon isn’t where Sandhill installed it."),
         ("net", "Setting up stopped."),
         ("net", "This server couldn’t reach GENCODE (ftp.ebi.ac.uk)."),
         ("net", "Try Again"),
@@ -553,7 +566,7 @@ fn each_failure_says_what_happened_and_one_way_forward() {
         ("sum", "Setting up stopped."),
         (
             "sum",
-            "The reference download was damaged and was thrown away.",
+            "The download was damaged on the way and was thrown away.",
         ),
         ("sum", "The reference download was damaged and thrown away."),
         ("refdir", "Change…"),
@@ -619,7 +632,10 @@ fn each_failure_says_what_happened_and_one_way_forward() {
         "id:clean >> id:reads-clean-confirm >> text:Clean Up"
     ));
     assert!(!has(&app, "id:clean >> id:reads-clean-up"));
-    // Leaving a failed sample out waits for the count to end.
+    assert!(has(
+        &app,
+        "id:live-leave >> id:reads-leave-out-ask-confirm >> text:Leave Out"
+    ));
     assert!(has(&app, "id:eleven >> id:reads-continue-failed"));
     assert!(has(
         &app,
@@ -649,7 +665,7 @@ fn a_failed_sample_is_the_count_steps_warning_in_the_rail() {
     let (_, count) = view::rail_summary(&run42(), "/data/run42", Some(&eleven), true);
     assert_eq!(
         count,
-        "1 warning: KO_2_S8_R2_001.fastq.gz ends in the middle of a read or is damaged. It may not have been copied completely"
+        "1 warning: KO_2_S8_R2_001.fastq.gz ends in the middle of a read. It was probably not copied completely"
     );
 }
 

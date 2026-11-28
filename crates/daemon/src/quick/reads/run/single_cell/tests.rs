@@ -51,8 +51,7 @@ fn a_custom_cell_reference_builds_with_real_tools_in_the_chosen_folder() {
     let record = root.join("installs.tsv");
     let folder = root.join("Selected reference folder");
     reference::set_root(&record, folder.to_str()).unwrap();
-    let mut plan =
-        plan::prepare(&project, &analysis, &record, ReadsOptions::default(), false).unwrap();
+    let mut plan = plan::prepare(&project, &analysis, &record, None, false).unwrap();
     assert_eq!(
         plan.reference.reference.index,
         sandhill_proto::ReadsIndex::SingleCell
@@ -263,10 +262,10 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
         &project,
         &analysis,
         &root.join("installs.tsv"),
-        ReadsOptions {
+        Some(ReadsOptions {
             expected_cells: Some(300),
             ..Default::default()
-        },
+        }),
         false,
     )
     .unwrap();

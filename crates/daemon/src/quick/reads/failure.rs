@@ -187,7 +187,7 @@ pub(super) fn disk(sample: Option<&str>, free: Option<u64>, need: Option<u64>) -
     let mut message = "The disk holding the analysis is full.".to_owned();
     if let (Some(free), Some(need)) = (free, need) {
         message = format!(
-            "The analysis disk has {} free. The next sample needs about {}, plus the space Sandhill keeps free.",
+            "The disk holding the analysis is full: {} free, the next sample needs about {}.",
             super::plan::size(free),
             super::plan::size(need),
         );
@@ -271,6 +271,62 @@ pub(super) fn restarted(done: usize, total: usize, restarted: bool) -> ReadsFail
 
 fn has(text: &str, needles: &[&str]) -> bool {
     needles.iter().any(|needle| text.contains(needle))
+}
+
+/// The bulk quick count has its own approved wording. The shared checks
+/// still return the original messages for the single-cell count.
+pub(super) fn bulk_words(mut failure: ReadsFailure) -> ReadsFailure {
+    let message = &failure.message;
+    let drawn = match failure.kind {
+        Kind::DamagedFastq => message
+            .strip_suffix(" ends in the middle of a read or is damaged. It may not have been copied completely.")
+            .map(|name| format!("{name} ends in the middle of a read. It was probably not copied completely.")),
+        Kind::PairMismatch if message.ends_with("'s two files have different numbers of reads, so they aren't a pair.") => {
+            failure.sample.as_ref().map(|sample| format!("{sample}’s two files have different numbers of reads, so they aren’t a pair."))
+        }
+        Kind::MissingTool => message.strip_suffix(" isn't where Sandhill installed it, or couldn't start.")
+            .map(|tool| format!("{tool} isn’t where Sandhill installed it.")),
+        Kind::Network => message.strip_prefix("This device couldn't reach ").map(|source| {
+            let device = if cfg!(target_os = "macos") { "This Mac" } else { "This server" };
+            format!("{device} couldn’t reach {source}")
+        }),
+        Kind::Checksum if failure.sample.is_none() && message == "The reference download was damaged and was thrown away." => {
+            Some("The download was damaged on the way and was thrown away.".into())
+        }
+        Kind::Memory => message.strip_prefix("Salmon ran out of memory while building the index.").map(|detail| {
+            let device = if cfg!(target_os = "macos") { "This Mac" } else { "The server" };
+            let mut text = format!("{device} ran out of memory while building the index.");
+            if let Some((total, need)) = detail.strip_prefix(" This device has ")
+                .and_then(|detail| detail.split_once(". The build needs about "))
+            {
+                text.push_str(&format!(" It has {total}; this needs about {need}"));
+            }
+            text
+        }),
+        Kind::Restarted => message.strip_prefix("Counting stopped when this Mac restarted.")
+            .map(|detail| format!("Counting stopped when this Mac was shut down.{detail}")),
+        _ => None,
+    };
+    if let Some(message) = drawn {
+        failure.message = message;
+    }
+    failure
+}
+
+pub(super) fn reference_space(folder: &Path, disk: &sandhill_proto::ReadsSpace) -> ReadsFailure {
+    let mut failure = reference_folder(&folder.to_string_lossy(), &super::plan::disk_problem(disk));
+    let device = if cfg!(target_os = "macos") {
+        "this Mac"
+    } else {
+        "this server"
+    };
+    failure.message = format!(
+        "Sandhill can’t write the reference to {} on {device}: {} free; it needs about {}.",
+        folder.display(),
+        super::plan::size(disk.free_bytes),
+        super::plan::size(disk.needed_bytes),
+    );
+    failure
 }
 
 /// For old saved logs and errors without a structured marker. Starts with
@@ -460,6 +516,42 @@ pub(super) fn classify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bulk_failures_take_the_drawn_words_and_leave_shared_checks_alone() {
+        let cut = damaged("KO_2", "/reads/KO_2_R2.fastq.gz");
+        assert_eq!(
+            cut.message,
+            "KO_2_R2.fastq.gz ends in the middle of a read or is damaged. It may not have been copied completely."
+        );
+        assert_eq!(
+            bulk_words(cut).message,
+            "KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely."
+        );
+        assert_eq!(
+            bulk_words(pair("KO_2", None, true)).message,
+            "KO_2’s two files have different numbers of reads, so they aren’t a pair."
+        );
+        let mismatched_names = pair("KO_2", None, false);
+        assert_eq!(bulk_words(mismatched_names.clone()), mismatched_names);
+        let salmon = missing_tool("Salmon");
+        assert_eq!(
+            salmon.message,
+            "Salmon isn't where Sandhill installed it, or couldn't start."
+        );
+        assert_eq!(
+            bulk_words(salmon).message,
+            "Salmon isn’t where Sandhill installed it."
+        );
+        let memory = bulk_words(memory(true, None, Some(32_000_000_000), true));
+        assert!(memory.message.ends_with(
+            "ran out of memory while building the index. It has 32 GB; this needs about 30 GB."
+        ));
+        assert_eq!(
+            disk(Some("next"), Some(2_000_000_000), Some(6_000_000_000)).message,
+            "The disk holding the analysis is full: 2 GB free, the next sample needs about 6 GB."
+        );
+    }
 
     #[test]
     fn failures_from_the_run_have_reasons_and_recovery_actions() {
