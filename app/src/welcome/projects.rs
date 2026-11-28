@@ -37,6 +37,8 @@ struct Entry {
     open: bool,
     /// What runs there, for the quiet state words.
     work: Work,
+    /// Its full pipeline's job runs now.
+    pipeline: bool,
     pinned: bool,
 }
 
@@ -277,7 +279,13 @@ pub(crate) fn row_close(shown: bool, tip: &str) -> View {
 /// The quiet state words at a row's right (idea C): Folder not found,
 /// what runs there ("Codex waiting for you", with the waiting mark; "R
 /// running"), Open, or when it was opened.
-fn status(exists: bool, open: bool, work: &Work, opened_ms: i64) -> View {
+fn status(
+    exists: bool,
+    open: bool,
+    work: &Work,
+    opened_ms: i64,
+    pipeline: Option<(String, bool)>,
+) -> View {
     let p = wp();
     let body = view()
         .flex_row()
@@ -287,6 +295,9 @@ fn status(exists: bool, open: bool, work: &Work, opened_ms: i64) -> View {
         .test_id("project-state");
     if !exists {
         body.child(widgets::small("Folder not found", p.warn))
+    } else if let Some((words, waiting)) = pipeline {
+        body.child(waiting.then(|| look::dot(p.warn)))
+            .child(widgets::small(words, p.muted))
     } else if !work.is_empty() {
         body.child(work.waiting().then(|| look::dot(p.warn)))
             .child(widgets::small(work.words(), p.muted))
@@ -438,7 +449,13 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
                 )
                 .child(under),
         )
-        .child(status(e.exists, e.open, &e.work, e.opened_ms));
+        .child(status(
+            e.exists,
+            e.open,
+            &e.work,
+            e.opened_ms,
+            w.pipeline_line(&e.host, &e.path, e.pipeline),
+        ));
     // Today's order: on Recent, ⋯ then the star; on a device's page, the
     // star then ⋯.
     row = if on_device_page {
@@ -504,6 +521,7 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
         let counts = kernel_counts(&machine.sessions);
         let agents = agent_counts(&machine.terminals);
         let work = project_work(&machine.sessions, &machine.terminals);
+        let pipelines = super::pipeline_jobs(&machine.terminals);
         kernels_total += counts
             .keys()
             .chain(agents.keys())
@@ -524,6 +542,7 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 exists: info.is_none_or(|i| i.exists),
                 open: open.iter().any(|(h, op)| *h == host && op == path),
                 work: work.get(path).cloned().unwrap_or_default(),
+                pipeline: pipelines.contains(path),
                 pinned: pins.is_some_and(|pins| pins.contains(path)),
             }
         };
@@ -533,7 +552,11 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 .filter(|r| pins.is_some_and(|pins| pins.contains(&r.path)))
                 .map(|r| entry(&r.path)),
         );
-        let busy: BTreeSet<&String> = counts.keys().chain(agents.keys()).collect();
+        let busy: BTreeSet<&String> = counts
+            .keys()
+            .chain(agents.keys())
+            .chain(pipelines.iter())
+            .collect();
         running.extend(
             busy.into_iter()
                 .map(|path| entry(path))
@@ -574,6 +597,8 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 work: machine
                     .and_then(|m| project_work(&m.sessions, &m.terminals).remove(path))
                     .unwrap_or_default(),
+                pipeline: machine
+                    .is_some_and(|m| super::pipeline_jobs(&m.terminals).contains(path)),
                 pinned: false,
             }
         })
@@ -804,6 +829,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
         Some(Ok(recent)) => {
             let machine = machine.clone().expect("connected");
             let work = project_work(&machine.sessions, &machine.terminals);
+            let pipelines = super::pipeline_jobs(&machine.terminals);
             let ordered = pinned_order(&recent, pins.get(&host));
             let count = ordered.len();
             let mut list = view().w_full();
@@ -816,6 +842,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
                     exists: project.exists,
                     open: false,
                     work: work.get(&project.path).cloned().unwrap_or_default(),
+                    pipeline: pipelines.contains(&project.path),
                     pinned: pins
                         .get(&host)
                         .is_some_and(|pins| pins.contains(&project.path)),
@@ -1053,5 +1080,57 @@ mod tests {
         };
         assert_eq!(names(Some(&pins)), ["b", "d", "a", "c"]);
         assert_eq!(names(None), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn recent_says_where_the_full_pipeline_is() {
+        use sandhill_proto::{
+            PipelineFailure, PipelineFailureKind, PipelineRunState, PipelineSampleProgress,
+            PipelineStage,
+        };
+        let sample = |name: &str| PipelineSampleProgress {
+            name: name.into(),
+            stage: Default::default(),
+            retrying: false,
+            paired: true,
+            reads: None,
+            percent_aligned: None,
+            reused_steps: 0,
+            message: None,
+        };
+        let mut state = PipelineRunState {
+            stage: PipelineStage::Running,
+            completed_samples: 4,
+            samples: (0..12).map(|i| sample(&format!("S{i}"))).collect(),
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::welcome::pipeline_word(&state),
+            Some(("Full pipeline: 4 of 12 samples".into(), false))
+        );
+        state.stage = PipelineStage::Stopped;
+        state.failures = vec![PipelineFailure {
+            kind: PipelineFailureKind::Disk,
+            sample: None,
+            step: None,
+            tool: None,
+            message: String::new(),
+            advice: String::new(),
+            actions: Vec::new(),
+            step_log: None,
+        }];
+        assert_eq!(
+            crate::welcome::pipeline_word(&state),
+            Some(("Stopped: no space left".into(), true))
+        );
+        state.stage = PipelineStage::Done;
+        assert_eq!(
+            crate::welcome::pipeline_word(&state),
+            Some(("Counts ready".into(), false))
+        );
+        assert_eq!(
+            crate::welcome::pipeline_word(&PipelineRunState::default()),
+            None
+        );
     }
 }

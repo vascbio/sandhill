@@ -200,6 +200,10 @@ pub struct Welcome {
     /// Bumped when a name, icon or setting changes, so what shows it draws
     /// again.
     pub tick: Signal<u64>,
+    /// Recent's words for a full pipeline, by device and project, and when
+    /// each was last asked for.
+    pub pipeline_words: Signal<HashMap<String, (String, bool)>>,
+    pipeline_asked: Rc<std::cell::RefCell<HashMap<String, std::time::Instant>>>,
     /// The Connect to Server field, its problem, and the server being
     /// connected.
     pub server_text: Signal<String>,
@@ -261,6 +265,8 @@ impl Welcome {
             problem: signal(None),
             trusted: signal(HashMap::new()),
             tick: signal(0),
+            pipeline_words: signal(HashMap::new()),
+            pipeline_asked: Rc::default(),
             server_text: signal(String::new()),
             server_problem: signal(None),
             connecting_server: signal(None),
@@ -853,6 +859,90 @@ impl Work {
             parts.push(format!("{} running", self.languages.join(" and ")));
         }
         parts.join(" · ")
+    }
+}
+
+/// The projects whose full pipeline runs now (its job, "Full pipeline").
+pub fn pipeline_jobs(terminals: &[TerminalInfo]) -> std::collections::BTreeSet<String> {
+    terminals
+        .iter()
+        .filter(|t| t.running && t.title == "Full pipeline")
+        .filter_map(|t| t.project.clone())
+        .collect()
+}
+
+/// Recent's quiet words for a project's full pipeline: "Full pipeline: 4
+/// of 12 samples", "Counts ready", "Stopped: no space left" (with the
+/// waiting mark); none before it starts.
+pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String, bool)> {
+    use sandhill_proto::{PipelineFailureKind, PipelineStage};
+    let n = state.samples.len();
+    match state.stage {
+        PipelineStage::NotStarted => None,
+        PipelineStage::Done => Some(("Counts ready".into(), false)),
+        PipelineStage::Stopped | PipelineStage::Failed if state.counts.is_some() => {
+            Some(("Counts ready".into(), false))
+        }
+        PipelineStage::Stopped | PipelineStage::Failed => {
+            if state
+                .failures
+                .iter()
+                .any(|f| f.kind == PipelineFailureKind::Disk)
+            {
+                Some(("Stopped: no space left".into(), true))
+            } else {
+                Some((
+                    format!("Stopped: {} of {n} done", state.completed_samples),
+                    true,
+                ))
+            }
+        }
+        _ => Some((
+            format!(
+                "Full pipeline: {} of {n} {}",
+                state.completed_samples,
+                if n == 1 { "sample" } else { "samples" }
+            ),
+            false,
+        )),
+    }
+}
+
+impl Welcome {
+    /// Recent's words for a project's full pipeline, read once, and again
+    /// every 20 seconds while its job runs.
+    pub fn pipeline_line(&self, host: &str, path: &str, running: bool) -> Option<(String, bool)> {
+        let key = format!("{host}\n{path}");
+        let stale = self
+            .pipeline_asked
+            .borrow()
+            .get(&key)
+            .is_none_or(|at| running && at.elapsed() > std::time::Duration::from_secs(20));
+        if stale && let Some(daemon) = self.daemon(host) {
+            self.pipeline_asked
+                .borrow_mut()
+                .insert(key.clone(), std::time::Instant::now());
+            let call = daemon.call::<sandhill_proto::PipelineRunState>(
+                sandhill_proto::Call::PipelineState {
+                    project: path.to_string(),
+                },
+            );
+            let words = self.pipeline_words;
+            let key2 = key.clone();
+            crate::tasks::lasting(async move {
+                if let Ok(state) = call.await {
+                    words.update(|w| match pipeline_word(&state) {
+                        Some(word) => {
+                            w.insert(key2, word);
+                        }
+                        None => {
+                            w.remove(&key2);
+                        }
+                    });
+                }
+            });
+        }
+        self.pipeline_words.with_untracked(|w| w.get(&key).cloned())
     }
 }
 
