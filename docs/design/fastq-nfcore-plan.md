@@ -848,3 +848,10 @@ pinned commit, or seen with Nextflow 26.10.7 on this Mac:
   again.
 - **Not tried:** Docker's steps on Stop, real container systems, a real
   STAR index, real sizes and times.
+
+## Juanjose's answers on the built screens (2026-11-28)
+
+After phase 4a's screens were built (questions 273 to 275):
+- **The new wording is fine:** every line the screens added that wasn't in the plan or the drawings, as listed in the screens thread's report (the review's waiting and setting-up lines, the failures' ways forward, "Leave out KO_3?", the done lines, the pills' lines, the R and Python, Sandhill's Files and Recent lines).
+- **The differences from the drawings are fine for now;** phase 4b gives the background program the missing details (which analysis builds a STAR index and how long it took, a damaged file's name, the image that couldn't be fetched, which analyses use the images and pipelines, Also Count the Quick Way…) so the screens can match the drawings.
+- **The quick count's phase 2 screens built early stay as built:** its Read quality, the sandhill-rnaseq row, references in Sandhill's Files and the notifications.
