@@ -37,26 +37,6 @@ impl SafeDir {
         }
         Ok(dir)
     }
-    pub(super) fn ensure(path: &Path) -> Result<Self> {
-        let absolute = absolute_storage_path(path)?;
-        let mut dir = Self(File::open("/")?);
-        for component in absolute.components() {
-            match component {
-                Component::RootDir | Component::CurDir => {}
-                Component::Normal(name) => {
-                    let c = CString::new(name.as_bytes())?;
-                    if unsafe { libc::mkdirat(dir.0.as_raw_fd(), c.as_ptr(), 0o700) } < 0
-                        && std::io::Error::last_os_error().raw_os_error() != Some(libc::EEXIST)
-                    {
-                        return Err(std::io::Error::last_os_error().into());
-                    }
-                    dir = dir.child(name)?;
-                }
-                _ => bail!("unsafe directory path"),
-            }
-        }
-        Ok(dir)
-    }
     fn child(&self, name: &std::ffi::OsStr) -> Result<Self> {
         let name = CString::new(name.as_bytes())?;
         let fd = unsafe {
@@ -174,38 +154,6 @@ impl SafeDir {
         file.write_all(bytes)?;
         file.sync_all()?;
         Ok(())
-    }
-    pub(super) fn replace_file(
-        &self,
-        name: &std::ffi::OsStr,
-        before: &[u8],
-        after: &[u8],
-    ) -> Result<()> {
-        let temp = OsString::from(format!(".sandhill-{}.tmp", uuid::Uuid::new_v4()));
-        self.write_file(&temp, after)?;
-        let result = (|| -> Result<()> {
-            if self.read_file(name)? != before {
-                bail!("configuration changed during removal; preserved");
-            }
-            let source = CString::new(temp.as_bytes())?;
-            let target = CString::new(name.as_bytes())?;
-            if unsafe {
-                libc::renameat(
-                    self.0.as_raw_fd(),
-                    source.as_ptr(),
-                    self.0.as_raw_fd(),
-                    target.as_ptr(),
-                )
-            } < 0
-            {
-                return Err(std::io::Error::last_os_error().into());
-            }
-            Ok(())
-        })();
-        if result.is_err() {
-            let _ = self.remove(&temp);
-        }
-        result
     }
     fn measure(&self) -> Result<(u64, bool)> {
         let mut total = 0u64;

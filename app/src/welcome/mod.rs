@@ -780,8 +780,7 @@ pub fn agent_counts(terminals: &[TerminalInfo]) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
     for terminal in terminals {
         if terminal.running
-            && terminal.kind != sandhill_proto::TERMINAL_SHELL
-            && terminal.kind != sandhill_proto::TERMINAL_JOB
+            && crate::agents::kind_of(&terminal.kind).is_some()
             && let Some(project) = &terminal.project
         {
             *counts.entry(project.clone()).or_default() += 1;
@@ -884,8 +883,7 @@ pub fn project_work(
     }
     for terminal in terminals {
         if terminal.running
-            && terminal.kind != sandhill_proto::TERMINAL_SHELL
-            && terminal.kind != sandhill_proto::TERMINAL_JOB
+            && crate::agents::kind_of(&terminal.kind).is_some()
             && let Some(project) = &terminal.project
         {
             let state = terminal
@@ -1665,10 +1663,10 @@ mod tests {
             pending_runs: 0,
             language_version: None,
         };
-        let agent = |title: &str, state: &str, project: &str| {
+        let agent = |kind: &str, title: &str, state: &str, project: &str| {
             serde_json::from_value::<TerminalInfo>(serde_json::json!({
                 "id": format!("{title}-{state}"),
-                "kind": title.to_lowercase(),
+                "kind": kind,
                 "title": title,
                 "cwd": project,
                 "project": project,
@@ -1687,9 +1685,9 @@ mod tests {
                 session("d", "r", 1, "/q"),
             ],
             &[
-                agent("Codex", "waiting", "/p"),
-                agent("Claude Code", "busy", "/p"),
-                agent("Codex", "idle", "/r"),
+                agent("codex", "Codex", "waiting", "/p"),
+                agent("claude", "Claude Code", "busy", "/p"),
+                agent("codex", "Codex", "idle", "/r"),
             ],
         );
         let p = &work["/p"];

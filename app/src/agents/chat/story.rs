@@ -1111,7 +1111,7 @@ mod tests {
         let (_, change) = changes(&big).remove(0);
         assert!(change.earlier.is_some());
         assert_eq!(total(&[change.known(None)]), (None, None));
-        // No account at all (pi, Antigravity): the version file history
+        // The version file history
         // kept before the step began, compared line by line, numbered from
         // the file.
         let (_, change) = changes(&write(None)).remove(0);
@@ -1237,7 +1237,6 @@ mod tests {
             answer: None,
             remember: vec![],
             scopes: None,
-            options: None,
         });
         let failed = step(
             "Bash",

@@ -43,6 +43,15 @@ pub const TERMINAL_JOB: &str = "job";
 /// [`Call::SignInAgentAccount`]).
 pub const TERMINAL_LOGIN: &str = "login";
 
+/// Saved conversations may name an agent that the current app cannot run.
+pub fn is_conversation_kind(kind: &str) -> bool {
+    !kind.is_empty()
+        && !matches!(
+            kind,
+            TERMINAL_SHELL | TERMINAL_JOB | TERMINAL_PREVIEW | TERMINAL_LOGIN
+        )
+}
+
 /// What a job runs: a script, with the program for its kind, or a command
 /// line, which the user's shell runs as their Terminal would.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -82,12 +91,6 @@ pub struct AgentInfo {
     pub version: Option<String>,
     /// A shell command that installs the CLI, for when it is missing.
     pub install: String,
-    /// For an agent that can reach Sandhill's tools only through an entry
-    /// in its own settings (Antigravity): whether the user allowed that
-    /// entry (Juanjose, 2026-11-20: never written without asking). `None` for
-    /// agents that get the tools when started.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tools_in_settings: Option<bool>,
 }
 
 /// An account an agent can run a conversation on (see
@@ -100,9 +103,9 @@ pub struct AgentAccount {
     pub kind: String,
     /// "Default" for the agent's own login, else the name it was given.
     pub name: String,
-    /// `login` (the agent's own sign-in) or `api_key` (Antigravity).
+    /// `login`, the agent's own sign-in.
     pub method: String,
-    /// The agent's own login: `~/.claude`, `~/.codex`, Antigravity's.
+    /// The agent's own login: `~/.claude` or `~/.codex`.
     #[serde(default)]
     pub default: bool,
     /// Whether it is signed in; `None` when that could not be checked.
@@ -135,7 +138,7 @@ pub struct AgentOptions {
     pub effort: Option<String>,
     /// The agent's native mode: `supervised` (its default), `readonly`,
     /// `edits`, `auto`, `full` or `plan`. Unsupported or unknown values
-    /// use its default; pi ignores this field.
+    /// use its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<String>,
     /// Documents the session is about, named to the agent at start.

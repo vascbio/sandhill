@@ -115,7 +115,6 @@ impl Daemon {
             Call::StopResources { .. }
                 | Call::CleanStorage { .. }
                 | Call::RunUninstall { .. }
-                | Call::SetAgentTools { .. }
                 | Call::StopDaemon
                 | Call::PrepareAttach { .. }
         );

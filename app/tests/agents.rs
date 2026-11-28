@@ -121,6 +121,25 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         "[kernels]\npython = \"python3\"\n",
     )
     .unwrap();
+    let old = project.join(".sandhill/agents/42");
+    std::fs::create_dir_all(&old).unwrap();
+    write_json(
+        &old.join("conversation.json"),
+        json!({"id":"42", "kind":"retired-agent", "title":"Old conversation",
+            "created_ms":1, "updated_ms":2,
+            "options":{"model":"old-model", "account":"retired-agent:old"}}),
+    );
+    let saved = [
+        json!({"kind":"prompt", "turn":"old", "text":"An earlier question"}),
+        json!({"kind":"text", "turn":"old", "message":"reply", "index":0, "text":"Saved"}),
+        json!({"kind":"text", "turn":"old", "message":"reply", "index":1, "text":" "}),
+        json!({"kind":"text", "turn":"old", "message":"reply", "index":2, "text":"reply."}),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(seq, event)| format!("{}\n", json!({"seq":seq, "event":event})))
+    .collect::<String>();
+    std::fs::write(old.join("chat.jsonl"), &saved).unwrap();
     write_json(
         &project.join("sample.ipynb"),
         json!({
@@ -167,6 +186,20 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", wait).unwrap();
     app.press("id:trust-folder").unwrap();
+    app.wait_for_within("id:agent-composer", wait).unwrap();
+    app.press("id:agent-history").unwrap();
+    app.wait_for_within("id:agent-history-item >> text:Read only", wait)
+        .unwrap();
+    app.press("id:agent-history-item").unwrap();
+    app.wait_for_within("id:agent-transcript >> text:Saved reply.", wait)
+        .unwrap();
+    assert!(!app.screen().matches("id:agent-composer").unwrap());
+    assert!(!app.screen().matches("id:agent-terminal-toggle").unwrap());
+    assert_eq!(
+        std::fs::read_to_string(old.join("chat.jsonl")).unwrap(),
+        saved
+    );
+    app.press("id:agent-new").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
     // The empty box says what @, # and / do; the separate hint line over a
     // new conversation's box is gone, and Send waits for words (Juanjose,
@@ -360,7 +393,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.type_text("id:agent-history-search", "AVERAGE").unwrap();
     app.wait_for_within("id:agent-history-item", wait).unwrap();
     app.clear("id:agent-history-search").unwrap();
-    app.press("id:agent-history-item").unwrap();
+    app.press("id:agent-history-item >> nth=0").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
     assert!(

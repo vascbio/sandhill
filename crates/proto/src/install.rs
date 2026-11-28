@@ -907,11 +907,10 @@ pub struct ProjectPackageFile {
 pub enum FootprintKind {
     /// Inside Sandhill's folder (`~/.sandhill`).
     Folder,
-    /// A place the system decides: macOS's folders for the app id, the
-    /// Keychain entry, a temporary socket folder.
+    /// A place the system decides, such as a macOS app folder or a temporary
+    /// socket folder.
     System,
-    /// An entry Sandhill added to an agent's own settings, or a folder it
-    /// made there, recorded so exactly it can be taken out.
+    /// A folder Sandhill made in an agent's settings and can identify.
     AgentSetting,
     /// An old place from before the one-folder layout, still in use or
     /// left over.
@@ -921,7 +920,7 @@ pub enum FootprintKind {
 /// One place Sandhill has put something.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FootprintItem {
-    /// Its full path (for the Keychain, `Keychain: dev.sandhill.agent-account`).
+    /// Its full path.
     pub path: String,
     /// In plain words: "History and outputs", "Sandhill's own R and Python".
     pub what: String,

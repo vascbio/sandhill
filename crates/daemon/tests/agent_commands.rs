@@ -144,84 +144,42 @@ async fn agent_commands_scans_project_and_user_metadata() {
             .contains("PRIVATE BODY")
     );
 
-    put(
-        &machine.home.join(".gemini/config/skills/global/SKILL.md"),
-        "---\nname: agy-global\ndescription: Global guide\n---\n",
-    );
-    put(
-        &machine.project.join(".agents/skills/local/SKILL.md"),
-        "---\nname: agy-local\ndescription: Local guide\n---\n",
-    );
-    put(
-        &machine.home.join(".codex/skills/unsupported/SKILL.md"),
-        "---\nname: not-an-agy-skill\n---\n",
-    );
-    // A paused agent's request is refused; its scan comes back with it.
-    for kind in sandhill_proto::PAUSED_AGENTS {
-        let refused = machine
-            .client
-            .agent_commands(kind, machine.project.to_str().unwrap())
-            .await;
-        assert!(refused.is_err(), "{kind}");
-    }
-    if !sandhill_proto::agent_paused("antigravity") {
-        let items = machine.list("antigravity").await;
-        assert_clean_metadata(&items);
-        assert_eq!(items.len(), 2);
-        assert!(items.iter().any(|i| i["name"] == "agy-global"));
-        assert!(items.iter().any(|i| i["name"] == "agy-local"));
-    }
-    for kind in ["openscience", "omp", "posit", "unknown"] {
-        if sandhill_proto::agent_paused(kind) {
-            continue;
-        }
-        let items = machine.list(kind).await;
-        assert!(items.is_empty());
-    }
+    let items = machine.list("unknown").await;
+    assert!(items.is_empty());
     // A failed probe returns an empty list when there are no installed skills.
-    for kind in ["codex", "pi"] {
-        if sandhill_proto::agent_paused(kind) {
-            continue;
-        }
-        let items: Vec<Value> = machine
-            .client
-            .agent_commands(kind, machine.dir.path().join("missing").to_str().unwrap())
-            .await
-            .unwrap();
-        assert!(items.is_empty());
-    }
+    let items: Vec<Value> = machine
+        .client
+        .agent_commands(
+            "codex",
+            machine.dir.path().join("missing").to_str().unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(items.is_empty());
     machine.finish().await;
 }
 
-async fn installed_skills(kind: &str, folder: &str, name: &str) {
-    if sandhill_proto::agent_paused(kind) {
-        eprintln!("skipping: {kind} is paused in Sandhill");
-        return;
-    }
-    let Some(program) = sandhill_daemon::agents::find(kind) else {
-        eprintln!("skipping: {kind} is not installed");
+#[tokio::test]
+async fn installed_codex_lists_project_skills_without_a_conversation() {
+    let Some(program) = sandhill_daemon::agents::find("codex") else {
+        eprintln!("skipping: Codex is not installed");
         return;
     };
     let machine = Machine::start(Some(&program)).await;
-    // pi intentionally ignores untrusted project customizations. Listing must
-    // not grant project trust, so its fixture uses the disposable user's skills.
-    let root = if kind == "pi" {
-        &machine.home
-    } else {
-        &machine.project
-    };
-    let path = root.join(folder).join("sandhill-test/SKILL.md");
+    let path = machine
+        .project
+        .join(".agents/skills/sandhill-test/SKILL.md");
     put(
         &path,
         "---\nname: sandhill-test\ndescription: Test metadata discovery without a model call\n---\nOnly used to test metadata discovery.\n",
     );
-    let items = machine.list(kind).await;
+    let items = machine.list("codex").await;
     assert_clean_metadata(&items);
     let skill = items
         .iter()
-        .find(|item| item["name"] == name)
+        .find(|item| item["name"] == "sandhill-test")
         .unwrap_or_else(|| {
-            panic!("installed {kind} did not return the fixture's skill: {items:#?}")
+            panic!("installed Codex did not return the fixture's skill: {items:#?}")
         });
     assert_eq!(skill["kind"], "skill");
     assert_eq!(
@@ -235,14 +193,4 @@ async fn installed_skills(kind: &str, folder: &str, name: &str) {
         "Test metadata discovery without a model call"
     );
     machine.finish().await;
-}
-
-#[tokio::test]
-async fn installed_codex_lists_project_skills_without_a_conversation() {
-    installed_skills("codex", ".agents/skills", "sandhill-test").await;
-}
-
-#[tokio::test]
-async fn installed_pi_lists_user_skills_without_saving_a_session() {
-    installed_skills("pi", ".pi/agent/skills", "skill:sandhill-test").await;
 }

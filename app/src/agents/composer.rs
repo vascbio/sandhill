@@ -1,6 +1,6 @@
 //! What the message box offers, from the Tauri app's `model/agents.ts` and
-//! `model/mentions.ts`: each agent's models and thinking effort, the modes
-//! (Posit Assistant's names), and the @ menu (files, variables) and # menu
+//! `model/mentions.ts`: each agent's models, effort and modes, plus the
+//! @ menu (files, variables) and # menu
 //! (cells of the notebooks named with @). Drawing is in `agents::view`.
 
 use sandhill_daemon::qmd;
@@ -44,7 +44,7 @@ impl ModelChoice {
 }
 
 /// An agent's models and efforts, as its model menu lists them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Models {
     pub models: Vec<ModelChoice>,
     /// The model new conversations get until another is picked.
@@ -53,8 +53,6 @@ pub struct Models {
     pub efforts: Vec<String>,
     /// The level a session gets when none is picked: the CLI's own.
     pub recommended: String,
-    /// Actual returned IDs grouped by effort, only for Antigravity families.
-    pub effort_families: Vec<Vec<(String, String)>>,
     /// Whether these are the agent's own models (Claude Code's known list,
     /// or what an agent listed), not a stand-in while its list loads: only
     /// then is a model missing from them not offered now.
@@ -63,12 +61,6 @@ pub struct Models {
 
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
-}
-
-/// Agents with the user's own configured models (OpenScience, Oh My Pi,
-/// pi): effort levels only where a listed model has them.
-pub fn configured_models(kind: &str) -> bool {
-    matches!(kind, "openscience" | "omp" | "pi")
 }
 
 /// What an agent offers before it lists its own models.
@@ -87,7 +79,6 @@ pub fn known_models(kind: &str) -> Models {
             start: 1,
             efforts: strings(&["low", "medium", "high", "xhigh", "max"]),
             recommended: "medium".into(),
-            effort_families: Vec::new(),
             listed: true,
         },
         "codex" => Models {
@@ -98,35 +89,9 @@ pub fn known_models(kind: &str) -> Models {
             start: 0,
             efforts: strings(&["low", "medium", "high", "xhigh"]),
             recommended: "medium".into(),
-            effort_families: Vec::new(),
             listed: false,
         },
-        "openscience" | "omp" | "pi" => Models {
-            models: vec![ModelChoice::new(
-                None,
-                match kind {
-                    "omp" => "Oh My Pi's default model",
-                    "pi" => "pi's default model",
-                    _ => "OpenScience's configured model",
-                },
-            )],
-            start: 0,
-            efforts: Vec::new(),
-            recommended: String::new(),
-            effort_families: Vec::new(),
-            listed: false,
-        },
-        _ => Models {
-            models: vec![
-                ModelChoice::new(None, "Antigravity models not loaded")
-                    .with_levels(strings(&["low", "medium", "high"]), Some("medium".into())),
-            ],
-            start: 0,
-            efforts: strings(&["low", "medium", "high"]),
-            recommended: "medium".into(),
-            effort_families: Vec::new(),
-            listed: false,
-        },
+        _ => Models::default(),
     }
 }
 
@@ -161,66 +126,21 @@ const CLAUDE_MODELS: [(&str, &str, &[&str]); 13] = [
 ];
 const FIVE: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
-/// Only exact, returned sibling IDs form an effort family. A lone suffix
-/// (or a similarly named model) is not evidence of interchangeable models.
-fn variant(id: &str) -> Option<(&str, &str)> {
-    let (base, effort) = id.rsplit_once('-')?;
-    ["low", "medium", "high", "xhigh", "max"]
-        .contains(&effort)
-        .then_some((base, effort))
-}
-
 impl Models {
-    fn family(&self, id: Option<&str>) -> Option<&Vec<(String, String)>> {
-        let id = id?;
-        self.effort_families
-            .iter()
-            .find(|family| family.iter().any(|(_, model)| model == id))
-    }
-
-    pub fn same_model(&self, a: Option<&str>, b: Option<&str>) -> bool {
-        a == b
-            || self
-                .family(a)
-                .is_some_and(|family| family.iter().any(|(_, model)| Some(model.as_str()) == b))
-    }
-
-    /// Keep a stored favourite's actual ID, with the family's display label;
-    /// one the agent doesn't list is named by its ID, and is gone once the
-    /// agent's own list is in.
+    /// The model as listed, or its ID if the agent no longer lists it.
     pub fn choice(&self, id: &str) -> ModelChoice {
         self.models
             .iter()
-            .find(|m| self.same_model(m.id.as_deref(), Some(id)))
-            .map(|m| ModelChoice {
-                id: Some(id.into()),
-                ..m.clone()
-            })
+            .find(|m| m.id.as_deref() == Some(id))
+            .cloned()
             .unwrap_or_else(|| ModelChoice {
                 gone: self.listed,
                 ..ModelChoice::new(Some(id.into()), id)
             })
     }
 
-    pub fn effort_model(&self, id: Option<&str>, effort: &str) -> Option<ModelChoice> {
-        self.family(id)?
-            .iter()
-            .find(|(level, _)| level == effort)
-            .map(|(_, model)| self.choice(model))
-    }
-
-    pub fn variant_effort(&self, id: Option<&str>) -> Option<&str> {
-        self.family(id)?
-            .iter()
-            .find(|(_, model)| Some(model.as_str()) == id)
-            .map(|(effort, _)| effort.as_str())
-    }
-
-    /// Whether `id` is already one of the rows, itself or an effort sibling.
     fn lists(&self, id: &str) -> bool {
-        self.models
-            .iter()
-            .any(|m| self.same_model(m.id.as_deref(), Some(id)))
+        self.models.iter().any(|m| m.id.as_deref() == Some(id))
     }
 
     /// The effort a conversation starts with: exactly the one the box
@@ -228,11 +148,8 @@ impl Models {
     /// it is the recommended one, as a CLI left to itself takes its own saved
     /// default (Claude Code's per-model `effortLevel`, Codex's
     /// `model_reasoning_effort`), which may be another. None when the
-    /// model's ID carries its effort, or it has no levels.
-    pub fn start_effort(&self, model: Option<&str>, picked: Option<&str>) -> Option<String> {
-        if self.variant_effort(model).is_some() {
-            return None;
-        }
+    /// model has no levels.
+    pub fn start_effort(&self, picked: Option<&str>) -> Option<String> {
         let offered = |e: &&str| self.efforts.iter().any(|level| level == e);
         picked
             .filter(offered)
@@ -241,8 +158,7 @@ impl Models {
     }
 }
 
-/// Keep listing order. Antigravity's first actual ID, not its CLI default
-/// marker, is the new-conversation default.
+/// Keep the agent's listing order and its default for a new conversation.
 pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Models {
     let mut models = known_models(kind);
     if listed.is_empty() {
@@ -253,14 +169,10 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
         }
         return models;
     }
-    let start = if kind == "antigravity" {
-        0
-    } else {
-        listed
-            .iter()
-            .position(|m| m["default"] == true)
-            .unwrap_or(0)
-    };
+    let start = listed
+        .iter()
+        .position(|m| m["default"] == true)
+        .unwrap_or(0);
     let selected = chosen.or_else(|| listed[start]["id"].as_str());
     // A model whose listing doesn't say keeps the agent's own levels.
     let (own_levels, own_usual) = (models.efforts.clone(), models.recommended.clone());
@@ -268,11 +180,7 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
     models.listed = true;
     for m in listed {
         let id = m["id"].as_str();
-        if models
-            .models
-            .iter()
-            .any(|row| models.same_model(row.id.as_deref(), id))
-        {
+        if models.models.iter().any(|row| row.id.as_deref() == id) {
             continue;
         }
         let label = m["label"].as_str().or(id).unwrap_or_default();
@@ -288,56 +196,19 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
             .as_str()
             .map(str::to_string)
             .or_else(|| (!efforts.is_empty() && !own_usual.is_empty()).then(|| own_usual.clone()));
-        let mut choice = ModelChoice::new(
+        let choice = ModelChoice::new(
             id.map(str::to_string),
-            model_name(kind, id.unwrap_or_default(), label),
+            model_name(id.unwrap_or_default(), label),
         )
         .with_levels(efforts, usual);
-        if kind == "antigravity"
-            && let Some((base, _)) = id.and_then(variant)
-        {
-            let mut family: Vec<(String, String)> = listed
-                .iter()
-                .filter_map(|m| {
-                    let id = m["id"].as_str()?;
-                    let (stem, effort) = variant(id)?;
-                    (stem == base).then(|| (effort.into(), id.into()))
-                })
-                .collect();
-            family.sort_by_key(|(level, _)| {
-                ["low", "medium", "high", "xhigh", "max"]
-                    .iter()
-                    .position(|e| e == level)
-                    .unwrap()
-            });
-            family.dedup_by(|a, b| a.0 == b.0);
-            if family.len() > 1 {
-                let suffix = variant(id.unwrap()).unwrap().1;
-                choice.efforts = family.iter().map(|(level, _)| level.clone()).collect();
-                choice.usual = Some(suffix.to_string());
-                let title = effort_name(suffix);
-                choice.label = choice
-                    .label
-                    .strip_suffix(&format!(" ({title})"))
-                    .or_else(|| choice.label.strip_suffix(&format!(" {title}")))
-                    .unwrap_or(&choice.label)
-                    .to_string();
-                models.effort_families.push(family);
-            }
-        }
         models.models.push(choice);
     }
     models.start = models
         .models
         .iter()
-        .position(|m| models.same_model(m.id.as_deref(), listed[start]["id"].as_str()))
+        .position(|m| m.id.as_deref() == listed[start]["id"].as_str())
         .unwrap_or(0);
-    if let Some(family) = models.family(selected) {
-        let efforts = family.iter().map(|(level, _)| level.clone()).collect();
-        let recommended = models.variant_effort(selected).unwrap().to_string();
-        models.efforts = efforts;
-        models.recommended = recommended;
-    } else if let Some(model) = listed.iter().find(|m| m["id"].as_str() == selected) {
+    if let Some(model) = listed.iter().find(|m| m["id"].as_str() == selected) {
         // The levels the model lists, exactly: none when it lists none
         // (Juanjose, 2026-11-27: whatever their number). A listing that
         // doesn't say keeps the agent's own.
@@ -394,7 +265,7 @@ pub fn model_label(t: &TerminalInfo) -> String {
         let id = report(t, "status")
             .and_then(|s| s["model_id"].as_str())
             .unwrap_or_default();
-        return model_name(&t.kind, id, model.trim_start_matches("Claude "));
+        return model_name(id, model.trim_start_matches("Claude "));
     }
     let id = t.options.model.as_deref();
     known_models(&t.kind)
@@ -421,8 +292,8 @@ pub fn effort_of(t: &TerminalInfo) -> Option<String> {
 /// and version from its ID, "Sol 6.2" for `gpt-6.2-sol`, "Opus 5.5" for
 /// `claude-opus-5-5`. A name whose ID has no family and version shows as
 /// the agent sends it.
-pub fn model_name(kind: &str, id: &str, label: &str) -> String {
-    family_of(kind, id).map_or_else(
+pub fn model_name(id: &str, label: &str) -> String {
+    family_of(id).map_or_else(
         || label.to_string(),
         |family| format!("{} {}", family.name, family.version_text()),
     )
@@ -462,10 +333,8 @@ impl Family {
 }
 
 /// `id`'s family, when it has words and a version: none for an alias
-/// ("opus"), a maker's word alone ("gpt-5") or a provider's route
-/// ("anthropic/claude-opus-5-5", whose provider tells two routes apart).
-/// An Antigravity sibling's last word is its level, not its family.
-pub fn family_of(kind: &str, id: &str) -> Option<Family> {
+/// ("opus"), a maker's word alone ("gpt-5") or an ID with a namespace.
+pub fn family_of(id: &str) -> Option<Family> {
     if id.contains('/') || id.contains(':') {
         return None;
     }
@@ -481,14 +350,6 @@ pub fn family_of(kind: &str, id: &str) -> Option<Family> {
         } else {
             words.push(part);
         }
-    }
-    if kind == "antigravity"
-        && words.len() > 2
-        && words
-            .last()
-            .is_some_and(|w| ["low", "medium", "high", "xhigh", "max"].contains(w))
-    {
-        words.pop();
     }
     if version.is_empty() || words.len() < 2 {
         return None;
@@ -628,87 +489,11 @@ const CODEX_MODES: [Mode; 5] = [
     ),
 ];
 
-/// Headless Antigravity can't stop to ask: what it would ask about is
-/// turned down.
-const ANTIGRAVITY_MODES: [Mode; 5] = [
-    m(
-        DEFAULT,
-        "Default",
-        "ask",
-        "Edits files in the project. Commands it would ask about are turned down.",
-    ),
-    m(
-        "edits",
-        "Accept edits",
-        "edit.rename",
-        "Accepts file edits. Other steps it would ask about are turned down.",
-    ),
-    m(
-        "auto",
-        "Auto",
-        "sparkle.ai",
-        "Antigravity's own reviewer decides which steps run.",
-    ),
-    m(
-        "plan",
-        "Plan",
-        "plan",
-        "Writes a plan first, then asks before carrying it out.",
-    ),
-    m(
-        "full",
-        "Skip permissions",
-        "auto",
-        "Runs everything without asking. Only for folders you can afford to lose.",
-    ),
-];
-
-const OPENSCIENCE_MODES: [Mode; 2] = [
-    m(
-        DEFAULT,
-        "Build",
-        "ask",
-        "Works on the project, with OpenScience's own permission settings.",
-    ),
-    m("plan", "Plan", "plan", "Looks and plans, changing nothing."),
-];
-
-const OMP_MODES: [Mode; 4] = [
-    m(
-        DEFAULT,
-        "Always ask",
-        "ask",
-        "Asks before every edit and command.",
-    ),
-    m(
-        "edits",
-        "Write",
-        "edit.rename",
-        "Edits files without asking. Commands still ask.",
-    ),
-    m(
-        "full",
-        "YOLO",
-        "auto",
-        "Runs everything without asking. Only for folders you can afford to lose.",
-    ),
-    m(
-        "plan",
-        "Plan",
-        "plan",
-        "Looks and plans, then asks before carrying the plan out.",
-    ),
-];
-
-/// The agent's own modes, in its order. pi has none (it runs everything),
-/// and Posit Assistant keeps its own menu on its screen.
+/// The agent's own modes, in its order.
 pub fn modes(kind: &str) -> &'static [Mode] {
     match kind {
         "claude" => &CLAUDE_MODES,
         "codex" => &CODEX_MODES,
-        "antigravity" => &ANTIGRAVITY_MODES,
-        "openscience" => &OPENSCIENCE_MODES,
-        "omp" => &OMP_MODES,
         _ => &[],
     }
 }
@@ -812,13 +597,9 @@ pub fn code_to_console(t: &TerminalInfo) -> bool {
 /// What the agent runs with now, as it last reported: what it starts again
 /// with. Conversations are about the whole project, so no documents or pin.
 pub fn live_options(t: &TerminalInfo) -> AgentOptions {
-    let model = model_id(t);
-    let encoded = running_models(t, model.as_deref())
-        .variant_effort(model.as_deref())
-        .is_some();
     AgentOptions {
-        model,
-        effort: effort_of(t).filter(|_| !encoded),
+        model: model_id(t),
+        effort: effort_of(t),
         permission: current_mode(t).map(|m| m.permission.to_string()),
         code: code_to_console(t).then(|| "console".to_string()),
         documents: Vec::new(),
@@ -980,21 +761,6 @@ pub fn slash_message(kind: &str, pick: &Value, text: &str) -> (String, Option<Va
 /// Whether a chip is a "/" pick: one per message, first.
 pub fn is_slash(item: &Value) -> bool {
     matches!(ref_kind(item), "command" | "skill" | "guide")
-}
-
-/// Agents Sandhill can ask to compact: Claude Code (its /compact), Codex
-/// (app-server's compact) and pi (its RPC compact). Antigravity and the ACP
-/// agents have no such request.
-pub fn can_compact(kind: &str) -> bool {
-    matches!(kind, "claude" | "codex" | "pi")
-}
-
-/// The commands a running OpenScience or Oh My Pi conversation reported.
-pub fn reported_commands(t: &TerminalInfo) -> Vec<Value> {
-    report(t, "commands")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default()
 }
 
 /// The "@" (or "#", for cells) being typed before the caret (a byte
@@ -1164,165 +930,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn openscience_models_preserve_configured_ids_labels_and_selection() {
-        let known = known_models("openscience");
-        assert_eq!(known.models[0].label, "OpenScience's configured model");
-        assert!(known.efforts.is_empty());
-        let listing = vec![
-            json!({"id": "local/model-high", "label": "Local model High"}),
-            json!({"id": "cloud/model", "label": "My configured model", "default": true}),
-            json!({"id": "local/model-low", "label": "Local model Low"}),
-        ];
-        let listed = listed_models("openscience", &listing, Some("local/model-high"));
-        assert_eq!(listed.models.len(), 3);
-        assert_eq!(
-            listed.models[listed.start].id.as_deref(),
-            Some("cloud/model")
-        );
-        assert_eq!(listed.choice("local/model-high").label, "Local model High");
-        assert!(listed.effort_families.is_empty());
-        assert!(listed.efforts.is_empty());
-        let terminal: TerminalInfo = serde_json::from_value(json!({
-            "id": "os1", "kind": "openscience", "title": "OpenScience", "cwd": "/p",
-            "created_ms": 0, "running": false, "end": 0,
-            "options": {"model": "local/model-high", "permission": "supervised"},
-            "agent": {
-                "thread": "acp-session",
-                "models": listing,
-                "permission": "plan",
-                "status": {"model_id": "cloud/model", "model": "My configured model"}
-            }
-        }))
-        .unwrap();
-        assert!(can_resume(&terminal));
-        assert_eq!(model_id(&terminal).as_deref(), Some("cloud/model"));
-        assert_eq!(model_label(&terminal), "My configured model");
-        assert_eq!(current_mode(&terminal).map(|m| m.label), Some("Plan"));
-        let options = live_options(&terminal);
-        assert_eq!(options.model.as_deref(), Some("cloud/model"));
-        assert_eq!(options.permission.as_deref(), Some("plan"));
-        assert_eq!(options.effort, None);
-        assert_eq!(
-            running_models(&terminal, None).choice("cloud/model").label,
-            "My configured model"
-        );
-    }
-
-    fn antigravity_listing() -> Vec<Value> {
-        vec![
-            json!({"id": "gemini-3.8-flash-high", "label": "Gemini 3.8 Flash (High)"}),
-            json!({"id": "gemini-3.8-flash-medium", "label": "Gemini 3.8 Flash (Medium)"}),
-            json!({"id": "gemini-3.8-flash-low", "label": "Gemini 3.8 Flash (Low)"}),
-            json!({"id": "claude-sonnet-4-6", "label": "Claude Sonnet 4.6", "default": true}),
-        ]
-    }
-
-    #[test]
-    fn antigravity_groups_actual_variants_and_routes_every_effort_to_a_returned_id() {
-        let listed = antigravity_listing();
-        let models = listed_models("antigravity", &listed, None);
-        assert_eq!(models.models.len(), 2);
-        // Written as Claude's are, its level left out (Juanjose, 2026-11-27).
-        assert_eq!(models.models[0].label, "Flash 3.8");
-        assert_eq!(
-            models.models[0].id.as_deref(),
-            Some("gemini-3.8-flash-high")
-        );
-        assert_eq!(models.efforts, ["low", "medium", "high"]);
-        assert_eq!(models.recommended, "high");
-        for level in ["low", "medium", "high"] {
-            let choice = models
-                .effort_model(models.models[0].id.as_deref(), level)
-                .unwrap();
-            assert_eq!(choice.id, Some(format!("gemini-3.8-flash-{level}")));
-            assert!(
-                listed
-                    .iter()
-                    .any(|m| m["id"].as_str() == choice.id.as_deref())
-            );
-            assert!(models.same_model(choice.id.as_deref(), models.models[0].id.as_deref()));
-            let changed = listed_models("antigravity", &listed, choice.id.as_deref());
-            assert_eq!(changed.recommended, level);
-        }
-        assert!(
-            models
-                .effort_model(models.models[0].id.as_deref(), "max")
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn only_antigravity_sibling_effort_ids_collapse_not_singletons_or_similar_names() {
-        let listed = vec![
-            json!({"id": "gemini-3.8-flash-high"}),
-            json!({"id": "gemini-3.8-flash-lite-low"}),
-            json!({"id": "gemini-3.8-flash-high-preview"}),
-            json!({"id": "gpt-oss-120b-medium", "efforts": ["medium", "high"], "effort": "high"}),
-        ];
-        let models = listed_models("antigravity", &listed, Some("gpt-oss-120b-medium"));
-        assert_eq!(models.models.len(), listed.len());
-        assert!(models.effort_families.is_empty());
-        assert_eq!(models.efforts, ["medium", "high"]);
-        assert_eq!(models.recommended, "high");
-        let codex = listed_models("codex", &antigravity_listing(), None);
-        assert_eq!(codex.models.len(), 4);
-        assert!(codex.effort_families.is_empty());
-    }
-
-    #[test]
-    fn first_returned_antigravity_model_wins_but_other_providers_keep_cli_default() {
-        let listed = antigravity_listing();
-        let antigravity = listed_models("antigravity", &listed, None);
-        assert_eq!(
-            antigravity.models[antigravity.start].id,
-            Some("gemini-3.8-flash-high".into())
-        );
-        let codex = listed_models("codex", &listed, None);
-        assert_eq!(
-            codex.models[codex.start].id,
-            Some("claude-sonnet-4-6".into())
-        );
-        let low = listed_models("antigravity", &listed, Some("gemini-3.8-flash-low"));
-        assert_eq!(low.recommended, "low");
-        assert_eq!(
-            low.choice("gemini-3.8-flash-low").id.as_deref(),
-            Some("gemini-3.8-flash-low")
-        );
-        let stale = listed_models("antigravity", &listed, Some("removed-model"));
-        assert_eq!(
-            stale.models.last().unwrap().id.as_deref(),
-            Some("removed-model")
-        );
-        // A model the agent doesn't list now is named by its ID, and gone.
-        assert_eq!(stale.models.last().unwrap().label, "removed-model");
-        assert!(stale.models.last().unwrap().gone);
-    }
-
-    #[test]
-    fn live_options_preserve_actual_reported_variant_without_a_conflicting_effort() {
-        let mut terminal: TerminalInfo = serde_json::from_value(json!({
-            "id": "t1", "kind": "antigravity", "title": "Antigravity", "cwd": "/p",
-            "created_ms": 0, "running": true, "end": 0,
-            "options": {"model": "gemini-3.8-flash-high", "effort": "medium"},
-            "agent": {
-                "models": antigravity_listing(),
-                "status": {"model_id": "gemini-3.8-flash-low", "effort": "low"}
-            }
-        }))
-        .unwrap();
-        let options = live_options(&terminal);
-        assert_eq!(options.model.as_deref(), Some("gemini-3.8-flash-low"));
-        assert_eq!(options.effort, None);
-        let models = running_models(&terminal, Some("gemini-3.8-flash-medium"));
-        assert_eq!(models.recommended, "medium");
-        terminal.agent.as_mut().unwrap()["status"] =
-            json!({"model_id": "claude-sonnet-4-6", "effort": "high"});
-        let options = live_options(&terminal);
-        assert_eq!(options.model.as_deref(), Some("claude-sonnet-4-6"));
-        assert_eq!(options.effort.as_deref(), Some("high"));
-    }
-
-    #[test]
     fn a_running_conversations_listed_model_is_its_row_not_a_second_one() {
         // Claude Code lists no models: its running model is one of the known rows.
         let terminal: TerminalInfo = serde_json::from_value(json!({
@@ -1334,56 +941,29 @@ mod tests {
         let models = running_models(&terminal, None);
         assert_eq!(models.models, known_models("claude").models);
         let current = model_id(&terminal);
-        let matching: Vec<_> = models
-            .models
-            .iter()
-            .filter(|m| models.same_model(m.id.as_deref(), current.as_deref()))
-            .collect();
+        let matching: Vec<_> = models.models.iter().filter(|m| m.id == current).collect();
         assert_eq!(matching.len(), 1);
         assert_eq!(matching[0].label, "Haiku 5.5");
         // A model no row has is still offered, once.
         let other = listed_models("claude", &[], Some("claude-opus-4-1"));
         assert_eq!(other.models.len(), known_models("claude").models.len() + 1);
-        // Listed providers: a returned ID or an effort sibling is never added again.
-        let listed = antigravity_listing();
-        for chosen in ["claude-sonnet-4-6", "gemini-3.8-flash-low"] {
-            let models = listed_models("antigravity", &listed, Some(chosen));
-            assert_eq!(models.models.len(), 2, "{chosen}");
-        }
     }
 
     #[test]
     fn a_new_conversation_starts_with_exactly_the_effort_shown() {
         let claude = known_models("claude");
-        let opus = Some("claude-opus-5-5");
         // Nothing picked: the recommended level the slider shows, sent so the
         // CLI's own saved default can't replace it.
-        assert_eq!(claude.start_effort(opus, None).as_deref(), Some("medium"));
-        assert_eq!(
-            claude.start_effort(opus, Some("high")).as_deref(),
-            Some("high")
-        );
+        assert_eq!(claude.start_effort(None).as_deref(), Some("medium"));
+        assert_eq!(claude.start_effort(Some("high")).as_deref(), Some("high"));
         // A level this model doesn't offer shows (and starts) as recommended.
         let codex = listed_models(
             "codex",
             &[json!({"id": "a", "efforts": ["low", "high"], "effort": "high", "default": true})],
             None,
         );
-        assert_eq!(
-            codex.start_effort(Some("a"), Some("medium")).as_deref(),
-            Some("high")
-        );
-        assert_eq!(
-            codex.start_effort(Some("a"), Some("low")).as_deref(),
-            Some("low")
-        );
-        // An ID that carries its effort gets no second one; no levels, none.
-        let antigravity = listed_models("antigravity", &antigravity_listing(), None);
-        assert_eq!(
-            antigravity.start_effort(Some("gemini-3.8-flash-high"), Some("low")),
-            None
-        );
-        assert_eq!(known_models("openscience").start_effort(None, None), None);
+        assert_eq!(codex.start_effort(Some("medium")).as_deref(), Some("high"));
+        assert_eq!(codex.start_effort(Some("low")).as_deref(), Some("low"));
     }
 
     #[test]
@@ -1456,10 +1036,10 @@ mod tests {
         assert_eq!(text, "on adata");
         assert_eq!(sent.unwrap()["path"], "/s/SKILL.md");
         let command = json!({"kind": "command", "name": "review"});
-        assert_eq!(slash_message("omp", &command, "").0, "/review");
+        assert_eq!(slash_message("claude", &command, "").0, "/review");
         let guide = json!({"kind": "guide", "name": "g", "prompt": "Follow g."});
         assert_eq!(
-            slash_message("pi", &guide, "Plan it").0,
+            slash_message("codex", &guide, "Plan it").0,
             "Follow g.\n\nPlan it"
         );
     }

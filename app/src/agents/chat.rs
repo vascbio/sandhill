@@ -29,36 +29,6 @@ pub struct Ask {
     pub remember: Vec<String>,
     /// For how long it can be allowed (`chat`, `project`); both when `None`.
     pub scopes: Option<Vec<String>>,
-    /// Exact approval choices offered by ACP, not Sandhill permission scopes.
-    pub options: Option<Vec<ApprovalOption>>,
-}
-
-impl Ask {
-    pub fn answered_option(&self) -> Option<&ApprovalOption> {
-        let id = self.answer.as_ref()?["option_id"].as_str()?;
-        self.options
-            .as_ref()?
-            .iter()
-            .find(|option| option.option_id == id)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-pub struct ApprovalOption {
-    #[serde(rename = "optionId")]
-    pub option_id: String,
-    pub name: String,
-    pub kind: String,
-}
-
-impl ApprovalOption {
-    pub fn answer(&self) -> Value {
-        serde_json::json!({"option_id": self.option_id})
-    }
-
-    pub fn rejects(&self) -> bool {
-        matches!(self.kind.as_str(), "reject_once" | "reject_always")
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,8 +310,7 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
             match kind {
                 "step" => {
                     let id = str_of(&event, "id").map_or(format!("s{seq}"), str::to_string);
-                    // Streamed steps (ACP and pi reasoning) repeat the same id
-                    // with more text: update that row rather than add another.
+                    // A repeated step ID updates the existing row.
                     if let Some(&(_, at)) = steps.iter().find(|(s, _)| *s == id)
                         && let Item::Step { step, .. } = &mut chat.items[at]
                     {
@@ -415,9 +384,6 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                         input: object_or_empty(&event["input"]),
                         remember: strings(&event["remember"]).unwrap_or_default(),
                         scopes: strings(&event["scopes"]),
-                        options: event
-                            .get("options")
-                            .and_then(|options| serde_json::from_value(options.clone()).ok()),
                     };
                     if ask.answer.is_none() && !ended {
                         chat.waiting.push(ask.clone());
@@ -737,9 +703,7 @@ fn step_status(step: &Step, ended: bool) -> StepStatus {
         return StepStatus::Fail;
     }
     if let Some(ask) = &step.ask {
-        if ask.answer.as_ref().and_then(|a| a["behavior"].as_str()) == Some("deny")
-            || ask.answered_option().is_some_and(ApprovalOption::rejects)
-        {
+        if ask.answer.as_ref().and_then(|a| a["behavior"].as_str()) == Some("deny") {
             return StepStatus::Deny;
         }
         if ended {
@@ -876,7 +840,6 @@ pub fn content_text(value: &Value) -> String {
             .iter()
             .filter_map(|c| match c["type"].as_str() {
                 Some("text") => c["text"].as_str(),
-                Some("content") if c["content"]["type"] == "text" => c["content"]["text"].as_str(),
                 _ => None,
             })
             // Claude Code adds where it saved each image.
@@ -955,12 +918,6 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
             .unwrap_or_default();
         format!("{agent} wants to {what}")
     };
-    if ask.options.is_some() {
-        let title = s(&input["title"])
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| wants(&format!("use {}", view.name)));
-        return plain(title, None, view);
-    }
     if ask.tool == "AskUserQuestion" {
         let questions = input["questions"]
             .as_array()

@@ -1138,7 +1138,6 @@ mod tests {
             "'/my tools/brew' 'uninstall' '--cask' 'codex'"
         );
         assert!(agent_removal("codex", "native", None).is_none());
-        assert!(agent_removal("antigravity", "brew", Some(brew)).is_none());
     }
 
     #[test]

@@ -813,8 +813,18 @@ pub(crate) fn save_side_preference(key: &str, value: Value) {
 }
 
 pub(crate) fn agents_off() -> BTreeSet<String> {
-    serde_json::from_value(read()["agentsOff"].clone())
-        .unwrap_or_else(|_| BTreeSet::from(["antigravity".into()]))
+    saved_agents_off(&read()["agentsOff"])
+}
+
+fn saved_agents_off(value: &Value) -> BTreeSet<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|kind| crate::agents::kind_of(kind).is_some())
+        .map(str::to_owned)
+        .collect()
 }
 
 pub(crate) fn set_agent_off(kind: &str, off: bool) -> Result<(), String> {
@@ -828,6 +838,7 @@ pub(crate) fn set_agent_off(kind: &str, off: bool) -> Result<(), String> {
 }
 
 pub(crate) fn agent_account(host: &str, kind: &str) -> Option<String> {
+    crate::agents::kind_of(kind)?;
     read()["agentAccounts"][host][kind]
         .as_str()
         .map(str::to_owned)
@@ -858,6 +869,14 @@ pub(crate) fn set_agent_account(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_settings_keep_supported_choices_from_older_files() {
+        assert_eq!(
+            saved_agents_off(&json!(["retired-agent", "codex", null])),
+            BTreeSet::from(["codex".into()])
+        );
+    }
 
     #[test]
     fn the_window_list_reads_as_todays_app_writes_it() {

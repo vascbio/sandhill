@@ -6,7 +6,7 @@
 //! API prices, time and lines changed), Codex's instruction files, and
 //! what can be done: Compact (Claude Code with "keep in mind"), Claude
 //! Code's full breakdown, Codex's Undo last exchange and Continue as new,
-//! and New conversation with a summary. Other agents get the plain popup.
+//! and New conversation with a summary.
 
 use nsh_core::prelude::*;
 use sandhill_proto::Call;
@@ -18,11 +18,6 @@ use crate::{
     welcome::widgets::{self, Kind, Size},
     workbench::Workbench,
 };
-
-/// The agents with the full panel.
-pub(super) fn has_panel(kind: &str) -> bool {
-    matches!(kind, "claude" | "codex")
-}
 
 fn count(value: &Value) -> Option<u64> {
     value
@@ -584,38 +579,6 @@ fn actions(wb: &Workbench, c: &Conversation) -> View {
         col = col.child(note("These wait until the agent finishes its reply."));
     }
     col
-}
-
-/// Other agents' plain popup: how full, and Compact now.
-pub(super) fn plain(wb: &Workbench) -> AnyElement {
-    let a = &wb.agents;
-    let c = a.current();
-    let used = c
-        .as_ref()
-        .and_then(|c| c.info.agent.as_ref())
-        .and_then(|a| percent(&a["status"]));
-    let ready = c
-        .as_ref()
-        .is_some_and(|c| c.info.running && !c.active() && !turned_off(&c.info.kind));
-    let wb = wb.clone();
-    view()
-        .gap(px(look::GAP_8))
-        .child(text("Context").font_weight(FontWeight::SEMIBOLD))
-        .child(super::view::small(used.map_or_else(
-            || "Context appears after the first request.".to_owned(),
-            |u| format!("{u:.0}% used"),
-        )))
-        .child(note(
-            "Compacting replaces the conversation with a summary, to make room. Sent to the agent as /compact.",
-        ))
-        .child(widgets::enabled(
-            widgets::button("Compact now", None, Kind::Plain, Size::Card).on_press(move || {
-                wb.agents.menu.set(None);
-                wb.agents.compact(&wb);
-            }),
-            ready,
-        ))
-        .into_element()
 }
 
 #[cfg(test)]

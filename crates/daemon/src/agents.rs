@@ -1,6 +1,5 @@
-//! The coding agents Sandhill runs: Claude Code, Codex, Antigravity,
-//! OpenScience, Oh My Pi, pi and Posit Assistant as their own, unmodified
-//! CLIs, each in a terminal the daemon keeps (see `terminal`).
+//! Sandhill runs Claude Code and Codex as their own, unmodified CLIs,
+//! each in a terminal the daemon keeps (see `terminal`).
 //! Sandhill only configures them the way a user could, with command-line
 //! flags or environment variables:
 //!
@@ -11,16 +10,6 @@
 //!   through `sandhilld terminal-event`;
 //! - for Codex, nothing: Sandhill drives its conversation through `codex
 //!   app-server` (see `terminal::codex`), and tells it the same things;
-//! - for Antigravity, Sandhill runs `agy` headless for each message (see
-//!   `terminal::antigravity`). Its MCP entry is added only on explicit
-//!   request from Manage, since agy reads it from its own settings.
-//! - for OpenScience and Oh My Pi, nothing either: Sandhill drives them
-//!   over ACP (see `terminal::acp`), passing its tools per run;
-//! - for pi, nothing either: Sandhill drives `pi --mode rpc` (see
-//!   `terminal::pi`), passing its tools in a per-run extension;
-//! - for Posit Assistant, nothing either: `pa` runs its own screen (the
-//!   app shows that terminal), with the MCP server added through its
-//!   administrator defaults, which leave the user's settings file alone.
 //!
 //! Sandhill never reads their logins: each signs in through its own
 //! `/login` or sign-in (or an API key the user set up for it).
@@ -38,12 +27,6 @@ use crate::terminal::Launch;
 
 pub const CLAUDE: &str = "claude";
 pub const CODEX: &str = "codex";
-pub const ANTIGRAVITY: &str = "antigravity";
-pub const OPENSCIENCE: &str = "openscience";
-pub const OMP: &str = "omp";
-pub const PI: &str = "pi";
-pub const POSIT: &str = "posit";
-
 struct Agent {
     kind: &'static str,
     name: &'static str,
@@ -51,7 +34,7 @@ struct Agent {
     install: &'static str,
 }
 
-const AGENTS: [Agent; 7] = [
+const AGENTS: [Agent; 2] = [
     Agent {
         kind: CLAUDE,
         name: "Claude Code",
@@ -64,36 +47,6 @@ const AGENTS: [Agent; 7] = [
         program: "codex",
         install: "npm install -g @openai/codex",
     },
-    Agent {
-        kind: ANTIGRAVITY,
-        name: "Antigravity",
-        program: "agy",
-        install: "curl -fsSL https://antigravity.google/install.sh | bash",
-    },
-    Agent {
-        kind: OPENSCIENCE,
-        name: "OpenScience",
-        program: "openscience",
-        install: "npm install -g @synsci/openscience",
-    },
-    Agent {
-        kind: OMP,
-        name: "Oh My Pi",
-        program: "omp",
-        install: "curl -fsSL https://omp.sh/install.sh | bash",
-    },
-    Agent {
-        kind: PI,
-        name: "pi",
-        program: "pi",
-        install: "curl -fsSL https://pi.dev/install.sh | sh",
-    },
-    Agent {
-        kind: POSIT,
-        name: "Posit Assistant",
-        program: "pa",
-        install: "curl -fsSL https://assistant.posit.co/builds/install-tui.sh | bash",
-    },
 ];
 
 impl Agent {
@@ -101,9 +54,6 @@ impl Agent {
         crate::quick::setup::agent_install(self.kind).map_or(self.install, |(_, command)| command)
     }
 }
-
-/// Where `pa` reads administrator defaults: settings under the user's own.
-const POSIT_DEFAULTS: &str = "POSIT_ASSISTANT_SETTINGS_DEFAULT";
 
 /// What an agent's terminal needs to know about this daemon.
 pub struct Context<'a> {
@@ -121,15 +71,14 @@ pub struct Context<'a> {
 }
 
 /// What an agent reports that finds its conversation again: Claude Code's
-/// session (from its hooks), and Codex's thread or Antigravity's
-/// conversation (from Sandhill's bridges).
+/// session (from its hooks), and Codex's thread (from its app-server).
 pub const RESUME_KEYS: [&str; 2] = ["session_id", "thread"];
 
 /// Which of [`RESUME_KEYS`] an agent of `kind` reports.
 pub fn resume_key(kind: &str) -> Option<&'static str> {
     match kind {
         CLAUDE => Some(RESUME_KEYS[0]),
-        CODEX | ANTIGRAVITY | OPENSCIENCE | OMP | PI => Some(RESUME_KEYS[1]),
+        CODEX => Some(RESUME_KEYS[1]),
         _ => None,
     }
 }
@@ -143,28 +92,11 @@ pub fn resume_id(kind: &str, report: Option<&serde_json::Value>) -> Option<Strin
         .map(str::to_string)
 }
 
-/// Fails for an agent paused in Sandhill (`sandhill_proto::PAUSED_AGENTS`):
-/// requests never start or ask one. Its code stays, and tests drive it
-/// directly.
-pub fn ensure_offered(kind: &str) -> Result<()> {
-    if sandhill_proto::agent_paused(kind) {
-        let name = AGENTS
-            .iter()
-            .find(|agent| agent.kind == kind)
-            .map_or(kind, |agent| agent.name);
-        bail!("{name} is paused in Sandhill: only Claude Code and Codex run for now");
-    }
-    Ok(())
-}
-
 /// The agents Sandhill offers and whether this machine has their CLIs.
-/// Paused agents are left out before anything runs them.
 pub async fn list() -> Vec<AgentInfo> {
     let mut list = Vec::new();
     for agent in &AGENTS {
-        if !sandhill_proto::agent_paused(agent.kind)
-            && let Some(info) = describe(agent.kind).await
-        {
+        if let Some(info) = describe(agent.kind).await {
             list.push(info);
         }
     }
@@ -185,7 +117,6 @@ pub async fn describe(kind: &str) -> Option<AgentInfo> {
         path: path.map(|p| p.to_string_lossy().into_owned()),
         version,
         install: agent.install_command().into(),
-        tools_in_settings: (kind == ANTIGRAVITY).then(crate::lifecycle::antigravity_tools_allowed),
     })
 }
 
@@ -205,9 +136,6 @@ pub async fn models(kind: &str) -> Result<Value> {
     })?;
     match kind {
         CODEX => crate::terminal::codex::list_models(&program).await,
-        ANTIGRAVITY => crate::terminal::antigravity::list_models(&program).await,
-        OPENSCIENCE | OMP => crate::terminal::acp::list_models(kind, &program).await,
-        PI => crate::terminal::pi::list_models(&program).await,
         _ => bail!("{} lists its models itself", agent.name),
     }
 }
@@ -251,19 +179,11 @@ impl AccountCache {
 pub async fn accounts(kinds: Option<&[String]>, force: bool) -> Result<Value> {
     static CODEX_CACHE: AccountCache = AccountCache::new();
     static CLAUDE_CACHE: AccountCache = AccountCache::new();
-    static ANTIGRAVITY_CACHE: AccountCache = AccountCache::new();
     Ok(json!(
         account_snapshots(
             kinds,
             force,
-            &[
-                (CODEX, &CODEX_CACHE),
-                (CLAUDE, &CLAUDE_CACHE),
-                (ANTIGRAVITY, &ANTIGRAVITY_CACHE),
-            ]
-            .into_iter()
-            .filter(|(kind, _)| !sandhill_proto::agent_paused(kind))
-            .collect::<Vec<_>>(),
+            &[(CODEX, &CODEX_CACHE), (CLAUDE, &CLAUDE_CACHE),],
             query_account
         )
         .await
@@ -305,15 +225,6 @@ async fn query_account(kind: &str) -> Option<Value> {
             let account = claude_account(&claude).await.ok()?;
             Some(json!({"kind": CLAUDE, "account": account,
                 "observed_at_ms": crate::journal::now_ms()}))
-        }
-        ANTIGRAVITY => {
-            let agy = find("agy")?;
-            match crate::terminal::antigravity::usage::read_usage(&agy, None).await {
-                Ok(usage) => Some(usage.report),
-                Err(error) => Some(json!({"kind": ANTIGRAVITY,
-                    "quota_source": "cli_snapshot", "observed_at_ms": crate::journal::now_ms(),
-                    "quota_error": format!("{error:#}"), "status": {"rate_limits": {}}})),
-            }
         }
         _ => None,
     }
@@ -397,38 +308,6 @@ pub async fn launch(kind: &str, options: &AgentOptions, context: &Context<'_>) -
                     .push(("MCP_TOOL_TIMEOUT".into(), wait.as_millis().to_string()));
             }
         }
-        ANTIGRAVITY => {
-            // The Antigravity app installs an `agy` that only opens it.
-            if !help.contains("--output-format") {
-                bail!(
-                    "this `agy` has no headless mode (it may be the Antigravity app's launcher); install Antigravity's CLI with `{}`",
-                    agent.install
-                );
-            }
-            if !help.contains("--input-format") {
-                bail!(
-                    "this `agy` has no structured headless input; update Antigravity's CLI with `agy update`"
-                );
-            }
-            // Sandhill runs agy for each message (see
-            // `terminal::antigravity`).
-            launch.args = agy_args(options, context, &program);
-            launch.program = context.executable.to_path_buf();
-        }
-        OPENSCIENCE | OMP | PI => {
-            launch.args = acp_args(kind, options, context, &program);
-            launch.program = context.executable.to_path_buf();
-        }
-        POSIT => {
-            // No arguments: a prompt would run pa once without its screen,
-            // so the app types the first message once pa is ready.
-            let defaults = std::env::var(POSIT_DEFAULTS).ok();
-            launch.env.push((
-                POSIT_DEFAULTS.into(),
-                posit_defaults(context, options, defaults.as_deref()),
-            ));
-            launch.program = program.clone();
-        }
         _ => {
             if !help.contains("app-server") {
                 bail!(
@@ -480,25 +359,6 @@ fn mcp_args(context: &Context<'_>, use_pubomixr: bool) -> Vec<String> {
         args.extend(["--project".into(), project.into()]);
     }
     args
-}
-
-/// pa's administrator defaults, `existing` (what the daemon's environment
-/// sets, if anything) with Sandhill's MCP server added.
-fn posit_defaults(context: &Context<'_>, options: &AgentOptions, existing: Option<&str>) -> String {
-    let mut defaults = existing
-        .and_then(|text| serde_json::from_str::<Value>(text).ok())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}));
-    if !defaults["mcpServers"].is_object() {
-        defaults["mcpServers"] = json!({});
-    }
-    let mut command = vec![context.executable.to_string_lossy().into_owned()];
-    command.extend(mcp_args(
-        context,
-        options.use_pubomixr_for_ai_plots.unwrap_or(true),
-    ));
-    defaults["mcpServers"]["sandhill"] = json!({"type": "local", "command": command});
-    defaults.to_string()
 }
 
 fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec<String> {
@@ -618,65 +478,6 @@ fn codex_args(options: &AgentOptions, context: &Context<'_>, codex: &Path) -> Ve
     args
 }
 
-/// `sandhilld agy-chat`'s arguments: the conversation's settings.
-fn agy_args(options: &AgentOptions, context: &Context<'_>, agy: &Path) -> Vec<String> {
-    let mut args = vec![
-        "--socket".to_string(),
-        context.socket.to_string_lossy().into_owned(),
-        "agy-chat".into(),
-        "--agy".into(),
-        agy.to_string_lossy().into_owned(),
-        "--options".into(),
-        serde_json::to_string(options).unwrap_or_else(|_| "{}".into()),
-    ];
-    if let Some(project) = context.project {
-        args.extend(["--project".into(), project.into()]);
-    }
-    if let Some(prompt) = context.prompt.filter(|p| !p.trim().is_empty()) {
-        args.extend(["--prompt".into(), prompt.into()]);
-    }
-    if let Some(conversation) = context.resume {
-        args.extend(["--conversation".into(), conversation.into()]);
-    }
-    args
-}
-
-/// A bridge that drives the provider's unmodified executable over its
-/// machine interface: `acp-chat` for ACP agents, `pi-chat` for pi's RPC mode.
-fn acp_args(
-    kind: &str,
-    options: &AgentOptions,
-    context: &Context<'_>,
-    program: &Path,
-) -> Vec<String> {
-    let mut args = vec![
-        "--socket".into(),
-        context.socket.to_string_lossy().into_owned(),
-    ];
-    if kind == PI {
-        args.push("pi-chat".into());
-    } else {
-        args.extend(["acp-chat".into(), "--agent".into(), kind.into()]);
-    }
-    args.extend([
-        "--program".into(),
-        program.to_string_lossy().into_owned(),
-        "--options".into(),
-        serde_json::to_string(options).unwrap_or_else(|_| "{}".into()),
-    ]);
-    if let Some(project) = context.project {
-        args.extend(["--project".into(), project.into()]);
-    }
-    if let Some(prompt) = context.prompt.filter(|p| !p.trim().is_empty()) {
-        args.extend(["--prompt".into(), prompt.into()]);
-    }
-    if let Some(session) = context.resume {
-        args.extend(["--session".into(), session.into()]);
-    }
-    args
-}
-
-/// The first message, after `--` so one starting with a dash isn't taken for a flag.
 fn push_prompt(args: &mut Vec<String>, context: &Context<'_>) {
     if let Some(prompt) = context.prompt.filter(|p| !p.trim().is_empty()) {
         args.extend(["--".into(), prompt.into()]);
@@ -855,7 +656,7 @@ pub(crate) async fn version(program: &Path) -> Option<String> {
 }
 
 /// The version a CLI's `--version` gives: "2.1.296 (Claude Code)",
-/// "codex-cli 0.162.1", "agy version 2.0.0", "Posit Assistant TUI v0.1.0"
+/// "codex-cli 0.162.1"
 /// (then its build and commit).
 fn version_in(output: &str) -> Option<String> {
     let starts_with_digit = |word: &str| word.starts_with(|c: char| c.is_ascii_digit());
@@ -952,12 +753,7 @@ mod tests {
     async fn provider_selection_excludes_disabled_discovery() {
         let codex = AccountCache::new();
         let claude = AccountCache::new();
-        let antigravity = AccountCache::new();
-        let providers = [
-            (CODEX, &codex),
-            (CLAUDE, &claude),
-            (ANTIGRAVITY, &antigravity),
-        ];
+        let providers = [(CODEX, &codex), (CLAUDE, &claude)];
         let calls = std::sync::Mutex::new(Vec::new());
         let query = |kind| {
             calls.lock().unwrap().push(kind);
@@ -985,14 +781,6 @@ mod tests {
         assert_eq!(*calls.lock().unwrap(), vec![CODEX, CLAUDE]);
         account_snapshots(Some(&only_codex), false, &providers, query).await;
         assert_eq!(*calls.lock().unwrap(), vec![CODEX, CLAUDE]);
-        let only_antigravity = vec![ANTIGRAVITY.to_string()];
-        assert_eq!(
-            account_snapshots(Some(&only_antigravity), true, &providers, query).await,
-            vec![json!({"kind": ANTIGRAVITY})]
-        );
-        assert_eq!(*calls.lock().unwrap(), vec![CODEX, CLAUDE, ANTIGRAVITY]);
-        account_snapshots(Some(&only_antigravity), false, &providers, query).await;
-        assert_eq!(*calls.lock().unwrap(), vec![CODEX, CLAUDE, ANTIGRAVITY]);
     }
 
     #[tokio::test]
@@ -1292,95 +1080,12 @@ mod tests {
     }
 
     #[test]
-    fn oh_my_pi_and_pi_run_under_their_bridges() {
-        let context = Context {
-            resume: Some("01a1-session"),
-            ..context()
-        };
-        let omp = acp_args(
-            OMP,
-            &AgentOptions::default(),
-            &context,
-            Path::new("/bin/omp"),
-        );
-        assert_eq!(
-            omp[..7],
-            [
-                "--socket",
-                "/state/sandhilld.sock",
-                "acp-chat",
-                "--agent",
-                "omp",
-                "--program",
-                "/bin/omp"
-            ]
-        );
-        let pi = acp_args(PI, &AgentOptions::default(), &context, Path::new("/bin/pi"));
-        assert_eq!(
-            pi[..5],
-            [
-                "--socket",
-                "/state/sandhilld.sock",
-                "pi-chat",
-                "--program",
-                "/bin/pi"
-            ]
-        );
-        for args in [omp, pi] {
-            assert_eq!(args[args.len() - 2..], ["--session", "01a1-session"]);
-        }
-        assert_eq!(resume_key(OMP), Some("thread"));
-        assert_eq!(resume_key(PI), Some("thread"));
-    }
-
-    #[test]
-    fn posit_assistant_gets_the_mcp_server_beside_the_admins_defaults() {
-        let defaults: Value =
-            serde_json::from_str(&posit_defaults(&context(), &AgentOptions::default(), None))
-                .unwrap();
-        assert_eq!(
-            defaults,
-            json!({"mcpServers": {"sandhill": {"type": "local", "command": [
-                "/opt/it's/sandhilld", "--socket", "/state/sandhilld.sock", "mcp", "--project", "/data/pbmc"
-            ]}}})
-        );
-        // What the daemon's environment already sets stays.
-        let existing =
-            r#"{"defaultModel": "posit/x", "mcpServers": {"db": {"url": "https://db"}}}"#;
-        let defaults: Value = serde_json::from_str(&posit_defaults(
-            &context(),
-            &AgentOptions::default(),
-            Some(existing),
-        ))
-        .unwrap();
-        assert_eq!(defaults["defaultModel"], "posit/x");
-        assert_eq!(defaults["mcpServers"]["db"]["url"], "https://db");
-        assert_eq!(defaults["mcpServers"]["sandhill"]["type"], "local");
-        // Something pa couldn't read either is replaced.
-        for broken in ["not json", "[1]", r#"{"mcpServers": 3}"#] {
-            let defaults: Value = serde_json::from_str(&posit_defaults(
-                &context(),
-                &AgentOptions::default(),
-                Some(broken),
-            ))
-            .unwrap();
-            assert_eq!(
-                defaults["mcpServers"]["sandhill"]["type"], "local",
-                "{broken}"
-            );
-        }
-    }
-
-    #[test]
     fn versions_are_read_from_each_cli() {
         assert_eq!(
             version_in("2.1.296 (Claude Code)").as_deref(),
             Some("2.1.296")
         );
         assert_eq!(version_in("codex-cli 0.162.1").as_deref(), Some("0.162.1"));
-        assert_eq!(version_in("agy version 2.0.0").as_deref(), Some("2.0.0"));
-        let pa = "Posit Assistant TUI v0.1.0\nBuild:  dev\nCommit: 8c1abe7\n";
-        assert_eq!(version_in(pa).as_deref(), Some("0.1.0"));
         assert_eq!(version_in("no version here"), None);
     }
 }

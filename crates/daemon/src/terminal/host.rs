@@ -144,12 +144,12 @@ pub async fn run(options: HostOptions) -> Result<()> {
         exit: Mutex::new(None),
         kind: kind.to_string(),
         // `<state>/terminals/<id>`: usage goes in `<state>/usage`.
-        usage_root: super::idle::is_agent(kind)
+        usage_root: crate::agents::is_agent(kind)
             .then(|| options.dir.parent()?.parent().map(Path::to_path_buf))
             .flatten(),
         project: meta.as_ref().and_then(|meta| meta.project.clone()),
         account: meta.as_ref().and_then(|meta| meta.options.account.clone()),
-        activity: Mutex::new(super::idle::is_agent(kind).then(super::idle::Activity::new)),
+        activity: Mutex::new(crate::agents::is_agent(kind).then(super::idle::Activity::new)),
         input,
         master: master.clone(),
         pid,
@@ -633,14 +633,6 @@ impl Shared {
 
     /// Keeps an entry of the agent's conversation and tells the clients.
     fn add_chat(&self, event: Value) {
-        // A bridge's report of a request's usage (pi, ACP agents): recorded,
-        // not part of the conversation.
-        if event["kind"] == "usage" {
-            let cost = event["cost"].as_f64();
-            let model = event["model"].as_str().map(str::to_string);
-            self.record_usage(&event, model, cost);
-            return;
-        }
         self.touch();
         let mut chat = self.chat.lock().unwrap();
         match chat.append(event) {

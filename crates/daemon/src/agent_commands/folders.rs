@@ -16,37 +16,24 @@ pub(crate) struct Metadata {
     pub(crate) description: Option<String>,
 }
 
-pub(super) fn list(kind: &str, cwd: &Path, home: Option<&Path>) -> Vec<Value> {
+pub(super) fn list(cwd: &Path, home: Option<&Path>) -> Vec<Value> {
     let mut entries = BTreeMap::new();
-    let roots = if kind == "claude" {
-        vec![Some(cwd.join(".claude")), home.map(|h| h.join(".claude"))]
-    } else {
-        // agy's installed documentation identifies .agents and .gemini/config
-        // as discovery roots. Claude/Codex paths appear only in import docs.
-        vec![
-            Some(cwd.join(".agents")),
-            home.map(|h| h.join(".gemini/config")),
-        ]
-    };
+    let roots = [Some(cwd.join(".claude")), home.map(|h| h.join(".claude"))];
     for root in roots.into_iter().flatten() {
-        if kind == "claude" {
-            scan(&root.join("commands"), false, &mut entries);
-        }
+        scan(&root.join("commands"), false, &mut entries);
         scan(&root.join("skills"), true, &mut entries);
     }
-    if kind == "claude" {
-        for (name, description) in [
-            ("init", "Create project instructions for Claude Code"),
-            ("review", "Review code changes"),
-            (
-                "security-review",
-                "Review changes for security vulnerabilities",
-            ),
-        ] {
-            entries
-                .entry(name.into())
-                .or_insert_with(|| super::item("command", name, description));
-        }
+    for (name, description) in [
+        ("init", "Create project instructions for Claude Code"),
+        ("review", "Review code changes"),
+        (
+            "security-review",
+            "Review changes for security vulnerabilities",
+        ),
+    ] {
+        entries
+            .entry(name.into())
+            .or_insert_with(|| super::item("command", name, description));
     }
     entries.into_values().collect()
 }
@@ -223,7 +210,7 @@ mod tests {
             project.join(".claude/commands/linked.md"),
         )
         .unwrap();
-        let items = list("claude", &project, Some(&home));
+        let items = list(&project, Some(&home));
         let command = items.iter().find(|i| i["name"] == "nested:review").unwrap();
         assert_eq!(command["description"], "Project review");
         assert_eq!(items.iter().filter(|i| i["name"] == "preferred").count(), 1);

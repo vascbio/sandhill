@@ -24,11 +24,7 @@ mod ownership;
 mod storage;
 mod uninstall;
 
-use components::{
-    AGY_CONFIG, antigravity_entry, antigravity_manifest, antigravity_owned,
-    antigravity_registration_at, antigravity_tools_allowed_at, component_paths, legacy_components,
-    remove_antigravity_mcp_at,
-};
+use components::{component_paths, legacy_components};
 use ownership::{process, processes, refresh};
 use storage::{SafeDir, path_exists, read_safe, remove_safe, storage_entry};
 
@@ -773,20 +769,6 @@ impl Daemon {
                     entries.push(entry);
                 }
             }
-            match antigravity_entry(&home) {
-                Ok(Some(entry)) => {
-                    let owned = antigravity_owned(&home, &entry).is_ok();
-                    entries.push(json!({"id":"antigravity-mcp","category":"settings",
-                        "path":home.join(AGY_CONFIG),"bytes":serde_json::to_vec(&entry)?.len(),
-                        "removable":false,"reason":if owned {"Owned MCP entry; removed only by confirmed uninstall"} else {"Legacy or modified MCP entry; ownership unverified, preserved"}}));
-                }
-                Ok(None) => {}
-                Err(err) => {
-                    entries.push(json!({"id":"antigravity-mcp","category":"settings",
-                    "path":home.join(AGY_CONFIG),"bytes":0,"removable":false,
-                    "reason":format!("Cannot safely inspect provider MCP configuration: {err:#}")}))
-                }
-            }
         }
         Ok(entries)
     }
@@ -884,121 +866,9 @@ pub async fn wait_for_removal(home: &Path) -> Result<()> {
     uninstall::wait_for_removal(home).await
 }
 
-/// Whether Antigravity may use Sandhill's tools in a conversation.
-pub fn antigravity_tools_allowed() -> bool {
-    std::env::var_os("HOME")
-        .is_some_and(|home| antigravity_tools_allowed_at(Path::new(&home)).unwrap_or(false))
-}
-
-pub(crate) async fn set_agent_tools(kind: &str, allowed: bool, executable: &Path) -> Result<()> {
-    if kind != crate::agents::ANTIGRAVITY {
-        bail!("This agent doesn't use Sandhill's entry in its settings.");
-    }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .context("HOME is not set")?;
-    // Withdrawing an older entry is safe even if the agent is paused. Never
-    // run the CLI while the agent is paused.
-    if !allowed {
-        if path_exists(&antigravity_manifest(&home))? {
-            remove_antigravity_mcp_at(&home)?;
-        }
-        return Ok(());
-    }
-    crate::agents::ensure_offered(kind)?;
-    let agy = crate::agents::find("agy").context("Antigravity isn't installed.")?;
-    set_antigravity_tools_at(&home, &agy, executable).await
-}
-
-async fn set_antigravity_tools_at(home: &Path, agy: &Path, executable: &Path) -> Result<()> {
-    let (server, already_added) = antigravity_registration_at(home, executable)?;
-    if !already_added {
-        let path = executable
-            .to_str()
-            .context("The Sandhill program path isn't text.")?;
-        let mut command = tokio::process::Command::new(agy);
-        command
-            .args(["mcp", "add", &server, "--", path, "mcp"])
-            .env("HOME", home)
-            .current_dir(home)
-            .stdin(std::process::Stdio::null())
-            .kill_on_drop(true);
-        if let Some(path) = crate::agents::path_for(agy)? {
-            command.env("PATH", path);
-        }
-        let output = tokio::time::timeout(Duration::from_secs(30), command.output())
-            .await
-            .context("Antigravity took too long to add Sandhill's tools.")??;
-        if !output.status.success() {
-            bail!(
-                "Antigravity couldn't add Sandhill's tools: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-        }
-    }
-    let config: Value = serde_json::from_slice(&read_safe(&home.join(AGY_CONFIG))?)?;
-    let entry = config
-        .get("mcpServers")
-        .and_then(|v| v.get(&server))
-        .context("provider MCP config location was not confirmed")?;
-    if entry["command"] != executable.to_string_lossy().as_ref() || entry["args"] != json!(["mcp"])
-    {
-        bail!("provider MCP entry does not match the just-installed command");
-    }
-    let manifest = antigravity_manifest(home);
-    let parent = SafeDir::ensure(manifest.parent().context("no manifest parent")?)?;
-    parent.write_file(
-        manifest.file_name().context("no manifest filename")?,
-        &serde_json::to_vec_pretty(
-            &json!({"version":1,"component":"antigravity-mcp","path":AGY_CONFIG,"server":server,"entry":entry,"allowed":true}),
-        )?,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[tokio::test]
-    async fn antigravity_settings_require_consent_and_remove_only_the_owned_entry() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().unwrap();
-        let home = dir.path().canonicalize().unwrap();
-        let config = home.join(AGY_CONFIG);
-        let agy = home.join("agy");
-        let exe = Path::new("/Sandhill/sandhilld");
-        let legacy = json!({"command":exe,"args":["mcp"]});
-        SafeDir::ensure(config.parent().unwrap()).unwrap();
-        std::fs::write(
-            &config,
-            json!({"mcpServers":{"sandhill":legacy}}).to_string(),
-        )
-        .unwrap();
-        std::fs::write(&agy, r#"#!/bin/sh
-[ "$*" = 'mcp add sandhill-managed -- /Sandhill/sandhilld mcp' ] || exit 1
-printf '%s\n' 'called' >> "$HOME/calls"
-cat > "$HOME/.gemini/config/mcp_config.json" <<'EOF'
-{"mcpServers":{"sandhill":{"command":"/Sandhill/sandhilld","args":["mcp"]},"sandhill-managed":{"command":"/Sandhill/sandhilld","args":["mcp"]}}}
-EOF
-"#).unwrap();
-        std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o700)).unwrap();
-
-        // Status is read-only; an identical but unowned setting isn't consent.
-        assert!(!antigravity_tools_allowed_at(&home).unwrap());
-        assert!(!home.join("calls").exists());
-        assert!(!antigravity_manifest(&home).exists());
-        set_antigravity_tools_at(&home, &agy, exe).await.unwrap();
-        assert!(antigravity_tools_allowed_at(&home).unwrap());
-        set_antigravity_tools_at(&home, &agy, exe).await.unwrap();
-        assert_eq!(
-            std::fs::read_to_string(home.join("calls")).unwrap(),
-            "called\n"
-        );
-        remove_antigravity_mcp_at(&home).unwrap();
-        assert!(!antigravity_tools_allowed_at(&home).unwrap());
-        let settings: Value = serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
-        assert_eq!(settings, json!({"mcpServers":{"sandhill":legacy}}));
-    }
 
     /// An adopted kernel is interrupted by identity: a process now holding
     /// its PID is left alone (Juanjose, 2026-11-18).

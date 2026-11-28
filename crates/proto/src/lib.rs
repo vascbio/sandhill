@@ -68,17 +68,6 @@ pub const EVENT_INPUT_REQUEST: &str = "sandhill.input_request";
 /// the run's stdout, after the prompt (a password as the prompt alone).
 pub const EVENT_INPUT_REPLY: &str = "sandhill.input_reply";
 
-/// Agents paused in Sandhill (Juanjose, 2026-11-18) until Claude Code and Codex
-/// fit it well: the daemon neither lists, starts nor asks them anything,
-/// and the app offers them nowhere; their old conversations stay readable.
-/// Their code and tests stay; to bring one back, take it off this list.
-pub const PAUSED_AGENTS: [&str; 5] = ["antigravity", "openscience", "omp", "pi", "posit"];
-
-/// Whether the agent `kind` is paused (see [`PAUSED_AGENTS`]).
-pub fn agent_paused(kind: &str) -> bool {
-    PAUSED_AGENTS.contains(&kind)
-}
-
 /// Sandhill's one folder for its own files, relative to the home folder,
 /// on a Mac, on Linux and on servers alike (Juanjose, 2026-11-20;
 /// `docs/design/clean-footprint-plan.md`, section 6).
@@ -1519,14 +1508,6 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         app_pid: Option<u32>,
     },
-    /// Allows or withdraws Sandhill's entry in an agent's own settings
-    /// (Antigravity's MCP server list): allowing adds it with the agent's
-    /// own command and records it; withdrawing takes exactly that entry
-    /// out. Returns nothing.
-    SetAgentTools {
-        kind: String,
-        allowed: bool,
-    },
     /// Modification times of files, to notice changes made outside the app
     /// (by an agent, say). Returns `Vec<FileStat>` in the same order.
     StatFiles {
@@ -1536,12 +1517,12 @@ pub enum Call {
     /// installed. Returns `Vec<AgentInfo>`.
     ListAgents,
     /// The models an agent offers before any conversation, as its model
-    /// menu lists them: `[{id, label, efforts?, effort?, default?}]`. Codex,
-    /// Antigravity, OpenScience, Oh My Pi and pi; Claude Code's are known.
+    /// menu lists them: `[{id, label, efforts?, effort?, default?}]`. Codex
+    /// reports its models. Sandhill supplies Claude Code's list.
     AgentModels {
         kind: String,
     },
-    /// Commands, skills and Sandhill guides available before a conversation.
+    /// Commands and skills available before a conversation.
     /// Returns `[{kind, name, description, path?, prompt?}]`; names omit `/`.
     AgentCommands {
         kind: String,
@@ -1570,15 +1551,11 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         ids: Option<Vec<String>>,
     },
-    /// Adds an account for `kind`: for Claude Code and Codex a folder of
-    /// Sandhill's own that the agent keeps that login in (sign in with
-    /// `sign_in_agent_account`); for Antigravity a Gemini API key, given
-    /// here and kept by Sandhill. Returns [`AgentAccount`].
+    /// Adds an account for `kind` in its own Sandhill folder. Sign in with
+    /// `sign_in_agent_account`. Returns [`AgentAccount`].
     AddAgentAccount {
         kind: String,
         name: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        api_key: Option<String>,
     },
     /// Renames an added account. Returns [`AgentAccount`].
     RenameAgentAccount {
@@ -1591,9 +1568,8 @@ pub enum Call {
         id: String,
     },
     /// Starts the agent's own sign-in for an account, in a terminal of kind
-    /// [`TERMINAL_LOGIN`] the app shows; it ends when sign-in is done. For
-    /// Antigravity's own login this is its whole-device sign-out and
-    /// sign-in. Returns [`TerminalInfo`].
+    /// [`TERMINAL_LOGIN`] the app shows; it ends when sign-in is done.
+    /// Returns [`TerminalInfo`].
     SignInAgentAccount {
         id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]

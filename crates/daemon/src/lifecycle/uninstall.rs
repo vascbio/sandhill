@@ -72,7 +72,6 @@ const STATE_CLEANUP: &[&str] = &[
     "file-history.json",
 ];
 const CHANGED: &str = "Changed since Sandhill installed it. It is yours now.";
-const KEYCHAIN: &str = "Keychain: dev.sandhill.agent-account";
 
 struct Device {
     home: PathBuf,
@@ -277,19 +276,6 @@ impl Device {
             items.push(item);
             bytes = bytes.saturating_add(size);
         }
-        if self.real_home && self.mac {
-            match keychain_accounts() {
-                Ok(accounts) if !accounts.is_empty() => items.push(keychain_item(KEYCHAIN, "")),
-                Err(err) => items.push(keychain_item(
-                    KEYCHAIN,
-                    &format!("Couldn't check the Keychain: {err}"),
-                )),
-                _ => {}
-            }
-        }
-        if let Some(item) = self.antigravity_item()? {
-            items.push(item);
-        }
         let mut installed = Vec::new();
         let mut agents = Vec::new();
         for row in rows
@@ -327,29 +313,6 @@ impl Device {
         })
     }
 
-    fn antigravity_item(&self) -> Result<Option<FootprintItem>> {
-        if !path_exists(&antigravity_manifest(&self.home))? {
-            return Ok(None);
-        }
-        let mut item = item(
-            &self.home.join(AGY_CONFIG),
-            "Sandhill's tool entry in Antigravity",
-            FootprintKind::AgentSetting,
-            "",
-        );
-        match antigravity_entry(&self.home) {
-            Ok(Some(entry)) => {
-                item.size_mb = Some(mb(serde_json::to_vec(&entry)?.len() as u64));
-                if antigravity_owned(&self.home, &entry).is_err() {
-                    item.note = CHANGED.into();
-                }
-            }
-            Ok(None) => return Ok(None),
-            Err(err) => item.note = format!("Couldn't check Antigravity's settings: {err:#}"),
-        }
-        Ok(Some(item))
-    }
-
     fn work(&self, choice: UninstallChoice) -> Result<Work> {
         let mut work = Work::new(choice);
         work.plan.keep.push(FootprintItem {
@@ -380,31 +343,7 @@ impl Device {
         let record = self.record();
         let (rows, gone) = record::snapshot(&record)?;
         self.record_actions(&mut work, &rows, &gone)?;
-        if let Some(item) = self.antigravity_item()? {
-            if item.note.is_empty() {
-                let step = format!("Remove Sandhill's entry from {}", shell_quote(&item.path));
-                work.add(vec![item], Operation::Antigravity, step);
-            } else {
-                work.failure(item);
-            }
-        }
         if self.mac && self.real_home {
-            match keychain_accounts() {
-                Ok(accounts) => {
-                    for id in accounts {
-                        let item = keychain_item(&format!("{KEYCHAIN} ({id})"), "");
-                        let command = format!(
-                            "/usr/bin/security delete-generic-password -s dev.sandhill.agent-account -a {}",
-                            shell_quote(&id)
-                        );
-                        work.add(vec![item], Operation::Keychain(id), command);
-                    }
-                }
-                Err(err) => work.failure(keychain_item(
-                    KEYCHAIN,
-                    &format!("Couldn't check the Keychain: {err}"),
-                )),
-            }
             let command = "/usr/bin/defaults delete dev.sandhill.ide";
             work.defer(
                 item(
@@ -817,12 +756,10 @@ enum Operation {
         keys: Vec<InstalledKey>,
         command: String,
     },
-    Antigravity,
     EmptyAgent {
         path: PathBuf,
         identity: String,
     },
-    Keychain(String),
     OwnEnvironment(PathBuf),
 }
 
@@ -980,7 +917,6 @@ impl Device {
                     attempted_records.push((items, keys, result));
                     continue;
                 }
-                Operation::Antigravity => remove_antigravity_mcp_at(&self.home),
                 Operation::EmptyAgent { path, identity } => (|| {
                     if !path_exists(&path)? {
                         return Ok(());
@@ -992,7 +928,6 @@ impl Device {
                     }
                     Ok(fs::remove_dir(path)?)
                 })(),
-                Operation::Keychain(id) => delete_keychain_account(&id),
                 Operation::OwnEnvironment(path) => crate::quick::own::remove(&record, &path),
             };
             match result {
@@ -1050,8 +985,8 @@ impl Device {
 }
 
 fn is_account_home(home: &Path) -> bool {
-    // HOME may be an isolated test home. Keychain, defaults and service
-    // managers use the login account regardless of that environment setting.
+    // HOME may be an isolated test home. Defaults and service managers
+    // use the login account regardless of that environment setting.
     let mut buffer = vec![0u8; 64 * 1024];
     let mut pwd = std::mem::MaybeUninit::<libc::passwd>::uninit();
     let mut found = std::ptr::null_mut();
@@ -1163,63 +1098,6 @@ fn record_item(home: &Path, row: &QuickInstalled) -> FootprintItem {
     }
 }
 
-fn keychain_item(path: &str, note: &str) -> FootprintItem {
-    item(
-        Path::new(path),
-        "API key saved by Sandhill",
-        FootprintKind::System,
-        note,
-    )
-}
-
-#[cfg(target_os = "macos")]
-fn keychain_accounts() -> Result<Vec<String>> {
-    use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
-    let hits = match ItemSearchOptions::new()
-        .class(ItemClass::generic_password())
-        .service(crate::accounts::KEY_SERVICE)
-        .load_attributes(true)
-        .limit(Limit::All)
-        .search()
-    {
-        Err(err) if err.code() == -25300 => return Ok(Vec::new()),
-        result => result?,
-    };
-    // Search attributes only. No passwords or secret data leave the Keychain.
-    let mut ids = Vec::new();
-    for hit in hits {
-        let id = hit
-            .simplify_dict()
-            .and_then(|mut attrs| attrs.remove("acct"))
-            .context("Couldn't identify a Sandhill Keychain entry.")?;
-        ids.push(id);
-    }
-    ids.sort();
-    Ok(ids)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn keychain_accounts() -> Result<Vec<String>> {
-    Ok(Vec::new())
-}
-
-fn delete_keychain_account(id: &str) -> Result<()> {
-    let output = Command::new("/usr/bin/security")
-        .args([
-            "delete-generic-password",
-            "-s",
-            "dev.sandhill.agent-account",
-            "-a",
-            id,
-        ])
-        .stdin(Stdio::null())
-        .output()?;
-    if !output.status.success() {
-        bail!("{}", String::from_utf8_lossy(&output.stderr).trim());
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1271,16 +1149,6 @@ mod tests {
         write(&at(sandhill_proto::OLD_DAEMON_PATH), b"older daemon");
         let startup = "Library/LaunchAgents/dev.sandhill.sandhilld.plist";
         write(&at(startup), b"old service");
-        let entry = json!({"command":"/Sandhill/sandhilld","args":["mcp"]});
-        write(
-            &at(AGY_CONFIG),
-            json!({"mcpServers":{"sandhill":entry}}).to_string(),
-        );
-        write(
-            &antigravity_manifest(&device.home),
-            json!({"version":1,"component":"antigravity-mcp","path":AGY_CONFIG,"entry":entry})
-                .to_string(),
-        );
         let projects = at(".claude/projects");
         fs::create_dir_all(&projects).unwrap();
         fs::create_dir_all(at(".codex/sessions")).unwrap();
@@ -1312,7 +1180,6 @@ mod tests {
         check(&at(startup), FootprintKind::OldPlace);
         check(sockets, FootprintKind::System);
         check(&at(MAC_PLACES[0].0), FootprintKind::System);
-        check(&at(AGY_CONFIG), FootprintKind::AgentSetting);
         check(&projects, FootprintKind::AgentSetting);
         assert!(
             !footprint

@@ -51,7 +51,7 @@ enum Command {
         confirm_exit: bool,
     },
     /// Serve Sandhill's tools to a coding agent over MCP on stdin/stdout.
-    /// Claude Code, Codex and Antigravity start this themselves.
+    /// Claude Code and Codex start this themselves.
     Mcp {
         /// Omit the optional R plot guidance for this conversation.
         #[arg(long)]
@@ -96,57 +96,6 @@ enum Command {
         /// More arguments for `codex app-server`.
         #[arg(last = true)]
         args: Vec<String>,
-    },
-    /// Run Antigravity's conversation for Sandhill's chat, with `agy`'s
-    /// headless mode (an Antigravity conversation's terminal runs this).
-    #[command(hide = true)]
-    AgyChat {
-        /// The `agy` CLI.
-        #[arg(long)]
-        agy: PathBuf,
-        #[arg(long)]
-        project: Option<String>,
-        /// Model, effort, mode and documents, as JSON.
-        #[arg(long, default_value = "{}")]
-        options: String,
-        /// The first message.
-        #[arg(long, allow_hyphen_values = true)]
-        prompt: Option<String>,
-        /// The conversation to go on with.
-        #[arg(long)]
-        conversation: Option<String>,
-    },
-    /// Drive an unmodified ACP agent in Sandhill's chat.
-    #[command(hide = true)]
-    AcpChat {
-        #[arg(long)]
-        agent: String,
-        #[arg(long)]
-        program: PathBuf,
-        #[arg(long)]
-        project: Option<String>,
-        #[arg(long, default_value = "{}")]
-        options: String,
-        #[arg(long, allow_hyphen_values = true)]
-        prompt: Option<String>,
-        #[arg(long)]
-        session: Option<String>,
-    },
-    /// Drive pi's conversation in Sandhill's chat, through `pi --mode rpc`.
-    #[command(hide = true)]
-    PiChat {
-        /// The `pi` CLI.
-        #[arg(long)]
-        program: PathBuf,
-        #[arg(long)]
-        project: Option<String>,
-        #[arg(long, default_value = "{}")]
-        options: String,
-        #[arg(long, allow_hyphen_values = true)]
-        prompt: Option<String>,
-        /// The session to go on with.
-        #[arg(long)]
-        session: Option<String>,
     },
     /// Report an agent's state to the terminal it runs in, from its hooks:
     /// `state busy|idle|waiting`, `prompt`, `notification` and `status`
@@ -252,15 +201,7 @@ async fn run(cli: Cli) -> Result<()> {
             ref project,
             no_pubomixr_for_ai_plots,
         } => {
-            // Antigravity starts the server as its settings say, the same
-            // for every conversation: what differs comes from the
-            // environment Sandhill gives agy.
             let env = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-            if env("SANDHILL_AGY_CHAT").is_some()
-                && !sandhill_daemon::lifecycle::antigravity_tools_allowed()
-            {
-                bail!("Antigravity hasn't been allowed to use Sandhill's tools.");
-            }
             let socket = match (&cli.socket, env("SANDHILL_SOCKET")) {
                 (None, Some(socket)) => PathBuf::from(socket),
                 _ => socket,
@@ -308,75 +249,6 @@ async fn run(cli: Cli) -> Result<()> {
                     prompt,
                     thread,
                     instructions,
-                })
-                .await?;
-            std::process::exit(code)
-        }
-        Command::AgyChat {
-            agy,
-            project,
-            options,
-            prompt,
-            conversation,
-        } => {
-            let options: sandhill_proto::AgentOptions =
-                serde_json::from_str(&options).context("--options is not valid")?;
-            let instructions = sandhill_daemon::agents::instructions(&options);
-            let code = sandhill_daemon::terminal::antigravity::run(
-                sandhill_daemon::terminal::antigravity::Options {
-                    agy,
-                    daemon: socket,
-                    project,
-                    options,
-                    prompt,
-                    conversation,
-                    instructions,
-                },
-            )
-            .await?;
-            std::process::exit(code)
-        }
-        Command::AcpChat {
-            agent,
-            program,
-            project,
-            options,
-            prompt,
-            session,
-        } => {
-            let options = serde_json::from_str(&options).context("--options is not valid")?;
-            let code =
-                sandhill_daemon::terminal::acp::run(sandhill_daemon::terminal::acp::Options {
-                    agent,
-                    program,
-                    project,
-                    options,
-                    prompt,
-                    session,
-                    executable: std::env::current_exe()?,
-                    daemon: socket,
-                })
-                .await?;
-            std::process::exit(code)
-        }
-        Command::PiChat {
-            program,
-            project,
-            options,
-            prompt,
-            session,
-        } => {
-            let options = serde_json::from_str(&options).context("--options is not valid")?;
-            let code =
-                sandhill_daemon::terminal::pi::run(sandhill_daemon::terminal::acp::Options {
-                    agent: sandhill_daemon::agents::PI.into(),
-                    program,
-                    project,
-                    options,
-                    prompt,
-                    session,
-                    executable: std::env::current_exe()?,
-                    daemon: socket,
                 })
                 .await?;
             std::process::exit(code)

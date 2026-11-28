@@ -18,7 +18,7 @@ use sandhill_proto::TrustedFolder;
 use crate::journal::Journal;
 
 /// The environment variable an agent's run gets, naming the trusted folder
-/// it starts in, for the agents that can be told per run (Codex, pi).
+/// it starts in, for Codex's per-run configuration.
 pub const TRUSTED_FOLDER: &str = "SANDHILL_TRUSTED_FOLDER";
 
 /// The form paths are compared in: with links resolved, so `/tmp/p` and

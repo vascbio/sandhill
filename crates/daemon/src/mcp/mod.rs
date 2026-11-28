@@ -13,7 +13,6 @@
 
 pub(crate) mod connectors;
 mod documents;
-pub mod http;
 mod jobs;
 pub(crate) mod quick;
 mod session;

@@ -85,7 +85,6 @@ pub(super) struct Accounts {
 pub(super) fn page(device: Device) -> AnyElement {
     let order = agents::KINDS
         .iter()
-        .filter(|kind| !sandhill_proto::agent_paused(kind.kind))
         .map(|k| k.kind.to_owned())
         .collect::<Vec<_>>();
     let mut order = order;
@@ -426,7 +425,6 @@ fn group(state: &Accounts, info: &AgentInfo, accounts: &[AgentAccount]) -> View 
                             Call::AddAgentAccount {
                                 kind: kind.clone(),
                                 name,
-                                api_key: None,
                             },
                             installed,
                         );

@@ -1115,11 +1115,11 @@ impl Agents {
         let options = self.options(self.current().as_ref());
         let models = self.available_models(&kind, options.model.as_deref());
         let chosen = super::super::view::selected_model(&models, options.model.as_deref());
-        let newest = super::newest(&kind, &models.models);
+        let newest = super::newest(&models.models);
         let pinned = models
             .models
             .iter()
-            .position(|m| models.same_model(m.id.as_deref(), chosen.id.as_deref()))
+            .position(|m| m.id == chosen.id)
             .filter(|i| !newest[*i])
             .and(chosen.id.clone());
         self.picker.set(super::State {
@@ -1172,8 +1172,7 @@ impl Agents {
     /// Picks `row` at `level` (`None`: it has none): the fill moves there on
     /// the soft spring and the pill changes; the popup stays open unless
     /// `close` (Return's pick). Another agent's model starts a new
-    /// conversation with it; an Antigravity family's level is its sibling
-    /// model.
+    /// conversation with it.
     pub(in crate::agents) fn pick(
         &self,
         wb: &Workbench,
@@ -1187,15 +1186,8 @@ impl Agents {
         let current = self.current();
         let kind = self.provider();
         let options = self.options(current.as_ref());
-        let models = self.available_models(&row.kind, row.id.as_deref());
-        let variant = level
-            .as_deref()
-            .and_then(|l| models.effort_model(row.id.as_deref(), l));
-        let model = variant
-            .as_ref()
-            .and_then(|m| m.id.clone())
-            .or_else(|| row.id.clone());
-        let effort = if variant.is_some() { None } else { level };
+        let model = row.id.clone();
+        let effort = level;
         let same = kind == row.kind && options.model == model && options.effort == effort;
         if !same {
             motion::smoothly();

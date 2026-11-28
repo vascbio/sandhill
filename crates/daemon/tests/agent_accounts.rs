@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
 const TIMEOUT: Duration = Duration::from_secs(30);
-const KEY: &str = "sandhill-integration-not-a-real-gemini-key";
 const CLAUDE_LINKS: &[&str] = &[
     "projects",
     "settings.json",
@@ -104,7 +103,6 @@ impl Machine {
             .call(Call::AddAgentAccount {
                 kind: kind.into(),
                 name: name.into(),
-                api_key: None,
             })
             .await
             .unwrap()
@@ -167,6 +165,9 @@ fn seed_shared(home: &Path, kind: &str, links: &[&str]) -> BTreeMap<PathBuf, Vec
 #[tokio::test]
 async fn account_rpcs_preserve_shared_targets_and_default_logins() {
     let machine = Machine::start(false).await;
+    let old = machine.root().join("retired-agent/extra/account.json");
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    std::fs::write(&old, "legacy account metadata").unwrap();
     let defaults: Vec<AgentAccount> = machine
         .client
         .call(Call::ListAgentAccounts {
@@ -175,8 +176,8 @@ async fn account_rpcs_preserve_shared_targets_and_default_logins() {
         })
         .await
         .unwrap();
-    assert_eq!(defaults.len(), 3);
-    for kind in ["claude", "codex", "antigravity"] {
+    assert_eq!(defaults.len(), 2);
+    for kind in ["claude", "codex"] {
         let account = defaults.iter().find(|account| account.id == kind).unwrap();
         assert!(account.default);
         assert_eq!(account.kind, kind);
@@ -305,81 +306,9 @@ async fn account_rpcs_preserve_shared_targets_and_default_logins() {
             .unwrap();
         assert!(!listed.iter().any(|a| a.id == account.id));
     }
-    machine.finish().await;
-}
-
-/// Paused agents (Juanjose, 2026-11-18) are never listed, started, signed in or
-/// asked anything through the daemon's requests: Google suspended an
-/// account whose Antigravity Sandhill had been driving.
-#[tokio::test]
-async fn paused_agents_are_never_started_or_asked() {
-    let machine = Machine::start(false).await;
-    // An installed agy that leaves a mark whenever anything runs it.
-    let ran = machine.dir.path().join("agy-ran");
-    let agy = machine.dir.path().join("bin/agy");
-    std::fs::write(
-        &agy,
-        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", ran.display()),
-    )
-    .unwrap();
-    std::fs::set_permissions(&agy, std::fs::Permissions::from_mode(0o700)).unwrap();
-
-    let listed: Vec<Value> = machine.client.call(Call::ListAgents).await.unwrap();
-    let kinds: Vec<&str> = listed.iter().filter_map(|a| a["kind"].as_str()).collect();
-    assert_eq!(kinds, ["claude", "codex"]);
-
-    for kind in sandhill_proto::PAUSED_AGENTS {
-        let started = machine
-            .client
-            .call::<Value>(Call::StartTerminal {
-                kind: kind.into(),
-                cwd: Some(machine.home.to_string_lossy().into_owned()),
-                project: None,
-                cols: None,
-                rows: None,
-                options: AgentOptions::default(),
-                prompt: None,
-            })
-            .await;
-        let err = started.unwrap_err().to_string();
-        assert!(err.contains("is paused in Sandhill"), "{kind}: {err}");
-        let models = machine
-            .client
-            .call::<Value>(Call::AgentModels { kind: kind.into() })
-            .await;
-        assert!(models.is_err(), "{kind}");
-    }
-    let added = machine
-        .client
-        .call::<Value>(Call::AddAgentAccount {
-            kind: "antigravity".into(),
-            name: "Key".into(),
-            api_key: Some(KEY.into()),
-        })
-        .await;
-    assert!(added.is_err());
-    let signed_in = machine
-        .client
-        .call::<Value>(Call::SignInAgentAccount {
-            id: "antigravity".into(),
-            cols: None,
-            rows: None,
-        })
-        .await;
-    assert!(signed_in.is_err());
-    let _: Value = machine.client.call(Call::AgentAccounts).await.unwrap();
-    let _: Vec<AgentAccount> = machine
-        .client
-        .call(Call::ListAgentAccounts {
-            refresh: true,
-            ids: None,
-        })
-        .await
-        .unwrap();
-    assert!(
-        !ran.exists(),
-        "agy ran: {:?}",
-        std::fs::read_to_string(&ran)
+    assert_eq!(
+        std::fs::read_to_string(old).unwrap(),
+        "legacy account metadata"
     );
     machine.finish().await;
 }
@@ -408,12 +337,6 @@ async fn version_with_env(program: &Path, home: &Path, env: &[(String, String)],
         .stdin(Stdio::null())
         .kill_on_drop(true);
     let configured = command.as_std();
-    assert!(
-        !configured
-            .get_args()
-            .any(|arg| arg.to_string_lossy().contains(KEY)),
-        "API key entered argv"
-    );
     for (key, value) in env {
         assert!(
             configured
@@ -433,8 +356,6 @@ async fn version_with_env(program: &Path, home: &Path, env: &[(String, String)],
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(!output.stdout.is_empty(), "CLI returned no version");
-    assert!(!String::from_utf8_lossy(&output.stdout).contains(KEY));
-    assert!(!String::from_utf8_lossy(&output.stderr).contains(KEY));
 }
 
 #[tokio::test]
@@ -448,9 +369,7 @@ async fn installed_clis_start_with_isolated_account_environments_without_authent
             eprintln!("skipping {kind} account launch: CLI is not installed");
             continue;
         };
-        let account = registry
-            .add(kind, "No authentication smoke test", None)
-            .unwrap();
+        let account = registry.add(kind, "No authentication smoke test").unwrap();
         let env = registry.environment(kind, Some(&account.id)).unwrap();
         let value = &env.iter().find(|(name, _)| name == variable).unwrap().1;
         assert!(Path::new(value).starts_with(&home));
@@ -474,28 +393,6 @@ async fn installed_clis_start_with_isolated_account_environments_without_authent
                     Some(&account.id)
                 )
                 .is_err()
-        );
-        registry.remove(&account.id, &[]).unwrap();
-    }
-    // Antigravity's API-key account is checked without starting the real
-    // agy: run in a scratch home it opened a Google sign-in page (Juanjose,
-    // 2026-11-16, after Google suspended an account Sandhill kept checking).
-    // On macOS the key lives in the Keychain, which tests leave alone.
-    #[cfg(not(target_os = "macos"))]
-    {
-        let account = registry
-            .add("antigravity", "Disposable API key", Some(KEY))
-            .unwrap();
-        let env = registry
-            .environment("antigravity", Some(&account.id))
-            .unwrap();
-        assert!(!serde_json::to_string(&account).unwrap().contains(KEY));
-        assert_eq!(
-            env.iter()
-                .find(|(name, _)| name == "GEMINI_API_KEY")
-                .unwrap()
-                .1,
-            KEY
         );
         registry.remove(&account.id, &[]).unwrap();
     }

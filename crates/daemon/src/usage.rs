@@ -1,8 +1,8 @@
 //! What the agents in Sandhill's conversations used (Juanjose, 2026-11-16; Usage
 //! on Welcome). Each conversation's terminal host records every model
 //! request the agent reports, from what it already tells Sandhill (Claude
-//! Code's status line, Codex's token counts, pi's replies, an ACP agent's
-//! turns), in `usage/<year>-<month>.jsonl` under the state folder: when,
+//! Code's status line and Codex's token counts), in
+//! `usage/<year>-<month>.jsonl` under the state folder: when,
 //! which agent, account, model and project, the tokens and the agent's own
 //! cost estimate. Nothing is read from the agents' folders.
 
@@ -18,7 +18,7 @@ use serde_json::Value;
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Record {
     pub ts_ms: i64,
-    /// The agent's kind (`claude`, `codex`, `omp`…).
+    /// The agent's kind (`claude` or `codex`).
     pub agent: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
@@ -112,13 +112,13 @@ pub fn read(root: &Path, since_ms: i64) -> (Vec<Record>, Option<i64>) {
     files.sort();
     let mut first = None;
     let mut records = Vec::new();
-    for (ix, path) in files.iter().enumerate() {
+    for path in &files {
         let month = path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or_default();
         let wanted = month >= format!("{since_year:04}-{since_month:02}").as_str();
-        if !wanted && ix > 0 {
+        if !wanted && first.is_some() {
             continue;
         }
         let Ok(file) = std::fs::File::open(path) else {
@@ -128,10 +128,9 @@ pub fn read(root: &Path, since_ms: i64) -> (Vec<Record>, Option<i64>) {
             .lines()
             .map_while(Result::ok)
             .filter_map(|line| serde_json::from_str::<Record>(&line).ok())
+            .filter(|record| crate::agents::is_agent(&record.agent))
         {
-            if ix == 0 {
-                first = Some(first.map_or(record.ts_ms, |f: i64| f.min(record.ts_ms)));
-            }
+            first = Some(first.map_or(record.ts_ms, |f: i64| f.min(record.ts_ms)));
             if wanted && record.ts_ms >= since_ms {
                 records.push(record);
             }

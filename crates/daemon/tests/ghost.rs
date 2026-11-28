@@ -91,7 +91,7 @@ async fn an_agent_suggests_the_cell_after_a_run() {
 
     let suggested: CellSuggestion = client
         .call(Call::SuggestCell {
-            agent: Some("antigravity".into()),
+            agent: Some("unavailable".into()),
             cwd: dir.path().to_string_lossy().into_owned(),
             language: "python".into(),
             cells: vec!["import math".into(), code.into()],

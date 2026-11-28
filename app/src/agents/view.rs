@@ -80,6 +80,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                                 move || {
                                     !state.command_line.get()
                                         && !state.switching_view.get()
+                                        && !state.current_read_only()
                                         && state.menu.get() != Some(Menu::History)
                                 },
                                 move || message_box(&workbench),
@@ -145,8 +146,10 @@ fn header(wb: &Workbench) -> AnyElement {
                     .tooltip(look::tip("Conversations"))
                     .on_press(toggle(&this, Menu::History)),
             );
-        if let Some(c) = &c {
-            if c.screen.is_some() && !matches!(c.info.kind.as_str(), "posit" | "openscience") {
+        if let Some(c) = &c
+            && !c.read_only()
+        {
+            if c.screen.is_some() {
                 let wb = workbench.clone();
                 strip = strip.child(
                     icon_button(
@@ -205,7 +208,7 @@ fn header_popup(content: AnyElement) -> View {
 }
 
 fn chat_actions(wb: &Workbench, c: Option<Conversation>) -> AnyElement {
-    let Some(c) = c else {
+    let Some(c) = c.filter(|c| !c.read_only()) else {
         return view().into_element();
     };
     let a = wb.agents.clone();
@@ -329,6 +332,7 @@ fn history_list(wb: &Workbench) -> AnyElement {
     let summaries = computed(move || {
         conversations.with(|all| {
             all.iter()
+                .filter(|c| c.in_history())
                 .map(|c| super::history::Summary {
                     id: c.info.id.clone(),
                     name: c.name(),
@@ -337,7 +341,7 @@ fn history_list(wb: &Workbench) -> AnyElement {
                         .map_or_else(|| c.info.kind.clone(), |k| k.name.to_string()),
                     last_ms: chat::last_active(&c.entries.values().cloned().collect::<Vec<_>>())
                         .unwrap_or(c.info.created_ms),
-                    running: c.info.running,
+                    running: c.info.running && !c.read_only(),
                     reported: c
                         .info
                         .agent
@@ -441,7 +445,14 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
                         .flex_none()
                         .test_id("agent-history-state")
                         .child(waiting.then(|| look::dot(p.warn)))
-                        .child(small(row.state.word()).text_color(p.muted)),
+                        .child(
+                            small(if kind_of(&row.kind).is_some() {
+                                row.state.word()
+                            } else {
+                                "Read only".into()
+                            })
+                            .text_color(p.muted),
+                        ),
                 ),
         )
 }
@@ -467,6 +478,7 @@ fn transcript(wb: &Workbench) -> AnyElement {
                 |screen| screen.view("agent-terminal").into_element(),
             );
         }
+        let read_only = state.current_read_only();
         let data = state.clone();
         let row_wb = wb.clone();
         scroll()
@@ -483,12 +495,26 @@ fn transcript(wb: &Workbench) -> AnyElement {
                             data.conversations.with(|all| {
                                 all.iter()
                                     .find(|c| c.info.id == id)
-                                    .map(|c| c.chart().items)
+                                    .map(|c| {
+                                        let mut items = c.chart().items;
+                                        if read_only {
+                                            items.retain(|item| {
+                                                matches!(
+                                                    item,
+                                                    Item::User { .. } | Item::Reply { .. }
+                                                )
+                                            });
+                                        }
+                                        items
+                                    })
                                     .unwrap_or_default()
                             })
                         },
                         item_key,
                         move |item, _| {
+                            if read_only {
+                                return dynamic(move || saved_message(item.get())).into_element();
+                            }
                             let wb = row_wb.clone();
                             if matches!(item.get_untracked(), Item::Reply { .. }) {
                                 return reply_text(&wb, move || {
@@ -506,6 +532,27 @@ fn transcript(wb: &Workbench) -> AnyElement {
     } else {
         start(wb)
     }
+}
+
+fn saved_message(item: Item) -> View {
+    let (speaker, text) = match item {
+        Item::User { text, .. } => ("You", text),
+        Item::Reply { text, .. } => ("Agent", text),
+        _ => return view(),
+    };
+    view().gap(px(look::GAP_4)).child(small(speaker)).child(
+        look::document_text()
+            .markdown(Some(SharedString::from(text)))
+            .options(MarkdownOptions {
+                html: false,
+                images: false,
+                links: false,
+                math: false,
+                ..Default::default()
+            })
+            .text_color(palette().text)
+            .selectable(true),
+    )
 }
 
 fn item_key(item: &Item) -> String {
@@ -737,6 +784,7 @@ fn start(wb: &Workbench) -> AnyElement {
             }
             // The latest active first, as today's app (`start.rs`).
             let mut past = a.conversations.get();
+            past.retain(|c| !c.read_only());
             past.sort_by_key(|c| std::cmp::Reverse(last_active(c)));
             if !past.is_empty() {
                 rows = rows.child(heading("Continue"));
@@ -1688,8 +1736,7 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
             "Yes, carry it out"
         } else {
             "Allow once"
-        }
-        .into(),
+        },
         json!({"behavior":"allow","scope":"once"}),
     )];
     let can_remember = |scope| {
@@ -1703,32 +1750,25 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
                 "Yes, and allow edits"
             } else {
                 "For this chat"
-            }
-            .into(),
+            },
             json!({"behavior":"allow","scope":"chat"}),
         ));
     }
     if !plan && can_remember("project") {
         choices.push((
-            "For this project".into(),
+            "For this project",
             json!({"behavior":"allow","scope":"project"}),
         ));
     }
     choices.push(if plan {
-        ("Keep planning".into(), json!({"behavior":"deny","message":"The user wants to keep planning. Ask them what to change in the plan."}))
+        ("Keep planning", json!({"behavior":"deny","message":"The user wants to keep planning. Ask them what to change in the plan."}))
     } else {
-        ("Deny".into(), json!({"behavior":"deny"}))
+        ("Deny", json!({"behavior":"deny"}))
     });
-    if let Some(options) = &ask.options {
-        choices = options
-            .iter()
-            .map(|o| (o.name.clone(), o.answer()))
-            .collect();
-    }
     for (label, answer) in choices {
         let send = send.clone();
         controls = controls.child(widgets::enabled(
-            button(&label, move || send(answer.clone())),
+            button(label, move || send(answer.clone())),
             can_answer,
         ));
     }
@@ -2297,7 +2337,7 @@ fn pills(wb: &Workbench) -> Pills {
     let options = a.options(c.as_ref());
     let models = a.available_models(&kind, options.model.as_deref());
     let model = selected_model(&models, options.model.as_deref());
-    let level = super::picker::level_of(&models, &model, options.effort.as_deref());
+    let level = super::picker::level_of(&model, options.effort.as_deref());
     let percent = c
         .as_ref()
         .and_then(|c| c.info.agent.as_ref())
@@ -2322,7 +2362,7 @@ fn pills(wb: &Workbench) -> Pills {
         family: model
             .id
             .as_deref()
-            .and_then(|id| composer::family_of(&kind, id))
+            .and_then(composer::family_of)
             .map_or_else(|| model.label.clone(), |f| f.name),
         level: level.as_deref().map(composer::effort_name),
         bars: level.and_then(|level| {
@@ -2679,7 +2719,7 @@ fn composer_popup(
         // list keeps its place.
         Menu::Models => super::picker::view::popup(wb),
         Menu::Mode => own(mode_popup),
-        Menu::Context => own(context_popup),
+        Menu::Context => own(super::context_panel::panel),
         Menu::Mention {
             sign,
             query,
@@ -2763,14 +2803,6 @@ pub(super) fn selected_model(models: &composer::Models, id: Option<&str>) -> com
 
 fn context_percent(status: &Value) -> Option<f64> {
     super::context_panel::percent(status)
-}
-
-fn context_popup(wb: &Workbench) -> AnyElement {
-    if super::context_panel::has_panel(&wb.agents.provider()) {
-        super::context_panel::panel(wb)
-    } else {
-        super::context_panel::plain(wb)
-    }
 }
 
 fn mentions_popup(

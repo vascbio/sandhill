@@ -86,15 +86,7 @@ impl Drop for Fixture {
 #[tokio::test]
 async fn all_terminal_kinds_are_inventoried_and_graceful_stop_checks_hosts() {
     let fixture = Fixture::new().await;
-    for kind in [
-        "shell",
-        "job",
-        "preview",
-        "claude",
-        "codex",
-        "antigravity",
-        "posit",
-    ] {
+    for kind in ["shell", "job", "preview", "claude", "codex", "login"] {
         fixture.launch(kind, "exec sleep 120").await;
     }
     let inventory = fixture.call(Call::ResourceInventory).await;
@@ -107,8 +99,8 @@ async fn all_terminal_kinds_are_inventoried_and_graceful_stop_checks_hosts() {
     let stopped = fixture.call(Call::StopResources { force: false }).await;
     // Always clean task-owned processes before asserting the graceful result.
     let forced = fixture.call(Call::StopResources { force: true }).await;
-    assert_eq!(count, 7, "{inventory}");
-    assert!(kinds.contains(&"job".into()) && kinds.contains(&"antigravity".into()));
+    assert_eq!(count, 6, "{inventory}");
+    assert!(kinds.contains(&"job".into()) && kinds.contains(&"codex".into()));
     assert_eq!(stopped["stopped"], true, "{stopped}");
     assert_eq!(forced["stopped"], true, "{forced}");
     assert!(fixture.terminals().list().iter().all(|t| !t.running));

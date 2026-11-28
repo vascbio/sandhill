@@ -41,12 +41,6 @@ pub struct Kind {
 
 pub const KINDS: &[Kind] = &[
     Kind {
-        kind: "antigravity",
-        name: "Antigravity",
-        plan: "agy headless · your Google sign-in",
-        placeholder: "Ask Antigravity…",
-    },
-    Kind {
         kind: "claude",
         name: "Claude Code",
         plan: "Terminal · your Claude plan",
@@ -57,30 +51,6 @@ pub const KINDS: &[Kind] = &[
         name: "Codex",
         plan: "Codex app-server · your ChatGPT plan",
         placeholder: "Ask Codex…",
-    },
-    Kind {
-        kind: "omp",
-        name: "Oh My Pi",
-        plan: "omp acp · your own model accounts",
-        placeholder: "Ask Oh My Pi…",
-    },
-    Kind {
-        kind: "openscience",
-        name: "OpenScience",
-        plan: "OpenScience · your configured models",
-        placeholder: "Ask OpenScience…",
-    },
-    Kind {
-        kind: "pi",
-        name: "pi",
-        plan: "pi RPC · your own model accounts",
-        placeholder: "Ask pi…",
-    },
-    Kind {
-        kind: "posit",
-        name: "Posit Assistant",
-        plan: "pa in a terminal · your Posit Assistant providers",
-        placeholder: "Ask Posit Assistant…",
     },
 ];
 
@@ -125,11 +95,11 @@ pub fn kind_of(kind: &str) -> Option<&'static Kind> {
 }
 
 pub fn turned_off(kind: &str) -> bool {
-    sandhill_proto::agent_paused(kind) || settings::agents_off().contains(kind)
+    kind_of(kind).is_none() || settings::agents_off().contains(kind)
 }
 
 pub fn drives_chat(kind: &str) -> bool {
-    matches!(kind, "codex" | "antigravity" | "openscience" | "omp" | "pi")
+    kind == "codex"
 }
 
 /// A new conversation's options: its code goes to the Console (Juanjose,
@@ -179,8 +149,22 @@ struct Conversation {
 }
 
 impl Conversation {
+    fn read_only(&self) -> bool {
+        kind_of(&self.info.kind).is_none()
+    }
+
+    fn in_history(&self) -> bool {
+        !self.read_only()
+            || self.entries.values().any(|entry| {
+                entry.event["text"]
+                    .as_str()
+                    .is_some_and(|text| !text.trim().is_empty())
+            })
+    }
+
     fn active(&self) -> bool {
-        self.info.running
+        !self.read_only()
+            && self.info.running
             && self
                 .info
                 .agent
@@ -191,7 +175,8 @@ impl Conversation {
     /// Whether its turn goes on: busy, or waiting for the user's answer
     /// (a turn that asks hasn't ended).
     fn going(&self) -> bool {
-        self.info.running
+        !self.read_only()
+            && self.info.running
             && self
                 .info
                 .agent
@@ -324,7 +309,8 @@ impl Agents {
     pub fn any_waiting(&self) -> bool {
         self.conversations.with(|all| {
             all.iter().any(|c| {
-                c.info.running
+                !c.read_only()
+                    && c.info.running
                     && (c
                         .info
                         .agent
@@ -370,7 +356,8 @@ impl Agents {
             match list.await {
                 Ok(list) if this.generation.get_untracked() == generation => {
                     for info in list.into_iter().filter(|t| {
-                        t.project.as_deref() == Some(&project) && kind_of(&t.kind).is_some()
+                        t.project.as_deref() == Some(&project)
+                            && sandhill_proto::is_conversation_kind(&t.kind)
                     }) {
                         this.follow(&load, info);
                     }
@@ -469,11 +456,20 @@ impl Agents {
             .as_ref()
             .and_then(|c| c.entries.keys().next_back())
             .map_or(0, |n| n + 1);
-        let screen = previous
-            .as_ref()
-            .and_then(|c| c.screen.clone())
-            .or_else(|| AgentTerminal::new(&info, daemon.clone()).ok());
-        let from = screen.as_ref().and_then(AgentTerminal::offset);
+        let read_only = kind_of(&info.kind).is_none();
+        let screen = if read_only {
+            None
+        } else {
+            previous
+                .as_ref()
+                .and_then(|c| c.screen.clone())
+                .or_else(|| AgentTerminal::new(&info, daemon.clone()).ok())
+        };
+        let from = if read_only {
+            Some(u64::MAX)
+        } else {
+            screen.as_ref().and_then(AgentTerminal::offset)
+        };
         match previous {
             Some(_) => self.conversations.update(|all| {
                 if let Some(c) = all.iter_mut().find(|c| c.info.id == id) {
@@ -506,9 +502,19 @@ impl Agents {
     }
 
     pub fn event(&self, event: &TerminalEvent) {
-        if !self
-            .conversations
-            .with_untracked(|all| all.iter().any(|c| c.info.id == event.terminal))
+        let Some(read_only) = self.conversations.with_untracked(|all| {
+            all.iter()
+                .find(|c| c.info.id == event.terminal)
+                .map(Conversation::read_only)
+        }) else {
+            return;
+        };
+        if read_only
+            && !event.chat.as_ref().is_some_and(|entry| {
+                matches!(entry.event["kind"].as_str(), Some("prompt" | "text"))
+                    && entry.event["turn"].is_string()
+                    && entry.event["text"].is_string()
+            })
         {
             return;
         }
@@ -545,7 +551,7 @@ impl Agents {
         {
             self.scroll_to_end();
         }
-        if self.selected.get_untracked().as_deref() == Some(&event.terminal) {
+        if !read_only && self.selected.get_untracked().as_deref() == Some(&event.terminal) {
             if let Some(report) = &event.agent {
                 match report["view_mode"].as_str() {
                     Some("terminal" | "chat") => {
@@ -578,8 +584,8 @@ impl Agents {
             self.rename.set(None);
             self.confirm_remove.set(false);
             let show_terminal = self.current().is_some_and(|c| {
-                c.info.kind == "posit"
-                    || c.info
+                !c.read_only()
+                    && c.info
                         .agent
                         .as_ref()
                         .is_some_and(|a| a["view_mode"] == "terminal")
@@ -595,6 +601,14 @@ impl Agents {
         let id = self.selected.get()?;
         self.conversations
             .with(|all| all.iter().find(|c| c.info.id == id).cloned())
+    }
+
+    fn current_read_only(&self) -> bool {
+        let Some(id) = self.selected.get() else {
+            return false;
+        };
+        self.conversations
+            .with_untracked(|all| all.iter().any(|c| c.info.id == id && c.read_only()))
     }
 
     fn provider(&self) -> String {
@@ -867,7 +881,7 @@ impl Agents {
         action: cell_ai::NotebookAction,
         path: String,
     ) {
-        let (kind, options) = match self.current() {
+        let (kind, options) = match self.current().filter(|c| !c.read_only()) {
             Some(c) => (c.info.kind.clone(), self.options(Some(&c))),
             None => (self.kind.get_untracked(), self.new_options.get_untracked()),
         };
@@ -981,8 +995,7 @@ impl Agents {
                             options.model =
                                 models.models.get(models.start).and_then(|m| m.id.clone());
                         }
-                        options.effort = models
-                            .start_effort(options.model.as_deref(), options.effort.as_deref());
+                        options.effort = models.start_effort(options.effort.as_deref());
                         options.account = options
                             .account
                             .or_else(|| settings::agent_account(&workbench.host, &kind));
@@ -1237,10 +1250,7 @@ impl Agents {
 
     fn toggle_view(&self, wb: &Workbench) {
         let Some(c) = self.current() else { return };
-        if self.switching_view.get_untracked()
-            || c.info.kind == "posit"
-            || c.info.kind == "openscience"
-        {
+        if self.switching_view.get_untracked() || c.read_only() {
             return;
         }
         let terminal = !self.command_line.get_untracked();
@@ -1294,7 +1304,7 @@ impl Agents {
     pub fn running_about(&self, names: &[&str]) -> Vec<AboutFile> {
         self.conversations.with_untracked(|all| {
             all.iter()
-                .filter(|c| c.info.running && mentions(c, names))
+                .filter(|c| !c.read_only() && c.info.running && mentions(c, names))
                 .map(|c| AboutFile {
                     id: c.info.id.clone(),
                     title: c.name(),

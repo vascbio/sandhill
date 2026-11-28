@@ -65,42 +65,20 @@ fn models_of(ids: &[&str]) -> Vec<composer::ModelChoice> {
 
 #[test]
 fn names_are_family_and_version_as_claudes_are() {
-    for (kind, id, sent, shown) in [
-        ("codex", "gpt-6.2-sol", "GPT-6.2-Sol", "Sol 6.2"),
-        ("codex", "gpt-6.1-terra", "GPT-6.1 Terra", "Terra 6.1"),
-        ("codex", "gpt-6-luna", "GPT-6-Luna", "Luna 6"),
-        (
-            "codex",
-            "gpt-5.1-codex-max",
-            "GPT-5.1-Codex-Max",
-            "Codex Max 5.1",
-        ),
-        ("claude", "claude-opus-5-5", "Opus 5.5", "Opus 5.5"),
-        ("claude", "claude-fable-5", "Fable 5", "Fable 5"),
-        (
-            "claude",
-            "claude-haiku-4-5-20251001",
-            "Claude Haiku 4.5",
-            "Haiku 4.5",
-        ),
-        (
-            "antigravity",
-            "gemini-3.6-flash-high",
-            "Gemini 3.6 Flash",
-            "Flash 3.6",
-        ),
+    for (id, sent, shown) in [
+        ("gpt-6.2-sol", "GPT-6.2-Sol", "Sol 6.2"),
+        ("gpt-6.1-terra", "GPT-6.1 Terra", "Terra 6.1"),
+        ("gpt-6-luna", "GPT-6-Luna", "Luna 6"),
+        ("gpt-5.1-codex-max", "GPT-5.1-Codex-Max", "Codex Max 5.1"),
+        ("claude-opus-5-5", "Opus 5.5", "Opus 5.5"),
+        ("claude-fable-5", "Fable 5", "Fable 5"),
+        ("claude-haiku-4-5-20251001", "Claude Haiku 4.5", "Haiku 4.5"),
         // No family and version: as the agent sends it.
-        ("codex", "test-model", "Test Model", "Test Model"),
-        ("claude", "opus", "Opus", "Opus"),
-        ("codex", "gpt-5", "GPT-5", "GPT-5"),
-        (
-            "openscience",
-            "anthropic/claude-opus-5-5",
-            "Claude Opus 5.5 (anthropic)",
-            "Claude Opus 5.5 (anthropic)",
-        ),
+        ("test-model", "Test Model", "Test Model"),
+        ("opus", "Opus", "Opus"),
+        ("gpt-5", "GPT-5", "GPT-5"),
     ] {
-        assert_eq!(model_name(kind, id, sent), shown, "{id}");
+        assert_eq!(model_name(id, sent), shown, "{id}");
     }
     // The rows say it too, whatever Codex sends.
     let offer = codex(None);
@@ -146,9 +124,9 @@ fn each_family_shows_its_newest_and_folds_the_rest() {
         "gpt-6.0-sol",
         "test-model",
     ]);
-    assert_eq!(newest("codex", &models), [false, true, false, false, true]);
+    assert_eq!(newest(&models), [false, true, false, false, true]);
     assert_eq!(
-        newest("codex", &models_of(&["gpt-6-sol", "gpt-6.0-sol"])),
+        newest(&models_of(&["gpt-6-sol", "gpt-6.0-sol"])),
         [true, false]
     );
 }
@@ -293,8 +271,8 @@ fn a_models_usual_level_is_its_own() {
     let models = &offer.models;
     let sol = models.models.iter().find(|m| m.label == "Sol 6.2").unwrap();
     assert_eq!(sol.usual.as_deref(), Some("low"));
-    assert_eq!(level_of(models, sol, None).as_deref(), Some("low"));
-    assert_eq!(level_of(models, sol, Some("max")).as_deref(), Some("max"));
+    assert_eq!(level_of(sol, None).as_deref(), Some("low"));
+    assert_eq!(level_of(sol, Some("max")).as_deref(), Some("max"));
     // A name's click keeps the level when the model has it, else its own.
     let page = page_of(&offer, ("codex", None, Some("ultra")), true);
     let luna = page.rows().find(|r| r.name == "Luna 6").unwrap();
@@ -410,17 +388,6 @@ fn another_agents_page_in_a_conversation_says_why_and_has_only_tabs() {
         press(ring.as_ref(), Key::Return, &page, &tabs(), true).1,
         Act::Accounts
     );
-    let posit = Offer {
-        kind: "posit".into(),
-        name: "Posit Assistant".into(),
-        models: known_models("posit"),
-    };
-    let page = page_of(&posit, ("codex", None, None), false);
-    assert_eq!(
-        page.note.as_deref(),
-        Some("Posit Assistant chooses its model in its own settings.")
-    );
-    assert!(page.columns.is_empty() && page.newest.is_empty());
 }
 
 #[test]

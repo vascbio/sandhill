@@ -40,24 +40,6 @@ pub fn step_view(
     output: Option<&Value>,
     linked: Option<&str>,
 ) -> StepView {
-    // ACP keeps its display metadata around the tool's original input.
-    if input["title"].is_string() && input.get("rawInput").is_some() {
-        let mut view = step_view(tool, &input["rawInput"], output, linked);
-        view.desc = s(&input["title"]).unwrap_or_default();
-        if view.file.is_none() {
-            view.file = input["locations"]
-                .as_array()
-                .and_then(|locations| locations.first())
-                .and_then(|location| s(&location["path"]));
-        }
-        if output.is_none() {
-            let content = content_text(&input["content"]);
-            if !content.is_empty() {
-                view.output = Some(content);
-            }
-        }
-        return view;
-    }
     let mut view = StepView {
         name: display_name(tool),
         ..Default::default()

@@ -19,12 +19,6 @@ use super::composer::{Family, ModelChoice, Models, family_of};
 mod tests;
 pub(super) mod view;
 
-/// An agent that chooses its model itself, in its own settings: its page
-/// lists none of its models and says so (Posit Assistant, when it returns).
-pub(super) fn chooses_own_model(kind: &str) -> bool {
-    kind == "posit"
-}
-
 /// The popup's own state while it is open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct State {
@@ -115,7 +109,7 @@ impl Row {
 pub(super) struct Page {
     pub kind: String,
     pub name: String,
-    /// Why its models can't be picked here, or that it chooses its own.
+    /// Why its models can't be picked here.
     pub note: Option<String>,
     /// The levels' names across the top: every level its models have,
     /// lowest first, so opening Older models never moves them.
@@ -180,10 +174,10 @@ pub(super) fn columns(models: &Models) -> Vec<String> {
 /// Which of `models` are the newest of their family: the highest version
 /// (the first listed on a tie), and every model with no family (an alias,
 /// a model with no version), which always shows.
-pub(super) fn newest(kind: &str, models: &[ModelChoice]) -> Vec<bool> {
+pub(super) fn newest(models: &[ModelChoice]) -> Vec<bool> {
     let families: Vec<Option<Family>> = models
         .iter()
-        .map(|m| m.id.as_deref().and_then(|id| family_of(kind, id)))
+        .map(|m| m.id.as_deref().and_then(family_of))
         .collect();
     families
         .iter()
@@ -201,12 +195,12 @@ pub(super) fn newest(kind: &str, models: &[ModelChoice]) -> Vec<bool> {
 
 /// Each model's family colour: its family's place among the agent's
 /// families, in the order it lists them (`None`: no family).
-pub(super) fn colours(kind: &str, models: &[ModelChoice]) -> Vec<Option<usize>> {
+pub(super) fn colours(models: &[ModelChoice]) -> Vec<Option<usize>> {
     let mut keys: Vec<String> = Vec::new();
     models
         .iter()
         .map(|m| {
-            let family = m.id.as_deref().and_then(|id| family_of(kind, id))?;
+            let family = m.id.as_deref().and_then(family_of)?;
             Some(
                 keys.iter()
                     .position(|k| *k == family.key)
@@ -219,22 +213,15 @@ pub(super) fn colours(kind: &str, models: &[ModelChoice]) -> Vec<Option<usize>> 
         .collect()
 }
 
-/// The level a model shows chosen: the one its ID carries (an Antigravity
-/// sibling's), else the one picked when it has it, else its own, else its
-/// first; none when it has no levels. The pill shows the same.
-pub(super) fn level_of(
-    models: &Models,
-    model: &ModelChoice,
-    picked: Option<&str>,
-) -> Option<String> {
+/// The picked effort if the model has it, else the model's usual level,
+/// else its first. The pill uses the same level.
+pub(super) fn level_of(model: &ModelChoice, picked: Option<&str>) -> Option<String> {
     if model.efforts.is_empty() {
         return None;
     }
     let has = |level: &str| model.efforts.iter().any(|e| e == level);
-    models
-        .variant_effort(model.id.as_deref())
+    picked
         .filter(|level| has(level))
-        .or(picked.filter(|level| has(level)))
         .or(model.usual.as_deref().filter(|level| has(level)))
         .map(str::to_owned)
         .or_else(|| model.efforts.first().cloned())
@@ -264,11 +251,6 @@ pub(super) fn page(ask: &Ask) -> Page {
             "{} needs a new conversation; this one is with {with}.",
             offer.name
         ))
-    } else if chooses_own_model(kind) {
-        Some(format!(
-            "{} chooses its model in its own settings.",
-            offer.name
-        ))
     } else {
         None
     };
@@ -283,9 +265,6 @@ pub(super) fn page(ask: &Ask) -> Page {
         older_open: ask.older_open,
         effort: None,
     };
-    if chooses_own_model(kind) {
-        return out;
-    }
     out.columns = columns(models);
     // Nothing picked: the model the agent starts with.
     let picked = ask.chosen.1.map(str::to_owned).or_else(|| {
@@ -294,14 +273,14 @@ pub(super) fn page(ask: &Ask) -> Page {
             .get(models.start)
             .and_then(|model| model.id.clone())
     });
-    let newest = newest(kind, &models.models);
-    let colours = colours(kind, &models.models);
+    let newest = newest(&models.models);
+    let colours = colours(&models.models);
     // Strongest family first, then each family's versions newest first;
     // an unranked family keeps the agent's order.
     let families: Vec<Option<Family>> = models
         .models
         .iter()
-        .map(|m| m.id.as_deref().and_then(|id| family_of(kind, id)))
+        .map(|m| m.id.as_deref().and_then(family_of))
         .collect();
     let mut order: Vec<usize> = (0..models.models.len()).collect();
     let unranked = ranked(kind).len();
@@ -327,11 +306,8 @@ pub(super) fn page(ask: &Ask) -> Page {
     });
     for i in order {
         let model = &models.models[i];
-        let chosen =
-            kind == ask.chosen.0 && models.same_model(model.id.as_deref(), picked.as_deref());
-        let level = chosen
-            .then(|| level_of(models, model, ask.chosen.2))
-            .flatten();
+        let chosen = kind == ask.chosen.0 && model.id == picked;
+        let level = chosen.then(|| level_of(model, ask.chosen.2)).flatten();
         if chosen {
             out.effort = level.clone();
         }

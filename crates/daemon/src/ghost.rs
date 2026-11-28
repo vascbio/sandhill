@@ -311,6 +311,5 @@ mod tests {
             "{code}"
         );
         assert!(code.ends_with("# 1"), "{code}");
-        assert!(ask("antigravity", &fake, dir.path(), "x").await.is_err());
     }
 }

@@ -87,17 +87,6 @@ async fn idle_resumable_agents_stop_and_the_next_message_restarts_them() {
     let idle = stand_in(&terminals, dir.path(), "claude", "idle", true, wait).await;
     let busy = stand_in(&terminals, dir.path(), "claude", "busy", true, wait).await;
     let waiting = stand_in(&terminals, dir.path(), "claude", "waiting", true, wait).await;
-    let posit = stand_in(&terminals, dir.path(), "posit", "idle", true, wait).await;
-    // Even a Posit report with a thread must not make it resumable.
-    terminals
-        .send(
-            &posit.id,
-            ToHost::Agent {
-                value: json!({"thread": "posit-thread"}),
-            },
-        )
-        .await
-        .unwrap();
     let no_session = stand_in(&terminals, dir.path(), "claude", "idle", false, wait).await;
     let shell = stand_in(&terminals, dir.path(), "shell", "idle", true, wait).await;
     let job = stand_in(&terminals, dir.path(), "job", "idle", true, wait).await;
@@ -207,12 +196,11 @@ async fn idle_resumable_agents_stop_and_the_next_message_restarts_them() {
     assert!(terminals.info(&idle.id).unwrap().exit.unwrap().idle);
     assert!(
         terminals.info(&thread.id).unwrap().exit.unwrap().idle,
-        "other agents resume by thread"
+        "Codex resumes by thread"
     );
     for info in [
         &busy,
         &waiting,
-        &posit,
         &no_session,
         &shell,
         &job,

@@ -64,11 +64,11 @@ impl Agents {
                 '@' => project_mentions(&daemon, &project).await,
                 '#' => notebook_mentions(&workbench, &daemon, &project, &refs).await,
                 '/' if !super::turned_off(&kind) => {
-                    let mut listed = convo.as_ref().map(|c| composer::reported_commands(&c.info)).unwrap_or_default();
-                    if listed.is_empty() {
-                        listed = daemon.call::<Vec<Value>>(Call::AgentCommands { kind: kind.clone(), cwd: project }).await.unwrap_or_default();
-                    }
-                    let compact = convo.is_some_and(|c| c.info.running) && composer::can_compact(&kind);
+                    let mut listed = daemon
+                        .call::<Vec<Value>>(Call::AgentCommands { kind, cwd: project })
+                        .await
+                        .unwrap_or_default();
+                    let compact = convo.is_some_and(|c| c.info.running);
                     composer::sandhill_commands(&mut listed, compact);
                     listed.into_iter().map(|item| Mention { detail: item["description"].as_str().map(str::to_owned), item, label: None, source: None }).collect()
                 }

@@ -588,20 +588,6 @@ mod tests {
     }
 
     #[test]
-    fn only_supported_agents_can_be_installed() {
-        let record = Path::new("/tmp/record.tsv");
-        let err = install_agent(
-            Path::new("/sandhilld"),
-            "pi",
-            None,
-            Path::new("/tmp/x.log"),
-            record,
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("isn't an agent Sandhill installs"));
-    }
-
-    #[test]
     fn agent_install_requires_review_when_the_command_changed() {
         let err = install_agent(
             Path::new("/sandhilld"),

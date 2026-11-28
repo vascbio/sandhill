@@ -174,6 +174,38 @@ fn a_conversation_goes_on_on_another_machine() {
 }
 
 #[test]
+fn a_conversation_from_an_unavailable_agent_keeps_its_saved_chat() {
+    let dir = common::tempdir().unwrap();
+    let machine = Machine::new(dir.path(), "mac-b");
+    let project = dir.path().join("project");
+    let kept = project.join(chats::DIR).join(ID);
+    std::fs::create_dir_all(&kept).unwrap();
+    let manifest = json!({"id": ID, "kind": "retired-agent", "title": "Old conversation",
+        "machine": "mac-a", "created_ms": 1, "updated_ms": 2, "resume": "old-thread",
+        "options": {"model": "old-model", "account": "retired-agent:old"}})
+    .to_string();
+    let saved = line(0, "prompt", "What did we find?") + &line(1, "text", "The saved reply.");
+    std::fs::write(kept.join("conversation.json"), &manifest).unwrap();
+    std::fs::write(kept.join("chat.jsonl"), &saved).unwrap();
+
+    chats::adopt(&machine.terminals, &project);
+    let info = machine.conversation();
+    assert_eq!(info.kind, "retired-agent");
+    assert!(!info.running);
+    assert_eq!(machine.chat(), saved);
+
+    machine.sync();
+    assert_eq!(
+        std::fs::read_to_string(kept.join("conversation.json")).unwrap(),
+        manifest
+    );
+    assert_eq!(
+        std::fs::read_to_string(kept.join("chat.jsonl")).unwrap(),
+        saved
+    );
+}
+
+#[test]
 fn an_agent_without_its_copy_starts_afresh_with_the_chat() {
     let dir = common::tempdir().unwrap();
     let a = Machine::new(dir.path(), "mac-a");

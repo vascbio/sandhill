@@ -1,5 +1,4 @@
 //! Device-local account metadata. Agent logins are owned exclusively by their CLI.
-//! Only Sandhill's own Gemini API keys are read here; no agent credential is opened.
 
 use std::collections::BTreeMap;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -10,15 +9,12 @@ use anyhow::{Context, Result, bail};
 use sandhill_proto::{AgentAccount, AgentOptions, TERMINAL_LOGIN, TerminalInfo};
 use serde_json::{Value, json};
 
-use crate::agents::{ANTIGRAVITY, CLAUDE, CODEX};
+use crate::agents::{CLAUDE, CODEX};
 use crate::chats::Homes;
 use crate::terminal::Launch;
 
-const KINDS: [&str; 3] = [CLAUDE, CODEX, ANTIGRAVITY];
+const KINDS: [&str; 2] = [CLAUDE, CODEX];
 static LOCK: Mutex<()> = Mutex::new(());
-#[cfg(target_os = "macos")]
-pub(crate) const KEY_SERVICE: &str = "dev.sandhill.agent-account";
-
 pub struct Registry {
     root: PathBuf,
     homes: Homes,
@@ -106,9 +102,6 @@ impl Registry {
             if let Some(snapshot) = snapshots.get(&account.id) {
                 apply_snapshot(account, snapshot);
             }
-            if account.method == "api_key" {
-                account.usage = None;
-            }
         }
         Ok(accounts)
     }
@@ -121,19 +114,12 @@ impl Registry {
             .context("no such agent account")
     }
 
-    pub fn add(&self, kind: &str, name: &str, api_key: Option<&str>) -> Result<AgentAccount> {
+    pub fn add(&self, kind: &str, name: &str) -> Result<AgentAccount> {
         let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if !KINDS.contains(&kind) {
             bail!("this agent does not support extra accounts");
         }
         let name = checked_name(name)?;
-        if kind == ANTIGRAVITY {
-            if api_key.is_none_or(|key| key.trim().is_empty()) {
-                bail!("a Gemini API key is required");
-            }
-        } else if api_key.is_some() {
-            bail!("this agent signs in through its own CLI");
-        }
         let slug: String = name
             .chars()
             .map(|c| {
@@ -156,14 +142,9 @@ impl Registry {
             id,
             kind: kind.into(),
             name: name.into(),
-            method: if kind == ANTIGRAVITY {
-                "api_key"
-            } else {
-                "login"
-            }
-            .into(),
+            method: "login".into(),
             default: false,
-            signed_in: (kind == ANTIGRAVITY).then_some(true),
+            signed_in: None,
             identity: None,
             usage: None,
         };
@@ -173,9 +154,6 @@ impl Registry {
                 &folder.join("account.json"),
                 &serde_json::to_vec_pretty(&account)?,
             )?;
-            if let Some(key) = api_key {
-                self.store_key(&account.id, key)?;
-            }
             Ok(account)
         })();
         if result.is_err() {
@@ -275,9 +253,6 @@ impl Registry {
         {
             bail!("this account is in use by a running conversation or sign-in");
         }
-        if account.method == "api_key" {
-            self.delete_key(id)?;
-        }
         // remove_dir_all does not follow symlinks: only our folder is removed.
         std::fs::remove_dir_all(self.folder(id)?)?;
         let _snapshot_lock = self.lock_snapshots()?;
@@ -287,12 +262,6 @@ impl Registry {
     }
 
     pub fn environment(&self, kind: &str, id: Option<&str>) -> Result<Vec<(String, String)>> {
-        if !KINDS.contains(&kind) {
-            if id.is_some() {
-                bail!("this agent does not support account selection");
-            }
-            return Ok(Vec::new());
-        }
         let account = self.account(id.unwrap_or(kind))?;
         if account.kind != kind {
             bail!("the account belongs to another agent");
@@ -307,14 +276,6 @@ impl Registry {
                     ("CODEX_HOME".into(), folder),
                     ("SANDHILL_CODEX_FILE_AUTH".into(), "1".into()),
                 ]),
-                ANTIGRAVITY => env.extend([
-                    (
-                        "GEMINI_API_KEY".into(),
-                        self.key(&account.id)?
-                            .context("this account has no API key")?,
-                    ),
-                    ("SANDHILL_AGY_API_KEY".into(), "1".into()),
-                ]),
                 _ => unreachable!(),
             }
         }
@@ -323,16 +284,8 @@ impl Registry {
 
     pub fn sign_in(&self, id: &str) -> Result<Launch> {
         let account = self.account(id)?;
-        crate::agents::ensure_offered(&account.kind)?;
-        if account.method == "api_key" {
-            bail!("API-key accounts do not need sign-in");
-        }
-        let program = crate::agents::find(if account.kind == ANTIGRAVITY {
-            "agy"
-        } else {
-            &account.kind
-        })
-        .context("the agent CLI is not installed")?;
+        let program =
+            crate::agents::find(&account.kind).context("the agent CLI is not installed")?;
         let mut env = self.environment(&account.kind, Some(id))?;
         if let Some(path) = crate::agents::path_for(&program)? {
             env.push(("PATH".into(), path));
@@ -354,7 +307,6 @@ impl Registry {
                 }
                 args
             }
-            ANTIGRAVITY => Vec::new(),
             _ => unreachable!(),
         };
         Ok(Launch {
@@ -383,17 +335,7 @@ impl Registry {
         };
         if refresh {
             for account in &mut accounts {
-                // A paused agent is never asked: it keeps what was last known.
-                if ids.is_some_and(|ids| !ids.contains(&account.id))
-                    || sandhill_proto::agent_paused(&account.kind)
-                {
-                    continue;
-                }
-                if account.method == "api_key" {
-                    if let Ok(key) = self.key(&account.id) {
-                        account.signed_in = Some(key.is_some());
-                        self.remember(&account.id, &json!({"signed_in": key.is_some()}))?;
-                    }
+                if ids.is_some_and(|ids| !ids.contains(&account.id)) {
                     continue;
                 }
                 if let Ok(snapshot) = self.query(account).await {
@@ -419,14 +361,6 @@ impl Registry {
             CODEX => {
                 let program = crate::agents::find("codex").context("Codex is not installed")?;
                 crate::terminal::codex::read_account_in(&program, folder.as_deref()).await
-            }
-            ANTIGRAVITY => {
-                let program = crate::agents::find("agy").context("Antigravity is not installed")?;
-                let mut report = crate::terminal::antigravity::usage::read_usage(&program, None)
-                    .await?
-                    .report;
-                report["signed_in"] = json!(true);
-                Ok(report)
             }
             _ => unreachable!(),
         }
@@ -520,52 +454,6 @@ impl Registry {
         }
         self.save_snapshots(&snapshots)
     }
-
-    #[cfg(target_os = "macos")]
-    fn store_key(&self, id: &str, key: &str) -> Result<()> {
-        security_framework::passwords::set_generic_password(KEY_SERVICE, id, key.as_bytes())
-            .context("cannot save Sandhill API key")
-    }
-    #[cfg(target_os = "macos")]
-    fn key(&self, id: &str) -> Result<Option<String>> {
-        use security_framework::passwords::{PasswordOptions, generic_password};
-        match generic_password(PasswordOptions::new_generic_password(KEY_SERVICE, id)) {
-            Ok(bytes) => Ok(Some(String::from_utf8(bytes)?)),
-            Err(error) if error.code() == -25300 => Ok(None),
-            Err(error) => Err(error).context("cannot read Sandhill API key"),
-        }
-    }
-    #[cfg(target_os = "macos")]
-    fn delete_key(&self, id: &str) -> Result<()> {
-        match security_framework::passwords::delete_generic_password(KEY_SERVICE, id) {
-            Ok(()) => Ok(()),
-            Err(error) if error.code() == -25300 => Ok(()),
-            Err(error) => Err(error).context("cannot remove Sandhill API key"),
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    fn store_key(&self, id: &str, key: &str) -> Result<()> {
-        use std::io::Write;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(self.folder(id)?.join("api-key"))?;
-        file.write_all(key.as_bytes())?;
-        Ok(())
-    }
-    #[cfg(not(target_os = "macos"))]
-    fn key(&self, id: &str) -> Result<Option<String>> {
-        match std::fs::read_to_string(self.folder(id)?.join("api-key")) {
-            Ok(key) => Ok(Some(key)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error.into()),
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    fn delete_key(&self, _id: &str) -> Result<()> {
-        Ok(())
-    }
 }
 
 fn checked_name(name: &str) -> Result<&str> {
@@ -613,9 +501,6 @@ pub(crate) fn observe(kind: &str, report: &Value) {
         return;
     }
     let id = std::env::var("SANDHILL_ACCOUNT_ID").unwrap_or_else(|_| kind.into());
-    if kind == ANTIGRAVITY && id != ANTIGRAVITY {
-        return;
-    }
     // Do not persist arbitrary tool reports, only the public identity and rate-limit fields.
     if (report.get("account").is_some() || report["status"]["rate_limits"].is_object())
         && let Err(error) = Registry::from_env().remember(&id, report)
@@ -641,8 +526,8 @@ mod tests {
                 codex: root.join("codex"),
             },
         );
-        let first = registry.add("claude", "Personal", None).unwrap();
-        let second = registry.add("claude", "Work", None).unwrap();
+        let first = registry.add("claude", "Personal").unwrap();
+        let second = registry.add("claude", "Work").unwrap();
         registry.remember(&first.id, &json!({"status": {
             "quota_account": {"email": "personal@example.test"},
             "quota_observed_at_ms": 20, "rate_limits": {"five_hour": {"used_percentage": 75}}

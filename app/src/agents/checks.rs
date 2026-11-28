@@ -50,7 +50,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                 return Err("Only a new conversation can change its agent.".into());
             }
             if super::turned_off(value) {
-                return Err(format!("{value} is turned off or paused"));
+                return Err(format!("{value} is unavailable or turned off"));
             }
             a.kind.set(value.to_owned());
             a.new_options.set(super::fresh_options());

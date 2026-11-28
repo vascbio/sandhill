@@ -596,10 +596,6 @@ fn agent_color(agent: &str) -> AdaptiveColor {
     let hex = match agent {
         "claude" => 0xd97757,
         "codex" => 0x10a37f,
-        "omp" => 0x8b6cd8,
-        "pi" => 0x3b82f6,
-        "openscience" => 0xe0a526,
-        "antigravity" => 0x4285f4,
         _ => return wp().muted,
     };
     let color = rgb(hex).to_hsla();

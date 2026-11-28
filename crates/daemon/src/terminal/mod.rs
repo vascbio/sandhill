@@ -18,8 +18,6 @@
 //! `sock` with one JSON message per line ([`ToHost`], [`FromHost`]). Once
 //! the program has ended, the daemon reads the folder instead.
 
-pub mod acp;
-pub mod antigravity;
 pub mod chat;
 pub mod choices;
 pub mod codex;
@@ -27,7 +25,6 @@ pub mod events;
 pub mod host;
 pub(crate) mod idle;
 pub mod log;
-pub mod pi;
 pub mod pty;
 
 use std::collections::HashMap;
@@ -820,7 +817,7 @@ impl Terminals {
     /// Hosts retain activity across daemon restarts, without polling log files.
     pub(crate) async fn stop_idle(&self, limit: Duration) {
         for terminal in self.list() {
-            if terminal.running && idle::is_agent(&terminal.kind) {
+            if terminal.running && crate::agents::is_agent(&terminal.kind) {
                 let result = self
                     .send(
                         &terminal.id,
@@ -1148,18 +1145,12 @@ pub fn code_to_console(dir: &Path) -> bool {
         .is_some_and(|report| report["code"] == CODE_TO_CONSOLE)
 }
 
-/// The agent in the terminal in `dir`, as the Console names it: "Claude",
-/// "Codex", "Antigravity", "Posit Assistant".
+/// The agent in the terminal in `dir`, as the Console names it.
 pub fn agent_name(dir: &Path) -> Option<&'static str> {
     let meta: Meta = read_json(&Paths::new(dir).meta())?;
     match meta.kind.as_str() {
         crate::agents::CLAUDE => Some("Claude"),
         crate::agents::CODEX => Some("Codex"),
-        crate::agents::ANTIGRAVITY => Some("Antigravity"),
-        crate::agents::OPENSCIENCE => Some("OpenScience"),
-        crate::agents::OMP => Some("Oh My Pi"),
-        crate::agents::PI => Some("pi"),
-        crate::agents::POSIT => Some("Posit Assistant"),
         _ => None,
     }
 }
@@ -1220,7 +1211,6 @@ mod tests {
             (sandhill_proto::TERMINAL_PREVIEW, None, false),
             (crate::agents::CODEX, Some("edits"), true),
             (crate::agents::CODEX, Some("full"), false),
-            (crate::agents::PI, Some("edits"), false),
         ] {
             let launch = launch(kind, permission);
             let run = lock_run(&launch);

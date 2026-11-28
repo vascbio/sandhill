@@ -865,7 +865,7 @@ mod tests {
         let project = dir(&temp.path().join("project"));
         let config = dir(&temp.path().join("claude"));
         let managed = temp.path().join("managed-settings.json");
-        use crate::agents::{ANTIGRAVITY, CODEX, OMP, OPENSCIENCE, PI, POSIT};
+        use crate::agents::CODEX;
         // Codex's own sandbox is on in every mode but full access.
         for (permission, sandboxed) in [
             (None, true),
@@ -881,9 +881,6 @@ mod tests {
                 sandboxed,
                 "{permission:?}"
             );
-        }
-        for kind in [ANTIGRAVITY, OMP, OPENSCIENCE, PI, POSIT] {
-            assert!(!own_sandbox(kind, Some("edits"), &project, None), "{kind}");
         }
         let write = |path: &Path, enabled: bool| {
             fs::create_dir_all(path.parent().unwrap()).unwrap();

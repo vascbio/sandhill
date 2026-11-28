@@ -3,7 +3,6 @@
 
 use std::time::{Duration, Instant};
 
-use sandhill_proto::{TERMINAL_JOB, TERMINAL_SHELL};
 use serde_json::Value;
 
 const LIMIT: Duration = Duration::from_secs(30 * 60);
@@ -24,21 +23,11 @@ pub(crate) fn timing() -> (Duration, Duration) {
     )
 }
 
-pub(super) fn is_agent(kind: &str) -> bool {
-    kind != TERMINAL_SHELL && kind != TERMINAL_JOB
-}
-
 pub(super) fn resumable_idle(kind: &str, report: &Value) -> bool {
-    is_agent(kind)
-        && kind != "posit"
-        && report["state"] == "idle"
-        && report[if kind == "claude" {
-            "session_id"
-        } else {
-            "thread"
-        }]
-        .as_str()
-        .is_some_and(|id| !id.is_empty())
+    report["state"] == "idle"
+        && crate::agents::resume_key(kind)
+            .and_then(|key| report[key].as_str())
+            .is_some_and(|id| !id.is_empty())
 }
 
 pub(super) struct Activity {

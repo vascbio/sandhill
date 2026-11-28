@@ -1,5 +1,5 @@
 //! Folder trust: a project opened for the first time starts nothing until
-//! the user trusts it. Uses a real kernel, shell, Git and pi; each part
+//! the user trusts it. Uses a real kernel, shell, Git and Codex; each part
 //! skips (and says so) when its program isn't installed.
 
 mod common;
@@ -167,76 +167,6 @@ async fn an_untrusted_project_starts_nothing_until_it_is_trusted() {
     client.untrust_folder(&folder).await.unwrap();
     assert!(!client.open_project(&folder).await.unwrap().trusted);
     refused(client.call::<TerminalInfo>(shell(&folder)).await);
-}
-
-/// Sandhill's per-run extension answers pi's own question about a
-/// project's `.pi` files for a folder trusted in Sandhill, and saves nothing
-/// in pi's trust.
-#[tokio::test]
-async fn pi_loads_a_trusted_folders_own_files_without_asking() {
-    let Some(pi) = agents::find("pi") else {
-        eprintln!("skipping: pi is not installed");
-        return;
-    };
-    let dir = common::tempdir().unwrap();
-    let home = dir.path().join("home");
-    let project = dir.path().join("proj");
-    let other = dir.path().join("other");
-    for folder in [&home, &other, &project.join(".pi/extensions")] {
-        std::fs::create_dir_all(folder).unwrap();
-    }
-    std::fs::write(
-        project.join(".pi/extensions/local.js"),
-        "export default function (pi) {\n  pi.registerCommand(\"sandhill-local-probe\", { description: \"probe\", handler: async () => {} });\n}\n",
-    )
-    .unwrap();
-    let extension = sandhill_daemon::terminal::pi::write_extension(dir.path()).unwrap();
-
-    let loads = async |trusted: &Path| -> bool {
-        let mut command = tokio::process::Command::new(&pi);
-        command
-            .args(["--mode", "rpc", "--no-session", "-e"])
-            .arg(&extension)
-            .current_dir(&project)
-            .env("HOME", &home)
-            .env("PI_OFFLINE", "1")
-            .env("SANDHILL_TRUSTED_FOLDER", trusted)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        // pi runs under the `node` beside it, which may not be on PATH.
-        let mut path: Vec<PathBuf> = pi.parent().map(PathBuf::from).into_iter().collect();
-        path.extend(std::env::split_paths(
-            &std::env::var_os("PATH").unwrap_or_default(),
-        ));
-        command.env("PATH", std::env::join_paths(path).unwrap());
-        let mut child = command.spawn().unwrap();
-        let mut stdin = child.stdin.take().unwrap();
-        stdin
-            .write_all(b"{\"id\":\"1\",\"type\":\"get_commands\"}\n")
-            .await
-            .unwrap();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-        tokio::time::timeout(TIMEOUT, async {
-            while let Some(line) = lines.next_line().await.unwrap() {
-                let Ok(message) = serde_json::from_str::<Value>(&line) else {
-                    continue;
-                };
-                if message["id"] == "1" {
-                    return line.contains("sandhill-local-probe");
-                }
-            }
-            panic!("pi ended without answering");
-        })
-        .await
-        .unwrap()
-    };
-
-    assert!(loads(&project).await);
-    // Trust in another folder says nothing about this one.
-    assert!(!loads(&other).await);
-    assert!(!home.join(".pi/agent/trust.json").exists());
 }
 
 /// Codex reads Sandhill's per-run trust as its own, for paths a dotted key

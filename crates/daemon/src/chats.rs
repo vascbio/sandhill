@@ -36,7 +36,7 @@ use sandhill_proto::{AgentOptions, ChatEntry, ChatHistory, TerminalInfo};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::agents::{self, ANTIGRAVITY, CLAUDE, CODEX};
+use crate::agents::{self, CLAUDE, CODEX};
 use crate::journal::now_ms;
 use crate::projects::settings;
 use crate::terminal::{Adopted, Terminals, chat};
@@ -70,7 +70,7 @@ pub struct Conversation {
     /// When its chat last changed.
     pub updated_ms: i64,
     /// What finds the agent's own conversation again: Claude Code's
-    /// session, Codex's thread, Antigravity's conversation.
+    /// session or Codex's thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume: Option<String>,
     /// The name of the agent's own file that `session.jsonl` copies.
@@ -282,7 +282,7 @@ pub fn adopt(terminals: &Terminals, root: &Path) {
         let Some(conversation) = read_json::<Conversation>(&dir.join(CONVERSATION)) else {
             continue;
         };
-        if conversation.id != id || !agents::is_agent(&conversation.kind) {
+        if conversation.id != id || !sandhill_proto::is_conversation_kind(&conversation.kind) {
             continue;
         }
         if conversation.removed_ms.is_some() {
@@ -434,8 +434,6 @@ pub fn prepare(info: &TerminalInfo, homes: &Homes, machine: &str) -> Result<Resu
             });
             restore(&copy, &file)
         }
-        // Where agy keeps conversations isn't known: it goes on where it ran.
-        ANTIGRAVITY => conversation.machine == machine,
         _ => true,
     };
     if here {
