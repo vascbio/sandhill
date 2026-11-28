@@ -334,6 +334,7 @@ fn count_page<'a>(
         wide: false,
         way_line: false,
         pills: None,
+        second: false,
     }
 }
 

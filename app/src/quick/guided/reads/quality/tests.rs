@@ -27,6 +27,7 @@ fn actions() -> QualityActions {
         way: Rc::new(|_| {}),
         open_report: Rc::new(|| {}),
         also_run: Rc::new(|| {}),
+        also_count: Rc::new(|| {}),
         leave_out: Rc::new(|_| {}),
         next: Rc::new(|| {}),
     }
@@ -146,6 +147,8 @@ fn page<'a>(route: ReadsRoute, quality: Option<&'a ReadsQuality>) -> QualityPage
         figures: Vec::new(),
         pills: None,
         also_run: false,
+        also_count: false,
+        compare: None,
         leave_out: None,
         left_out: Vec::new(),
         wide: false,
@@ -159,9 +162,13 @@ fn States() -> impl IntoElement {
     let mut also = page(ReadsRoute::Quick, Some(quick));
     also.also_run = true;
     let mut both = page(ReadsRoute::Pipeline, Some(full));
-    both.pills = Some(Some("The quick count’s table stays in use.".into()));
+    both.pills = Some(Some(
+        "The quick count’s table is in use. Both are compared at the end of this step.".into(),
+    ));
     let mut left = page(ReadsRoute::Pipeline, Some(full));
     left.left_out = vec!["KO_3".into()];
+    let mut also_count = page(ReadsRoute::Pipeline, Some(full));
+    also_count.also_count = true;
     view()
         .child(drawn("full", page(ReadsRoute::Pipeline, Some(full)), true))
         .child(drawn("quick", page(ReadsRoute::Quick, Some(quick)), true))
@@ -170,6 +177,7 @@ fn States() -> impl IntoElement {
         .child(drawn("waiting-quick", page(ReadsRoute::Quick, None), false))
         .child(drawn("both", both, true))
         .child(drawn("left", left, true))
+        .child(drawn("also-count", also_count, true))
 }
 
 fn headless<C: Component>(height: f32) -> Headless
@@ -213,8 +221,9 @@ fn read_quality_for_both_ways() {
             "92%",
             "Warning",
             "Uniquely aligned: 84% to 92%, above 70% in every sample.",
+            "Library type: paired-end, stranded (reverse), the same in every sample; RSeQC agrees with nf-core’s guess.",
             "Between genes: 4% to 6% of the reads, under one in five in every sample.",
-            "KO_3: 23.8% of its reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection didn't work well for this sample.",
+            "KO_3: 23.8% of its reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection didn’t work well for this sample.",
             "Leave Out a Sample…",
             "What to look at",
             "the share uniquely aligned, usually above 70% for a good library on the right organism (under 50% is a warning, and under 30% the step asks whether the organism is right); reads per sample, where under a third of the median is a warning; the library type, the same in every sample; ribosomal RNA, where above 20% means the depletion or poly-A selection didn’t work well; reads between genes, where more than one in five suggests DNA in the RNA; coverage along genes, even from one end to the other in a good library. A high duplicated share is normal in RNA-seq for highly expressed genes, and never a warning by itself.",
@@ -283,7 +292,22 @@ fn read_quality_for_both_ways() {
     );
     assert!(!has(&app, "id:waiting-quick >> text:Where the reads fall"));
     assert!(has(&app, "id:both >> id:counts-pills"));
-    all(&app, "both", &["The quick count’s table stays in use."]);
+    all(
+        &app,
+        "both",
+        &["The quick count’s table is in use. Both are compared at the end of this step."],
+    );
+    // The full pipeline's counts in use: Also Count the Quick Way….
+    all(
+        &app,
+        "also-count",
+        &[
+            "The same reads can also be counted the quick way, in a few hours, to compare the two.",
+            "Also Count the Quick Way…",
+        ],
+    );
+    assert!(has(&app, "id:also-count >> id:quality-also-count"));
+    assert!(!has(&app, "id:full >> id:quality-also-count"));
     // A sample already left out gets no Leave Out a Sample….
     assert!(!has(&app, "id:left >> text:Leave Out a Sample…"));
 }

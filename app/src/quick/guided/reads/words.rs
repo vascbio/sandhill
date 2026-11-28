@@ -913,6 +913,25 @@ pub fn rail_line(state: &ReadsRunState) -> Option<String> {
     })
 }
 
+/// The quick count has started at least once.
+pub fn started_state(state: &ReadsRunState) -> bool {
+    state.stage != ReadsStage::NotStarted || state.started_at.is_some()
+}
+
+/// The rail's line when the full pipeline's counts are in use and the
+/// quick count runs beside them: "Full pipeline in use · quick count:
+/// sample 5 of 12 · counting".
+pub fn rail_beside(state: &ReadsRunState) -> Option<String> {
+    let line = rail_line(state)?;
+    let mut chars = line.chars();
+    let first = chars.next()?;
+    Some(format!(
+        "Full pipeline in use · quick count: {}{}",
+        first.to_lowercase(),
+        chars.as_str()
+    ))
+}
+
 /// The top line: what runs now, in the settled time format.
 pub fn top_line(state: &ReadsRunState, device: &Device, organism: ReadsOrganism) -> String {
     let n = state.samples.len();

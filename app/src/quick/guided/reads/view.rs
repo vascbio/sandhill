@@ -72,7 +72,7 @@ pub(crate) fn ok_line(text: impl Into<String>) -> View {
 }
 
 /// A card beside a table: a bold title over its lines.
-fn card(heading: &str) -> View {
+pub(crate) fn card(heading: &str) -> View {
     let p = gp();
     view()
         .items_start()
@@ -816,6 +816,8 @@ pub struct CountPage<'a> {
     pub way_line: bool,
     /// Both counts: the Counts pills, with the line beside them.
     pub pills: Option<Option<String>>,
+    /// A second count beside the full pipeline's counts in use.
+    pub second: bool,
 }
 
 /// What Count the reads' buttons do.
@@ -1768,7 +1770,15 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
                     }
                     footer_bar(Some(("warning", p.warn)), r.text.clone(), buttons)
                 }
-                None => footer_bar(None, "Run this step to continue.".into(), vec![change, go]),
+                None => footer_bar(
+                    None,
+                    if page.second {
+                        "Count the same reads again, the quick way.".into()
+                    } else {
+                        "Run this step to continue.".into()
+                    },
+                    vec![change, go],
+                ),
             }
         }
         Phase::Running if page.reads.stop_asked => {

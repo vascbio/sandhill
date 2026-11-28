@@ -13,10 +13,13 @@
 //! - `pipeline`: Count the reads' second way, the full pipeline
 //!   (nf-core/rnaseq) on servers (FASTQ phase 4);
 //! - `quality`: Read quality, for either way, from the background
-//!   program's measurements.
+//!   program's measurements;
+//! - `compare`: both counts side by side at the end of Read quality, with
+//!   Use These Counts (FASTQ phase 4b).
 
 pub mod banners;
 pub(super) mod cells;
+pub mod compare;
 pub mod pipeline;
 pub mod quality;
 pub mod run;
@@ -240,6 +243,26 @@ pub struct ReadsGuide {
     pub way: Option<pipeline::Way>,
     /// The full pipeline's run, review and deletes.
     pub pipeline: pipeline::PipelineGuide,
+    /// The quick count's Read quality, read when its counts wait beside
+    /// the full pipeline's (the record holds the one in use).
+    pub quick_quality: Option<sandhill_proto::ReadsQuality>,
+    /// Both counts, side by side, once both ways have counted.
+    pub comparison: Option<sandhill_proto::ReadsComparison>,
+    pub comparison_error: Option<String>,
+    /// The comparison's last read: an answer to an earlier one is dropped.
+    pub compare_asked: u64,
+    /// The changed genes were started from this window; after a failure
+    /// they start again only from Try Again.
+    pub compare_started: bool,
+    /// The comparison is read again while its changed genes run.
+    pub compare_following: bool,
+    /// Use These Counts is on its way.
+    pub choosing: bool,
+    /// What went wrong choosing the counts, ticking the report's paragraph
+    /// or starting the changed genes.
+    pub choose_error: Option<String>,
+    /// The way chosen with Use These Counts in this window.
+    pub chosen: Option<pipeline::Way>,
 }
 
 impl ReadsGuide {

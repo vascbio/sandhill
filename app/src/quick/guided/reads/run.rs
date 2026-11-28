@@ -89,9 +89,17 @@ impl Workbench {
                 return;
             }
             let running = state.as_ref().is_ok_and(|s| words::running(s.stage));
-            let ready = state
+            // A quick count made beside the full pipeline's waits for Use
+            // These Counts: its Read quality is read, nothing handed over.
+            let ready = state.as_ref().is_ok_and(|s| {
+                super::state_has_counts(s) && (single_cell || s.counts_in_use) && !counted
+            });
+            let beside = state
                 .as_ref()
-                .is_ok_and(|s| super::state_has_counts(s) && !counted);
+                .is_ok_and(|s| !single_cell && s.counts.is_some() && !s.counts_in_use);
+            let made = state
+                .as_ref()
+                .is_ok_and(|s| !single_cell && s.counts.is_some());
             let not_started = state
                 .as_ref()
                 .is_ok_and(|s| s.stage == ReadsStage::NotStarted && s.started_at.is_none());
@@ -116,6 +124,12 @@ impl Workbench {
             }
             if ready {
                 wb.reads_counts_ready();
+            }
+            if beside {
+                wb.reads_read_quality();
+            }
+            if made {
+                wb.reads_compare();
             }
             if (running || not_started) && !counted {
                 wb.reads_plan();
@@ -428,9 +442,13 @@ impl Workbench {
                 if wb.project_path().as_deref() != Some(&project) {
                     return;
                 }
-                let (running, counts) = match &state {
-                    Ok(s) => (words::running(s.stage), super::state_has_counts(s)),
-                    Err(_) => (false, false),
+                let (running, counts, in_use) = match &state {
+                    Ok(s) => (
+                        words::running(s.stage),
+                        super::state_has_counts(s),
+                        s.counts_in_use,
+                    ),
+                    Err(_) => (false, false, false),
                 };
                 wb.reads_update(|r| match state {
                     Ok(state) => {
@@ -444,8 +462,15 @@ impl Workbench {
                         r.following = false;
                         r.stop_asked = false;
                     });
-                    if counts {
+                    let single_cell = wb.guide.reads.with_untracked(|r| r.single_cell);
+                    if counts && (single_cell || in_use) {
                         wb.reads_counts_ready();
+                    } else if counts {
+                        // Made beside the full pipeline's counts.
+                        wb.reads_read_quality();
+                    }
+                    if counts && !single_cell {
+                        wb.reads_compare();
                     }
                     return;
                 }

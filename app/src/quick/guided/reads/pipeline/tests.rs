@@ -521,7 +521,7 @@ fn Running() -> impl IntoElement {
             "beside",
             &with_state(running_state()),
             Shape {
-                pills: Some(Some("The quick count’s table stays in use.".into())),
+                pills: Some(Some("The quick count’s table stays in use; Read quality compares the two once the pipeline is done.".into())),
                 ..Default::default()
             },
         ))
@@ -624,7 +624,7 @@ fn running_shows_words_and_a_row_per_sample() {
         &[
             "Quick count",
             "Full pipeline",
-            "The quick count’s table stays in use.",
+            "The quick count’s table stays in use; Read quality compares the two once the pipeline is done.",
         ],
     );
 }
@@ -682,12 +682,13 @@ fn Stopped() -> impl IntoElement {
         "Free some space on the disk with /data, then Continue Counting.",
         &[PipelineAction::FreeSpace, PipelineAction::Continue],
     );
+    // As the background program names a damaged file (FASTQ phase 4b).
     let file = failed_with(
         PipelineFailureKind::DamagedFastq,
         Some("KO_2"),
         Some("fq"),
-        "KO_2's reads didn't pass nf-core's file check.",
-        "Replace the file, then Continue Counting; or leave the sample out.",
+        "KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely.",
+        "Copy it again and check it against the facility's checksum, then Continue Counting: finished steps are reused. Or leave KO_2 out.",
         &[
             PipelineAction::ReplaceFastq,
             PipelineAction::LeaveOut,
@@ -728,7 +729,7 @@ fn Stopped() -> impl IntoElement {
         state.completed_samples = 0;
         state.work_folder = None;
     }
-    let fetch = failed_with(
+    let network = failed_with(
         PipelineFailureKind::Network,
         None,
         None,
@@ -736,6 +737,19 @@ fn Stopped() -> impl IntoElement {
         "Check this server's connection.",
         &[PipelineAction::TryAgain, PipelineAction::ShowLog],
     );
+    // A tool's image, named with why (FASTQ phase 4b).
+    let mut fetch = failed_with(
+        PipelineFailureKind::Network,
+        None,
+        Some("Qualimap"),
+        "This server couldn't fetch the image for Qualimap: the registry stopped answering.",
+        "Check this server's connection to the image registries, then Try Again.",
+        &[PipelineAction::TryAgain, PipelineAction::ShowLog],
+    );
+    if let Some(f) = fetch.state.as_mut().and_then(|s| s.failures.first_mut()) {
+        f.image = Some("https://depot.galaxyproject.org/singularity/qualimap:2.3".into());
+        f.reason = Some(sandhill_proto::PipelineFailureReason::RegistryTimeout);
+    }
     let java = failed_with(
         PipelineFailureKind::Tools,
         None,
@@ -762,6 +776,7 @@ fn Stopped() -> impl IntoElement {
         .child(drawing("leave", &leave, Shape::default()))
         .child(drawing("container", &container, Shape::default()))
         .child(drawing("fetch", &fetch, Shape::default()))
+        .child(drawing("network", &network, Shape::default()))
         .child(drawing("java", &java, Shape::default()))
         .child(drawing("restart", &restart, Shape::default()))
 }
@@ -831,8 +846,8 @@ fn stopping_and_failures_each_have_a_way_forward() {
         &app,
         "file",
         &[
-            "KO_2’s reads didn’t pass nf-core’s file check.",
-            "Copy KO_2’s files again and check them against the facility’s checksums, then Continue Counting: finished steps are reused. Or leave KO_2 out.",
+            "KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely.",
+            "Copy it again and check it against the facility’s checksum, then Continue Counting: finished steps are reused. Or leave KO_2 out.",
             "Leave Out a Sample…",
             "Show the Step’s Log",
         ],
@@ -872,6 +887,15 @@ fn stopping_and_failures_each_have_a_way_forward() {
     all(
         &app,
         "fetch",
+        &[
+            "lab-server couldn’t fetch the image for Qualimap: the registry stopped answering.",
+            "lab-server couldn’t fetch the image for Qualimap.",
+            "Try Again",
+        ],
+    );
+    all(
+        &app,
+        "network",
         &[
             "The pipeline, a plugin or a tool’s image couldn’t be fetched.",
             "Try Again",

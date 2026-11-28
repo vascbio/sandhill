@@ -423,7 +423,7 @@ fn a_full_run_hands_over_rounded_counts_and_read_quality() {
     assert_eq!(single.kept, Some(30_000_000));
     assert_eq!(quality.warning_count, 0, "{:?}", quality.checks);
     assert!(
-        quality.summary.contains("91.2% uniquely aligned"),
+        quality.summary.contains("91% uniquely aligned"),
         "{}",
         quality.summary
     );

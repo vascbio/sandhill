@@ -6,9 +6,9 @@
 
 use sandhill_proto::{
     PipelineAction, PipelineContainerKind, PipelineDeleteKind, PipelineFailure,
-    PipelineFailureKind, PipelinePlan, PipelineRunState, PipelineSampleProgress,
-    PipelineSampleStage, PipelineSetupLine, PipelineSetupStep, PipelineStage,
-    PipelineStarIndexState, PipelineStepState, PipelineStudyStep, ReadsOrganism,
+    PipelineFailureKind, PipelineFailureReason, PipelinePlan, PipelineRunState,
+    PipelineSampleProgress, PipelineSampleStage, PipelineSetupLine, PipelineSetupStep,
+    PipelineStage, PipelineStarIndexState, PipelineStepState, PipelineStudyStep, ReadsOrganism,
     ReadsReferenceFile, ReadsReferenceOrigin, ReadsReferenceRole, ReadsReferenceUsed, ReadsSpace,
     ReadsToolsState,
 };
@@ -113,9 +113,10 @@ pub fn will_happen(
                 span(plan.reference.star_index.build_seconds),
                 device.label
             ),
-            PipelineStarIndexState::BuildingElsewhere => {
-                ", once another analysis has built the STAR index".to_string()
-            }
+            PipelineStarIndexState::BuildingElsewhere => match &plan.reference.star_index.builder {
+                Some(name) => format!(", once {name}’s run has built the STAR index"),
+                None => ", once another analysis has built the STAR index".to_string(),
+            },
             PipelineStarIndexState::Kept => String::new(),
         };
         lines.push((
@@ -721,10 +722,10 @@ pub fn reference_lines(device: &Device, plan: &PipelinePlan) -> Vec<RefLine> {
         )));
     }
     match star.state {
-        PipelineStarIndexState::BuildingElsewhere => lines.push(RefLine::Busy(
-            "STAR index: another analysis’s run is building it now. This run waits for it, then uses it."
-                .into(),
-        )),
+        PipelineStarIndexState::BuildingElsewhere => lines.push(RefLine::Busy(format!(
+            "STAR index: {} run is building it now. This run waits for it, then uses it.",
+            whose(star.builder.as_deref())
+        ))),
         PipelineStarIndexState::BuiltByThisRun => lines.push(RefLine::Plain(star_line)),
         PipelineStarIndexState::Kept => lines.push(RefLine::Ready(format!(
             "STAR index: ready{}.",
@@ -1130,16 +1131,57 @@ pub fn setup_matters(state: &PipelineRunState) -> bool {
         .any(|line| line.state != PipelineStepState::Done)
 }
 
+/// "Time course’s run", or "another analysis’s run" when the background
+/// program can't name it.
+fn whose(builder: Option<&str>) -> String {
+    match builder {
+        Some(name) => format!("{name}’s"),
+        None => "another analysis’s".into(),
+    }
+}
+
+/// The local date of a Unix time, as the background program writes dates
+/// ("2026-12-14").
+pub fn date_of(seconds: u64) -> String {
+    chrono::DateTime::from_timestamp(i64::try_from(seconds).unwrap_or(i64::MAX), 0)
+        .map(|at| {
+            at.with_timezone(&chrono::Local)
+                .format("%Y-%m-%d")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 /// The reference's line once setting up is over: "Human reference GENCODE
-/// 50: STAR index built today, and kept for later runs."
-pub fn reference_ready(reference: &ReadsReferenceUsed, state: &PipelineRunState) -> String {
-    let built_here = state.setup.iter().any(|line| {
-        line.step == PipelineSetupStep::BuildingStarIndex && line.state == PipelineStepState::Done
-    });
+/// 50: STAR index built today in 1h 04m, and kept for later runs."
+pub fn reference_ready(
+    reference: &ReadsReferenceUsed,
+    state: &PipelineRunState,
+    today: &str,
+) -> String {
+    let built_here = state.star_built_on.is_some()
+        || state.setup.iter().any(|line| {
+            line.step == PipelineSetupStep::BuildingStarIndex
+                && line.state == PipelineStepState::Done
+        });
     let organism = capital(&organism_name(reference));
     if built_here {
+        let when = match state.star_built_on.as_deref() {
+            Some(day) if day != today => format!("on {day}"),
+            _ => "today".into(),
+        };
+        let took = state
+            .star_build_seconds
+            .filter(|s| *s > 0)
+            .map(|s| {
+                format!(
+                    " in {}",
+                    duration(i64::try_from(s).unwrap_or(i64::MAX).saturating_mul(1000))
+                )
+            })
+            .unwrap_or_default();
         format!(
-            "{organism} reference {}: STAR index built today, and kept for later runs.",
+            "{organism} reference {}: STAR index built {when}{took}, and kept for later runs.",
             release_name(reference)
         )
     } else {
@@ -1167,10 +1209,17 @@ pub fn continued_line(reused: usize) -> Option<String> {
 /// Stop's question in the footer's row.
 pub const STOP_QUESTION: (&str, &str) = ("Stop the pipeline?", "Finished steps are kept.");
 
-/// What waiting for the STAR index says under its top line.
-pub fn waiting_detail(device: &Device) -> String {
+/// What waiting for the STAR index says under its top line: "Time
+/// course’s run is building it, once on lab-server. …"
+pub fn waiting_detail(device: &Device, builder: Option<&str>) -> String {
+    let whose = whose(builder);
+    let mut chars = whose.chars();
+    let whose = match chars.next() {
+        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+        None => whose,
+    };
     format!(
-        "Another analysis’s run is building it, once on {}. This run starts as soon as it is kept.",
+        "{whose} run is building it, once on {}. This run starts as soon as it is kept.",
         device.label
     )
 }
@@ -1342,9 +1391,15 @@ pub fn failure(
             Failed {
                 top: None,
                 message: Some(curly(&f.message)),
-                advice: Some(format!(
-                    "Copy {sample}’s files again and check them against the facility’s checksums, then Continue Counting: finished steps are reused. Or leave {sample} out."
-                )),
+                // The background program's way forward names the file
+                // when it found which one is damaged.
+                advice: Some(if f.advice.is_empty() {
+                    format!(
+                        "Copy {sample}’s files again and check them against the facility’s checksums, then Continue Counting: finished steps are reused. Or leave {sample} out."
+                    )
+                } else {
+                    curly(&f.advice)
+                }),
                 buttons,
                 footer,
                 resume: true,
@@ -1402,6 +1457,31 @@ pub fn failure(
                     device.label
                 )),
                 buttons: vec![Button::UseQuickCount],
+                resume: false,
+            }
+        }
+        K::Network if f.image.is_some() || f.tool.is_some() => {
+            // A tool's image: the server named, and why when the registry
+            // said ("lab-server couldn’t fetch the image for Qualimap: the
+            // registry stopped answering.").
+            let what = match &f.tool {
+                Some(tool) => format!("the image for {tool}"),
+                None => "a tool’s image".into(),
+            };
+            let because = match f.reason {
+                Some(PipelineFailureReason::RegistryTimeout) => ": the registry stopped answering",
+                Some(PipelineFailureReason::RegistryUnreachable) => {
+                    ": the registry couldn’t be reached"
+                }
+                Some(PipelineFailureReason::RegistryRefused) => ": the registry refused it",
+                _ => "",
+            };
+            Failed {
+                top: None,
+                message: Some(format!("{} couldn’t fetch {what}{because}.", device.label)),
+                advice: None,
+                buttons: vec![Button::TryAgain],
+                footer: format!("{} couldn’t fetch {what}.", device.label),
                 resume: false,
             }
         }

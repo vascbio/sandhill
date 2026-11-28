@@ -411,7 +411,7 @@ pub(crate) fn make_quality(
     }
     let aligned_range = range(aligned()).filter(|_| aligned().count() == samples.len());
     if let Some(r) = aligned_range {
-        parts.push(format!("{} uniquely aligned", across(r, percent)));
+        parts.push(format!("{} uniquely aligned", across(r, whole_percent)));
     }
     if let Some(code) = common.filter(|_| samples.iter().all(|s| s.library_type.is_some())) {
         parts.push(format!("all {}", library_label(code)));
@@ -892,7 +892,7 @@ mod tests {
             None,
         );
         assert_eq!(report.route, ReadsRoute::Pipeline);
-        assert!(report.summary.starts_with("4 samples; 30 to 120 read pairs per sample; 29.0% to 91.0% uniquely aligned; all paired-end, stranded (reverse)."), "{}", report.summary);
+        assert!(report.summary.starts_with("4 samples; 30 to 120 read pairs per sample; 29% to 91% uniquely aligned; all paired-end, stranded (reverse)."), "{}", report.summary);
         let warnings: Vec<_> = report
             .checks
             .iter()

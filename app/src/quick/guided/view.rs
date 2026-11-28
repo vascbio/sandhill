@@ -2367,8 +2367,19 @@ fn reads_rail(s: &Shown) -> Option<(String, String)> {
         }
     };
     let quick_started = reads::pipeline::quick_started(&s.analysis, &guide);
+    let quick_state = guide
+        .state
+        .as_ref()
+        .filter(|st| reads::words::started_state(st));
     let count = match (in_use, pipeline) {
-        (Some(Way::Pipeline), Some(state)) => pipeline_line(state),
+        (Some(Way::Pipeline), Some(_)) if quick_state.is_some_and(|q| q.counts.is_some()) => {
+            "Counted both ways; the full pipeline’s table is in use".into()
+        }
+        (Some(Way::Pipeline), Some(state)) => match quick_state.and_then(reads::words::rail_beside)
+        {
+            Some(line) => line,
+            None => pipeline_line(state),
+        },
         (Some(Way::Pipeline), None) => count_step
             .and_then(|step| step.sentence.clone())
             .unwrap_or(quick_line),
@@ -2507,12 +2518,20 @@ fn count_page<'a>(
 ) -> Option<reads::view::CountPage<'a>> {
     let r = s.analysis.reads.as_ref()?;
     let included = reads::view::included(&r.selection);
-    let genes = counts_table(&s.q).and_then(|table| {
-        s.q.tables
-            .iter()
-            .find(|t| t.name == table.name)
-            .map(|t| t.rows)
-    });
+    // With the full pipeline's counts in use, the record's step and the
+    // session's table are the pipeline's: the quick count's page reads its
+    // own state.
+    let in_use = reads::pipeline::in_use(&s.analysis);
+    let genes = (in_use != Some(reads::pipeline::Way::Pipeline))
+        .then(|| {
+            counts_table(&s.q).and_then(|table| {
+                s.q.tables
+                    .iter()
+                    .find(|t| t.name == table.name)
+                    .map(|t| t.rows)
+            })
+        })
+        .flatten();
     let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     Some(reads::view::CountPage {
         device: reads::words::Device { label, mac },
@@ -2521,7 +2540,7 @@ fn count_page<'a>(
         paired: reads::words::layout_of(included.iter().copied())
             == sandhill_proto::ReadsLayout::PairedEnd,
         reads: guide,
-        finished: finished(step.status),
+        finished: in_use != Some(reads::pipeline::Way::Pipeline) && finished(step.status),
         today: chrono::Local::now().format("%Y-%m-%d").to_string(),
         default_folder: guide.plan.as_ref().is_none_or(|plan| {
             reads::words::parent_folder(&plan.reference.reference.folder)
@@ -2535,28 +2554,51 @@ fn count_page<'a>(
         way_line: !reads::is_cell_reads(&s.analysis) && !mac && !showing.two && !guide.started(),
         pills: showing
             .two
-            .then(|| pills_note(&s.analysis, guide, reads::pipeline::Way::Quick)),
+            .then(|| pills_note(&s.analysis, guide, reads::pipeline::Way::Quick, false)),
+        second: in_use == Some(reads::pipeline::Way::Pipeline) && !guide.started(),
     })
 }
 
-/// The line beside the Counts pills: which table is in use.
-fn pills_note(
+/// The line beside the Counts pills: which table is in use, and when the
+/// two are compared (on Read quality, at the end of the step).
+pub(crate) fn pills_note(
     analysis: &GuidedAnalysis,
     guide: &reads::ReadsGuide,
     picked: reads::pipeline::Way,
+    on_quality: bool,
 ) -> Option<String> {
     use reads::pipeline::Way;
-    Some(
-        match (reads::pipeline::in_use(analysis)?, picked) {
-            (Way::Quick, Way::Pipeline) if !guide.pipeline.started() => {
-                "The quick count is done; its table is in use."
-            }
-            (Way::Quick, Way::Pipeline) => "The quick count’s table stays in use.",
-            (Way::Quick, Way::Quick) => "The quick count’s table is in use.",
-            (Way::Pipeline, _) => "The full pipeline’s table is in use.",
-        }
-        .into(),
-    )
+    let used = reads::pipeline::in_use(analysis)?;
+    let (other_started, other_counted) = match used {
+        Way::Quick => (guide.pipeline.started(), guide.pipeline.counted()),
+        Way::Pipeline => (
+            guide.started(),
+            guide.state.as_ref().is_some_and(|s| s.counts.is_some()),
+        ),
+    };
+    let (table, done, other) = match used {
+        Way::Quick => (
+            "The quick count’s table",
+            "The quick count is done",
+            "the pipeline",
+        ),
+        Way::Pipeline => (
+            "The full pipeline’s table",
+            "The full pipeline is done",
+            "the quick count",
+        ),
+    };
+    Some(if other_counted && on_quality {
+        format!("{table} is in use. Both are compared at the end of this step.")
+    } else if other_counted {
+        format!("{table} is in use.")
+    } else if picked != used && !other_started {
+        format!("{done}; its table is in use.")
+    } else if other_started {
+        format!("{table} stays in use; Read quality compares the two once {other} is done.")
+    } else {
+        format!("{table} is in use.")
+    })
 }
 
 fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
@@ -2667,7 +2709,7 @@ fn pipeline_page<'a>(
         wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
         pills: showing
             .two
-            .then(|| pills_note(&s.analysis, guide, Way::Pipeline)),
+            .then(|| pills_note(&s.analysis, guide, Way::Pipeline, false)),
         way_line: !showing.two && !guide.pipeline.started(),
         second: in_use == Some(Way::Quick) && !guide.pipeline.started(),
         now: reads::pipeline::run::now(),
@@ -2725,8 +2767,14 @@ fn quality_route(s: &Shown, guide: &reads::ReadsGuide) -> (reads::pipeline::Way,
 }
 
 fn quality_actions(wb: &Workbench, report: Option<String>) -> reads::quality::QualityActions {
-    let (way, open, also, leave, next) =
-        (wb.clone(), wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    let (way, open, also, quick, leave, next) = (
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+    );
     reads::quality::QualityActions {
         way: std::rc::Rc::new(move |w| way.reads_set_way(w)),
         open_report: std::rc::Rc::new(move || {
@@ -2738,6 +2786,10 @@ fn quality_actions(wb: &Workbench, report: Option<String>) -> reads::quality::Qu
             also.reads_set_way(reads::pipeline::Way::Pipeline);
             also.guided_open(GuidedStepId::CountReads);
         }),
+        also_count: std::rc::Rc::new(move || {
+            quick.reads_set_way(reads::pipeline::Way::Quick);
+            quick.guided_open(GuidedStepId::CountReads);
+        }),
         leave_out: std::rc::Rc::new(move |sample| {
             leave.update_quick(|q| q.leaving_out = Some(sample))
         }),
@@ -2746,8 +2798,8 @@ fn quality_actions(wb: &Workbench, report: Option<String>) -> reads::quality::Qu
 }
 
 /// The measurements Read quality shows, with the step their figures are
-/// read for: the record's for the count in use, else the full pipeline's
-/// as read beside it.
+/// read for: the record's for the count in use, else the other way's as
+/// read beside it.
 fn quality_shown(
     s: &Shown,
     step: &GuidedStep,
@@ -2763,14 +2815,52 @@ fn quality_shown(
             serde_json::from_value::<sandhill_proto::ReadsQuality>(step.facts.clone()).ok()?;
         return Some((quality, step.clone()));
     }
-    let quality = guide
-        .pipeline
-        .quality
-        .clone()
-        .filter(|_| way == Way::Pipeline)?;
+    let quality = match way {
+        Way::Pipeline => guide.pipeline.quality.clone(),
+        Way::Quick => guide.quick_quality.clone(),
+    }?;
     let mut shown = step.clone();
     shown.set_figures(quality.figures.clone());
     Some((quality, shown))
+}
+
+/// Both counts, side by side, at the end of Read quality once both ways
+/// have counted.
+fn compare_section(s: &Shown, step: &GuidedStep, guide: &reads::ReadsGuide) -> Option<View> {
+    use reads::compare::view::{CompareActions, ComparePage, section};
+    if reads::is_cell_reads(&s.analysis) {
+        return None;
+    }
+    let comparison = guide.comparison.as_ref()?;
+    let figure = comparison.figure.as_ref().map(|figure| {
+        let mut shown = step.clone();
+        shown.set_figures(vec![figure.clone()]);
+        s.wb.sync_guide_figures(&shown);
+        thumbnail(&s.wb, step.id, figure)
+    });
+    let (use_counts, report, changed) = (s.wb.clone(), s.wb.clone(), s.wb.clone());
+    let actions = CompareActions {
+        use_counts: std::rc::Rc::new(move |way| use_counts.reads_use_counts(way)),
+        report: std::rc::Rc::new(move |on| report.reads_compare_report(on)),
+        changed: std::rc::Rc::new(move || changed.reads_compare_changed()),
+    };
+    Some(section(
+        ComparePage {
+            comparison,
+            chosen: guide.chosen,
+            busy: guide.choosing
+                || guide.running()
+                || guide.pipeline.running()
+                || matches!(
+                    comparison.changed_state,
+                    sandhill_proto::ReadsCompareChangedState::Running { .. }
+                ),
+            error: guide.choose_error.as_deref(),
+            figure,
+            now: reads::pipeline::run::now(),
+        },
+        &actions,
+    ))
 }
 
 fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
@@ -2810,12 +2900,18 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
         },
         quality: shown.as_ref().map(|(q, _)| q),
         figures,
-        pills: two.then(|| pills_note(&s.analysis, &guide, way)),
+        pills: two.then(|| pills_note(&s.analysis, &guide, way, true)),
         also_run: !reads::is_cell_reads(&s.analysis)
             && !mac
             && way == Way::Quick
             && reads::counted(&s.analysis)
             && !reads::pipeline::pipeline_started(&s.analysis, &guide),
+        also_count: !reads::is_cell_reads(&s.analysis)
+            && way == Way::Pipeline
+            && reads::pipeline::in_use(&s.analysis) == Some(Way::Pipeline)
+            && reads::counted(&s.analysis)
+            && !reads::pipeline::quick_started(&s.analysis, &guide),
+        compare: compare_section(s, step, &guide),
         leave_out,
         left_out,
         library_samples: s

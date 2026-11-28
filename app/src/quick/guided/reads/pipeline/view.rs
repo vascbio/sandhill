@@ -190,7 +190,7 @@ fn wide_text(s: impl Into<String>) -> View {
 }
 
 /// The busy dot in a line's mark slot.
-fn busy_line(s: impl Into<String>) -> View {
+pub(crate) fn busy_line(s: impl Into<String>) -> View {
     let p = gp();
     view()
         .flex_row()
@@ -675,7 +675,11 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
 
 fn reference_line(page: &PipelinePage, state: &PipelineRunState) -> Option<View> {
     let reference = page.reference.as_ref()?;
-    Some(ok_line(words::reference_ready(reference, state)))
+    Some(ok_line(words::reference_ready(
+        reference,
+        state,
+        &words::date_of(page.now),
+    )))
 }
 
 fn running(page: &PipelinePage, mut body: View) -> View {
@@ -688,7 +692,10 @@ fn running(page: &PipelinePage, mut body: View) -> View {
         PipelineStage::InstallingNextflow | PipelineStage::NotStarted => {
             Some(words::then_line(&page.device, star_built_here))
         }
-        PipelineStage::WaitingForStarIndex => Some(words::waiting_detail(&page.device)),
+        PipelineStage::WaitingForStarIndex => Some(words::waiting_detail(
+            &page.device,
+            state.star_builder.as_deref(),
+        )),
         _ if page.guide.continued => words::continued_line(state.reused_steps),
         _ => None,
     };

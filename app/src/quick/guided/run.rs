@@ -74,6 +74,16 @@ impl Workbench {
         if id == GuidedStepId::Samples {
             self.sc_maybe_read();
         }
+        // Both counts: the comparison again, as Find changed genes may
+        // have run since.
+        if id == GuidedStepId::ReadQuality
+            && self
+                .guide
+                .reads
+                .with_untracked(|r| r.project.is_some() && !r.single_cell)
+        {
+            self.reads_compare();
+        }
         self.py_recheck(id);
     }
 

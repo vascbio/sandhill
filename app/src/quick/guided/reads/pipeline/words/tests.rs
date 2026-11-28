@@ -767,6 +767,22 @@ fn a_run_waiting_for_another_runs_star_index() {
         in_all(&plan),
         "Nothing to download · 2.1 TB free · about 13 hours, once the STAR index is kept"
     );
+    // Named by the background program, as drawn.
+    plan.reference.star_index.builder = Some("Time course".into());
+    assert_eq!(
+        reference_lines(&lab(), &plan).last(),
+        Some(&RefLine::Busy(
+            "STAR index: Time course’s run is building it now. This run waits for it, then uses it.".into()
+        ))
+    );
+    assert_eq!(
+        waiting_detail(&lab(), Some("Time course")),
+        "Time course’s run is building it, once on lab-server. This run starts as soon as it is kept."
+    );
+    assert_eq!(
+        waiting_detail(&lab(), None),
+        "Another analysis’s run is building it, once on lab-server. This run starts as soon as it is kept."
+    );
 }
 
 #[test]
@@ -808,8 +824,20 @@ fn running_reads_as_drawn() {
     );
     assert!(!setup_matters(&state));
     assert_eq!(
-        reference_ready(&human(), &state),
+        reference_ready(&human(), &state, "2026-12-14"),
         "Human reference GENCODE 50: STAR index built today, and kept for later runs."
+    );
+    // The kept index's receipt says when and how long, as drawn.
+    let mut built = state.clone();
+    built.star_built_on = Some("2026-12-14".into());
+    built.star_build_seconds = Some(3840);
+    assert_eq!(
+        reference_ready(&human(), &built, "2026-12-14"),
+        "Human reference GENCODE 50: STAR index built today in 1h 04m, and kept for later runs."
+    );
+    assert_eq!(
+        reference_ready(&human(), &built, "2026-12-15"),
+        "Human reference GENCODE 50: STAR index built on 2026-12-14 in 1h 04m, and kept for later runs."
     );
     let images = images_state();
     assert_eq!(
@@ -1104,6 +1132,54 @@ fn stopped_and_failed_read_as_drawn() {
     );
     assert_eq!(shown.buttons, vec![Button::TryAgain]);
     assert!(!shown.resume);
+
+    // A tool's image, as drawn: the server named, and why.
+    let mut fetch = failure(
+        PipelineFailureKind::Network,
+        None,
+        Some("Qualimap"),
+        "This server couldn't fetch the image for Qualimap: the registry stopped answering.",
+        "Check this server's connection to the image registries, then Try Again.",
+        &[PipelineAction::TryAgain, PipelineAction::ShowLog],
+    );
+    fetch.image = Some("https://depot.galaxyproject.org/singularity/qualimap:2.3".into());
+    fetch.reason = Some(sandhill_proto::PipelineFailureReason::RegistryTimeout);
+    let shown = super::failure(&fetch, &failed, &lab(), None);
+    assert_eq!(
+        shown.message.as_deref(),
+        Some("lab-server couldn’t fetch the image for Qualimap: the registry stopped answering.")
+    );
+    assert_eq!(
+        shown.footer,
+        "lab-server couldn’t fetch the image for Qualimap."
+    );
+    assert_eq!(shown.advice, None);
+    assert_eq!(shown.buttons, vec![Button::TryAgain]);
+
+    // A damaged file named, with the background program's way forward.
+    let mut damaged = failure(
+        PipelineFailureKind::DamagedFastq,
+        Some("KO_2"),
+        None,
+        "KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely.",
+        "Copy it again and check it against the facility's checksum, then Continue Counting: finished steps are reused. Or leave KO_2 out.",
+        &[PipelineAction::LeaveOut, PipelineAction::ShowLog],
+    );
+    damaged.file = Some("KO_2_R2.fastq.gz".into());
+    damaged.reason = Some(sandhill_proto::PipelineFailureReason::Truncated);
+    let shown = super::failure(&damaged, &failed, &lab(), None);
+    assert_eq!(
+        shown.message.as_deref(),
+        Some(
+            "KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely."
+        )
+    );
+    assert_eq!(
+        shown.advice.as_deref(),
+        Some(
+            "Copy it again and check it against the facility’s checksum, then Continue Counting: finished steps are reused. Or leave KO_2 out."
+        )
+    );
 
     let tools = failure(
         PipelineFailureKind::Tools,

@@ -61,6 +61,7 @@ impl Workbench {
             let beside = state
                 .as_ref()
                 .is_ok_and(|s| s.counts.is_some() && !s.counts_in_use);
+            let made = state.as_ref().is_ok_and(|s| s.counts.is_some());
             wb.pipeline_update(|g| match state {
                 Ok(state) => {
                     g.state = Some(state);
@@ -76,6 +77,9 @@ impl Workbench {
             }
             if beside {
                 wb.pipeline_read_quality();
+            }
+            if made {
+                wb.reads_compare();
             }
         });
     }
@@ -411,6 +415,9 @@ impl Workbench {
                         wb.pipeline_counts_ready();
                     } else if counts {
                         wb.pipeline_read_quality();
+                    }
+                    if counts {
+                        wb.reads_compare();
                     }
                     return;
                 }

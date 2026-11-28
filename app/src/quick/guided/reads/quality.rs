@@ -16,6 +16,7 @@ use sandhill_proto::{
 
 use super::pipeline::Way;
 use super::pipeline::view::{line_button, pills};
+use super::pipeline::words::curly;
 use super::view::{Act, act, cell, cell_text, footer_bar, mark_line, table_box, table_row, title};
 use crate::look;
 use crate::quick::guided::view::{
@@ -39,6 +40,9 @@ pub const REPORT_PIPELINE: &str =
     "nf-core’s MultiQC page, with every figure the pipeline’s tools made, in the Viewer.";
 pub const NO_ALIGNMENTS: &str = "This way counts without aligning the reads, so there are no alignments to open in a genome browser.";
 pub const ALSO_RUN: &str = "Also Run the Full Pipeline…";
+pub const QUICK_WAY: &str =
+    "The same reads can also be counted the quick way, in a few hours, to compare the two.";
+pub const ALSO_COUNT: &str = "Also Count the Quick Way…";
 
 /// What Read quality shows.
 pub struct QualityPage<'a> {
@@ -52,6 +56,11 @@ pub struct QualityPage<'a> {
     /// Also Run the Full Pipeline… is offered: a quick count on a server,
     /// the full pipeline not started.
     pub also_run: bool,
+    /// Also Count the Quick Way… is offered: the full pipeline's counts in
+    /// use, the quick count not started.
+    pub also_count: bool,
+    /// Both counts, side by side, drawn by the caller at the end.
+    pub compare: Option<View>,
     /// The Guide's own Leave Out question and the samples left out, drawn by
     /// the caller.
     pub leave_out: Option<View>,
@@ -70,6 +79,7 @@ pub struct QualityActions {
     pub way: Rc<dyn Fn(Way)>,
     pub open_report: Act,
     pub also_run: Act,
+    pub also_count: Act,
     /// Leave Out a Sample…, with the sample a warning names.
     pub leave_out: Rc<dyn Fn(String)>,
     pub next: Act,
@@ -462,7 +472,7 @@ fn checks(
     let mut list = column().gap(px(look::GAP_6));
     for (ix, c) in quality.checks.iter().enumerate() {
         let warning = c.outcome != GuidedOutcome::Pass;
-        list = list.child(mark_line(c.outcome, c.text.clone(), warning));
+        list = list.child(mark_line(c.outcome, curly(&c.text), warning));
         if warning
             && let Some(library) = &c.sample
             && let sample = library_samples.get(library).unwrap_or(library)
@@ -493,6 +503,8 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
         figures,
         pills: note,
         also_run,
+        also_count,
+        compare,
         leave_out,
         left_out,
         library_samples,
@@ -531,7 +543,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
     let mut results = column()
         .child(
             view()
-                .child(t(quality.summary.clone()).max_w(px(GUIDE_PROSE)))
+                .child(t(curly(&quality.summary)).max_w(px(GUIDE_PROSE)))
                 .test_id("quality-summary"),
         )
         .child(tiles(quality, route));
@@ -595,7 +607,14 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
             view().child(line(NO_ALIGNMENTS, p.muted).max_w(px(GUIDE_PROSE + 80.0)))
         });
     }
-    body
+    if full && also_count {
+        body = body.child(line_button(
+            QUICK_WAY.into(),
+            small_button(ALSO_COUNT, Kind::Plain, true, act(&a.also_count))
+                .test_id("quality-also-count"),
+        ));
+    }
+    body.children(compare)
 }
 
 /// Read quality's footer: Continue once the reads are counted.
