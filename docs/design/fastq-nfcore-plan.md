@@ -791,3 +791,7 @@ wording counts as approved. One change from the plan: the work folder's
 button is in title case, "Delete the Work Folder (412 GB)…", like every
 Sandhill button. The page's last question asks whether to build these
 screens as drawn.
+
+## Juanjose's answers on the screens (2026-11-27)
+
+All as recommended: Read quality for the full pipeline has **four figures** (adding where the reads fall and coverage along genes); two counts in one analysis show as **two pills**, "Quick count" and "Full pipeline"; the drawings' **new wording** is approved; the **Read quality cutoffs** are used as proposed (uniquely aligned usually above 70%, a warning under 50%, the organism asked about under 30%, a warning when more than one read in five lands between genes); the work folder's button is **"Delete the Work Folder (412 GB)…"** in title case like every Sandhill button; and the screens are **built as drawn**.
