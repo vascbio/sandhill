@@ -444,12 +444,7 @@ fn pipeline(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, Stri
                 .find(|s| s.id == GuidedStepId::ReadQuality)
                 .and_then(|s| s.outputs.iter().find(|f| f.ends_with(".html")).cloned())
                 .ok_or("Read quality has no report")?;
-            let project = wb.project_path().ok_or("no project is open")?;
-            crate::panes::viewer::open_html(
-                wb,
-                format!("{}/{report}", project.trim_end_matches('/')),
-                "multiqc_report.html".into(),
-            );
+            wb.guide_show_html(&report);
         }
         "pipeline-state" => {
             let r = wb.guide.reads.get_untracked();

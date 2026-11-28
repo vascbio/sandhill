@@ -439,6 +439,27 @@ pub fn step_figures(s: &Shown, step: &GuidedStep, had_plots: bool) -> Option<Vie
 }
 
 impl Workbench {
+    /// Shows an HTML file of the project in the Viewer, its column opened
+    /// in the guided layout too (Read quality's Open the Full Report).
+    pub fn guide_show_html(&self, rel: &str) {
+        let Some(project) = self.project_path() else {
+            return;
+        };
+        let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
+        crate::panes::viewer::open_html(
+            self,
+            format!("{}/{rel}", project.trim_end_matches('/')),
+            name,
+        );
+        let l = self.layout;
+        batch(|| {
+            l.show_files.set(true);
+            l.maximized.set(None);
+            l.reveal(Panel::LeftBottom);
+            l.bottom_tab.set(BottomTab::Viewer);
+        });
+    }
+
     /// Shows the Plots pane: the left column, its lower pane opened.
     pub fn guide_show_plots(&self) {
         let l = self.layout;
@@ -2635,13 +2656,8 @@ fn quality_actions(wb: &Workbench, report: Option<String>) -> reads::quality::Qu
     reads::quality::QualityActions {
         way: std::rc::Rc::new(move |w| way.reads_set_way(w)),
         open_report: std::rc::Rc::new(move || {
-            if let (Some(report), Some(project)) = (report.clone(), open.project_path()) {
-                let name = reads::words::file_name(&report).to_string();
-                crate::panes::viewer::open_html(
-                    &open,
-                    format!("{}/{report}", project.trim_end_matches('/')),
-                    name,
-                );
+            if let Some(report) = &report {
+                open.guide_show_html(report);
             }
         }),
         also_run: std::rc::Rc::new(move || {

@@ -871,12 +871,11 @@ fn ask_row(
         .bg(p.ink(look::ROW_HOVER))
         .test_id("pipeline-ask")
         .child(
+            // The question over its line, which wraps beside the buttons.
             view()
-                .flex_row()
-                .flex_wrap()
                 .flex_1()
                 .min_w(px(0.0))
-                .gap(px(look::GAP_4))
+                .gap(px(look::GAP_2))
                 .child(t(question).font_weight(FontWeight::SEMIBOLD))
                 .child(t(detail)),
         )
