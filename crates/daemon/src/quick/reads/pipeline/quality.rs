@@ -22,7 +22,9 @@ use crate::quick::reads::summary::{self, Markers, library_label};
 pub(crate) const TABLE: &str = "results/pipeline/read_quality.tsv";
 /// Qualimap's coverage along genes, one row per sample and position.
 pub(crate) const COVERAGE: &str = "results/pipeline/coverage_along_genes.tsv";
-const FIGURES_FOLDER: &str = "results/pipeline/figures";
+/// Where the Guide keeps every step's figures; the full pipeline's are
+/// named `pipeline-…` beside the quick count's.
+const FIGURES_FOLDER: &str = "results/figures";
 const FIGURES: &[(&str, &str)] = &[
     ("read-pairs-per-sample", "Read pairs per sample"),
     ("ribosomal-rna", "Reads on ribosomal RNA genes"),
@@ -698,8 +700,8 @@ fn figures(
     let mut figures = Vec::new();
     let mut notes = Vec::new();
     for (stem, label) in FIGURES {
-        let name = format!("{stem}.png");
-        let source = temp.path().join(&name);
+        let source = temp.path().join(format!("{stem}.png"));
+        let name = format!("pipeline-{stem}.png");
         if source.is_file() {
             fs::rename(&source, out.join(&name))?;
             figures.push(sandhill_proto::GuidedFigure {

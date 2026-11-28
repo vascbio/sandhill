@@ -482,6 +482,13 @@ pub struct PipelineRunState {
     pub left_out: Vec<GuidedLeftOut>,
     /// The kept STAR index this analysis used or built.
     pub star_index: Option<String>,
+    /// As the quick count's: samples to name groups for in Your samples
+    /// now; once counted, the columns of the handed-over table.
+    #[serde(default)]
+    pub assignment_samples: Vec<String>,
+    /// While true, save the groups and wait to check the counts.
+    #[serde(default)]
+    pub assignments_wait_for_counts: bool,
 }
 
 /// Change… where the work folder goes, remembered per server.

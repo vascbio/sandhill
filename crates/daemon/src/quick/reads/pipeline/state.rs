@@ -501,6 +501,16 @@ pub(crate) fn state(
             StarUse::Use { folder } => Some(folder.clone()),
             StarUse::Build => None,
         }),
+        assignment_samples: if counts {
+            handover_samples(project)
+        } else {
+            work.samples
+                .iter()
+                .filter(|s| !work.leave_out.contains_key(&s.name))
+                .map(|s| s.name.clone())
+                .collect()
+        },
+        assignments_wait_for_counts: !counts,
     })
 }
 

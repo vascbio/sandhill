@@ -382,6 +382,13 @@ fn a_full_run_hands_over_rounded_counts_and_read_quality() {
         quality.summary
     );
     assert_eq!(super::quality::saved(project).unwrap(), quality);
+    assert_eq!(state.assignment_samples, KEPT);
+    assert!(!state.assignments_wait_for_counts);
+    // The Guide's own save keeps the three reads steps the run wrote.
+    guided::save(project, guided::read(project).unwrap()).unwrap();
+    let saved = guided::read(project).unwrap();
+    assert_eq!(saved.steps[..3], analysis.steps[..3]);
+    assert_eq!(saved.reads_counts(), Some(PIPELINE_COUNTS));
     let methods = super::quality::methods(&analysis, &[]).unwrap();
     assert!(
         methods.contains("nf-core/rnaseq 3.28.0 (commit f24c6c0)"),
@@ -816,8 +823,15 @@ fn read_quality_draws_the_figures_with_r() {
         quality.figure_notes
     );
     for figure in &quality.figures {
+        assert!(
+            figure.file.starts_with("results/figures/pipeline-"),
+            "{}",
+            figure.file
+        );
         assert!(fixture.project.join(&figure.file).is_file());
     }
+    // The Guide accepts the figures when it saves.
+    guided::save(&fixture.project, guided::read(&fixture.project).unwrap()).unwrap();
     // Without the annotation's gene types there is no ribosomal share.
     assert_eq!(
         quality.figure_notes,

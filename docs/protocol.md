@@ -1524,7 +1524,9 @@ or downloads changed, writes the four files and starts the job.
 `completed_samples`, `samples`, `study`, `setup`, `message`, `failures`,
 `can_continue`, `reused_steps`, `counts`, `counts_in_use`,
 `missing_samples`, `multiqc_report`, `alignments`, `work_folder`,
-`left_out` and `star_index`.
+`left_out`, `star_index`, `assignment_samples` and
+`assignments_wait_for_counts` (as the quick count's: name groups in Your
+samples while the pipeline runs; once counted, the table's columns).
 - A sample row has `name`, `stage` (`waiting`, `checking`, `trimming`,
   `aligning`, `counting`, `measuring_quality`, `done`, `failed`),
   `retrying` (nf-core is trying a step again with more memory), `paired`,
@@ -1567,7 +1569,8 @@ isn't possible after.
 as `results/pipeline/gene_counts.tsv` (`gene_id`, `gene_name`, a column
 per sample). The record's `reads.counts` names the count table the
 analysis uses, and `GuidedAnalysis::reads_counts()` returns it once it is
-the `counts` input: the full pipeline's table when it is the only count;
+the `counts` input (check it, not the quick count's path, to know whether
+an analysis is counted): the full pipeline's table when it is the only count;
 beside a quick count it waits for Use These Counts (phase 4b), with
 `counts_in_use` false. `reads.pipeline` is the run's record (release,
 commit, Nextflow and Java versions, container, reference, STAR index,
@@ -1577,9 +1580,9 @@ uniquely aligned share, in place of `percent_counted`),
 `percent_multimapped`, `library_type_confirmed` (RSeQC's check),
 `percent_exonic`, `percent_intronic`, `percent_intergenic` and
 `coverage_bias`, and checks gain kinds `aligned` and `intergenic`. Its
-four figures are `results/pipeline/figures/read-pairs-per-sample.png`,
-`ribosomal-rna.png`, `where-reads-fall.png` and
-`coverage-along-genes.png`, drawn in base R with the analysis's R, else
+four figures are `results/figures/pipeline-read-pairs-per-sample.png`,
+`pipeline-ribosomal-rna.png`, `pipeline-where-reads-fall.png` and
+`pipeline-coverage-along-genes.png`, drawn in base R with the analysis's R, else
 Sandhill's counting R, else an `Rscript` on the server; a figure that
 can't be drawn is named in `figure_notes`. The table is
 `results/pipeline/read_quality.tsv` and the coverage profile
