@@ -48,6 +48,19 @@
 //!   Counting), `reads-log` (Show Log), `reads-reference PATH` (the
 //!   reference folder, as Change… chooses it) and `reads-state` (the
 //!   count's stage, samples done and the footer's line);
+//! - the full pipeline (`quick::guided::reads::pipeline`): `pipeline-way
+//!   quick|pipeline` (Use the Quick Count, Use the Full Pipeline…, Also Run
+//!   the Full Pipeline… and the pills), `pipeline-change` (Change… or Hide
+//!   Choices), `pipeline-cores N` (typed), `pipeline-apply`,
+//!   `pipeline-review` (Set Up and Count), `pipeline-files` (Show or Hide
+//!   the Files), `pipeline-allow on|off`, `pipeline-cancel`,
+//!   `pipeline-count` (the review's verb: only in a test home),
+//!   `pipeline-stop-ask`, `pipeline-stop-cancel`, `pipeline-stop`,
+//!   `pipeline-continue` (Continue Counting and Try Again), `pipeline-log`,
+//!   `pipeline-delete work|alignments` (asks in the row),
+//!   `pipeline-delete-confirm`, `pipeline-ask-cancel`, `pipeline-report`
+//!   (Read quality's Open the Full Report) and `pipeline-state` (the run's
+//!   stage, samples done, the work folder and the alignments);
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem; in a Python
 //!   analysis also the Python it uses (kernel, OmicVerse's version and
@@ -187,6 +200,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             }
         }
         cmd if cmd.starts_with("reads-") => return reads(wb, cmd, arg),
+        cmd if cmd.starts_with("pipeline-") => return pipeline(wb, cmd, arg),
         // A Python analysis's Quality check: Change… shows its cutoffs.
         "change" if wb.guide_is_python() && open()? == GuidedStepId::Quality => {
             if wb
@@ -374,6 +388,105 @@ fn python_cutoffs_open(wb: &Workbench) -> Result<(), String> {
         .with_untracked(|sc| sc.py.as_ref().is_some_and(|f| f.cutoff_fields.is_some()))
         .then_some(())
         .ok_or_else(|| "the Quality check's Change… isn't open".into())
+}
+
+/// The full pipeline's commands, each doing what its click does.
+fn pipeline(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
+    use crate::quick::guided::reads::pipeline::Way;
+    use sandhill_proto::PipelineDeleteKind;
+    match cmd {
+        "pipeline-way" => wb.reads_set_way(match arg {
+            "quick" => Way::Quick,
+            "pipeline" => Way::Pipeline,
+            _ => return Err("pipeline-way quick|pipeline".into()),
+        }),
+        "pipeline-change" => wb.pipeline_toggle_choices(),
+        "pipeline-cores" => wb.guide.reads_cores.set(arg.to_string()),
+        "pipeline-apply" => wb.pipeline_apply_choices(),
+        "pipeline-review" => wb.pipeline_review(),
+        "pipeline-files" => wb
+            .guide
+            .reads
+            .update(|r| r.pipeline.show_files = !r.pipeline.show_files),
+        "pipeline-allow" => {
+            let allow = match arg {
+                "on" => true,
+                "off" => false,
+                _ => return Err("pipeline-allow on|off".into()),
+            };
+            wb.guide
+                .reads
+                .update(|r| r.pipeline.allow_login_node = allow);
+        }
+        "pipeline-cancel" => wb.pipeline_cancel_review(),
+        "pipeline-count" => {
+            let project = wb.project_path().ok_or("no project is open")?;
+            crate::checks::may_install(std::path::Path::new(&project))?;
+            wb.pipeline_start();
+        }
+        "pipeline-stop-ask" => wb.guide.reads.update(|r| r.pipeline.stop_asked = true),
+        "pipeline-stop-cancel" => wb.guide.reads.update(|r| r.pipeline.stop_asked = false),
+        "pipeline-stop" => wb.pipeline_stop(),
+        "pipeline-continue" => wb.pipeline_continue(),
+        "pipeline-log" => wb.pipeline_show_log(),
+        "pipeline-delete" => wb.pipeline_ask_delete(match arg {
+            "work" => PipelineDeleteKind::WorkFolder,
+            "alignments" => PipelineDeleteKind::Alignments,
+            _ => return Err("pipeline-delete work|alignments".into()),
+        }),
+        "pipeline-delete-confirm" => wb.pipeline_delete(),
+        "pipeline-ask-cancel" => wb.pipeline_cancel_ask(),
+        "pipeline-report" => {
+            let analysis = wb.guided_analysis().ok_or("no guided analysis is open")?;
+            let report = analysis
+                .steps
+                .iter()
+                .find(|s| s.id == GuidedStepId::ReadQuality)
+                .and_then(|s| s.outputs.iter().find(|f| f.ends_with(".html")).cloned())
+                .ok_or("Read quality has no report")?;
+            let project = wb.project_path().ok_or("no project is open")?;
+            crate::panes::viewer::open_html(
+                wb,
+                format!("{}/{report}", project.trim_end_matches('/')),
+                "multiqc_report.html".into(),
+            );
+        }
+        "pipeline-state" => {
+            let r = wb.guide.reads.get_untracked();
+            let g = &r.pipeline;
+            let state = g.state.as_ref().map(|s| {
+                format!(
+                    "{:?}, {} of {} done, elapsed {}s, can continue {}, counts {:?} in use {}, work {:?}, alignments {:?}, failures {:?}",
+                    s.stage,
+                    s.completed_samples,
+                    s.samples.len(),
+                    s.elapsed_seconds,
+                    s.can_continue,
+                    s.counts,
+                    s.counts_in_use,
+                    s.work_folder.as_ref().map(|w| (&w.path, w.bytes, w.deleting)),
+                    s.alignments.as_ref().map(|a| a.bytes),
+                    s.failures.iter().map(|f| f.kind).collect::<Vec<_>>()
+                )
+            });
+            let plan = g.plan.as_ref().map(|p| {
+                format!(
+                    "review {}, problems {:?}",
+                    p.review.is_some(),
+                    p.problems
+                        .iter()
+                        .map(|x| x.text.clone())
+                        .collect::<Vec<_>>()
+                )
+            });
+            return Ok(Some(format!(
+                "pipeline: way {:?}; state {state:?}; plan {plan:?}; reviewing {}; asking {:?}; freed {:?}; errors {:?} {:?} {:?}",
+                r.way, g.reviewing, g.asking, g.freed, g.state_error, g.plan_error, g.action_error
+            )));
+        }
+        other => return Err(format!("unknown Guide command {other:?}")),
+    }
+    Ok(None)
 }
 
 /// The FASTQ steps' commands, each doing what its click does.
