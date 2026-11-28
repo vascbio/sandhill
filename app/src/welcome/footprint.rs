@@ -35,7 +35,7 @@ const RUN_LIMIT: Duration = Duration::from_secs(900);
 
 /// One device's inventory and its uninstall choices.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Device {
+pub(super) struct Device {
     /// Which connection it was read through (its address), to read again
     /// when the device reconnects.
     link: Option<usize>,
@@ -43,6 +43,8 @@ struct Device {
     selected: bool,
     skipped: HashSet<InstalledKey>,
     agents: BTreeSet<String>,
+    /// The references and the full pipeline's files, with Remove.
+    pub(super) reads: super::footprint_reads::ReadsStorage,
 }
 
 impl Device {
@@ -175,6 +177,25 @@ impl FootprintPage {
         });
     }
 
+    pub(super) fn edit_device(&self, host: &str, f: impl FnOnce(&mut Device)) {
+        self.edit(host, f);
+    }
+
+    pub(super) fn spawn_task(&self, future: impl std::future::Future<Output = ()> + 'static) {
+        self.task(future);
+    }
+
+    pub(super) fn daemon_of(&self, host: &str) -> Option<Rc<Daemon>> {
+        self.daemons.borrow().get(host).cloned()
+    }
+
+    /// Reads a device's inventory again, as Read Again does.
+    pub(super) fn refresh_footprint(&self, host: &str) {
+        if let Some(daemon) = self.daemon_of(host) {
+            self.read(host.to_string(), daemon);
+        }
+    }
+
     /// Lists this Mac and every connected device, and reads those not
     /// read through their present connection.
     pub fn sync(&self, w: &Welcome) {
@@ -228,6 +249,7 @@ impl FootprintPage {
     }
 
     fn read(&self, host: String, daemon: Rc<Daemon>) {
+        self.read_reads(host.clone(), daemon.clone());
         let call = daemon.call_within::<Footprint>(Call::Footprint, READ_LIMIT);
         let page = self.clone();
         let link = Rc::as_ptr(&daemon) as usize;
@@ -840,20 +862,41 @@ fn inventory(
         );
     }
     let mut inv = view().gap(px(look::GAP_12)).child(head.child(reload));
+    let mut reads = super::footprint_reads::rows(f, host, &device.reads);
     for (kind, label) in [
         (FootprintKind::Folder, "Sandhill's folder"),
         (FootprintKind::System, "Placed by the system"),
         (FootprintKind::AgentSetting, "Agent settings"),
         (FootprintKind::OldPlace, "Old places"),
     ] {
-        let rows: Vec<_> = footprint
+        let mut rows: Vec<_> = footprint
             .items
             .iter()
             .filter(|i| i.kind == kind)
             .map(|i| item_row(i, local))
             .collect();
+        if kind == FootprintKind::Folder {
+            rows.append(&mut reads.folder);
+        }
         if !rows.is_empty() {
             inv = inv.child(widgets::settings_group(label, rows));
+        }
+        if kind == FootprintKind::Folder {
+            if !reads.references.is_empty() {
+                inv = inv.child(widgets::settings_group(
+                    "References",
+                    std::mem::take(&mut reads.references),
+                ));
+            }
+            if !reads.work_folders.is_empty() {
+                inv = inv.child(widgets::settings_group(
+                    "Work folders",
+                    std::mem::take(&mut reads.work_folders),
+                ));
+            }
+            if let Some(error) = reads.error.take() {
+                inv = inv.child(text(error).text_color(p.err));
+            }
         }
     }
     if let Some(AppRemoval::Trash { path, size }) = &app {

@@ -17,6 +17,7 @@ pub mod checks;
 mod devices;
 pub mod folder_dialog;
 mod footprint;
+mod footprint_reads;
 mod general;
 pub mod install_confirm;
 pub mod install_job;
