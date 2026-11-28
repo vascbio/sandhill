@@ -446,8 +446,8 @@ pub fn sample_block(f: &ReadsFailure, state: &ReadsRunState, ended: bool, alone:
         .child(muted(sample_advice(f, state, ended, alone)))
 }
 
-/// A question asked in its row, as the drawing has it: the bold question
-/// and its line, then Cancel before the verb; Escape is Cancel.
+/// A question asked in its row: the bold question over its line, then
+/// Cancel before the verb; Escape is Cancel.
 pub fn ask_inline(
     question: String,
     detail: String,
@@ -472,12 +472,12 @@ pub fn ask_inline(
         .bg(p.ink(look::ROW_HOVER))
         .test_id(id)
         .child(
+            // The question over its line, which wraps beside the buttons
+            // (a line set beside the bold words ran under them).
             view()
-                .flex_row()
-                .flex_wrap()
                 .flex_1()
                 .min_w(px(0.0))
-                .gap(px(look::GAP_4))
+                .gap(px(look::GAP_2))
                 .child(t(question).font_weight(FontWeight::SEMIBOLD))
                 .child(t(detail)),
         )

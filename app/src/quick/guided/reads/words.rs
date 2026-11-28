@@ -805,7 +805,11 @@ pub fn index_words(index: ReadsIndex) -> &'static str {
 /// The plan's one line when a device has less than the full index needs.
 pub fn small_index_line(device: &Device, plan: &ReadsPlan) -> Option<String> {
     let bytes = plan.memory_bytes?;
-    (plan.reference.reference.index == ReadsIndex::Small && bytes >= plan.minimum_memory_bytes)
+    // Only when memory chose it: your own transcripts-only reference, or
+    // the smaller index asked for after a failure, have other reasons.
+    (plan.reference.reference.index == ReadsIndex::Small
+        && bytes >= plan.minimum_memory_bytes
+        && bytes < plan.full_index_memory_bytes)
         .then(|| {
             format!(
                 "{} has {}, so Sandhill uses the smaller index. A few genes with close look-alikes can get slightly more reads.",

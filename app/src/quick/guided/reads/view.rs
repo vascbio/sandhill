@@ -307,8 +307,17 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
         .children(single_cell.then(|| cell(row_h * 8.0).child(bold_cell("Kit"))))
         .child(cell(more_w));
     let mut table = table_box().child(header);
+    // A sample left out once counting started (Don't Count, Leave Out) is
+    // no longer counted: its row reads as unticked.
+    let left_out = |name: &str| {
+        page.reads
+            .state
+            .as_ref()
+            .is_some_and(|state| state.left_out.iter().any(|l| l.sample == name))
+    };
     for (ix, sample) in samples.iter().enumerate() {
-        let colour = if sample.included { p.text } else { p.muted };
+        let counted = sample.included && !left_out(&sample.name);
+        let colour = if counted { p.text } else { p.muted };
         let paired = sample.lanes.first().is_some_and(|l| l.read2.is_some());
         let evidence = page.reads.state.as_ref().and_then(|state| {
             state
@@ -375,7 +384,7 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
         let toggle = {
             let a = a.tick.clone();
             tick(
-                Some(sample.included),
+                Some(counted),
                 usable,
                 &format!("Count {}", sample.name),
                 move |on| a(Some(ix), on),
@@ -637,16 +646,38 @@ fn set_aside(page: &ReadsPage) -> Option<View> {
         );
     }
     for library in left {
-        let reason = if page.reads.single_cell {
-            library.reason.clone()
-        } else {
-            format!(" · {}", super::check::curly(&library.reason))
-        };
+        if page.reads.single_cell {
+            list = list.child(
+                row()
+                    .child(icon("folder", look::icon_small, p.muted))
+                    .child(t(library.sample.clone()))
+                    .child(line(library.reason.clone(), p.muted)),
+            );
+            continue;
+        }
+        // One line that wraps: the sample, then why it isn't counted.
         list = list.child(
-            row()
-                .child(icon("folder", look::icon_small, p.muted))
-                .child(t(library.sample.clone()))
-                .child(line(reason, p.muted)),
+            view()
+                .flex_row()
+                .items_start()
+                .gap(px(look::GAP_6))
+                .child(
+                    view()
+                        .mt(px(1.0))
+                        .child(icon("folder", look::icon_small, p.muted)),
+                )
+                .child(
+                    line(
+                        format!(
+                            "{} · {}",
+                            library.sample,
+                            super::check::curly(&library.reason)
+                        ),
+                        p.muted,
+                    )
+                    .flex_1()
+                    .min_w(px(0.0)),
+                ),
         );
     }
     Some(list)
@@ -1281,7 +1312,7 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
     if !plan.reference.ready || page.reads.single_cell {
         let folder = words::parent_folder(&plan.reference.reference.folder);
         let free = words::reference_disk(plan)
-            .map(|d| format!(" · {} free", decimal_size(d.free_bytes)))
+            .map(|d| format!("· {} free", decimal_size(d.free_bytes)))
             .unwrap_or_default();
         lines.push(
             view()
@@ -1294,7 +1325,8 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
                         .flex_wrap()
                         .flex_1()
                         .min_w(px(0.0))
-                        .child(line("Folder: ", p.muted))
+                        .gap(px(look::GAP_4))
+                        .child(line("Folder:", p.muted))
                         .child(t(folder))
                         .child(line(free, p.muted)),
                 )

@@ -398,6 +398,11 @@ fn counting_names_the_ensembl_species_or_your_reference() {
             "{id}: {words}"
         );
     }
+    // Memory didn't choose the smaller index for transcripts alone.
+    assert!(!has(
+        &app,
+        "id:own-review >> text:/so Sandhill uses the smaller index/"
+    ));
 }
 
 #[test]

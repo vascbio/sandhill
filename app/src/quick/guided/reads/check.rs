@@ -593,7 +593,14 @@ pub(crate) fn reads_lines(
     if let Some(line) = checksum_line(state, files) {
         list = list.child(ok_line(line));
     }
-    if let Some((same, line)) = library_check(state) {
+    // A sample flagged for its library type says so itself.
+    let flagged_type = paused(state)
+        && state
+            .quick_check
+            .problems
+            .iter()
+            .any(|p| p.kind == ReadsFailureKind::LibraryType);
+    if let Some((same, line)) = library_check(state).filter(|(same, _)| *same || !flagged_type) {
         list = list.child(if same {
             ok_line(line)
         } else {

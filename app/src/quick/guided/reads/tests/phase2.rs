@@ -136,6 +136,12 @@ fn QuickCheck() -> impl IntoElement {
             false,
         ))
         .child(reads_drawing(
+            "left-out",
+            &run42(),
+            &left_out_guide(),
+            false,
+        ))
+        .child(reads_drawing(
             "before-check",
             &run42(),
             &with_state(ReadsRunState {
@@ -150,6 +156,18 @@ fn QuickCheck() -> impl IntoElement {
             }),
             false,
         ))
+}
+
+/// KO_2 left out with Don't Count: counting went on without it.
+fn left_out_guide() -> ReadsGuide {
+    let mut state = counting(ReadsStage::CountingSamples);
+    state.samples.retain(|s| s.name != "KO_2");
+    state.quick_check.stage = ReadsCheckStage::Checked;
+    state.left_out = vec![sandhill_proto::GuidedLeftOut {
+        sample: "KO_2".into(),
+        reason: "Only 3% of sample KO_2's reads match the human reference. Is this mouse?".into(),
+    }];
+    with_state(state)
 }
 
 #[test]
@@ -227,6 +245,11 @@ fn the_quick_check_reads_first_then_asks_about_a_sample() {
     ] {
         assert!(has(&app, &format!("id:checked >> text:{words}")), "{words}");
     }
+    // Left out with Don't Count: set aside, with why.
+    assert!(has(
+        &app,
+        "id:left-out >> text:KO_2 · Only 3% of sample KO_2’s reads match the human reference. Is this mouse?"
+    ));
     for words in [
         "MD5.txt is beside the reads: the quick check compares the files it lists.",
         "Runs first when you count, once the reference is ready: the first million reads of each sample, about a minute each.",
