@@ -47,19 +47,12 @@ pub(crate) enum Fix {
     SmallerIndex,
     /// Try Again: the same count, picked up again.
     TryAgain,
-    /// Download on This Mac and Send, for a server that can't download.
-    Send,
     /// Leave Out a Sample…: ask in its row (a menu first for several).
     PickLeaveOut,
     /// Cancel a question asked in its row.
     CancelAsk,
     /// Clean Up: ask in its row.
     AskCleanup,
-    /// Download on This Mac and Send: its verb, Cancel, Stop, the log.
-    SendStart,
-    SendCancel,
-    SendStop,
-    SendDetails,
 }
 
 fn action(label: &str, fix: Fix, send: &Rc<dyn Fn(Fix)>, on: bool, kind: Kind) -> View {

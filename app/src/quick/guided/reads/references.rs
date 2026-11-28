@@ -1,4 +1,8 @@
-//! Choosing a single-cell reference on the counting device.
+//! Choosing a reference other than human or mouse on the counting
+//! device, for single-cell and for the quick count: Other… opens Ensembl's
+//! published species and Use Your Own Files…. Single-cell counting needs a
+//! genome FASTA and a GTF annotation; the quick count takes a transcript
+//! FASTA too, with the genome or instead of it.
 
 use std::rc::Rc;
 
@@ -16,15 +20,29 @@ use crate::workbench::Workbench;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Picker {
-    catalog: Option<Result<Vec<ReadsReferenceSpecies>, String>>,
-    custom: Option<Custom>,
+    pub(crate) catalog: Option<Result<Vec<ReadsReferenceSpecies>, String>>,
+    pub(crate) custom: Option<Custom>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Custom {
-    genome: Option<String>,
-    annotation: Option<String>,
+pub(crate) struct Custom {
+    pub(crate) genome: Option<String>,
+    pub(crate) annotation: Option<String>,
+    /// The quick count only.
+    pub(crate) transcripts: Option<String>,
 }
+
+impl Custom {
+    /// Ready for Use These Files: a GTF annotation with the genome, or for
+    /// the quick count the genome, a transcript FASTA or both.
+    pub(crate) fn complete(&self, single_cell: bool) -> bool {
+        self.annotation.is_some()
+            && (self.genome.is_some() || (!single_cell && self.transcripts.is_some()))
+    }
+}
+
+/// The quick count's line in Your own reference.
+pub(crate) const BULK_FILES: &str = "The quick count needs a GTF annotation and a genome FASTA, a transcript FASTA or both. With the genome, Sandhill makes the transcripts from the annotation’s exons; a transcript FASTA alone uses the smaller index.";
 
 #[derive(Clone, Debug)]
 pub(crate) enum Pick {
@@ -40,6 +58,8 @@ pub(crate) enum Pick {
 pub(crate) enum ReferenceFile {
     Genome,
     Annotation,
+    /// The quick count only.
+    Transcripts,
 }
 
 impl ReferenceFile {
@@ -47,12 +67,13 @@ impl ReferenceFile {
         match self {
             Self::Genome => "Choose Genome FASTA…",
             Self::Annotation => "Choose GTF Annotation…",
+            Self::Transcripts => "Choose Transcript FASTA…",
         }
     }
 
-    fn accepts(self) -> fn(&str) -> bool {
+    pub(crate) fn accepts(self) -> fn(&str) -> bool {
         match self {
-            Self::Genome => |name| {
+            Self::Genome | Self::Transcripts => |name| {
                 let lower = name.to_ascii_lowercase();
                 let bare = lower.strip_suffix(".gz").unwrap_or(&lower);
                 [".fa", ".fasta", ".fna"]
@@ -80,21 +101,35 @@ pub(super) fn picker(page: &ReadsPage, a: &ReadsActions) -> Option<View> {
     let mut view = column().test_id("reads-reference-picker");
     if let Some(files) = &picker.custom {
         let name = page.reference_name;
+        let single_cell = page.reads.single_cell;
+        let chosen = |file: ReferenceFile, path: &Option<String>| {
+            row()
+                .child(button(file.button(), Pick::File(file), Kind::Plain, true))
+                .children(
+                    path.as_deref()
+                        .map(|path| t(words::file_name(path).to_owned())),
+                )
+        };
         view = view
             .child(bold("Your own reference"))
-            .child(muted("Single-cell counting needs a genome FASTA and a GTF annotation so it can count introns."))
+            .child(muted(if single_cell {
+                "Single-cell counting needs a genome FASTA and a GTF annotation so it can count introns."
+            } else {
+                BULK_FILES
+            }))
             .child(field(name, "Reference name").label("Reference name").test_id("reads-reference-name"))
-            .child(row()
-                .child(button(ReferenceFile::Genome.button(), Pick::File(ReferenceFile::Genome), Kind::Plain, true))
-                .children(files.genome.as_deref().map(|file| t(words::file_name(file).to_owned()))))
-            .child(row()
-                .child(button(ReferenceFile::Annotation.button(), Pick::File(ReferenceFile::Annotation), Kind::Plain, true))
-                .children(files.annotation.as_deref().map(|file| t(words::file_name(file).to_owned()))))
-            .children(page.reads.saving.then(|| muted("Checking the genome and annotation…")))
+            .child(chosen(ReferenceFile::Genome, &files.genome))
+            .children((!single_cell).then(|| chosen(ReferenceFile::Transcripts, &files.transcripts)))
+            .child(chosen(ReferenceFile::Annotation, &files.annotation))
+            .children(page.reads.saving.then(|| muted(if single_cell {
+                "Checking the genome and annotation…"
+            } else {
+                "Checking the files…"
+            })))
             .child(row()
                 .child(button("Cancel", Pick::Cancel, Kind::Plain, true))
                 .child(button("Use These Files", Pick::Apply, Kind::Primary,
-                    files.genome.is_some() && files.annotation.is_some() && !name.get().trim().is_empty())));
+                    files.complete(single_cell) && !name.get().trim().is_empty())));
     } else {
         view = view.child(bold("Choose a reference"));
         match &picker.catalog {
@@ -152,12 +187,13 @@ impl Workbench {
                         name,
                         genome,
                         annotation,
-                        ..
+                        transcripts,
                     }) => (
                         name,
                         Custom {
                             genome,
                             annotation: Some(annotation),
+                            transcripts,
                         },
                     ),
                     _ => (String::new(), Custom::default()),
@@ -217,12 +253,14 @@ impl Workbench {
                         match file {
                             ReferenceFile::Genome => custom.genome = Some(path),
                             ReferenceFile::Annotation => custom.annotation = Some(path),
+                            ReferenceFile::Transcripts => custom.transcripts = Some(path),
                         }
                         r.save_error = None;
                     } else {
                         r.save_error = Some(match file {
                             ReferenceFile::Genome => "Choose a genome FASTA file (.fa, .fasta or .fna, optionally gzipped).",
                             ReferenceFile::Annotation => "Choose a GTF annotation file (.gtf, optionally gzipped).",
+                            ReferenceFile::Transcripts => "Choose a transcript FASTA file (.fa, .fasta or .fna, optionally gzipped).",
                         }.into());
                     }
                 }
@@ -253,14 +291,16 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        let Some(files) = self
-            .guide
-            .reads
-            .with_untracked(|r| r.reference_picker.as_ref()?.custom.clone())
-        else {
+        let (single_cell, files) = self.guide.reads.with_untracked(|r| {
+            (
+                r.single_cell,
+                r.reference_picker.as_ref().and_then(|p| p.custom.clone()),
+            )
+        });
+        let Some(files) = files.filter(|files| files.complete(single_cell)) else {
             return;
         };
-        let (Some(genome), Some(annotation)) = (files.genome, files.annotation) else {
+        let Some(annotation) = files.annotation else {
             return;
         };
         let reference = ReadsReferenceInput::Files {
@@ -270,9 +310,10 @@ impl Workbench {
                 .get_untracked()
                 .trim()
                 .into(),
-            genome: Some(genome),
+            genome: files.genome,
             annotation,
-            transcripts: None,
+            // Single-cell counting reads the genome and the annotation.
+            transcripts: files.transcripts.filter(|_| !single_cell),
         };
         self.reads_update(|r| {
             r.saving = true;
@@ -280,7 +321,7 @@ impl Workbench {
         });
         let check = daemon.call::<ReadsReferenceCheck>(Call::CheckReadsReference {
             reference: reference.clone(),
-            single_cell: true,
+            single_cell,
         });
         let wb = self.clone();
         self.task(async move {

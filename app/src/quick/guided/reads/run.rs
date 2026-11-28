@@ -62,7 +62,6 @@ impl Workbench {
         }
         if !single_cell {
             self.pipeline_open(&analysis);
-            self.reads_list_species();
         }
         super::banners::follow(&crate::welcome::host_label(&self.host), &daemon);
         let state = daemon.call::<ReadsRunState>(Call::ReadsState {
@@ -753,16 +752,8 @@ impl Workbench {
                 self.reads_review();
             }
             Fix::TryAgain => self.reads_continue(),
-            Fix::Send => self.reads_send_open(),
             Fix::PickLeaveOut => self.reads_pick_leave_out(),
             Fix::CancelAsk => self.reads_update(|r| r.leave_out_asked = None),
-            Fix::SendStart => self.reads_send_start(),
-            Fix::SendCancel | Fix::SendStop => self.reads_send_stop(),
-            Fix::SendDetails => self.guide.reads.update(|r| {
-                if let Some(job) = r.send.as_mut().and_then(|s| s.job.as_mut()) {
-                    job.details = !job.details;
-                }
-            }),
             Fix::AskCleanup => {
                 if self.guide.reads.with_untracked(|r| r.cleanup.is_some()) {
                     self.reads_update(|r| r.cleanup_asked = true);

@@ -292,9 +292,16 @@ differs, this wins.
   background program's sentence and one way forward; a sample cut short
   fails while the others go on, and Leave Out a Sample… and Clean Up are
   asked in their rows. Your samples opens while the quick count runs.
-  Phase 3's screens (other organisms, your own reference files, Download
-  on This Mac and Send) are built but not drawn, and wait for Juanjose's
-  approval.
+  Juanjose approved phase 3's screens and wording as built on
+  2026-11-28 ([his answers](../design/fastq-bulk-plan.md#juanjoses-answers-on-the-built-phase-23-screens-2026-11-28),
+  questions 296 to 299): pills for Human, Mouse, Zebrafish, Rat and Your
+  Own Files, the Your reference card, and Download on This Mac and Send.
+  To share one way with single-cell, the quick count now uses
+  single-cell's approved phase 3 screens instead (below): Organism gains
+  Other…, which opens Choose a reference and Use Your Own Files… (for
+  the quick count also a transcript FASTA, with the genome or instead of
+  it), and Download on This Mac and Send is single-cell's transfer.
+  Which of the two both kinds keep waits for Juanjose's choice.
   The full pipeline (Juanjose, 2026-11-27,
   [the nf-core plan](../design/fastq-nfcore-plan.md)): on a server, Count
   the reads offers nf-core/rnaseq with nf-core's default settings as a

@@ -67,7 +67,6 @@ fn reads_actions() -> ReadsActions {
         confirm: Rc::new(|_| {}),
         next: Rc::new(|| {}),
         fix: Rc::new(|_| {}),
-        organism_act: Rc::new(|_| {}),
     }
 }
 
@@ -123,7 +122,6 @@ fn reads_page<'a>(
         fixed: guide.started(),
         rename,
         reference_name: signal(String::new()),
-        own_name: signal(String::new()),
     }
 }
 

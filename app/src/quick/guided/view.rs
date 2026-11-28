@@ -482,18 +482,8 @@ impl Workbench {
 
 /// The header's facts: the kind, the organism, how many samples.
 pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
-    header_facts_with(q, analysis, &[])
-}
-
-/// [`header_facts`], with the published references a FASTQ analysis may
-/// name before counting starts.
-pub fn header_facts_with(
-    q: &Quick,
-    analysis: &GuidedAnalysis,
-    species: &[sandhill_proto::ReadsReferenceSpecies],
-) -> String {
     // "Bulk RNA-seq · human, GENCODE 50 · 12 samples".
-    if let Some(reads) = reads::header_facts(analysis, species) {
+    if let Some(reads) = reads::header_facts(analysis) {
         let way = reads::pipeline::header_way(analysis)
             .map(|way| format!(" · {way}"))
             .unwrap_or_default();
@@ -2519,8 +2509,7 @@ fn reads_page_parts(
 }
 
 fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
-    let (organism, reference, tick, menu, done, cancel, sheet, confirm, next, fix, organism_act) = (
-        wb.clone(),
+    let (organism, reference, tick, menu, done, cancel, sheet, confirm, next, fix) = (
         wb.clone(),
         wb.clone(),
         wb.clone(),
@@ -2543,7 +2532,6 @@ fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
         confirm: std::rc::Rc::new(move |name| confirm.reads_confirm(name)),
         next: std::rc::Rc::new(move || next.reads_continue_from_reads()),
         fix: std::rc::Rc::new(move |action| fix.reads_fix(action)),
-        organism_act: std::rc::Rc::new(move |act| organism_act.reads_organism_act(act)),
     }
 }
 
@@ -2564,7 +2552,6 @@ fn reads_page_body(s: &Shown) -> View {
         fixed,
         rename: s.wb.guide.reads_text,
         reference_name: s.wb.guide.reads_reference_name,
-        own_name: s.wb.guide.reads_own_name,
     };
     reads::view::reads_body(&page, &reads_actions(&s.wb))
 }
@@ -2586,7 +2573,6 @@ fn reads_page_footer(s: &Shown) -> View {
         fixed,
         rename: s.wb.guide.reads_text,
         reference_name: s.wb.guide.reads_reference_name,
-        own_name: s.wb.guide.reads_own_name,
     };
     reads::view::reads_footer(&page, &reads_actions(&s.wb))
 }

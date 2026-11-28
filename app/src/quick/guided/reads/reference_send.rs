@@ -1,4 +1,6 @@
-//! Review and transfer the pinned files between a Mac and the counting device.
+//! Review and transfer the pinned files between a Mac and the counting
+//! device: Download on This Mac and Send, for single-cell and the quick
+//! count alike.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -40,9 +42,9 @@ pub(crate) enum Transfer {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SendReview {
-    server: ReadsReferenceSend,
-    mac: ReadsReferenceFetchPlan,
-    sources: Vec<String>,
+    pub(crate) server: ReadsReferenceSend,
+    pub(crate) mac: ReadsReferenceFetchPlan,
+    pub(crate) sources: Vec<String>,
 }
 
 impl SendReview {

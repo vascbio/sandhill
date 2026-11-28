@@ -63,8 +63,6 @@ pub struct Guide {
     /// Count the reads' Cores to use, as typed.
     pub reads_cores: Signal<String>,
     pub reads_cells_loaded: Signal<String>,
-    /// The name typed for a person's own reference in Your reads.
-    pub reads_own_name: Signal<String>,
 }
 
 impl Default for Guide {
@@ -92,7 +90,6 @@ impl Guide {
             reads_reference_name: signal(String::new()),
             reads_cores: signal(String::new()),
             reads_cells_loaded: signal(String::new()),
-            reads_own_name: signal(String::new()),
         }
     }
 }
@@ -392,16 +389,12 @@ fn explored(wb: &Workbench) -> AnyElement {
 /// chips, then the editor pane's buttons.
 fn header(wb: &Workbench) -> View {
     let p = palette();
-    let species = wb.guide.reads.with(|r| r.species.clone());
     let (facts, files) = wb
         .with_quick(|q| {
             if let Some(analysis) = &q.analysis
                 && let Some(chips) = crate::quick::guided::reads::header_chips(analysis)
             {
-                (
-                    crate::quick::guided::view::header_facts_with(q, analysis, &species),
-                    chips,
-                )
+                (crate::quick::guided::view::header_facts(q, analysis), chips)
             } else if let Some(analysis) = &q.analysis {
                 (
                     crate::quick::guided::view::header_facts(q, analysis),

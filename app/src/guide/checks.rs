@@ -40,17 +40,19 @@
 //!   human|mouse`, `reads-tick N on|off` (from 1; `all` for the header's),
 //!   `reads-rename N NAME`, `reads-confirm` (every guess), Count the
 //!   reads' `reads-change` (Change… or Hide Choices), `reads-cores N`
-//!   (typed), and phase 2 and 3's `reads-organism own|SPECIES` (Your Own
-//!   Files, an Ensembl species such as danio_rerio), `reads-own-name NAME`,
-//!   `reads-own-choose annotation|genome|transcripts` (after `pick PATH`),
-//!   `reads-own-use`, `reads-own-cancel`, `reads-go-on SAMPLE`,
+//!   (typed), and phase 2 and 3's `reads-organism other|own|SPECIES`
+//!   (Other…, Use Your Own Files… or an Ensembl species such as
+//!   danio_rerio), `reads-own-name NAME`, `reads-own-choose
+//!   genome|transcripts|annotation` (after `pick PATH`), `reads-own-use`
+//!   (Use These Files), `reads-own-cancel`, `reads-go-on SAMPLE`,
 //!   `reads-dont-count SAMPLE`, `reads-go-on-all`, `reads-open-reads`
 //!   (Choose the Files in Your Reads, Change the Organism…),
 //!   `reads-smaller` (Use the Smaller Index), `reads-try-again`,
 //!   `reads-leave-out` (asks in the row), `reads-leave-out-confirm`,
 //!   `reads-ask-cancel`, `reads-clean` (asks in the row),
 //!   `reads-clean-confirm`, `reads-clean-cancel`, `reads-send` (Download on
-//!   This Mac and Send's review), `reads-send-run`, `reads-send-stop`;
+//!   This Mac and Send's review), `reads-send-run` (Download and Send or
+//!   Send Files), `reads-send-stop`;
 //!   and `reads-cores N`
 //!   (typed), `reads-keep on|off`, `reads-apply`, `reads-review` (Set Up
 //!   and Count), `reads-allow on|off` (the login node's tick),
@@ -499,42 +501,41 @@ fn pipeline(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, Stri
 /// The FASTQ steps' commands, each doing what its click does.
 fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
     use crate::quick::guided::reads::cells::Fix;
+    use crate::quick::guided::reads::reference_send::TransferAction;
+    use crate::quick::guided::reads::references::Pick;
     let on = || match arg {
         "on" => Ok(true),
         "off" => Ok(false),
         _ => Err(format!("{cmd} on|off")),
     };
     match cmd {
-        "reads-organism" => {
-            use crate::quick::guided::reads::organisms::{OrganismAct, Pick};
-            match arg {
-                "human" => wb.reads_set_organism(sandhill_proto::ReadsOrganism::Human),
-                "mouse" => wb.reads_set_organism(sandhill_proto::ReadsOrganism::Mouse),
-                "" => return Err("reads-organism human|mouse|own|SPECIES".into()),
-                "own" => wb.reads_organism_act(OrganismAct::Pick(Pick::Own)),
-                species => {
-                    wb.reads_organism_act(OrganismAct::Pick(Pick::Ensembl(species.to_string())))
-                }
+        "reads-organism" => match arg {
+            "human" => wb.reads_set_organism(sandhill_proto::ReadsOrganism::Human),
+            "mouse" => wb.reads_set_organism(sandhill_proto::ReadsOrganism::Mouse),
+            "" => return Err("reads-organism human|mouse|other|own|SPECIES".into()),
+            // Other…: Choose a reference.
+            "other" => wb.reads_reference_pick(Pick::Open),
+            // Other…, then Use Your Own Files….
+            "own" => {
+                wb.reads_reference_pick(Pick::Open);
+                wb.reads_reference_pick(Pick::OwnFiles);
             }
-        }
+            species => wb.reads_reference_pick(Pick::Published(species.to_string())),
+        },
         // FASTQ phase 3: your own reference files (a `pick PATH` first
         // answers the chooser).
-        "reads-own-name" => wb.guide.reads_own_name.set(arg.to_string()),
+        "reads-own-name" => wb.guide.reads_reference_name.set(arg.to_string()),
         "reads-own-choose" => {
-            use crate::quick::guided::reads::organisms::{OrganismAct, Part};
-            wb.reads_organism_act(OrganismAct::Choose(match arg {
-                "annotation" => Part::Annotation,
-                "genome" => Part::Genome,
-                "transcripts" => Part::Transcripts,
-                _ => return Err("reads-own-choose annotation|genome|transcripts".into()),
+            use crate::quick::guided::reads::references::ReferenceFile;
+            wb.reads_reference_pick(Pick::File(match arg {
+                "genome" => ReferenceFile::Genome,
+                "transcripts" => ReferenceFile::Transcripts,
+                "annotation" => ReferenceFile::Annotation,
+                _ => return Err("reads-own-choose genome|transcripts|annotation".into()),
             }));
         }
-        "reads-own-use" => {
-            wb.reads_organism_act(crate::quick::guided::reads::organisms::OrganismAct::Use)
-        }
-        "reads-own-cancel" => {
-            wb.reads_organism_act(crate::quick::guided::reads::organisms::OrganismAct::Cancel)
-        }
+        "reads-own-use" => wb.reads_reference_pick(Pick::Apply),
+        "reads-own-cancel" => wb.reads_reference_pick(Pick::Cancel),
         // FASTQ phase 2: the quick check's answers, the failures' ways
         // forward, Leave Out a Sample… and Clean Up.
         "reads-go-on" | "reads-dont-count" => {
@@ -573,9 +574,9 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
         "reads-clean" => wb.reads_fix(Fix::AskCleanup),
         "reads-clean-confirm" => wb.reads_fix(Fix::Clean),
         "reads-clean-cancel" => wb.reads_fix(Fix::CancelCleanup),
-        "reads-send" => wb.reads_fix(Fix::Send),
-        "reads-send-run" => wb.reads_fix(Fix::SendStart),
-        "reads-send-stop" => wb.reads_fix(Fix::SendStop),
+        "reads-send" => wb.reads_fix(Fix::Transfer(TransferAction::Open)),
+        "reads-send-run" => wb.reads_fix(Fix::Transfer(TransferAction::Start)),
+        "reads-send-stop" => wb.reads_fix(Fix::Transfer(TransferAction::Stop)),
         "reads-tick" => {
             let (which, state) = arg.split_once(' ').ok_or("reads-tick N|all on|off")?;
             let state = match state {

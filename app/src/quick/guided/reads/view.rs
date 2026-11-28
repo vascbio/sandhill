@@ -183,9 +183,8 @@ pub struct ReadsPage<'a> {
     pub fixed: bool,
     /// The name being typed for the row being renamed.
     pub rename: Signal<String>,
-    pub reference_name: Signal<String>,
     /// The name typed for your own reference.
-    pub own_name: Signal<String>,
+    pub reference_name: Signal<String>,
 }
 
 /// What Your reads' buttons do.
@@ -204,8 +203,6 @@ pub struct ReadsActions {
     pub next: Act,
     /// The quick check's answers: Don't Count, Go On, Change Files….
     pub(crate) fix: Rc<dyn Fn(cells::Fix)>,
-    /// The Organism row's pills and your own reference's card (bulk).
-    pub organism_act: Rc<dyn Fn(super::organisms::OrganismAct)>,
 }
 
 /// The checks above the table.
@@ -701,53 +698,33 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
                 widgets::enabled(pl, false)
             }
         };
-        if page.reads.single_cell {
-            row()
-                .child(t("Organism"))
-                .child(
-                    view()
-                        .flex_row()
-                        .gap(px(look::GAP_2))
-                        .child(pick(ReadsOrganism::Human, "Human"))
-                        .child(pick(ReadsOrganism::Mouse, "Mouse"))
-                        .child({
-                            let choose = a.reference.clone();
-                            let other = pill(
-                                "Other…",
-                                page.selection.organism == ReadsOrganism::Other,
-                                move || choose(references::Pick::Open),
-                            )
-                            .test_id("reads-organism-other");
-                            if usable {
-                                other
-                            } else {
-                                widgets::enabled(other, false)
-                            }
-                        }),
-                )
-                .child(line(words::ORGANISM_LINE, p.muted))
-        } else {
-            super::organisms::organism_row(
-                page.selection,
-                &page.reads.species,
-                page.reads.own.is_some(),
-                usable,
-                &a.organism_act,
+        // Other… opens the published species and your own files, for
+        // single-cell and the quick count alike (`references`).
+        let other = {
+            let choose = a.reference.clone();
+            let other = pill(
+                "Other…",
+                page.selection.organism == ReadsOrganism::Other,
+                move || choose(references::Pick::Open),
             )
-        }
-    };
-    let own = if page.reads.single_cell {
-        None
-    } else if let Some(own) = &page.reads.own {
-        Some(super::organisms::own_card(
-            own,
-            page.own_name,
-            &page.device,
-            usable,
-            &a.organism_act,
-        ))
-    } else {
-        super::organisms::own_summary(page.selection, usable, &a.organism_act)
+            .test_id("reads-organism-other");
+            if usable {
+                other
+            } else {
+                widgets::enabled(other, false)
+            }
+        };
+        row()
+            .child(t("Organism"))
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(look::GAP_2))
+                    .child(pick(ReadsOrganism::Human, "Human"))
+                    .child(pick(ReadsOrganism::Mouse, "Mouse"))
+                    .child(other),
+            )
+            .child(line(words::ORGANISM_LINE, p.muted))
     };
     let state = page
         .reads
@@ -817,11 +794,9 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
             page.selection
                 .reference
                 .as_ref()
-                .filter(|_| page.reads.single_cell)
                 .map(|reference| muted(format!("Reference · {}", words::choice_name(reference)))),
         )
         .children(references::picker(page, a))
-        .children(own)
         .child(lay)
         .children(matching.as_ref().and_then(|m| matching_box(page, a, m)))
         .children(set_aside(page));
@@ -1952,9 +1927,6 @@ fn stopped(page: &CountPage, a: &CountActions, mut body: View) -> View {
     }
     if let Some(failed) = &run {
         body = body.child(super::failures::run_block(failed, &a.fix, on));
-    }
-    if let Some(sending) = &page.reads.send {
-        body = body.child(super::send::sending_view(sending, &page.device, &a.fix));
     }
     body = body.children(review(page, a));
     body = sample_failures(page, a, body, state, None);

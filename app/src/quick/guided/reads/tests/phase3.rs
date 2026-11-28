@@ -1,18 +1,19 @@
 //! FASTQ phase 3 without a window (`docs/design/fastq-bulk-plan.md`,
-//! section 4; not drawn): zebrafish and rat from Ensembl, your own
-//! reference files and their check, Download on This Mac and Send, and the
-//! reference on another disk.
+//! section 4): the quick count shares single-cell's phase 3 screens.
+//! Other… opens zebrafish and rat from Ensembl and Use Your Own Files…,
+//! which for the quick count also takes a transcript FASTA. Download on
+//! This Mac and Send is single-cell's transfer. The reference can sit on
+//! another disk.
 
 use super::*;
 use sandhill_proto::{
-    GuidedAnalysis, ReadsAction, ReadsFailure, ReadsFailureKind, ReadsReferenceCheck,
-    ReadsReferenceFetchPlan, ReadsReferenceFile, ReadsReferenceInput, ReadsReferenceOrigin,
-    ReadsReferenceRole, ReadsReferenceSend, ReadsReferenceSendFile, ReadsReferenceSpecies,
-    ReadsReferenceUsed,
+    GuidedAnalysis, ReadsAction, ReadsFailure, ReadsFailureKind, ReadsReferenceFetchPlan,
+    ReadsReferenceFile, ReadsReferenceInput, ReadsReferenceOrigin, ReadsReferenceRole,
+    ReadsReferenceSend, ReadsReferenceSendFile, ReadsReferenceSpecies, ReadsReferenceUsed,
 };
 
-use super::super::organisms::{self, OwnReference, Pick};
-use super::super::send::{self, Review, Sending, Stage};
+use super::super::reference_send::{SendReview, Transfer};
+use super::super::references::{BULK_FILES, Custom, Picker, ReferenceFile};
 
 fn species() -> Vec<ReadsReferenceSpecies> {
     let gencode =
@@ -29,7 +30,11 @@ fn species() -> Vec<ReadsReferenceSpecies> {
         organism: ReadsOrganism::Other,
         species: id.into(),
         name: name.into(),
-        scientific_name: String::new(),
+        scientific_name: {
+            let mut words = id.replace('_', " ");
+            words[..1].make_ascii_uppercase();
+            words
+        },
         provider: "Ensembl".into(),
         release: "116".into(),
         genome: genome.into(),
@@ -156,133 +161,133 @@ fn own_selection() -> ReadsSelection {
     s
 }
 
-fn guide_with(species: Vec<ReadsReferenceSpecies>) -> ReadsGuide {
+fn picking(custom: Option<Custom>, single_cell: bool) -> ReadsGuide {
     ReadsGuide {
-        species,
+        single_cell,
+        reference_picker: Some(Picker {
+            catalog: Some(Ok(species())),
+            custom,
+        }),
         ..Default::default()
     }
 }
 
+fn transcripts_only() -> Custom {
+    Custom {
+        annotation: Some("/data/refs/annotation.gtf".into()),
+        transcripts: Some("/data/refs/transcripts.fa".into()),
+        genome: None,
+    }
+}
+
 #[test]
-fn the_organism_row_offers_the_published_species_and_your_own_files() {
-    let list = species();
-    let labels: Vec<String> = organisms::choices(&list)
-        .into_iter()
-        .map(|(_, label)| label)
-        .collect();
-    assert_eq!(
-        labels,
-        ["Human", "Mouse", "Zebrafish", "Rat", "Your Own Files"]
-    );
-    assert_eq!(
-        organisms::organism_line(&list, false),
-        "It picks the reference: GENCODE 50 for human, M39 for mouse, Ensembl 116 for zebrafish and rat."
-    );
-    // Before the list is read (or from an older background program): as drawn.
-    assert_eq!(
-        organisms::organism_line(&[], false),
-        "It picks the reference: GENCODE 50 for human, M39 for mouse."
-    );
-    assert_eq!(
-        organisms::picked(&fish_selection(), false),
-        Pick::Ensembl("danio_rerio".into())
-    );
-    assert_eq!(organisms::picked(&own_selection(), false), Pick::Own);
-    assert_eq!(organisms::picked(&run42(), true), Pick::Own);
-    assert!(organisms::is_gtf("/x/a.GTF.gz") && !organisms::is_gtf("/x/a.gff3"));
-    assert!(organisms::is_fasta("/x/genome.fna.gz") && organisms::is_fasta("/x/t.fa"));
-    // Your own files need a name, an annotation and a genome or transcripts.
-    let mut own = OwnReference::default();
-    assert!(own.input("Tiny").is_none());
-    own.annotation = Some("/x/a.gtf".into());
-    assert!(own.input("Tiny").is_none());
-    own.transcripts = Some("/x/t.fa".into());
-    assert!(own.input("  ").is_none());
-    assert!(own.input("Tiny").is_some());
+fn your_own_files_need_an_annotation_and_a_genome_or_for_bulk_transcripts() {
+    let mut files = Custom::default();
+    assert!(!files.complete(false) && !files.complete(true));
+    files.annotation = Some("/x/a.gtf".into());
+    assert!(!files.complete(false));
+    files.transcripts = Some("/x/t.fa".into());
+    // The quick count takes a transcript FASTA alone; single-cell counting
+    // needs the genome to count introns.
+    assert!(files.complete(false) && !files.complete(true));
+    files.genome = Some("/x/g.fa".into());
+    assert!(files.complete(false) && files.complete(true));
+    let gtf = ReferenceFile::Annotation.accepts();
+    assert!(gtf("/x/a.GTF.gz") && !gtf("/x/a.gff3"));
+    let fasta = ReferenceFile::Transcripts.accepts();
+    assert!(fasta("/x/genome.fna.gz") && fasta("/x/t.fa") && !fasta("/x/a.gtf"));
 }
 
 #[component]
 fn Organisms() -> impl IntoElement {
-    let fish = fish_selection();
-    let own = own_selection();
-    let mut choosing = guide_with(species());
-    choosing.own = Some(OwnReference {
-        annotation: Some("/data/refs/annotation.gtf".into()),
-        transcripts: Some("/data/refs/transcripts.fa".into()),
-        check: Some(Ok(ReadsReferenceCheck {
-            files: Vec::new(),
-            transcripts: Some(12_345),
-            genes: Some(2_345),
-            problems: Vec::new(),
-        })),
-        ..Default::default()
-    });
-    let mut problems = guide_with(species());
-    problems.own = Some(OwnReference {
-        annotation: Some("/data/refs/annotation.gtf".into()),
-        genome: Some("/data/refs/genome.fa".into()),
-        check: Some(Ok(ReadsReferenceCheck {
-            files: Vec::new(),
-            transcripts: Some(12_345),
-            genes: Some(2_345),
-            problems: vec!["The genome's sequence names don't match the annotation's.".into()],
-        })),
-        ..Default::default()
-    });
-    let mut empty = guide_with(species());
-    empty.own = Some(OwnReference::default());
+    let mut checking = picking(Some(transcripts_only()), false);
+    checking.saving = true;
     view()
-        .child(reads_drawing("fish", &fish, &guide_with(species()), false))
-        .child(reads_drawing("choosing", &run42(), &choosing, false))
-        .child(reads_drawing("problems", &run42(), &problems, false))
-        .child(reads_drawing("empty", &run42(), &empty, false))
-        .child(reads_drawing("own", &own, &guide_with(species()), false))
+        .child(reads_drawing(
+            "plain",
+            &run42(),
+            &ReadsGuide::default(),
+            false,
+        ))
+        .child(reads_drawing(
+            "list",
+            &run42(),
+            &picking(None, false),
+            false,
+        ))
+        .child(reads_drawing(
+            "own-files",
+            &run42(),
+            &picking(Some(transcripts_only()), false),
+            false,
+        ))
+        .child(reads_drawing("checking", &run42(), &checking, false))
+        .child(reads_drawing(
+            "cell-files",
+            &run42(),
+            &picking(Some(Custom::default()), true),
+            false,
+        ))
+        .child(reads_drawing(
+            "fish",
+            &fish_selection(),
+            &ReadsGuide::default(),
+            false,
+        ))
+        .child(reads_drawing(
+            "own",
+            &own_selection(),
+            &ReadsGuide::default(),
+            false,
+        ))
 }
 
 #[test]
-fn your_reads_chooses_a_species_or_your_own_files() {
+fn other_opens_the_published_species_and_your_own_files() {
     let mut app = headless::<Organisms>(9000.0);
-    app.wait_for_within("id:fish >> text:Your reads", LIMIT)
+    app.wait_for_within("id:plain >> text:Your reads", LIMIT)
         .unwrap();
+    // The quick count's Organism row is single-cell's: Human, Mouse, Other….
+    assert!(has(&app, "id:plain >> id:reads-organism-other"));
+    assert!(!has(&app, "id:plain >> id:reads-reference-picker"));
     for (id, words) in [
-        ("fish", "Zebrafish"),
-        ("fish", "Rat"),
-        ("fish", "Your Own Files"),
+        ("plain", "Other…"),
         (
-            "fish",
-            "It picks the reference: GENCODE 50 for human, M39 for mouse, Ensembl 116 for zebrafish and rat.",
+            "plain",
+            "It picks the reference: GENCODE 50 for human, M39 for mouse.",
         ),
-        ("choosing", "Your reference"),
-        ("choosing", "Annotation (GTF)"),
-        ("choosing", "annotation.gtf"),
-        ("choosing", "Genome (FASTA)"),
-        ("choosing", "None chosen"),
-        ("choosing", "transcripts.fa"),
-        ("choosing", "12,345 transcripts in 2,345 genes."),
-        ("choosing", "Use These Files"),
+        ("list", "Choose a reference"),
+        ("list", "Zebrafish"),
+        ("list", "Danio rerio · Ensembl 116 (GRCz11)"),
+        ("list", "Rat"),
+        ("list", "Rattus norvegicus · Ensembl 116 (GRCr8)"),
+        ("list", "Use Your Own Files…"),
+        ("own-files", "Your own reference"),
+        ("own-files", BULK_FILES),
+        ("own-files", "Choose Genome FASTA…"),
+        ("own-files", "Choose Transcript FASTA…"),
+        ("own-files", "transcripts.fa"),
+        ("own-files", "Choose GTF Annotation…"),
+        ("own-files", "annotation.gtf"),
+        ("own-files", "Use These Files"),
+        ("checking", "Checking the files…"),
         (
-            "choosing",
-            "It uses your own annotation and genome or transcripts.",
+            "cell-files",
+            "Single-cell counting needs a genome FASTA and a GTF annotation so it can count introns.",
         ),
-        (
-            "problems",
-            "The genome's sequence names don't match the annotation's.",
-        ),
-        (
-            "own",
-            "Your reference Tiny reference: annotation.gtf, transcripts.fa.",
-        ),
-        ("own", "Change Files…"),
+        ("fish", "Reference · Danio rerio"),
+        ("own", "Reference · Tiny reference"),
     ] {
         assert!(
             has(&app, &format!("id:{id} >> text:{words}")),
             "{id}: {words}"
         );
     }
-    assert!(has(&app, "id:fish >> id:reads-organism-danio_rerio"));
-    assert!(has(&app, "id:choosing >> id:reads-own-card"));
-    assert!(!has(&app, "id:fish >> id:reads-own-card"));
-    assert!(has(&app, "id:own >> id:reads-own-summary"));
+    // Human and mouse stay pills, not rows in the list.
+    assert!(!has(&app, "id:list >> text:/· GENCODE/"));
+    // Single-cell's form is as before: no transcript FASTA.
+    assert!(!has(&app, "id:cell-files >> text:Choose Transcript FASTA…"));
+    assert!(!has(&app, &format!("id:cell-files >> text:{BULK_FILES}")));
 }
 
 #[component]
@@ -386,7 +391,7 @@ fn counting_names_the_ensembl_species_or_your_reference() {
         ),
         (
             "own-review",
-            "Your reference Tiny reference: Sandhill copies the transcripts and the annotation, 1.2 MB, into its reference folder and checks them.",
+            "Tiny reference · Your files: Sandhill copies the transcripts and the annotation, 1.2 MB, into its reference folder and checks them.",
         ),
         (
             "own-review",
@@ -406,7 +411,7 @@ fn counting_names_the_ensembl_species_or_your_reference() {
 }
 
 #[test]
-fn the_header_and_lines_name_every_reference() {
+fn the_header_and_lines_name_every_reference_as_single_cell_does() {
     let used = fish_reference(ReadsIndex::Small);
     assert_eq!(words::release_name(&used), "Ensembl 116");
     assert_eq!(
@@ -418,6 +423,7 @@ fn the_header_and_lines_name_every_reference() {
         "Zebrafish reference Ensembl 116: ready, built today (smaller index)."
     );
     let own = own_reference();
+    assert_eq!(words::reference_title(&own), "Tiny reference · Your files");
     assert_eq!(
         words::reference_ready(&own, None, "2026-11-28"),
         "Tiny reference reference SHA-256 0123456789ab: ready (smaller index)."
@@ -441,30 +447,41 @@ fn the_header_and_lines_name_every_reference() {
         report_file: None,
         report_sha256: None,
     };
+    let facts = |a: &GuidedAnalysis| super::super::header_facts(a);
+    assert_eq!(facts(&analysis).as_deref(), Some("Danio rerio · 6 samples"));
+    analysis.reads.as_mut().unwrap().reference = Some(used);
     assert_eq!(
-        super::super::header_facts(&analysis, &species()).as_deref(),
-        Some("zebrafish, Ensembl 116 · 6 samples")
+        facts(&analysis).as_deref(),
+        Some("Zebrafish, Ensembl 116 · 6 samples")
     );
-    analysis.reads.as_mut().unwrap().selection = own_selection();
+    let reads = analysis.reads.as_mut().unwrap();
+    reads.selection = own_selection();
+    reads.reference = None;
     assert_eq!(
-        super::super::header_facts(&analysis, &species()).as_deref(),
-        Some("Tiny reference, your files · 12 samples")
+        facts(&analysis).as_deref(),
+        Some("Tiny reference · 12 samples")
+    );
+    analysis.reads.as_mut().unwrap().reference = Some(own);
+    assert_eq!(
+        facts(&analysis).as_deref(),
+        Some("Tiny reference, SHA-256 0123456789ab · 12 samples")
     );
 }
 
-// ---- Download on This Mac and Send ----------------------------------------------
+// ---- Download on This Mac and Send: single-cell's transfer -----------------------
 
-fn send_review(received: u64) -> Review {
+fn send_review(received: u64) -> SendReview {
     let mut gencode = plan(128 * GIB, 32, ReadsIndex::Full).reference.reference;
     gencode.folder = "/home/someone/.sandhill/references/human-50/full-salmon-2.12.0".into();
     let mut local = gencode.clone();
     local.folder = "/Users/someone/.sandhill/references/human-50/full-salmon-2.12.0".into();
-    Review {
+    let genome = "GRCh38.primary_assembly.genome.fa.gz";
+    SendReview {
         server: ReadsReferenceSend {
             reference: gencode,
             barcode_kits: Vec::new(),
             files: vec![ReadsReferenceSendFile {
-                name: "GRCh38.primary_assembly.genome.fa.gz".into(),
+                name: genome.into(),
                 bytes: 1_157_912_228,
                 received,
                 ready: false,
@@ -474,7 +491,7 @@ fn send_review(received: u64) -> Review {
                 purposes: Vec::new(),
                 free_bytes: 400_000_000_000,
                 reserve_bytes: 20_000_000_000,
-                needed_bytes: 23_000_000_000,
+                needed_bytes: 1_157_912_228 - received,
                 enough: true,
             },
         },
@@ -493,96 +510,113 @@ fn send_review(received: u64) -> Review {
             },
             problems: Vec::new(),
         },
+        sources: vec![genome.into()],
     }
 }
 
-fn sending(stage: Stage, review: Review) -> Sending {
-    Sending {
-        stage,
-        review: Some(review),
-        error: None,
-        job: None,
-        sent: 640_000_000,
-        total: 1_157_912_228,
-        stopper: Default::default(),
+/// A server that couldn't reach GENCODE, as the background program says.
+fn offline() -> ReadsRunState {
+    let mut state = counting(ReadsStage::Failed);
+    state.completed_samples = 0;
+    state.failures = vec![ReadsFailure {
+        kind: ReadsFailureKind::Network,
+        sample: None,
+        file: None,
+        message: "This device couldn't reach GENCODE (ftp.ebi.ac.uk).".into(),
+        advice: String::new(),
+        actions: vec![ReadsAction::TryAgain, ReadsAction::DownloadAndSend],
+    }];
+    state.can_continue = true;
+    state
+}
+
+fn sending(transfer: Transfer) -> ReadsGuide {
+    ReadsGuide {
+        reference_transfer: Some(transfer),
+        ..with_state(offline())
     }
 }
 
 #[component]
 fn Send() -> impl IntoElement {
-    let failed = || {
-        let mut state = counting(ReadsStage::Failed);
-        state.completed_samples = 0;
-        state.failures = vec![ReadsFailure {
-            kind: ReadsFailureKind::Network,
-            sample: None,
-            file: None,
-            message: "This device couldn't reach GENCODE (ftp.ebi.ac.uk).".into(),
-            advice: String::new(),
-            actions: vec![ReadsAction::TryAgain, ReadsAction::DownloadAndSend],
-        }];
-        state.can_continue = true;
-        state
-    };
-    let mut review = with_state(failed());
-    review.send = Some(sending(Stage::Review, send_review(400_000_000)));
-    let mut sent = with_state(failed());
-    sent.send = Some(sending(Stage::Sending, send_review(0)));
-    let mut wrong = with_state(failed());
-    let mut refused = sending(Stage::Review, send_review(0));
-    refused.review.as_mut().unwrap().mac.space.enough = false;
-    refused.review.as_mut().unwrap().mac.space.free_bytes = 21_000_000_000;
-    refused.error = Some(
-        "The server needs more free space at /home. Change its reference folder or free some space."
-            .into(),
-    );
-    wrong.send = Some(refused);
+    let mut short = send_review(0);
+    short.server.space.enough = false;
     view()
-        .child(count_drawing("send-review", &review, false, false))
-        .child(count_drawing("sending", &sent, false, false))
-        .child(count_drawing("send-refused", &wrong, false, false))
+        .child(count_drawing(
+            "offline",
+            &with_state(offline()),
+            false,
+            false,
+        ))
+        .child(count_drawing(
+            "send-review",
+            &sending(Transfer::Review(Box::new(send_review(400_000_000)))),
+            false,
+            false,
+        ))
+        .child(count_drawing(
+            "send-short",
+            &sending(Transfer::Review(Box::new(short))),
+            false,
+            false,
+        ))
+        .child(count_drawing(
+            "sending",
+            &sending(Transfer::Sending {
+                received: 640_000_000,
+                bytes: 1_157_912_228,
+                stopping: false,
+            }),
+            false,
+            false,
+        ))
+        .child(count_drawing(
+            "sent",
+            &sending(Transfer::Ready),
+            false,
+            false,
+        ))
 }
 
 #[test]
-fn download_on_this_mac_and_send_is_reviewed_then_sent() {
+fn download_on_this_mac_and_send_is_single_cells_transfer() {
     let mut app = headless::<Send>(6000.0);
-    app.wait_for_within("id:send-review >> text:Count the reads", LIMIT)
+    app.wait_for_within("id:offline >> text:Count the reads", LIMIT)
         .unwrap();
+    // The failure offers it on a server; it opens the transfer in place.
+    assert!(has(&app, "id:offline >> id:reads-send"));
+    assert!(!has(&app, "id:offline >> id:reads-reference-transfer"));
+    for id in ["send-review", "send-short", "sending", "sent"] {
+        assert!(has(
+            &app,
+            &format!("id:{id} >> id:reads-reference-transfer")
+        ));
+    }
     for (id, words) in [
+        ("offline", "Download on This Mac and Send"),
+        ("send-review", "This Mac · 1.2 GB to download · 412 GB free"),
+        ("send-review", "Server · 758 MB left to send · 400 GB free"),
         (
             "send-review",
-            "Download the human reference (GENCODE 50) on this Mac, then send it to lab-server.",
-        ),
-        (
-            "send-review",
-            "1.2 GB from GENCODE (ftp.ebi.ac.uk) into /Users/someone/.sandhill/references, checked against GENCODE’s checksums.",
-        ),
-        ("send-review", "412 GB free on /: this needs about 1.2 GB."),
-        (
-            "send-review",
-            "1.2 GB sent over the open connection into /home/someone/.sandhill/references. lab-server checks the files, then builds its own index when counting goes on. 400 MB are there already; sending picks up from there.",
+            "GRCh38.primary_assembly.genome.fa.gz · 1.2 GB",
         ),
         ("send-review", "Download and Send"),
         (
-            "sending",
-            "Sending the human reference to lab-server: 640 MB of 1.2 GB",
+            "send-short",
+            "The server needs more free space to receive the files.",
         ),
-        ("sending", "Stop"),
+        ("send-short", "Choose Another Folder…"),
+        ("sending", "Sending to the server · 640 MB of 1.2 GB"),
+        ("sending", "Stop Sending"),
         (
-            "send-refused",
-            "This Mac has 21.0 GB free on /; this needs about 1.2 GB, and Sandhill keeps 20.0 GB free.",
+            "sent",
+            "The server checked the files. It will use them when counting continues.",
         ),
-        (
-            "send-refused",
-            "The server needs more free space at /home. Change its reference folder or free some space.",
-        ),
+        ("sent", "Continue Counting"),
     ] {
         assert!(
             has(&app, &format!("id:{id} >> text:{words}")),
             "{id}: {words}"
         );
     }
-    assert!(has(&app, "id:send-review >> id:reads-send-run"));
-    assert!(has(&app, "id:send-review >> id:reads-send"));
-    assert_eq!(send::verb(&send_review(0)), "Download and Send");
 }

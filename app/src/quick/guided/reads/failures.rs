@@ -32,7 +32,8 @@ pub enum Remedy {
     FreeSpace,
     Repair,
     TryAgain,
-    /// Download on This Mac and Send, on a server only.
+    /// Download on This Mac and Send, on a server only: single-cell's
+    /// transfer (`reference_send`).
     Send,
     ReferenceFolder,
     Organism,
@@ -48,7 +49,7 @@ impl Remedy {
             Remedy::FreeSpace => "Free Up Space",
             Remedy::Repair => "Check and Repair",
             Remedy::TryAgain => "Try Again",
-            Remedy::Send => "Download on This Mac and Send",
+            Remedy::Send => super::reference_send::DOWNLOAD_AND_SEND,
             Remedy::ReferenceFolder => "Change…",
             Remedy::Organism => "Change the Organism…",
             Remedy::LeaveOut => "Leave Out a Sample…",
@@ -76,7 +77,7 @@ impl Remedy {
             Remedy::FreeSpace => Fix::Space,
             Remedy::Repair => Fix::RepairTools,
             Remedy::TryAgain => Fix::TryAgain,
-            Remedy::Send => Fix::Send,
+            Remedy::Send => Fix::Transfer(super::reference_send::TransferAction::Open),
             Remedy::ReferenceFolder => Fix::ReferenceFolder,
             Remedy::Organism => Fix::Organism,
             Remedy::LeaveOut => Fix::PickLeaveOut,

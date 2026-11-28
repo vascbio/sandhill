@@ -113,14 +113,6 @@ pub fn lower_first(s: &str) -> String {
     }
 }
 
-pub fn capital_first(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
-        None => String::new(),
-    }
-}
-
 /// The release Sandhill pins for an organism, before a review says it.
 pub fn pinned_release(organism: ReadsOrganism) -> &'static str {
     match organism {
@@ -747,8 +739,9 @@ pub fn reference_lines(plan: &ReadsPlan, built_on: Option<&str>) -> Vec<String> 
             parts_named(&r.files),
             decimal_size(r.download_bytes)
         ),
-        ReadsReferenceOrigin::Files { name, .. } => format!(
-            "Your reference {name}: Sandhill copies {}, {}, into its reference folder and checks them.",
+        ReadsReferenceOrigin::Files { .. } => format!(
+            "{}: Sandhill copies {}, {}, into its reference folder and checks them.",
+            reference_title(used),
             parts_named(&r.files),
             decimal_size(r.copy_bytes)
         ),
