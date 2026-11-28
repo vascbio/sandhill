@@ -270,6 +270,14 @@ fn attempt(
     result
 }
 
+/// No R for the figures unless a check asks for it.
+fn quiet() -> Watch {
+    Watch {
+        rscript: run::Rscript::None,
+        ..Watch::default()
+    }
+}
+
 fn state(project: &Path) -> sandhill_proto::PipelineRunState {
     super::state::state(project, None, false).unwrap()
 }
@@ -278,7 +286,7 @@ fn state(project: &Path) -> sandhill_proto::PipelineRunState {
 fn a_full_run_hands_over_rounded_counts_and_read_quality() {
     let mut fixture = standin("success");
     let stop = AtomicBool::new(false);
-    attempt(&mut fixture, false, &stop, &Watch::default()).unwrap();
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
     let project = &fixture.project;
     let state = state(project);
     assert_eq!(state.stage, PipelineStage::Done, "{state:#?}");
@@ -411,7 +419,7 @@ fn a_stopped_run_continues_and_reuses_finished_steps() {
             None
         })
     };
-    let result = attempt(&mut fixture, false, &stop, &Watch::default());
+    let result = attempt(&mut fixture, false, &stop, &quiet());
     assert!(result.is_err());
     let during = watcher.join().unwrap().expect("treated3 started aligning");
     assert_eq!(during, PipelineSampleStage::Aligning);
@@ -423,7 +431,7 @@ fn a_stopped_run_continues_and_reuses_finished_steps() {
 
     use_scenario(&project, "success");
     let stop = AtomicBool::new(false);
-    attempt(&mut fixture, true, &stop, &Watch::default()).unwrap();
+    attempt(&mut fixture, true, &stop, &quiet()).unwrap();
     let done = state(&project);
     assert_eq!(done.stage, PipelineStage::Done);
     assert!(done.reused_steps >= 20, "{}", done.reused_steps);
@@ -442,7 +450,7 @@ fn a_stopped_run_continues_and_reuses_finished_steps() {
 fn memory_after_the_retry_names_the_tool_sample_and_numbers() {
     let mut fixture = standin("memory");
     let stop = AtomicBool::new(false);
-    attempt(&mut fixture, false, &stop, &Watch::default()).unwrap();
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
     let state = state(&fixture.project);
     assert_eq!(state.stage, PipelineStage::Failed);
     let issue = &state.failures[0];
@@ -466,7 +474,7 @@ fn memory_after_the_retry_names_the_tool_sample_and_numbers() {
 fn damaged_reads_offer_leaving_the_sample_out() {
     let mut fixture = standin("damaged");
     let stop = AtomicBool::new(false);
-    attempt(&mut fixture, false, &stop, &Watch::default()).unwrap();
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
     let state = state(&fixture.project);
     assert_eq!(state.stage, PipelineStage::Failed);
     let issue = &state.failures[0];
@@ -498,7 +506,7 @@ fn damaged_reads_offer_leaving_the_sample_out() {
 fn a_sample_that_aligned_too_little_is_named_and_left_out() {
     let mut fixture = standin("low");
     let stop = AtomicBool::new(false);
-    attempt(&mut fixture, false, &stop, &Watch::default()).unwrap();
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
     let state = state(&fixture.project);
     assert_eq!(state.stage, PipelineStage::Done);
     assert_eq!(state.missing_samples, ["treated3"]);
@@ -529,6 +537,7 @@ fn the_disk_watch_stops_the_run_so_it_can_continue() {
     let watch = Watch {
         every: Duration::from_millis(100),
         reserve: Some(u64::MAX),
+        rscript: run::Rscript::None,
     };
     attempt(&mut fixture, false, &stop, &watch).unwrap();
     let state = state(&fixture.project);
@@ -553,7 +562,7 @@ fn the_disk_watch_stops_the_run_so_it_can_continue() {
 fn deleting_the_alignments_and_the_work_folder_is_asked_first() {
     let mut fixture = standin("success");
     let stop = AtomicBool::new(false);
-    attempt(&mut fixture, false, &stop, &Watch::default()).unwrap();
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
     let project = &fixture.project;
     let plan =
         outputs::delete_plan(project, &fixture.work, PipelineDeleteKind::Alignments, true).unwrap();
@@ -598,7 +607,7 @@ fn a_second_count_waits_beside_the_quick_count() {
     })
     .unwrap();
     let stop = AtomicBool::new(false);
-    attempt(&mut fixture, false, &stop, &Watch::default()).unwrap();
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
     let state = state(&fixture.project);
     assert_eq!(state.stage, PipelineStage::Done);
     assert_eq!(state.counts.as_deref(), Some(PIPELINE_COUNTS));
@@ -776,4 +785,90 @@ fn the_review_says_what_a_mac_or_a_small_server_lacks() {
     assert!(review.download_bytes > 8_000_000_000);
     let estimate = review.estimated_seconds.unwrap();
     assert!(estimate >= 3600 + index::BUILD_SECONDS);
+}
+
+#[test]
+fn read_quality_draws_the_figures_with_r() {
+    let Some(rscript) = crate::quick::reads::reference::tests::tool("Rscript") else {
+        eprintln!("skipping the full pipeline's figures: R is needed");
+        return;
+    };
+    let mut fixture = standin("success");
+    let stop = AtomicBool::new(false);
+    let watch = Watch {
+        rscript: run::Rscript::Use(rscript),
+        ..Watch::default()
+    };
+    attempt(&mut fixture, false, &stop, &watch).unwrap();
+    let quality = super::quality::saved(&fixture.project).unwrap();
+    let drawn: Vec<_> = quality.figures.iter().map(|f| f.label.as_str()).collect();
+    assert_eq!(
+        drawn,
+        [
+            "Read pairs per sample",
+            "Where the reads fall",
+            "Coverage along genes"
+        ],
+        "{:?}",
+        quality.figure_notes
+    );
+    for figure in &quality.figures {
+        assert!(fixture.project.join(&figure.file).is_file());
+    }
+    // Without the annotation's gene types there is no ribosomal share.
+    assert_eq!(
+        quality.figure_notes,
+        ["Reads on ribosomal RNA genes skipped because the needed measurements are missing."]
+    );
+    let profile = fs::read_to_string(fixture.project.join(super::quality::COVERAGE)).unwrap();
+    assert_eq!(profile.lines().count(), 1 + 3 * 100);
+}
+
+#[test]
+fn work_folders_on_another_disk_are_listed_and_kept_apart() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = project(&root);
+    let record = root.join("state/installed.json");
+    fs::create_dir_all(record.parent().unwrap()).unwrap();
+    assert!(outputs::outside_work_folders(&record).unwrap().is_empty());
+    let scratch = root.join("scratch");
+    let chosen = outputs::set_work_folder(&record, Some(&scratch.to_string_lossy())).unwrap();
+    assert_eq!(chosen.folder.as_deref(), Some(scratch.to_str().unwrap()));
+    let folder = outputs::work_folder_for(&project, &record).unwrap();
+    assert!(folder.starts_with(&scratch) && folder.ends_with("work"));
+    assert!(
+        folder
+            .parent()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("Treated-vs-control-")
+    );
+    outputs::prepare_work_folder(&project, &folder).unwrap();
+    assert!(folder.is_dir());
+    let other = root.join("other analysis");
+    assert!(
+        outputs::prepare_work_folder(&other, &folder).is_err(),
+        "a folder marked for another analysis isn't shared"
+    );
+    let listed = outputs::outside_work_folders(&record).unwrap();
+    assert_eq!(listed, vec![(folder.clone(), project.clone())]);
+    let rows = storage::list(&record, false).unwrap().work_folders;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name.as_deref(), Some("Treated vs control"));
+    assert!(!rows[0].in_use);
+    let item = sandhill_proto::PipelineStorageItem::WorkFolder {
+        folder: folder.to_string_lossy().into_owned(),
+    };
+    assert!(
+        storage::remove(&record, &item, false).is_err(),
+        "an analysis that is there deletes it by its job"
+    );
+    // The analysis moved away: its work folder can go from Sandhill's Files.
+    fs::rename(&project, root.join("moved")).unwrap();
+    storage::remove(&record, &item, false).unwrap();
+    assert!(!folder.exists() && !folder.parent().unwrap().exists());
+    assert!(outputs::outside_work_folders(&record).unwrap().is_empty());
 }

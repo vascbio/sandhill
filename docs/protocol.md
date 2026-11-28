@@ -1475,7 +1475,7 @@ and lock. Types are in `crates/proto/src/pipeline.rs`.
 | `plan_pipeline_tools` | None | `ReadsToolsReview` for sandhill-nextflow |
 | `run_pipeline_tools` | `review` | `QuickInstalling` |
 | `pipeline_storage` | None | `PipelineStorage` |
-| `remove_pipeline_storage` | `item`: `{kind, folder}`, kind `star_index`, `images` or `pipelines` | `PipelineStorage` |
+| `remove_pipeline_storage` | `item`: `{kind, folder}`, kind `star_index`, `images`, `pipelines` or `work_folder` | `PipelineStorage` |
 
 **Review.** `PipelinePlan` has `review` (null when the server can't run
 it), `options`, `device_cores`, `memory_bytes`, `minimum_cores` (16),
@@ -1576,15 +1576,23 @@ commit, Nextflow and Java versions, container, reference, STAR index,
 uniquely aligned share, in place of `percent_counted`),
 `percent_multimapped`, `library_type_confirmed` (RSeQC's check),
 `percent_exonic`, `percent_intronic`, `percent_intergenic` and
-`coverage_bias`, and checks gain kinds `aligned` and `intergenic`. The
-pipeline's MultiQC report is
-`results/pipeline/multiqc/star_salmon/multiqc_report.html`.
+`coverage_bias`, and checks gain kinds `aligned` and `intergenic`. Its
+four figures are `results/pipeline/figures/read-pairs-per-sample.png`,
+`ribosomal-rna.png`, `where-reads-fall.png` and
+`coverage-along-genes.png`, drawn in base R with the analysis's R, else
+Sandhill's counting R, else an `Rscript` on the server; a figure that
+can't be drawn is named in `figure_notes`. The table is
+`results/pipeline/read_quality.tsv` and the coverage profile
+`results/pipeline/coverage_along_genes.tsv`. The pipeline's MultiQC
+report is `results/pipeline/multiqc/star_salmon/multiqc_report.html`.
 
 **Storage and notices.** `PipelineStorage` has `star_indexes`
 (`reference`, `folder`, `star_version`, `pipeline`, `bytes`, `built_on`,
 `in_use`, `analyses`), `images` and `pipelines` (`folder`, `bytes`,
-`files`, `in_use`). The full pipeline's jobs report through
-`reads_notices` like the quick count's.
+`files`, `in_use`) and `work_folders` on another disk (`folder`,
+`project`, `name`, `bytes`, `in_use`). Removing a work folder whose
+analysis is there starts the same delete job as its page. The full
+pipeline's jobs report through `reads_notices` like the quick count's.
 
 ## Windows and agents' edits
 

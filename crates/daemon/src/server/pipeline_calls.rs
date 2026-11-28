@@ -467,6 +467,50 @@ impl Daemon {
     }
 
     pub(super) async fn remove_pipeline_storage(&self, item: PipelineStorageItem) -> Result<Value> {
+        if let PipelineStorageItem::WorkFolder { folder } = &item {
+            let record = self.install_record();
+            let listed = blocking(move || outputs::outside_work_folders(&record)).await?;
+            if let Some((folder, project)) = listed
+                .into_iter()
+                .find(|(listed, _)| listed == Path::new(folder))
+                .filter(|(_, project)| project.join(".sandhill").is_dir())
+            {
+                // The analysis is there: the same delete job as from its page.
+                let project = self
+                    .reads_project(
+                        &project.to_string_lossy(),
+                        "delete the pipeline's work folder",
+                    )
+                    .await?;
+                let _gate = self.reads_gate.lock().await;
+                if self
+                    .pipeline_terminal(&project)
+                    .is_some_and(|job| job.running)
+                {
+                    bail!("A full pipeline run is using this work folder.");
+                }
+                let counted = self.pipeline_state_at(&project).await?.counts.is_some();
+                let executable = self.options.executable.clone();
+                let launch = blocking(move || {
+                    let work = pipeline::work(&project)?;
+                    anyhow::ensure!(
+                        work.work_folder == folder,
+                        "This work folder isn't the analysis's current one."
+                    );
+                    let plan = outputs::delete_plan(
+                        &project,
+                        &work,
+                        PipelineDeleteKind::WorkFolder,
+                        counted,
+                    )?;
+                    outputs::delete_launch(&executable, &project, &plan, DELETE_JOB)
+                })
+                .await?;
+                self.terminals.start(launch).await?;
+                drop(_gate);
+                return self.pipeline_storage().await;
+            }
+        }
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
         let running = self.pipeline_running();

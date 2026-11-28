@@ -513,6 +513,18 @@ pub struct PipelineStorageFolder {
     pub in_use: bool,
 }
 
+/// A work folder Sandhill made on another disk for an analysis.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineWorkFolderEntry {
+    pub folder: String,
+    /// The analysis it belongs to, and its name when it can be read.
+    pub project: String,
+    pub name: Option<String>,
+    /// Measured when Nextflow last ended.
+    pub bytes: Option<u64>,
+    pub in_use: bool,
+}
+
 /// The pipeline's rows in Sandhill's Files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PipelineStorage {
@@ -521,14 +533,28 @@ pub struct PipelineStorage {
     pub images: Option<PipelineStorageFolder>,
     /// Nextflow's copy of nf-core/rnaseq and its plugins.
     pub pipelines: Option<PipelineStorageFolder>,
+    /// Work folders on another disk (Change…); those inside an analysis
+    /// are part of it.
+    #[serde(default)]
+    pub work_folders: Vec<PipelineWorkFolderEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PipelineStorageItem {
-    StarIndex { folder: String },
-    Images { folder: String },
-    Pipelines { folder: String },
+    StarIndex {
+        folder: String,
+    },
+    Images {
+        folder: String,
+    },
+    Pipelines {
+        folder: String,
+    },
+    /// Deleted by a job, as from the analysis.
+    WorkFolder {
+        folder: String,
+    },
 }
 
 /// The pipeline's record in `analysis.json`, for the methods and Continue.

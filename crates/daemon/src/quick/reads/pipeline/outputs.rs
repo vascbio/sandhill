@@ -87,6 +87,45 @@ pub(crate) fn set_work_folder(record: &Path, chosen: Option<&str>) -> Result<Pip
     work_folders(record)
 }
 
+/// Work folders Sandhill made on another disk under the current choice:
+/// each with the analysis its marker names.
+pub(crate) fn outside_work_folders(record: &Path) -> Result<Vec<(PathBuf, PathBuf)>> {
+    let Some(base) = choice(record)?.current else {
+        return Ok(Vec::new());
+    };
+    let Ok(entries) = fs::read_dir(&base) else {
+        return Ok(Vec::new());
+    };
+    Ok(entries
+        .flatten()
+        .filter_map(|entry| {
+            let parent = entry.path();
+            let project = fs::read_to_string(parent.join(MARKER)).ok()?;
+            Some((parent.join("work"), PathBuf::from(project)))
+        })
+        .collect())
+}
+
+/// Removes a work folder whose analysis is gone, by its marker.
+pub(crate) fn remove_orphan(folder: &Path, project: &Path) -> Result<()> {
+    let parent = folder.parent().context("The work folder has no parent.")?;
+    ensure!(
+        fs::read_to_string(parent.join(MARKER)).is_ok_and(|text| Path::new(&text) == project),
+        "{} doesn't carry Sandhill's marker.",
+        parent.display()
+    );
+    ensure!(
+        !project.join(".sandhill").exists(),
+        "The analysis is still there."
+    );
+    if folder.is_dir() {
+        fs::remove_dir_all(folder)?;
+    }
+    fs::remove_file(parent.join(MARKER))?;
+    let _ = fs::remove_dir(parent);
+    Ok(())
+}
+
 /// The work folder for a new approval of this analysis.
 pub(crate) fn work_folder_for(project: &Path, record: &Path) -> Result<PathBuf> {
     Ok(match choice(record)?.current {

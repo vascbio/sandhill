@@ -477,11 +477,21 @@ fn use_kept_index(project: &Path, work: &mut Work, folder: &Path) -> Result<()> 
     save_work(project, work)
 }
 
-/// How the worker watches the work folder's disk.
+/// How the worker watches the work folder's disk, and which R draws the
+/// Read quality figures.
 pub(crate) struct Watch {
     pub every: Duration,
     /// Tests raise the reserve; the run uses the settled one.
     pub reserve: Option<u64>,
+    pub rscript: Rscript,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) enum Rscript {
+    /// The analysis's R, else Sandhill's counting R, else one on the server.
+    Find,
+    Use(PathBuf),
+    None,
 }
 
 impl Default for Watch {
@@ -489,7 +499,24 @@ impl Default for Watch {
         Self {
             every: Duration::from_secs(15),
             reserve: None,
+            rscript: Rscript::Find,
         }
+    }
+}
+
+fn rscript(project: &Path, choice: &Rscript) -> Option<PathBuf> {
+    match choice {
+        Rscript::Use(path) => Some(path.clone()),
+        Rscript::None => None,
+        Rscript::Find => crate::jobs::project_rscript(project)
+            .or_else(|| {
+                let rnaseq = &crate::quick::reads::tools::RNASEQ;
+                let program = rnaseq
+                    .prefix(&rnaseq.environment().ok()?)
+                    .join("bin/Rscript");
+                crate::own_env::executable(&program).then_some(program)
+            })
+            .or_else(|| crate::agents::find("Rscript")),
     }
 }
 
@@ -692,7 +719,8 @@ pub(super) fn run(
         stage(project, PipelineStage::Failed, &message)?;
         return Ok(());
     }
-    hand_over(project, work, found, star)
+    let r = rscript(project, &watch.rscript);
+    hand_over(project, work, found, star, r.as_deref())
 }
 
 /// Bytes of finished images in the images folder.
@@ -755,6 +783,7 @@ fn hand_over(
     work: &Work,
     found: Option<&sources::Sources>,
     star: Option<String>,
+    rscript: Option<&Path>,
 ) -> Result<()> {
     stage(project, PipelineStage::HandingOver, "")?;
     let present = {
@@ -821,7 +850,7 @@ fn hand_over(
         &left_out,
     )?;
     let annotation = found.map(|found| found.annotation_path());
-    match quality::measure(project, work, annotation.as_deref()) {
+    match quality::measure(project, work, annotation.as_deref(), rscript) {
         Ok(measured) => handover::record_quality(project, &measured)?,
         Err(error) => eprintln!("Read quality couldn't be measured: {error:#}"),
     }

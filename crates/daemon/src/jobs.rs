@@ -279,6 +279,11 @@ fn is_executable(path: &Path) -> bool {
         .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
 }
 
+/// `Rscript` from the R of the project's kernel, when it has one.
+pub(crate) fn project_rscript(root: &Path) -> Option<PathBuf> {
+    interpreter(Kind::R, Some(root)).0
+}
+
 /// The shell jobs run in: the user's login shell when it takes `sh`
 /// syntax, else bash.
 pub(crate) fn login_shell() -> PathBuf {

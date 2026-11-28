@@ -7,9 +7,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use sandhill_proto::{PipelineStorage, PipelineStorageFolder, PipelineStorageItem};
+use sandhill_proto::{
+    PipelineStorage, PipelineStorageFolder, PipelineStorageItem, PipelineWorkFolderEntry,
+};
 
-use super::{index, plan};
+use super::events::read_progress;
+use super::{index, outputs, plan};
 use crate::quick::reads::reference;
 use crate::quick::reads::tools::NEXTFLOW;
 
@@ -34,15 +37,38 @@ fn pipelines_folder() -> Result<PathBuf> {
 
 /// `running` says whether a full pipeline job runs on this device.
 pub(crate) fn list(record: &Path, running: bool) -> Result<PipelineStorage> {
+    let work_folders = outputs::outside_work_folders(record)?
+        .into_iter()
+        .map(|(folder, project)| PipelineWorkFolderEntry {
+            name: crate::quick::guided::read(&project).ok().map(|a| a.name),
+            bytes: folder
+                .is_dir()
+                .then(|| read_progress(&project).ok()?.work_bytes)
+                .flatten(),
+            in_use: project.join(".sandhill").is_dir() && super::try_lock(&project).is_err(),
+            folder: folder.to_string_lossy().into_owned(),
+            project: project.to_string_lossy().into_owned(),
+        })
+        .collect();
     Ok(PipelineStorage {
         star_indexes: index::list(record)?,
         images: folder_row(&plan::images_folder(record)?, running),
         pipelines: folder_row(&pipelines_folder()?, running),
+        work_folders,
     })
 }
 
+/// Removes a row; a work folder whose analysis is there goes by the delete
+/// job instead (the server starts it).
 pub(crate) fn remove(record: &Path, item: &PipelineStorageItem, running: bool) -> Result<()> {
     match item {
+        PipelineStorageItem::WorkFolder { folder } => {
+            let (folder, project) = outputs::outside_work_folders(record)?
+                .into_iter()
+                .find(|(listed, _)| listed == Path::new(folder))
+                .context("This isn't a work folder Sandhill made.")?;
+            outputs::remove_orphan(&folder, &project)
+        }
         PipelineStorageItem::StarIndex { folder } => index::remove(record, Path::new(folder)),
         PipelineStorageItem::Images { folder } => {
             ensure!(!running, "A full pipeline run is using the images.");

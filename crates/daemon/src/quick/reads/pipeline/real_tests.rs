@@ -107,6 +107,14 @@ fn attempt(real: &mut Real, resume: bool, stop: &AtomicBool, watch: &Watch) -> a
     result
 }
 
+/// No R for the figures unless a check asks for it.
+fn quiet() -> Watch {
+    Watch {
+        rscript: run::Rscript::None,
+        ..Watch::default()
+    }
+}
+
 fn state(project: &Path) -> sandhill_proto::PipelineRunState {
     super::state::state(project, None, false).unwrap()
 }
@@ -148,7 +156,7 @@ fn real_nextflow_reports_steps_as_they_finish_within_the_limits() {
         })
     };
     let stop = AtomicBool::new(false);
-    let result = attempt(&mut real, false, &stop, &Watch::default());
+    let result = attempt(&mut real, false, &stop, &quiet());
     done.store(true, Ordering::Relaxed);
     watcher.join().unwrap();
     result.unwrap();
@@ -217,7 +225,7 @@ fn a_real_run_stopped_by_a_signal_is_picked_up_by_resume() {
             false
         })
     };
-    let result = attempt(&mut real, false, &stop, &Watch::default());
+    let result = attempt(&mut real, false, &stop, &quiet());
     assert!(
         watcher.join().unwrap(),
         "every sample was trimmed and one aligning"
@@ -240,7 +248,7 @@ fn a_real_run_stopped_by_a_signal_is_picked_up_by_resume() {
 
     set_align_seconds(&project, &mut real.work, 1);
     let stop = AtomicBool::new(false);
-    attempt(&mut real, true, &stop, &Watch::default()).unwrap();
+    attempt(&mut real, true, &stop, &quiet()).unwrap();
     let done = state(&project);
     assert_eq!(done.stage, PipelineStage::Done, "{done:#?}");
     let progress = read_progress(&project).unwrap();
@@ -279,6 +287,7 @@ fn the_disk_watch_stops_a_real_run_that_continues_later() {
     let watch = Watch {
         every: Duration::from_millis(300),
         reserve: Some(u64::MAX),
+        rscript: run::Rscript::None,
     };
     attempt(&mut real, false, &stop, &watch).unwrap();
     let stopped = state(&real.project);
@@ -286,7 +295,7 @@ fn the_disk_watch_stops_a_real_run_that_continues_later() {
     assert_eq!(stopped.failures[0].kind, PipelineFailureKind::Disk);
     assert!(stopped.can_continue);
     set_align_seconds(&real.project, &mut real.work, 1);
-    attempt(&mut real, true, &stop, &Watch::default()).unwrap();
+    attempt(&mut real, true, &stop, &quiet()).unwrap();
     assert_eq!(state(&real.project).stage, PipelineStage::Done);
 }
 
@@ -320,7 +329,7 @@ fn nf_cores_stub_run_accepts_sandhills_files() {
     });
     let stop = AtomicBool::new(false);
     events::event(&project, "begin", "", "").unwrap();
-    let result = run::run(&project, &mut work, false, &stop, None, &Watch::default());
+    let result = run::run(&project, &mut work, false, &stop, None, &quiet());
     run::finish(&project, &work, result.as_ref().err(), &stop);
     let state = state(&project);
     assert!(

@@ -20,6 +20,16 @@ use super::{QUALITY, Work};
 use crate::quick::reads::summary::{self, Markers, library_label};
 
 pub(crate) const TABLE: &str = "results/pipeline/read_quality.tsv";
+/// Qualimap's coverage along genes, one row per sample and position.
+pub(crate) const COVERAGE: &str = "results/pipeline/coverage_along_genes.tsv";
+const FIGURES_FOLDER: &str = "results/pipeline/figures";
+const FIGURES: &[(&str, &str)] = &[
+    ("read-pairs-per-sample", "Read pairs per sample"),
+    ("ribosomal-rna", "Reads on ribosomal RNA genes"),
+    ("where-reads-fall", "Where the reads fall"),
+    ("coverage-along-genes", "Coverage along genes"),
+];
+const PLOTS: &str = include_str!("../../../../assets/quick/pipeline-read-quality.R");
 
 fn results(project: &Path) -> PathBuf {
     project.join(PIPELINE_RESULTS)
@@ -210,6 +220,25 @@ fn coverage(project: &Path, sample: &str) -> Option<f64> {
             .then(|| number(value))
             .flatten()
     })
+}
+
+/// Qualimap's coverage along genes: position (0 to 100, 5' to 3') and coverage.
+fn coverage_profile(project: &Path, sample: &str) -> Vec<(f64, f64)> {
+    let Some(text) = read(
+        &results(project)
+            .join("star_salmon/qualimap")
+            .join(sample)
+            .join("raw_data_qualimapReport/coverage_profile_along_genes_(total).txt"),
+    ) else {
+        return Vec::new();
+    };
+    text.lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            Some((number(fields.next()?)?, number(fields.next()?)?))
+        })
+        .collect()
 }
 
 /// The numbers the running page shows per sample.
@@ -558,6 +587,7 @@ pub(crate) fn measure(
     project: &Path,
     work: &Work,
     annotation: Option<&Path>,
+    rscript: Option<&Path>,
 ) -> Result<ReadsQuality> {
     let counted: BTreeSet<String> = super::state::handover_samples(project)
         .into_iter()
@@ -573,9 +603,18 @@ pub(crate) fn measure(
         .join(PIPELINE_MULTIQC)
         .is_file()
         .then(|| PIPELINE_MULTIQC.to_owned());
-    let quality = make_quality(rows, report);
+    let mut quality = make_quality(rows, report);
+    let card = crate::quick::folder::card(project)?;
+    let labels: HashMap<String, String> = card
+        .factors
+        .as_ref()
+        .and_then(|factors| factors.value.first())
+        .into_iter()
+        .flat_map(|factor| &factor.assignments)
+        .map(|(sample, group)| (sample.clone(), group.replace(['\r', '\n', '\t'], " ")))
+        .collect();
     let mut table = String::from(
-        "sample\tpaired\treads\tkept\tpercent_kept\tpercent_aligned\tpercent_multimapped\tlibrary_type\tlibrary_type_confirmed\tpercent_duplicated\tpercent_ribosomal\tpercent_mitochondrial\tpercent_exonic\tpercent_intronic\tpercent_intergenic\tcoverage_bias\n",
+        "sample\tpaired\treads\tkept\tpercent_kept\tpercent_aligned\tpercent_multimapped\tlibrary_type\tlibrary_type_confirmed\tpercent_duplicated\tpercent_ribosomal\tpercent_mitochondrial\tpercent_exonic\tpercent_intronic\tpercent_intergenic\tcoverage_bias\tgroup\n",
     );
     fn cell(n: Option<impl ToString>) -> String {
         n.map(|n| n.to_string()).unwrap_or_default()
@@ -583,7 +622,7 @@ pub(crate) fn measure(
     for row in &quality.samples {
         let _ = writeln!(
             table,
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
             row.sample,
             row.paired,
             cell(row.reads),
@@ -600,14 +639,85 @@ pub(crate) fn measure(
             cell(row.percent_intronic),
             cell(row.percent_intergenic),
             cell(row.coverage_bias),
+            labels.get(&row.sample).map_or("", String::as_str),
         );
     }
     crate::files::write_atomic(&project.join(TABLE), table.as_bytes())?;
+    let mut profile = String::from("sample\tposition\tcoverage\n");
+    for row in &quality.samples {
+        for (position, value) in coverage_profile(project, &row.sample) {
+            let _ = writeln!(profile, "{}\t{position}\t{value}", row.sample);
+        }
+    }
+    crate::files::write_atomic(&project.join(COVERAGE), profile.as_bytes())?;
+    match rscript {
+        Some(rscript) => match figures(project, rscript) {
+            Ok((figures, notes)) => {
+                quality.figures = figures;
+                quality.figure_notes = notes;
+            }
+            Err(error) => quality.figure_notes = skipped(&format!("{error}")),
+        },
+        None => {
+            quality.figure_notes = skipped(
+                "Drawing them needs R: the analysis's, Sandhill's counting R, or one on this server.",
+            )
+        }
+    }
     crate::files::write_atomic(
         &project.join(QUALITY),
         &serde_json::to_vec_pretty(&quality)?,
     )?;
     Ok(quality)
+}
+
+fn skipped(reason: &str) -> Vec<String> {
+    FIGURES
+        .iter()
+        .map(|(_, label)| format!("{label} skipped. {reason}"))
+        .collect()
+}
+
+/// The four figures, drawn by base R without the person's R libraries.
+fn figures(
+    project: &Path,
+    rscript: &Path,
+) -> Result<(Vec<sandhill_proto::GuidedFigure>, Vec<String>)> {
+    let out = project.join(FIGURES_FOLDER);
+    fs::create_dir_all(&out)?;
+    let temp = tempfile::tempdir_in(&out)?;
+    let status = std::process::Command::new(rscript)
+        .args(["--vanilla", "-e", PLOTS, TABLE, COVERAGE])
+        .arg(temp.path())
+        .env_remove("R_HOME")
+        .env_remove("R_LIBS")
+        .env_remove("R_LIBS_USER")
+        .env_remove("R_LIBS_SITE")
+        .current_dir(project)
+        .status()?;
+    let mut figures = Vec::new();
+    let mut notes = Vec::new();
+    for (stem, label) in FIGURES {
+        let name = format!("{stem}.png");
+        let source = temp.path().join(&name);
+        if source.is_file() {
+            fs::rename(&source, out.join(&name))?;
+            figures.push(sandhill_proto::GuidedFigure {
+                file: format!("{FIGURES_FOLDER}/{name}"),
+                label: (*label).into(),
+                plot: None,
+                table: None,
+            });
+        } else {
+            let reason = if status.success() {
+                "the needed measurements are missing."
+            } else {
+                "R stopped while drawing it."
+            };
+            notes.push(format!("{label} skipped because {reason}"));
+        }
+    }
+    Ok((figures, notes))
 }
 
 /// The saved measurements, for `pipeline_quality`.
