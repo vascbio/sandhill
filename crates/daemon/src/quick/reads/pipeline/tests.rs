@@ -202,7 +202,17 @@ pub(super) fn approve(
 fn standin(scenario: &str) -> Fixture {
     let dir = tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let project = project(&root);
+    let (project, work) = standin_at(&root, scenario);
+    Fixture {
+        _dir: dir,
+        project,
+        work,
+    }
+}
+
+/// A stand-in run's analysis in `root`, approved and ready to run.
+fn standin_at(root: &Path, scenario: &str) -> (PathBuf, Work) {
+    let project = project(root);
     let prefix = root.join("tools");
     fs::create_dir_all(prefix.join("bin")).unwrap();
     let wrapper = prefix.join("bin/nextflow");
@@ -216,7 +226,7 @@ fn standin(scenario: &str) -> Fixture {
     .unwrap();
     fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
     // The container system's scratch folders aren't needed by the stand-in.
-    let work = approve(&root, &project, &prefix, |text| {
+    let work = approve(root, &project, &prefix, |text| {
         let lines: Vec<&str> = text
             .lines()
             .filter(|line| !line.contains("APPTAINER") && !line.starts_with("scratch="))
@@ -224,10 +234,45 @@ fn standin(scenario: &str) -> Fixture {
         lines.join("\n") + "\n"
     });
     use_scenario(&project, scenario);
-    Fixture {
-        _dir: dir,
-        project,
-        work,
+    (project, work)
+}
+
+/// The app's check run: with `SANDHILL_PIPELINE_CHECK_ROOT` naming a
+/// folder, leaves there a finished run of the stand-in and runs stopped by
+/// STAR's memory, a damaged file, a sample aligning too little and the disk
+/// watch, each an analysis a test daemon can open. Only when asked.
+#[test]
+#[ignore = "makes the app's check-run analyses only when asked"]
+fn check_run_analyses() {
+    let Some(dest) = std::env::var_os("SANDHILL_PIPELINE_CHECK_ROOT") else {
+        eprintln!("skipped: SANDHILL_PIPELINE_CHECK_ROOT isn't set");
+        return;
+    };
+    for (scenario, reserve) in [
+        ("success", None),
+        ("memory", None),
+        ("damaged", None),
+        ("low", None),
+        ("slow", Some(u64::MAX)),
+    ] {
+        let root = PathBuf::from(&dest).join(scenario);
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let (project, mut work) = standin_at(&root, scenario);
+        let stop = AtomicBool::new(false);
+        let watch = Watch {
+            every: Duration::from_millis(100),
+            reserve,
+            ..quiet()
+        };
+        events::event(&project, "begin", "", "").unwrap();
+        let result = run::run(&project, &mut work, false, &stop, None, &watch);
+        run::finish(&project, &work, result.as_ref().err(), &stop);
+        eprintln!(
+            "{scenario}: {:?} in {}",
+            state(&project).stage,
+            project.display()
+        );
     }
 }
 
