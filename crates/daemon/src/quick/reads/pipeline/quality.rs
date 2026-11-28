@@ -360,6 +360,11 @@ fn percent(n: f64) -> String {
     format!("{n:.1}%")
 }
 
+/// A range's ends, as the drawings show them: "84% to 93%".
+fn whole_percent(n: f64) -> String {
+    format!("{n:.0}%")
+}
+
 fn across((lo, hi): (f64, f64), display: impl Fn(f64) -> String) -> String {
     let (left, right) = (display(lo), display(hi));
     if left == right {
@@ -426,15 +431,14 @@ pub(crate) fn make_quality(
         });
     };
     if let Some(r) = aligned_range.filter(|(lo, _)| *lo >= 50.) {
-        let detail = if r.0 >= 70. {
-            "at least 70% in every sample"
-        } else {
-            "at least 50% in every sample"
-        };
+        let line = if r.0 >= 70. { 70 } else { 50 };
         add(
             Kind::Aligned,
             None,
-            format!("Share uniquely aligned: {}, {detail}.", across(r, percent)),
+            format!(
+                "Uniquely aligned: {}, above {line}% in every sample.",
+                across(r, whole_percent)
+            ),
         );
     }
     if let Some(median) = median_reads
@@ -454,7 +458,7 @@ pub(crate) fn make_quality(
             .iter()
             .all(|s| s.library_type_confirmed == Some(true))
         {
-            ", confirmed by RSeQC"
+            "; RSeQC agrees with nf-core's guess"
         } else {
             ""
         };
@@ -467,15 +471,17 @@ pub(crate) fn make_quality(
             ),
         );
     }
-    if samples
-        .iter()
-        .all(|s| s.percent_intergenic.is_some_and(|n| n <= 20.))
-        && !samples.is_empty()
+    if let Some(r) = range(samples.iter().filter_map(|s| s.percent_intergenic))
+        .filter(|(_, hi)| *hi <= 20.)
+        .filter(|_| samples.iter().all(|s| s.percent_intergenic.is_some()))
     {
         add(
             Kind::Intergenic,
             None,
-            "Reads between genes: under one in five in every sample.".into(),
+            format!(
+                "Between genes: {} of the reads, under one in five in every sample.",
+                across(r, whole_percent)
+            ),
         );
     }
     let max = types.values().copied().max().unwrap_or(0);
@@ -548,7 +554,7 @@ pub(crate) fn make_quality(
                 Kind::Ribosomal,
                 sample,
                 format!(
-                    "{}: {} of its counted reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection may not have worked well.",
+                    "{}: {} of its reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection didn't work well for this sample.",
                     row.sample,
                     percent(rrna)
                 ),
@@ -847,6 +853,34 @@ mod tests {
     }
 
     #[test]
+    fn the_checks_use_the_drawn_words() {
+        let mut rows = vec![
+            row("WT_1", 30_800_000, 92.8, 4.1, "ISR"),
+            row("WT_2", 28_100_000, 84.2, 6.3, "ISR"),
+            row("KO_3", 34_200_000, 88.0, 5.0, "ISR"),
+        ];
+        rows[2].percent_ribosomal = Some(23.8);
+        let report = make_quality(rows, None);
+        let texts: Vec<_> = report.checks.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Uniquely aligned: 84% to 93%, above 70% in every sample.",
+                "Reads per sample: none under a third of the median (30.8 million).",
+                "Library type: paired-end, stranded (reverse), the same in every sample; RSeQC agrees with nf-core's guess.",
+                "Between genes: 4% to 6% of the reads, under one in five in every sample.",
+                "KO_3: 23.8% of its reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection didn't work well for this sample.",
+            ]
+        );
+        // Between 50% and 70%, the line drawn is 50%.
+        let report = make_quality(vec![row("WT_1", 30, 61.4, 4., "ISR")], None);
+        assert_eq!(
+            report.checks[0].text,
+            "Uniquely aligned: 61%, above 50% in every sample."
+        );
+    }
+
+    #[test]
     fn the_proposed_cutoffs_name_the_samples() {
         let report = make_quality(
             vec![
@@ -884,7 +918,7 @@ mod tests {
             report
                 .checks
                 .iter()
-                .any(|c| c.text.contains("confirmed by RSeQC"))
+                .any(|c| c.text.contains("RSeQC agrees with nf-core's guess"))
         );
     }
 }
