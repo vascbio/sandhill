@@ -67,10 +67,7 @@ pub(crate) fn set_work_folder(record: &Path, chosen: Option<&str>) -> Result<Pip
                 .context("Can't reach that folder.")?;
             ensure!(existing.is_dir(), "{} isn't a folder.", existing.display());
             ensure!(
-                reference::pipeline::lock(&existing.join(".sandhill-write-check"), false, false)
-                    .map(|_| ())
-                    .and_then(|()| fs::remove_file(existing.join(".sandhill-write-check")))
-                    .is_ok(),
+                reference::writable(existing),
                 "Sandhill can't write to {}.",
                 existing.display()
             );
@@ -137,27 +134,23 @@ pub(crate) fn prepare_work_folder(project: &Path, work_folder: &Path) -> Result<
     Ok(())
 }
 
-pub(crate) fn work_folder_present(work: &Work) -> bool {
-    work.work_folder.is_dir()
-}
-
 pub(crate) fn deleting(project: &Path) -> bool {
     project.join(DELETING).is_file()
 }
 
+/// The work folder's row; its size is the one measured when Nextflow
+/// last ended, since walking hundreds of GB on every look would be slow.
 pub(crate) fn work_folder_view(
     project: &Path,
     work: &Work,
-    running: bool,
-    deleting: bool,
+    busy: bool,
+    measured: Option<u64>,
 ) -> PipelineWorkFolder {
     PipelineWorkFolder {
         path: work.work_folder.to_string_lossy().into_owned(),
-        bytes: (!running && !deleting && work.work_folder.is_dir())
-            .then(|| reference::bytes(&work.work_folder).ok())
-            .flatten(),
+        bytes: measured.filter(|_| !busy && work.work_folder.is_dir()),
         inside_analysis: inside(project, &work.work_folder),
-        deleting,
+        deleting: deleting(project),
     }
 }
 

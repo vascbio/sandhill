@@ -397,6 +397,8 @@ pub(crate) struct Progress {
     pub star_kept: Option<String>,
     pub handed_over: Option<String>,
     pub exit: Option<i32>,
+    /// The work folder's size, measured when Nextflow ended.
+    pub work_bytes: Option<u64>,
     /// The first time a sample's step was handed out in this attempt.
     pub samples_started_at: Option<u64>,
 }
@@ -583,6 +585,8 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
             "star_kept" => state.star_kept = Some(first.to_owned()),
             "handed_over" => state.handed_over = Some(first.to_owned()),
             "nextflow_exit" => state.exit = second.parse().ok(),
+            "work_bytes" => state.work_bytes = second.parse().ok(),
+            "work_deleted" => state.work_bytes = None,
             _ => {}
         }
     }

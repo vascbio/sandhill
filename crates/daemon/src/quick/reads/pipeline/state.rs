@@ -446,10 +446,14 @@ pub(crate) fn state(
     };
     let setup = setup_lines(&progress, &work, running);
     let deleting = deleting || outputs::deleting(project);
+    // After a stop or failure; without the work folder (deleted, or never
+    // made) the next start begins from the start.
     let can_continue = !running
         && !deleting
-        && progress.stage != PipelineStage::Done
-        && outputs::work_folder_present(&work);
+        && matches!(
+            progress.stage,
+            PipelineStage::Stopped | PipelineStage::Failed
+        );
     let left_out = work
         .leave_out
         .iter()
@@ -486,7 +490,12 @@ pub(crate) fn state(
         alignments: (!running)
             .then(|| outputs::alignments(project, &work))
             .flatten(),
-        work_folder: Some(outputs::work_folder_view(project, &work, running, deleting)),
+        work_folder: Some(outputs::work_folder_view(
+            project,
+            &work,
+            running || deleting,
+            progress.work_bytes,
+        )),
         left_out,
         star_index: progress.star_kept.clone().or_else(|| match &work.star {
             StarUse::Use { folder } => Some(folder.clone()),

@@ -663,6 +663,9 @@ pub(super) fn run(
             .code()
             .map_or_else(|| "signal".into(), |code| code.to_string()),
     )?;
+    if let Ok(bytes) = crate::quick::reads::reference::bytes(&work.work_folder) {
+        event(project, "work_bytes", "", &bytes.to_string())?;
+    }
     let progress = read_progress(project)?;
     let star = keep_star_index(project, work, &progress, found, stop);
     if stop.load(Ordering::Relaxed) {
