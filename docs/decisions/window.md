@@ -348,8 +348,20 @@ differs, this wins.
   under References and a Work folders group, each with Remove asked in
   its row and refused while a run holds it; Recent says "Full pipeline:
   4 of 12 samples", "Counts ready" or "Stopped: no space left"; the
-  macOS notification names the analysis and the server. Use These Counts
-  and the comparison wait for the background program.
+  macOS notification names the analysis and the server.
+  Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
+  with "Both counts, side by side": two cards with Use These Counts, per
+  sample, per gene with the figure and the genes that differ most, the
+  changed genes both ways (Find changed genes' groups and settings on
+  both tables, started on their own once it has run), what is expected
+  to differ, no winner, and a tick for the report's paragraph. Use These
+  Counts keeps the other table and puts the steps after Read quality out
+  of date. A study counted with the full pipeline first offers Also Count
+  the Quick Way… at the end of its Read quality; that quick count waits
+  beside the pipeline's counts. The review and the waiting page name the
+  analysis building a STAR index, the done page says how long the build
+  took, and Sandhill's Files says which analyses use the tools' images and
+  Nextflow's pipelines.
   A study in GEO (Juanjose, 2026-11-22,
   `docs/design/geo-bulk-plan.md`; single-cell below) is looked up
   by its GSE number and set up from GEO's own ready counts when it has them

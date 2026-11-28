@@ -859,3 +859,49 @@ After phase 4a's screens were built (questions 273 to 275):
 ## Phase 4a on the lab server (Juanjose, 2026-11-28)
 
 Juanjose tried phase 4a's opening on the lab server (question 284): the full pipeline from Read quality's Also Run the Full Pipeline… through the review, sandhill-nextflow, the run, Stop and Continue Counting, the notification and Delete the Work Folder…. His answer: "Worked as drawn."
+
+## What building phase 4b found (2026-11-28)
+
+Both counts are built, the background program and the screens
+(`crates/daemon/src/quick/reads/counts.rs` and `compare.rs`,
+`app/src/quick/guided/reads/compare/`). What building found:
+- **One counts input:** the record's `reads.counts` names the table in
+  use and it is the analysis's only `counts` input; the other table stays
+  in its folder. Each way rebuilds its Count the reads step from its own
+  files, so Use These Counts can switch back and forth; the quick count's
+  measurements are kept in `.sandhill/reads/quality.json` so they survive
+  the switch. A second count's hand-over leaves the record alone.
+- **The comparison's numbers:** the correlation is Pearson's, of
+  log2(count + 1), over the genes in both tables that either way counts in
+  that sample. The genes that differ most are picked among genes with a
+  mean of at least 100 counts either way, so a gene with 0 against 40
+  isn't one. "Only in the quick count" genes on the genome's patches and
+  alternative versions are found from the annotation: their sequence holds
+  none of the full pipeline's genes. A gene in both tables whose symbol
+  also has such a copy gets the reason "shares its reads with its copies
+  on alternative versions of chromosome 6". The figure is drawn in base R.
+  The numbers are kept until either table changes.
+- **The changed genes both ways** run Find changed genes' last recorded
+  request (its groups, settings and method) on both tables with the
+  samples in both, in a job, with the analysis's R. A gene "near the
+  cut-off" is found one way only, with an adjusted p under twice the
+  cut-off and a fold change above three quarters of it the other way.
+  Checked on this Mac's R with DESeq2 on two made-up tables of 400 genes.
+- **fq 0.12.0's words** (installed in a test folder and run on damaged
+  copies): a read that fails a check is `<file>:<line>:<column>: [<code>]
+  <check>: …` (`P001` is a pair whose names differ, `S003` on line 1 is
+  not FASTQ); a compressed file that ends early is an I/O error naming no
+  file ("unexpected end of file", "corrupt deflate stream"), so Sandhill
+  reads the sample's files to find the one that ends early; a pair with
+  fewer reads in one file says which side ended. nf-core's file check
+  writes fq's words to the step's `.command.err`.
+- **Nextflow 26.10.7's words** for an image that can't be pulled (read
+  in its own code): "Failed to pull singularity image", then the pull's
+  command and the container system's words; the registry's reason is read
+  from those (timed out or exit 137/143, couldn't be reached, refused).
+- **The STAR index's builder** writes its analysis's name into the build
+  lock, so a waiting run names it; the kept index's receipt has how long
+  STAR took (its trace's time).
+- **Not tried:** a real second count on the lab server, real containers
+  and registries, and the comparison on real tables of 60,000 genes
+  (made-up tables only).

@@ -1500,6 +1500,10 @@ and lock. Types are in `crates/proto/src/pipeline.rs`.
 | `run_pipeline_tools` | `review` | `QuickInstalling` |
 | `pipeline_storage` | None | `PipelineStorage` |
 | `remove_pipeline_storage` | `item`: `{kind, folder}`, kind `star_index`, `images`, `pipelines` or `work_folder` | `PipelineStorage` |
+| `use_reads_counts` | `project`, `route` (`quick` or `pipeline`) | `GuidedAnalysis` |
+| `reads_comparison` | `project` | `ReadsComparison` or null |
+| `start_reads_compare` | `project` | `ReadsComparison` or null |
+| `set_reads_compare_report` | `project`, `on` | `GuidedAnalysis` |
 
 **Review.** `PipelinePlan` has `review` (null when the server can't run
 it), `options`, `device_cores`, `memory_bytes`, `minimum_cores` (16),
@@ -1524,7 +1528,8 @@ it), `options`, `device_cores`, `memory_bytes`, `minimum_cores` (16),
   `folder` (the release folder), `files` (genome FASTA and GTF, with
   `ready`), `download_bytes`, `copy_bytes`, `gencode` and `star_index`:
   `state` (`kept`, `built_by_this_run`, `building_elsewhere`), `folder`,
-  `star_version`, `bytes`, `built_on`, `build_bytes`, `build_seconds`.
+  `star_version`, `bytes`, `built_on`, `build_bytes`, `build_seconds` and
+  `builder`, the analysis whose run is building it, while one is.
 - `space` has one row per disk as for the quick count, with purposes
   "Results with alignments", "Work folder", "Reference and STAR index",
   "Tools' images" and "Nextflow and Java".
@@ -1551,7 +1556,10 @@ or downloads changed, writes the four files and starts the job.
 `completed_samples`, `samples`, `study`, `setup`, `message`, `failures`,
 `can_continue`, `reused_steps`, `counts`, `counts_in_use`,
 `missing_samples`, `multiqc_report`, `alignments`, `work_folder`,
-`left_out`, `star_index`, `assignment_samples` and
+`left_out`, `star_index`, `star_builder` (while waiting for another
+run's STAR index, the analysis building it), `star_built_on` and
+`star_build_seconds` (when this run built the kept STAR index, and how
+long STAR took), `assignment_samples` and
 `assignments_wait_for_counts` (as the quick count's: name groups in Your
 samples while the pipeline runs; once counted, the table's columns).
 - A sample row has `name`, `stage` (`waiting`, `checking`, `trimming`,
@@ -1572,7 +1580,12 @@ samples while the pipeline runs; once counted, the table's columns).
   `other_server`, `free_space`, `continue`, `replace_fastq`, `leave_out`,
   `show_step_log`, `change_organism`, `go_on`, `try_again`,
   `repair_tools`, `show_log`, `ask_administrator`,
-  `change_reference_folder`) and `step_log`, the failed step's own log.
+  `change_reference_folder`), `step_log`, the failed step's own log,
+  and where Sandhill can tell: `file` (a damaged FASTQ file, as the sheet
+  names it), `reason` (`truncated`, `damaged`, `not_fastq`,
+  `pair_names`, `pair_lengths`, `registry_timeout`,
+  `registry_unreachable`, `registry_refused`) and `image` (the tool's
+  image that couldn't be fetched; `tool` names the tool).
 - `alignments` has `folder`, `files` (`path`, `sample`, `kind`:
   `alignment`, `alignment_index`, `coverage`; `bytes`) and `bytes`.
 - `work_folder` has `path`, `bytes` (null while running or deleting),
@@ -1597,9 +1610,9 @@ as `results/pipeline/gene_counts.tsv` (`gene_id`, `gene_name`, a column
 per sample). The record's `reads.counts` names the count table the
 analysis uses, and `GuidedAnalysis::reads_counts()` returns it once it is
 the `counts` input (check it, not the quick count's path, to know whether
-an analysis is counted): the full pipeline's table when it is the only count;
-beside a quick count it waits for Use These Counts (phase 4b), with
-`counts_in_use` false. `reads.pipeline` is the run's record (release,
+an analysis is counted): the first way's table; a second count waits
+beside it until Use These Counts, with `counts_in_use` false (see Both
+counts below). `reads.pipeline` is the run's record (release,
 commit, Nextflow and Java versions, container, reference, STAR index,
 `counts`, `samples`) for the methods. `ReadsQuality` gains `route`
 (`quick` or `pipeline`); a pipeline row has `percent_aligned` (STAR's
@@ -1619,10 +1632,64 @@ report is `results/pipeline/multiqc/star_salmon/multiqc_report.html`.
 **Storage and notices.** `PipelineStorage` has `star_indexes`
 (`reference`, `folder`, `star_version`, `pipeline`, `bytes`, `built_on`,
 `in_use`, `analyses`), `images` and `pipelines` (`folder`, `bytes`,
-`files`, `in_use`) and `work_folders` on another disk (`folder`,
+`files`, `in_use`, `analyses`: the analyses whose full pipeline ran with
+them) and `work_folders` on another disk (`folder`,
 `project`, `name`, `bytes`, `in_use`). Removing a work folder whose
 analysis is there starts the same delete job as its page. The full
 pipeline's jobs report through `reads_notices` like the quick count's.
+
+**Both counts (phase 4b).** The first way to count is the analysis's
+counts: its table is the one `counts` input and `reads.counts` names it.
+A second count, the full pipeline after a quick count or the quick count
+after the full pipeline, lands beside it in its own folder; its hand-over
+leaves the record alone, and its state says `counts_in_use` false (the
+quick count's `ReadsRunState` has `counts_in_use` too). Its Read quality
+is read beside: `read_quality` or `pipeline_quality`.
+- `use_reads_counts` makes that way's finished table the analysis's
+  counts: the other table stays, Count the reads and Read quality show
+  the chosen way's sentence, left-out samples and measurements, and the
+  steps after Read quality that had run go out of date. It refuses while
+  either way counts or the changed genes are compared, and a way whose
+  count isn't made ("These counts aren't ready yet.").
+- `reads_comparison` is null until both ways have counted. A
+  `ReadsComparison` has the two cards, `quick` and `pipeline` (`route`,
+  `elapsed_seconds`, `genes`, `samples`, `in_use`); `samples`, one row per
+  sample both ways (`reads`, `kept_quick`, `kept_pipeline`,
+  `counted_quick`, `aligned_pipeline`, `library_quick`,
+  `library_pipeline`, and `correlation`: Pearson's correlation of the two
+  counts' log2(count + 1) over the genes either way counts); `genes`
+  (`quick`, `pipeline`, `both`, `only_quick`, `only_quick_off_genome`:
+  those on sequences the full pipeline's genome lacks, null without the
+  annotation; `only_pipeline`, `correlation_low`, `correlation_high` and
+  `floor`, 100); `figure` (each gene's mean count both ways, drawn in base
+  R) or `figure_note`; `differ`, up to 20 genes that differ most among
+  genes with a mean of at least `floor` either way (`gene_id`,
+  `gene_name`, `quick_mean`, `pipeline_mean`, `reason`: `{kind: copies,
+  chromosome}` when the quick count shares the gene's reads with its
+  copies on alternative versions of a chromosome); `only_pipeline_samples`
+  and `only_quick_samples`; the tools (`quick_index`, `quick_fastp`,
+  `quick_salmon`, `pipeline_release`, `pipeline_salmon`, `reference`);
+  `changed_state` and `changed`; `files`; and `in_report`. The numbers are
+  kept until either table changes.
+- `changed_state` is `waiting_for_settings` (Find changed genes hasn't
+  run: no groups and settings to use), `ready`, `running` (with
+  `started_at`), `done` or `failed` (with `message`). `start_reads_compare`
+  runs Find changed genes' last recorded request on both tables, with the
+  same groups and settings and the samples in both, in a job titled
+  "Comparing the changed genes" with the analysis's R. `changed` then has
+  `comparisons` (per output: `name`, `label` such as "KO against WT",
+  `both`, `only_quick`, `only_pipeline`, `near_cutoff`: found one way
+  only, with an adjusted p under twice the cut-off and a fold change
+  above three quarters of it the other way; and
+  `fold_change_correlation`), `samples` and `method`. It is kept for the
+  same tables and settings.
+- Files go to `results/compare/`: `genes.tsv`, `samples.tsv`,
+  `genes-that-differ-most.tsv`, `counts-both-ways.png` and, once
+  compared, `changed-genes.tsv` (each way's results are in
+  `results/compare/changed/quick` and `.../pipeline`).
+- `set_reads_compare_report` sets the record's
+  `reads.compare_in_report`; the report then adds a paragraph on the
+  comparison after the counting's methods.
 
 ## Windows and agents' edits
 
