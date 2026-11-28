@@ -59,6 +59,7 @@ impl Workbench {
             });
         }
         self.pipeline_open(&analysis);
+        super::banners::follow(&crate::welcome::host_label(&self.host), &daemon);
         let state = daemon.call::<ReadsRunState>(Call::ReadsState {
             project: project.clone(),
         });
@@ -249,6 +250,7 @@ impl Workbench {
             self.reads_update(|r| r.action_error = Some(why));
             return;
         }
+        super::banners::ask_once();
         self.reads_update(|r| {
             r.sending = true;
             r.action_error = None;

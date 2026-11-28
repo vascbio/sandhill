@@ -234,6 +234,7 @@ impl Workbench {
             self.pipeline_update(|g| g.action_error = Some(why));
             return;
         }
+        super::super::banners::ask_once();
         self.pipeline_update(|g| {
             g.sending = true;
             g.action_error = None;

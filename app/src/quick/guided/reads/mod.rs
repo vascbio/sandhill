@@ -15,6 +15,7 @@
 //! - `quality`: Read quality, for either way, from the background
 //!   program's measurements.
 
+pub mod banners;
 pub mod pipeline;
 pub mod quality;
 pub mod run;
