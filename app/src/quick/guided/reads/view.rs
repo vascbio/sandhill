@@ -284,6 +284,7 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
             ),
         )
         .child(cell(name_w).child(bold_cell(if single_cell { "Library" } else { "Sample" })))
+        .children(single_cell.then(|| cell(name_w).child(bold_cell("Sample"))))
         .child(
             cell(if single_cell { row_h * 5.0 } else { reads_w }).child(bold_cell(
                 if single_cell {
@@ -343,18 +344,25 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
             .flat_map(|l| l.files())
             .map(|f| words::file_name(&f.path))
             .collect();
-        let name: View = if page.reads.renaming == Some(ix) {
-            let (done, cancel) = (a.rename_done.clone(), a.rename_cancel.clone());
-            view().child(widgets::on_escape(
-                field(page.rename, "")
-                    .w(px(name_w - look::GAP_6))
-                    .label(format!("New name for {}", sample.name))
-                    .test_id("reads-rename-field")
-                    .on_submit(move |_: &str| done()),
-                move || cancel(),
-            ))
-        } else {
-            view().child(cell_text(sample.name.clone()).text_color(colour))
+        let name_cell = |sample_name, label: &str| {
+            let contents = if page.reads.renaming == Some((ix, sample_name)) {
+                let (done, cancel) = (a.rename_done.clone(), a.rename_cancel.clone());
+                view().child(widgets::on_escape(
+                    field(page.rename, "")
+                        .w(px(name_w - look::GAP_6))
+                        .label(if sample_name {
+                            format!("Sample name for {}", sample.name)
+                        } else {
+                            format!("New name for {}", sample.name)
+                        })
+                        .test_id("reads-rename-field")
+                        .on_submit(move |_: &str| done()),
+                    move || cancel(),
+                ))
+            } else {
+                view().child(cell_text(label.to_owned()).text_color(colour))
+            };
+            cell(name_w).child(contents)
         };
         let toggle = {
             let a = a.tick.clone();
@@ -381,7 +389,8 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
             table_row(false, ix % 2 == 1)
                 .test_id(&format!("reads-row-{ix}"))
                 .child(cell(tick_w).child(toggle))
-                .child(cell(name_w).child(name))
+                .child(name_cell(false, &sample.name))
+                .children(single_cell.then(|| name_cell(true, sample.sample_name())))
                 .child(
                     cell(if single_cell { row_h * 5.0 } else { reads_w })
                         .child(cell_text(layout).text_color(colour)),
@@ -1193,7 +1202,7 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
             let state = if list.ready { "Ready" } else { "Download" };
             lines.push(muted(format!(
                 "{} · {} · {state} · {}",
-                list.kit.label(),
+                list.kit.barcode_label(),
                 list.name,
                 decimal_size(list.bytes)
             )));

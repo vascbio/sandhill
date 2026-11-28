@@ -52,13 +52,23 @@ impl ReadsLane {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadsSample {
+    /// Unique library name used by the counter and its job log.
     pub name: String,
     pub included: bool,
     pub lanes: Vec<ReadsLane>,
+    /// Shared biological sample name for separately counted single-cell libraries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kit: Option<ReadsKit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_cells: Option<u32>,
+}
+
+impl ReadsSample {
+    pub fn sample_name(&self) -> &str {
+        self.sample_name.as_deref().unwrap_or(&self.name)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,16 +77,26 @@ pub enum ReadsKit {
     TenxV2,
     TenxV3,
     TenxV4,
+    TenxV25Prime,
+    TenxV35Prime,
 }
 
 impl ReadsKit {
-    pub const ALL: [Self; 3] = [Self::TenxV2, Self::TenxV3, Self::TenxV4];
+    pub const ALL: [Self; 5] = [
+        Self::TenxV2,
+        Self::TenxV3,
+        Self::TenxV4,
+        Self::TenxV25Prime,
+        Self::TenxV35Prime,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::TenxV2 => "10x 3′ v2",
             Self::TenxV3 => "10x 3′ v3 / v3.1",
             Self::TenxV4 => "10x 3′ v4",
+            Self::TenxV25Prime => "10x 5′ v1 / v2",
+            Self::TenxV35Prime => "10x 5′ v3",
         }
     }
 
@@ -85,13 +105,38 @@ impl ReadsKit {
             Self::TenxV2 => "10xv2",
             Self::TenxV3 => "10xv3",
             Self::TenxV4 => "10xv4-3p",
+            Self::TenxV25Prime => "10xv2-5p",
+            Self::TenxV35Prime => "10xv3-5p",
         }
     }
 
     pub fn read1_letters(self) -> usize {
         match self {
-            Self::TenxV2 => 26,
-            Self::TenxV3 | Self::TenxV4 => 28,
+            Self::TenxV2 | Self::TenxV25Prime => 26,
+            Self::TenxV3 | Self::TenxV4 | Self::TenxV35Prime => 28,
+        }
+    }
+
+    pub fn barcode_kit(self) -> Self {
+        match self {
+            Self::TenxV25Prime => Self::TenxV2,
+            kit => kit,
+        }
+    }
+
+    pub fn barcode_name(self) -> &'static str {
+        match self {
+            Self::TenxV2 | Self::TenxV25Prime => "737K-august-2016",
+            Self::TenxV3 => "3M-february-2018",
+            Self::TenxV4 => "3M-3pgex-may-2023",
+            Self::TenxV35Prime => "3M-5pgex-jan-2023",
+        }
+    }
+
+    pub fn barcode_label(self) -> &'static str {
+        match self.barcode_kit() {
+            Self::TenxV2 => "10x 3′ v2 and 5′ v1 / v2",
+            kit => kit.label(),
         }
     }
 }

@@ -857,20 +857,24 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 .as_ref()
                 .expect("FASTQ selection")
                 .selection;
-            let libraries = guide
+            let names = guide
                 .state
                 .as_ref()
                 .filter(|state| !state.assignment_samples.is_empty())
                 .map(|state| state.assignment_samples.clone())
                 .unwrap_or_else(|| {
+                    let mut seen = std::collections::HashSet::new();
                     selection
                         .samples
                         .iter()
                         .filter(|row| row.included)
-                        .map(|row| row.name.clone())
+                        .filter_map(|row| {
+                            let name = row.sample_name();
+                            seen.insert(name).then(|| name.to_owned())
+                        })
                         .collect()
                 });
-            let rows: Vec<_> = libraries.into_iter().map(|name| (name, None)).collect();
+            let rows: Vec<_> = names.into_iter().map(|name| (name, None)).collect();
             let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
             return column()
                 .child(reads::view::title("Your samples"))
@@ -881,7 +885,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                     &rows,
                     None,
                     true,
-                    busy,
+                    q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some(),
                     s.editor - 2.0 * look::PANE_PAD_X - rail,
                 ));
         }
@@ -2814,6 +2818,13 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
             && !reads::pipeline::pipeline_started(&s.analysis, &guide),
         leave_out,
         left_out,
+        library_samples: s
+            .analysis
+            .reads
+            .iter()
+            .flat_map(|reads| &reads.selection.samples)
+            .filter_map(|row| Some((row.name.clone(), row.sample_name.clone()?)))
+            .collect(),
         wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
     };
     reads::quality::body(page, &quality_actions(&s.wb, report))

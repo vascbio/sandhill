@@ -921,6 +921,8 @@ pub fn cell_reads_word(state: &sandhill_proto::ReadsRunState) -> Option<(String,
         ReadsStage::Done | ReadsStage::Failed
             if state.completed_samples > 0 && !state.assignments_wait_for_counts =>
         {
+            let samples = state.assignment_samples.len();
+            let label = if samples == 1 { "sample" } else { "samples" };
             let cells: usize = state
                 .samples
                 .iter()
@@ -929,8 +931,7 @@ pub fn cell_reads_word(state: &sandhill_proto::ReadsRunState) -> Option<(String,
                 .sum();
             Some((
                 format!(
-                    "Cells ready · {} samples · {} cells",
-                    state.completed_samples,
+                    "Cells ready · {samples} {label} · {} cells",
                     crate::quick::guided::count(cells as u64)
                 ),
                 state.partial,

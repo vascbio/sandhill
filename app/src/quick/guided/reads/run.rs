@@ -594,6 +594,10 @@ impl Workbench {
             MenuItem::new("Rename…").on_select(move || rename.reads_rename_start(ix)),
         ];
         if self.guide.reads.with_untracked(|r| r.single_cell) {
+            let sample = self.clone();
+            menu.push(
+                MenuItem::new("Sample Name…").on_select(move || sample.reads_name_start(ix, true)),
+            );
             let split = self.clone();
             if self
                 .reads_selection()
@@ -634,6 +638,21 @@ impl Workbench {
                     }
                 }
             }),
+            Fix::ChooseFiles(name) => {
+                if let Some(ix) = self
+                    .reads_selection()
+                    .and_then(|selection| selection.samples.iter().position(|row| row.name == name))
+                {
+                    self.reads_change_files(ix);
+                }
+            }
+            Fix::Organism => self.guided_open(sandhill_proto::GuidedStepId::Reads),
+            Fix::ReferenceFolder => self.reads_reference_folder(),
+            Fix::Space => self.reads_free_space(),
+            Fix::Server => self.reads_use_server(),
+            Fix::RepairTools => {
+                crate::welcome::show_page_on(crate::welcome::Page::Ready, &self.host)
+            }
             Fix::Decide(sample, decision) => {
                 self.reads_fix_call(|project| Call::ResolveReadsCheck {
                     project,
@@ -780,14 +799,23 @@ impl Workbench {
     }
 
     pub fn reads_rename_start(&self, ix: usize) {
-        let Some(name) = self
-            .reads_selection()
-            .and_then(|s| s.samples.get(ix).map(|x| x.name.clone()))
-        else {
+        self.reads_name_start(ix, false);
+    }
+
+    fn reads_name_start(&self, ix: usize, sample_name: bool) {
+        let Some(name) = self.reads_selection().and_then(|s| {
+            s.samples.get(ix).map(|row| {
+                if sample_name {
+                    row.sample_name().to_owned()
+                } else {
+                    row.name.clone()
+                }
+            })
+        }) else {
             return;
         };
         self.guide.reads_text.set(name);
-        self.reads_update(|r| r.renaming = Some(ix));
+        self.reads_update(|r| r.renaming = Some((ix, sample_name)));
     }
 
     pub fn reads_rename_cancel(&self) {
@@ -795,16 +823,20 @@ impl Workbench {
     }
 
     pub fn reads_rename_done(&self) {
-        let Some(ix) = self.guide.reads.with_untracked(|r| r.renaming) else {
+        let Some((ix, sample_name)) = self.guide.reads.with_untracked(|r| r.renaming) else {
             return;
         };
         let name = self.guide.reads_text.get_untracked().trim().to_string();
-        if name.is_empty() {
+        if name.is_empty() && !sample_name {
             return self.reads_rename_cancel();
         }
         self.reads_edit(|s| {
             if let Some(sample) = s.samples.get_mut(ix) {
-                sample.name = name;
+                if sample_name {
+                    sample.sample_name = (!name.is_empty()).then_some(name);
+                } else {
+                    sample.name = name;
+                }
             }
         });
     }

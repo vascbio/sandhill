@@ -761,12 +761,13 @@ pub fn refusals(device: &Device, plan: &ReadsPlan, default_folder: bool) -> Vec<
         && bytes < plan.minimum_memory_bytes
     {
         handled_memory = true;
-        let task =
-            if plan.reference.reference.index == ReadsIndex::SingleCell && !plan.reference.ready {
+        let task = match plan.reference.reference.index {
+            ReadsIndex::SingleCell if !plan.reference.ready => {
                 "building the single-cell index".to_owned()
-            } else {
-                format!("counting {organism} reads")
-            };
+            }
+            ReadsIndex::SingleCell => "counting single-cell reads".to_owned(),
+            _ => format!("counting {organism} reads"),
+        };
         out.push(Refusal {
             text: format!(
                 "{} has {} of memory; {task} needs {}.",
@@ -1272,17 +1273,11 @@ pub(in crate::quick::guided) fn top_line_cells(
             if let Some(transfer) = &state.transfer
                 && let Some(kit) = sandhill_proto::ReadsKit::ALL
                     .into_iter()
-                    .find(|kit| match kit {
-                        sandhill_proto::ReadsKit::TenxV2 => transfer.file.starts_with("737K-"),
-                        sandhill_proto::ReadsKit::TenxV3 => {
-                            transfer.file.starts_with("3M-february")
-                        }
-                        sandhill_proto::ReadsKit::TenxV4 => transfer.file.starts_with("3M-3pgex"),
-                    })
+                    .find(|kit| transfer.file.strip_suffix(".txt") == Some(kit.barcode_name()))
             {
                 format!(
                     "Getting the barcode list for {} · {} of {}",
-                    kit.label(),
+                    kit.barcode_label(),
                     decimal_size(transfer.bytes),
                     decimal_size(transfer.total_bytes)
                 )

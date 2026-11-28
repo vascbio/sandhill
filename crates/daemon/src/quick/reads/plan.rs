@@ -16,9 +16,10 @@ use super::{reference, reference::barcodes, run, samples, tools};
 const MIN_CORES: u32 = 4;
 const MIN_MEMORY: u64 = 16_000_000_000;
 const FULL_MEMORY: u64 = 32_000_000_000;
-// The corrected human index reached 17.1 GB across the builder's
-// processes. Leave room for the OS when building it on a new device.
-const CELL_BUILD_MEMORY: u64 = 24_000_000_000;
+pub(super) const CELL_FAST_BUILD_MEMORY: u64 = 24_000_000_000;
+const CELL_BUILD_MEMORY: u64 = 16_000_000_000;
+const CELL_COUNT_MEMORY: u64 = 8_000_000_000;
+const CELL_FAST_COUNT_MEMORY: u64 = 16_000_000_000;
 const RESERVE: u64 = 20_000_000_000;
 const WORK_ROOM: u64 = 10_000_000_000;
 /// Apple's 64 GB Mac took about 71 seconds to aggregate one full set of genes.
@@ -29,6 +30,17 @@ fn choose_index(memory: Option<u64>) -> ReadsIndex {
         ReadsIndex::Full
     } else {
         ReadsIndex::Small
+    }
+}
+
+fn memory_requirement(index: ReadsIndex, ready: bool, mac: bool) -> u64 {
+    match index {
+        ReadsIndex::SingleCell if ready && mac => CELL_COUNT_MEMORY,
+        ReadsIndex::SingleCell if ready => MIN_MEMORY,
+        ReadsIndex::SingleCell if mac => CELL_BUILD_MEMORY,
+        ReadsIndex::SingleCell => CELL_FAST_BUILD_MEMORY,
+        ReadsIndex::Full => FULL_MEMORY,
+        ReadsIndex::Small => MIN_MEMORY,
     }
 }
 
@@ -56,14 +68,21 @@ pub(crate) fn prepare(
         .map_or(options, |previous| previous.options.clone());
     let cores = crate::system::cores();
     let memory = crate::system::memory().map(|memory| memory.total);
-    let chosen_cores = options
+    let single_cell = analysis.kind == GuidedKind::SingleCell;
+    let requested_cores = options
         .cores
         .unwrap_or_else(|| cores.saturating_sub(2).clamp(4, 16));
+    let mac = cfg!(target_os = "macos");
+    let chosen_cores =
+        if single_cell && mac && memory.is_some_and(|ram| ram < CELL_FAST_COUNT_MEMORY) {
+            requested_cores.min(MIN_CORES)
+        } else {
+            requested_cores
+        };
     let scheduler = ["sbatch", "qsub", "bsub"]
         .into_iter()
         .find(|program| crate::agents::find(program).is_some())
         .map(str::to_owned);
-    let single_cell = analysis.kind == GuidedKind::SingleCell;
     let spec = tools::for_reads(single_cell);
     let environment = tools::environment()?;
     let tools = spec.plan(&environment);
@@ -122,15 +141,11 @@ pub(crate) fn prepare(
             "This device has {cores} cores. Counting reads needs at least {MIN_CORES}."
         ));
     }
-    let minimum_memory = if single_cell && !reference.ready {
-        CELL_BUILD_MEMORY
+    let needed_memory = memory_requirement(index, reference.ready, mac);
+    let minimum_memory = if single_cell {
+        needed_memory
     } else {
         MIN_MEMORY
-    };
-    let needed_memory = if index == ReadsIndex::Full {
-        FULL_MEMORY
-    } else {
-        minimum_memory
     };
     if memory.is_none_or(|memory| memory < needed_memory) {
         let text = memory.map_or_else(
@@ -143,7 +158,7 @@ pub(crate) fn prepare(
             size(needed_memory)
         ));
     }
-    if !(MIN_CORES..=cores).contains(&chosen_cores) {
+    if !(MIN_CORES..=cores).contains(&requested_cores) {
         problems.push(format!("Choose between {MIN_CORES} and {cores} cores."));
     }
     if !reference::writable(&reference_root) {
@@ -393,5 +408,33 @@ mod tests {
         assert_eq!(choose_index(Some(16_000_000_000)), ReadsIndex::Small);
         assert_eq!(choose_index(Some(32_000_000_000)), ReadsIndex::Full);
         assert_eq!(choose_index(Some(64_000_000_000)), ReadsIndex::Full);
+    }
+
+    #[test]
+    fn single_cell_needs_eight_gb_to_count_and_sixteen_to_build() {
+        assert_eq!(
+            memory_requirement(ReadsIndex::SingleCell, true, true),
+            8_000_000_000
+        );
+        assert_eq!(
+            memory_requirement(ReadsIndex::SingleCell, false, true),
+            16_000_000_000
+        );
+        assert_eq!(
+            memory_requirement(ReadsIndex::SingleCell, true, false),
+            16_000_000_000
+        );
+        assert_eq!(
+            memory_requirement(ReadsIndex::SingleCell, false, false),
+            24_000_000_000
+        );
+        assert_eq!(
+            memory_requirement(ReadsIndex::Small, true, true),
+            16_000_000_000
+        );
+        assert_eq!(
+            memory_requirement(ReadsIndex::Full, true, true),
+            32_000_000_000
+        );
     }
 }

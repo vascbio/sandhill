@@ -25,7 +25,7 @@ use crate::quick::{download, install, record};
 mod annotation;
 pub(super) mod barcodes;
 mod catalog;
-mod cells;
+pub(super) mod cells;
 mod custom;
 pub(in crate::quick::reads) mod pipeline;
 pub(crate) mod transfer;
@@ -480,7 +480,10 @@ fn build_cost(organism: ReadsOrganism, index: ReadsIndex) -> (u64, u64) {
         (ReadsOrganism::Mouse, ReadsIndex::Small) => (3_000_000_000, 8),
         (ReadsOrganism::Other, ReadsIndex::Small) => (5_000_000_000, 20),
         (_, ReadsIndex::Full) => (22_000_000_000, 186),
-        (_, ReadsIndex::SingleCell) => (45_000_000_000, 480),
+        (_, ReadsIndex::SingleCell) => {
+            let small = cells::small_builder(crate::system::memory().map(|memory| memory.total));
+            (45_000_000_000, if small { 720 } else { 480 })
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-//! Device-wide barcode lists. Only the three reviewed, verified files are
+//! Device-wide barcode lists. Only the reviewed, verified files are
 //! ever passed to simpleaf, and the shared lock protects them while in use.
 
 use std::fs::{self, File};
@@ -19,34 +19,37 @@ pub(in crate::quick::reads) fn plan(
     root: &Path,
     kits: impl IntoIterator<Item = ReadsKit>,
 ) -> Vec<ReadsBarcodeList> {
-    let kits: Vec<_> = kits.into_iter().collect();
+    let kits: Vec<_> = kits.into_iter().map(ReadsKit::barcode_kit).collect();
     ReadsKit::ALL
         .into_iter()
         .filter(|kit| kits.contains(kit))
         .map(|kit| {
-            let (name, url, sha256, bytes) = match kit {
+            let (url, sha256, bytes) = match kit {
                 ReadsKit::TenxV2 => (
-                    "737K-august-2016",
                     "https://umd.box.com/shared/static/jbs2wszgbj7k4ic2hass9ts6nhqkwq1p",
                     "b0dda4b114d8fc7ea8def94fb472e6205c1831a72e3ac245ed13cc332d9f20d1",
                     12_533_760,
                 ),
                 ReadsKit::TenxV3 => (
-                    "3M-february-2018",
                     "https://umd.box.com/shared/static/vc9zd4qyjj581gvtolw5kj638wmg4f3s",
                     "843a6f7038db8cb3c06f3dc21cc69d04139ffa10689780518d7a9e42dc2e819b",
                     115_512_960,
                 ),
                 ReadsKit::TenxV4 => (
-                    "3M-3pgex-may-2023",
                     "https://umd.box.com/shared/static/4a2q2lxngogaq4vkniptpu2gts5a38fb.txt",
                     "62df04844ed0d1281b302f862ec0d005d3298fc169f507f68dd6e8d4cb5ccccd",
                     125_337_600,
                 ),
+                ReadsKit::TenxV35Prime => (
+                    "https://umd.box.com/shared/static/cbpv1c4zi6ty81nvcgy3pyta2oj7vea1.txt",
+                    "b402db8acbcd3a076bf50991538d6c08464ddb137e0b81916a9fa92cf222dd0d",
+                    62_668_800,
+                ),
+                ReadsKit::TenxV25Prime => unreachable!("the shared list uses the 3′ v2 pin"),
             };
             let mut list = ReadsBarcodeList {
                 kit,
-                name: name.into(),
+                name: kit.barcode_name().into(),
                 url: url.into(),
                 sha256: sha256.into(),
                 bytes,
@@ -117,7 +120,7 @@ pub(in crate::quick::reads) fn prepare(
             ensure!(
                 !list.ready,
                 "The {} barcode list has changed since the review.",
-                list.kit.label()
+                list.kit.barcode_label()
             );
             missing.push(list);
         }
@@ -130,7 +133,10 @@ pub(in crate::quick::reads) fn prepare(
     let mut done = 0;
     for list in missing {
         let file = reference_file(list);
-        println!("Getting 10x's barcode list for {}.", list.kit.label());
+        println!(
+            "Getting 10x's barcode list for {}.",
+            list.kit.barcode_label()
+        );
         fetch(&agent, &file, &path(root, list), check, |bytes| {
             progress(ReadsTransfer {
                 file: file.name.clone(),
@@ -139,7 +145,7 @@ pub(in crate::quick::reads) fn prepare(
             })
         })
         .with_context(|| {
-            let label = list.kit.label();
+            let label = list.kit.barcode_label();
             failure::Reported(failure::issue(
                 ReadsFailureKind::BarcodeDownload,
                 None,

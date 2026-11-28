@@ -206,6 +206,16 @@ pub(in crate::quick::reads) struct Probe<'a> {
     pub threads: u32,
 }
 
+fn feature_library(name: &str) -> bool {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| {
+            matches!(
+                word.to_ascii_lowercase().as_str(),
+                "adt" | "antibody" | "antibodycapture" | "hto" | "hashtag" | "crispr" | "vdj"
+            )
+        })
+}
+
 impl Probe<'_> {
     pub fn sample(
         &self,
@@ -264,7 +274,7 @@ impl Probe<'_> {
             Some(kit) => Some(
                 self.lists
                     .iter()
-                    .position(|list| list.kit == kit)
+                    .position(|list| list.kit == kit.barcode_kit())
                     .context("Review the barcode list for the chosen kit.")?,
             ),
             None => top.and_then(|(best, share)| {
@@ -318,77 +328,70 @@ impl Probe<'_> {
             return Ok((checked, Some(issue)));
         };
         let list = &self.lists[picked];
-        evidence.kit = Some(list.kit);
-        evidence.percent_valid_barcodes = r1.valid[picked];
-        checked.kit = Some(evidence);
-
+        let mut kit = sample.kit.unwrap_or(list.kit);
         let log = self
             .project
             .join("results/reads/logs")
             .join(format!("{}.check.log", sample.name));
-        let output = scratch.join("quant");
-        let status = self.quant(
-            list,
-            &output,
-            &log,
-            "fw",
-            QuantInput::Reads(&first, &second),
-            stop,
-        )?;
-        let mapping = matrix::mapping(&output).unwrap_or_default();
-        checked.percent_counted = if status.success() {
-            matrix::placed_reads(&output)?.saturating_mul(100) as f64 / n as f64
-        } else {
-            0.0
-        };
-        // Where the forward mapping is poor, reuse its RAD file to check
-        // the opposite orientation without loading the index again.
-        if checked.percent_counted < 30.0 && mapping.percent_mapped >= 20.0 {
-            let reverse = scratch.join("reverse");
-            if self
-                .quant(
-                    list,
-                    &reverse,
-                    &log,
-                    "rc",
-                    QuantInput::Mapped(&output.join("af_map")),
-                    stop,
-                )?
-                .success()
-                && matrix::placed_reads(&reverse)? as f64 / n as f64 * 100.0
-                    > (checked.percent_counted * 2.0).max(20.0)
-            {
-                let issue = problem(
-                    ReadsFailureKind::GeneExpression,
-                    format!(
-                        "{}’s reads match genes in the direction used by 10x 5′ libraries.",
-                        sample.name
-                    ),
-                    "Check the kit with the sequencing facility.",
-                    &[ReadsAction::LeaveOut],
-                );
-                return Ok((checked, Some(issue)));
+        let measure = |kit: ReadsKit| -> Result<f64> {
+            let output = scratch.join(kit.chemistry());
+            let status = self.quant(kit, list, &output, &log, [&first, &second], stop)?;
+            if status.success() {
+                return Ok(100.0 * matrix::placed_reads(&output)? as f64 / n as f64);
             }
-        }
-        let issue = if mapping.reads == 0 && !status.success() {
-            let log = failure::log_tail(&log);
-            return Err(failure::Reported(failure::classify(
+            let issue = failure::classify(
                 ReadsStage::CountingSamples,
                 Some(&sample.name),
                 None,
-                &log,
+                &failure::log_tail(&log),
                 status.code().is_none(),
-            ))
-            .into());
-        } else if mapping.percent_mapped < 5.0 {
+            );
+            if issue.kind == ReadsFailureKind::Other
+                && matrix::read_pairs(&output).is_ok_and(|pairs| pairs > 0)
+            {
+                // A mapper can finish but leave no reads in the orientation
+                // or barcode list used by the quantifier.
+                return Ok(0.0);
+            }
+            Err(failure::Reported(issue).into())
+        };
+        checked.percent_counted = measure(kit)?;
+        evidence.percent_valid_barcodes = r1.valid[picked];
+        if sample.kit.is_none() && kit == ReadsKit::TenxV2 {
+            // These kits share the 737K list. Piscem treats 5′ as a
+            // potential read pair and normalizes its direction for simpleaf.
+            let three_prime = checked.percent_counted;
+            let five_prime = measure(ReadsKit::TenxV25Prime)?;
+            if five_prime.max(three_prime) >= 30.0
+                && five_prime.max(three_prime) < 1.5 * five_prime.min(three_prime)
+            {
+                checked.kit = Some(evidence);
+                return Ok((
+                    checked,
+                    Some(problem(
+                        ReadsFailureKind::Kit,
+                        format!("More than one 10x kit fits {}’s reads.", sample.name),
+                        "Choose the kit from the sequencing facility’s sample sheet.",
+                        &[ReadsAction::ChooseKit, ReadsAction::LeaveOut],
+                    )),
+                ));
+            }
+            if five_prime > three_prime {
+                kit = ReadsKit::TenxV25Prime;
+                checked.percent_counted = five_prime;
+            }
+        }
+        evidence.kit = Some(kit);
+        checked.kit = Some(evidence);
+        let issue = if checked.percent_counted < 5.0 && feature_library(&sample.name) {
             Some(problem(
                 ReadsFailureKind::GeneExpression,
                 format!(
-                    "{} has cell barcodes, but only {:.0}% of its reads match genes.",
-                    sample.name, mapping.percent_mapped
+                    "{} carries cell barcodes, but almost none of its reads match genes. It looks like an antibody, hashtag, or other feature library.",
+                    sample.name
                 ),
                 "Check the organism and whether this is a gene expression library.",
-                &[ReadsAction::GoOn, ReadsAction::LeaveOut],
+                &[ReadsAction::LeaveOut],
             ))
         } else {
             None
@@ -398,11 +401,11 @@ impl Probe<'_> {
 
     fn quant(
         &self,
+        kit: ReadsKit,
         list: &List,
         output: &Path,
         log: &Path,
-        orientation: &str,
-        input: QuantInput<'_>,
+        [first, second]: [&Path; 2],
         stop: &dyn Fn() -> Result<()>,
     ) -> Result<std::process::ExitStatus> {
         let mut start = command(self.simpleaf, self.home);
@@ -410,36 +413,24 @@ impl Probe<'_> {
             .create(true)
             .append(true)
             .open(log)?;
-        match input {
-            QuantInput::Reads(first, second) => {
-                start
-                    .args(["quant", "--index"])
-                    .arg(self.index)
-                    .arg("--reads1")
-                    .arg(first)
-                    .arg("--reads2")
-                    .arg(second);
-            }
-            QuantInput::Mapped(map) => {
-                start
-                    .args(["quant", "--map-dir"])
-                    .arg(map)
-                    .arg("--t2g-map")
-                    .arg(self.index.join("t2g_3col.tsv"));
-            }
-        }
         start
+            .args(["quant", "--index"])
+            .arg(self.index)
+            .arg("--reads1")
+            .arg(first)
+            .arg("--reads2")
+            .arg(second)
             .arg("--unfiltered-pl")
             .arg(&list.path)
             .args([
                 "--chemistry",
-                list.kit.chemistry(),
+                kit.chemistry(),
                 "--min-reads",
                 "1",
                 "--resolution",
                 "cr-like",
                 "--expected-ori",
-                orientation,
+                "fw",
                 "--threads",
             ])
             .arg(self.threads.to_string())
@@ -449,11 +440,6 @@ impl Probe<'_> {
             .stderr(redirect);
         wait(&mut start, stop)
     }
-}
-
-enum QuantInput<'a> {
-    Reads(&'a Path, &'a Path),
-    Mapped(&'a Path),
 }
 
 pub(in crate::quick::reads) fn mixed(rows: &[ReadsCheckedSample]) -> Vec<ReadsFailure> {

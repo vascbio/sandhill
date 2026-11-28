@@ -48,6 +48,7 @@ fn mouse_sample(folder: &Path) -> ReadsSample {
         }
     };
     ReadsSample {
+        sample_name: None,
         kit: None,
         expected_cells: None,
         name: "mouse".into(),

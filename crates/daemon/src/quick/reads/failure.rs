@@ -313,6 +313,7 @@ pub(super) fn classify(
             "std::bad_alloc",
             "cannot allocate memory",
             "memoryerror",
+            "signal: 9 (sigkill)",
         ],
     ) || (killed && matches!(stage, BuildingIndex | CountingSamples))
     {
@@ -326,9 +327,17 @@ pub(super) fn classify(
             "could not load",
             "dyld: library not loaded",
         ],
-    ) && let Some(tool) = ["Salmon", "fastp", "MultiQC", "Rscript"]
-        .into_iter()
-        .find(|tool| text.contains(&tool.to_ascii_lowercase()))
+    ) && let Some(tool) = [
+        "Salmon",
+        "fastp",
+        "MultiQC",
+        "Rscript",
+        "simpleaf",
+        "piscem",
+        "alevin-fry",
+    ]
+    .into_iter()
+    .find(|tool| text.contains(&tool.to_ascii_lowercase()))
     {
         return missing_tool(tool);
     }

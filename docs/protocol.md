@@ -1253,15 +1253,23 @@ parameter names.
 reading a sheet and pass `language` (`r` or `python`) when creating
 the analysis. Both reads are required. Lanes can have a `run` label.
 A library can have `expected_cells` and a `kit` (`tenx_v2`,
-`tenx_v3`, or `tenx_v4`). The options add `expected_cells` and
+`tenx_v3`, `tenx_v4`, `tenx_v25_prime`, or `tenx_v35_prime`). Its
+`name` identifies it in the job and remains unique. An optional
+`sample_name` identifies the biological sample for Your samples.
+Libraries with the same `sample_name` are counted separately. The options add `expected_cells` and
 `keep_mapping`. The review uses index kind `single_cell` and lists the
 `barcode_lists` to verify. `salmon_version` carries the piscem version
 for this index kind. Checked samples include `kit` evidence, and count
 rows may be `finding_cells` and include `cells` measurements. Read
 quality has route `single_cell` and uses a `cells` record per library.
-Completed libraries add a Cell Ranger input under
-`results/reads/<sample>/filtered_feature_bc_matrix`. The companion
-`raw_feature_bc_matrix` stays with the result.
+The Guide receives one Cell Ranger input per biological sample. For a
+single library with its original name this is
+`results/reads/<sample>/filtered_feature_bc_matrix`. Joined samples use
+`results/reads/samples/<sample>/<library-set>/filtered_feature_bc_matrix`.
+The companion `raw_feature_bc_matrix` stays with either result. Joined
+matrices give each library a barcode suffix in selection order. During a
+run, `assignment_samples` gives distinct names for conditions, and count
+progress and Read quality continue to describe each library.
 
 **Your reads.** `ReadsFound` fields are `folder`, `samples`, `excluded`,
 `layout` (`empty`, `single_end`, `paired_end`, `mixed`) and total

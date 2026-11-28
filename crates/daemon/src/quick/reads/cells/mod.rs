@@ -2,6 +2,7 @@
 //! and the two Matrix Market outputs stay on the device.
 
 pub(super) mod finding;
+pub(super) mod joined;
 pub(super) mod kit;
 pub(super) mod matrix;
 pub(super) mod quality;

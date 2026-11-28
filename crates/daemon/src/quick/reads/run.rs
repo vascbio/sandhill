@@ -31,6 +31,10 @@ use super::{Sample, cells, check, failure, plan, reference, samples, summary, to
 
 mod single_cell;
 
+pub(in crate::quick) fn finished_cell_library(project: &Path, name: &str) -> bool {
+    name == super::find::sample_name(name) && single_cell::is_complete(project, name)
+}
+
 pub(super) fn cell_complete(project: &Path, sample: &str) -> bool {
     single_cell::is_complete(project, sample)
 }
@@ -342,28 +346,40 @@ pub(crate) fn leave_out_failed(project: &Path, name: &str) -> Result<()> {
 
 fn upgrade_script(project: &Path, work: &mut Work) -> Result<()> {
     let old = &work.plan.script;
-    if work.plan.reference.reference.index == ReadsIndex::SingleCell
-        || old.contains("skip_samples=.sandhill/reads/skip-samples.txt")
-    {
+    let revised = if work.plan.reference.reference.index == ReadsIndex::SingleCell {
+        single_cell::script(
+            &work.samples,
+            &work.plan.tools,
+            &work.plan.reference,
+            work.plan.cores_to_use,
+            &work.plan.barcode_lists,
+        )?
+    } else {
+        if old.contains("skip_samples=.sandhill/reads/skip-samples.txt") {
+            return Ok(());
+        }
+        let reserve = old
+            .lines()
+            .find_map(|line| line.strip_prefix("reserve=")?.parse().ok())
+            .context("The reviewed script is missing its disk space check.")?;
+        script(
+            &work.samples,
+            &guided::read(project)?,
+            &work.plan.tools,
+            &work.plan.reference,
+            work.plan.cores_to_use,
+            work.plan.options.keep_trimmed,
+            reserve,
+        )?
+    };
+    if revised == *old {
         return Ok(());
     }
     ensure!(
         fs::read_to_string(project.join(READS_SCRIPT))? == *old,
         "The reviewed script has changed. Restore it before continuing."
     );
-    let reserve = old
-        .lines()
-        .find_map(|line| line.strip_prefix("reserve=")?.parse().ok())
-        .context("The reviewed script is missing its disk space check.")?;
-    work.plan.script = script(
-        &work.samples,
-        &guided::read(project)?,
-        &work.plan.tools,
-        &work.plan.reference,
-        work.plan.cores_to_use,
-        work.plan.options.keep_trimmed,
-        reserve,
-    )?;
+    work.plan.script = revised;
     crate::files::write_atomic(&project.join(READS_SCRIPT), work.plan.script.as_bytes())?;
     save_work(project, work)
 }
@@ -513,8 +529,20 @@ pub fn worker(project: &Path, record: &Path) -> Result<()> {
 }
 
 fn finish_failure(project: &Path, work: &Work, error: &anyhow::Error) -> Result<()> {
-    if error.is::<failure::Partial>() {
-        return stage(project, "partial", &error.to_string());
+    if let Some(partial) = error.downcast_ref::<failure::Partial>() {
+        let units = if work.plan.reference.reference.index == ReadsIndex::SingleCell {
+            "libraries"
+        } else {
+            "samples"
+        };
+        return stage(
+            project,
+            "partial",
+            &format!(
+                "{} of {} {units} counted.",
+                partial.completed, partial.total
+            ),
+        );
     }
     let progress = read_progress(project)?;
     let issue = error
@@ -747,7 +775,26 @@ fn worker_failure(work: &Work, progress: &Progress, error: &anyhow::Error) -> Re
             "Check that the folder is still available and has room for the reference.",
         );
     }
-    failure::classify(progress.stage, None, None, &raw, false)
+    let issue = failure::classify(progress.stage, None, None, &raw, false);
+    if work.plan.reference.reference.index == ReadsIndex::SingleCell {
+        match (progress.stage, issue.kind) {
+            (ReadsStage::BuildingIndex, ReadsFailureKind::Memory) => {
+                return reference::cells::memory_failure();
+            }
+            (ReadsStage::MakingReport, ReadsFailureKind::Multiqc) => {
+                return failure::issue(
+                    ReadsFailureKind::RStopped,
+                    None,
+                    None,
+                    "Read quality could not be made. The cell counts are ready.",
+                    "Continue counting to try Read quality again.",
+                    &[ReadsAction::Continue],
+                );
+            }
+            _ => {}
+        }
+    }
+    issue
 }
 
 pub(super) fn destination(project: &Path, name: &str) -> PathBuf {
@@ -877,11 +924,11 @@ fn quick_check(
             .into_iter()
             .filter(|row| !existing.contains(&row.sample))
             .collect();
-        problems.extend(check::warnings(
-            &qualified,
-            &[],
-            &work.plan.reference.reference,
-        ));
+        for mut issue in check::warnings(&qualified, &[], &work.plan.reference.reference) {
+            issue.advice =
+                "Check the organism and whether this is a gene expression library.".into();
+            problems.push(issue);
+        }
         problems.extend(cells::kit::mixed(&qualified));
     } else {
         problems.extend(check::warnings(
@@ -1191,27 +1238,63 @@ fn sync_cells(
     analysis: &mut GuidedAnalysis,
 ) -> Result<()> {
     use crate::quick::cell_ranger;
-    for sample in samples
+    let mut outputs = Vec::new();
+    for library in samples
         .iter()
-        .filter(|sample| tracked.contains_key(&sample.name))
+        .filter(|library| tracked.contains_key(&library.name))
     {
-        let file = format!("{OUT}/{}/{}", sample.name, cells::matrix::FILTERED);
-        if analysis.inputs.iter().any(|input| input.file == file) {
-            continue;
-        }
-        let quality = single_cell::quality(project, &sample.name)?;
         if let Some(selected) = analysis.reads.as_mut().and_then(|reads| {
             reads
                 .selection
                 .samples
                 .iter_mut()
-                .find(|row| row.name == sample.name)
-        }) {
-            selected.kit = quality.cells.map(|metrics| metrics.kit);
+                .find(|row| row.name == library.name)
+        }) && selected.kit.is_none()
+        {
+            selected.kit = single_cell::quality(project, &library.name)?
+                .cells
+                .map(|metrics| metrics.kit);
+        }
+    }
+    let mut changed = false;
+    for (name, group) in cells::joined::groups(samples) {
+        let counted: Vec<_> = group
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &library)| {
+                tracked
+                    .contains_key(&library.name)
+                    .then_some((i + 1, library))
+            })
+            .collect();
+        if counted.is_empty() {
+            continue;
+        }
+        let folder = if group.len() == 1 && group[0].name == name {
+            single_cell::path(project, name)
+        } else if finished {
+            cells::joined::publish(project, name, &counted, &check_stop)?
+        } else {
+            continue;
+        };
+        let folder = folder
+            .strip_prefix(project)?
+            .to_str()
+            .context("Invalid sample path.")?;
+        let file = format!("{folder}/{}", cells::matrix::FILTERED);
+        outputs.extend(
+            [cells::matrix::FILTERED, cells::matrix::RAW]
+                .map(|matrix| format!("{folder}/{matrix}/matrix.mtx.gz")),
+        );
+        if analysis.inputs.iter().any(|input| input.file == file) {
+            continue;
         }
         let matrix = project.join(&file);
         let parts =
             cell_ranger::matrix_files(&matrix).context("The filtered counts are incomplete.")?;
+        analysis.inputs.retain(|input| {
+            input.role != GuidedInputRole::CellRanger || input.sample.as_deref() != Some(name)
+        });
         analysis.inputs.push(GuidedInput {
             role: GuidedInputRole::CellRanger,
             source: file.clone(),
@@ -1219,8 +1302,11 @@ fn sync_cells(
             bytes: Some(reference::bytes(&matrix)?),
             sha256: cell_ranger::matrix_sha256(&matrix, Some(parts))?,
             downloaded: None,
-            sample: Some(sample.name.clone()),
+            sample: Some(name.to_owned()),
         });
+        changed = true;
+    }
+    if changed {
         for step in analysis.steps.iter_mut().skip(3) {
             if step.status != GuidedStatus::NotRun {
                 step.status = GuidedStatus::OutOfDate;
@@ -1243,15 +1329,7 @@ fn sync_cells(
             tracked.len(),
             samples.len()
         ));
-        step.outputs = samples
-            .iter()
-            .filter(|sample| tracked.contains_key(&sample.name))
-            .flat_map(|sample| {
-                [cells::matrix::FILTERED, cells::matrix::RAW]
-                    .into_iter()
-                    .map(|matrix| format!("{OUT}/{}/{matrix}/matrix.mtx.gz", sample.name))
-            })
-            .collect();
+        step.outputs = outputs;
     }
     Ok(())
 }
@@ -1588,6 +1666,20 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
             .filter(|input| input.role == GuidedInputRole::CellRanger)
             .filter_map(|input| input.sample.clone())
             .collect()
+    } else if single_cell {
+        let active: std::collections::HashSet<_> =
+            rows.iter().map(|row| row.name.as_str()).collect();
+        let mut seen = std::collections::HashSet::new();
+        analysis
+            .reads
+            .iter()
+            .flat_map(|reads| &reads.selection.samples)
+            .filter(|row| row.included && active.contains(row.name.as_str()))
+            .filter_map(|row| {
+                let name = row.sample_name();
+                seen.insert(name).then(|| name.to_owned())
+            })
+            .collect()
     } else if counts {
         let mut header = String::new();
         let _ = std::io::BufRead::read_line(
@@ -1746,6 +1838,17 @@ fn notice(
     let done = state.completed_samples;
     let total = state.samples.len();
     let label = if done == 1 { "sample" } else { "samples" };
+    let sample_count = state.assignment_samples.len();
+    let cell_label = if sample_count == 1 {
+        "sample"
+    } else {
+        "samples"
+    };
+    let counted_units = if state.single_cell {
+        "libraries"
+    } else {
+        "samples"
+    };
     let partial = state.partial;
     let cells: usize = state
         .samples
@@ -1764,7 +1867,7 @@ fn notice(
     let (kind, title, body) = match state.stage {
         ReadsStage::Done if cells > 0 => (
             ReadsNoticeKind::Ready,
-            format!("cells ready, {done} {label}, {cells} cells"),
+            format!("cells ready, {sample_count} {cell_label}, {cells} cells"),
             format!("Counting finished in {}.", duration(state.elapsed_seconds)),
         ),
         ReadsStage::Done => (
@@ -1774,7 +1877,7 @@ fn notice(
         ),
         _ if partial => (
             ReadsNoticeKind::Partial,
-            format!("{done} of {total} samples counted"),
+            format!("{done} of {total} {counted_units} counted"),
             reason
                 .and_then(|f| {
                     f.sample
@@ -1786,12 +1889,12 @@ fn notice(
         ReadsStage::Stopped => (
             ReadsNoticeKind::Stopped,
             "counting stopped".into(),
-            format!("{stop_reason} {done} of {total} samples are done."),
+            format!("{stop_reason} {done} of {total} {counted_units} are done."),
         ),
         ReadsStage::Failed => (
             ReadsNoticeKind::Failed,
             "counting stopped".into(),
-            format!("{stop_reason} {done} of {total} samples are done."),
+            format!("{stop_reason} {done} of {total} {counted_units} are done."),
         ),
         _ => return None,
     };

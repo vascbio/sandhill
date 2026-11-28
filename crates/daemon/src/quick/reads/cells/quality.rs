@@ -105,8 +105,16 @@ pub(in crate::quick::reads) fn measure(
     let kits = kits.into_iter().collect::<Vec<_>>().join(", ");
     let count = rows.len();
     let library = if count == 1 { "library" } else { "libraries" };
+    let cell_counts = if count > 1 {
+        format!(
+            "{} cells per library, ",
+            range(|row| Some(row.cells.as_ref()?.called as f64))
+        )
+    } else {
+        String::new()
+    };
     let summary_text = format!(
-        "{count} {library} ({kits}), {total_cells} cells in all. {} genes per cell and {}% valid barcodes across libraries.",
+        "{count} {library} ({kits}), {cell_counts}{total_cells} cells in all. {} genes per cell and {}% valid barcodes across libraries.",
         range(|row| row.cells.as_ref()?.median_genes),
         range(|row| Some(row.cells.as_ref()?.percent_valid_barcodes)),
     );
@@ -212,13 +220,9 @@ pub(in crate::quick::reads) fn methods(
         reference.release,
         reference.genome
     );
-    for sample in quality.samples {
-        let Some(cells) = sample.cells else { continue };
-        let list = match cells.kit {
-            sandhill_proto::ReadsKit::TenxV2 => "737K-august-2016",
-            sandhill_proto::ReadsKit::TenxV3 => "3M-february-2018",
-            sandhill_proto::ReadsKit::TenxV4 => "3M-3pgex-may-2023",
-        };
+    for sample in &quality.samples {
+        let Some(cells) = &sample.cells else { continue };
+        let list = cells.kit.barcode_name();
         let _ = write!(
             text,
             " {} used {} and barcode list {}. Sandhill found {} cells from {} read pairs.",
@@ -228,6 +232,32 @@ pub(in crate::quick::reads) fn methods(
             cells.called,
             sample.reads.unwrap_or_default()
         );
+    }
+    let mut joined = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for row in &reads.selection.samples {
+        if quality
+            .samples
+            .iter()
+            .any(|library| library.sample == row.name)
+            && analysis.inputs.iter().any(|input| {
+                input.role == sandhill_proto::GuidedInputRole::CellRanger
+                    && input.sample.as_deref() == Some(row.sample_name())
+                    && input.file.starts_with("results/reads/samples/")
+            })
+        {
+            joined
+                .entry(row.sample_name())
+                .or_default()
+                .push(row.name.as_str());
+        }
+    }
+    for (name, members) in joined {
+        if members.len() > 1 {
+            let _ = write!(
+                text,
+                " Libraries assigned to {name} were counted separately, then joined with a different barcode suffix for each library."
+            );
+        }
     }
     for left in done.iter().flat_map(|step| &step.left_out) {
         let _ = write!(text, " {} was left out ({}) .", left.sample, left.reason);

@@ -175,6 +175,44 @@ fn visit(
     Ok(())
 }
 
+// In spliceu mode simpleaf's reference builder derives the transcript and
+// gene spans from exons. Keep the full selected GTF alongside the index,
+// but give the builder only the rows and attributes it actually reads.
+fn compact_annotation(source: &Path, dest: &Path, check: &dyn Fn() -> Result<()>) -> Result<()> {
+    let mut writer = GzEncoder::new(BufWriter::new(File::create(dest)?), Compression::fast());
+    visit(source, check, |_, fields| {
+        let Some(
+            [
+                contig,
+                source,
+                "exon",
+                start,
+                end,
+                score,
+                strand,
+                frame,
+                attrs,
+            ],
+        ) = fields
+        else {
+            return Ok(());
+        };
+        write!(
+            writer,
+            "{contig}\t{source}\texon\t{start}\t{end}\t{score}\t{strand}\t{frame}\t"
+        )?;
+        for key in ["gene_id", "transcript_id", "gene_name", "exon_number"] {
+            if let Some(value) = attribute(attrs, key) {
+                write!(writer, "{key} \"{value}\"; ")?;
+            }
+        }
+        writeln!(writer)?;
+        Ok(())
+    })?;
+    writer.finish()?.flush()?;
+    Ok(())
+}
+
 pub(super) fn build(
     reference: &sandhill_proto::ReadsReferencePlan,
     inputs: &super::annotation::Inputs,
@@ -215,41 +253,48 @@ pub(super) fn build(
     std::fs::create_dir(&scratch)?;
     std::fs::create_dir(&sort)?;
 
+    let small = small_builder(crate::system::memory().map(|memory| memory.total));
+    let threads = build_threads(threads);
+    let threads = if small { threads.min(4) } else { threads };
+    let sort_memory = if small { "1" } else { "8" };
+    let compact = build.join("exons-for-index.gtf.gz");
+    compact_annotation(&selected, &compact, check)?;
     let mut start = super::super::cells::command(simpleaf, &env);
+    if small {
+        start.env("RAYON_NUM_THREADS", threads.to_string());
+        start.env("POLARS_MAX_THREADS", threads.to_string());
+        start.env("MIMALLOC_PURGE_DELAY", "0");
+    }
     start
         .args([
             "index",
             "--ref-type",
             "spliced+unspliced",
             "--ram-limit-gib",
-            "8",
+            sort_memory,
             "--rlen",
             "91",
             "--threads",
         ])
-        .arg(build_threads(threads).to_string())
+        .arg(threads.to_string())
         .arg("--fasta")
         .arg(genome)
         .arg("--gtf")
-        .arg(&selected)
+        .arg(&compact)
         .arg("--output")
         .arg(build)
         .arg("--work-dir")
         .arg(&scratch)
         .arg("--tmp-dir")
         .arg(&sort);
-    println!("Building the single-cell index.");
+    println!(
+        "Building the single-cell index with {threads} threads and a {sort_memory} GiB sort limit."
+    );
     let status = super::super::cells::wait(&mut start, check)?;
     if !status.success() {
         use std::os::unix::process::ExitStatusExt;
         if status.signal() == Some(libc::SIGKILL) {
-            return Err(super::failure::Reported(super::failure::memory(
-                true,
-                None,
-                crate::system::memory().map(|m| m.total),
-                false,
-            ))
-            .into());
+            return Err(super::failure::Reported(memory_failure()).into());
         }
         anyhow::bail!(
             "Simpleaf couldn't build the single-cell index. Open the job log for details."
@@ -261,8 +306,25 @@ pub(super) fn build(
             std::fs::remove_dir_all(temporary)?;
         }
     }
+    std::fs::remove_file(compact)?;
     std::fs::rename(symbols, build.join("index/genes.tsv"))?;
     Ok(())
+}
+
+pub(super) fn small_builder(memory: Option<u64>) -> bool {
+    cfg!(target_os = "macos")
+        && memory.is_none_or(|bytes| bytes < super::super::plan::CELL_FAST_BUILD_MEMORY)
+}
+
+pub(in crate::quick::reads) fn memory_failure() -> sandhill_proto::ReadsFailure {
+    super::failure::issue(
+        sandhill_proto::ReadsFailureKind::Memory,
+        None,
+        None,
+        "Simpleaf ran out of memory while building the single-cell index.",
+        "Count on a device with more memory.",
+        &[sandhill_proto::ReadsAction::OtherDevice],
+    )
 }
 
 fn build_threads(requested: u32) -> u32 {

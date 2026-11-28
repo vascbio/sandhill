@@ -9,8 +9,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    ReadsAction, ReadsBarcodeList, ReadsFailureKind, ReadsQualitySample, ReadsReferencePlan,
-    ReadsStage, ReadsToolsPlan,
+    ReadsAction, ReadsBarcodeList, ReadsFailureKind, ReadsKit, ReadsQualitySample,
+    ReadsReferencePlan, ReadsStage, ReadsToolsPlan,
 };
 
 use super::{
@@ -44,11 +44,14 @@ pub(super) fn script(
         q(&index.join("index"))
     );
     let mut kits = String::new();
-    for list in lists {
+    for kit in ReadsKit::ALL {
+        let Some(list) = lists.iter().find(|list| list.kit == kit.barcode_kit()) else {
+            continue;
+        };
         writeln!(
             kits,
             "  {}) barcode_list={} ;;",
-            list.kit.chemistry(),
+            kit.chemistry(),
             q(&barcodes::path(root, list))
         )?;
     }
@@ -186,11 +189,11 @@ fn run_checked(
             .samples
             .iter()
             .find(|found| found.sample == sample.name)
-            .and_then(|found| found.kit.as_ref())
+            .and_then(|found| found.kit.as_ref()?.kit)
             .context("The library has no kit check.")?;
         let list = lists
             .iter()
-            .find(|list| Some(list.kit) == checked.kit)
+            .find(|list| list.kit == checked.barcode_kit())
             .context("The library needs a reviewed barcode list.")?;
         let bytes = sample
             .lanes
@@ -198,7 +201,15 @@ fn run_checked(
             .flatten()
             .map(|file| input_bytes[file.as_str()])
             .sum();
-        let result = count(project, work, sample, list, &sources, index, bytes);
+        let result = count(
+            project,
+            work,
+            sample,
+            (checked, list),
+            &sources,
+            index,
+            bytes,
+        );
         check_stop()?;
         match result {
             Ok(()) => {
@@ -245,7 +256,7 @@ fn run_checked(
     let completed = tracked.len();
     let total = work.samples.len() - work.leave_out.len();
     if completed == 0 {
-        stage(project, "no_counts", "")?;
+        stage(project, "failed", "No library finished counting.")?;
         return Ok(());
     }
     stage(project, "making_report", "")?;
@@ -278,7 +289,7 @@ fn count(
     project: &Path,
     work: &Work,
     sample: &Sample,
-    list: &kit::List,
+    (kit, list): (ReadsKit, &kit::List),
     sources: &HashMap<&str, &str>,
     index: &Path,
     bytes: u64,
@@ -312,7 +323,7 @@ fn count(
     event(project, "sample", name, "counting")?;
     println!("Checking complete read pairs in {name}.");
     let (pairs, valid) = kit::check_library(project, sample, list, sources, &check_stop)?;
-    println!("Counting {name} with {}.", list.kit.label());
+    println!("Counting {name} with {}.", kit.label());
     let log = project
         .join(super::OUT)
         .join("logs")
@@ -321,7 +332,7 @@ fn count(
     let status = cells::wait(
         script_command(project)
             .arg(name)
-            .arg(list.kit.chemistry())
+            .arg(kit.chemistry())
             .arg(&out)
             .stdout(redirect.try_clone()?)
             .stderr(redirect),
@@ -348,7 +359,7 @@ fn count(
     };
     let export = matrix::Export {
         name,
-        kit: list.kit,
+        kit,
         percent_valid_barcodes: valid,
         from: &out,
         to: &publish,
@@ -365,12 +376,25 @@ fn count(
         .cells
         .as_ref()
         .context("Cell measurements are missing.")?;
-    ensure!(metrics.called > 0, "No cells were found in {name}.");
-    ensure!(
-        metrics.called <= 100_000,
-        "Sandhill found {} cells in {name}. The Guide opens libraries of up to 100,000 cells.",
-        metrics.called
-    );
+    if metrics.called == 0 || metrics.called > 100_000 {
+        let message = if metrics.called == 0 {
+            format!("No cells were found in {name}.")
+        } else {
+            format!(
+                "Sandhill found {} cells in {name}. The Guide opens libraries of up to 100,000 cells.",
+                metrics.called
+            )
+        };
+        return Err(failure::Reported(failure::issue(
+            ReadsFailureKind::Other,
+            Some(name),
+            None,
+            message,
+            "Check the library with the sequencing facility, or leave it out.",
+            &[ReadsAction::LeaveOut],
+        ))
+        .into());
+    }
     fs::write(
         publish.join("metrics.json"),
         serde_json::to_vec_pretty(&quality)?,

@@ -28,6 +28,7 @@ fn sample(name: &str, paired: bool) -> ReadsSample {
         bytes: 2_400_000_000,
     };
     ReadsSample {
+        sample_name: None,
         kit: None,
         expected_cells: None,
         name: name.into(),
@@ -851,6 +852,9 @@ fn SingleCellPages() -> impl IntoElement {
     };
     let mut review = reviewing(plan(64 * GIB, 16, ReadsIndex::SingleCell));
     review.single_cell = true;
+    let mut selection = run42();
+    selection.samples[0].sample_name = Some("Mouse_1".into());
+    selection.samples[1].sample_name = Some("Mouse_1".into());
     let plan = review.plan.as_mut().unwrap();
     plan.tools.packages.push(sandhill_proto::PlannedPackage {
         name: "simpleaf".into(),
@@ -902,6 +906,7 @@ fn SingleCellPages() -> impl IntoElement {
         ..Default::default()
     };
     view()
+        .child(reads_drawing("cell-reads", &selection, &review, true))
         .child(count_drawing("cell-review", &review, true, false))
         .child(count_drawing("cell-kit", &checking, true, false))
         .child(count_drawing("cell-finding", &finding, true, false))
@@ -919,10 +924,27 @@ fn single_cell_review_kit_question_and_finding_cells_use_the_reads_pages() {
         "id:cell-kit >> text:More than one 10x kit fits WT_1’s reads."
     ));
     assert!(has(&app, "id:cell-kit >> text:10x 3′ v4"));
+    assert!(has(&app, "id:cell-kit >> text:10x 5′ v1 / v2"));
+    assert!(has(&app, "id:cell-kit >> text:10x 5′ v3"));
+    assert!(has(&app, "id:cell-reads >> id:reads-row-0 >> text:Mouse_1"));
+    assert!(has(&app, "id:cell-reads >> id:reads-row-1 >> text:Mouse_1"));
     assert!(has(
         &app,
         "id:cell-finding >> text:Library 1 of 1 · finding cells · 45s so far"
     ));
+}
+
+#[test]
+fn a_conditions_sheet_assigns_the_sample_once_for_two_libraries() {
+    let mut selection = run42();
+    for row in &mut selection.samples[..2] {
+        row.sample_name = Some("Mouse_1".into());
+    }
+    let exact = match_sheet(&["Mouse_1".into(), "WT_1".into()], &selection.samples);
+    assert_eq!(exact.exact, [("Mouse_1".into(), "Mouse_1".into())]);
+    assert_eq!(exact.unmatched, ["WT_1"]);
+    let former = match_sheet(&["WT_2".into()], &selection.samples);
+    assert_eq!(former.guesses, [("WT_2".into(), "Mouse_1".into())]);
 }
 
 #[test]
@@ -932,7 +954,7 @@ fn single_cell_memory_review_distinguishes_counting_from_building() {
         mac: true,
     };
     for gib in [8, 16, 32, 64] {
-        for (ready, need) in [(true, 16), (false, 24)] {
+        for (ready, need) in [(true, 8), (false, 16)] {
             let mut p = plan(gib * GIB, 8, ReadsIndex::SingleCell);
             p.reference.ready = ready;
             p.minimum_memory_bytes = need * GIB;

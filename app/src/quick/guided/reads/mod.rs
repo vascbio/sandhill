@@ -154,31 +154,34 @@ fn plain(name: &str) -> String {
 
 /// Matches a conditions sheet's names to the samples found.
 pub fn match_sheet(sheet: &[String], samples: &[ReadsSample]) -> Matching {
-    let mut m = Matching::default();
-    let mut taken: Vec<&str> = Vec::new();
+    use std::collections::{HashMap, HashSet};
+    let groups: HashSet<_> = samples.iter().map(ReadsSample::sample_name).collect();
+    let by_library: HashMap<_, _> = samples
+        .iter()
+        .map(|row| (row.name.as_str(), row.sample_name()))
+        .collect();
+    let mut matched = Matching::default();
+    let mut taken = HashSet::new();
     for name in sheet {
-        if let Some(s) = samples.iter().find(|s| &s.name == name) {
-            m.exact.push((name.clone(), s.name.clone()));
-            taken.push(&s.name);
+        if groups.contains(name.as_str()) {
+            matched.exact.push((name.clone(), name.clone()));
+            taken.insert(name.as_str());
         }
     }
-    for name in sheet {
-        if m.exact.iter().any(|(n, _)| n == name) {
-            continue;
-        }
+    for name in sheet.iter().filter(|name| !groups.contains(name.as_str())) {
         let key = plain(name);
-        let alike: Vec<&ReadsSample> = samples
-            .iter()
-            .filter(|s| !taken.contains(&s.name.as_str()) && plain(&s.name) == key)
-            .collect();
-        if let [one] = alike.as_slice() {
-            m.guesses.push((name.clone(), one.name.clone()));
-            taken.push(&one.name);
+        let member_of = by_library.get(name.as_str());
+        let mut alike = groups.iter().copied().filter(|group| {
+            !taken.contains(group) && (plain(group) == key || member_of == Some(group))
+        });
+        if let (Some(group), None) = (alike.next(), alike.next()) {
+            matched.guesses.push((name.clone(), group.to_owned()));
+            taken.insert(group);
         } else {
-            m.unmatched.push(name.clone());
+            matched.unmatched.push(name.clone());
         }
     }
-    m
+    matched
 }
 
 /// One window's FASTQ steps (`Guide::reads`).
@@ -226,7 +229,7 @@ pub struct ReadsGuide {
     /// Sheet names whose guesses were confirmed.
     pub confirmed: Vec<String>,
     /// The row whose name is being changed.
-    pub renaming: Option<usize>,
+    pub renaming: Option<(usize, bool)>,
     /// Your reads' changes are being saved.
     pub saving: bool,
     pub save_error: Option<String>,

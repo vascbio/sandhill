@@ -140,6 +140,7 @@ fn drawn(id: &str, page: QualityPage, counted: bool) -> View {
 
 fn page<'a>(route: ReadsRoute, quality: Option<&'a ReadsQuality>) -> QualityPage<'a> {
     QualityPage {
+        library_samples: Default::default(),
         route,
         quality,
         figures: Vec::new(),

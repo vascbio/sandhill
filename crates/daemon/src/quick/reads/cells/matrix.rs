@@ -16,30 +16,16 @@ use super::finding::{self, Droplet};
 pub(in crate::quick) const FILTERED: &str = "filtered_feature_bc_matrix";
 pub(in crate::quick) const RAW: &str = "raw_feature_bc_matrix";
 
-#[derive(Default, Deserialize)]
-pub(super) struct Mapping {
+#[derive(Deserialize)]
+struct Mapping {
     #[serde(rename = "num_reads")]
-    pub reads: u64,
-    #[serde(rename = "percent_mapped", deserialize_with = "decimal")]
-    pub percent_mapped: f64,
+    reads: u64,
 }
 
-fn decimal<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Number {
-        Text(String),
-        Float(f64),
-    }
-    match Number::deserialize(d)? {
-        Number::Text(n) => n.parse().map_err(serde::de::Error::custom),
-        Number::Float(n) => Ok(n),
-    }
-}
-
-pub(super) fn mapping(output: &Path) -> Result<Mapping> {
+pub(super) fn read_pairs(output: &Path) -> Result<u64> {
     let path = output.join("af_map/map_info.json");
-    Ok(serde_json::from_reader(BufReader::new(File::open(path)?))?)
+    let mapping: Mapping = serde_json::from_reader(BufReader::new(File::open(path)?))?;
+    Ok(mapping.reads)
 }
 
 fn read_features(output: &Path, mut read: impl FnMut(&str, u64) -> Result<()>) -> Result<()> {
@@ -257,7 +243,7 @@ fn fields(line: &str) -> Result<(&str, &str, &str)> {
     }
 }
 
-fn gz(path: &Path) -> Result<GzEncoder<BufWriter<File>>> {
+pub(super) fn gz(path: &Path) -> Result<GzEncoder<BufWriter<File>>> {
     Ok(GzEncoder::new(
         BufWriter::new(File::create(path)?),
         Compression::fast(),
@@ -309,7 +295,7 @@ impl Export<'_> {
             calls.tested_droplets,
             calls.ambient_droplets
         );
-        let mapping = mapping(self.from)?;
+        let read_pairs = read_pairs(self.from)?;
         let mut cells = calls.cells;
         cells.sort_unstable_by_key(|&i| &matrix.barcodes[i]);
         let mut all: Vec<_> = (0..matrix.barcodes.len()).collect();
@@ -374,10 +360,9 @@ impl Export<'_> {
         Ok(ReadsQualitySample {
             sample: self.name.into(),
             paired: true,
-            reads: Some(mapping.reads),
+            reads: Some(read_pairs),
             counted: Some(placed),
-            percent_counted: (mapping.reads > 0)
-                .then(|| 100.0 * placed as f64 / mapping.reads as f64),
+            percent_counted: (read_pairs > 0).then(|| 100.0 * placed as f64 / read_pairs as f64),
             cells: Some(ReadsCellMetrics {
                 kit: self.kit,
                 called,
@@ -388,7 +373,7 @@ impl Export<'_> {
                         .collect(),
                 ),
                 median_molecules: median(cell_molecules),
-                mean_reads: (called > 0).then(|| mapping.reads as f64 / called as f64),
+                mean_reads: (called > 0).then(|| read_pairs as f64 / called as f64),
                 percent_valid_barcodes: self.percent_valid_barcodes,
                 percent_reads_in_cells: (placed > 0)
                     .then(|| 100.0 * reads_in_cells as f64 / placed as f64),

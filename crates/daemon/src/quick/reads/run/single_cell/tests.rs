@@ -24,8 +24,13 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
     let dir = tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let fixture = Path::new(FIXTURE);
-    let found = find::find(&fixture.join("fastq"), true).unwrap();
-    assert_eq!(found.samples.len(), 7);
+    let mut found = find::find(&fixture.join("fastq"), true).unwrap();
+    assert_eq!(found.samples.len(), 10);
+    for row in &mut found.samples {
+        if matches!(row.name.as_str(), "Lanes" | "Runs") {
+            row.sample_name = Some("Shared sample".into());
+        }
+    }
     let lanes = found
         .samples
         .iter()
@@ -108,6 +113,7 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
         ("v2", ReadsKit::TenxV2),
         ("v3", ReadsKit::TenxV3),
         ("v4", ReadsKit::TenxV4),
+        ("v3-5p", ReadsKit::TenxV35Prime),
     ]
     .into_iter()
     .map(|(label, kit)| {
@@ -208,6 +214,8 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
     for (name, expected_kit, expected_failure) in [
         ("OldKit", Some(ReadsKit::TenxV2), None),
         ("NewKit", Some(ReadsKit::TenxV4), None),
+        ("FivePrimeShort", Some(ReadsKit::TenxV25Prime), None),
+        ("FivePrimeLong", Some(ReadsKit::TenxV35Prime), None),
         ("Swapped", None, Some(SwappedReads)),
         ("Antibody", Some(ReadsKit::TenxV3), Some(GeneExpression)),
     ] {
@@ -219,7 +227,7 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
         assert_eq!(checked.kit.unwrap().kit, expected_kit, "{name}");
         assert_eq!(failure.map(|issue| issue.kind), expected_failure, "{name}");
     }
-    for name in ["OldKit", "NewKit", "Antibody", "Swapped"] {
+    for name in ["OldKit", "NewKit", "Swapped"] {
         work.leave_out.insert(
             name.to_owned(),
             "A separate kit check covered this fixture.".into(),
@@ -232,9 +240,59 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
         .iter()
         .find(|list| list.kit == ReadsKit::TenxV3)
         .unwrap();
-    count(&project, &work, lanes, list, &sources, &index, 1_000_000).unwrap();
+    count(
+        &project,
+        &work,
+        lanes,
+        (list.kit, list),
+        &sources,
+        &index,
+        1_000_000,
+    )
+    .unwrap();
     let stamp = path(&project, "Lanes").join("complete");
     let modified = fs::metadata(&stamp).unwrap().modified().unwrap();
+    event(&project, "begin", "", "").unwrap();
+    super::super::save_work(&project, &work).unwrap();
+    run_checked(&project, &work, &simpleaf, &index, &home, &lists).unwrap();
+    let waiting = super::super::state(&project, None).unwrap();
+    assert_eq!(
+        waiting.quick_check.stage,
+        sandhill_proto::ReadsCheckStage::Paused
+    );
+    assert!(waiting.assignments_wait_for_counts);
+    assert!(waiting.assignment_samples.contains(&"Shared.sample".into()));
+    assert!(
+        !waiting
+            .assignment_samples
+            .iter()
+            .any(|name| name == "Lanes" || name == "Runs")
+    );
+    let problems = &waiting.quick_check.problems;
+    let find_problem = |library: &str| {
+        problems
+            .iter()
+            .find(|p| p.sample.as_deref() == Some(library))
+            .unwrap()
+            .clone()
+    };
+    let wrong = find_problem("OtherOrganism");
+    assert_eq!(wrong.kind, LowMapping);
+    assert!(wrong.message.contains("human reference. Is this mouse?"));
+    assert!(wrong.actions.contains(&ReadsAction::ChangeOrganism));
+    let antibody = find_problem("Antibody");
+    assert_eq!(antibody.kind, GeneExpression);
+    assert_eq!(antibody.actions, [ReadsAction::LeaveOut]);
+    use sandhill_proto::ReadsCheckDecision::{GoOn, LeaveOut};
+    assert!(super::super::resolve_check(&project, "Antibody", GoOn).is_err());
+    for name in ["OtherOrganism", "Antibody"] {
+        super::super::resolve_check(&project, name, LeaveOut).unwrap();
+    }
+    for name in ["Runs", "FivePrimeShort", "FivePrimeLong"] {
+        assert_eq!(find_problem(name).kind, LibraryType);
+        super::super::resolve_check(&project, name, GoOn).unwrap();
+    }
+    let work = super::super::work(&project).unwrap();
     event(&project, "begin", "", "").unwrap();
     let partial = run_checked(&project, &work, &simpleaf, &index, &home, &lists).unwrap_err();
     assert!(partial.is::<failure::Partial>(), "{partial:#}");
@@ -257,8 +315,18 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
             .iter()
             .filter(|input| input.role == GuidedInputRole::CellRanger)
             .count(),
-        2
+        3
     );
+    let joined = analysis
+        .inputs
+        .iter()
+        .find(|input| {
+            input.sample.as_deref() == Some("Shared.sample")
+                && input.role == GuidedInputRole::CellRanger
+        })
+        .unwrap();
+    let joined_relative = &joined.file;
+    let merged = project.join(joined_relative);
     let counts = path(&project, "Lanes").join(matrix::FILTERED);
     assert_cells(&counts, fixture);
     let raw = path(&project, "Lanes").join(matrix::RAW);
@@ -273,24 +341,59 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
         quality(&project, "Runs").unwrap().cells.unwrap().called,
         300
     );
+    for (name, kit) in [
+        ("FivePrimeShort", ReadsKit::TenxV25Prime),
+        ("FivePrimeLong", ReadsKit::TenxV35Prime),
+    ] {
+        let metrics = quality(&project, name).unwrap().cells.unwrap();
+        assert_eq!(metrics.kit, kit);
+        assert_eq!(metrics.called, 20);
+    }
+    let shared = fs::read_to_string(fixture.join("barcodes-v3.txt")).unwrap();
+    let shared = shared.lines().next().unwrap();
+    for (output, total) in [(matrix::FILTERED, 600), (matrix::RAW, 6600)] {
+        let folder = merged.parent().unwrap().join(output);
+        let barcodes = gunzip(&folder.join("barcodes.tsv.gz"));
+        assert_eq!(barcodes.lines().count(), total);
+        for suffix in [1, 2] {
+            assert!(
+                barcodes
+                    .lines()
+                    .any(|value| value == format!("{shared}-{suffix}"))
+            );
+        }
+    }
+    super::super::finish_failure(&project, &work, &partial).unwrap();
+    let leftover = project.join("results/reads/work/Truncated");
+    fs::create_dir_all(&leftover).unwrap();
+    fs::write(leftover.join("mapping.rad"), "partial").unwrap();
+    let cleanup = super::super::plan_cleanup(&project).unwrap();
+    assert_eq!(cleanup.items.len(), 1);
+    super::super::clean(&project, &cleanup).unwrap();
+    assert!(!leftover.exists());
+    assert!(is_complete(&project, "Lanes"));
+    assert!(merged.is_dir());
+    super::super::leave_out_failed(&project, "Truncated").unwrap();
+    let done = super::super::state(&project, None).unwrap();
+    assert_eq!(done.completed_samples, 4);
+    assert_eq!(done.assignment_samples.len(), 3);
+    let notice = super::super::notice(&project, "test", "Study", &done).unwrap();
+    assert_eq!(notice.title, "Study: cells ready, 3 samples, 640 cells");
     let copied = guided::start_again(&project, GuidedLanguage::Python).unwrap();
     assert_eq!(guided::read(&copied).unwrap().step_order().len(), 12);
     assert_eq!(
-        fs::read(
-            path(&copied, "Lanes")
-                .join(matrix::FILTERED)
-                .join("matrix.mtx.gz")
-        )
-        .unwrap(),
-        fs::read(counts.join("matrix.mtx.gz")).unwrap()
+        fs::read(copied.join(joined_relative).join("matrix.mtx.gz")).unwrap(),
+        fs::read(merged.join("matrix.mtx.gz")).unwrap()
     );
+    assert!(is_complete(&copied, "Lanes"));
+    assert!(is_complete(&copied, "Runs"));
     assert!(!crate::quick::reads::run::has_work(&copied));
-    check_matrix_readers(&project, &copied);
+    check_matrix_readers(&project, &copied, joined_relative);
 }
 
-fn check_matrix_readers(project: &Path, copied: &Path) {
+fn check_matrix_readers(project: &Path, copied: &Path, joined: &str) {
     let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/quick");
-    let counts = path(project, "Lanes").join(matrix::FILTERED);
+    let counts = project.join(joined);
     if let Some(r) = tool("Rscript").filter(|r| {
         Command::new(r)
             .args([
@@ -310,11 +413,11 @@ args <- commandArgs(trailingOnly=TRUE)
 source(args[1])
 reader <- environment(sandhill_quick)
 matrix <- reader$sc_mex(args[2])$counts
-stopifnot(identical(dim(matrix), c(12L,300L)), all(matrix@x == trunc(matrix@x)))
+stopifnot(identical(dim(matrix), c(12L,600L)), all(matrix@x == trunc(matrix@x)))
 if (requireNamespace("Seurat", quietly=TRUE) && requireNamespace("SeuratObject", quietly=TRUE)) {
-    samples <- list(list(name="Lanes", path=args[2], condition="Control"))
+    samples <- list(list(name="Shared sample", path=args[2], condition="Control"))
     found <- sandhill_quick(list(action="sc_read", samples=samples))
-    stopifnot(found$facts$samples[[1]]$cells == 300, found$facts$samples[[1]]$raw)
+    stopifnot(found$facts$samples[[1]]$cells == 600, found$facts$samples[[1]]$raw)
     packages <- c("scop", "thisutils", "ggplot2", "patchwork", "ggsci", "geomtextpath")
     if (all(vapply(packages, requireNamespace, logical(1), quietly=TRUE))) {
         grDevices::pdf(tempfile(fileext=".pdf"))
@@ -324,7 +427,7 @@ if (requireNamespace("Seurat", quietly=TRUE) && requireNamespace("SeuratObject",
             output="results/test-filtered.rds"))
         grDevices::dev.off()
         filtered <- readRDS("results/test-filtered.rds")
-        stopifnot(ncol(filtered) == 300, all(filtered$condition == "Control"))
+        stopifnot(ncol(filtered) == 600, all(filtered$condition == "Control"))
     } else {
         message("skipping the R Quality check: scop and its plotting packages are needed")
     }
@@ -364,12 +467,12 @@ import scanpy as sc
 spec = importlib.util.spec_from_file_location("guide", sys.argv[1])
 guide = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guide)
-row, human, mouse = guide.sample_facts({"path": sys.argv[2], "name": "Lanes"}, sc, pd, np)
-assert row["cells"] == 300 and row["genes"] == 12 and row["raw"] and human and not mouse
+row, human, mouse = guide.sample_facts({"path": sys.argv[2], "name": "Shared sample"}, sc, pd, np)
+assert row["cells"] == 600 and row["genes"] == 12 and row["raw"] and human and not mouse
 "#,
         ])
         .arg(assets.join("quick.py"))
-        .arg(path(copied, "Lanes").join(matrix::FILTERED))
+        .arg(copied.join(joined))
         .current_dir(copied)
         .output()
         .unwrap();

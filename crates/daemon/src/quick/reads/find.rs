@@ -1,6 +1,6 @@
 //! Turn file names and sample sheets into the same editable sample table.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -290,6 +290,7 @@ pub(crate) fn find(root: &Path, single_cell: bool) -> Result<ReadsFound> {
         }
         samples.push(ReadsSample {
             name: unique(sample_name(base), &mut names),
+            sample_name: None,
             included: true,
             lanes: kept,
             kit: None,
@@ -343,6 +344,7 @@ fn file_at(path: &Path) -> Result<ReadsFile> {
 pub(super) fn validate(selection: &mut ReadsSelection, single_cell: bool) -> Result<()> {
     let mut names = HashSet::new();
     let mut sources = HashSet::new();
+    let mut sample_names = HashMap::new();
     ensure!(
         selection.samples.len() <= 5_000,
         "There are too many samples."
@@ -359,6 +361,19 @@ pub(super) fn validate(selection: &mut ReadsSelection, single_cell: bool) -> Res
             "More than one sample is named {}.",
             sample.name
         );
+        if single_cell {
+            let label = sample_name(sample.sample_name());
+            ensure!(
+                label.len() <= 100,
+                "Sample names can have up to 100 characters."
+            );
+            let label = sample_names
+                .entry(label.to_ascii_lowercase())
+                .or_insert(label);
+            sample.sample_name = (*label != sample.name).then(|| label.clone());
+        } else {
+            sample.sample_name = None;
+        }
         if !sample.included {
             continue;
         }
@@ -479,6 +494,7 @@ pub(crate) fn read_sheet(path: &str, single_cell: bool) -> Result<ReadsSheet> {
             let at = *indexes.entry(row[sample].clone()).or_insert_with(|| {
                 samples.push(ReadsSample {
                     name: unique(sample_name(&row[sample]), &mut used),
+                    sample_name: None,
                     included: true,
                     lanes: Vec::new(),
                     kit: None,

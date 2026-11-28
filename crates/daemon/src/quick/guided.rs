@@ -276,6 +276,7 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
                 project.join(sandhill_proto::READS_SCRIPT),
                 dest.join(sandhill_proto::READS_SCRIPT),
             )?;
+            let mut folders = HashSet::new();
             for input in analysis
                 .inputs
                 .iter()
@@ -284,7 +285,23 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
                 let relative = Path::new(&input.file)
                     .parent()
                     .context("Invalid library folder.")?;
-                copy_counted_results(&project.join(relative), &dest.join(relative))?;
+                folders.insert(relative.to_owned());
+                if relative.starts_with("results/reads/samples") {
+                    let members = fs::read_to_string(project.join(relative).join("libraries.tsv"))?;
+                    for row in members.lines() {
+                        let (_, name) = row
+                            .split_once('\t')
+                            .context("A joined sample has an incomplete library list.")?;
+                        anyhow::ensure!(
+                            super::reads::run::finished_cell_library(project, name),
+                            "A counted library folder has moved."
+                        );
+                        folders.insert(Path::new("results/reads").join(name));
+                    }
+                }
+            }
+            for relative in folders {
+                copy_counted_results(&project.join(&relative), &dest.join(&relative))?;
             }
             for step in analysis.steps.iter().take(3) {
                 for file in &step.outputs {
@@ -338,14 +355,35 @@ fn generated_cell_input(input: &GuidedInput) -> bool {
     if input.role != GuidedInputRole::CellRanger {
         return false;
     }
-    let mut parts = Path::new(&input.file).components();
+    let Some(sample) = input.sample.as_deref() else {
+        return false;
+    };
+    if sample.is_empty()
+        || !matches!(
+            Path::new(sample)
+                .components()
+                .collect::<Vec<_>>()
+                .as_slice(),
+            [std::path::Component::Normal(_)]
+        )
+    {
+        return false;
+    }
+    let path = Path::new(&input.file);
+    let root = Path::new("results/reads");
+    if path == root.join(sample).join(cell_ranger::FILTERED) {
+        return true;
+    }
+    let Ok(relative) = path.strip_prefix(root.join("samples").join(sample)) else {
+        return false;
+    };
+    let mut parts = relative.components();
     use std::path::Component::Normal;
-    matches!(
-        (parts.next(), parts.next(), parts.next(), parts.next(), parts.next()),
-        (Some(Normal(results)), Some(Normal(reads)), Some(Normal(sample)), Some(Normal(matrix)), None)
-            if results == "results" && reads == "reads"
-                && Some(sample) == input.sample.as_deref().map(std::ffi::OsStr::new)
-                && matrix == "filtered_feature_bc_matrix"
+    matches!((parts.next(), parts.next(), parts.next()),
+        (Some(Normal(id)), Some(Normal(matrix)), None)
+            if matrix == cell_ranger::FILTERED && id.to_str().is_some_and(|id| {
+                id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit())
+            })
     )
 }
 

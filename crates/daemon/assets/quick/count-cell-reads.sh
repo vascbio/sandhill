@@ -22,6 +22,12 @@ case "$sample" in
 # SANDHILL_SAMPLES
 esac
 
+memory=()
+if [[ "$threads" -le 4 ]]; then
+    memory=(--collate-memory-limit 1GiB)
+fi
+
 exec "$simpleaf" quant --threads "$threads" --index "$index" \
     --chemistry "$kit" --expected-ori fw --unfiltered-pl "$barcode_list" \
-    --min-reads 1 --resolution cr-like --reads1 "$read1" --reads2 "$read2" --output "$out"
+    --min-reads 1 --resolution cr-like "${memory[@]}" \
+    --reads1 "$read1" --reads2 "$read2" --output "$out"

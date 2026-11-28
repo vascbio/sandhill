@@ -75,7 +75,8 @@ for kit, barcodes in [("v3", barcodes_v3), ("v2", barcodes_v2), ("v4", barcodes_
     (ROOT / f"barcodes-{kit}.txt").write_text("\n".join(barcodes) + "\n")
 
 
-def library(kit, name, keep, barcodes, partitions, expected, swap=False, antibody=False, short=False):
+def library(kit, name, keep, barcodes, partitions, expected, swap=False, antibody=False,
+            short=False, five_prime=False, long_r1=False):
     reads = defaultdict(list)
     molecules = 0
     for i, barcode in enumerate(barcodes):
@@ -97,7 +98,12 @@ def library(kit, name, keep, barcodes, partitions, expected, swap=False, antibod
                     r2 = reverse(r2)
                 if antibody:
                     r2 = bases(90)
-                umi = letters(257 * gene + j, 10 if kit == "v2" else 12)
+                tail = ""
+                if five_prime:
+                    if long_r1:
+                        tail = "AAAGAATATACCC" + r2[:45]
+                    r2 = reverse(r2)
+                umi = letters(257 * gene + j, 10 if kit == "v2" else 12) + tail
                 reads[i % len(partitions)].append((barcode + umi, r2))
                 if j % 9 == 0:
                     new = DNA[(DNA.index(barcode[0]) + 1) % 4]
@@ -123,9 +129,16 @@ def library(kit, name, keep, barcodes, partitions, expected, swap=False, antibod
 with (ROOT / "expected.tsv").open("w") as expected:
     expected.write("library\tbarcode\tgene\tmolecules\n")
     library("v3", "Lanes", 300, barcodes_v3[:3300], [("Run1/Demux/Project/Lanes", 1), ("Run1/Demux/Project/Lanes", 2)], expected)
-    library("v3", "Runs", 300, list(reversed(barcodes_v3[400:3700])), [("Run1/Demux/Project/Runs", 1), ("Run2/Demux/Project/Runs", 1)], expected)
+    runs_barcodes = list(reversed(barcodes_v3[400:3700]))
+    runs_barcodes[0] = barcodes_v3[0]  # A cell barcode shared across two independent libraries.
+    library("v3", "Runs", 300, runs_barcodes, [("Run1/Demux/Project/Runs", 1), ("Run2/Demux/Project/Runs", 1)], expected)
     library("v2", "OldKit", 20, barcodes_v2[:96], [("Others", 1)], expected)
     library("v4", "NewKit", 20, barcodes_v4[:96], [("Others", 1)], expected)
     library("v3", "Swapped", 4, barcodes_v3[:15], [("Others", 1)], expected, swap=True)
     library("v3", "Antibody", 4, barcodes_v3[:15], [("Others", 1)], expected, antibody=True)
     library("v3", "Truncated", 4, barcodes_v3[:15], [("Others", 1)], expected, short=True)
+    barcodes_v3_5p = whitelist(512, seen)
+    (ROOT / "barcodes-v3-5p.txt").write_text("\n".join(barcodes_v3_5p) + "\n")
+    library("v2", "FivePrimeShort", 20, barcodes_v2[:96], [("Others", 1)], expected, five_prime=True)
+    library("v3-5p", "FivePrimeLong", 20, barcodes_v3_5p[:96], [("Others", 1)], expected, five_prime=True, long_r1=True)
+    library("v3", "OtherOrganism", 4, barcodes_v3[:15], [("Others", 1)], expected, antibody=True)

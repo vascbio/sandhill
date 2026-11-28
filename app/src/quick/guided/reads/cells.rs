@@ -15,7 +15,7 @@ use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::small_button;
 use crate::welcome::widgets::Kind;
 
-pub(super) const READS: &str = "Check that each library has read 1 and read 2. Sandhill joins lanes and runs with the same library name.";
+pub(super) const READS: &str = "Check that each library has read 1 and read 2. Sandhill joins lanes and runs with the same library name. Give libraries from the same sample the same sample name. Sandhill counts each library separately, then joins their cells.";
 pub(super) const COUNT: &str = "Simpleaf counts molecules from exons and introns. Sandhill finds the kit from the reads and calls cells using the same two steps as Cell Ranger.";
 pub(super) const QUALITY: &str = "Read quality checks each library and how its cells were found. The Quality check looks at the individual cells.";
 pub(in crate::quick::guided) const SAMPLE_WAIT: &str =
@@ -26,6 +26,12 @@ pub(super) const QUALITY_LOOK: &str = "a steep drop in the barcode rank plot, ov
 pub(crate) enum Fix {
     Kit(String, ReadsKit),
     Swap(String),
+    ChooseFiles(String),
+    Organism,
+    ReferenceFolder,
+    Space,
+    Server,
+    RepairTools,
     Decide(String, ReadsCheckDecision),
     LeaveFailed(String),
     PlanCleanup,
@@ -99,6 +105,24 @@ pub(super) fn check(guide: &ReadsGuide, send: &Rc<dyn Fn(Fix)>) -> Option<View> 
                         Kind::Primary,
                     ));
                 }
+                ReadsAction::ChooseFiles | ReadsAction::ReplaceFastq => {
+                    buttons = buttons.child(action(
+                        "Change Files…",
+                        Fix::ChooseFiles(sample.clone()),
+                        send,
+                        on,
+                        Kind::Plain,
+                    ));
+                }
+                ReadsAction::ChangeOrganism => {
+                    buttons = buttons.child(action(
+                        "Change Organism…",
+                        Fix::Organism,
+                        send,
+                        on,
+                        Kind::Plain,
+                    ));
+                }
                 ReadsAction::GoOn => {
                     buttons = buttons.child(action(
                         "Go On",
@@ -146,6 +170,18 @@ pub(super) fn failures(guide: &ReadsGuide, send: &Rc<dyn Fn(Fix)>) -> Option<Vie
                 true,
             ))
             .child(muted(failure.advice.clone()));
+        for choice in &failure.actions {
+            let (label, fix) = match choice {
+                ReadsAction::ChangeReferenceFolder => {
+                    ("Choose Another Folder…", Fix::ReferenceFolder)
+                }
+                ReadsAction::OtherDevice => ("Use a Server…", Fix::Server),
+                ReadsAction::FreeSpace => ("Free Up Space", Fix::Space),
+                ReadsAction::RepairTools => ("R and Python", Fix::RepairTools),
+                _ => continue,
+            };
+            body = body.child(action(label, fix, send, !guide.sending, Kind::Plain));
+        }
         if state.partial
             && failure.actions.contains(&ReadsAction::LeaveOut)
             && let Some(sample) = &failure.sample

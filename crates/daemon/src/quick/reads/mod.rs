@@ -232,9 +232,17 @@ pub(super) struct Sample {
     name: String,
     lanes: Vec<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    sample_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     kit: Option<sandhill_proto::ReadsKit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     expected_cells: Option<u32>,
+}
+
+impl Sample {
+    fn sample_name(&self) -> &str {
+        self.sample_name.as_deref().unwrap_or(&self.name)
+    }
 }
 
 pub(super) fn samples(project: &Path, analysis: &GuidedAnalysis) -> Result<Vec<Sample>> {
@@ -296,6 +304,7 @@ pub(super) fn samples(project: &Path, analysis: &GuidedAnalysis) -> Result<Vec<S
             );
             Ok(Sample {
                 name: sample.name.clone(),
+                sample_name: sample.sample_name.clone(),
                 lanes,
                 kit: sample.kit,
                 expected_cells: sample.expected_cells,

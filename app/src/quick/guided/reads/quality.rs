@@ -57,6 +57,9 @@ pub struct QualityPage<'a> {
     pub leave_out: Option<View>,
     /// Samples already left out, which get no Leave Out button.
     pub left_out: Vec<String>,
+    /// For single-cell counts a warning names a library, while the Guide
+    /// leaves out the biological sample that contains that library.
+    pub library_samples: std::collections::HashMap<String, String>,
     /// Results beside their notes.
     pub wide: bool,
 }
@@ -450,17 +453,24 @@ fn tiles(quality: &ReadsQuality, route: ReadsRoute) -> View {
 }
 
 /// The checks, each a warning's Leave Out a Sample… beside it.
-fn checks(left_out: &[String], quality: &ReadsQuality, a: &QualityActions) -> View {
+fn checks(
+    left_out: &[String],
+    library_samples: &std::collections::HashMap<String, String>,
+    quality: &ReadsQuality,
+    a: &QualityActions,
+) -> View {
     let mut list = column().gap(px(look::GAP_6));
     for (ix, c) in quality.checks.iter().enumerate() {
         let warning = c.outcome != GuidedOutcome::Pass;
         list = list.child(mark_line(c.outcome, c.text.clone(), warning));
         if warning
-            && let Some(sample) = c.sample.clone()
-            && !left_out.contains(&sample)
+            && let Some(library) = &c.sample
+            && let sample = library_samples.get(library).unwrap_or(library)
+            && !left_out.contains(sample)
             && c.kind != ReadsQualityCheckKind::LibraryType
         {
             let leave = a.leave_out.clone();
+            let sample = sample.clone();
             list = list.child(
                 view().child(
                     small_button("Leave Out a Sample…", Kind::Plain, true, move || {
@@ -485,6 +495,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
         also_run,
         leave_out,
         left_out,
+        library_samples,
         wide,
     } = page;
     let full = pipeline(route);
@@ -532,7 +543,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
     }
     let notes = column()
         .gap(px(look::GAP_8))
-        .child(checks(&left_out, quality, a))
+        .child(checks(&left_out, &library_samples, quality, a))
         .children(leave_out)
         .child(look_at_note(if single_cell {
             super::cells::QUALITY_LOOK

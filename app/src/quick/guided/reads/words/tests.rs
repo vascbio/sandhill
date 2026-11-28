@@ -22,6 +22,7 @@ fn file(path: &str, bytes: u64) -> ReadsFile {
 
 fn paired(name: &str, folder: &str, bytes: u64) -> ReadsSample {
     ReadsSample {
+        sample_name: None,
         kit: None,
         expected_cells: None,
         name: name.into(),
@@ -37,6 +38,7 @@ fn paired(name: &str, folder: &str, bytes: u64) -> ReadsSample {
 
 fn single(name: &str, folder: &str, bytes: u64) -> ReadsSample {
     ReadsSample {
+        sample_name: None,
         kit: None,
         expected_cells: None,
         name: name.into(),

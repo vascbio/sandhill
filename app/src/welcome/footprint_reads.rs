@@ -188,7 +188,7 @@ pub fn remove_question(
             )
         }
         Item::Barcode(_, kit) => (
-            format!("Remove the {} barcode list?", kit.label()),
+            format!("Remove the {} barcode list?", kit.barcode_label()),
             format!(
                 "{} on {device}. Sandhill downloads it again when a library needs it.",
                 decimal_size(bytes)
@@ -358,7 +358,7 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
                     .push(ask_row(page, host, item, question, busy));
             } else {
                 out.references.push(row(
-                    format!("{} barcode list", kit.label()),
+                    format!("{} barcode list", kit.barcode_label()),
                     &format!("{}/barcodes/{}.txt", barcode.folder, barcode.list.name),
                     if barcode.list.ready {
                         "Checksum verified"

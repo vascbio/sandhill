@@ -158,7 +158,7 @@ pub fn from_page(page: View) -> View {
             "analysis-from-fastq",
             "FASTQ files (reads from the sequencer)",
             if single_cell {
-                "Choose the paired reads from a 10x Chromium 3′ library."
+                "Choose the paired reads from a 10x Chromium 3′ or 5′ gene expression library."
             } else {
                 FASTQ_LINE
             },
