@@ -119,6 +119,9 @@ step after it stay as they are.
    Cell Ranger can't be installed by Sandhill and runs only on Linux.
 2. **Find the cells the way Cell Ranger does,** with STAR's copy of Cell
    Ranger's method run on simpleaf's table: no mapping, little memory.
+   *(Changed 2026-11-28: simpleaf only; Sandhill's own port of that
+   method finds the cells, and STAR isn't installed. See "simpleaf only"
+   at the end.)*
 3. **10x Chromium 3′ kits first (v2, v3, v3.1, v4), the kit found from the
    reads,** as Cell Ranger's "auto" does; 5′ in phase 2; other platforms
    out.
@@ -307,6 +310,8 @@ Reasons:
   checking it on 10x's own public data against Cell Ranger's results,
   with a pass line agreed beforehand (section 10); if it fails, the plan
   comes back to Juanjose with STARsolo on 32 GB machines as the fallback.
+  *(Changed 2026-11-28: simpleaf only, no fallback tool; a failure comes
+  back to Juanjose. See "simpleaf only" at the end.)*
 - **It fits what Sandhill has:** the same channel (bioconda) and lab as
   the bulk count's Salmon, an active project (all three of its programs
   had new releases in October 2026), a small index that sits in the same
@@ -607,6 +612,11 @@ which compares each remaining barcode with the mix of RNA seen in empty
 droplets and keeps those that differ from it. The second step rescues
 small cells, such as quiet T cells or neutrophils, that a plain cut would
 lose.
+
+*(Changed 2026-11-28: no STAR program. The two steps are Sandhill's own
+code, ported from STAR's MIT-licensed copy with its notice (the backup
+below is now the method), and checked against 10x's own filtered matrix.
+See "simpleaf only" at the end.)*
 
 **Recommended: the same two steps, run by STAR's copy of them.** STAR
 re-finds cells in a counted table without mapping anything (`--runMode
@@ -957,7 +967,9 @@ drawn) wherever a single-cell screen has a bulk twin.
 
 ### How it is built
 
-- **The tools:** an add-on to `sandhill-rnaseq` (question 2), pinned per
+- **The tools** *(changed 2026-11-28: no STAR; the cells are found by
+  Sandhill's own code, so the review says only "simpleaf to count
+  single-cell reads")*: an add-on to `sandhill-rnaseq` (question 2), pinned per
   platform like the rest: simpleaf, alevin-fry and piscem, STAR (for
   finding cells only), and R's Matrix package for the tool set's R, which
   writes the matrices and draws the figures. Its review says what and why
@@ -1009,7 +1021,9 @@ Each ends with something Juanjose opens on real data.
    public "1k PBMCs from a Healthy Donor (v3 chemistry)" set (FASTQ files
    5.55 GB, 66,601,887 reads, 1,222 cells by 10x's own count, CC BY 4.0;
    **read** and **search**): **STAR's cell finding runs on Apple silicon,
-   and simpleaf's counts pass the gate below.** Then: Start an Analysis
+   and simpleaf's counts pass the gate below.** *(Changed 2026-11-28:
+   Sandhill's own cell finding matches 10x's cells, and simpleaf's counts
+   pass the gate below; no STAR.)* Then: Start an Analysis
    from a FASTQ folder, Your reads with section 4's rules, the review, the
    add-on, the single-cell index, the barcode lists, the kit found from
    read 1's length and the lists, Count the reads with progress, Stop and
@@ -1067,6 +1081,9 @@ against 10x's own filtered matrix for it:
 
 If simpleaf fails the gate, building stops and the plan comes back to
 Juanjose with STARsolo on devices with 32 GB or more as the first choice.
+*(Changed 2026-11-28: there is no other tool to fall back on; a failure
+comes back to Juanjose with the numbers. The gate also writes down
+simpleaf's own knee cut beside Sandhill's cell finding.)*
 
 ## 11. Checks
 
@@ -1154,7 +1171,9 @@ Written into the decision files, with the date, once approved.
   release, with a lock of their own, listed and removed the same way.
 - **What Sandhill installed:** the add-on's pins are recorded and removed
   the same way.
-- **`docs/decisions/licences.md`:** simpleaf, alevin-fry and piscem
+- **`docs/decisions/licences.md`** *(changed 2026-11-28: STAR isn't
+  installed; Sandhill's port of its cell finding keeps STAR's MIT
+  notice)*: simpleaf, alevin-fry and piscem
   (BSD-3-Clause), STAR (MIT in its repository; bioconda's record says
   GPL-3), R's Matrix package (GPL-2 or later), installed into the reviewed
   environment. 10x's barcode lists are downloaded from their pinned homes
@@ -1189,7 +1208,10 @@ Written into the decision files, with the date, once approved.
 - **STAR's cell finding on Apple silicon** is unproven (STAR's
   Apple-silicon build only learned to read gzipped files on 2026-10-28,
   and STAR itself hasn't changed since January 2024). It is phase 1's
-  first check, with a named fallback (section 6).
+  first check, with a named fallback (section 6). *(Changed 2026-11-28:
+  gone with STAR. The risk now is Sandhill's port of the method, which
+  the gate checks against 10x's own cells. With simpleaf only, a gate
+  failure has no fallback tool.)*
 - **The kit found wrongly** would count with the wrong UMI length or list.
   The quick check's evidence is shown, a doubtful case asks, Change Kit…
   exists, and the checks include each kit's shape.
@@ -1443,7 +1465,7 @@ Each with the choices, what each costs, and a recommendation.
 
 Approved, with every recommended answer except ambient RNA:
 
-1. **Counting tool:** simpleaf (alevin-fry) everywhere, with STAR's copy of Cell Ranger's cell finding, once it passes phase 1's check against 10x's own results.
+1. **Counting tool:** simpleaf (alevin-fry) everywhere, with STAR's copy of Cell Ranger's cell finding, once it passes phase 1's check against 10x's own results. *Changed the same day: simpleaf only, the cells found by Sandhill's own port of that method, no STAR (see "simpleaf only" below).*
 2. **Where the tools go:** an add-on to `sandhill-rnaseq`, asked first.
 3. **Kits:** 10x 3′ v2, v3, v3.1 and v4 in phase 1; 5′ in phase 2.
 4. **Introns:** always counted, as Cell Ranger 7 and later do.
@@ -1457,3 +1479,17 @@ Approved, with every recommended answer except ambient RNA:
 12. **Step names:** the bulk names, "Your reads", "Count the reads", "Read quality".
 
 His note on who builds it: "Let codex TZ account to do this job."
+
+### simpleaf only (Juanjose, 2026-11-28)
+
+His words: "only support simpleaf, no other tools like cellranger or star". This changes answer 1 and the sections that lean on STAR:
+- **simpleaf is the only program that counts single-cell reads.** No STAR or STARsolo, no Cell Ranger, no kallisto. STAR isn't installed in the add-on, even for finding cells.
+- **The cells are found by Sandhill's own code,** a port of the same Cell Ranger method (the first cut, then EmptyDrops_CR) from STAR's MIT-licensed code, keeping its notice. This was section 6's written backup; it is now the method. It is checked against 10x's own filtered matrix in the phase 1 gate, not against STAR.
+- **No fallback tool.** If simpleaf fails the phase 1 gate, building stops and the result comes back to Juanjose.
+- **The phase 1 gate also measures simpleaf's own knee cut** on the 1k PBMCs, beside Sandhill's port, so Juanjose can see what the simpler route would give.
+- **Cell Ranger's folder layout stays** for the hand-over: the rule is about programs, not the files the Guide reads.
+- **Ambient RNA removal** (answer 7) needs a program or code beyond simpleaf. The builder proposes it first (name, licence, memory, Apple-silicon build, time) for Juanjose's word before anything is installed.
+- **nf-core/scrnaseq,** if it comes later on servers, runs only with its simpleaf route.
+- **The nf-core bulk pipeline isn't affected:** nf-core/rnaseq's STAR stays.
+
+The sections above keep their wording as history where they name STAR; this section wins where they differ.
