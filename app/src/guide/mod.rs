@@ -59,6 +59,7 @@ pub struct Guide {
     pub reads: Signal<crate::quick::guided::reads::ReadsGuide>,
     /// The name typed for a sample in Your reads.
     pub reads_text: Signal<String>,
+    pub reads_reference_name: Signal<String>,
     /// Count the reads' Cores to use, as typed.
     pub reads_cores: Signal<String>,
     pub reads_cells_loaded: Signal<String>,
@@ -86,6 +87,7 @@ impl Guide {
             start_again: signal(None),
             reads: signal(Default::default()),
             reads_text: signal(String::new()),
+            reads_reference_name: signal(String::new()),
             reads_cores: signal(String::new()),
             reads_cells_loaded: signal(String::new()),
         }

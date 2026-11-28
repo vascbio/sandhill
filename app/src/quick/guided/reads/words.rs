@@ -5,8 +5,8 @@
 
 use sandhill_proto::{
     ReadsExcluded, ReadsFound, ReadsIndex, ReadsLayout, ReadsOrganism, ReadsPlan,
-    ReadsReferenceUsed, ReadsRunState, ReadsSample, ReadsSampleProgress, ReadsSampleStage,
-    ReadsSelection, ReadsSpace, ReadsStage, ReadsToolsState,
+    ReadsReferenceInput, ReadsReferenceOrigin, ReadsReferenceUsed, ReadsRunState, ReadsSample,
+    ReadsSampleProgress, ReadsSampleStage, ReadsSelection, ReadsSpace, ReadsStage, ReadsToolsState,
 };
 
 use crate::quick::single_cell::python::download::decimal_size;
@@ -32,7 +32,32 @@ pub const SMALL_INDEX_MAC: &str = "This Mac has 16 GB, so Sandhill uses the smal
 /// The GENCODE release a reference uses, as people name it: "GENCODE 50",
 /// "GENCODE M39".
 pub fn release_name(reference: &ReadsReferenceUsed) -> String {
-    format!("GENCODE {}", reference.release)
+    if matches!(reference.origin, ReadsReferenceOrigin::Files { .. }) {
+        return reference.release.clone();
+    }
+    format!("{} {}", reference.origin.provider(), reference.release)
+}
+
+pub fn choice_name(reference: &ReadsReferenceInput) -> String {
+    match reference {
+        ReadsReferenceInput::Ensembl { species } => capitalized(&species.replace('_', " ")),
+        ReadsReferenceInput::Files { name, .. } => name.clone(),
+    }
+}
+
+fn capitalized(value: &str) -> String {
+    let mut chars = value.chars();
+    chars.next().map_or_else(String::new, |first| {
+        format!("{}{}", first.to_uppercase(), chars.as_str())
+    })
+}
+
+fn reference_name(reference: &ReadsReferenceUsed) -> String {
+    if reference.origin.is_gencode() {
+        capitalized(reference.organism_name())
+    } else {
+        reference.organism_name().to_owned()
+    }
 }
 
 /// The release Sandhill pins for an organism, before a review says it.
@@ -493,7 +518,14 @@ fn holds(disk: &ReadsSpace, purpose: &str) -> bool {
                 (purpose, p.as_str()),
                 (ANALYSIS, "Analysis and mapping files")
                     | (TOOLS, "Single-cell read-counting tools")
-                    | (REFERENCE, "Single-cell index and GENCODE reference")
+                    | (
+                        REFERENCE,
+                        "Single-cell index and GENCODE reference"
+                            | "Ensembl reference"
+                            | "Single-cell index and Ensembl reference"
+                            | "Reference files"
+                            | "Single-cell index and reference files"
+                    )
             )
     })
 }
@@ -591,14 +623,12 @@ fn list_and(items: &[String]) -> String {
 
 /// "Human, GENCODE 50 (GRCh38.p14)".
 pub fn reference_title(reference: &ReadsReferenceUsed) -> String {
-    let organism = reference.organism.name();
-    let mut chars = organism.chars();
-    let organism = match chars.next() {
-        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
-        None => String::new(),
-    };
+    if matches!(reference.origin, ReadsReferenceOrigin::Files { .. }) {
+        return format!("{} · Your files", reference_name(reference));
+    }
     format!(
-        "{organism}, {} ({})",
+        "{}, {} ({})",
+        reference_name(reference),
         release_name(reference),
         reference.genome
     )
@@ -609,11 +639,7 @@ pub fn reference_lines(plan: &ReadsPlan, built_on: Option<&str>) -> Vec<String> 
     let r = &plan.reference;
     let used = &r.reference;
     if r.ready {
-        let organism = used.organism.name();
-        let mut organism_title = organism.to_string();
-        if let Some(first) = organism_title.get_mut(0..1) {
-            first.make_ascii_uppercase();
-        }
+        let organism_title = reference_name(used);
         return vec![format!(
             "{organism_title} reference {}: ready{} ({}), in {}.",
             release_name(used),
@@ -623,12 +649,28 @@ pub fn reference_lines(plan: &ReadsPlan, built_on: Option<&str>) -> Vec<String> 
         )];
     }
     if used.index == ReadsIndex::SingleCell {
-        return vec![
+        let source = if matches!(used.origin, ReadsReferenceOrigin::Files { .. }) {
+            if r.copy_bytes == 0 {
+                format!("{} · Genome and annotation copied.", reference_title(used))
+            } else {
+                format!(
+                    "{} · {} to copy into the reference folder.",
+                    reference_title(used),
+                    decimal_size(r.copy_bytes)
+                )
+            }
+        } else if !used.origin.is_gencode() && r.download_bytes == 0 {
+            format!("{} · Genome and annotation checked.", reference_title(used))
+        } else {
             format!(
-                "{} · Genome and annotation from GENCODE, {} to download.",
+                "{} · Genome and annotation from {}, {} to download.",
                 reference_title(used),
+                used.origin.provider(),
                 decimal_size(r.download_bytes)
-            ),
+            )
+        };
+        return vec![
+            source,
             format!(
                 "The single-cell index includes exons and introns. It is built once on this device in {}.",
                 about(r.build_seconds)
@@ -1087,10 +1129,7 @@ pub fn reference_ready(
     built_on: Option<&str>,
     today: &str,
 ) -> String {
-    let mut organism = reference.organism.name().to_string();
-    if let Some(first) = organism.get_mut(0..1) {
-        first.make_ascii_uppercase();
-    }
+    let organism = reference_name(reference);
     let built = match built_on {
         Some(day) if day == today => ", built today".to_string(),
         Some(day) => format!(", built {day}"),
@@ -1299,6 +1338,17 @@ pub(in crate::quick::guided) fn top_line_cells(
                     kit.barcode_label(),
                     decimal_size(transfer.bytes),
                     decimal_size(transfer.total_bytes)
+                )
+            } else if organism == ReadsOrganism::Other {
+                state.transfer.as_ref().map_or_else(
+                    || "Preparing the genome and annotation".into(),
+                    |transfer| {
+                        format!(
+                            "Preparing the genome and annotation · {} of {}",
+                            decimal_size(transfer.bytes),
+                            decimal_size(transfer.total_bytes)
+                        )
+                    },
                 )
             } else {
                 top_line(state, device, organism)

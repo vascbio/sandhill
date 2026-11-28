@@ -21,7 +21,7 @@ use crate::workbench::Workbench;
 const FOLLOW: Duration = Duration::from_secs(2);
 
 impl Workbench {
-    fn reads_update(&self, f: impl FnOnce(&mut ReadsGuide)) {
+    pub(super) fn reads_update(&self, f: impl FnOnce(&mut ReadsGuide)) {
         self.guide.reads.update(f);
     }
 
@@ -30,7 +30,7 @@ impl Workbench {
         self.guided_analysis().filter(super::is_reads)
     }
 
-    fn reads_selection(&self) -> Option<ReadsSelection> {
+    pub(super) fn reads_selection(&self) -> Option<ReadsSelection> {
         self.reads_analysis()
             .and_then(|a| a.reads.map(|r| r.selection))
     }
@@ -563,6 +563,7 @@ impl Workbench {
                         r.renaming = None;
                         r.plan = None;
                         r.reviewing = false;
+                        r.reference_picker = None;
                         if r.single_cell {
                             r.state = None;
                         }
@@ -577,7 +578,7 @@ impl Workbench {
         });
     }
 
-    fn reads_edit(&self, f: impl FnOnce(&mut ReadsSelection)) {
+    pub(super) fn reads_edit(&self, f: impl FnOnce(&mut ReadsSelection)) {
         let Some(mut selection) = self.reads_selection() else {
             return;
         };
@@ -673,6 +674,7 @@ impl Workbench {
             }
             Fix::Organism => self.guided_open(sandhill_proto::GuidedStepId::Reads),
             Fix::ReferenceFolder => self.reads_reference_folder(),
+            Fix::Transfer(action) => self.reads_transfer_action(action),
             Fix::Space => self.reads_free_space(),
             Fix::Server => self.reads_use_server(),
             Fix::RepairTools => {
@@ -936,7 +938,7 @@ impl Workbench {
     }
 
     /// Sandhill's chooser for a file on the server, as Locate… uses.
-    fn reads_pick_on_server(
+    pub(super) fn reads_pick_on_server(
         &self,
         title: String,
         accepts: fn(&str) -> bool,
@@ -1135,6 +1137,9 @@ impl Workbench {
             let again = wb.clone();
             wb.task(async move {
                 match set.await {
+                    Ok(_) if again.guide.reads.with_untracked(|r| r.single_cell) => {
+                        again.reads_review()
+                    }
                     Ok(_) => again.reads_plan(),
                     Err(err) => again.reads_update(|r| r.action_error = Some(format!("{err:#}"))),
                 }

@@ -58,6 +58,7 @@ fn run42() -> ReadsSelection {
 fn reads_actions() -> ReadsActions {
     ReadsActions {
         organism: Rc::new(|_| {}),
+        reference: Rc::new(|_| {}),
         tick: Rc::new(|_, _| {}),
         menu: Rc::new(|_| {}),
         rename_done: Rc::new(|| {}),
@@ -119,6 +120,7 @@ fn reads_page<'a>(
         reads: guide,
         fixed: guide.started(),
         rename,
+        reference_name: signal(String::new()),
     }
 }
 
@@ -934,11 +936,33 @@ fn SingleCellPages() -> impl IntoElement {
         }),
         ..Default::default()
     };
+    let failed = ReadsGuide {
+        single_cell: true,
+        state: Some(ReadsRunState {
+            stage: ReadsStage::Failed,
+            failures: vec![ReadsFailure {
+                kind: ReadsFailureKind::BarcodeDownload,
+                sample: None,
+                file: None,
+                message: "Couldn’t get the barcode list.".into(),
+                advice: "Try the download again.".into(),
+                actions: vec![sandhill_proto::ReadsAction::DownloadAndSend],
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let sent = ReadsGuide {
+        reference_transfer: Some(super::reference_send::Transfer::Ready),
+        ..failed.clone()
+    };
     view()
         .child(reads_drawing("cell-reads", &selection, &review, true))
         .child(count_drawing("cell-review", &review, true, false))
         .child(count_drawing("cell-kit", &checking, true, false))
         .child(count_drawing("cell-finding", &finding, true, false))
+        .child(count_drawing("cell-offline", &failed, false, false))
+        .child(count_drawing("cell-files-sent", &sent, false, false))
 }
 
 #[test]
@@ -957,10 +981,46 @@ fn single_cell_review_kit_question_and_finding_cells_use_the_reads_pages() {
     assert!(has(&app, "id:cell-kit >> text:10x 5′ v3"));
     assert!(has(&app, "id:cell-reads >> id:reads-row-0 >> text:Mouse_1"));
     assert!(has(&app, "id:cell-reads >> id:reads-row-1 >> text:Mouse_1"));
+    assert!(has(&app, "id:cell-reads >> id:reads-organism-other"));
+    assert!(has(&app, "id:cell-review >> id:reads-change-folder"));
     assert!(has(
         &app,
         "id:cell-finding >> text:Library 1 of 1 · finding cells · 45s so far"
     ));
+    assert!(has(
+        &app,
+        "id:cell-offline >> text:Download on This Mac and Send"
+    ));
+    assert!(has(
+        &app,
+        "id:cell-files-sent >> text:The server checked the files. It will use them when counting continues."
+    ));
+}
+
+#[test]
+fn the_single_cell_review_names_an_ensembl_or_custom_reference() {
+    let mut plan = plan(32 * GIB, 8, ReadsIndex::SingleCell);
+    plan.reference.ready = false;
+    plan.reference.reference.organism = ReadsOrganism::Other;
+    plan.reference.reference.origin = sandhill_proto::ReadsReferenceOrigin::Ensembl {
+        species: "danio_rerio".into(),
+        name: "Zebrafish".into(),
+    };
+    plan.reference.reference.release = "116".into();
+    plan.reference.reference.genome = "GRCz11".into();
+    assert!(
+        words::reference_lines(&plan, None)[0]
+            .starts_with("Zebrafish, Ensembl 116 (GRCz11) · Genome and annotation from Ensembl")
+    );
+    plan.reference.reference.origin = sandhill_proto::ReadsReferenceOrigin::Files {
+        name: "My assembly".into(),
+        fingerprint: "a".repeat(64),
+    };
+    plan.reference.copy_bytes = 2_000_000;
+    assert!(
+        words::reference_lines(&plan, None)[0]
+            .starts_with("My assembly · Your files · 2.0 MB to copy into the reference folder.")
+    );
 }
 
 #[test]

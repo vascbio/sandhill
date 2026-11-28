@@ -12,7 +12,7 @@ use sandhill_proto::{
 };
 
 use super::words::{self, Device, Way};
-use super::{Matching, ReadsGuide, cells};
+use super::{Matching, ReadsGuide, cells, reference_send, references};
 use crate::icons::{icon, picture};
 use crate::look;
 use crate::quick::guided::view::{
@@ -183,12 +183,14 @@ pub struct ReadsPage<'a> {
     pub fixed: bool,
     /// The name being typed for the row being renamed.
     pub rename: Signal<String>,
+    pub reference_name: Signal<String>,
 }
 
 /// What Your reads' buttons do.
 #[derive(Clone)]
 pub struct ReadsActions {
     pub organism: Rc<dyn Fn(ReadsOrganism)>,
+    pub(crate) reference: Rc<dyn Fn(references::Pick)>,
     pub tick: Rc<dyn Fn(Option<usize>, bool)>,
     /// A row's ⋯: Change Files… and Rename….
     pub menu: Rc<dyn Fn(usize)>,
@@ -663,7 +665,21 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
                     .flex_row()
                     .gap(px(look::GAP_2))
                     .child(pick(ReadsOrganism::Human, "Human"))
-                    .child(pick(ReadsOrganism::Mouse, "Mouse")),
+                    .child(pick(ReadsOrganism::Mouse, "Mouse"))
+                    .children(page.reads.single_cell.then(|| {
+                        let choose = a.reference.clone();
+                        let other = pill(
+                            "Other…",
+                            page.selection.organism == ReadsOrganism::Other,
+                            move || choose(references::Pick::Open),
+                        )
+                        .test_id("reads-organism-other");
+                        if usable {
+                            other
+                        } else {
+                            widgets::enabled(other, false)
+                        }
+                    })),
             )
             .child(line(words::ORGANISM_LINE, p.muted))
     };
@@ -697,6 +713,14 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
             .test_id("reads-summary"),
         )
         .child(organism)
+        .children(
+            page.selection
+                .reference
+                .as_ref()
+                .filter(|_| page.reads.single_cell)
+                .map(|reference| muted(format!("Reference · {}", words::choice_name(reference)))),
+        )
+        .children(references::picker(page, a))
         .child(lay)
         .children(matching.as_ref().and_then(|m| matching_box(page, a, m)))
         .children(set_aside(page));
@@ -1173,6 +1197,8 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
         if let Some(small) = words::small_index_line(&page.device, plan) {
             lines.push(view().child(t(small).max_w(px(GUIDE_PROSE + 56.0))));
         }
+    }
+    if !plan.reference.ready || page.reads.single_cell {
         let folder = words::parent_folder(&plan.reference.reference.folder);
         let free = words::reference_disk(plan)
             .map(|d| format!(" · {} free", decimal_size(d.free_bytes)))
@@ -1266,7 +1292,8 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
     };
     let ready = plan.review.is_some()
         && (plan.scheduler.is_none() || page.reads.allow_login_node)
-        && !page.reads.sending;
+        && !page.reads.sending
+        && !page.reads.planning;
     let mut b = review_frame();
     for l in lines {
         b = b.child(l);
@@ -1421,6 +1448,22 @@ fn sample_rows(samples: &[ReadsSampleProgress], paired: bool, single_cell: bool)
 /// The reference's line once it is ready.
 fn reference_line(page: &CountPage) -> Option<View> {
     let plan = page.reads.plan.as_ref()?;
+    if page.reads.single_cell
+        && !plan.reference.ready
+        && page.reads.state.as_ref().is_some_and(|state| {
+            state.failures.iter().any(|failure| {
+                matches!(
+                    failure.kind,
+                    sandhill_proto::ReadsFailureKind::ReferenceFolder
+                        | sandhill_proto::ReadsFailureKind::ReferenceInput
+                        | sandhill_proto::ReadsFailureKind::Network
+                        | sandhill_proto::ReadsFailureKind::Checksum
+                )
+            })
+        })
+    {
+        return None;
+    }
     Some(ok_line(words::reference_ready(
         &plan.reference.reference,
         page.reads.built_on.as_deref(),
@@ -1443,6 +1486,16 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
     }
     let phase = phase(page);
     let single_cell = page.reads.single_cell;
+    if let Some(transfer) = &page.reads.reference_transfer {
+        return body
+            .child(reference_send::transfer_view(transfer, &a.fix))
+            .children(
+                page.reads
+                    .action_error
+                    .as_ref()
+                    .map(|error| muted(error.clone())),
+            );
+    }
     if phase != Phase::Done {
         body = body.child(prose(if single_cell {
             cells::COUNT
@@ -1457,6 +1510,11 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
                 .as_ref()
                 .map(|err| muted(err.clone())),
         );
+    }
+    if single_cell && phase == Phase::Stopped && page.reads.reviewing {
+        return body
+            .children(review(page, a))
+            .children(page.reads.plan_error.as_ref().map(muted));
     }
     match phase {
         Phase::Before => {
@@ -1531,7 +1589,7 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
         Phase::Done => body = done(page, a, body),
     }
     if single_cell {
-        body = body.children(cells::failures(page.reads, &a.fix));
+        body = body.children(cells::failures(page.reads, page.device.mac, &a.fix));
     }
     if (phase != Phase::Before || single_cell)
         && let Some(err) = &page.reads.action_error
@@ -1719,6 +1777,11 @@ fn done(page: &CountPage, a: &CountActions, body: View) -> View {
 /// Count the reads' footer: the line, then Change… and the verb, Show
 /// Log and Stop, Continue Counting, or Continue; Stop asks in its row.
 pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
+    if page.reads.reference_transfer.is_some()
+        || (page.reads.single_cell && phase(page) == Phase::Stopped && page.reads.reviewing)
+    {
+        return view();
+    }
     let p = gp();
     let phase = phase(page);
     let state = page.reads.state.as_ref();

@@ -22,6 +22,8 @@ pub(super) mod cells;
 pub mod compare;
 pub mod pipeline;
 pub mod quality;
+pub(super) mod reference_send;
+pub(super) mod references;
 pub mod run;
 pub mod view;
 pub mod words;
@@ -103,11 +105,14 @@ pub fn header_chips(analysis: &GuidedAnalysis) -> Option<Vec<(&'static str, Stri
 /// The header's facts after the kind: "human, GENCODE 50 · 12 samples".
 pub fn header_facts(analysis: &GuidedAnalysis) -> Option<String> {
     let reads = analysis.reads.as_ref()?;
-    let release = reads
-        .reference
-        .as_ref()
-        .map(words::release_name)
-        .unwrap_or_else(|| words::pinned_release(reads.selection.organism).to_string());
+    let reference = if let Some(used) = &reads.reference {
+        format!("{}, {}", used.organism_name(), words::release_name(used))
+    } else if let Some(choice) = &reads.selection.reference {
+        words::choice_name(choice)
+    } else {
+        let organism = reads.selection.organism;
+        format!("{}, {}", organism.name(), words::pinned_release(organism))
+    };
     let n = reads
         .selection
         .samples
@@ -115,8 +120,7 @@ pub fn header_facts(analysis: &GuidedAnalysis) -> Option<String> {
         .filter(|s| s.included)
         .count();
     Some(format!(
-        "{}, {release} · {n} {}",
-        reads.selection.organism.name(),
+        "{reference} · {n} {}",
         if is_cell_reads(analysis) {
             if n == 1 { "library" } else { "libraries" }
         } else if n == 1 {
@@ -191,6 +195,8 @@ pub fn match_sheet(sheet: &[String], samples: &[ReadsSample]) -> Matching {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReadsGuide {
     pub single_cell: bool,
+    pub(crate) reference_picker: Option<references::Picker>,
+    pub(crate) reference_transfer: Option<reference_send::Transfer>,
     pub cleanup: Option<ReadsCleanupPlan>,
     /// The analysis these are about.
     pub project: Option<String>,

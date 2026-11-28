@@ -29,6 +29,7 @@ pub(crate) enum Fix {
     ChooseFiles(String),
     Organism,
     ReferenceFolder,
+    Transfer(super::reference_send::TransferAction),
     Space,
     Server,
     RepairTools,
@@ -157,7 +158,7 @@ pub(super) fn stopped(state: &ReadsRunState) -> String {
     )
 }
 
-pub(super) fn failures(guide: &ReadsGuide, send: &Rc<dyn Fn(Fix)>) -> Option<View> {
+pub(super) fn failures(guide: &ReadsGuide, mac: bool, send: &Rc<dyn Fn(Fix)>) -> Option<View> {
     let state = guide.state.as_ref()?;
     let mut body = column();
     let mut found = false;
@@ -178,6 +179,11 @@ pub(super) fn failures(guide: &ReadsGuide, send: &Rc<dyn Fn(Fix)>) -> Option<Vie
                 ReadsAction::OtherDevice => ("Use a Server…", Fix::Server),
                 ReadsAction::FreeSpace => ("Free Up Space", Fix::Space),
                 ReadsAction::RepairTools => ("R and Python", Fix::RepairTools),
+                ReadsAction::ChangeOrganism => ("Change Organism…", Fix::Organism),
+                ReadsAction::DownloadAndSend if !mac => (
+                    super::reference_send::DOWNLOAD_AND_SEND,
+                    Fix::Transfer(super::reference_send::TransferAction::Open),
+                ),
                 _ => continue,
             };
             body = body.child(action(label, fix, send, !guide.sending, Kind::Plain));

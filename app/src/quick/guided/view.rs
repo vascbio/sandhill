@@ -2407,8 +2407,12 @@ fn reads_page_parts(
     let guide = s.wb.guide.reads.get();
     let can_edit = guide.single_cell
         && guide.state.as_ref().is_some_and(|state| {
-            state.quick_check.stage == sandhill_proto::ReadsCheckStage::Paused
-                && state.completed_samples == 0
+            state.completed_samples == 0
+                && (state.quick_check.stage == sandhill_proto::ReadsCheckStage::Paused
+                    || (state.stage == sandhill_proto::ReadsStage::Failed
+                        && state.failures.iter().any(|issue| {
+                            issue.kind == sandhill_proto::ReadsFailureKind::ReferenceInput
+                        })))
         });
     // Either way's start fixes the samples.
     let fixed = !can_edit
@@ -2420,7 +2424,8 @@ fn reads_page_parts(
 }
 
 fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
-    let (organism, tick, menu, done, cancel, sheet, confirm, next) = (
+    let (organism, reference, tick, menu, done, cancel, sheet, confirm, next) = (
+        wb.clone(),
         wb.clone(),
         wb.clone(),
         wb.clone(),
@@ -2432,6 +2437,7 @@ fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
     );
     reads::view::ReadsActions {
         organism: std::rc::Rc::new(move |o| organism.reads_set_organism(o)),
+        reference: std::rc::Rc::new(move |choice| reference.reads_reference_pick(choice)),
         tick: std::rc::Rc::new(move |row, on| tick.reads_tick(row, on)),
         menu: std::rc::Rc::new(move |ix| menu.reads_row_menu(ix)),
         rename_done: std::rc::Rc::new(move || done.reads_rename_done()),
@@ -2458,6 +2464,7 @@ fn reads_page_body(s: &Shown) -> View {
         reads: &guide,
         fixed,
         rename: s.wb.guide.reads_text,
+        reference_name: s.wb.guide.reads_reference_name,
     };
     reads::view::reads_body(&page, &reads_actions(&s.wb))
 }
@@ -2478,6 +2485,7 @@ fn reads_page_footer(s: &Shown) -> View {
         reads: &guide,
         fixed,
         rename: s.wb.guide.reads_text,
+        reference_name: s.wb.guide.reads_reference_name,
     };
     reads::view::reads_footer(&page, &reads_actions(&s.wb))
 }
