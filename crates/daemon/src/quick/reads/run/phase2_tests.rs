@@ -58,7 +58,7 @@ fn mouse_sample(folder: &Path) -> ReadsSample {
     }
 }
 
-fn fixture_work(project: &Path, reference: ReadsReferencePlan, bin: &Path) -> Work {
+pub(super) fn fixture_work(project: &Path, reference: ReadsReferencePlan, bin: &Path) -> Work {
     let analysis = guided::read(project).unwrap();
     let samples = samples(project, &analysis).unwrap();
     let tools = ReadsToolsPlan {

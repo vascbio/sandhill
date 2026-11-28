@@ -269,3 +269,213 @@ fn two_analyses_share_one_download_and_index_build() {
     drop(reports);
     assert!(usage_lock(index, false).is_ok());
 }
+
+fn synthetic_annotation() -> String {
+    [
+        "chr1\tFixture\tgene\t1\t125\t.\t+\t.\tgene_id \"g1\"; gene_name \"First\"; gene_biotype \"protein_coding\";",
+        "chr1\tFixture\texon\t1\t32\t.\t+\t.\tgene_id \"g1\"; transcript_id \"t1\"; transcript_version \"2\";",
+        "chr1\tFixture\texon\t65\t96\t.\t+\t.\tgene_id \"g1\"; transcript_id \"t1\";",
+        "chr2\tFixture\tgene\t1\t125\t.\t-\t.\tgene_id \"g2\"; gene_name \"Second\"; gene_biotype \"rRNA\";",
+        "chr2\tFixture\texon\t65\t96\t.\t-\t.\tgene_id \"g2\"; transcript_id \"t2\";",
+        "chr2\tFixture\texon\t1\t32\t.\t-\t.\tgene_id \"g2\"; transcript_id \"t2\";",
+    ].join("\n")
+}
+
+#[test]
+fn custom_genome_and_gtf_supply_spliced_transcripts_and_symbols() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let genome = root.join("chosen.fa");
+    let annotation = root.join("chosen.gtf");
+    let a = "ACGAGCAAATCCTTACCATGGTTCAAGCCTTG";
+    let b = "TTCACGTTAACCCCAGCTTAACTAAGAAGAGT";
+    let genome_text = format!(
+        ">chr1\n{a}{}{b}{}\n>chr2\n{}\n",
+        "A".repeat(32),
+        "G".repeat(32),
+        "A".repeat(128)
+    );
+    fs::write(&genome, &genome_text).unwrap();
+    fs::write(&annotation, synthetic_annotation()).unwrap();
+    let choice = ReadsReferenceInput::Files {
+        name: "Tiny assembly".into(),
+        genome: Some(genome.to_string_lossy().into_owned()),
+        annotation: annotation.to_string_lossy().into_owned(),
+        transcripts: None,
+    };
+    let checked = inspect_files(&choice);
+    assert!(checked.problems.is_empty(), "{checked:?}");
+    assert_eq!((checked.transcripts, checked.genes), (Some(2), Some(2)));
+    let inputs = annotation::Inputs {
+        annotation: annotation.clone(),
+        genome: Some(genome.clone()),
+        transcripts: vec![],
+    };
+    annotation::prepare(&inputs, Some(&root), &|| Ok(())).unwrap();
+    let transcripts = fs::read_to_string(root.join(annotation::TRANSCRIPTS)).unwrap();
+    assert_eq!(
+        transcripts,
+        format!(">t1.2\n{a}{b}\n>t2\n{}\n", "T".repeat(64))
+    );
+    let map = fs::read_to_string(root.join(annotation::ANNOTATION)).unwrap();
+    assert!(map.contains("transcript_id \"t1.2\"; gene_name \"First\";"));
+    assert!(map.contains("gene_name \"Second\"; gene_type \"rRNA\";"));
+
+    let Some(salmon) = tool("salmon") else {
+        eprintln!("skipping the full custom index: Salmon is missing");
+        return;
+    };
+    let plan = plan_selection(
+        &root.join("references"),
+        &ReadsSelection {
+            organism: ReadsOrganism::Other,
+            reference: Some(choice),
+            samples: vec![],
+            sample_sheet: None,
+        },
+        ReadsIndex::Full,
+        &super::super::tools::salmon_version(),
+    )
+    .unwrap();
+    assert_eq!(
+        plan.copy_bytes,
+        checked.files.iter().map(|file| file.bytes).sum::<u64>()
+    );
+    assert_eq!(plan.download_bytes, 0);
+    let lease = prepare(&plan, &salmon, 2, &|| Ok(()), |_| Ok(())).unwrap();
+    let installed = Path::new(&plan.reference.folder);
+    assert_eq!(
+        fs::read_to_string(installed.join("decoys.txt")).unwrap(),
+        "chr1\nchr2\n"
+    );
+    assert!(installed.join("index").is_dir());
+    drop(lease);
+    let record = root.join("install-record.json");
+    set_root(&record, Some(root.join("references").to_str().unwrap())).unwrap();
+    let listed = list(&record).unwrap();
+    let row = listed
+        .entries
+        .iter()
+        .find(|row| row.reference == plan.reference)
+        .unwrap();
+    assert_eq!(row.downloads_next_time, 0);
+    assert_eq!(row.source_bytes, plan.copy_bytes);
+    remove(&record, &plan.reference).unwrap();
+    assert_eq!(fs::read_to_string(&genome).unwrap(), genome_text);
+    assert_eq!(
+        fs::read_to_string(&annotation).unwrap(),
+        synthetic_annotation()
+    );
+    assert!(!installed.exists());
+}
+
+#[test]
+fn custom_files_explain_missing_names_coordinates_and_versions() {
+    let dir = tempdir().unwrap();
+    let gtf = dir.path().join("reference.gtf");
+    let fasta = dir.path().join("reference.fa");
+    fs::write(&gtf, synthetic_annotation()).unwrap();
+    let check = |is_genome: bool| {
+        inspect_files(&ReadsReferenceInput::Files {
+            name: "A reference".into(),
+            annotation: gtf.to_string_lossy().into_owned(),
+            genome: is_genome.then(|| fasta.to_string_lossy().into_owned()),
+            transcripts: (!is_genome).then(|| fasta.to_string_lossy().into_owned()),
+        })
+        .problems
+        .join(" ")
+    };
+    fs::write(&fasta, format!(">wrong_contig\n{}\n", "G".repeat(128))).unwrap();
+    assert!(check(true).contains("chr1, which is missing from the genome FASTA"));
+    fs::write(&fasta, format!(">chr1\n{}\n", "G".repeat(64))).unwrap();
+    assert!(check(true).contains("ends past the FASTA sequence chr1"));
+    fs::write(&fasta, format!(">t1.3\n{}\n", "G".repeat(64))).unwrap();
+    assert!(check(false).contains("Transcript t1.3 has a different version"));
+    fs::write(&fasta, format!(">unmatched\n{}\n", "G".repeat(64))).unwrap();
+    assert!(check(false).contains("unmatched is in the FASTA but missing from the GTF"));
+    fs::write(
+        &gtf,
+        synthetic_annotation().replace("transcript_id \"t1\";", ""),
+    )
+    .unwrap();
+    assert!(check(false).contains("is missing transcript_id"));
+}
+
+fn ensembl_file(url: &str, name: &str, bytes: &[u8], role: Role) -> ReadsReferenceFile {
+    let mut file = file_pin(url, name, bytes);
+    file.md5.clear();
+    file.sha256 = Some(hex(&Sha256::digest(bytes)));
+    file.role = Some(role);
+    file
+}
+
+#[test]
+fn an_ensembl_release_uses_the_same_download_and_build_lock() {
+    let Some(salmon) = tool("salmon") else {
+        eprintln!("skipping the Ensembl index: Salmon is missing");
+        return;
+    };
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let annotate = synthetic_annotation().into_bytes();
+    let transcripts = fs::read(Path::new(FIXTURE).join("transcripts.fa")).unwrap();
+    let mut sequences = transcripts
+        .split(|b| *b == b'>')
+        .skip(1)
+        .map(|entry| entry.splitn(2, |b| *b == b'\n').nth(1).unwrap());
+    let prefix = |id: &str, rest: &[u8]| [format!(">{id}\n").as_bytes(), rest].concat();
+    let cdna = prefix("t1.2", sequences.next().unwrap());
+    let ncrna = prefix("t2", sequences.next().unwrap());
+    let contents = [
+        ("/cdna.fa", &cdna, Role::Transcripts),
+        ("/ncrna.fa", &ncrna, Role::Transcripts),
+        ("/annotation.gtf", &annotate, Role::Annotation),
+    ];
+    let expected = contents.map(|(route, bytes, _)| (route, bytes.clone()));
+    let (url, server) = serve(3, move |_, route, stream| {
+        let (_, data) = expected.iter().find(|(name, _)| *name == route).unwrap();
+        header(stream, data.len());
+        stream.write_all(data).unwrap();
+    });
+    let (reference, _) = ensembl(
+        &root,
+        "danio_rerio",
+        ReadsIndex::Small,
+        &super::super::tools::salmon_version(),
+    )
+    .unwrap();
+    let plan = refresh(
+        reference,
+        contents
+            .into_iter()
+            .map(|(route, bytes, role)| ensembl_file(&url, &route[1..], bytes, role))
+            .collect(),
+    );
+    assert_eq!(
+        plan.download_bytes,
+        (cdna.len() + ncrna.len() + annotate.len()) as u64
+    );
+    let started = std::sync::Barrier::new(2);
+    let builds = std::thread::scope(|threads| {
+        let build = || {
+            started.wait();
+            let mut builds = 0;
+            let _lease = prepare(&plan, &salmon, 2, &|| Ok(()), |update| {
+                if matches!(update, Update::Building) {
+                    builds += 1;
+                }
+                Ok(())
+            })
+            .unwrap();
+            builds
+        };
+        let first = threads.spawn(build);
+        let second = threads.spawn(build);
+        first.join().unwrap() + second.join().unwrap()
+    });
+    server.join().unwrap();
+    assert_eq!(builds, 1);
+    let map = fs::read_to_string(analysis_annotation(&plan).unwrap()).unwrap();
+    assert!(map.contains("transcript_id \"t1.2\"; gene_name \"First\";"));
+    assert!(map.contains("transcript_id \"t2\"; gene_name \"Second\"; gene_type \"rRNA\";"));
+}

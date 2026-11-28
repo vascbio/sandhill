@@ -1602,3 +1602,7 @@ mod tests;
 #[cfg(test)]
 #[path = "run/phase2_tests.rs"]
 mod phase2_tests;
+
+#[cfg(test)]
+#[path = "run/phase3_tests.rs"]
+mod phase3_tests;

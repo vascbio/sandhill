@@ -215,6 +215,10 @@ fn read_chunk(mut input: impl Read + Seek, bytes: u64, offset: u64) -> Result<Re
     })
 }
 
+#[cfg(test)]
+#[path = "transfer_tests.rs"]
+mod tests;
+
 pub(crate) fn receive(
     record: &Path,
     project: &Path,

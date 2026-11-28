@@ -249,7 +249,7 @@ fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
     check_guide(&project);
 }
 
-fn check_counts(project: &Path, counts: &str, expected: &str) {
+pub(super) fn check_counts(project: &Path, counts: &str, expected: &str) {
     let mut actual = counts.lines();
     let header = actual.next().unwrap().split('\t').collect::<Vec<_>>();
     assert_eq!(&header[..2], &["gene_id", "gene_name"]);
@@ -329,7 +329,7 @@ fn check_counts(project: &Path, counts: &str, expected: &str) {
     }
 }
 
-fn check_guide(project: &Path) {
+pub(super) fn check_guide(project: &Path) {
     let Some(rscript) = crate::agents::find("Rscript") else {
         eprintln!("skipping the R Guide: Rscript is missing");
         return;
