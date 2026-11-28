@@ -701,7 +701,9 @@ fn track(
                     .rounded_full()
                     .outline(px(1.5))
                     .outline_color(p.accent_a(0.6))
-                    .style_when(move || !ring(), |s| s.hidden()),
+                    // Faded rather than hidden: a hidden view's outline
+                    // still drew as a speck at the cell's corner.
+                    .opacity(move || if ring() { 1.0_f32 } else { 0.0 }),
             )
             .child(
                 view()
