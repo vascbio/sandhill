@@ -46,7 +46,6 @@ to Sandhill's 57.
 [How we measured, and the full results](docs/comparison/positron.md).
 
 Positron also runs on Windows and Linux and supports many VS Code extensions.
-[Positron downloads](https://positron.posit.co/download.html) · [Positron extensions](https://positron.posit.co/extensions.html)
 
 ## Start an analysis
 
@@ -127,7 +126,8 @@ conda and mamba environments and project environments made with venv or
 uv. To run code, Python uses `ipykernel`, and R uses Ark or IRkernel. The
 page shows what is ready and helps install what is missing.
 
-**What Sandhill connects to.** Sandhill uses SSH for servers. It can
+**What Sandhill connects to.** Sandhill sends no analytics, crash reports
+or update checks. It goes online only for what you ask. Sandhill uses SSH for servers. It can
 download packages, public studies from GEO and analysis references. It
 also loads images linked in documents, fetches skills you choose to install
 and reaches the connectors you add. When you use Claude Code or Codex,
