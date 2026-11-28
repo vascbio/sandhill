@@ -296,7 +296,8 @@ fn the_disk_watch_stops_a_real_run_that_continues_later() {
     assert!(stopped.can_continue);
     set_align_seconds(&real.project, &mut real.work, 1);
     attempt(&mut real, true, &stop, &quiet()).unwrap();
-    assert_eq!(state(&real.project).stage, PipelineStage::Done);
+    let done = state(&real.project);
+    assert_eq!(done.stage, PipelineStage::Done, "{done:#?}");
 }
 
 /// nf-core's own stub run of the pinned release with Sandhill's sheet,

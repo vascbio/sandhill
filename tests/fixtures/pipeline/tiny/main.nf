@@ -130,7 +130,8 @@ process TXIMETA_TXIMPORT {
     output:
     path("salmon.merged.gene_counts_length_scaled.tsv")
     script:
-    def header = (['gene_id', 'gene_name'] + names.sort()).join('\\t')
+    // sort(false) makes a sorted copy: the list is shared with MULTIQC.
+    def header = (['gene_id', 'gene_name'] + names.sort(false)).join('\\t')
     def row = (['ENSG1.1', 'TP53'] + names.collect { '10.5' }).join('\\t')
     """
     printf '${header}\\n${row}\\n' > salmon.merged.gene_counts_length_scaled.tsv

@@ -105,9 +105,12 @@ pub(crate) fn status(
 ) -> PipelineStarIndex {
     let at = folder(release);
     let saved = kept(release, genome, annotation);
+    let held = release.is_dir()
+        && build_lock(release, false)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock);
     let state = if saved.is_some() {
         PipelineStarIndexState::Kept
-    } else if release.is_dir() && build_lock(release, false).is_err() {
+    } else if held {
         PipelineStarIndexState::BuildingElsewhere
     } else {
         PipelineStarIndexState::BuiltByThisRun

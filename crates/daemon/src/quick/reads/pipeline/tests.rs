@@ -677,10 +677,13 @@ fn the_star_index_is_kept_once_and_found_again() {
         PipelineStarIndexState::BuildingElsewhere
     );
     drop(building);
-    assert_eq!(
-        index::status(&release, &genome, &gtf).state,
-        PipelineStarIndexState::BuiltByThisRun
-    );
+    // A process another check starts at that moment can hold a copy of the
+    // lock's file for a few milliseconds.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while index::status(&release, &genome, &gtf).state != PipelineStarIndexState::BuiltByThisRun {
+        assert!(Instant::now() < deadline, "the released lock stays free");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 #[test]

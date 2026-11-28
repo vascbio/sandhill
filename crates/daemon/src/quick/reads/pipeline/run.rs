@@ -608,7 +608,16 @@ pub(super) fn run(
     let mut last_images = Instant::now() - Duration::from_secs(3600);
     let mut last_trace = Instant::now();
     let exit = loop {
-        while let Ok(line) = lines.recv_timeout(Duration::from_millis(200)) {
+        loop {
+            let line = match lines.recv_timeout(Duration::from_millis(200)) {
+                Ok(line) => line,
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                // Nextflow closed its output: wait a little for its exit.
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    std::thread::sleep(Duration::from_millis(50));
+                    break;
+                }
+            };
             println!("{line}");
             if let Some(read) = events::read_log_line(&line) {
                 if !running && matches!(read, LogLine::Submitted { .. } | LogLine::Cached { .. }) {
