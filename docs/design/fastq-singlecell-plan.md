@@ -341,10 +341,13 @@ source, version 10.1.0):
 | 5′ v1 and v2, gene expression | 16 + 10 (26) | 737K-august-2016 | `10xv2-5p` | 2 |
 | 5′ v3 (GEM-X), gene expression | 16 + 12 (28) | 3M-5pgex-jan-2023 | `10xv3-5p` | 2 |
 
-Cell Ranger needs read 1 of at least 26 letters and read 2 of at least
-25 (**read**). simpleaf's names are from its chemistry list (**read**); it
-has no separate name for 3′ v3.1, which uses v3's list and layout, and
-whether its `10xv2-5p` covers 5′ v1 isn't written (checked in phase 2).
+Sandhill checks for at least 26 or 28 letters in read 1, depending on the
+kit, and 25 in read 2. Simpleaf uses the same 3′ preset for v3 and v3.1.
+Its `10xv2-5p` preset uses the 737K list and 16 barcode plus 10 UMI
+letters shared by 5′ v1 and v2. The 5′ presets handle both short read 1,
+where read 2 supplies the sequence, and long read 1 with a second mappable
+segment. [Simpleaf chemistry registry](https://raw.githubusercontent.com/COMBINE-lab/simpleaf/dev/resources/chemistries.json)
+· [Simpleaf's orientation notes](https://combine-lab.github.io/simpleaf/chemistry-command/)
 
 **Recommended for phase 1: 3′ v2, v3, v3.1 and v4.** They differ only in
 the UMI's length and the list, so one counting rule covers all four, and
@@ -368,12 +371,13 @@ three quarters of the best match); then which way read 2 lies on the genes
 to tell 3′ from 5′. Sandhill writes its own check on the same idea (Cell
 Ranger's code may not be reused, section 12), on the first 100,000 read
 pairs of each library:
-- **read 1's length:** 26 letters means 3′ v2 or 5′; 28 means 3′ v3,
-  v3.1 or v4 (a run sequenced with a longer read 1 is read by its first
-  26 or 28 letters);
+- **read 1's length:** 26 letters allows 3′ v2 or 5′ v1/v2. The 3′ v3,
+  3′ v4 and 5′ v3 lists need at least 28 letters. Longer reads still
+  carry their barcode and UMI at the start;
 - **which list** the barcodes are on, after fixing one letter;
-- **3′ or 5′**, once the index exists, from which way read 2 lies on the
-  genes.
+- **3′ or 5′**, once the index exists. If the 737K list fits, the quick
+  check tries both presets and uses the one that places distinctly more
+  reads on genes. Two strong, similar matches ask for the kit.
 
 Each library's kit shows in Your reads ("10x 3′ v3.1 · 94% of barcodes on
 its list"). When no list reaches a clear share, or two do, the step asks
@@ -514,9 +518,10 @@ changes for single-cell:
 - **Several libraries of one sample** (two channels, or "GEM wells", of the
   same cells or the same mouse): **never counted together.** Their
   barcodes come from the same list, so two different cells would merge
-  into one. Cell Ranger counts "a single sample and GEM well" at a time
-  (**read**) and joins channels afterwards (**search**). Each library is
-  counted alone; question 6 asks what happens next.
+  into one. In Your reads, choose **Sample Name…** for each library and
+  give both the same sample name. Sandhill counts libraries independently
+  and joins their filtered and raw tables by assigning a different barcode
+  suffix to each library. The Guide uses one row for the joined sample.
 - **Read 1 and read 2 swapped** (common in files re-downloaded from a
   public archive): the quick check sees which file carries the barcodes
   and offers to swap them (section 7).
@@ -574,7 +579,7 @@ the background program already reports):
 |---|---|---|
 | System | Intel/AMD Linux server, or an Apple-silicon Mac on macOS 14 | the same |
 | Cores | 4 | 8 to 16 |
-| Memory | 24 GB to build the single-cell index, 16 GB to count with one already built (see measurements) | 32 GB |
+| Memory | Mac: 16 GB to build the single-cell index, 8 GB to count with one already built. Linux: 24 GB to build, 16 GB to count. | 32 GB |
 | Free disk | about 6 GB once for the genome, annotation and index (more while building), plus the mapping files of one library and the results (section 7) | 100 GB |
 | Network | conda-forge, bioconda, GENCODE or Ensembl, and the barcode lists' home, once | the same |
 | Rights | an ordinary account; no administrator password | the same |
@@ -586,15 +591,12 @@ scheduler, an administrator, an R or Python of the person's own.
 to 16, at low priority, with Cores to use behind Change….
 
 **On a Mac:**
-- **16 GB:** everything, by the tools' own figures (an index under 2 GB,
-  at most 3 GB to count, the build capped at 8 GiB). The page gives the
-  expected time and says "Keep it plugged in", as in bulk; the Mac stays
-  awake while the job runs.
-- **8 GB:** refused before anything downloads, with the numbers and Use a
-  Server…, as in bulk, **until phase 1 measures**; if the human index then
-  builds within about 5 GB with a lower cap, 8 GB Macs are offered
-  single-cell counting with a slower build (question 8). Bulk keeps its
-  own line.
+- **16 GB:** build with up to four threads and a 1 GiB sort limit. The
+  review estimates about 12 minutes for a fresh index. The measurement
+  below covers a 64 GiB Mac using the same settings.
+- **8 GB:** count with a prepared index, with four threads and a 1 GiB
+  collation buffer. A fresh build offers the memory refusal and Use a
+  Server….
 - **32 GB and more:** the same, faster.
 - **Time** (**estimates**, measured in phase 1 on Juanjose's Mac and a
   server): minutes for a small library like 10x's 1k PBMCs (67 million read
@@ -705,10 +707,11 @@ are spent:
 - **the kit** (section 2);
 - **read 1 and read 2 swapped:** the barcodes are in the "read 2" file;
   Sandhill offers Swap the Files for that library;
-- **not a 10x gene expression library:** barcodes on no list ("Is this a
-  10x Chromium library?"), or barcodes on a list but almost no read 2 on
-  any gene (an antibody, hashtag or immune-receptor library), set aside
-  with the reason;
+- **not a 10x gene expression library:** barcodes on no list prompt for
+  the kit. When almost no reads map to genes and the library's name
+  identifies it as antibody, hashtag or another feature library, the
+  quick check offers Leave Out. With no clue in the name, poor mapping
+  also fits the wrong organism, so the quick check offers a review;
 - **the wrong organism,** as in bulk ("Only 3% of KO_2's reads match the
   human reference. Is this mouse?");
 - **a damaged or cut file,** with a facility's checksum list beside the
@@ -802,9 +805,9 @@ Juanjose to judge before phase 2 ships, as for bulk:
 - **Cells found:** a warning under 500 or far above what the kit loads
   (10x calls 500 to 10,000 the usual range, **search**): a clog, a wetting
   failure, or many empty droplets called cells.
-- **Mean reads per cell:** shown beside 10x's usual advice of 20,000 read
-  pairs per cell (from memory, read again on 10x's page in phase 2); a
-  note, never a warning.
+- **Mean reads per cell:** shown beside 10x's recommendation of 20,000
+  read pairs per cell for new Universal 3′ and 5′ samples. This is a note.
+  [10x sequencing depth](https://kb.10xgenomics.com/s/article/115002022743-What-is-the-recommended-sequencing-depth-for-Single-Cell-3-and-5-Gene-Expression-libraries)
 - **The knee plot's cliff:** a warning when there is none.
 - **Median genes per cell** and **saturation** are shown with one line
   each and are never warnings by themselves (they depend on the cells).
@@ -1136,6 +1139,47 @@ seconds, reached 4.76 GB and used 11.58 GB of temporary files. Cell
 finding in the Rust port took 1.1 seconds on the comparison table and
 1.5 seconds with introns. Small Macs and servers still need their own
 measurements.
+
+### Phase 2 memory measurements (2026-11-28)
+
+The runs used the same human GENCODE 50 reference as the corrected phase
+1 count on the 64 GiB Apple-silicon Mac. The sort setting applies to
+piscem's minimizer sort. Other stages have their own memory costs.
+
+| Index build | Time | Peak memory |
+|---|---:|---:|
+| Phase 1, 8 threads, 8 GiB sort limit, disk | 5m 38s | 17.08 GB across processes |
+| 4 threads, 2 GiB sort limit, memory-backed scratch | 7m 32s | 14.88 GB for the largest process |
+| 2 threads, 1 GiB sort limit, disk | 14m 43s | 20.95 GB across processes |
+| Compact annotation, 4 threads, 1 GiB sort limit, disk | 7m 7s | 11.19 GB physical footprint, 22.03 GB summed resident memory |
+
+The two-thread disk run used the complete selected GTF. The later index
+steps overlapped with memory still held by simpleaf's reference builder.
+
+The compact input gives simpleaf the 5,027,718 exon rows it uses to make
+transcripts and gene spans. The complete selected GTF stays beside the
+index. The comparison checked the sequence of every one of the 675,515
+reference entries, their transcript-to-gene assignments, and all 54,859
+gene names. They all matched the complete-GTF build. Making the compact
+file for the benchmark took 57 seconds. The compact build used four
+threads in Rayon and Polars and immediate release of unused mimalloc
+pages. Its scratch was on ordinary disk, which stayed at or above 55.67 GB
+free during the run.
+
+The physical footprint is the sum of the memory macOS charges to each
+running tool, sampled with `proc_pid_rusage`. Summed resident memory also
+includes file-backed pages the system can reclaim. The 11.19 GB footprint
+supports the 16 GB Mac review limit. Timing and completion on physical
+16 GB hardware remain to be checked. [Apple on measuring memory](https://developer.apple.com/videos/play/wwdc2022/10106/)
+
+Counting both lanes of the 1k PBMC library with **four threads and a
+1 GiB collation buffer** took **4m 55s** and peaked at **4.60 GB** across
+processes. The 16-thread phase 1 recount took 1m 35s and reached 4.76 GB.
+Both read 66,601,887 pairs and mapped 58,629,415 (88.03%). The review now
+allows 8 GB Macs with a prepared index and caps counting at four
+threads below 16 GB. This measurement covers the small PBMC library.
+Linux uses a 24 GB minimum to build and 16 GB to count until it has
+measurements of its own.
 
 ## 11. Checks
 

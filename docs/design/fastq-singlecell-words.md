@@ -202,3 +202,32 @@ single-cell action.
   Guide starts at Your samples.” It can ask “Finish counting at least
   one library before starting again.” If a count has been moved, it says
   “A counted library folder has moved.”
+
+## Phase 2 wording for approval
+
+- **Start an Analysis:** “Choose the paired reads from a 10x Chromium 3′
+  or 5′ gene expression library.”
+- **Your reads:** “Sample” column and “Sample Name…” in the library menu.
+  The field is labelled “Sample name for [library].” The help adds
+  “Give libraries from the same sample the same sample name. Sandhill
+  counts each library separately, then joins their cells.”
+- **Kits and Storage:** “10x 5′ v1 / v2” and “10x 5′ v3.” The shared
+  737K barcode list is labelled “10x 3′ v2 and 5′ v1 / v2.”
+- **Mac setup review:** “Counting single-cell reads needs at least 8 GB.”
+  “Building the single-cell index needs at least 16 GB.” The same limits
+  appear with the device's memory if it cannot start.
+- **Checking the reads:** “Change Organism…” and “Change Files…”. “[Library]
+  carries cell barcodes, but almost none of its reads match genes. It looks
+  like an antibody, hashtag, or other feature library.”
+- **Read quality:** The summary adds “[Range] cells per library” when
+  there is more than one counted library. If the step fails, “Read quality
+  could not be made. The cell counts are ready.” “Continue counting to try
+  Read quality again.”
+- **Count the reads:** “No library finished counting.” “Check the library
+  with the sequencing facility, or leave it out.” “Simpleaf ran out of
+  memory while building the single-cell index.” The tools repair button
+  says “R and Python.” The completion notice shows the number of samples
+  after joining and reports progress and partial counts by library.
+- **Methods:** “Libraries assigned to [sample] were counted separately,
+  then joined with a different barcode suffix for each library.”
+- **Start Again:** “A joined sample has an incomplete library list.”

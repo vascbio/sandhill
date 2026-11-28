@@ -412,12 +412,17 @@ differs, this wins.
   The FASTQ route opens Your reads, Count the reads and Read quality
   before the existing single-cell steps in either language. Human GENCODE
   50 keeps the X models of pseudoautosomal genes and drops their duplicate
-  Y models. The corrected build peaked at 17.08 GB across its processes,
-  so a fresh index needs 24 GB of memory. Counting with an existing index
-  needs 16 GB. Start Again copies the counted matrices into the new
-  analysis. The recovery of the PAR1 counts and the screen wording are
-  recorded with the plan (2026-11-28).
-  [Single-cell FASTQ plan and measurements](../design/fastq-singlecell-plan.md#phase-1-gate-measurements-2026-11-28)
+  Y models. Phase 2 adds 10x 5′ v1–v3 gene expression, and Your reads
+  lets libraries share a sample name. Each library is counted separately.
+  The joined raw and filtered matrices give each library its own barcode
+  suffix, and Your samples has one row per sample even during counting.
+  Start Again copies the counted matrices into the new analysis.
+  The Mac review requires 16 GB for a fresh index and 8 GB with a prepared
+  index (Juanjose, 2026-11-28). With a compact annotation and disk scratch,
+  the low-memory build peaked at 11.19 GB of memory charged by macOS.
+  The four-thread PBMC count peaked at 4.60 GB of resident memory. Linux
+  uses 24 GB to build and 16 GB to count until measured.
+  [Single-cell FASTQ plan and measurements](../design/fastq-singlecell-plan.md#phase-2-memory-measurements-2026-11-28)
   A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), links only the filtered matrix into
