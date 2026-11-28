@@ -117,7 +117,7 @@ fn visit(root: &Path, depth: u8, files: &mut Vec<ReadsFile>) -> Result<()> {
                 visit(&path, depth - 1, files)?;
             }
         } else if let Some(name) = path.to_str()
-            && extension(name).is_some()
+            && (extension(name).is_some() || is_alignment(name))
             && let Ok(info) = fs::metadata(&path)
             && info.is_file()
         {
@@ -131,6 +131,13 @@ fn visit(root: &Path, depth: u8, files: &mut Vec<ReadsFile>) -> Result<()> {
 }
 
 type Bucket = BTreeMap<(PathBuf, String), BTreeMap<String, Vec<(Mate, ReadsFile)>>>;
+
+fn is_alignment(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    [".bam", ".sam", ".cram"]
+        .iter()
+        .any(|ext| name.ends_with(ext))
+}
 
 fn excluded(file: ReadsFile, reason: &str) -> ReadsExcluded {
     ReadsExcluded {
@@ -155,6 +162,13 @@ pub(crate) fn find(root: &Path) -> Result<ReadsFound> {
     for file in files {
         let path = Path::new(&file.path);
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if is_alignment(name) {
+            aside.push(excluded(
+                file,
+                "This is an alignment file, not FASTQ reads.",
+            ));
+            continue;
+        }
         let stem = &name[..name.len() - extension(name).expect("FASTQ extension").len()];
         let (sample, mut lane, read) = parts(stem);
         if stem.to_ascii_lowercase().starts_with("undetermined") {

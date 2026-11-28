@@ -13,7 +13,7 @@
       ],
       "single": [["single.fastq", null]]
     },
-    "excluded": ["Ctl_S7_L001_I1_001.fastq.gz", "KO_R1.fq", "Undetermined_S0_L001_R1_001.fastq.gz"]
+    "excluded": ["Ctl_S7_L001_I1_001.fastq.gz", "KO_R1.fq", "Undetermined_S0_L001_R1_001.fastq.gz", "irrelevant.bam"]
   },
   {
     "files": ["batch/Sample-1/reads.R1.fq.gz", "batch/Sample-1/reads.R2.fq.gz",
