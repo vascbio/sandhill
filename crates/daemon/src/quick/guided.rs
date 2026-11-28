@@ -673,8 +673,11 @@ pub(crate) fn record_geo_symbol_package(
 /// user changed, and records it as the Report step's output.
 pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     // Counted projects from before Read quality already have the measurements.
+    let mut compared = None;
     if read(project)?.reads.is_some() {
         super::reads::run::read_quality(project)?;
+        // Both counts: the comparison's paragraph, when ticked.
+        compared = super::reads::compare::report_paragraph(project, &read(project)?);
     }
     let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
@@ -682,7 +685,7 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
         GuidedLanguage::R => run::write_templates(project)?,
         GuidedLanguage::Python => super::python_run::write_templates(project)?,
     }
-    let text = report_text(&analysis, &super::record::today());
+    let text = report_text_with(&analysis, &super::record::today(), compared.as_deref());
     let file = report_target(project, &analysis)?;
     write_atomic(&project.join(&file), text.as_bytes())
         .with_context(|| format!("cannot write {file}"))?;
@@ -932,6 +935,12 @@ fn geo_tenx_method(analysis: &GuidedAnalysis) -> Option<String> {
 /// The report, in Quarto markdown: a section for each step done, with its
 /// figures drawn again by the templates when it is rendered.
 pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
+    report_text_with(analysis, date, None)
+}
+
+/// The report, with the comparison's paragraph after the counting's methods
+/// when an analysis with both counts has it ticked.
+pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<&str>) -> String {
     let python = analysis.language == GuidedLanguage::Python;
     let engine = if python {
         super::python_report::HEADER
@@ -1061,7 +1070,15 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         }
     }
 
-    let methods = report_methods(analysis, &done);
+    let mut methods = report_methods(analysis, &done);
+    if let Some(paragraph) = compared {
+        // After the counting's own paragraph, before the later steps'.
+        let at = methods
+            .iter()
+            .position(|method| method.starts_with("Reads were"))
+            .map_or(0, |at| at + 1);
+        methods.insert(at.min(methods.len()), paragraph.to_owned());
+    }
     if !methods.is_empty() {
         out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
     }

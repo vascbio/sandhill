@@ -1141,6 +1141,12 @@ fn saved_quality(project: &Path, analysis: &GuidedAnalysis) -> Option<ReadsQuali
         })
 }
 
+/// The annotation the quick count added its transcripts up with.
+pub(crate) fn annotation(project: &Path) -> Option<PathBuf> {
+    let work = work(project).ok()?;
+    reference::analysis_annotation(&work.plan.reference).ok()
+}
+
 /// Keeps the quick count's measurements beside the record before Use These
 /// Counts replaces Read quality's step with the other way's.
 pub(crate) fn keep_quality(project: &Path) -> Result<()> {

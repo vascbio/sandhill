@@ -518,7 +518,7 @@ impl Default for Watch {
     }
 }
 
-fn rscript(project: &Path, choice: &Rscript) -> Option<PathBuf> {
+pub(crate) fn rscript(project: &Path, choice: &Rscript) -> Option<PathBuf> {
     match choice {
         Rscript::Use(path) => Some(path.clone()),
         Rscript::None => None,

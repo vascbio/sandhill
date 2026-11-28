@@ -3,6 +3,7 @@
 
 mod cells;
 mod check;
+pub mod compare;
 pub(crate) mod counts;
 mod failure;
 pub(crate) mod find;

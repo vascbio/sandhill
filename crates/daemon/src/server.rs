@@ -493,6 +493,11 @@ impl Daemon {
             Call::UseReadsCounts { project, route } => {
                 self.use_reads_counts(project, route).await?
             }
+            Call::ReadsComparison { project } => self.reads_comparison(project).await?,
+            Call::StartReadsCompare { project } => self.start_reads_compare(project).await?,
+            Call::SetReadsCompareReport { project, on } => {
+                self.set_reads_compare_report(project, on).await?
+            }
             Call::PipelineWorkFolder => self.pipeline_work_folder().await?,
             Call::SetPipelineWorkFolder { folder } => self.set_pipeline_work_folder(folder).await?,
             Call::PlanPipelineTools => self.plan_pipeline_tools().await?,

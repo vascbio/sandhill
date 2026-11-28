@@ -251,3 +251,92 @@ fn sandhills_files_say_which_analyses_use_the_images_and_the_pipelines() {
     super::storage::note_user(&mut list, &other, false);
     assert_eq!(names(&list.pipelines).len(), 1);
 }
+
+#[test]
+fn both_counts_are_compared_once_both_ways_have_counted() {
+    use crate::quick::reads::compare;
+    use sandhill_proto::ReadsCompareChangedState;
+
+    let mut fixture = standin("success");
+    let stop = AtomicBool::new(false);
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
+    let project = fixture.project.clone();
+    // One way alone has nothing to compare.
+    assert_eq!(compare::comparison(&project, None).unwrap(), None);
+
+    quick::finish_for_tests(&project, &KEPT_NAMES, QUICK_TABLE, &quick_quality());
+    quick::hand_over(&project).unwrap();
+    let compared = compare::comparison(&project, None).unwrap().unwrap();
+    assert!(compared.pipeline.in_use);
+    assert!(!compared.quick.in_use);
+    assert_eq!(compared.quick.samples, KEPT_NAMES);
+    assert_eq!(compared.pipeline_release, "nf-core/rnaseq 3.28.0");
+    assert_eq!(
+        compared
+            .samples
+            .iter()
+            .map(|s| s.sample.as_str())
+            .collect::<Vec<_>>(),
+        KEPT_NAMES
+    );
+    // Find changed genes hasn't run, so its groups and settings are missing.
+    assert_eq!(
+        compared.changed_state,
+        ReadsCompareChangedState::WaitingForSettings
+    );
+    assert!(!compared.in_report);
+    assert!(
+        compared
+            .files
+            .iter()
+            .any(|file| file == "results/compare/samples.tsv")
+    );
+    assert!(project.join("results/compare/genes.tsv").is_file());
+
+    // The tick puts the paragraph in the report's methods.
+    assert_eq!(
+        compare::report_paragraph(&project, &guided::read(&project).unwrap()),
+        None
+    );
+    compare::set_in_report(&project, true).unwrap();
+    let analysis = guided::read(&project).unwrap();
+    let paragraph = compare::report_paragraph(&project, &analysis).unwrap();
+    assert!(
+        paragraph.starts_with("Two ways of counting. The same reads were also counted with fastp"),
+        "{paragraph}"
+    );
+    assert!(
+        compare::comparison(&project, None)
+            .unwrap()
+            .unwrap()
+            .in_report
+    );
+    // In the methods, right after the counting's own paragraph.
+    let report = guided::report_text_with(&analysis, "2026-11-28", Some(&paragraph));
+    let counted = report
+        .find("Reads were processed with nf-core/rnaseq")
+        .expect(&report);
+    let compared_at = report.find("Two ways of counting.").unwrap();
+    assert!(counted < compared_at, "{report}");
+    assert_eq!(
+        report[counted..compared_at].matches("\n\n").count(),
+        1,
+        "{report}"
+    );
+
+    // Use These Counts turns the cards round.
+    let quick_way = quick::handed(&project).unwrap().unwrap();
+    quick::keep_quality(&project).unwrap();
+    counts::use_counts(&project, &quick_way).unwrap();
+    let turned = compare::comparison(&project, None).unwrap().unwrap();
+    assert!(turned.quick.in_use);
+    assert!(!turned.pipeline.in_use);
+    let analysis = guided::read(&project).unwrap();
+    let paragraph = compare::report_paragraph(&project, &analysis).unwrap();
+    assert!(
+        paragraph.starts_with(
+            "Two ways of counting. The same reads were also counted with nf-core/rnaseq 3.28.0, its default settings"
+        ),
+        "{paragraph}"
+    );
+}

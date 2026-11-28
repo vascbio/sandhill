@@ -1368,6 +1368,24 @@ pub enum Call {
         project: String,
         route: ReadsRoute,
     },
+    /// Both counts, side by side: per sample and per gene, the figure, the
+    /// genes that differ most, and the changed genes once compared. Null
+    /// until both ways have counted. Returns [Option<ReadsComparison>].
+    ReadsComparison {
+        project: String,
+    },
+    /// Runs Find changed genes' recorded request on both tables, with the
+    /// same groups and settings, in a job; then compares what each found.
+    /// Returns [Option<ReadsComparison>].
+    StartReadsCompare {
+        project: String,
+    },
+    /// The tick to add a paragraph on the comparison to the report.
+    /// Returns the [GuidedAnalysis] as saved.
+    SetReadsCompareReport {
+        project: String,
+        on: bool,
+    },
     /// Where new work folders go on this server. Returns [PipelineWorkFolders].
     PipelineWorkFolder,
     /// Change… where new work folders go; null puts them inside each

@@ -141,7 +141,7 @@ pub(crate) fn use_counts(project: &Path, handed: &Handed) -> Result<GuidedAnalys
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use sandhill_proto::{GuidedKind, GuidedLanguage, GuidedReads, ReadsOrganism, ReadsSelection};
 

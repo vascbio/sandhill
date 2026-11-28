@@ -113,6 +113,24 @@ async fn the_full_pipelines_requests_answer_before_a_review() {
             "{error:#}"
         );
     }
+    // Nothing to compare until both ways have counted.
+    let compared: Option<sandhill_proto::ReadsComparison> = client
+        .call(Call::ReadsComparison {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(compared, None);
+    let error = client
+        .call::<Value>(Call::StartReadsCompare {
+            project: project.clone(),
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{error:#}").contains("Find changed genes runs first"),
+        "{error:#}"
+    );
 
     let folders: PipelineWorkFolders = client.call(Call::PipelineWorkFolder).await.unwrap();
     assert_eq!(folders.folder, None);

@@ -140,6 +140,14 @@ enum Command {
         #[arg(long)]
         project: PathBuf,
     },
+    /// Find changed genes on both counts of an analysis, and compare them.
+    #[command(hide = true)]
+    ReadsCompare {
+        #[arg(long)]
+        project: PathBuf,
+        #[arg(long)]
+        record: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -197,6 +205,9 @@ async fn run(cli: Cli) -> Result<()> {
         } => sandhill_daemon::quick::reads::pipeline::run::worker(&project, &record, resume),
         Command::PipelineDelete { project } => {
             sandhill_daemon::quick::reads::pipeline::outputs::delete_job(&project)
+        }
+        Command::ReadsCompare { project, record } => {
+            sandhill_daemon::quick::reads::compare::changed_job(&project, &record)
         }
         Command::DescribeH5ad { path } => sandhill_daemon::h5ad::worker(&path),
         Command::InstallWorker { record, job } => {

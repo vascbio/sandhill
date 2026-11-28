@@ -629,3 +629,162 @@ pub struct GuidedPipeline {
     /// Samples in the handed-over table.
     pub samples: Vec<String>,
 }
+
+// ---- Two counts in one analysis (FASTQ phase 4b) --------------------------
+
+/// Where the comparison's tables and figure are saved.
+pub const COMPARE_FOLDER: &str = "results/compare";
+
+/// One way's card in the comparison.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsCompareWay {
+    pub route: crate::ReadsRoute,
+    /// How long counting took.
+    pub elapsed_seconds: Option<u64>,
+    /// Genes and samples in its table.
+    pub genes: usize,
+    pub samples: Vec<String>,
+    /// Your samples and the steps after it read this table.
+    pub in_use: bool,
+}
+
+/// One sample both ways.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReadsCompareSample {
+    pub sample: String,
+    pub paired: bool,
+    /// Read pairs (reads for single-end) before trimming.
+    pub reads: Option<u64>,
+    pub kept_quick: Option<f64>,
+    pub kept_pipeline: Option<f64>,
+    /// The quick count's share counted, beside the full pipeline's share
+    /// uniquely aligned.
+    pub counted_quick: Option<f64>,
+    pub aligned_pipeline: Option<f64>,
+    /// Salmon's library type codes, e.g. `ISR`.
+    pub library_quick: Option<String>,
+    pub library_pipeline: Option<String>,
+    /// Pearson's correlation of the two counts' logs, log2(count + 1), over
+    /// the genes in both tables that either counts in this sample.
+    pub correlation: Option<f64>,
+}
+
+/// Why a gene's two counts differ, where Sandhill can tell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReadsDifferReason {
+    /// The quick count shares its reads with its copies on alternative
+    /// versions of this chromosome (sequences only its annotation has).
+    Copies { chromosome: String },
+}
+
+/// A gene whose two counts differ most.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsCompareGene {
+    pub gene_id: String,
+    pub gene_name: String,
+    /// Mean counts over the samples in both tables.
+    pub quick_mean: f64,
+    pub pipeline_mean: f64,
+    pub reason: Option<ReadsDifferReason>,
+}
+
+/// The two tables gene by gene.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReadsCompareGenes {
+    pub quick: usize,
+    pub pipeline: usize,
+    pub both: usize,
+    pub only_quick: usize,
+    /// Of those, the genes on sequences the full pipeline's genome doesn't
+    /// have: the genome's patches and alternative versions. Null when the
+    /// annotation couldn't be read.
+    pub only_quick_off_genome: Option<usize>,
+    pub only_pipeline: usize,
+    /// The lowest and highest of the samples' correlations.
+    pub correlation_low: Option<f64>,
+    pub correlation_high: Option<f64>,
+    /// Genes that differ most are picked among those with a mean of at
+    /// least this many counts either way.
+    pub floor: f64,
+}
+
+/// One comparison Find changed genes makes, counted both ways.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsCompareComparison {
+    /// The output table's name, e.g. `gene_counts_KO_vs_WT`.
+    pub name: String,
+    /// The groups compared, e.g. "KO against WT", when the request says.
+    pub label: Option<String>,
+    pub both: usize,
+    pub only_quick: usize,
+    pub only_pipeline: usize,
+    /// Of the genes found one way only, those that missed the other way
+    /// narrowly: an adjusted p under twice the cut-off and a fold change
+    /// within a quarter of the cut-off's.
+    pub near_cutoff: usize,
+    /// Pearson's correlation of the log2 fold changes of the genes found
+    /// both ways.
+    pub fold_change_correlation: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsCompareChanged {
+    pub comparisons: Vec<ReadsCompareComparison>,
+    /// The samples both runs used: those in both tables.
+    pub samples: Vec<String>,
+    /// DESeq2, edgeR or limma-voom, as Find changed genes chose.
+    pub method: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ReadsCompareChangedState {
+    /// Find changed genes hasn't run yet: there are no groups and settings
+    /// to use.
+    WaitingForSettings,
+    /// Ready to run on both tables (not run, or the tables or settings
+    /// changed since).
+    Ready,
+    Running {
+        started_at: Option<u64>,
+    },
+    Done,
+    Failed {
+        message: String,
+    },
+}
+
+/// Both counts, side by side, at the end of Read quality.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsComparison {
+    pub quick: ReadsCompareWay,
+    pub pipeline: ReadsCompareWay,
+    pub samples: Vec<ReadsCompareSample>,
+    pub genes: ReadsCompareGenes,
+    /// Each gene's mean count both ways, when R could draw it.
+    pub figure: Option<crate::GuidedFigure>,
+    pub figure_note: Option<String>,
+    pub differ: Vec<ReadsCompareGene>,
+    /// Samples counted one way only: in the full pipeline's table but not
+    /// the quick count's, and the other way round.
+    pub only_pipeline_samples: Vec<String>,
+    pub only_quick_samples: Vec<String>,
+    /// The quick count's index: with the genome as a decoy, or transcripts
+    /// only.
+    pub quick_index: Option<crate::ReadsIndex>,
+    /// The tools' versions: fastp's and Salmon's in the quick count, the
+    /// pinned release (`nf-core/rnaseq 3.28.0`) and its Salmon.
+    pub quick_fastp: Option<String>,
+    pub quick_salmon: Option<String>,
+    pub pipeline_release: String,
+    pub pipeline_salmon: Option<String>,
+    /// The reference both counted against: "GENCODE 50".
+    pub reference: Option<String>,
+    pub changed_state: ReadsCompareChangedState,
+    pub changed: Option<ReadsCompareChanged>,
+    /// Project-relative files saved in `results/compare/`.
+    pub files: Vec<String>,
+    /// The tick: the report adds a paragraph on the comparison.
+    pub in_report: bool,
+}
