@@ -348,6 +348,22 @@ fn count_drawing(id: &str, guide: &ReadsGuide, mac: bool, finished: bool) -> Vie
     )
 }
 
+/// Also Count the Quick Way…: the quick count's page beside the full
+/// pipeline's counts in use, with the pills.
+fn second_drawing(id: &str, guide: &ReadsGuide) -> View {
+    let cores = signal("16".to_string());
+    let mut page = count_page(guide, false, false, cores);
+    page.second = true;
+    page.pills = Some(Some(
+        "The full pipeline is done; its table is in use.".into(),
+    ));
+    drawn(
+        id,
+        view::count_body(&page, &count_actions()),
+        view::count_footer(&page, &count_actions()),
+    )
+}
+
 fn server_plan() -> ReadsPlan {
     let mut p = plan(128 * GIB, 32, ReadsIndex::Full);
     p.space[0].path = "/data/projects".into();
@@ -409,6 +425,7 @@ fn Before() -> impl IntoElement {
     };
     view()
         .child(count_drawing("before", &before, false, false))
+        .child(second_drawing("second", &before))
         .child(count_drawing("change", &change, false, false))
         .child(count_drawing(
             "server",
@@ -449,6 +466,16 @@ fn before_counting_and_the_review() {
     ] {
         assert!(has(&app, &format!("id:before >> text:{words}")), "{words}");
     }
+    // Also Count the Quick Way…, beside the full pipeline's counts.
+    for words in [
+        "The full pipeline is done; its table is in use.",
+        "Count the same reads again, the quick way.",
+        "Set Up and Count",
+    ] {
+        assert!(has(&app, &format!("id:second >> text:{words}")), "{words}");
+    }
+    assert!(has(&app, "id:second >> id:counts-pills"));
+    assert!(!has(&app, "id:second >> text:Run this step to continue."));
     assert!(!has(&app, "id:before >> id:reads-review"));
     for words in [
         "Cores to use",

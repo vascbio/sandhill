@@ -76,11 +76,13 @@ impl Workbench {
         }
         // Both counts: the comparison again, as Find changed genes may
         // have run since.
+        let project = self.project_path();
         if id == GuidedStepId::ReadQuality
+            && project.is_some()
             && self
                 .guide
                 .reads
-                .with_untracked(|r| r.project.is_some() && !r.single_cell)
+                .with_untracked(|r| r.project == project && !r.single_cell)
         {
             self.reads_compare();
         }
