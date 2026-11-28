@@ -3,14 +3,17 @@
 
 use std::path::Path;
 
+use std::io::Read as _;
+
 use sandhill_proto::{
     PipelineAction::{self, *},
-    PipelineFailure, PipelineFailureKind as Kind, PipelineSampleStage,
+    PipelineFailure, PipelineFailureKind as Kind, PipelineFailureReason as Reason,
+    PipelineSampleStage,
 };
 
 use super::events::{Progress, Task, TaskState};
 use super::state::sample_step;
-use super::{Work, sample_of};
+use super::{PIN, SheetSample, Work, sample_of};
 use crate::quick::reads::plan::size;
 
 fn issue(
@@ -28,6 +31,9 @@ fn issue(
         advice: advice.into(),
         actions: actions.to_vec(),
         step_log: None,
+        file: None,
+        reason: None,
+        image: None,
     }
 }
 
@@ -142,19 +148,172 @@ fn last(process: &str) -> &str {
     process.rsplit(':').next().unwrap_or(process)
 }
 
-pub(crate) fn damaged(process: &str, sample: &str, log: Option<String>) -> PipelineFailure {
+fn file_name(path: &str) -> &str {
+    Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(path)
+}
+
+/// nf-core's file check refused a sample's reads: in the drawn words when
+/// Sandhill can name the file and say why, else in plain ones.
+pub(crate) fn damaged(
+    process: &str,
+    sample: &str,
+    log: Option<String>,
+    file: Option<&str>,
+    reason: Option<Reason>,
+) -> PipelineFailure {
+    let named = file.map(file_name);
+    let message = match (reason, named) {
+        (Some(Reason::Truncated), Some(name)) => {
+            format!("{name} ends in the middle of a read. It was probably not copied completely.")
+        }
+        (Some(Reason::Truncated), None) => format!(
+            "One of {sample}'s files ends in the middle of a read. It was probably not copied completely."
+        ),
+        (Some(Reason::Damaged), Some(name)) => format!(
+            "{name} ends in the middle of a read or is damaged. It may not have been copied completely."
+        ),
+        (Some(Reason::NotFastq), Some(name)) => format!("{name} doesn't contain FASTQ reads."),
+        (Some(Reason::PairNames), _) => format!(
+            "{sample}'s read 1 and read 2 have different read names, so they aren't a pair."
+        ),
+        (Some(Reason::PairLengths), _) => {
+            format!("{sample}'s two files have different numbers of reads, so they aren't a pair.")
+        }
+        _ => format!("{sample}'s reads didn't pass nf-core's file check."),
+    };
+    let advice = if named.is_some() && matches!(reason, Some(Reason::Truncated | Reason::Damaged)) {
+        format!(
+            "Copy it again and check it against the facility's checksum, then Continue Counting: finished steps are reused. Or leave {sample} out."
+        )
+    } else {
+        format!(
+            "Copy {sample}'s files again and check them against the facility's checksums, then Continue Counting: finished steps are reused. Or leave {sample} out."
+        )
+    };
     PipelineFailure {
         sample: Some(sample.into()),
         step: Some(last(process).into()),
         tool: Some(tool(process)),
         step_log: log,
+        file: file.map(str::to_owned),
+        reason,
         ..issue(
             Kind::DamagedFastq,
-            format!("{sample}'s reads didn't pass nf-core's file check."),
-            "Replace the file, then Continue Counting; or leave the sample out.",
+            message,
+            advice,
             &[ReplaceFastq, LeaveOut, ShowStepLog],
         )
     }
+}
+
+/// fq's own words, read back: the file it names and what it found. fq
+/// writes `<file>:<line>:<column>: [<code>] <check>: <what>` for a read
+/// that fails a check; a compressed file that ends early is an I/O error
+/// that names no file; a pair with fewer reads in one file says which
+/// side ended first (fq 0.12.0, seen on 2026-11-28).
+pub(crate) fn read_fq(text: &str) -> Option<(Option<String>, Reason)> {
+    for line in text.lines().map(str::trim) {
+        if let Some(at) = line.find(": [")
+            && let Some(code) = line.get(at + 3..at + 7)
+        {
+            let place = &line[..at];
+            let mut parts = place.rsplitn(3, ':');
+            let (column, row, file) = (parts.next(), parts.next(), parts.next());
+            let numbers = column.is_some_and(|c| c.bytes().all(|b| b.is_ascii_digit()))
+                && row.is_some_and(|r| r.bytes().all(|b| b.is_ascii_digit()));
+            let Some(file) = file.filter(|_| numbers) else {
+                continue;
+            };
+            let reason = match code {
+                "P001" => Reason::PairNames,
+                "S003" if row == Some("1") => Reason::NotFastq,
+                _ => Reason::Damaged,
+            };
+            return Some((Some(file.to_owned()), reason));
+        }
+        if line.ends_with("-src unexpectedly ended") {
+            return Some((None, Reason::PairLengths));
+        }
+        if line.contains("corrupt deflate stream") || line.contains("unexpected end of file") {
+            return Some((None, Reason::Truncated));
+        }
+        if line.contains("invalid gzip header") {
+            return Some((None, Reason::NotFastq));
+        }
+    }
+    None
+}
+
+/// Whether a FASTQ file ends early or is broken: a compressed one is read
+/// to its end, a plain one's last read is checked.
+fn ends_early(path: &Path) -> std::io::Result<bool> {
+    let mut file = std::fs::File::open(path)?;
+    let mut head = [0_u8; 2];
+    let gzip = file.read(&mut head)? == 2 && head == [0x1f, 0x8b];
+    let file = std::fs::File::open(path)?;
+    if gzip {
+        let mut reader = flate2::read::MultiGzDecoder::new(std::io::BufReader::new(file));
+        let mut buffer = vec![0_u8; 1 << 20];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) => return Ok(false),
+                Ok(_) => {}
+                Err(_) => return Ok(true),
+            }
+        }
+    }
+    let text = super::super::failure::log_tail(path);
+    let lines: Vec<&str> = text.lines().collect();
+    if !text.ends_with('\n') || lines.len() < 4 {
+        return Ok(true);
+    }
+    let read = &lines[lines.len() - 4..];
+    Ok(!(read[0].starts_with('@') && read[2].starts_with('+') && read[1].len() == read[3].len()))
+}
+
+/// The file a failed file check is about, as the sheet names it: the one fq
+/// names, else the one among the sample's that ends early. A merged lane
+/// (`<sample>_2.merged.fastq.gz`) narrows the search to that read.
+pub(crate) fn damaged_file(
+    sample: &SheetSample,
+    workdir: Option<&Path>,
+    named: Option<&str>,
+) -> Option<String> {
+    let files: Vec<&String> = sample
+        .lanes
+        .iter()
+        .flatten()
+        .filter(|path| !path.is_empty())
+        .collect();
+    if let Some(named) = named {
+        let base = file_name(named);
+        // The step's own link leads to the file it read.
+        let linked = workdir
+            .and_then(|dir| std::fs::canonicalize(dir.join(base)).ok())
+            .map(|path| path.to_string_lossy().into_owned());
+        if let Some(found) = files
+            .iter()
+            .find(|file| Some(file.as_str()) == linked.as_deref() || file_name(file) == base)
+        {
+            return Some((*found).clone());
+        }
+    }
+    let mate = named.map(file_name).and_then(|base| {
+        let stem = base.strip_suffix(".merged.fastq.gz")?;
+        stem.rsplit_once('_')
+            .and_then(|(_, n)| n.parse::<usize>().ok())
+    });
+    sample
+        .lanes
+        .iter()
+        .flat_map(|lane| lane.iter().enumerate())
+        .filter(|(at, path)| !path.is_empty() && mate.is_none_or(|n| n == at + 1))
+        .map(|(_, path)| path)
+        .find(|path| ends_early(Path::new(path)).unwrap_or(false))
+        .cloned()
 }
 
 pub(crate) fn step_failed(
@@ -219,6 +378,144 @@ pub(crate) fn network() -> PipelineFailure {
         "Check this server's connection to GitHub and the image registries, then Try Again.",
         &[TryAgain, ShowLog],
     )
+}
+
+/// A tool's image couldn't be fetched: the step that needed it, the image
+/// and, when the registry's words say, why.
+pub(crate) fn image(
+    process: Option<&str>,
+    url: Option<&str>,
+    reason: Option<Reason>,
+) -> PipelineFailure {
+    // The step that needed it, else the pinned image's first step.
+    let step = process.map(|p| last(p).to_owned()).or_else(|| {
+        let url = url?;
+        PIN.images
+            .iter()
+            .find(|image| {
+                url.contains(image.singularity.as_str()) || image.singularity.contains(url)
+            })
+            .and_then(|image| image.steps.first().cloned())
+    });
+    let what = step.as_deref().map(tool);
+    let because = match reason {
+        Some(Reason::RegistryTimeout) => ": the registry stopped answering",
+        Some(Reason::RegistryUnreachable) => ": the registry couldn't be reached",
+        Some(Reason::RegistryRefused) => ": the registry refused it",
+        _ => "",
+    };
+    let message = match &what {
+        Some(tool) => format!("This server couldn't fetch the image for {tool}{because}."),
+        None => format!("This server couldn't fetch a tool's image{because}."),
+    };
+    PipelineFailure {
+        step,
+        tool: what,
+        image: url.map(str::to_owned),
+        reason,
+        ..issue(
+            Kind::Network,
+            message,
+            "Check this server's connection to the image registries, then Try Again.",
+            &[TryAgain, ShowLog],
+        )
+    }
+}
+
+/// Why a registry gave up, from its or the container system's words.
+fn registry_reason(text: &str, status: Option<i32>) -> Option<Reason> {
+    let lower = text.to_ascii_lowercase();
+    if matches!(status, Some(137 | 143))
+        || [
+            "timeout",
+            "timed out",
+            "deadline exceeded",
+            "request canceled while waiting",
+        ]
+        .iter()
+        .any(|w| lower.contains(w))
+    {
+        Some(Reason::RegistryTimeout)
+    } else if [
+        "no such host",
+        "unknownhost",
+        "could not resolve",
+        "connection refused",
+        "network is unreachable",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+    {
+        Some(Reason::RegistryUnreachable)
+    } else if [
+        "unauthorized",
+        "denied",
+        "manifest unknown",
+        "not found",
+        "forbidden",
+        " 403",
+        " 404",
+    ]
+    .iter()
+    .any(|w| lower.contains(w))
+    {
+        Some(Reason::RegistryRefused)
+    } else {
+        None
+    }
+}
+
+/// Nextflow's own words when a Singularity or Apptainer image couldn't be
+/// pulled before a step (Nextflow 26.10.7): the step, the image and why.
+/// `Failed to pull singularity image` is followed by `command:` (the pull,
+/// ending with the image), `status :` and `message:` lines.
+pub(crate) fn pull_failure(log: &str) -> Option<PipelineFailure> {
+    let at = log
+        .rfind("Failed to pull singularity image")
+        .or_else(|| log.rfind("Failed to pull apptainer image"))?;
+    let before = &log[..at];
+    let process = before
+        .lines()
+        .rev()
+        .find_map(|line| {
+            line.trim()
+                .strip_prefix("ERROR ~ Error executing process > '")
+        })
+        .map(|name| {
+            let name = name.trim_end_matches('\'');
+            name.split(" (").next().unwrap_or(name).to_owned()
+        });
+    let after = &log[at..];
+    let url = after
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("command:"))
+        .and_then(|command| {
+            command
+                .split_whitespace()
+                .find(|word| word.contains("://") || word.starts_with("docker://"))
+        });
+    let status = after
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("status :"))
+        .and_then(|code| code.trim().parse().ok());
+    let message = after.split_once("message:").map_or("", |(_, rest)| rest);
+    Some(image(
+        process.as_deref(),
+        url,
+        registry_reason(message, status),
+    ))
+}
+
+/// Docker pulls an image when a step first runs; a failed pull fails that
+/// step with Docker's own words in its log.
+fn docker_pull(process: &str, text: &str) -> Option<PipelineFailure> {
+    let line = text
+        .lines()
+        .find(|line| line.contains("Unable to find image '"))?;
+    let url = line
+        .split_once("Unable to find image '")
+        .and_then(|(_, rest)| rest.split('\'').next());
+    Some(image(Some(process), url, registry_reason(text, None)))
 }
 
 pub(crate) fn tools(detail: &str) -> PipelineFailure {
@@ -308,6 +605,7 @@ const NETWORK_WORDS: &[&str] = &[
 /// none did, Nextflow's own words decide.
 pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<PipelineFailure> {
     let all = super::names(work);
+    let pulled = pull_failure(log);
     let mut found = Vec::new();
     let failed: Vec<&Task> = progress
         .tasks
@@ -317,7 +615,15 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
     for task in failed {
         let sample = task.tag.as_deref().and_then(|tag| sample_of(tag, &all));
         let log_path = step_log(task);
-        let text = text_of(log_path.as_deref());
+        // The step's whole output, and its errors on their own.
+        let mut text = text_of(log_path.as_deref());
+        if let Some(dir) = task.workdir.as_deref() {
+            let err = Path::new(dir).join(".command.err");
+            if log_path.as_deref() != err.to_str() {
+                text.push('\n');
+                text.push_str(&text_of(err.to_str()));
+            }
+        }
         let exit = task.exit.unwrap_or_default();
         let issue = if matches!(exit, 137 | 140) || MEMORY_WORDS.iter().any(|w| text.contains(w)) {
             memory(
@@ -330,10 +636,30 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             let mut issue = disk(&work.work_folder, 0);
             issue.message = "The disk with the work folder filled up.".into();
             issue
+        } else if let Some(pull) = docker_pull(&task.process, &text).or_else(|| {
+            pulled
+                .clone()
+                .filter(|pull| pull.step.as_deref() == Some(last(&task.process)))
+        }) {
+            pull
         } else if CONTAINER_WORDS.iter().any(|w| text.contains(w)) {
             containers(work.container.kind.name())
         } else if let Some(sample) = sample.filter(|_| last(&task.process) == "FQ_LINT") {
-            damaged(&task.process, sample, log_path)
+            let read = read_fq(&text);
+            let workdir = task.workdir.as_deref().map(Path::new);
+            let file = work
+                .samples
+                .iter()
+                .find(|s| s.name == sample)
+                .and_then(|sheet| {
+                    damaged_file(
+                        sheet,
+                        workdir,
+                        read.as_ref().and_then(|(f, _)| f.as_deref()),
+                    )
+                });
+            let reason = read.map(|(_, reason)| reason);
+            damaged(&task.process, sample, log_path, file.as_deref(), reason)
         } else {
             step_failed(&task.process, sample, log_path)
         };
@@ -344,7 +670,9 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
     if !found.is_empty() {
         return found;
     }
-    let issue = if CONTAINER_WORDS.iter().any(|w| log.contains(w)) {
+    let issue = if let Some(pull) = pulled {
+        pull
+    } else if CONTAINER_WORDS.iter().any(|w| log.contains(w)) {
         containers(work.container.kind.name())
     } else if NETWORK_WORDS.iter().any(|w| log.contains(w)) {
         network()
@@ -399,6 +727,138 @@ mod tests {
             disk(Path::new("/scratch/work"), 20_000_000_000).message,
             "Stopped: the disk with the work folder has 20 GB left."
         );
+    }
+
+    #[test]
+    fn fq_lints_own_words_name_the_file_and_the_reason() {
+        // fq 0.12.0's words, as it wrote them on 2026-11-28.
+        let io = "Error: I/O error\n\nCaused by:\n    corrupt deflate stream\n";
+        assert_eq!(read_fq(io), Some((None, Reason::Truncated)));
+        let early = "Error: I/O error\n\nCaused by:\n    unexpected end of file\n";
+        assert_eq!(read_fq(early), Some((None, Reason::Truncated)));
+        assert_eq!(
+            read_fq(
+                "KO_2_S8_R1_001.fastq.gz:1:1: [P001] NamesValidator: names mismatch: expected '@x0', got '@r0'"
+            ),
+            Some((Some("KO_2_S8_R1_001.fastq.gz".into()), Reason::PairNames))
+        );
+        assert_eq!(
+            read_fq("Error: r2-src unexpectedly ended"),
+            Some((None, Reason::PairLengths))
+        );
+        assert_eq!(
+            read_fq("notfq_R2_001.fastq.gz:1:1: [S003] NameValidator: missing @ prefix"),
+            Some((Some("notfq_R2_001.fastq.gz".into()), Reason::NotFastq))
+        );
+        assert_eq!(
+            read_fq(
+                "KO_2_S8_R2_001.fastq.gz:4018:1: [S005] ConsistentSeqQualValidator: sequence-quality scores lengths mismatch: expected 50, got 18"
+            ),
+            Some((Some("KO_2_S8_R2_001.fastq.gz".into()), Reason::Damaged))
+        );
+        assert_eq!(read_fq("fq-lint start"), None);
+    }
+
+    #[test]
+    fn the_damaged_file_is_named_in_the_drawn_words() {
+        let dir = crate::quick::test_common::tempdir().unwrap();
+        let good = dir.path().join("KO_2_S8_R1_001.fastq.gz");
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        std::io::Write::write_all(&mut gz, b"@r0 1\nACGT\n+\nIIII\n").unwrap();
+        let bytes = gz.finish().unwrap();
+        std::fs::write(&good, &bytes).unwrap();
+        let cut = dir.path().join("KO_2_S8_R2_001.fastq.gz");
+        std::fs::write(&cut, &bytes[..bytes.len() - 6]).unwrap();
+        let sample = SheetSample {
+            name: "KO_2".into(),
+            paired: true,
+            lanes: vec![[
+                good.to_string_lossy().into_owned(),
+                cut.to_string_lossy().into_owned(),
+            ]],
+            bytes: 0,
+        };
+        // fq names no file for a compressed file that ends early.
+        let found = damaged_file(&sample, None, None).unwrap();
+        assert_eq!(found, cut.to_string_lossy());
+        let issue = damaged(
+            "NFCORE_RNASEQ:RNASEQ:FASTQ_QC_TRIM_FILTER_SETSTRANDEDNESS:FQ_LINT",
+            "KO_2",
+            None,
+            Some(&found),
+            Some(Reason::Truncated),
+        );
+        assert_eq!(
+            issue.message,
+            "KO_2_S8_R2_001.fastq.gz ends in the middle of a read. It was probably not copied completely."
+        );
+        assert_eq!(
+            issue.advice,
+            "Copy it again and check it against the facility's checksum, then Continue Counting: finished steps are reused. Or leave KO_2 out."
+        );
+        assert_eq!(issue.file.as_deref(), Some(found.as_str()));
+        // A file fq names is found by its name; a merged lane by its read.
+        assert_eq!(
+            damaged_file(&sample, None, Some("KO_2_S8_R1_001.fastq.gz")).as_deref(),
+            Some(good.to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            damaged_file(&sample, None, Some("KO_2_1.merged.fastq.gz")),
+            None,
+            "read 1 is whole"
+        );
+        assert_eq!(
+            damaged_file(&sample, None, Some("KO_2_2.merged.fastq.gz")).as_deref(),
+            Some(cut.to_string_lossy().as_ref())
+        );
+        // Without a file, the sample is named.
+        assert_eq!(
+            damaged("FQ_LINT", "KO_2", None, None, Some(Reason::Truncated)).message,
+            "One of KO_2's files ends in the middle of a read. It was probably not copied completely."
+        );
+        assert_eq!(
+            damaged("FQ_LINT", "KO_2", None, None, Some(Reason::PairNames)).message,
+            "KO_2's read 1 and read 2 have different read names, so they aren't a pair."
+        );
+    }
+
+    #[test]
+    fn an_image_that_couldnt_be_fetched_is_named_with_its_tool() {
+        // Nextflow 26.10.7's words when a pull fails before a step.
+        let log = "executor >  local (12)\nERROR ~ Error executing process > 'NFCORE_RNASEQ:RNASEQ:QUALIMAP_RNASEQ (WT_1)'\n\nCaused by:\n  Failed to pull singularity image\n    command: apptainer pull  --name depot.galaxyproject.org-singularity-qualimap-2.3--hdfd78af_0.img.pulling.1764320000000 https://depot.galaxyproject.org/singularity/qualimap:2.3--hdfd78af_0 > /dev/null\n    status : 143\n    hint   : Try and increase apptainer.pullTimeout in the config (current is \"20m\")\n    message:\n      INFO:    Downloading network image\n";
+        let issue = pull_failure(log).unwrap();
+        assert_eq!(issue.kind, Kind::Network);
+        assert_eq!(issue.tool.as_deref(), Some("Qualimap"));
+        assert_eq!(issue.step.as_deref(), Some("QUALIMAP_RNASEQ"));
+        assert_eq!(
+            issue.image.as_deref(),
+            Some("https://depot.galaxyproject.org/singularity/qualimap:2.3--hdfd78af_0")
+        );
+        assert_eq!(issue.reason, Some(Reason::RegistryTimeout));
+        assert_eq!(
+            issue.message,
+            "This server couldn't fetch the image for Qualimap: the registry stopped answering."
+        );
+        let refused = log.replace("status : 143", "status : 255").replace(
+            "INFO:    Downloading network image",
+            "FATAL:   Unable to handle docker://x: manifest unknown",
+        );
+        assert_eq!(
+            pull_failure(&refused).unwrap().reason,
+            Some(Reason::RegistryRefused)
+        );
+        assert!(pull_failure("ERROR ~ Error executing process > 'X'").is_none());
+        // Docker pulls when the step starts; its words are in the step's log.
+        let docker = docker_pull(
+            "NFCORE_RNASEQ:RNASEQ:QUALIMAP_RNASEQ",
+            "Unable to find image 'quay.io/biocontainers/qualimap:2.3--hdfd78af_0' locally\ndocker: Error response from daemon: Get \"https://quay.io/v2/\": net/http: request canceled while waiting for connection (Client.Timeout exceeded while awaiting headers).\n",
+        )
+        .unwrap();
+        assert_eq!(
+            docker.image.as_deref(),
+            Some("quay.io/biocontainers/qualimap:2.3--hdfd78af_0")
+        );
+        assert_eq!(docker.reason, Some(Reason::RegistryTimeout));
     }
 
     #[test]

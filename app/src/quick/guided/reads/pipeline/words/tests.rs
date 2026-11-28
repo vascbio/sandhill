@@ -412,6 +412,9 @@ pub(crate) fn failure(
         advice: advice.into(),
         actions: actions.to_vec(),
         step_log: None,
+        file: None,
+        reason: None,
+        image: None,
     }
 }
 

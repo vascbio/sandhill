@@ -393,6 +393,37 @@ pub struct PipelineFailure {
     pub actions: Vec<PipelineAction>,
     /// The failed step's own log in the work folder, for Show the Step's Log.
     pub step_log: Option<String>,
+    /// The file the failure is about, where Sandhill can name it: a damaged
+    /// FASTQ file, as the sheet names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// What exactly went wrong, when Sandhill can tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<PipelineFailureReason>,
+    /// The tool's image that couldn't be fetched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineFailureReason {
+    /// The compressed file ends early: probably not copied completely.
+    Truncated,
+    /// A read is broken inside the file, or it ends in the middle of one.
+    Damaged,
+    /// The file holds no FASTQ reads.
+    NotFastq,
+    /// Read 1 and read 2 have different read names.
+    PairNames,
+    /// The two files have different numbers of reads.
+    PairLengths,
+    /// The registry stopped answering before the image arrived.
+    RegistryTimeout,
+    /// The server couldn't reach the registry at all.
+    RegistryUnreachable,
+    /// The registry refused the image.
+    RegistryRefused,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -530,6 +561,9 @@ pub struct PipelineStorageFolder {
     pub bytes: u64,
     pub files: usize,
     pub in_use: bool,
+    /// The analyses whose full pipeline uses it ("used by …").
+    #[serde(default)]
+    pub analyses: Vec<ReadsReferenceAnalysis>,
 }
 
 /// A work folder Sandhill made on another disk for an analysis.

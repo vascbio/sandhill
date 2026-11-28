@@ -534,6 +534,17 @@ fn damaged_reads_offer_leaving_the_sample_out() {
     assert_eq!(issue.kind, PipelineFailureKind::DamagedFastq);
     assert_eq!(issue.sample.as_deref(), Some("treated3"));
     assert!(issue.actions.contains(&PipelineAction::LeaveOut));
+    // fq named no file, and treated3's own files are whole: the sample is
+    // named instead.
+    assert_eq!(
+        issue.reason,
+        Some(sandhill_proto::PipelineFailureReason::Truncated)
+    );
+    assert_eq!(issue.file, None);
+    assert_eq!(
+        issue.message,
+        "One of treated3's files ends in the middle of a read. It was probably not copied completely."
+    );
     assert!(
         issue
             .step_log

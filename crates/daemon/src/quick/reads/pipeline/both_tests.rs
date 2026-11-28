@@ -185,8 +185,17 @@ fn a_run_waiting_for_the_star_index_names_the_analysis_building_it() {
     assert_eq!(waiting.stage, PipelineStage::WaitingForStarIndex);
     assert_eq!(waiting.star_builder.as_deref(), Some("Mouse liver"));
     drop(lock);
-    let later = super::state::state(project, Some(&terminal), false).unwrap();
-    assert_eq!(later.star_builder.as_deref(), Some("Time course"));
+    // A process another check starts at that moment can hold a copy of the
+    // lock's file for a few milliseconds.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let later = super::state::state(project, Some(&terminal), false).unwrap();
+        if later.star_builder.as_deref() == Some("Time course") {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{later:#?}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }
 
 fn waiting_job() -> sandhill_proto::TerminalInfo {
@@ -201,4 +210,44 @@ fn waiting_job() -> sandhill_proto::TerminalInfo {
         "end": 0,
     }))
     .unwrap()
+}
+
+#[test]
+fn sandhills_files_say_which_analyses_use_the_images_and_the_pipelines() {
+    let fixture = standin("success");
+    // An Apptainer run keeps its images beside the references.
+    let images = fixture.project.parent().unwrap().join("references/images");
+    let mut work = super::work(&fixture.project).unwrap();
+    work.images = Some(images.clone());
+    super::save_work(&fixture.project, &work).unwrap();
+    let row = |folder: &std::path::Path| sandhill_proto::PipelineStorageFolder {
+        folder: folder.to_string_lossy().into_owned(),
+        bytes: 1,
+        files: 1,
+        in_use: false,
+        analyses: Vec::new(),
+    };
+    let mut list = sandhill_proto::PipelineStorage {
+        star_indexes: Vec::new(),
+        images: Some(row(&images)),
+        pipelines: Some(row(&fixture.project.join("nextflow-home"))),
+        work_folders: Vec::new(),
+    };
+    super::storage::note_user(&mut list, &fixture.project, false);
+    let names = |row: &Option<sandhill_proto::PipelineStorageFolder>| {
+        row.as_ref()
+            .unwrap()
+            .analyses
+            .iter()
+            .map(|a| a.name.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&list.pipelines), ["Treated vs control"]);
+    assert_eq!(names(&list.images), ["Treated vs control"]);
+    // An analysis that never ran the full pipeline uses neither.
+    let elsewhere = fixture.project.parent().unwrap().join("other");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let other = super::tests::project(&elsewhere);
+    super::storage::note_user(&mut list, &other, false);
+    assert_eq!(names(&list.pipelines).len(), 1);
 }

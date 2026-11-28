@@ -96,6 +96,10 @@ while IFS=$'\t' read -r hash process tag status code attempt seconds outputs; do
     FAILED)
       if [ "$code" = 137 ]; then
         echo "Killed" > "$dir/.command.log"
+      elif [ "${process##*:}" = FQ_LINT ]; then
+        # fq 0.12.0's words for a compressed file that ends early.
+        printf 'Error: I/O error\n\nCaused by:\n    corrupt deflate stream\n' > "$dir/.command.err"
+        cp "$dir/.command.err" "$dir/.command.log"
       else
         echo "ERROR: the file check found a truncated record" > "$dir/.command.log"
       fi

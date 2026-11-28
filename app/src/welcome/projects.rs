@@ -1119,6 +1119,9 @@ mod tests {
             advice: String::new(),
             actions: Vec::new(),
             step_log: None,
+            file: None,
+            reason: None,
+            image: None,
         }];
         assert_eq!(
             crate::welcome::pipeline_word(&state),

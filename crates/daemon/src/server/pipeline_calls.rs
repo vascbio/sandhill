@@ -433,32 +433,8 @@ impl Daemon {
                     .map(|folder| PathBuf::from(folder.path)),
             );
             for path in projects {
-                let Ok(analysis) = crate::quick::guided::read(&path) else {
-                    continue;
-                };
-                let Some(star) = analysis
-                    .reads
-                    .as_ref()
-                    .and_then(|reads| reads.pipeline.as_ref())
-                    .and_then(|record| record.star_index.clone())
-                    .or_else(|| {
-                        pipeline::work(&path).ok().and_then(|work| match work.star {
-                            pipeline::StarUse::Use { folder } => Some(folder),
-                            pipeline::StarUse::Build => None,
-                        })
-                    })
-                else {
-                    continue;
-                };
                 let counting = active.contains(&path);
-                if let Some(entry) = list.star_indexes.iter_mut().find(|e| e.folder == star) {
-                    entry.in_use |= counting;
-                    entry.analyses.push(sandhill_proto::ReadsReferenceAnalysis {
-                        project: path.to_string_lossy().into_owned(),
-                        name: analysis.name,
-                        counting,
-                    });
-                }
+                storage::note_user(&mut list, &path, counting);
             }
             Ok(list)
         })

@@ -9,7 +9,7 @@ use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, PipelineDeleteKind, PipelineRunState, PipelineStage, PipelineStorage,
-    PipelineWorkFolders, ReadsFound, ReadsOrganism, ReadsSelection, ReadsToolsReview,
+    PipelineWorkFolders, ReadsFound, ReadsOrganism, ReadsRoute, ReadsSelection, ReadsToolsReview,
 };
 use serde_json::Value;
 use tokio::net::UnixListener;
@@ -98,6 +98,21 @@ async fn the_full_pipelines_requests_answer_before_a_review() {
         format!("{error:#}").contains("Review the full pipeline"),
         "{error:#}"
     );
+
+    // Use These Counts needs a finished count of that way.
+    for route in [ReadsRoute::Quick, ReadsRoute::Pipeline] {
+        let error = client
+            .call::<Value>(Call::UseReadsCounts {
+                project: project.clone(),
+                route,
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("These counts aren't ready yet."),
+            "{error:#}"
+        );
+    }
 
     let folders: PipelineWorkFolders = client.call(Call::PipelineWorkFolder).await.unwrap();
     assert_eq!(folders.folder, None);

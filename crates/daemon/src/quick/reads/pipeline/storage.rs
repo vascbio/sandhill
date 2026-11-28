@@ -27,6 +27,7 @@ fn folder_row(folder: &Path, in_use: bool) -> Option<PipelineStorageFolder> {
         bytes: reference::bytes(folder).unwrap_or(0),
         files,
         in_use,
+        analyses: Vec::new(),
     })
 }
 
@@ -56,6 +57,57 @@ pub(crate) fn list(record: &Path, running: bool) -> Result<PipelineStorage> {
         pipelines: folder_row(&pipelines_folder()?, running),
         work_folders,
     })
+}
+
+/// Notes an analysis among the rows' users ("used by …"): every full
+/// pipeline run uses Nextflow's copy of the pipeline, a run with Apptainer
+/// or Singularity uses the images here (Docker keeps its own), and a run
+/// uses the STAR index it built or was given.
+pub(crate) fn note_user(list: &mut PipelineStorage, project: &Path, counting: bool) {
+    let Ok(analysis) = crate::quick::guided::read(project) else {
+        return;
+    };
+    let work = super::work(project).ok();
+    let record = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.pipeline.as_ref());
+    if work.is_none() && record.is_none() {
+        return;
+    }
+    let user = sandhill_proto::ReadsReferenceAnalysis {
+        project: project.to_string_lossy().into_owned(),
+        name: analysis.name.clone(),
+        counting,
+    };
+    if let Some(row) = &mut list.pipelines {
+        row.analyses.push(user.clone());
+    }
+    let images = work
+        .as_ref()
+        .and_then(|work| work.images.as_ref())
+        .map(|folder| folder.to_string_lossy().into_owned());
+    if let Some(row) = list
+        .images
+        .as_mut()
+        .filter(|row| images.as_deref() == Some(row.folder.as_str()))
+    {
+        row.analyses.push(user.clone());
+    }
+    let star = record
+        .and_then(|record| record.star_index.clone())
+        .or_else(|| {
+            work.and_then(|work| match work.star {
+                super::StarUse::Use { folder } => Some(folder),
+                super::StarUse::Build => None,
+            })
+        });
+    if let Some(entry) =
+        star.and_then(|star| list.star_indexes.iter_mut().find(|e| e.folder == star))
+    {
+        entry.in_use |= counting;
+        entry.analyses.push(user);
+    }
 }
 
 /// Removes a row; a work folder whose analysis is there goes by the delete
