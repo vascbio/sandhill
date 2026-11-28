@@ -858,22 +858,10 @@ With an API key, the subscription restrictions above no longer apply, which open
 - **MCP tools, first set:** `list_sessions`, `list_variables` (a quiet, history-free execute with summaries of Seurat, SingleCellExperiment, AnnData and data frames), `run_code` (in the user's session, where results stay) and `get_outputs` (a document's saved outputs, with plots as images). The server is `sandhilld mcp`, which talks to the daemon over its socket. Jobs came later (`list_jobs`, `read_job_log`, 2026-10-29). Not yet: `inspect`, starting jobs, and variable snapshots for busy kernels (listing a busy session says so instead).
 - **Code goes into the document (2026-10-12).** Asked to compute or plot something, the agent writes the code into the document with `add_cell` rather than running it out of sight, as Posit Assistant does: below the user's current cell (else after the last cell) in the document the conversation is about (else the one in front), and it runs there, in the document's own session. The output, errors and plots go back to the agent. A failed cell is fixed in place with `edit_cell`. `run_code` stays for quick looks.
 - **More MCP tools (2026-11-03):** `get_console` (recent runs in a session, with their code and output), `get_plots` (the session's latest plots as images), `view_table` (a data frame's first rows, also parts like `obj$x` or `adata.obs`), `get_help` (an R or Python help page as text), `list_packages`, and `delete_cell` (notebooks only; the window can bring the cell back). The read-only ones are marked so and need no approval.
-- **Bioinformatics assistance (approved 2026-11-09; implementation 2026-11-10).**
-  Retain the four general CLIs and one shared MCP server. Four embedded
-  standard-format guides cover study design, omicverse-first Python scRNA,
-  Seurat scRNA and results review; all initially await human domain review
-  and none is a reviewed default recommendation. `get_bio_guide` is bounded
-  allowlisted discovery. `begin_analysis`, `check_analysis`, `get_analysis`
-  share the existing daemon protocol/journal, not another runtime/database.
-  Bind explicit project/session/object/counts provenance and current digests.
-  Fixed read-only kernel checks use atomic idle-only actor execution and
-  retain actual run/code evidence; final checks reopen saved objects,
-  recalculate cited expression summaries and repeat recorded QC constraints.
-  Managed exports are readable copies, never authoritative pass input.
-  Historical reads are not current validation. Ask/Plan only read these
-  guides/history; independent CLI shell access is not a sandbox.
-  Human review remains necessary for design, QC, annotations and conclusions.
-  See [the full contract and acceptance limits](design/bioinformatics-assistance-plan.md).
+- **Built-in bioinformatics guides (2026-11-10 to 2026-11-27).**
+  Sandhill removed the four embedded guides and their analysis tools and
+  checker. The [original plan](design/bioinformatics-assistance-plan.md)
+  records how they worked. See the [agent decisions](decisions/agents.md).
 - **Skills (2026-11-16).** Skills the user installs (Welcome → Skills) live in the daemon's state folder, `skills/<name>/` with `skills/index.json`, one set per device. Every agent reaches them through one read-only MCP tool, `get_skill`, and the "/" list, never through the agents' own skill folders, so one install works for all seven agents. Installing always goes through a preview the user confirms (source, licence, files, scripts); Sandhill's Suggested list is pinned commits of openly licensed skills, fetched only on Add. See [the plan](design/done/skills-plan.md) and `docs/protocol.md`.
 - **Connectors (2026-11-16).** MCP servers the user adds (Welcome → Connectors) are held by the daemon, one set per device: web addresses it calls itself (Streamable HTTP, `ureq`) and programs it starts on first use, shared by every conversation and stopped when idle. Agents reach them through three tools on Sandhill's own tool server, `list_connectors`, `query_connector` (read-only, only for connectors from Sandhill's list) and `call_connector` (each agent's approval), not one tool per connector tool, which would put hundreds of kilobytes of tool descriptions into every conversation. Keys stay on the device (`connectors/secrets.json`, 0600). Sandhill's list: BioMCP, BioContextAI Knowledgebase, Open Targets. See [the plan](design/done/connectors-plan.md) and `docs/protocol.md`.
   - *Sign-in connectors (2026-11-16).* Services that answer 401 with MCP's OAuth description (Consensus, Synapse, Wiley Scholar Gateway, BioRender) are signed in with the Mac's browser: the device's daemon discovers the authorization server, registers Sandhill there and makes the PKCE pair; the Mac app catches the redirect on a loopback address and hands the code back; the daemon exchanges it, keeps the tokens with the other secrets and renews them. So it works for servers over ssh too. Their tools that the service marks read-only may be queried without asking. See [the plan](design/done/connector-sign-in-plan.md).
@@ -1002,7 +990,7 @@ With an API key, the subscription restrictions above no longer apply, which open
   - *The file the agent works in.* Conversations are about the whole project, not one file (Juanjose's call, 2026-10-31; until then a chip by the model followed the front document or was pinned to one). Each message works in the first document it names with @, and `add_cell` writes there; a file counts for the message that names it only, and with none named `add_cell` runs the code in the Console (Juanjose's call, 2026-11-01). Once a notebook is named, # picks one of its cells by number. The message records which file it was, so a long turn keeps writing in the file it started in. The box shows no @ of its own: typing @ opens the menu.
   - *Models before the first message.* A new conversation's model menu shows each driven agent's real list before anything is sent, never by spending a model turn: the daemon's `agent_models` asks a short-lived `codex app-server` (`model/list`), runs `agy models`, `openscience models --flat`, `omp models --json` (with `omp config get` for its default model and thinking level) or `pi --list-models`. Once a conversation runs, its own list replaces it.
   - *Web.* No switch since 2026-11-16: each agent keeps its own web-search default (the globe only ever stopped Claude Code; the others were only asked). The eye that stopped the app sending where the user is went when messages stopped carrying it (2026-11-12).
-  - *"/" commands and skills (2026-11-16).* The daemon's `agent_commands {kind, cwd}` returns `{kind, name, description, path?, prompt?}` items ending with Sandhill's four guides. Claude Code's come from the project's and the user's `.claude/commands/**/*.md` and `.claude/skills/*/SKILL.md` (project names win) plus `init`, `review` and `security-review`; Antigravity's from the project's `.agents/skills` and `~/.gemini/config/skills` (the roots the installed `agy` names); scans skip symlinks and unreadable files and are bounded (eight levels, 2,048 entries per root, 64 KiB per file). Codex is asked with `skills/list`, pi with `get_commands` (no session saved); each probe stops within five seconds, and a failure leaves the guides. OpenScience and Oh My Pi put their ACP commands in the conversation's report. A Codex skill chip goes as app-server's `{type: "skill", name, path}` input, never in the refs text.
+  - *"/" commands and skills (2026-11-16).* The daemon's `agent_commands {kind, cwd}` returns `{kind, name, description, path?, prompt?}` items ending with enabled skills installed through Sandhill. Claude Code's come from the project's and the user's `.claude/commands/**/*.md` and `.claude/skills/*/SKILL.md` (project names win) plus `init`, `review` and `security-review`; Antigravity's from the project's `.agents/skills` and `~/.gemini/config/skills` (the roots the installed `agy` names); scans skip symlinks and unreadable files and are bounded (eight levels, 2,048 entries per root, 64 KiB per file). Codex is asked with `skills/list`, pi with `get_commands` (no session saved); each probe stops within five seconds, and a failure still lists skills installed through Sandhill. OpenScience and Oh My Pi put their ACP commands in the conversation's report. A Codex skill chip goes as app-server's `{type: "skill", name, path}` input, never in the refs text.
   - *Models.* The model menu has a tab per agent and a favourites tab (starred models, kept per Mac), with ⌥1–9 to pick. Once a conversation has started, the other agents' tabs are dimmed: a conversation can't change agent.
 - **Next:** the context breakdown. OpenScience and Oh My Pi use the
   generic ACP bridge; pi has its own RPC bridge.
@@ -1026,17 +1014,6 @@ context and terminal branch. Its styles are overridable; adopting it need
 not replace Sandhill's macOS palette. Recommendation: consider individual
 message/tool components first, not a wholesale panel replacement. This is
 a source-level assessment only; no integration build or migration was done.
-
-### Verified bioinformatics assistance (proposal, 2026-11-09)
-
-Juanjose chose existing general-purpose agents plus reviewed bioinformatics
-guides, tools and executable checks, with analytical accuracy first.
-The [implementation proposal](design/bioinformatics-assistance-plan.md)
-defines shared MCP delivery, study-design assistance and Python/R
-single-cell workflows, daemon-owned evidence records, scientific-review
-boundaries and acceptance criteria. Implementation is not yet approved.
-This does not adopt a separate specialist agent, replace existing kernels
-or make CLI execution a sandbox.
 
 ---
 

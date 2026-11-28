@@ -6,6 +6,9 @@ the stdin/stdout of `ssh host '~/.sandhill/bin/sandhilld attach --start'`
 for a remote server. `SANDHILL_STATE_DIR` overrides the state folder.
 Types live in `crates/proto`; this page is the overview.
 
+Protocol version 2 removes the built-in guides from `list_skills` and
+retires the three requests for guide-based analysis records and checks.
+
 ## Requests and responses
 
 ```json
@@ -126,10 +129,7 @@ Responses can arrive out of order; match them by `id`.
 | `storage_inventory` | | `{entries: [{id, category, path, bytes, removable, reason?}], errors}` |
 | `clean_storage` | `categories: [string]` | `{success, results, entries, errors}`; selected categories only; project directories are protected |
 | `uninstall_components` | `delete_data` | `{success, results, remaining, errors, data_preserved}`; data preserved by default |
-| `begin_analysis` | `project`, `spec` | `{analysis, latest_check?, history, validity, export}`; new journal-backed record at `analysis.id` |
-| `check_analysis` | `project`, `analysis`, `checkpoint`, `details?` | Same envelope with a new program-generated checkpoint and actual run evidence |
-| `get_analysis` | `project`, `analysis` | Authoritative historical evidence; no kernel run and no assertion of current revalidation |
-| `list_skills` | | `SkillList`: installed, suggested and built-in skills |
+| `list_skills` | | `SkillList`: installed and suggested skills |
 | `preview_skills` | `fetch` | `SkillPreview`: token, source, candidates and refusals; no install |
 | `install_skills` | `token`, `names` | `[SkillInfo]`: installs or replaces the selected candidates |
 | `set_skill_enabled` | `name`, `enabled` | `null`; off hides the skill from agents |
@@ -1105,66 +1105,11 @@ JavaScript is never executed. This is saved page content, not a live browser
 snapshot: in-page plotly zoom, DT filtering/sorting, leaflet navigation,
 and dynamic content without declarative widget data are unavailable.
 
-### Bioinformatics discovery and evidence
-
-The same MCP server also exposes `get_bio_guide`, `begin_analysis`,
-`check_analysis` and `get_analysis`. The first tool is compile-time embedded
-discovery, not another wire request: optional `id` selects one of
-`bio-study-design`, `scrna-scanpy`, `scrna-seurat`, `bio-results-review`;
-optional `resource` must exactly match a resource listed for that ID.
-Catalog metadata includes guide/checker digests and explicit human-review status.
-No discovery call starts a kernel, downloads data or installs software.
-
-The other three tools forward the same-named wire requests. Their project
-must match the MCP connection; the daemon also verifies record/session
-ownership. `spec` binds workflow, goal, current guide/checker digests, declared
-design and parameters, source files and visible code documents. `scrna`
-additionally requires an existing session, a plain object variable name,
-species/ID type and an explicit raw-count layer/assay with provenance.
-`study_design` needs no session. Read the selected guide's
-`references/checkpoints.md` for the exact request and table schemas.
-
-`checkpoint` is `design`, or `input`, `qc`, `result` for scRNA. Result details
-include a saved `.h5ad`/`.rds`, marker and annotation tables, parameters and
-at most 32 actual successful `execution_run_ids` from that same session.
-MCP execution replies and `get_console` expose these IDs. The daemon reads
-their code/status from its own journal rather than trusting caller-supplied
-proof. Fixed checker code uses the existing actor's atomic idle-only path;
-busy sessions are not interrupted, queued behind user work or replaced.
-Timeouts retain the execution and report incomplete evidence, never rerun
-the analysis automatically.
-
-`analyses` and `analysis_checks` share the existing journal. A measured input
-baseline remains private; bounded responses separate declarations from facts.
-Readable exports live in `.sandhill/analysis/<id>/`, with immutable per-check
-JSON and a generated report; final results normally live in `results/<id>/`.
-Managed exports reject symlink/hardlink aliases, input collisions and
-unowned overwrite. Export failure is returned explicitly; journal authority
-does not depend on a report being editable or successfully saved.
-Mutable report replacement rechecks directory descriptors, file identity and
-metadata immediately before atomic rename. This does not exclude an external
-process writing in the final syscall window; journal/check records, not report
-contents, remain authoritative. These tools are not an operating-system sandbox.
-Explicit history cleanup removes authoritative analysis/run evidence
-together, preserving project exports as historical files only.
-
-Per-item states are `pass`, `warning`, `fail`, `not_checked`. A missing required
-check cannot pass. `validity.current` only describes a fresh successful check
-at that request; reads are historical, and changed files/code/session or
-guide/checker versions require rechecking. Scientific validity and initial
-guide review remain awaiting human review, not a correctness badge.
-Stale MCP digests require restarting the agent with the matching daemon;
-older servers report the feature unavailable. Ask and Plan permit only
-reading guides/history among these four tools. Existing unrelated Plan tools
-are unchanged; the CLI's independent shell/file tools are not sandboxed.
-
-
 ### Skills
 
 Skills are device-wide folders with a `SKILL.md`, installed only after the
-user confirms the preview. `list_skills` returns installed skills by name,
-the pinned Suggested catalog (with installation status), and the four
-built-in bioinformatics guides.
+user confirms the preview. `list_skills` returns installed skills by name
+and the pinned Suggested catalog with installation status.
 
 `preview_skills` accepts a tagged `fetch`: `git {url, commit?}`,
 `suggested {id}`, `update {name}`, `zip {label, base64}`, or
@@ -1205,10 +1150,10 @@ enabled skills as `{skills: [{name, description}]}`. A name returns
 `{name, description, path, files, text}`, with `SKILL.md` as the text.
 `file` reads another relative UTF-8 text file inside the skill, at most
 256 KiB, with no `..` components or symlinks. Disabled or missing skills
-are not readable through this tool. Enabled skills also appear after the
-four guides in `agent_commands`, as `kind: "guide"` picks that instruct
-the agent to read the skill first. Sandhill does not write to agents'
-own skill folders or run installed scripts on their behalf.
+are not readable through this tool. Enabled skills appear in
+`agent_commands` as `kind: "guide"` picks that instruct the agent to read
+the skill first. Sandhill does not write to agents' own skill folders or
+run installed scripts on their behalf.
 
 ### Connectors
 

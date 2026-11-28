@@ -8,14 +8,23 @@ differs, this wins.
 - Python single-cell (Juanjose, 2026-11-27): the helper reads
   `.sandhill/analysis.json` first and continues from the completed
   Guide files. For requested work by hand it uses OmicVerse 2.4.3
-  and the Guide's calls and defaults. The checker understands the
-  Guide's counts, log expression, clusters and UMAP fields. Cluster
-  names go through Sandhill's suggestions with at least two actual
-  top markers or Unknown, and the person chooses which to use. SCSA
+  and the Guide's calls and defaults. Cluster names go through Sandhill's
+  suggestions with at least two actual top markers or Unknown, and the
+  person chooses which to use. SCSA
   is the separate local suggestion. Condition comparisons go through
   the Guide's sample-level Compare conditions step. The helper uses
   Python in a Python Guide and keeps marker data out of OmicVerse's
   external AI services.
+- Built-in bioinformatics guides (Juanjose, 2026-11-27): "remove all those
+  built-in guides. There're many good guides. User can install whatever they
+  likes." Sandhill removed the four guides and `get_bio_guide`. The
+  `begin_analysis`, `check_analysis` and `get_analysis` tools and their
+  checker depended on those guides and were removed with them. Start an
+  Analysis and the Guide use their own steps and checks. Agents still
+  prefer OmicVerse for Python analysis and plotting when its installed
+  interfaces fit. Ordinary questions do not authorize starting an analysis,
+  downloading data or installing packages. Checks establish technical facts.
+  Biological conclusions require human review.
 - Use PubOmixR for AI-made R plots is on by default in Welcome → General.
   Agents write the chosen style into ggplot code and respect the user’s styling.
   Changing the switch applies to new conversations. (Juanjose, 2026-11-26)
@@ -193,18 +202,20 @@ differs, this wins.
   is shows as a ring and a percentage, "◔ 42%" (Juanjose, 2026-11-16).
 - "/" in the message box (Juanjose, 2026-11-16; `docs/design/done/slash-plan.md`):
   typed at the start of a message (or from the @ list's "Commands and
-  skills…"), it lists Sandhill's own (Model, which opens the model popup
-  with the keyboard on the chosen model (Juanjose, 2026-11-27); Compact
-  while a conversation runs; its bioinformatics guides), then the agent's
-  commands and skills; a person's own command or skill named "model" keeps
-  its place under them. A pick is a chip, one per message, first; Model
-  and Compact act at once. Codex's skills go
-  as Codex's skill input; every other pick goes as "/name text"; a guide
-  puts its instruction first. Claude Code's and Antigravity's lists come
-  from their command and skill folders on the device (names and
-  descriptions only), Codex's and pi's from asking them, OpenScience's and
-  Oh My Pi's from their running conversation; Posit Assistant keeps its
-  own screen's "/".
+  skills…"), it lists Model, Compact while a conversation runs, and skills
+  installed through Sandhill, then the agent's commands and skills. Model
+  opens the model popup with the keyboard on the chosen model. Juanjose
+  removed the built-in guides from this list on 2026-11-27. A person's
+  own command or skill named "model" keeps its place under Commands or
+  Skills. Model and Compact act at once. Other picks add a chip at the
+  start of the message, one per message. Codex's own skills go as Codex's
+  skill input.
+  A skill installed through Sandhill prepends an instruction to read it
+  with `get_skill`. The other commands and skills go as "/name text".
+  Claude Code's and Antigravity's lists come from their command and skill
+  folders on the device (names and descriptions only), Codex's and pi's
+  from asking them, OpenScience's and Oh My Pi's from their running
+  conversation. Posit Assistant keeps its own screen's "/".
 - Conversation tools (Juanjose, 2026-11-16; `docs/design/done/chat-editor-batch-plan.md`):
   Up in the message box (caret on its first line) brings back this
   conversation's earlier messages, Down comes forward and past the newest
@@ -288,7 +299,8 @@ differs, this wins.
   and touch `~/.pi` only to add a `sandhill` entry to `agent/mcp.json` if pi
   cannot take MCP per run.
 - Skills (Juanjose, 2026-11-16; `docs/design/done/skills-plan.md`): Welcome →
-  Agents → Skills installs skills (folders with a `SKILL.md`) per device, from Sandhill's
+  Agents → Skills shows Installed and Suggested (Juanjose, 2026-11-27).
+  It installs skills (folders with a `SKILL.md`) per device, from Sandhill's
   Suggested list, GitHub, or a folder or zip on the Mac, after a card shows
   the source, licence, files and any scripts; Copy to… sends one to another
   device. Sandhill keeps them in its own state folder and gives them to

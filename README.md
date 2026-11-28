@@ -70,9 +70,6 @@ extension marketplace.
 - **Skills and connectors:** add skills (instructions agents can follow) and
   connectors (databases and services agents can query, such as BioMCP, Open
   Targets, Consensus and Synapse) once, and every agent can use them.
-- **Bioinformatics guides and checks** for agents doing single-cell and
-  study-design work. These are still awaiting review by domain experts; see
-  [their limits](docs/design/bioinformatics-assistance-plan.md).
 
 ## Get Sandhill
 
