@@ -61,7 +61,7 @@ fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
     let _reference = reference::prepare(&reference, &salmon, 2, &|| Ok(()), |_| Ok(())).unwrap();
     web.join().unwrap();
 
-    let found = crate::quick::reads::find::find(&Path::new(FIXTURE).join("fastq")).unwrap();
+    let found = crate::quick::reads::find::find(&Path::new(FIXTURE).join("fastq"), false).unwrap();
     assert_eq!(found.samples.len(), 6);
     assert_eq!(found.samples[0].lanes.len(), 2);
     assert_eq!(found.samples.last().unwrap().lanes[0].read2, None);
@@ -74,6 +74,7 @@ fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
             samples: found.samples,
             sample_sheet: None,
         },
+        None,
     )
     .unwrap();
     let bin = root.join("tools/bin");

@@ -13,13 +13,25 @@ use sandhill_proto::{
 const READS_TOOLS_JOB: &str = "Make or repair sandhill-rnaseq";
 
 impl Daemon {
-    pub(super) async fn find_reads(&self, folder: String) -> Result<Value> {
+    pub(super) async fn find_reads(&self, folder: String, single_cell: bool) -> Result<Value> {
         let folder = files::resolve(&folder)?;
-        blocking(move || Ok(serde_json::to_value(reads::find::find(&folder)?)?)).await
+        blocking(move || {
+            Ok(serde_json::to_value(reads::find::find(
+                &folder,
+                single_cell,
+            )?)?)
+        })
+        .await
     }
 
-    pub(super) async fn read_reads_sheet(&self, path: String) -> Result<Value> {
-        blocking(move || Ok(serde_json::to_value(reads::find::read_sheet(&path)?)?)).await
+    pub(super) async fn read_reads_sheet(&self, path: String, single_cell: bool) -> Result<Value> {
+        blocking(move || {
+            Ok(serde_json::to_value(reads::find::read_sheet(
+                &path,
+                single_cell,
+            )?)?)
+        })
+        .await
     }
 
     pub(super) async fn create_reads(
@@ -27,10 +39,11 @@ impl Daemon {
         parent: String,
         name: String,
         selection: ReadsSelection,
+        language: Option<sandhill_proto::GuidedLanguage>,
     ) -> Result<Value> {
         let journal = self.journal.clone();
         blocking(move || {
-            let project = reads::create(&parent, &name, selection)?;
+            let project = reads::create(&parent, &name, selection, language)?;
             let path = project.to_string_lossy().into_owned();
             projects::trust::trust(&journal, &path)?;
             Ok(Value::String(path))
@@ -140,6 +153,12 @@ impl Daemon {
                         .files
                         .iter()
                         .zip(&approved.reference.files)
+                        .any(|(now, seen)| !now.ready && seen.ready)
+                    || current.barcode_lists.len() != approved.barcode_lists.len()
+                    || current
+                        .barcode_lists
+                        .iter()
+                        .zip(&approved.barcode_lists)
                         .any(|(now, seen)| !now.ready && seen.ready)
                     || (!current.reference.ready && approved.reference.ready)
                 {
@@ -334,10 +353,10 @@ impl Daemon {
         Ok(serde_json::to_value(notices)?)
     }
 
-    pub(super) async fn plan_reads_tools(&self) -> Result<Value> {
+    pub(super) async fn plan_reads_tools(&self, single_cell: bool) -> Result<Value> {
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
-        let mut state = blocking(move || reads::tools::review(&record)).await?;
+        let mut state = blocking(move || reads::tools::review(&record, single_cell)).await?;
         if !state.in_use
             && self
                 .terminals
@@ -364,7 +383,7 @@ impl Daemon {
         } else {
             None
         };
-        *self.reads_tools_review.lock().unwrap() = review;
+        self.reads_tools_review.lock().unwrap()[usize::from(single_cell)] = review;
         Ok(serde_json::to_value(state)?)
     }
 
@@ -382,8 +401,9 @@ impl Daemon {
             .reads_tools_review
             .lock()
             .unwrap()
-            .take()
-            .filter(|(token, _)| token == &review)
+            .iter_mut()
+            .find(|slot| slot.as_ref().is_some_and(|(token, _)| token == &review))
+            .and_then(Option::take)
             .context("Review the counting tools before making changes.")?;
         let executable = self.options.executable.clone();
         let record = self.install_record();
@@ -525,7 +545,7 @@ impl Daemon {
             .collect()
     }
 
-    async fn with_reads_usage(&self, mut list: ReadsReferences) -> Result<Value> {
+    pub(super) async fn with_reads_usage(&self, mut list: ReadsReferences) -> Result<Value> {
         if list.entries.is_empty() {
             return Ok(serde_json::to_value(list)?);
         }

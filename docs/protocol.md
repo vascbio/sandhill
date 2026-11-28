@@ -1209,7 +1209,7 @@ open HTML with `serve_page`, or PDFs with the existing file-preview calls.
 {"type": "terminal", "terminal": {"terminal": "job-id", "exit": {"code": 0, "ended_ms": 42}, "output_paths": ["/data/project/report.html"]}}
 ```
 
-### Bulk RNA-seq from FASTQ
+### RNA-seq from FASTQ
 
 Connect to the daemon on the device holding the FASTQ files. Text paths
 are on that device. In Rust the requests are in `Call` and the response
@@ -1218,9 +1218,9 @@ parameter names.
 
 | Method | Parameters | Result |
 |---|---|---|
-| `find_reads` | `folder` | `ReadsFound` |
-| `read_reads_sheet` | `path` | `ReadsSheet` |
-| `create_reads` | `parent`, `name`, `selection` | Absolute project path |
+| `find_reads` | `folder`, optional `single_cell` (false) | `ReadsFound` |
+| `read_reads_sheet` | `path`, optional `single_cell` (false) | `ReadsSheet` |
+| `create_reads` | `parent`, `name`, `selection`, optional `language` | Absolute project path |
 | `save_reads` | `project`, `selection` | `GuidedAnalysis` |
 | `plan_reads` | `project`, optional `options` | `ReadsPlan` |
 | `plan_reads_smaller_index` | `project` | `ReadsPlan` with the small index |
@@ -1235,10 +1235,12 @@ parameter names.
 | `read_quality` | `project` | `ReadsQuality` or null |
 | `reads_notices` | `after_ms` | `ReadsNotice[]` |
 | `plan_reads_tools` | None | `ReadsToolsReview` |
+| `plan_cell_reads_tools` | None | `ReadsToolsReview` for the add-on |
 | `run_reads_tools` | `review` | `QuickInstalling` |
 | `list_reads_references` | None | `ReadsReferences` |
 | `set_reads_reference_folder` | `folder` (null for the default) | `ReadsReferences` |
 | `remove_reads_reference` | `reference` from a listed entry | `ReadsReferences` |
+| `remove_reads_barcode_list` | `folder` and `kit` from a listed barcode entry | `ReadsReferences` |
 | `list_reads_organisms` | None | `ReadsReferenceSpecies[]` |
 | `check_reads_reference` | `reference` (the `files` choice below) | `ReadsReferenceCheck` |
 | `reads_reference_send` | `project` on the counting device | `ReadsReferenceSend` |
@@ -1246,6 +1248,20 @@ parameter names.
 | `fetch_reads_reference` | `reference` from the Mac's fetch plan | `QuickInstalling` |
 | `read_reads_reference_chunk` | `reference`, `file`, `offset` on the sending device | `ReadsReferenceChunk` |
 | `receive_reads_reference_chunk` | `project`, `reference`, `file`, `chunk` on the receiving device | `ReadsReferenceSendFile` |
+
+**Single-cell reads.** Set `single_cell` when finding reads or
+reading a sheet and pass `language` (`r` or `python`) when creating
+the analysis. Both reads are required. Lanes can have a `run` label.
+A library can have `expected_cells` and a `kit` (`tenx_v2`,
+`tenx_v3`, or `tenx_v4`). The options add `expected_cells` and
+`keep_mapping`. The review uses index kind `single_cell` and lists the
+`barcode_lists` to verify. `salmon_version` carries the piscem version
+for this index kind. Checked samples include `kit` evidence, and count
+rows may be `finding_cells` and include `cells` measurements. Read
+quality has route `single_cell` and uses a `cells` record per library.
+Completed libraries add a Cell Ranger input under
+`results/reads/<sample>/filtered_feature_bc_matrix`. The companion
+`raw_feature_bc_matrix` stays with the result.
 
 **Your reads.** `ReadsFound` fields are `folder`, `samples`, `excluded`,
 `layout` (`empty`, `single_end`, `paired_end`, `mixed`) and total

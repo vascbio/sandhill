@@ -26,7 +26,13 @@ async fn a_fastq_analysis_is_trusted_linked_and_reviewed_before_it_can_run() {
     let client = Client::connect_unix(&socket).await.unwrap();
     let fastq = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/reads/fastq");
     let folder = fastq.to_string_lossy().into_owned();
-    let found: ReadsFound = client.call(Call::FindReads { folder }).await.unwrap();
+    let found: ReadsFound = client
+        .call(Call::FindReads {
+            folder,
+            single_cell: false,
+        })
+        .await
+        .unwrap();
     assert_eq!(found.samples.len(), 6);
     assert_eq!(found.layout, ReadsLayout::Mixed);
     let mut selection = ReadsSelection {
@@ -37,6 +43,7 @@ async fn a_fastq_analysis_is_trusted_linked_and_reviewed_before_it_can_run() {
     };
     let project: String = client
         .call(Call::CreateReads {
+            language: None,
             parent: root.to_string_lossy().into_owned(),
             name: "Read count".into(),
             selection: selection.clone(),

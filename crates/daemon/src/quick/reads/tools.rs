@@ -26,10 +26,12 @@ const MAMBA_DOWNLOAD_BYTES: u64 = 8_000_000;
 /// One pinned environment: its name, folder in Sandhill's environment
 /// folder, shipped pins, and the programs it must provide (relative to the
 /// environment's prefix).
+#[derive(Clone, Copy)]
 pub(in crate::quick) struct Spec {
     pub name: &'static str,
     pub directory: &'static str,
     manifest: &'static LazyLock<Manifest>,
+    addon: bool,
     requested: &'static [(&'static str, &'static str, &'static str)],
     /// What Sandhill installed it for, in the install record.
     reason: &'static str,
@@ -65,6 +67,31 @@ static RNASEQ_PINS: LazyLock<Manifest> = LazyLock::new(|| {
         .expect("the shipped read-counting package pins")
 });
 
+static CELL_ADDITIONS: LazyLock<Manifest> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../assets/quick/sandhill-rnaseq-cells.json"
+    ))
+    .expect("the shipped single-cell add-on pins")
+});
+
+static CELL_PINS: LazyLock<Manifest> = LazyLock::new(|| Manifest {
+    platforms: CELL_ADDITIONS
+        .platforms
+        .iter()
+        .map(|(platform, add)| {
+            let base = &RNASEQ_PINS.platforms[platform];
+            (
+                platform.clone(),
+                Pins {
+                    download_bytes: base.download_bytes + add.download_bytes,
+                    installed_bytes: base.installed_bytes + add.installed_bytes,
+                    packages: base.packages.iter().chain(&add.packages).cloned().collect(),
+                },
+            )
+        })
+        .collect(),
+});
+
 static NEXTFLOW_PINS: LazyLock<Manifest> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../assets/quick/sandhill-nextflow.json"))
         .expect("the shipped Nextflow package pins")
@@ -74,6 +101,7 @@ pub(in crate::quick) static RNASEQ: Spec = Spec {
     name: "sandhill-rnaseq",
     directory: DIRECTORY,
     manifest: &RNASEQ_PINS,
+    addon: false,
     requested: &[
         ("fastp", "fastp", "bin/fastp"),
         ("Salmon", "salmon", "bin/salmon"),
@@ -95,10 +123,49 @@ pub(in crate::quick) static RNASEQ: Spec = Spec {
     install_step: "Install the pinned tools and their dependencies",
 };
 
+pub(in crate::quick) static CELL: Spec = Spec {
+    manifest: &CELL_PINS,
+    addon: true,
+    requested: &[
+        ("simpleaf", "simpleaf", "bin/simpleaf"),
+        ("alevin-fry", "alevin-fry", "bin/alevin-fry"),
+        ("piscem", "piscem", "bin/piscem"),
+        ("Matrix", "r-matrix", "lib/R/library/Matrix/DESCRIPTION"),
+    ],
+    reason: "Count single-cell RNA-seq reads",
+    purpose: "Single-cell read-counting tools",
+    noun: "the single-cell add-on",
+    setting_up: "Setting up the single-cell add-on.",
+    ready: "Ready for counting single-cell reads.",
+    install_step: "Add simpleaf to count single-cell reads",
+    ..RNASEQ
+};
+
+pub(super) fn cell_versions() -> Vec<ReadsToolVersion> {
+    CELL.requested
+        .iter()
+        .filter_map(|(display, name, _)| {
+            Some(ReadsToolVersion {
+                name: (*display).into(),
+                version: CELL.version_of(name)?,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn index_version(index: sandhill_proto::ReadsIndex) -> String {
+    if index == sandhill_proto::ReadsIndex::SingleCell {
+        CELL.version_of("piscem").expect("pinned piscem")
+    } else {
+        salmon_version()
+    }
+}
+
 pub(in crate::quick) static NEXTFLOW: Spec = Spec {
     name: "sandhill-nextflow",
     directory: "nextflow-tools",
     manifest: &NEXTFLOW_PINS,
+    addon: false,
     requested: &[
         ("Nextflow", "nextflow", "bin/nextflow"),
         ("Java", "openjdk", "lib/jvm/bin/java"),
@@ -209,10 +276,10 @@ impl Spec {
             && fs::read_to_string(self.managed(path)).is_ok_and(|text| text == self.name)
     }
 
-    fn command(&self, environment: &Path) -> Vec<String> {
+    fn command(&self, environment: &Path, add: bool) -> Vec<String> {
         vec![
             Self::mamba(environment).to_string_lossy().into_owned(),
-            "create".into(),
+            if add { "install" } else { "create" }.into(),
             "--yes".into(),
             "--no-rc".into(),
             "--no-env".into(),
@@ -244,24 +311,51 @@ impl Spec {
         ]
     }
 
-    fn install_command(&self, environment: &Path) -> String {
+    fn install_command(&self, environment: &Path, add: bool) -> String {
         let assignments = Self::install_environment(environment)
             .into_iter()
             .map(|(key, value)| format!("{key}={value}"));
         format!(
             "/usr/bin/env -i {} {}",
             install::quote(assignments),
-            install::quote(self.command(environment))
+            install::quote(self.command(environment, add))
         )
+    }
+
+    fn binaries(&self, prefix: &Path) -> bool {
+        self.requested.iter().all(|&(_, name, program)| {
+            if name == "r-matrix" {
+                prefix.join(program).is_file()
+            } else {
+                executable(&prefix.join(program))
+            }
+        })
+    }
+
+    fn can_add(&self, prefix: &Path) -> bool {
+        if !self.addon || !RNASEQ.binaries(prefix) {
+            return false;
+        }
+        let base = builds(RNASEQ.pins().expect("bulk pins"));
+        let combined = builds(self.pins().expect("single-cell pins"));
+        record::conda_builds(prefix).is_ok_and(|installed| {
+            base.iter()
+                .all(|(name, version)| installed.get(name) == Some(version))
+                && installed
+                    .iter()
+                    .all(|(name, version)| combined.get(name) == Some(version))
+        })
     }
 
     fn check(&self, prefix: &Path, pins: &Pins) -> bool {
         prefix.canonicalize().is_ok_and(|path| path == prefix)
-            && record::conda_builds(prefix).is_ok_and(|installed| installed == builds(pins))
-            && self
-                .requested
-                .iter()
-                .all(|(_, _, program)| executable(&prefix.join(program)))
+            && self.binaries(prefix)
+            && if self.directory == DIRECTORY && !self.addon {
+                CELL.can_add(prefix)
+            } else {
+                (!self.addon || RNASEQ.binaries(prefix))
+                    && record::conda_builds(prefix).is_ok_and(|installed| installed == builds(pins))
+            }
     }
 
     /// A pinned package's version, e.g. Salmon's or Nextflow's.
@@ -278,7 +372,9 @@ impl Spec {
     pub(in crate::quick) fn first_missing(&self, environment: &Path) -> Option<&'static str> {
         self.requested
             .iter()
-            .find(|(_, _, program)| !executable(&self.prefix(environment).join(program)))
+            .find(|(_, name, program)| {
+                *name != "r-matrix" && !executable(&self.prefix(environment).join(program))
+            })
             .map(|(name, _, _)| *name)
     }
 
@@ -312,9 +408,10 @@ impl Spec {
                 version: Some(version.into()),
             });
         }
+        let add = self.can_add(&target) && self.owned_directory(environment);
         result.state = if self.check(&target, pins) {
             ReadsToolsState::Ready
-        } else if target.exists() {
+        } else if target.exists() && !add {
             ReadsToolsState::NeedsRepair
         } else {
             ReadsToolsState::NotInstalled
@@ -322,7 +419,13 @@ impl Spec {
         if result.state == ReadsToolsState::Ready {
             return result;
         }
-        result.download_bytes = pins.download_bytes;
+        let installation = if add {
+            &CELL_ADDITIONS.platforms[platform()]
+        } else {
+            pins
+        };
+        result.download_bytes = installation.download_bytes;
+        result.installed_bytes = installation.installed_bytes;
         let mamba = Self::mamba(environment);
         if !executable(&mamba) {
             result.download_bytes += MAMBA_DOWNLOAD_BYTES;
@@ -341,7 +444,7 @@ impl Spec {
                 self.install_step
             }
             .into(),
-            command: self.install_command(environment),
+            command: self.install_command(environment, add),
         });
         result
     }
@@ -470,11 +573,13 @@ impl Spec {
                     installed: Some(spec(found)),
                 }),
         );
-        if let Some((_, _, program)) = self
-            .requested
-            .iter()
-            .find(|(_, _, program)| !executable(&path.join(program)))
-        {
+        if let Some((_, _, program)) = self.requested.iter().find(|(_, name, program)| {
+            if *name == "r-matrix" {
+                !path.join(program).is_file()
+            } else {
+                !executable(&path.join(program))
+            }
+        }) {
             notes.push(ReadsToolDifference {
                 name: Path::new(program)
                     .file_name()
@@ -593,7 +698,10 @@ impl Spec {
                 environment.canonicalize()? == environment,
                 "The tools folder points to another location."
             );
-            if target.exists() {
+            let add = self.can_add(&target) && self.owned_directory(environment);
+            // Repair a partial or altered add-on by reinstalling its pinned
+            // archives. Leave the approved bulk environment in place.
+            if target.exists() && !add {
                 fs::remove_dir_all(&target)?;
             }
             crate::files::write_atomic(&self.managed(environment), self.name.as_bytes())?;
@@ -620,7 +728,12 @@ impl Spec {
                 "Sandhill's micromamba points to another location."
             );
             let mut text = String::from("@EXPLICIT\n");
-            for pin in &pins.packages {
+            let installation = if add {
+                &CELL_ADDITIONS.platforms[platform()]
+            } else {
+                pins
+            };
+            for pin in &installation.packages {
                 text.push_str(CHANNEL);
                 text.push('/');
                 text.push_str(pin);
@@ -629,7 +742,7 @@ impl Spec {
             crate::files::write_atomic(&self.explicit(environment), text.as_bytes())?;
             fs::create_dir_all(environment.join("home"))?;
             fs::create_dir_all(environment.join("tmp"))?;
-            let args = self.command(environment);
+            let args = self.command(environment, add);
             let mut start = Command::new(&args[0]);
             // Micromamba's package extractor can invoke micromamba again. It
             // doesn't inherit the outer command's --no-rc or --no-env flags.
@@ -684,8 +797,8 @@ impl Spec {
     }
 }
 
-pub(super) fn supported() -> bool {
-    RNASEQ.supported()
+pub(super) fn for_reads(single_cell: bool) -> &'static Spec {
+    if single_cell { &CELL } else { &RNASEQ }
 }
 
 pub(super) fn environment() -> Result<PathBuf> {
@@ -708,40 +821,22 @@ pub(super) fn versions(plan: &ReadsToolsPlan) -> Vec<ReadsToolVersion> {
         .collect()
 }
 
-pub(super) fn first_missing(environment: &Path) -> Option<&'static str> {
-    RNASEQ.first_missing(environment)
-}
-
-pub(super) fn plan(environment: &Path) -> ReadsToolsPlan {
-    RNASEQ.plan(environment)
-}
-
-pub(crate) fn review(record_path: &Path) -> Result<ReadsToolsReview> {
-    RNASEQ.review(record_path)
+pub(crate) fn review(record_path: &Path, single_cell: bool) -> Result<ReadsToolsReview> {
+    for_reads(single_cell).review(record_path)
 }
 
 pub(in crate::quick) fn standalone_install(
     record_path: &Path,
     reviewed: &ReadsToolsPlan,
 ) -> Result<()> {
-    let spec = ALL
-        .into_iter()
-        .find(|spec| spec.name == reviewed.name)
-        .unwrap_or(&RNASEQ);
+    let spec = if reviewed.is_single_cell() {
+        &CELL
+    } else {
+        ALL.into_iter()
+            .find(|spec| spec.name == reviewed.name)
+            .context("Unknown read-counting tool set.")?
+    };
     spec.standalone_install(record_path, reviewed)
-}
-
-pub(super) fn can_install(environment: &Path) -> bool {
-    RNASEQ.can_install(environment)
-}
-
-pub(super) fn ensure_installed(
-    environment: &Path,
-    record_path: &Path,
-    approved: bool,
-    installing: impl FnOnce() -> Result<()>,
-) -> Result<File> {
-    RNASEQ.ensure_installed(environment, record_path, approved, installing)
 }
 
 /// The usage lease for removing a recorded environment, found by its prefix.

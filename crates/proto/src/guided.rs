@@ -43,9 +43,9 @@ pub struct GuidedAnalysis {
 
 impl GuidedAnalysis {
     pub fn step_order(&self) -> &'static [GuidedStepId] {
-        if self.kind == GuidedKind::BulkRnaseq && self.reads.is_some() {
-            use GuidedStepId::*;
-            return &[
+        use GuidedStepId::*;
+        match (self.kind, self.language, self.reads.is_some()) {
+            (GuidedKind::BulkRnaseq, _, true) => &[
                 Reads,
                 CountReads,
                 ReadQuality,
@@ -54,9 +54,36 @@ impl GuidedAnalysis {
                 Changed,
                 Pathways,
                 Report,
-            ];
+            ],
+            (GuidedKind::SingleCell, GuidedLanguage::R, true) => &[
+                Reads,
+                CountReads,
+                ReadQuality,
+                Samples,
+                Quality,
+                Clusters,
+                Markers,
+                Names,
+                Compare,
+                Pathways,
+                Report,
+            ],
+            (GuidedKind::SingleCell, GuidedLanguage::Python, true) => &[
+                Reads,
+                CountReads,
+                ReadQuality,
+                Samples,
+                Quality,
+                Normalise,
+                Clusters,
+                Markers,
+                Names,
+                Compare,
+                Pathways,
+                Report,
+            ],
+            _ => self.kind.steps_in(self.language),
         }
-        self.kind.steps_in(self.language)
     }
 
     /// Adds, not run, the steps of its kind that a record made by an

@@ -29,11 +29,13 @@ async fn the_full_pipelines_requests_answer_before_a_review() {
     let found: ReadsFound = client
         .call(Call::FindReads {
             folder: fastq.to_string_lossy().into_owned(),
+            single_cell: false,
         })
         .await
         .unwrap();
     let project: String = client
         .call(Call::CreateReads {
+            language: None,
             parent: root.to_string_lossy().into_owned(),
             name: "Full pipeline".into(),
             selection: ReadsSelection {

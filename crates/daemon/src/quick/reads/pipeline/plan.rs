@@ -139,6 +139,10 @@ pub(crate) fn prepare(
     device: &Device,
     found: PipelineContainers,
 ) -> Result<PipelinePlan> {
+    anyhow::ensure!(
+        analysis.kind == sandhill_proto::GuidedKind::BulkRnaseq,
+        "The full pipeline counts bulk RNA-seq reads. Single-cell reads use simpleaf."
+    );
     let mut problems = Vec::new();
     let mut problem = |kind, text: String| problems.push(PipelineProblem { kind, text });
     let samples = sheet_samples(project, analysis, &Default::default())?;

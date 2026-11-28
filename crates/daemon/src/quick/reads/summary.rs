@@ -20,7 +20,7 @@ use serde::Deserialize;
 use super::{Sample, run};
 
 pub(super) const MULTIQC: &str = "results/reads/multiqc_report.html";
-const TABLE: &str = "results/reads/read_quality.tsv";
+pub(super) const TABLE: &str = "results/reads/read_quality.tsv";
 const FIGURES: &[(&str, &str)] = &[
     ("read-pairs-per-sample", "Read pairs per sample"),
     ("ribosomal-rna", "Reads on ribosomal RNA genes"),
@@ -643,6 +643,9 @@ pub(super) fn record(analysis: &mut GuidedAnalysis, quality: &ReadsQuality) -> R
 }
 
 pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Option<String> {
+    if analysis.kind == sandhill_proto::GuidedKind::SingleCell {
+        return super::cells::quality::methods(analysis, done);
+    }
     if analysis.reads_counts() == Some(sandhill_proto::PIPELINE_COUNTS) {
         return super::pipeline::quality::methods(analysis, done);
     }
@@ -662,6 +665,7 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
     let index = match reference.index {
         sandhill_proto::ReadsIndex::Full => "full index with the genome as decoy",
         sandhill_proto::ReadsIndex::Small => "smaller, transcripts-only index",
+        sandhill_proto::ReadsIndex::SingleCell => "single-cell index",
     };
     let name = reference.organism_name();
     let source = match &reference.origin {

@@ -38,7 +38,7 @@ pub(super) struct Fixture {
 
 /// A FASTQ analysis of three samples (two lanes paired, paired, single).
 pub(super) fn project(root: &Path) -> PathBuf {
-    let found = crate::quick::reads::find::find(&Path::new(FIXTURE).join("fastq")).unwrap();
+    let found = crate::quick::reads::find::find(&Path::new(FIXTURE).join("fastq"), false).unwrap();
     let samples = found
         .samples
         .into_iter()
@@ -56,6 +56,7 @@ pub(super) fn project(root: &Path) -> PathBuf {
             sample_sheet: None,
             reference: None,
         },
+        None,
     )
     .unwrap()
 }

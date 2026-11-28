@@ -1219,15 +1219,21 @@ pub enum Call {
     /// Finds and groups FASTQ files. Returns [ReadsFound].
     FindReads {
         folder: String,
+        #[serde(default)]
+        single_cell: bool,
     },
     /// Reads a conditions or nf-core sample sheet. Returns [ReadsSheet].
     ReadReadsSheet {
         path: String,
+        #[serde(default)]
+        single_cell: bool,
     },
-    /// Makes and trusts a bulk FASTQ analysis. Returns the new project path.
+    /// Makes and trusts a FASTQ analysis. A language selects the single-cell Guide. Returns the new project path.
     CreateReads {
         parent: String,
         name: String,
+        #[serde(default)]
+        language: Option<GuidedLanguage>,
         selection: ReadsSelection,
     },
     /// Saves the sample table and organism before counting. Returns [GuidedAnalysis].
@@ -1298,6 +1304,8 @@ pub enum Call {
     },
     /// Returns [ReadsToolsReview], with an approval when a make or repair is available.
     PlanReadsTools,
+    /// Reviews the approved additions to sandhill-rnaseq for single-cell reads.
+    PlanCellReadsTools,
     /// Starts the reviewed make or repair. Returns [QuickInstalling].
     RunReadsTools {
         review: String,
@@ -1384,6 +1392,11 @@ pub enum Call {
     /// Removes an idle, managed index after confirmation. Returns [ReadsReferences].
     RemoveReadsReference {
         reference: ReadsReferenceUsed,
+    },
+    /// Removes a downloaded list from a managed reference folder.
+    RemoveReadsBarcodeList {
+        folder: String,
+        kit: ReadsKit,
     },
     /// Published reference choices for Your reads.
     ListReadsOrganisms,

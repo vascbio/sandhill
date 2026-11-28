@@ -101,7 +101,7 @@ pub struct Daemon {
     scsa_download_reviews: Mutex<HashSet<PathBuf>>,
     reads_reviews: Mutex<HashMap<PathBuf, sandhill_proto::ReadsPlan>>,
     reads_cleanup_reviews: Mutex<HashMap<PathBuf, sandhill_proto::ReadsCleanupPlan>>,
-    reads_tools_review: Mutex<Option<(String, sandhill_proto::ReadsToolsPlan)>>,
+    reads_tools_review: Mutex<[Option<(String, sandhill_proto::ReadsToolsPlan)>; 2]>,
     reads_gate: tokio::sync::Mutex<()>,
     pipeline_reviews: Mutex<HashMap<PathBuf, sandhill_proto::PipelinePlan>>,
     pipeline_deletes: Mutex<HashMap<PathBuf, sandhill_proto::PipelineDeletePlan>>,
@@ -424,13 +424,19 @@ impl Daemon {
             Call::RunPathwayDownload { project, library } => {
                 self.run_pathway_download(project, library).await?
             }
-            Call::FindReads { folder } => self.find_reads(folder).await?,
-            Call::ReadReadsSheet { path } => self.read_reads_sheet(path).await?,
+            Call::FindReads {
+                folder,
+                single_cell,
+            } => self.find_reads(folder, single_cell).await?,
+            Call::ReadReadsSheet { path, single_cell } => {
+                self.read_reads_sheet(path, single_cell).await?
+            }
             Call::CreateReads {
                 parent,
                 name,
+                language,
                 selection,
-            } => self.create_reads(parent, name, selection).await?,
+            } => self.create_reads(parent, name, selection, language).await?,
             Call::SaveReads { project, selection } => self.save_reads(project, selection).await?,
             Call::PlanReads { project, options } => {
                 self.plan_reads(project, options, false).await?
@@ -489,7 +495,8 @@ impl Daemon {
             Call::RunPipelineTools { review } => self.run_pipeline_tools(review).await?,
             Call::PipelineStorage => self.pipeline_storage().await?,
             Call::RemovePipelineStorage { item } => self.remove_pipeline_storage(item).await?,
-            Call::PlanReadsTools => self.plan_reads_tools().await?,
+            Call::PlanReadsTools => self.plan_reads_tools(false).await?,
+            Call::PlanCellReadsTools => self.plan_reads_tools(true).await?,
             Call::RunReadsTools { review } => self.run_reads_tools(review).await?,
             Call::ListReadsReferences => self.list_reads_references().await?,
             Call::SetReadsReferenceFolder { folder } => {
@@ -497,6 +504,14 @@ impl Daemon {
             }
             Call::RemoveReadsReference { reference } => {
                 self.remove_reads_reference(reference).await?
+            }
+            Call::RemoveReadsBarcodeList { folder, kit } => {
+                let record = self.install_record();
+                let list = blocking(move || {
+                    crate::quick::reads::reference::remove_barcode_list(&record, &folder, kit)
+                })
+                .await?;
+                self.with_reads_usage(list).await?
             }
             Call::ListReadsOrganisms => {
                 serde_json::to_value(crate::quick::reads::reference::organisms())?

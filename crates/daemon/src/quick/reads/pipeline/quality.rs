@@ -302,6 +302,7 @@ pub(super) fn sample_quality(
         None => (None, star.as_ref().and_then(|star| star.input)),
     };
     ReadsQualitySample {
+        cells: None,
         sample: name.to_owned(),
         paired,
         reads,

@@ -14,12 +14,12 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use sandhill_proto::{
-    AgentOptions, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedLeftOut, GuidedStatus,
-    GuidedStepId, READS_COUNTS, READS_SCRIPT, ReadsAction, ReadsCheckDecision, ReadsCheckStage,
-    ReadsCleanupItem, ReadsCleanupPlan, ReadsFailure, ReadsFailureKind, ReadsNotice,
-    ReadsNoticeKind, ReadsPlan, ReadsQuality, ReadsQuickCheck, ReadsReferencePlan, ReadsRunState,
-    ReadsSampleProgress, ReadsSampleStage, ReadsStage, ReadsToolsPlan, ReadsToolsState,
-    ReadsTransfer, TERMINAL_JOB, TerminalInfo,
+    AgentOptions, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedLeftOut,
+    GuidedStatus, GuidedStepId, READS_COUNTS, READS_SCRIPT, ReadsAction, ReadsCheckDecision,
+    ReadsCheckStage, ReadsCleanupItem, ReadsCleanupPlan, ReadsFailure, ReadsFailureKind,
+    ReadsIndex, ReadsNotice, ReadsNoticeKind, ReadsPlan, ReadsQuality, ReadsQuickCheck,
+    ReadsReferencePlan, ReadsRunState, ReadsSampleProgress, ReadsSampleStage, ReadsStage,
+    ReadsToolsPlan, ReadsToolsState, ReadsTransfer, TERMINAL_JOB, TerminalInfo,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +27,30 @@ use crate::agents::shell_quote;
 use crate::quick::{guided, run as quick_run};
 use crate::terminal::Launch;
 
-use super::{Sample, check, failure, plan, reference, samples, summary, tools};
+use super::{Sample, cells, check, failure, plan, reference, samples, summary, tools};
+
+mod single_cell;
+
+pub(super) fn cell_complete(project: &Path, sample: &str) -> bool {
+    single_cell::is_complete(project, sample)
+}
+
+pub(super) fn cell_quality(
+    project: &Path,
+    sample: &str,
+) -> Result<sandhill_proto::ReadsQualitySample> {
+    single_cell::quality(project, sample)
+}
+
+pub(super) fn cell_script(
+    samples: &[Sample],
+    tools: &ReadsToolsPlan,
+    reference: &ReadsReferencePlan,
+    threads: u32,
+    lists: &[sandhill_proto::ReadsBarcodeList],
+) -> Result<String> {
+    single_cell::script(samples, tools, reference, threads, lists)
+}
 
 pub(crate) const TITLE: &str = "Count the reads";
 const CONTROL: &str = ".sandhill/reads";
@@ -120,7 +143,18 @@ pub(crate) fn approve(project: &Path, plan: ReadsPlan) -> Result<()> {
     let previous = has_work(project).then(|| work(project)).transpose()?;
     if let Some(previous) = &previous {
         ensure!(
-            previous.samples == samples
+            previous.samples.len() == samples.len()
+                && previous
+                    .samples
+                    .iter()
+                    .zip(&samples)
+                    .all(|(before, after)| {
+                        let mut remembered = before.clone();
+                        if remembered.kit.is_none() && complete(project, &before.name) {
+                            remembered.kit = after.kit;
+                        }
+                        remembered == *after
+                    })
                 && previous.plan.options == plan.options
                 && (previous.plan.reference.reference == plan.reference.reference
                     || !previous
@@ -133,7 +167,9 @@ pub(crate) fn approve(project: &Path, plan: ReadsPlan) -> Result<()> {
     plain_dir(&project.join(CONTROL))?;
     plain_dir(&project.join("results"))?;
     plain_dir(&project.join(OUT))?;
-    quick_run::write_templates(project)?;
+    if analysis.language == sandhill_proto::GuidedLanguage::R {
+        quick_run::write_templates(project)?;
+    }
     crate::files::write_atomic(&project.join(READS_SCRIPT), plan.script.as_bytes())?;
     let (leave_out, go_on) = previous
         .filter(|previous| previous.plan.reference.reference == plan.reference.reference)
@@ -273,7 +309,9 @@ pub(crate) fn leave_out_failed(project: &Path, name: &str) -> Result<()> {
     ensure!(
         progress.partial
             && progress.stage == ReadsStage::Failed
-            && project.join(READS_COUNTS).is_file(),
+            && (project.join(READS_COUNTS).is_file()
+                || work.plan.reference.reference.index == ReadsIndex::SingleCell
+                    && work.samples.iter().any(|s| complete(project, &s.name))),
         "There are no partial counts to keep."
     );
     let failure = progress
@@ -304,7 +342,9 @@ pub(crate) fn leave_out_failed(project: &Path, name: &str) -> Result<()> {
 
 fn upgrade_script(project: &Path, work: &mut Work) -> Result<()> {
     let old = &work.plan.script;
-    if old.contains("skip_samples=.sandhill/reads/skip-samples.txt") {
+    if work.plan.reference.reference.index == ReadsIndex::SingleCell
+        || old.contains("skip_samples=.sandhill/reads/skip-samples.txt")
+    {
         return Ok(());
     }
     ensure!(
@@ -408,7 +448,7 @@ extern "C" fn stopping(_: libc::c_int) {
     STOP.store(true, Ordering::Relaxed);
 }
 
-fn check_stop() -> Result<()> {
+pub(super) fn check_stop() -> Result<()> {
     if STOP.load(Ordering::Relaxed) {
         bail!("Counting stopped.");
     }
@@ -495,34 +535,49 @@ fn run_worker(project: &Path, record: &Path, work: &Work) -> Result<()> {
     event(project, "begin", "", terminal.as_deref().unwrap_or(""))?;
     let approved_tools = &work.plan.tools;
     let reference = &work.plan.reference;
+    let single_cell = reference.reference.index == ReadsIndex::SingleCell;
+    let tools = tools::for_reads(single_cell);
     stage(project, "installing_tools", "")?;
-    let _tools = tools::ensure_installed(
-        &work.environment,
-        record,
-        approved_tools.state != ReadsToolsState::Ready,
-        || {
-            check_stop()?;
-            plan::check_disk(
-                &work.environment,
-                "Read-counting tools",
-                approved_tools
-                    .installed_bytes
-                    .saturating_mul(2)
-                    .saturating_add(approved_tools.download_bytes),
-            )?;
-            Ok(())
-        },
-    )
-    .map_err(|error| {
-        if approved_tools.state == ReadsToolsState::Ready
-            && let Some(tool) = tools::first_missing(&work.environment)
-        {
-            return failure::Reported(failure::missing_tool(tool)).into();
-        }
-        error
-    })?;
+    let _tools = tools
+        .ensure_installed(
+            &work.environment,
+            record,
+            approved_tools.state != ReadsToolsState::Ready,
+            || {
+                check_stop()?;
+                let now = tools.plan(&work.environment);
+                ensure!(
+                    now.download_bytes <= approved_tools.download_bytes
+                        && now.installed_bytes <= approved_tools.installed_bytes
+                        && (now.state != ReadsToolsState::NeedsRepair
+                            || approved_tools.state == ReadsToolsState::NeedsRepair),
+                    "The tools have changed. Review the setup again."
+                );
+                plan::check_disk(
+                    &work.environment,
+                    "Read-counting tools",
+                    approved_tools
+                        .installed_bytes
+                        .saturating_mul(2)
+                        .saturating_add(approved_tools.download_bytes),
+                )?;
+                Ok(())
+            },
+        )
+        .map_err(|error| {
+            if approved_tools.state == ReadsToolsState::Ready
+                && let Some(tool) = tools.first_missing(&work.environment)
+            {
+                return failure::Reported(failure::missing_tool(tool)).into();
+            }
+            error
+        })?;
     check_stop()?;
-    let salmon = Path::new(&approved_tools.folder).join("bin/salmon");
+    let salmon = Path::new(&approved_tools.folder).join(if single_cell {
+        "bin/simpleaf"
+    } else {
+        "bin/salmon"
+    });
     stage(project, "waiting_for_reference", "")?;
     let _reference = reference::prepare_approved(
         reference,
@@ -567,7 +622,10 @@ fn run_prepared(project: &Path, work: &Work, salmon: &Path) -> Result<()> {
         fs::read_to_string(project.join(READS_SCRIPT))? == work.plan.script,
         "The reviewed script has changed. Restore it before continuing."
     );
-    if !quick_check(project, work, salmon)? {
+    if work.plan.reference.reference.index == ReadsIndex::SingleCell {
+        return single_cell::run(project, work, salmon);
+    }
+    if !quick_check(project, work, salmon, None)? {
         return Ok(());
     }
     let mut child = Command::new("/bin/bash")
@@ -698,9 +756,10 @@ pub(super) fn destination(project: &Path, name: &str) -> PathBuf {
 
 pub(super) fn complete(project: &Path, sample: &str) -> bool {
     let at = destination(project, sample);
-    at.join("complete").is_file()
+    (at.join("complete").is_file()
         && at.join("salmon/quant.sf").is_file()
-        && at.join("hashes.tsv").is_file()
+        && at.join("hashes.tsv").is_file())
+        || single_cell::is_complete(project, sample)
 }
 
 fn sources(analysis: &GuidedAnalysis) -> HashMap<&str, &str> {
@@ -712,7 +771,12 @@ fn sources(analysis: &GuidedAnalysis) -> HashMap<&str, &str> {
         .collect()
 }
 
-fn quick_check(project: &Path, work: &Work, salmon: &Path) -> Result<bool> {
+fn quick_check(
+    project: &Path,
+    work: &Work,
+    salmon: &Path,
+    cell_probe: Option<&cells::kit::Probe<'_>>,
+) -> Result<bool> {
     let analysis = guided::read(project)?;
     let (_, index) = reference::parts(&work.plan.reference.reference)?;
     let probe = check::Probe {
@@ -744,17 +808,27 @@ fn quick_check(project: &Path, work: &Work, salmon: &Path) -> Result<bool> {
         }
         check_stop()?;
         event(project, "check_sample", &sample.name, "")?;
-        println!("Checking the first million reads of {}.", sample.name);
+        if cell_probe.is_some() {
+            println!("Checking the first 100,000 read pairs of {}.", sample.name);
+        } else {
+            println!("Checking the first million reads of {}.", sample.name);
+        }
         let at = project.join(OUT).join("work").join(&sample.name);
         plain_dir(&at)?;
         let scratch = tempfile::tempdir_in(&at)?;
         let result = checksums
             .verify(project, sample, &probe.sources, &check_stop)
-            .and_then(|()| probe.sample(sample, scratch.path(), &check_stop));
+            .and_then(|()| match cell_probe {
+                Some(cell) => cell.sample(sample, scratch.path(), &probe.sources, &check_stop),
+                None => probe
+                    .sample(sample, scratch.path(), &check_stop)
+                    .map(|result| (result, None)),
+            });
         drop(scratch);
         let _ = fs::remove_dir(&at);
         match result {
-            Ok(result) => {
+            Ok((result, problem)) => {
+                problems.extend(problem);
                 event(
                     project,
                     "checked_sample",
@@ -794,11 +868,28 @@ fn quick_check(project: &Path, work: &Work, salmon: &Path) -> Result<bool> {
         "",
         &serde_json::to_string(&checksums.lists)?,
     )?;
-    problems.extend(check::warnings(
-        &checked,
-        &completed_libraries,
-        &work.plan.reference.reference,
-    ));
+    if cell_probe.is_some() {
+        let existing: std::collections::HashSet<_> = problems
+            .iter()
+            .filter_map(|issue| issue.sample.clone())
+            .collect();
+        let qualified: Vec<_> = checked
+            .into_iter()
+            .filter(|row| !existing.contains(&row.sample))
+            .collect();
+        problems.extend(check::warnings(
+            &qualified,
+            &[],
+            &work.plan.reference.reference,
+        ));
+        problems.extend(cells::kit::mixed(&qualified));
+    } else {
+        problems.extend(check::warnings(
+            &checked,
+            &completed_libraries,
+            &work.plan.reference.reference,
+        ));
+    }
     let pending = unresolved(
         work,
         &ReadsQuickCheck {
@@ -922,7 +1013,11 @@ fn record_read_quality(project: &Path, work: Option<&Work>) -> Result<ReadsQuali
     let rscript = work
         .map(|work| Path::new(&work.plan.tools.folder).join("bin/Rscript"))
         .filter(|path| crate::own_env::executable(path));
-    let quality = summary::measure(project, &samples, annotation.as_deref(), rscript.as_deref())?;
+    let quality = if analysis.kind == GuidedKind::SingleCell {
+        cells::quality::measure(project, &samples, rscript.as_deref())?
+    } else {
+        summary::measure(project, &samples, annotation.as_deref(), rscript.as_deref())?
+    };
     let _record = guided::record_lock(project)?;
     let mut analysis = guided::read(project)?;
     summary::record(&mut analysis, &quality)?;
@@ -932,12 +1027,19 @@ fn record_read_quality(project: &Path, work: Option<&Work>) -> Result<ReadsQuali
 
 pub(crate) fn read_quality(project: &Path) -> Result<Option<ReadsQuality>> {
     let analysis = guided::read(project)?;
-    if !analysis
-        .inputs
-        .iter()
-        .any(|input| input.file == READS_COUNTS)
-        || !project.join(READS_COUNTS).is_file()
-    {
+    let counted = if analysis.kind == GuidedKind::SingleCell {
+        analysis.reads.is_some()
+            && analysis.inputs.iter().any(|input| {
+                input.role == GuidedInputRole::CellRanger && project.join(&input.file).is_dir()
+            })
+    } else {
+        analysis
+            .inputs
+            .iter()
+            .any(|input| input.file == READS_COUNTS)
+            && project.join(READS_COUNTS).is_file()
+    };
+    if !counted {
         return Ok(None);
     }
     if let Some(mut quality) = summary::saved(&analysis) {
@@ -968,7 +1070,12 @@ fn sync_completed(
         if tracked.contains_key(&sample.name) || !complete(project, &sample.name) {
             continue;
         }
-        let text = fs::read_to_string(destination(project, &sample.name).join("hashes.tsv"))?;
+        let at = if single_cell::is_complete(project, &sample.name) {
+            single_cell::path(project, &sample.name)
+        } else {
+            destination(project, &sample.name)
+        };
+        let text = fs::read_to_string(at.join("hashes.tsv"))?;
         let files = sample.lanes.iter().flatten();
         let mut digests = Vec::new();
         for (expected, line) in files.zip(text.lines()) {
@@ -1011,7 +1118,9 @@ fn sync_completed(
             input.bytes = Some(**bytes);
         }
     }
-    if summed {
+    if analysis.kind == GuidedKind::SingleCell {
+        sync_cells(project, samples, tracked, summed, &mut analysis)?;
+    } else if summed {
         let path = project.join(READS_COUNTS);
         let checksum = guided::file_sha256(&path)?;
         let old = analysis
@@ -1072,6 +1181,79 @@ fn sync_completed(
         }
     }
     guided::save_record(project, &analysis)
+}
+
+fn sync_cells(
+    project: &Path,
+    samples: &[Sample],
+    tracked: &RecordedReads,
+    finished: bool,
+    analysis: &mut GuidedAnalysis,
+) -> Result<()> {
+    use crate::quick::cell_ranger;
+    for sample in samples
+        .iter()
+        .filter(|sample| tracked.contains_key(&sample.name))
+    {
+        let file = format!("{OUT}/{}/{}", sample.name, cells::matrix::FILTERED);
+        if analysis.inputs.iter().any(|input| input.file == file) {
+            continue;
+        }
+        let quality = single_cell::quality(project, &sample.name)?;
+        if let Some(selected) = analysis.reads.as_mut().and_then(|reads| {
+            reads
+                .selection
+                .samples
+                .iter_mut()
+                .find(|row| row.name == sample.name)
+        }) {
+            selected.kit = quality.cells.map(|metrics| metrics.kit);
+        }
+        let matrix = project.join(&file);
+        let parts =
+            cell_ranger::matrix_files(&matrix).context("The filtered counts are incomplete.")?;
+        analysis.inputs.push(GuidedInput {
+            role: GuidedInputRole::CellRanger,
+            source: file.clone(),
+            file,
+            bytes: Some(reference::bytes(&matrix)?),
+            sha256: cell_ranger::matrix_sha256(&matrix, Some(parts))?,
+            downloaded: None,
+            sample: Some(sample.name.clone()),
+        });
+        for step in analysis.steps.iter_mut().skip(3) {
+            if step.status != GuidedStatus::NotRun {
+                step.status = GuidedStatus::OutOfDate;
+            }
+        }
+    }
+    if finished
+        && let Some(step) = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == GuidedStepId::CountReads)
+    {
+        step.status = if tracked.len() == samples.len() {
+            GuidedStatus::Done
+        } else {
+            GuidedStatus::Warning
+        };
+        step.sentence = Some(format!(
+            "{} of {} libraries counted.",
+            tracked.len(),
+            samples.len()
+        ));
+        step.outputs = samples
+            .iter()
+            .filter(|sample| tracked.contains_key(&sample.name))
+            .flat_map(|sample| {
+                [cells::matrix::FILTERED, cells::matrix::RAW]
+                    .into_iter()
+                    .map(|matrix| format!("{OUT}/{}/{matrix}/matrix.mtx.gz", sample.name))
+            })
+            .collect();
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -1181,6 +1363,7 @@ fn read_progress(project: &Path) -> Result<Progress> {
                 let stage = match stage {
                     "trimming" => ReadsSampleStage::Trimming,
                     "counting" => ReadsSampleStage::Counting,
+                    "finding_cells" => ReadsSampleStage::FindingCells,
                     "done" => ReadsSampleStage::Done,
                     "failed" => ReadsSampleStage::Failed,
                     _ => continue,
@@ -1256,6 +1439,7 @@ fn read_progress(project: &Path) -> Result<Progress> {
 
 pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<ReadsRunState> {
     let analysis = guided::read(project)?;
+    let single_cell = analysis.kind == GuidedKind::SingleCell;
     let mut progress = read_progress(project)?;
     let running = terminal.is_some_and(|job| job.running);
     let work = has_work(project).then(|| work(project)).transpose()?;
@@ -1304,7 +1488,12 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         {
             continue;
         }
-        let at = destination(project, &sample.name);
+        let at = if single_cell {
+            single_cell::path(project, &sample.name)
+        } else {
+            destination(project, &sample.name)
+        };
+        let mut cell_quality = None;
         let (mut stage, message) = progress.samples.remove(&sample.name).unwrap_or_default();
         let info = if complete(project, &sample.name) {
             elapsed_sum += fs::read_to_string(at.join("complete"))
@@ -1313,12 +1502,19 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
                 .unwrap_or(0);
             completed += 1;
             stage = ReadsSampleStage::Done;
-            Some(summary::salmon_info(&at.join("salmon")))
+            if single_cell {
+                cell_quality = single_cell::quality(project, &sample.name).ok();
+                None
+            } else {
+                Some(summary::salmon_info(&at.join("salmon")))
+            }
         } else {
             if !running
                 && matches!(
                     stage,
-                    ReadsSampleStage::Trimming | ReadsSampleStage::Counting
+                    ReadsSampleStage::Trimming
+                        | ReadsSampleStage::Counting
+                        | ReadsSampleStage::FindingCells
                 )
             {
                 stage = ReadsSampleStage::Waiting;
@@ -1333,9 +1529,16 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
             stage,
             message: issue.map(|issue| issue.message.clone()).or(message),
             name: sample.name,
-            reads: info.as_ref().and_then(|meta| meta.num_processed),
-            percent_counted: info.as_ref().and_then(|meta| meta.percent_mapped),
+            reads: cell_quality
+                .as_ref()
+                .and_then(|row| row.reads)
+                .or_else(|| info.as_ref().and_then(|meta| meta.num_processed)),
+            percent_counted: cell_quality
+                .as_ref()
+                .and_then(|row| row.percent_counted)
+                .or_else(|| info.as_ref().and_then(|meta| meta.percent_mapped)),
             library_type: info.as_ref().and_then(|meta| meta.library_type()),
+            cells: cell_quality.and_then(|row| row.cells),
         });
     }
     if progress.stage == ReadsStage::Stopped && progress.message.is_empty() {
@@ -1370,7 +1573,22 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         .iter()
         .any(|input| input.file == READS_COUNTS)
         && project.join(READS_COUNTS).is_file();
-    let assignment_samples = if counts {
+    let cells_ready = single_cell
+        && analysis.steps.iter().any(|step| {
+            step.id == GuidedStepId::CountReads
+                && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+        });
+    if cells_ready && work.is_none() && completed > 0 {
+        progress.stage = ReadsStage::Done;
+    }
+    let assignment_samples = if cells_ready {
+        analysis
+            .inputs
+            .iter()
+            .filter(|input| input.role == GuidedInputRole::CellRanger)
+            .filter_map(|input| input.sample.clone())
+            .collect()
+    } else if counts {
         let mut header = String::new();
         let _ = std::io::BufRead::read_line(
             &mut std::io::BufReader::new(File::open(project.join(READS_COUNTS))?),
@@ -1390,6 +1608,7 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         && progress.stage != ReadsStage::Done
         && (progress.quick.stage != ReadsCheckStage::Paused || progress.quick.problems.is_empty());
     Ok(ReadsRunState {
+        single_cell,
         stage: progress.stage,
         terminal: terminal.map(|job| job.id.clone()),
         started_at: progress.started_at,
@@ -1410,7 +1629,7 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         quick_check: progress.quick,
         failures: progress.failures,
         assignment_samples,
-        assignments_wait_for_counts: !counts,
+        assignments_wait_for_counts: !counts && !cells_ready,
         partial: progress.partial && progress.stage == ReadsStage::Failed,
         left_out: work
             .iter()
@@ -1488,7 +1707,9 @@ fn discard_active_sample(project: &Path) -> Result<()> {
     for (name, (stage, _)) in progress.samples {
         if matches!(
             stage,
-            ReadsSampleStage::Trimming | ReadsSampleStage::Counting
+            ReadsSampleStage::Trimming
+                | ReadsSampleStage::Counting
+                | ReadsSampleStage::FindingCells
         ) && !complete(project, &name)
         {
             discard(project, &name)?;
@@ -1526,6 +1747,12 @@ fn notice(
     let total = state.samples.len();
     let label = if done == 1 { "sample" } else { "samples" };
     let partial = state.partial;
+    let cells: usize = state
+        .samples
+        .iter()
+        .filter_map(|row| row.cells.as_ref())
+        .map(|row| row.called)
+        .sum();
     let reason = state
         .failures
         .iter()
@@ -1535,6 +1762,11 @@ fn notice(
         .map(|f| f.message.clone())
         .unwrap_or_else(|| "Finished samples are kept.".into());
     let (kind, title, body) = match state.stage {
+        ReadsStage::Done if cells > 0 => (
+            ReadsNoticeKind::Ready,
+            format!("cells ready, {done} {label}, {cells} cells"),
+            format!("Counting finished in {}.", duration(state.elapsed_seconds)),
+        ),
         ReadsStage::Done => (
             ReadsNoticeKind::Ready,
             format!("counts ready, {done} {label}"),

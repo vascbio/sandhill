@@ -1,0 +1,30 @@
+{
+  "platforms": {
+    "osx-arm64": {
+      "download_bytes": 31271560,
+      "installed_bytes": 190000000,
+      "packages": [
+        "bioconda/osx-arm64/alevin-fry-0.19.0-hf8f1f16_0.conda#68e678bc5d33889d90fb7d0c23bc2f30",
+        "bioconda/osx-arm64/piscem-0.25.0-ha012041_0.conda#94779aca1388b6d222124a50acb7bfc7",
+        "bioconda/osx-arm64/simpleaf-0.31.0-hf8f1f16_0.conda#c9e880105eb9be418f2e6fe9775756bb",
+        "conda-forge/noarch/pip-26.2.2-pyh145f28c_2.conda#48dd7d949a3d2106ed942dcd8f9ceb80",
+        "conda-forge/osx-arm64/libjemalloc-5.4.0-h6111c0a_0.conda#7bfbcca23e35a5ae76ee1ca558ae0637",
+        "conda-forge/osx-arm64/r-lattice-0.23_1-r45hb5b23e3_0.conda#1fc4bd557b6b79d07b26bfc41f75c5ea",
+        "conda-forge/osx-arm64/r-matrix-1.7_6-r45h3f89421_0.conda#8df378a3207b4361dc783d6892d57edc"
+      ]
+    },
+    "linux-64": {
+      "download_bytes": 35992086,
+      "installed_bytes": 220000000,
+      "packages": [
+        "bioconda/linux-64/alevin-fry-0.19.0-hd612981_0.conda#e690598f366bf151b068aac57ccbf5d5",
+        "bioconda/linux-64/piscem-0.25.0-h79c2db1_0.conda#dc3fc8f028bc88fff8940fdb19c4e2a1",
+        "bioconda/linux-64/simpleaf-0.31.0-hd612981_0.conda#c7dd40e439a94b03cff7ff05f9e8d349",
+        "conda-forge/linux-64/libjemalloc-5.4.0-hd2095e1_0.conda#989fe73411ca7a85ac4f691352c94f9b",
+        "conda-forge/linux-64/r-lattice-0.23_1-r45hddc5280_0.conda#902c7c607b9ab6500debac3acfc6b068",
+        "conda-forge/linux-64/r-matrix-1.7_6-r45h0e4624f_0.conda#4b74bbbc18d62c7c93a84c558372b983",
+        "conda-forge/noarch/pip-26.2.2-pyh145f28c_2.conda#48dd7d949a3d2106ed942dcd8f9ceb80"
+      ]
+    }
+  }
+}

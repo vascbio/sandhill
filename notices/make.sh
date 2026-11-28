@@ -32,4 +32,10 @@ tux="$repo/docs/design/ui/icons/vendor/simple-icons"
 printf '\n--------------------------------------------------------------------------------\n' >> "$out/sandhill-app.txt"
 cat "$tux/NOTICE.txt" "$tux/LICENSE" >> "$out/sandhill-app.txt"
 
+# The single-cell caller includes code ported from these sources.
+for licence in STAR-MIT.txt SimpleGoodTuring-BSD.txt; do
+    printf '\n--------------------------------------------------------------------------------\n' >> "$out/sandhilld.txt"
+    cat "$repo/notices/$licence" >> "$out/sandhilld.txt"
+done
+
 echo "notices written to $out"

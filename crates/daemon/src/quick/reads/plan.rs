@@ -7,14 +7,18 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    DiskStats, GuidedAnalysis, ReadsIndex, ReadsOptions, ReadsPlan, ReadsSpace, ReadsToolsState,
+    DiskStats, GuidedAnalysis, GuidedKind, ReadsIndex, ReadsKit, ReadsOptions, ReadsPlan,
+    ReadsSpace, ReadsToolsState,
 };
 
-use super::{reference, run, samples, tools};
+use super::{reference, reference::barcodes, run, samples, tools};
 
 const MIN_CORES: u32 = 4;
 const MIN_MEMORY: u64 = 16_000_000_000;
 const FULL_MEMORY: u64 = 32_000_000_000;
+// The corrected human index reached 17.1 GB across the builder's
+// processes. Leave room for the OS when building it on a new device.
+const CELL_BUILD_MEMORY: u64 = 24_000_000_000;
 const RESERVE: u64 = 20_000_000_000;
 const WORK_ROOM: u64 = 10_000_000_000;
 /// Apple's 64 GB Mac took about 71 seconds to aggregate one full set of genes.
@@ -59,8 +63,10 @@ pub(crate) fn prepare(
         .into_iter()
         .find(|program| crate::agents::find(program).is_some())
         .map(str::to_owned);
+    let single_cell = analysis.kind == GuidedKind::SingleCell;
+    let spec = tools::for_reads(single_cell);
     let environment = tools::environment()?;
-    let tools = tools::plan(&environment);
+    let tools = spec.plan(&environment);
     let counted = run::reference_fixed(project)?;
     let reference_root = if let Some(previous) = &approved
         && counted
@@ -73,7 +79,10 @@ pub(crate) fn prepare(
     } else {
         reference::root(record)?
     };
-    let index = if smaller {
+    let index = if single_cell {
+        ensure!(!smaller, "Single-cell reads use the exon and intron index.");
+        ReadsIndex::SingleCell
+    } else if smaller {
         ensure!(
             !counted || approved.as_ref().is_some_and(|previous| previous.reference.reference.index == ReadsIndex::Small),
             "Keep the original index after a sample has finished."
@@ -98,12 +107,12 @@ pub(crate) fn prepare(
             &reference_root,
             &reads.selection,
             index,
-            &super::tools::salmon_version(),
+            &super::tools::index_version(index),
         )?
     };
     let index = reference.reference.index;
     let mut problems = Vec::new();
-    if !super::tools::supported() {
+    if !spec.supported() {
         problems.push(
             "Read counting needs an Apple-silicon Mac or an Intel or AMD Linux device.".into(),
         );
@@ -113,10 +122,15 @@ pub(crate) fn prepare(
             "This device has {cores} cores. Counting reads needs at least {MIN_CORES}."
         ));
     }
+    let minimum_memory = if single_cell && !reference.ready {
+        CELL_BUILD_MEMORY
+    } else {
+        MIN_MEMORY
+    };
     let needed_memory = if index == ReadsIndex::Full {
         FULL_MEMORY
     } else {
-        MIN_MEMORY
+        minimum_memory
     };
     if memory.is_none_or(|memory| memory < needed_memory) {
         let text = memory.map_or_else(
@@ -138,9 +152,33 @@ pub(crate) fn prepare(
             reference_root.display()
         ));
     }
-    if tools.state != ReadsToolsState::Ready && !super::tools::can_install(&environment) {
+    if tools.state != ReadsToolsState::Ready && !spec.can_install(&environment) {
         problems.push("A different environment is using the sandhill-rnaseq folder.".into());
     }
+    if single_cell
+        && options
+            .expected_cells
+            .is_some_and(|n| !(1..=100_000).contains(&n))
+    {
+        problems.push("Enter between 1 and 100,000 cells loaded.".into());
+    }
+    let barcode_lists = if single_cell {
+        barcodes::plan(
+            &reference_root,
+            samples.iter().flat_map(|sample| {
+                sample
+                    .kit
+                    .map_or_else(|| Vec::from(ReadsKit::ALL), |kit| vec![kit])
+            }),
+        )
+    } else {
+        Vec::new()
+    };
+    let barcode_bytes: u64 = barcode_lists
+        .iter()
+        .filter(|list| !list.ready)
+        .map(|list| list.bytes)
+        .sum();
     // A broken FASTQ goes through the per-sample checks. Other samples
     // can still count, and the job can name the missing file.
     let sizes = reads
@@ -160,7 +198,7 @@ pub(crate) fn prepare(
     let total_reads = sizes
         .iter()
         .fold(0_u64, |sum, bytes| sum.saturating_add(*bytes));
-    let trims = if options.keep_trimmed {
+    let trims = if options.keep_trimmed || options.keep_mapping {
         total_reads
     } else {
         sizes.into_iter().max().unwrap_or(0)
@@ -176,8 +214,16 @@ pub(crate) fn prepare(
     let mut space = Disks::default();
     let results_reserve = space.add(
         project,
-        "Analysis and trimmed reads",
-        WORK_ROOM.saturating_add(trimmed_room(trims)),
+        if single_cell {
+            "Analysis and mapping files"
+        } else {
+            "Analysis and trimmed reads"
+        },
+        WORK_ROOM.saturating_add(if single_cell {
+            mapping_room(trims)
+        } else {
+            trimmed_room(trims)
+        }),
     )?;
     space.add(&environment, "Read-counting tools", tools_need)?;
     space.add(
@@ -186,25 +232,35 @@ pub(crate) fn prepare(
         reference
             .build_bytes
             .saturating_add(reference.download_bytes)
-            .saturating_add(reference.copy_bytes),
+            .saturating_add(reference.copy_bytes)
+            .saturating_add(barcode_bytes),
     )?;
     let space = space.finish();
     problems.extend(space.iter().filter(|disk| !disk.enough).map(disk_problem));
-    let script = run::script(
-        &samples,
-        analysis,
-        &tools,
-        &reference,
-        chosen_cores,
-        options.keep_trimmed,
-        results_reserve,
-    )?;
+    let script = if single_cell {
+        run::cell_script(&samples, &tools, &reference, chosen_cores, &barcode_lists)?
+    } else {
+        run::script(
+            &samples,
+            analysis,
+            &tools,
+            &reference,
+            chosen_cores,
+            options.keep_trimmed,
+            results_reserve,
+        )?
+    };
     let download_bytes = tools
         .download_bytes
-        .saturating_add(reference.download_bytes);
+        .saturating_add(reference.download_bytes)
+        .saturating_add(barcode_bytes);
     // The Mac measurement gives a starting point. Core counts and compressed
     // input size alone cannot predict throughput on another disk or CPU.
-    let seconds_per_gb = if index == ReadsIndex::Full { 300 } else { 210 };
+    let seconds_per_gb = match index {
+        ReadsIndex::SingleCell => 50,
+        ReadsIndex::Full => 300,
+        ReadsIndex::Small => 210,
+    };
     let expression_seconds = total_reads
         .saturating_mul(seconds_per_gb)
         .div_ceil(1_000_000_000)
@@ -214,7 +270,7 @@ pub(crate) fn prepare(
         reference
             .build_seconds
             .saturating_add(expression_seconds)
-            .saturating_add(SUMMING_SECONDS),
+            .saturating_add(if single_cell { 0 } else { SUMMING_SECONDS }),
     );
     Ok(ReadsPlan {
         review: None,
@@ -222,18 +278,24 @@ pub(crate) fn prepare(
         device_cores: cores,
         memory_bytes: memory,
         minimum_cores: MIN_CORES,
-        minimum_memory_bytes: MIN_MEMORY,
+        minimum_memory_bytes: minimum_memory,
         full_index_memory_bytes: FULL_MEMORY,
         cores_to_use: chosen_cores,
         scheduler,
         tools,
         reference,
+        barcode_lists,
         space,
         download_bytes,
         estimated_seconds,
         problems,
         script,
     })
+}
+
+// The PBMC run wrote 11.8 GB of temporary files from 5.55 GB of FASTQs.
+pub(super) fn mapping_room(bytes: u64) -> u64 {
+    bytes.saturating_mul(5).div_ceil(2)
 }
 
 pub(super) fn trimmed_room(bytes: u64) -> u64 {

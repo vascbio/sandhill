@@ -26,7 +26,7 @@ enum FastqError {
 }
 
 #[derive(Default)]
-struct Record([Vec<u8>; 4]);
+pub(super) struct Record([Vec<u8>; 4]);
 
 impl Record {
     fn read(&mut self, reader: &mut dyn BufRead) -> std::result::Result<bool, FastqError> {
@@ -71,6 +71,10 @@ impl Record {
             .unwrap_or(name)
     }
 
+    pub(super) fn bases(&self) -> &[u8] {
+        &self.0[1]
+    }
+
     fn write(&self, output: &mut impl Write) -> io::Result<()> {
         for field in &self.0 {
             output.write_all(field)?;
@@ -80,7 +84,7 @@ impl Record {
     }
 }
 
-fn input(path: &Path) -> io::Result<BufReader<Box<dyn Read>>> {
+pub(super) fn input(path: &Path) -> io::Result<BufReader<Box<dyn Read>>> {
     let file = File::open(path)?;
     let reader: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "gz") {
         Box::new(MultiGzDecoder::new(file))
@@ -90,7 +94,7 @@ fn input(path: &Path) -> io::Result<BufReader<Box<dyn Read>>> {
     Ok(BufReader::with_capacity(128 * 1024, reader))
 }
 
-fn record(
+pub(super) fn record(
     reader: &mut dyn BufRead,
     record: &mut Record,
     sample: &str,
@@ -113,16 +117,39 @@ fn origin<'a>(sources: &HashMap<&str, &'a str>, file: &'a str) -> &'a str {
     sources.get(file).copied().unwrap_or(file)
 }
 
-fn prefix(
+pub(super) fn prefix(
     project: &Path,
     sample: &Sample,
     sources: &HashMap<&str, &str>,
     first: &Path,
     second: Option<&Path>,
+    limit: u64,
     stop: &dyn Fn() -> Result<()>,
 ) -> Result<u64> {
     let mut out1 = BufWriter::new(File::create(first)?);
     let mut out2 = second.map(File::create).transpose()?.map(BufWriter::new);
+    let count = read_pairs(project, sample, sources, limit, stop, |r1, r2| {
+        r1.write(&mut out1)?;
+        if let (Some(r2), Some(output)) = (r2, &mut out2) {
+            r2.write(output)?;
+        }
+        Ok(())
+    })?;
+    out1.flush()?;
+    if let Some(mut out2) = out2 {
+        out2.flush()?;
+    }
+    Ok(count)
+}
+
+pub(super) fn read_pairs(
+    project: &Path,
+    sample: &Sample,
+    sources: &HashMap<&str, &str>,
+    limit: u64,
+    stop: &dyn Fn() -> Result<()>,
+    mut visit: impl FnMut(&Record, Option<&Record>) -> Result<()>,
+) -> Result<u64> {
     let mut r1 = Record::default();
     let mut r2 = Record::default();
     let mut count = 0;
@@ -147,42 +174,32 @@ fn prefix(
                 stop()?;
             }
             let has1 = record(&mut in1, &mut r1, &sample.name, path1, first_in_lane)?;
-            if let (Some((path2, in2)), Some(out2)) = (&mut in2, &mut out2) {
+            if let Some((path2, in2)) = &mut in2 {
                 let has2 = record(in2, &mut r2, &sample.name, path2, first_in_lane)?;
                 if has1 != has2 {
                     return Err(
                         failure::Reported(failure::pair(&sample.name, Some(path2), true)).into(),
                     );
                 }
-                if has2 {
-                    if r1.id() != r2.id() {
-                        return Err(failure::Reported(failure::pair(
-                            &sample.name,
-                            Some(path2),
-                            false,
-                        ))
-                        .into());
-                    }
-                    r2.write(out2)?;
+                if has2 && r1.id() != r2.id() {
+                    return Err(
+                        failure::Reported(failure::pair(&sample.name, Some(path2), false)).into(),
+                    );
                 }
             }
             if !has1 {
                 break;
             }
-            r1.write(&mut out1)?;
+            visit(&r1, in2.is_some().then_some(&r2))?;
             first_in_lane = false;
             count += 1;
-            if count == LIMIT {
+            if count == limit {
                 break;
             }
         }
-        if count == LIMIT {
+        if count == limit {
             break;
         }
-    }
-    out1.flush()?;
-    if let Some(mut out2) = out2 {
-        out2.flush()?;
     }
     Ok(count)
 }
@@ -210,6 +227,7 @@ impl Probe<'_> {
             &self.sources,
             &first,
             second.as_deref(),
+            LIMIT,
             stop,
         )?;
         let mut result = ReadsCheckedSample {
@@ -217,6 +235,7 @@ impl Probe<'_> {
             examined: count,
             percent_counted: 0.,
             library_type: None,
+            kit: None,
         };
         if count == 0 {
             let file = origin(&self.sources, &sample.lanes[0][0]);

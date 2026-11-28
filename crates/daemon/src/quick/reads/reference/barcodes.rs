@@ -1,0 +1,192 @@
+//! Device-wide barcode lists. Only the three reviewed, verified files are
+//! ever passed to simpleaf, and the shared lock protects them while in use.
+
+use std::fs::{self, File};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, Result, ensure};
+use sandhill_proto::{
+    ReadsAction, ReadsBarcodeList, ReadsFailureKind, ReadsKit, ReadsReferenceFile,
+    ReadsStoredBarcodeList, ReadsTransfer,
+};
+
+use super::{check_download, fetch, open_lock};
+use crate::quick::reads::{failure, run::plain_dir};
+
+pub(in crate::quick::reads) fn plan(
+    root: &Path,
+    kits: impl IntoIterator<Item = ReadsKit>,
+) -> Vec<ReadsBarcodeList> {
+    let kits: Vec<_> = kits.into_iter().collect();
+    ReadsKit::ALL
+        .into_iter()
+        .filter(|kit| kits.contains(kit))
+        .map(|kit| {
+            let (name, url, sha256, bytes) = match kit {
+                ReadsKit::TenxV2 => (
+                    "737K-august-2016",
+                    "https://umd.box.com/shared/static/jbs2wszgbj7k4ic2hass9ts6nhqkwq1p",
+                    "b0dda4b114d8fc7ea8def94fb472e6205c1831a72e3ac245ed13cc332d9f20d1",
+                    12_533_760,
+                ),
+                ReadsKit::TenxV3 => (
+                    "3M-february-2018",
+                    "https://umd.box.com/shared/static/vc9zd4qyjj581gvtolw5kj638wmg4f3s",
+                    "843a6f7038db8cb3c06f3dc21cc69d04139ffa10689780518d7a9e42dc2e819b",
+                    115_512_960,
+                ),
+                ReadsKit::TenxV4 => (
+                    "3M-3pgex-may-2023",
+                    "https://umd.box.com/shared/static/4a2q2lxngogaq4vkniptpu2gts5a38fb.txt",
+                    "62df04844ed0d1281b302f862ec0d005d3298fc169f507f68dd6e8d4cb5ccccd",
+                    125_337_600,
+                ),
+            };
+            let mut list = ReadsBarcodeList {
+                kit,
+                name: name.into(),
+                url: url.into(),
+                sha256: sha256.into(),
+                bytes,
+                ready: false,
+            };
+            let folder = root.join("barcodes");
+            list.ready = fs::symlink_metadata(&folder).is_ok_and(|meta| meta.is_dir())
+                && check_download(&path(root, &list), &reference_file(&list), &|| Ok(()))
+                    .unwrap_or(false);
+            list
+        })
+        .collect()
+}
+
+fn reference_file(list: &ReadsBarcodeList) -> ReadsReferenceFile {
+    ReadsReferenceFile {
+        name: format!("{}.txt", list.name),
+        url: list.url.clone(),
+        md5: String::new(),
+        bytes: list.bytes,
+        sha256: Some(list.sha256.clone()),
+        ready: list.ready,
+        input: None,
+        role: None,
+    }
+}
+
+pub(in crate::quick::reads) fn path(root: &Path, list: &ReadsBarcodeList) -> PathBuf {
+    root.join("barcodes").join(format!("{}.txt", list.name))
+}
+
+pub(in crate::quick::reads) fn prepare(
+    root: &Path,
+    reviewed: &[ReadsBarcodeList],
+    check: &dyn Fn() -> Result<()>,
+    mut progress: impl FnMut(ReadsTransfer) -> Result<()>,
+) -> Result<File> {
+    let pins = plan(root, reviewed.iter().map(|list| list.kit));
+    ensure!(
+        !pins.is_empty()
+            && pins.len() == reviewed.len()
+            && pins.iter().cloned().zip(reviewed).all(|(mut pin, seen)| {
+                pin.ready = seen.ready;
+                pin == *seen
+            }),
+        "Review the pinned barcode lists before counting."
+    );
+    ensure!(
+        root.canonicalize()? == root,
+        "The reference folder points to another location."
+    );
+    let folder = root.join("barcodes");
+    plain_dir(&folder)?;
+    let _transfer = loop {
+        check()?;
+        match open_lock(&folder.join(".download.lock"), false, false) {
+            Ok(lock) => break lock,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(200))
+            }
+            Err(error) => return Err(error.into()),
+        }
+    };
+    let use_lock = open_lock(&folder.join(".use.lock"), true, true)?;
+    let mut missing = Vec::new();
+    for list in reviewed {
+        if !check_download(&path(root, list), &reference_file(list), check)? {
+            ensure!(
+                !list.ready,
+                "The {} barcode list has changed since the review.",
+                list.kit.label()
+            );
+            missing.push(list);
+        }
+    }
+    let total: u64 = missing.iter().map(|list| list.bytes).sum();
+    if total != 0 {
+        crate::quick::reads::plan::check_disk(&folder, "10x barcode lists", total)?;
+    }
+    let agent = crate::quick::download::agent();
+    let mut done = 0;
+    for list in missing {
+        let file = reference_file(list);
+        println!("Getting 10x's barcode list for {}.", list.kit.label());
+        fetch(&agent, &file, &path(root, list), check, |bytes| {
+            progress(ReadsTransfer {
+                file: file.name.clone(),
+                bytes: done + bytes,
+                total_bytes: total,
+            })
+        })
+        .with_context(|| {
+            let label = list.kit.label();
+            failure::Reported(failure::issue(
+                ReadsFailureKind::BarcodeDownload,
+                None,
+                Some(&file.name),
+                format!("Couldn't get the {label} barcode list."),
+                "Try the download again.",
+                &[ReadsAction::TryAgain],
+            ))
+        })?;
+        done += list.bytes;
+    }
+    Ok(use_lock)
+}
+
+pub(super) fn stored(root: &Path) -> Vec<ReadsStoredBarcodeList> {
+    let folder = root.join("barcodes");
+    if !folder.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+        return Vec::new();
+    }
+    let in_use = open_lock(&folder.join(".use.lock"), false, false).is_err();
+    plan(root, ReadsKit::ALL)
+        .into_iter()
+        .filter_map(|list| {
+            Some(ReadsStoredBarcodeList {
+                folder: root.to_str()?.to_owned(),
+                bytes: super::file_size(&path(root, &list))?,
+                list,
+                in_use,
+            })
+        })
+        .collect()
+}
+
+pub(super) fn remove(root: &Path, kit: ReadsKit) -> Result<()> {
+    let folder = root.join("barcodes");
+    ensure!(
+        folder.canonicalize()? == folder && folder.symlink_metadata()?.is_dir(),
+        "The barcode list folder has moved."
+    );
+    let _lock = open_lock(&folder.join(".use.lock"), false, false)
+        .context("A read count is using the barcode lists.")?;
+    let list = plan(root, [kit]).pop().context("Unknown barcode list.")?;
+    let file = path(root, &list);
+    ensure!(
+        file.symlink_metadata()?.is_file(),
+        "The barcode list has moved."
+    );
+    fs::remove_file(file)?;
+    Ok(())
+}

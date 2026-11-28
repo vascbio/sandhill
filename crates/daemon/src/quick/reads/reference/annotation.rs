@@ -63,7 +63,7 @@ struct Annotation {
     transcripts: BTreeMap<String, Transcript>,
 }
 
-fn attribute<'a>(field: &'a str, key: &str) -> Option<&'a str> {
+pub(super) fn attribute<'a>(field: &'a str, key: &str) -> Option<&'a str> {
     field.split(';').find_map(|attr| {
         let (name, value) = attr.trim().split_once(char::is_whitespace)?;
         if name != key {

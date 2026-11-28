@@ -23,7 +23,9 @@ use super::failure;
 use crate::quick::{download, install, record};
 
 mod annotation;
+pub(super) mod barcodes;
 mod catalog;
+mod cells;
 mod custom;
 pub(in crate::quick::reads) mod pipeline;
 pub(crate) mod transfer;
@@ -173,8 +175,12 @@ pub(super) fn writable(path: &Path) -> bool {
     unsafe { libc::access(dir.as_ptr(), libc::W_OK | libc::X_OK) == 0 }
 }
 
-fn key(index: ReadsIndex, salmon: &str) -> String {
-    format!("{}-salmon-{salmon}", index.name())
+fn key(index: ReadsIndex, version: &str) -> String {
+    if index == ReadsIndex::SingleCell {
+        format!("singlecell-piscem-{version}")
+    } else {
+        format!("{}-salmon-{version}", index.name())
+    }
 }
 
 fn official(
@@ -201,8 +207,8 @@ fn local_pins(root: &Path, reference: &ReadsReferenceUsed) -> Result<SourceRecei
     // A request may name a remote folder. Reconstruct the local destination
     // solely from the catalog and compare all the other metadata.
     ensure!(
-        reference.salmon_version == super::tools::salmon_version(),
-        "This reference uses a different Salmon version. Review the count again."
+        reference.salmon_version == super::tools::index_version(reference.index),
+        "This reference uses a different tool version. Review the count again."
     );
     let (local, files) = official(root, reference)?;
     let mut remote = reference.clone();
@@ -239,8 +245,13 @@ fn specification(
     let files = pins
         .files
         .into_iter()
-        .take(if index == ReadsIndex::Small { 2 } else { 3 })
-        .map(|f| ReadsReferenceFile {
+        .zip([Role::Transcripts, Role::Annotation, Role::Genome])
+        .filter(|(_, role)| match index {
+            ReadsIndex::Small => *role != Role::Genome,
+            ReadsIndex::Full => true,
+            ReadsIndex::SingleCell => *role != Role::Transcripts,
+        })
+        .map(|(f, role)| ReadsReferenceFile {
             name: f.name.into(),
             bytes: f.bytes,
             md5: f.md5.into(),
@@ -252,7 +263,7 @@ fn specification(
             ),
             ready: false,
             sha256: None,
-            role: None,
+            role: (index == ReadsIndex::SingleCell).then_some(role),
             input: None,
         })
         .collect();
@@ -367,6 +378,10 @@ pub(super) fn plan_selection(
     salmon: &str,
 ) -> Result<ReadsReferencePlan> {
     selection_name(selection)?;
+    ensure!(
+        index != ReadsIndex::SingleCell || selection.reference.is_none(),
+        "Choose the published human or mouse reference for single-cell reads."
+    );
     let (reference, files) = match &selection.reference {
         None => specification(root, selection.organism, index, salmon)?,
         Some(ReadsReferenceInput::Ensembl { species }) => ensembl(root, species, index, salmon)?,
@@ -425,6 +440,9 @@ pub(super) fn refresh(
         ReadsIndex::Full => {
             "The full index also uses the genome to identify reads from outside known transcripts."
         }
+        ReadsIndex::SingleCell => {
+            "The single-cell index includes exons and introns. Sandhill builds it once on this device."
+        }
     };
     let missing = |is_local| {
         files
@@ -462,6 +480,7 @@ fn build_cost(organism: ReadsOrganism, index: ReadsIndex) -> (u64, u64) {
         (ReadsOrganism::Mouse, ReadsIndex::Small) => (3_000_000_000, 8),
         (ReadsOrganism::Other, ReadsIndex::Small) => (5_000_000_000, 20),
         (_, ReadsIndex::Full) => (22_000_000_000, 186),
+        (_, ReadsIndex::SingleCell) => (45_000_000_000, 480),
     }
 }
 
@@ -484,7 +503,9 @@ fn sources(reference: &ReadsReferencePlan) -> Result<annotation::Inputs> {
     let (release, _) = parts(&reference.reference)?;
     let base = release.join("sources");
     let on_disk = |file: &ReadsReferenceFile| base.join(&file.name);
-    if reference.reference.origin.is_gencode() {
+    if reference.reference.origin.is_gencode()
+        && reference.reference.index != ReadsIndex::SingleCell
+    {
         return Ok(annotation::Inputs {
             annotation: on_disk(
                 reference
@@ -535,6 +556,8 @@ struct Receipt {
     index_identity: String,
     #[serde(default)]
     annotation_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    single_cell_tools: Vec<sandhill_proto::ReadsToolVersion>,
     bytes: u64,
     #[serde(default)]
     files: Vec<ReadsReferenceFile>,
@@ -573,12 +596,22 @@ fn receipt(folder: &Path) -> Result<Receipt> {
 
 fn matches_receipt(folder: &Path, saved: &Receipt) -> bool {
     record::directory_identity(&folder.join("index")).as_deref() == Some(&saved.index_identity)
-        && (saved.reference.origin.is_gencode()
+        && (saved.reference.origin.is_gencode() && saved.reference.index != ReadsIndex::SingleCell
             || saved.annotation_sha256.as_ref().is_some_and(|sha| {
-                super::super::guided::file_sha256(&folder.join(annotation::ANNOTATION))
-                    .as_ref()
-                    .is_ok_and(|actual| actual == sha)
+                super::super::guided::file_sha256(
+                    &folder.join(annotation_name(saved.reference.index)),
+                )
+                .as_ref()
+                .is_ok_and(|actual| actual == sha)
             }))
+}
+
+fn annotation_name(index: ReadsIndex) -> &'static str {
+    if index == ReadsIndex::SingleCell {
+        "filtered.gtf.gz"
+    } else {
+        annotation::ANNOTATION
+    }
 }
 
 fn file_size(path: &Path) -> Option<u64> {
@@ -789,7 +822,9 @@ fn fetch(
     if result.is_err() {
         let _ = fs::remove_file(part);
     }
-    let provider = if file.sha256.is_some() {
+    let provider = if file.url.starts_with("https://umd.box.com/") {
+        "the barcode list's host"
+    } else if file.sha256.is_some() {
         "Ensembl"
     } else {
         "GENCODE"
@@ -820,8 +855,9 @@ pub(super) fn prepare_approved(
         .parent()
         .context("The reference folder has moved.")?;
     ensure!(
-        reference.reference.salmon_version == super::tools::salmon_version(),
-        "The reviewed reference uses a different Salmon version."
+        reference.reference.salmon_version
+            == super::tools::index_version(reference.reference.index),
+        "The reviewed reference uses a different tool version."
     );
     check_pins(root, &reference.reference, &reference.files)?;
     prepare_with(reference, salmon, threads, true, check, &mut progress)
@@ -927,11 +963,12 @@ fn prepare_with(
     fs::create_dir(&build)?;
     let result = build_index(reference, salmon, threads, &build, check).and_then(|()| {
         let index = build.join("index");
-        let annotation_sha256 = if reference.reference.origin.is_gencode() {
+        let single_cell = reference.reference.index == ReadsIndex::SingleCell;
+        let annotation_sha256 = if reference.reference.origin.is_gencode() && !single_cell {
             None
         } else {
             Some(super::super::guided::file_sha256(
-                &build.join(annotation::ANNOTATION),
+                &build.join(annotation_name(reference.reference.index)),
             )?)
         };
         let saved = Receipt {
@@ -940,6 +977,11 @@ fn prepare_with(
             index_identity: record::directory_identity(&index)
                 .context("Couldn't identify the built index.")?,
             annotation_sha256,
+            single_cell_tools: if single_cell {
+                super::tools::cell_versions()
+            } else {
+                Vec::new()
+            },
             bytes: bytes(&index)?,
             files: reference
                 .files
@@ -1059,6 +1101,9 @@ fn fetch_sources(
 }
 
 pub(super) fn purpose(reference: &ReadsReferenceUsed) -> &'static str {
+    if reference.index == ReadsIndex::SingleCell {
+        return "Single-cell index and GENCODE reference";
+    }
     match reference.origin {
         ReadsReferenceOrigin::Gencode => "GENCODE reference",
         ReadsReferenceOrigin::Ensembl { .. } => "Ensembl reference",
@@ -1084,6 +1129,9 @@ fn build_index(
     check: &dyn Fn() -> Result<()>,
 ) -> Result<()> {
     let inputs = sources(reference)?;
+    if reference.reference.index == ReadsIndex::SingleCell {
+        return cells::build(reference, &inputs, salmon, threads, build, check);
+    }
     let gencode = reference.reference.origin.is_gencode();
     let transcript = if gencode {
         inputs.transcripts[0].clone()
@@ -1238,7 +1286,9 @@ pub(super) fn bytes(path: &Path) -> Result<u64> {
 
 pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
     let mut entries = Vec::new();
+    let mut barcode_lists = Vec::new();
     for root in all_roots(record)? {
+        barcode_lists.extend(barcodes::stored(&root));
         let Ok(releases) = fs::read_dir(root) else {
             continue;
         };
@@ -1332,7 +1382,22 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
     Ok(ReadsReferences {
         folder: root(record)?.to_string_lossy().into_owned(),
         entries,
+        barcode_lists,
     })
+}
+
+pub(crate) fn remove_barcode_list(
+    record: &Path,
+    folder: &str,
+    kit: sandhill_proto::ReadsKit,
+) -> Result<ReadsReferences> {
+    let root = Path::new(folder);
+    ensure!(
+        all_roots(record)?.contains(&root.to_path_buf()),
+        "Choose a barcode list from a managed reference folder."
+    );
+    barcodes::remove(root, kit)?;
+    list(record)
 }
 
 fn owned_sources(

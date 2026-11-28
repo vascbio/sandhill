@@ -146,7 +146,7 @@ fn excluded(file: ReadsFile, reason: &str) -> ReadsExcluded {
     }
 }
 
-pub(crate) fn find(root: &Path) -> Result<ReadsFound> {
+pub(crate) fn find(root: &Path, single_cell: bool) -> Result<ReadsFound> {
     ensure!(
         root.is_absolute(),
         "Choose a full path for the reads folder."
@@ -155,7 +155,7 @@ pub(crate) fn find(root: &Path) -> Result<ReadsFound> {
         .canonicalize()
         .context("Can't open the reads folder.")?;
     let mut files = Vec::new();
-    visit(&root, 2, &mut files)?;
+    visit(&root, if single_cell { 4 } else { 2 }, &mut files)?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     let mut groups = Bucket::new();
     let mut aside = Vec::new();
@@ -207,13 +207,23 @@ pub(crate) fn find(root: &Path) -> Result<ReadsFound> {
     for (parent, _) in groups.keys() {
         *folders.entry(parent.clone()).or_insert(0) += 1;
     }
-    let mut samples = Vec::new();
+    let mut samples = Vec::<ReadsSample>::new();
+    let mut libraries = BTreeMap::<String, usize>::new();
     for ((parent, stem), lanes) in groups {
         let folder_name = parent.file_name().and_then(|s| s.to_str());
         let base = match folder_name {
-            Some(folder) if parent != root && folders[&parent] == 1 => folder,
+            Some(folder) if !single_cell && parent != root && folders[&parent] == 1 => folder,
             _ => &stem,
         };
+        let run = single_cell
+            .then(|| {
+                parent
+                    .strip_prefix(&root)
+                    .unwrap_or(&parent)
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .filter(|path| !path.is_empty());
         let mut kept = Vec::new();
         for (lane, mut files) in lanes {
             files.sort_by_key(|(mate, _)| match mate {
@@ -226,21 +236,26 @@ pub(crate) fn find(root: &Path) -> Result<ReadsFound> {
                 let (_, read1) = files.pop().expect("first read");
                 kept.push(ReadsLane {
                     lane,
+                    run: run.clone(),
                     read1,
                     read2: Some(read2),
                 });
-            } else if matches!(files.as_slice(), [(Mate::Single, _)])
-                || (!paired && matches!(files.as_slice(), [(Mate::First, _)]))
+            } else if !single_cell
+                && (matches!(files.as_slice(), [(Mate::Single, _)])
+                    || (!paired && matches!(files.as_slice(), [(Mate::First, _)])))
             {
                 let (_, read1) = files.pop().expect("one read");
                 kept.push(ReadsLane {
                     lane,
+                    run: None,
                     read1,
                     read2: None,
                 });
             } else {
                 let reason = if files.len() > 1 {
                     "More than one file claims the same read in this lane."
+                } else if files[0].0 == Mate::Single {
+                    "A single-cell library needs matching R1 and R2 files."
                 } else if files[0].0 == Mate::Second {
                     "Read 2 has no matching read 1."
                 } else {
@@ -263,13 +278,23 @@ pub(crate) fn find(root: &Path) -> Result<ReadsFound> {
                 true
             });
         }
-        if !kept.is_empty() {
-            samples.push(ReadsSample {
-                name: unique(sample_name(base), &mut names),
-                included: true,
-                lanes: kept,
-            });
+        if kept.is_empty() {
+            continue;
         }
+        if single_cell {
+            if let Some(&at) = libraries.get(&stem) {
+                samples[at].lanes.extend(kept);
+                continue;
+            }
+            libraries.insert(stem.clone(), samples.len());
+        }
+        samples.push(ReadsSample {
+            name: unique(sample_name(base), &mut names),
+            included: true,
+            lanes: kept,
+            kit: None,
+            expected_cells: None,
+        });
     }
     let mut single = false;
     let mut paired = false;
@@ -315,7 +340,7 @@ fn file_at(path: &Path) -> Result<ReadsFile> {
     })
 }
 
-pub(super) fn validate(selection: &mut ReadsSelection) -> Result<()> {
+pub(super) fn validate(selection: &mut ReadsSelection, single_cell: bool) -> Result<()> {
     let mut names = HashSet::new();
     let mut sources = HashSet::new();
     ensure!(
@@ -343,6 +368,22 @@ pub(super) fn validate(selection: &mut ReadsSelection) -> Result<()> {
             .context("An included sample needs some reads.")?
             .read2
             .is_some();
+        if single_cell {
+            ensure!(paired, "{} needs both read 1 and read 2.", sample.name);
+            ensure!(
+                sample
+                    .expected_cells
+                    .is_none_or(|value| (1..=100_000).contains(&value)),
+                "Enter between 1 and 100,000 cells for {}.",
+                sample.name
+            );
+            ensure!(
+                !["logs", "report", "samples", "work", "read-quality"]
+                    .contains(&sample.name.to_ascii_lowercase().as_str()),
+                "Choose another name for {}.",
+                sample.name
+            );
+        }
         for lane in &mut sample.lanes {
             ensure!(
                 lane.read2.is_some() == paired,
@@ -367,7 +408,7 @@ pub(super) fn validate(selection: &mut ReadsSelection) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn read_sheet(path: &str) -> Result<ReadsSheet> {
+pub(crate) fn read_sheet(path: &str, single_cell: bool) -> Result<ReadsSheet> {
     let path = folder::table_path(path)?;
     let input = fs::File::open(&path)?;
     ensure!(
@@ -415,6 +456,13 @@ pub(crate) fn read_sheet(path: &str) -> Result<ReadsSheet> {
     ensure!(!rows.is_empty(), "The sample sheet has no samples.");
     if let Some(r1) = keys.iter().position(|key| key == "fastq_1") {
         let r2 = keys.iter().position(|key| key == "fastq_2");
+        ensure!(
+            !single_cell || r2.is_some(),
+            "Give the sheet a fastq_2 column."
+        );
+        let expected = single_cell
+            .then(|| keys.iter().position(|key| key == "expected_cells"))
+            .flatten();
         let parent = path.parent().context("No folder for the sample sheet.")?;
         let reads_at = |file: &str| file_at(&parent.join(file));
         let mut samples = Vec::<ReadsSample>::new();
@@ -426,17 +474,42 @@ pub(crate) fn read_sheet(path: &str) -> Result<ReadsSheet> {
                     name: unique(sample_name(&row[sample]), &mut used),
                     included: true,
                     lanes: Vec::new(),
+                    kit: None,
+                    expected_cells: None,
                 });
                 samples.len() - 1
             });
-            let lanes = &mut samples[at].lanes;
-            lanes.push(ReadsLane {
-                lane: (lanes.len() + 1).to_string(),
+            let entry = &mut samples[at];
+            if let Some(expected) = expected.filter(|&col| !row[col].is_empty()) {
+                let n: u32 = row[expected]
+                    .parse()
+                    .context("Cells loaded must be a whole number.")?;
+                ensure!(
+                    (1..=100_000).contains(&n),
+                    "Enter between 1 and 100,000 cells for {}.",
+                    entry.name
+                );
+                ensure!(
+                    entry.expected_cells.is_none_or(|prior| prior == n),
+                    "Use the same cells loaded for every row of {}.",
+                    entry.name
+                );
+                entry.expected_cells = Some(n);
+            }
+            let read2 = r2
+                .filter(|&i| !row[i].is_empty())
+                .map(|i| reads_at(&row[i]))
+                .transpose()?;
+            ensure!(
+                !single_cell || read2.is_some(),
+                "{} needs both read 1 and read 2.",
+                entry.name
+            );
+            entry.lanes.push(ReadsLane {
+                lane: (entry.lanes.len() + 1).to_string(),
+                run: None,
                 read1: reads_at(&row[r1])?,
-                read2: r2
-                    .filter(|&i| !row[i].is_empty())
-                    .map(|i| reads_at(&row[i]))
-                    .transpose()?,
+                read2,
             });
         }
         return Ok(ReadsSheet::NfCore { samples });
@@ -495,7 +568,7 @@ mod tests {
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
                 fs::write(path, b"reads").unwrap();
             }
-            let found = find(&root).unwrap();
+            let found = find(&root, false).unwrap();
             let relative = |file: &ReadsFile| {
                 Path::new(&file.path)
                     .strip_prefix(&root)
@@ -541,7 +614,8 @@ mod tests {
             "sample,fastq_1,fastq_2,strandedness\nKO,a1.fq,a2.fq,auto\nKO,a3.fq,a4.fq,auto\n",
         )
         .unwrap();
-        let ReadsSheet::NfCore { samples } = read_sheet(sheet.to_str().unwrap()).unwrap() else {
+        let ReadsSheet::NfCore { samples } = read_sheet(sheet.to_str().unwrap(), false).unwrap()
+        else {
             panic!()
         };
         assert_eq!(samples[0].name, "KO");
@@ -557,7 +631,7 @@ mod tests {
         let sheet = dir.path().join("groups.tsv");
         fs::write(&sheet, "condition\tsample\nbaseline\tKO\n").unwrap();
         assert_eq!(
-            read_sheet(sheet.to_str().unwrap()).unwrap(),
+            read_sheet(sheet.to_str().unwrap(), false).unwrap(),
             ReadsSheet::Conditions {
                 columns: vec!["condition".into()],
                 samples: vec!["KO".into()],

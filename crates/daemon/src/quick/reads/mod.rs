@@ -1,6 +1,7 @@
 //! Bulk RNA-seq from FASTQ files. The daemon owns the review and the record;
 //! a job owns the work so that it outlives a connection or daemon restart.
 
+mod cells;
 mod check;
 mod failure;
 pub(crate) mod find;
@@ -25,16 +26,33 @@ use sandhill_proto::{
 
 use super::{folder, guided};
 
-pub(crate) fn create(parent: &str, name: &str, mut selection: ReadsSelection) -> Result<PathBuf> {
+pub(crate) fn create(
+    parent: &str,
+    name: &str,
+    mut selection: ReadsSelection,
+    language: Option<GuidedLanguage>,
+) -> Result<PathBuf> {
+    let single_cell = language.is_some();
+    let kind = if single_cell {
+        GuidedKind::SingleCell
+    } else {
+        GuidedKind::BulkRnaseq
+    };
+    ensure!(
+        !single_cell
+            || (selection.organism != sandhill_proto::ReadsOrganism::Other
+                && selection.reference.is_none()),
+        "Choose human or mouse for counting single-cell reads."
+    );
     let organism = reference::selection_name(&selection)?;
-    find::validate(&mut selection)?;
+    find::validate(&mut selection, single_cell)?;
     guided::create_prepared(
-        GuidedKind::BulkRnaseq,
-        GuidedLanguage::R,
+        kind,
+        language.unwrap_or(GuidedLanguage::R),
         parent,
         name,
         |data| {
-            let inputs = link(data, &selection)?;
+            let inputs = link(data, &selection, single_cell)?;
             let card = QuickCard {
                 sources: inputs.iter().map(|file| file.source.clone()).collect(),
                 organism: Some(sandhill_proto::Known::found(organism)),
@@ -62,6 +80,13 @@ pub(crate) fn save_selection(
     let _lease = run::try_project_lock(project)?;
     let _record = guided::record_lock(project)?;
     let mut analysis = guided::read(project)?;
+    let single_cell = analysis.kind == GuidedKind::SingleCell;
+    ensure!(
+        !single_cell
+            || (selection.organism != sandhill_proto::ReadsOrganism::Other
+                && selection.reference.is_none()),
+        "Choose human or mouse for counting single-cell reads."
+    );
     let reads = analysis
         .reads
         .as_mut()
@@ -72,7 +97,7 @@ pub(crate) fn save_selection(
         "The samples are fixed after counting starts."
     );
     let organism = reference::selection_name(&selection)?;
-    find::validate(&mut selection)?;
+    find::validate(&mut selection, single_cell)?;
     let data = project.join("data");
     ensure!(
         fs::symlink_metadata(&data)?.is_dir(),
@@ -80,7 +105,7 @@ pub(crate) fn save_selection(
     );
     let sheet = data.join("reads.csv");
     let former = fs::read(&sheet)?;
-    let linked = link(&data, &selection)?;
+    let linked = link(&data, &selection, single_cell)?;
     let old = std::mem::replace(&mut analysis.inputs, linked);
     reads.selection = selection;
     if replace {
@@ -115,7 +140,7 @@ pub(crate) fn save_selection(
     Ok(analysis)
 }
 
-fn link(data: &Path, selection: &ReadsSelection) -> Result<Vec<GuidedInput>> {
+fn link(data: &Path, selection: &ReadsSelection, single_cell: bool) -> Result<Vec<GuidedInput>> {
     let group = uuid::Uuid::new_v4().simple().to_string();
     let reads = data.join("reads");
     if !reads.exists() {
@@ -125,7 +150,11 @@ fn link(data: &Path, selection: &ReadsSelection) -> Result<Vec<GuidedInput>> {
         fs::symlink_metadata(&reads)?.is_dir(),
         "The analysis reads folder has moved."
     );
-    let mut sheet = String::from("sample,fastq_1,fastq_2,strandedness\n");
+    let mut sheet = String::from(if single_cell {
+        "sample,fastq_1,fastq_2,expected_cells\n"
+    } else {
+        "sample,fastq_1,fastq_2,strandedness\n"
+    });
     let mut files = Vec::new();
     let result = (|| {
         for sample in selection.samples.iter().filter(|s| s.included) {
@@ -155,7 +184,15 @@ fn link(data: &Path, selection: &ReadsSelection) -> Result<Vec<GuidedInput>> {
                 // Relative to the sheet, so a project can move.
                 let [r1, r2] =
                     paths.map(|p| find::csv_field(p.strip_prefix("data/").unwrap_or(&p)));
-                writeln!(sheet, "{},{r1},{r2},auto", sample.name)?;
+                let value = if single_cell {
+                    sample
+                        .expected_cells
+                        .map(|n| n.to_string())
+                        .unwrap_or_default()
+                } else {
+                    "auto".into()
+                };
+                writeln!(sheet, "{},{r1},{r2},{value}", sample.name)?;
             }
         }
         if let Some(path) = &selection.sample_sheet {
@@ -194,6 +231,10 @@ fn link(data: &Path, selection: &ReadsSelection) -> Result<Vec<GuidedInput>> {
 pub(super) struct Sample {
     name: String,
     lanes: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kit: Option<sandhill_proto::ReadsKit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    expected_cells: Option<u32>,
 }
 
 pub(super) fn samples(project: &Path, analysis: &GuidedAnalysis) -> Result<Vec<Sample>> {
@@ -256,6 +297,8 @@ pub(super) fn samples(project: &Path, analysis: &GuidedAnalysis) -> Result<Vec<S
             Ok(Sample {
                 name: sample.name.clone(),
                 lanes,
+                kit: sample.kit,
+                expected_cells: sample.expected_cells,
             })
         })
         .collect()

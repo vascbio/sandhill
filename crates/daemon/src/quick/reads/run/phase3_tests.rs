@@ -46,7 +46,7 @@ fn a_custom_transcript_reference_counts_reads_with_its_own_gene_symbols() {
     let selection = ReadsSelection {
         organism: ReadsOrganism::Other,
         reference: Some(choice),
-        samples: super::super::find::find(&input.join("fastq"))
+        samples: super::super::find::find(&input.join("fastq"), false)
             .unwrap()
             .samples,
         sample_sheet: None,
@@ -55,6 +55,7 @@ fn a_custom_transcript_reference_counts_reads_with_its_own_gene_symbols() {
         root.to_str().unwrap(),
         "Custom reference fixture",
         selection.clone(),
+        None,
     )
     .unwrap();
     let plan = reference::plan_selection(
@@ -152,7 +153,7 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
         .unwrap();
     assert!(checked.problems.is_empty());
     assert_eq!(checked.genes, Some(36));
-    let mut samples = super::super::find::find(&Path::new(FIXTURE).join("fastq"))
+    let mut samples = super::super::find::find(&Path::new(FIXTURE).join("fastq"), false)
         .unwrap()
         .samples;
     samples.truncate(2);
@@ -166,6 +167,7 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     };
     let name: String = client
         .call(Call::CreateReads {
+            language: None,
             parent: root.to_string_lossy().into_owned(),
             name: "Study".into(),
             selection,

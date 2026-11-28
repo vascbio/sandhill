@@ -205,8 +205,34 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
         name = format!("{base} {suffix}");
     }
     let old_card = folder::card(project)?;
-    create_with_inputs(analysis.kind, language, parent, &name, |data| {
+    let reads = analysis.reads.clone();
+    let copy_counted = reads.is_some();
+    if copy_counted {
+        anyhow::ensure!(
+            analysis.inputs.iter().any(generated_cell_input),
+            "Finish counting at least one library before starting again."
+        );
+    }
+    let result = create_prepared(analysis.kind, language, parent, &name, |data| {
         for input in &analysis.inputs {
+            if copy_counted && generated_cell_input(input) {
+                continue;
+            }
+            if copy_counted && input.role == GuidedInputRole::Fastq {
+                // The stored counts are usable even if a sequencer disk
+                // has been disconnected since the job completed.
+                let source = inside(project, &input.file)?;
+                let dest = inside(
+                    data,
+                    input
+                        .file
+                        .strip_prefix("data/")
+                        .context("Invalid read path.")?,
+                )?;
+                fs::create_dir_all(dest.parent().context("Invalid read path.")?)?;
+                symlink(fs::read_link(source)?, dest)?;
+                continue;
+            }
             let relative = Path::new(&input.file)
                 .strip_prefix("data")?
                 .to_str()
@@ -240,16 +266,87 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
                 fs::copy(source, dest)?;
             }
         }
+        if copy_counted {
+            let dest = data.parent().context("Missing analysis folder.")?;
+            fs::copy(
+                project.join(sandhill_proto::READS_SHEET),
+                dest.join(sandhill_proto::READS_SHEET),
+            )?;
+            fs::copy(
+                project.join(sandhill_proto::READS_SCRIPT),
+                dest.join(sandhill_proto::READS_SCRIPT),
+            )?;
+            for input in analysis
+                .inputs
+                .iter()
+                .filter(|input| generated_cell_input(input))
+            {
+                let relative = Path::new(&input.file)
+                    .parent()
+                    .context("Invalid library folder.")?;
+                copy_counted_results(&project.join(relative), &dest.join(relative))?;
+            }
+            for step in analysis.steps.iter().take(3) {
+                for file in &step.outputs {
+                    let source = inside(project, file)?;
+                    let copy = inside(dest, file)?;
+                    if !copy.exists() {
+                        fs::create_dir_all(copy.parent().context("Invalid result folder.")?)?;
+                        fs::copy(source, copy)?;
+                    }
+                }
+            }
+        }
         Ok((
-            analysis.inputs,
+            analysis.inputs.clone(),
             QuickCard {
                 factors: old_card.factors,
                 organism: old_card.organism,
                 sources: old_card.sources,
                 ..Default::default()
             },
+            reads,
         ))
-    })
+    })?;
+    if copy_counted {
+        let mut fresh = read(&result)?;
+        fresh.steps[..3].clone_from_slice(&analysis.steps[..3]);
+        save_record(&result, &fresh)?;
+    }
+    Ok(result)
+}
+
+fn copy_counted_results(source: &Path, dest: &Path) -> Result<()> {
+    anyhow::ensure!(
+        source.symlink_metadata()?.is_dir(),
+        "A counted library folder has moved."
+    );
+    fs::create_dir_all(dest)?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            copy_counted_results(&entry.path(), &dest.join(entry.file_name()))?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), dest.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+fn generated_cell_input(input: &GuidedInput) -> bool {
+    if input.role != GuidedInputRole::CellRanger {
+        return false;
+    }
+    let mut parts = Path::new(&input.file).components();
+    use std::path::Component::Normal;
+    matches!(
+        (parts.next(), parts.next(), parts.next(), parts.next(), parts.next()),
+        (Some(Normal(results)), Some(Normal(reads)), Some(Normal(sample)), Some(Normal(matrix)), None)
+            if results == "results" && reads == "reads"
+                && Some(sample) == input.sample.as_deref().map(std::ffi::OsStr::new)
+                && matrix == "filtered_feature_bc_matrix"
+    )
 }
 
 /// The project's record.
@@ -287,7 +384,9 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
 /// A recorded input's link, not following symlinks in its parent path.
 /// Older analyses have regular files or folders here and need no Locate.
 pub(super) fn input_link(project: &Path, input: &GuidedInput) -> Result<Option<PathBuf>> {
-    if input.role == GuidedInputRole::Counts && sandhill_proto::generated_counts(&input.file) {
+    if (input.role == GuidedInputRole::Counts && sandhill_proto::generated_counts(&input.file))
+        || generated_cell_input(input)
+    {
         return Ok(None);
     }
     let at = inside(project, &input.file)?;

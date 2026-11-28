@@ -48,9 +48,12 @@ fn mouse_sample(folder: &Path) -> ReadsSample {
         }
     };
     ReadsSample {
+        kit: None,
+        expected_cells: None,
         name: "mouse".into(),
         included: true,
         lanes: vec![ReadsLane {
+            run: None,
             lane: String::new(),
             read1: make_mate(1),
             read2: Some(make_mate(2)),
@@ -88,8 +91,11 @@ pub(super) fn fixture_work(project: &Path, reference: ReadsReferencePlan, bin: &
     approve(
         project,
         ReadsPlan {
+            barcode_lists: Vec::new(),
             review: None,
             options: sandhill_proto::ReadsOptions {
+                expected_cells: None,
+                keep_mapping: false,
                 cores: Some(2),
                 keep_trimmed: true,
             },
@@ -141,7 +147,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
     let reference_lease =
         reference::prepare(&reference, &salmon, 2, &|| Ok(()), |_| Ok(())).unwrap();
     web.join().unwrap();
-    let mut found = super::super::find::find(&Path::new(FIXTURE).join("fastq"))
+    let mut found = super::super::find::find(&Path::new(FIXTURE).join("fastq"), false)
         .unwrap()
         .samples;
     let bad = root.join("cut-short_R2.fastq.gz");
@@ -176,6 +182,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
             samples: found,
             sample_sheet: None,
         },
+        None,
     )
     .unwrap();
     let bin = root.join("tools/bin");

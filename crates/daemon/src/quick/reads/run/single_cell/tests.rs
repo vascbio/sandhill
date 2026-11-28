@@ -1,0 +1,410 @@
+use super::*;
+use crate::quick::reads::reference::tests::tool;
+use crate::quick::reads::{create, find, samples};
+use crate::quick::test_common::tempdir;
+use sandhill_proto::{
+    GuidedInputRole, GuidedLanguage, ReadsKit, ReadsOptions, ReadsOrganism, ReadsReferenceRole,
+    ReadsSelection, ReadsToolsState,
+};
+
+const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/cells");
+
+#[test]
+fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
+    let Some((simpleaf, piscem, alevin)) = tool("simpleaf")
+        .zip(tool("piscem"))
+        .zip(tool("alevin-fry"))
+        .map(|((simpleaf, piscem), alevin)| (simpleaf, piscem, alevin))
+    else {
+        eprintln!(
+            "skipping single-cell FASTQ counting: simpleaf, piscem and alevin-fry are needed"
+        );
+        return;
+    };
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let fixture = Path::new(FIXTURE);
+    let found = find::find(&fixture.join("fastq"), true).unwrap();
+    assert_eq!(found.samples.len(), 7);
+    let lanes = found
+        .samples
+        .iter()
+        .find(|sample| sample.name == "Lanes")
+        .unwrap();
+    assert_eq!(lanes.lanes.len(), 2);
+    assert_eq!(lanes.lanes[0].run, lanes.lanes[1].run);
+    let runs = found
+        .samples
+        .iter()
+        .find(|sample| sample.name == "Runs")
+        .unwrap();
+    assert_eq!(runs.lanes.len(), 2);
+    assert_ne!(runs.lanes[0].run, runs.lanes[1].run);
+
+    let references = root.join("references");
+    let mut reference = reference::planned(
+        &references,
+        ReadsOrganism::Human,
+        sandhill_proto::ReadsIndex::SingleCell,
+        "fixture",
+    );
+    let (release, index) = reference::parts(&reference.reference).unwrap();
+    fs::create_dir_all(release.join("sources")).unwrap();
+    fs::write(release.join(".sandhill-reference"), "GENCODE").unwrap();
+    reference.files = [
+        ("genome.fa", ReadsReferenceRole::Genome),
+        ("genes.gtf", ReadsReferenceRole::Annotation),
+    ]
+    .into_iter()
+    .map(|(name, role)| {
+        let source = fixture.join(name);
+        fs::copy(&source, release.join("sources").join(name)).unwrap();
+        sandhill_proto::ReadsReferenceFile {
+            name: name.into(),
+            url: String::new(),
+            md5: String::new(),
+            bytes: fs::metadata(&source).unwrap().len(),
+            ready: true,
+            sha256: Some(guided::file_sha256(&source).unwrap()),
+            role: Some(role),
+            input: None,
+        }
+    })
+    .collect();
+
+    let bin = root.join("tools/bin");
+    fs::create_dir_all(&bin).unwrap();
+    use std::os::unix::fs::symlink;
+    for (name, program) in [
+        ("simpleaf", simpleaf),
+        ("piscem", piscem),
+        ("alevin-fry", alevin),
+    ] {
+        symlink(program, bin.join(name)).unwrap();
+    }
+    if let Some(program) = tool("Rscript") {
+        symlink(program, bin.join("Rscript")).unwrap();
+    }
+    let simpleaf = bin.join("simpleaf");
+    let _lease = reference::prepare(&reference, &simpleaf, 4, &|| Ok(()), |_| Ok(())).unwrap();
+    let genes = fs::read_to_string(index.join("index/genes.tsv")).unwrap();
+    assert_eq!(genes.lines().count(), 12);
+    assert!(genes.contains("MT-TEST"));
+    assert!(!genes.contains("Excluded"));
+    let mut filtered = String::new();
+    use std::io::Read as _;
+    flate2::read::MultiGzDecoder::new(File::open(index.join("filtered.gtf.gz")).unwrap())
+        .read_to_string(&mut filtered)
+        .unwrap();
+    assert!(!filtered.contains("ReadThrough"));
+
+    fs::create_dir_all(references.join("barcodes")).unwrap();
+    let barcode_lists: Vec<_> = [
+        ("v2", ReadsKit::TenxV2),
+        ("v3", ReadsKit::TenxV3),
+        ("v4", ReadsKit::TenxV4),
+    ]
+    .into_iter()
+    .map(|(label, kit)| {
+        let name = format!("barcodes-{label}");
+        let list = ReadsBarcodeList {
+            name: name.clone(),
+            kit,
+            url: String::new(),
+            sha256: String::new(),
+            bytes: 0,
+            ready: true,
+        };
+        fs::copy(
+            fixture.join(format!("{name}.txt")),
+            barcodes::path(&references, &list),
+        )
+        .unwrap();
+        list
+    })
+    .collect();
+    let lists: Vec<_> = barcode_lists
+        .iter()
+        .map(|list| {
+            kit::List::load(list.kit, barcodes::path(&references, list), &|| Ok(())).unwrap()
+        })
+        .collect();
+
+    let project = create(
+        root.to_str().unwrap(),
+        "Synthetic cells",
+        ReadsSelection {
+            organism: ReadsOrganism::Human,
+            samples: found.samples,
+            sample_sheet: None,
+            reference: None,
+        },
+        Some(GuidedLanguage::R),
+    )
+    .unwrap();
+    let analysis = guided::read(&project).unwrap();
+    assert_eq!(analysis.step_order().len(), 11);
+    let all = samples(&project, &analysis).unwrap();
+    for folder in [
+        ".sandhill/reads",
+        ".sandhill/reads/simpleaf",
+        "results/reads",
+        "results/reads/work",
+        "results/reads/logs",
+    ] {
+        plain_dir(&project.join(folder)).unwrap();
+    }
+    let home = project.join(".sandhill/reads/simpleaf");
+    let tools = ReadsToolsPlan {
+        name: "fixture tools".into(),
+        folder: bin.parent().unwrap().to_string_lossy().into_owned(),
+        tool: "Micromamba".into(),
+        state: ReadsToolsState::Ready,
+        packages: vec![],
+        download_bytes: 0,
+        installed_bytes: 0,
+        steps: vec![],
+    };
+    let mut plan = plan::prepare(
+        &project,
+        &analysis,
+        &root.join("installs.tsv"),
+        ReadsOptions {
+            expected_cells: Some(300),
+            ..Default::default()
+        },
+        false,
+    )
+    .unwrap();
+    plan.tools = tools;
+    plan.reference = reference;
+    plan.barcode_lists = barcode_lists;
+    plan.script = script(&all, &plan.tools, &plan.reference, 4, &plan.barcode_lists).unwrap();
+    plan.cores_to_use = 4;
+    super::super::approve(&project, plan).unwrap();
+    let mut work = super::super::work(&project).unwrap();
+    assert!(
+        cells::wait(script_command(&project).arg("setup"), &|| Ok(()))
+            .unwrap()
+            .success()
+    );
+    let (_, at) = reference::parts(&work.plan.reference.reference).unwrap();
+    let index = at.join("index");
+    let probe = kit::Probe {
+        project: &project,
+        simpleaf: &simpleaf,
+        index: &index,
+        home: &home,
+        lists: &lists,
+        threads: 4,
+    };
+    let sources = super::super::sources(&analysis);
+    use ReadsFailureKind::*;
+    for (name, expected_kit, expected_failure) in [
+        ("OldKit", Some(ReadsKit::TenxV2), None),
+        ("NewKit", Some(ReadsKit::TenxV4), None),
+        ("Swapped", None, Some(SwappedReads)),
+        ("Antibody", Some(ReadsKit::TenxV3), Some(GeneExpression)),
+    ] {
+        let sample = all.iter().find(|sample| sample.name == name).unwrap();
+        let scratch = tempfile::tempdir_in(&root).unwrap();
+        let (checked, failure) = probe
+            .sample(sample, scratch.path(), &sources, &|| Ok(()))
+            .unwrap();
+        assert_eq!(checked.kit.unwrap().kit, expected_kit, "{name}");
+        assert_eq!(failure.map(|issue| issue.kind), expected_failure, "{name}");
+    }
+    for name in ["OldKit", "NewKit", "Antibody", "Swapped"] {
+        work.leave_out.insert(
+            name.to_owned(),
+            "A separate kit check covered this fixture.".into(),
+        );
+    }
+
+    // One library is already published when the job is continued.
+    let lanes = all.iter().find(|sample| sample.name == "Lanes").unwrap();
+    let list = lists
+        .iter()
+        .find(|list| list.kit == ReadsKit::TenxV3)
+        .unwrap();
+    count(&project, &work, lanes, list, &sources, &index, 1_000_000).unwrap();
+    let stamp = path(&project, "Lanes").join("complete");
+    let modified = fs::metadata(&stamp).unwrap().modified().unwrap();
+    event(&project, "begin", "", "").unwrap();
+    let partial = run_checked(&project, &work, &simpleaf, &index, &home, &lists).unwrap_err();
+    assert!(partial.is::<failure::Partial>(), "{partial:#}");
+    assert_eq!(fs::metadata(stamp).unwrap().modified().unwrap(), modified);
+    assert!(is_complete(&project, "Runs"));
+    assert!(!is_complete(&project, "Truncated"));
+    let progress = read_progress(&project).unwrap();
+    assert!(progress.failures.iter().any(|issue| {
+        issue.sample.as_deref() == Some("Truncated") && issue.kind == DamagedFastq
+    }));
+    assert!(
+        fs::read_to_string(project.join(".sandhill/reads/progress.tsv"))
+            .unwrap()
+            .contains("finding_cells")
+    );
+    let analysis = guided::read(&project).unwrap();
+    assert_eq!(
+        analysis
+            .inputs
+            .iter()
+            .filter(|input| input.role == GuidedInputRole::CellRanger)
+            .count(),
+        2
+    );
+    let counts = path(&project, "Lanes").join(matrix::FILTERED);
+    assert_cells(&counts, fixture);
+    let raw = path(&project, "Lanes").join(matrix::RAW);
+    assert!(crate::quick::cell_ranger::reject_raw(&raw).is_err());
+    assert_eq!(gunzip(&raw.join("barcodes.tsv.gz")).lines().count(), 3300);
+    assert_eq!(
+        quality(&project, "Runs").unwrap().cells.unwrap().called,
+        300
+    );
+    let copied = guided::start_again(&project, GuidedLanguage::Python).unwrap();
+    assert_eq!(guided::read(&copied).unwrap().step_order().len(), 12);
+    assert_eq!(
+        fs::read(
+            path(&copied, "Lanes")
+                .join(matrix::FILTERED)
+                .join("matrix.mtx.gz")
+        )
+        .unwrap(),
+        fs::read(counts.join("matrix.mtx.gz")).unwrap()
+    );
+    assert!(!crate::quick::reads::run::has_work(&copied));
+    check_matrix_readers(&project, &copied);
+}
+
+fn check_matrix_readers(project: &Path, copied: &Path) {
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/quick");
+    let counts = path(project, "Lanes").join(matrix::FILTERED);
+    if let Some(r) = tool("Rscript").filter(|r| {
+        Command::new(r)
+            .args([
+                "--vanilla",
+                "-e",
+                "quit(status=if(requireNamespace('Matrix', quietly=TRUE)) 0 else 1)",
+            ])
+            .status()
+            .is_ok_and(|exit| exit.success())
+    }) {
+        let output = Command::new(r)
+            .args([
+                "--vanilla",
+                "-e",
+                r#"
+args <- commandArgs(trailingOnly=TRUE)
+source(args[1])
+reader <- environment(sandhill_quick)
+matrix <- reader$sc_mex(args[2])$counts
+stopifnot(identical(dim(matrix), c(12L,300L)), all(matrix@x == trunc(matrix@x)))
+if (requireNamespace("Seurat", quietly=TRUE) && requireNamespace("SeuratObject", quietly=TRUE)) {
+    found <- sandhill_quick(list(action="sc_read", samples=list(list(name="Lanes",path=args[2]))))
+    stopifnot(found$facts$samples[[1]]$cells == 300, found$facts$samples[[1]]$raw)
+} else {
+    message("skipping the R Guide step: Seurat and SeuratObject are needed")
+}
+"#,
+            ])
+            .arg(assets.join("quick.R"))
+            .arg(counts)
+            .current_dir(project)
+            .output()
+            .unwrap();
+        eprint!("{}", String::from_utf8_lossy(&output.stderr));
+        assert!(output.status.success());
+    } else {
+        eprintln!("skipping the R single-cell reader: Rscript and Matrix are needed");
+    }
+    let Some(python) = std::env::var_os("SANDHILL_TEST_CELL_PYTHON")
+        .map(PathBuf::from)
+        .filter(|python| python.is_file())
+    else {
+        eprintln!("skipping the Python single-cell reader: SANDHILL_TEST_CELL_PYTHON was not set");
+        return;
+    };
+    let output = Command::new(python)
+        .args([
+            "-I",
+            "-B",
+            "-c",
+            r#"
+import importlib.util
+import sys
+import numpy as np
+import pandas as pd
+import scanpy as sc
+spec = importlib.util.spec_from_file_location("guide", sys.argv[1])
+guide = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(guide)
+row, human, mouse = guide.sample_facts({"path": sys.argv[2], "name": "Lanes"}, sc, pd, np)
+assert row["cells"] == 300 and row["genes"] == 12 and row["raw"] and human and not mouse
+"#,
+        ])
+        .arg(assets.join("quick.py"))
+        .arg(path(copied, "Lanes").join(matrix::FILTERED))
+        .current_dir(copied)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn gunzip(path: &Path) -> String {
+    use std::io::Read as _;
+    let mut text = String::new();
+    flate2::read::MultiGzDecoder::new(File::open(path).unwrap())
+        .read_to_string(&mut text)
+        .unwrap();
+    text
+}
+
+fn assert_cells(counts: &Path, fixture: &Path) {
+    let barcodes = gunzip(&counts.join("barcodes.tsv.gz"));
+    let barcodes: Vec<_> = barcodes.lines().collect();
+    assert_eq!(barcodes.len(), 300);
+    let features = gunzip(&counts.join("features.tsv.gz"));
+    let features: Vec<_> = features
+        .lines()
+        .map(|row| row.split('\t').next().unwrap())
+        .collect();
+    let mut values = HashMap::new();
+    let file = gunzip(&counts.join("matrix.mtx.gz"));
+    let mut lines = file.lines();
+    assert_eq!(
+        lines.next().unwrap(),
+        "%%MatrixMarket matrix coordinate integer general"
+    );
+    lines.next().unwrap();
+    for row in lines {
+        let mut fields = row.split_whitespace();
+        let gene: usize = fields.next().unwrap().parse().unwrap();
+        let cell: usize = fields.next().unwrap().parse().unwrap();
+        let molecules: u64 = fields.next().unwrap().parse().unwrap();
+        assert!(
+            values
+                .insert((barcodes[cell - 1], features[gene - 1]), molecules)
+                .is_none()
+        );
+    }
+    let mut near = 0;
+    let mut tested = 0;
+    let expected = fs::read_to_string(fixture.join("expected.tsv")).unwrap();
+    for line in expected.lines().filter(|line| line.starts_with("Lanes\t")) {
+        let x = line.split('\t').collect::<Vec<_>>();
+        let value = values.get(&(x[1], x[2])).copied().unwrap_or(0);
+        let expected: u64 = x[3].parse().unwrap();
+        near += usize::from(value.abs_diff(expected) <= 1);
+        tested += 1;
+    }
+    assert!(
+        near * 100 >= 98 * tested,
+        "{near} matches among {tested} planted counts"
+    );
+}

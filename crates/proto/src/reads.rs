@@ -38,6 +38,8 @@ pub struct ReadsFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadsLane {
     pub lane: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
     pub read1: ReadsFile,
     pub read2: Option<ReadsFile>,
 }
@@ -53,6 +55,62 @@ pub struct ReadsSample {
     pub name: String,
     pub included: bool,
     pub lanes: Vec<ReadsLane>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kit: Option<ReadsKit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_cells: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsKit {
+    TenxV2,
+    TenxV3,
+    TenxV4,
+}
+
+impl ReadsKit {
+    pub const ALL: [Self; 3] = [Self::TenxV2, Self::TenxV3, Self::TenxV4];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TenxV2 => "10x 3′ v2",
+            Self::TenxV3 => "10x 3′ v3 / v3.1",
+            Self::TenxV4 => "10x 3′ v4",
+        }
+    }
+
+    pub fn chemistry(self) -> &'static str {
+        match self {
+            Self::TenxV2 => "10xv2",
+            Self::TenxV3 => "10xv3",
+            Self::TenxV4 => "10xv4-3p",
+        }
+    }
+
+    pub fn read1_letters(self) -> usize {
+        match self {
+            Self::TenxV2 => 26,
+            Self::TenxV3 | Self::TenxV4 => 28,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsBarcodeList {
+    pub kit: ReadsKit,
+    pub name: String,
+    pub url: String,
+    pub sha256: String,
+    pub bytes: u64,
+    pub ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsKitEvidence {
+    pub kit: Option<ReadsKit>,
+    pub read1_letters: usize,
+    pub percent_valid_barcodes: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,6 +221,7 @@ pub struct ReadsToolVersion {
 pub enum ReadsIndex {
     Small,
     Full,
+    SingleCell,
 }
 
 impl ReadsIndex {
@@ -170,6 +229,7 @@ impl ReadsIndex {
         match self {
             Self::Small => "small",
             Self::Full => "full",
+            Self::SingleCell => "single-cell",
         }
     }
 }
@@ -181,6 +241,7 @@ pub struct ReadsReferenceUsed {
     pub genome: String,
     pub index: ReadsIndex,
     pub folder: String,
+    /// The index builder version (Salmon or piscem).
     pub salmon_version: String,
     #[serde(default, skip_serializing_if = "ReadsReferenceOrigin::is_gencode")]
     pub origin: ReadsReferenceOrigin,
@@ -340,6 +401,16 @@ pub struct ReadsReferenceAnalysis {
 pub struct ReadsReferences {
     pub folder: String,
     pub entries: Vec<ReadsReferenceEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub barcode_lists: Vec<ReadsStoredBarcodeList>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsStoredBarcodeList {
+    pub folder: String,
+    pub list: ReadsBarcodeList,
+    pub bytes: u64,
+    pub in_use: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,6 +419,10 @@ pub struct ReadsOptions {
     pub cores: Option<u32>,
     #[serde(default)]
     pub keep_trimmed: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_mapping: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_cells: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -379,6 +454,12 @@ pub struct ReadsToolsPlan {
     pub download_bytes: u64,
     pub installed_bytes: u64,
     pub steps: Vec<SetupStep>,
+}
+
+impl ReadsToolsPlan {
+    pub fn is_single_cell(&self) -> bool {
+        self.packages.iter().any(|pin| pin.name == "simpleaf")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -417,6 +498,8 @@ pub struct ReadsPlan {
     pub scheduler: Option<String>,
     pub tools: ReadsToolsPlan,
     pub reference: ReadsReferencePlan,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub barcode_lists: Vec<ReadsBarcodeList>,
     pub space: Vec<ReadsSpace>,
     pub download_bytes: u64,
     pub estimated_seconds: Option<u64>,
@@ -448,6 +531,7 @@ pub enum ReadsSampleStage {
     Waiting,
     Trimming,
     Counting,
+    FindingCells,
     Done,
     Failed,
 }
@@ -460,6 +544,8 @@ pub struct ReadsSampleProgress {
     pub percent_counted: Option<f64>,
     pub library_type: Option<String>,
     pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cells: Option<ReadsCellMetrics>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -472,6 +558,8 @@ pub struct ReadsTransfer {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ReadsRunState {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub single_cell: bool,
     pub stage: ReadsStage,
     pub terminal: Option<String>,
     pub started_at: Option<u64>,
@@ -529,6 +617,8 @@ pub struct ReadsCheckedSample {
     pub examined: u64,
     pub percent_counted: f64,
     pub library_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kit: Option<ReadsKitEvidence>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -561,6 +651,11 @@ pub enum ReadsFailureKind {
     ReferenceInput,
     LowMapping,
     LibraryType,
+    Kit,
+    SwappedReads,
+    ShortRead,
+    GeneExpression,
+    BarcodeDownload,
     Restarted,
     RStopped,
     Multiqc,
@@ -582,6 +677,8 @@ pub enum ReadsAction {
     DownloadAndSend,
     ChangeReferenceFolder,
     ChangeOrganism,
+    ChooseKit,
+    SwapReads,
     GoOn,
     Run,
 }
@@ -666,6 +763,21 @@ pub struct ReadsQualitySample {
     /// (1 is even).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coverage_bias: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cells: Option<ReadsCellMetrics>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsCellMetrics {
+    pub kit: ReadsKit,
+    pub called: usize,
+    pub median_genes: Option<f64>,
+    pub median_molecules: Option<f64>,
+    pub mean_reads: Option<f64>,
+    pub percent_valid_barcodes: f64,
+    pub percent_reads_in_cells: Option<f64>,
+    pub percent_saturation: Option<f64>,
+    pub clear_cliff: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -674,6 +786,7 @@ pub enum ReadsRoute {
     #[default]
     Quick,
     Pipeline,
+    SingleCell,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -687,6 +800,10 @@ pub enum ReadsQualityCheckKind {
     Aligned,
     /// The full pipeline: reads landing between genes.
     Intergenic,
+    ValidBarcodes,
+    ReadsInCells,
+    CellCount,
+    CellCliff,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
