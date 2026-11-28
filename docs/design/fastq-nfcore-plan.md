@@ -831,6 +831,20 @@ pinned commit, or seen with Nextflow 26.10.7 on this Mac:
   Galore's, Picard, RSeQC, Qualimap, Salmon) rather than MultiQC's data
   tables, whose names change between MultiQC releases; Trim Galore's
   report is read with nf-core's own patterns.
-- **Not tried:** nf-core's stub run (it needs the network; it runs when
-  asked, `SANDHILL_NFCORE_STUB=1`), Docker's steps on Stop, real
-  container systems, a real STAR index, real sizes and times.
+- **nf-core's own stub run** (Juanjose allowed it on 2026-11-28; run in
+  the test folder from the pinned commit's code, offline once its two
+  plugins were downloaded): nf-core's checks first refused the sheet,
+  because an input path may have no space (`^\S+\.csv$`) and analyses are
+  often named with spaces; the genome and GTF have the same rule. Now
+  `params.yaml` names a link without spaces when the analysis's path has
+  one, and a reference folder with a space is a problem in the review.
+  With that, nf-core accepted Sandhill's sheet, parameters and limits and
+  started 14 steps (preparing the reference, merging lanes, its file
+  check, FastQC). It stopped at Trim Galore: from 3.28.0 each step asks
+  its tool for its version even in a stub run, so a stub run doesn't go
+  through without a container system or the tools. GitHub's hourly limit
+  for fetches without signing in was reached after four fetches of the
+  pipeline; a server can meet it too, and it reads as a fetch to try
+  again.
+- **Not tried:** Docker's steps on Stop, real container systems, a real
+  STAR index, real sizes and times.

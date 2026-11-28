@@ -6,6 +6,8 @@
 //! needs the network and runs only when `SANDHILL_NFCORE_STUB=1` too; with
 //! `SANDHILL_NFCORE_STUB_HOME` its download is kept in that folder, and
 //! `SANDHILL_NFCORE_STUB_OFFLINE=1` then runs it without the network.
+//! `SANDHILL_NFCORE_STUB_SOURCE` names a local copy of the pinned commit
+//! to run instead of fetching it (GitHub limits fetches without signing in).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -334,11 +336,28 @@ fn nf_cores_stub_run_accepts_sandhills_files() {
         gz.finish().unwrap();
     }
     let home = std::env::var_os("SANDHILL_NFCORE_STUB_HOME").map(PathBuf::from);
+    let source = std::env::var_os("SANDHILL_NFCORE_STUB_SOURCE").map(PathBuf::from);
     let offline = std::env::var_os("SANDHILL_NFCORE_STUB_OFFLINE").is_some();
     let mut work = approve(&root, &project, &prefix, |text| {
         text.lines()
             .filter(|line| !line.contains("APPTAINER") && !line.starts_with("scratch="))
             .map(|line| line.replace("  -profile apptainer \\", "  -stub \\"))
+            .filter(|line| source.is_none() || !line.starts_with("  -r "))
+            .map(|line| match &source {
+                Some(source) => line.replace(
+                    " run nf-core/rnaseq \\",
+                    &format!(
+                        " run {} \\",
+                        crate::agents::shell_quote(&source.to_string_lossy())
+                    ),
+                ),
+                None => line,
+            })
+            // Only the system's own programs: never the person's tools.
+            .map(|line| match line.as_str() {
+                "set -euo pipefail" => format!("{line}\nexport PATH=/usr/bin:/bin"),
+                _ => line,
+            })
             .map(|line| match &home {
                 Some(home) if line.starts_with("export NXF_HOME=") => format!(
                     "export NXF_HOME={}{}",
@@ -364,9 +383,29 @@ fn nf_cores_stub_run_accepts_sandhills_files() {
         matches!(state.stage, PipelineStage::Done | PipelineStage::Failed),
         "{state:#?}"
     );
+    // nf-core checks the parameters and the sheet before any step runs:
+    // steps in the trace mean it accepted Sandhill's files and limits.
     let rows = trace_rows(&project);
     assert!(
-        rows.iter().any(|row| row.process.ends_with(":STAR_ALIGN")),
-        "nf-core accepted the sheet and parameters and reached the alignments: {state:#?}"
+        !rows.is_empty(),
+        "nf-core accepted Sandhill's sheet, parameters and limits: {state:#?}"
     );
+    // From 3.28.0 each step asks its tool for its version even in a stub
+    // run, so without a container system the run stops at the first tool
+    // that isn't installed; with every tool there, it reaches the end.
+    if state.stage == PipelineStage::Failed {
+        let issue = &state.failures[0];
+        let log =
+            fs::read_to_string(issue.step_log.as_deref().unwrap_or_default()).unwrap_or_default();
+        let output = issue
+            .step_log
+            .as_deref()
+            .and_then(|path| Path::new(path).parent())
+            .map(|dir| fs::read_to_string(dir.join(".command.out")).unwrap_or_default())
+            .unwrap_or_default();
+        assert!(
+            issue.kind == PipelineFailureKind::StepFailed,
+            "only a step without its tool stops a stub run: {state:#?}\n{log}{output}"
+        );
+    }
 }
