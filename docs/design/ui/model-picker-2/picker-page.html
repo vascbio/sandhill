@@ -130,7 +130,7 @@
     <span class="gx-eyebrow">AI pane · the model pill’s popup</span>
     <h1>Model and thinking effort: one slider per model</h1>
     <p class="gx-lede">Every model is a row with its own thinking-effort slider, as on <a href="https://www.cssscript.com/animated-model-picker/">the page you liked</a>: one click on a dot picks the model and how hard it thinks. Drawn at real size in Sandhill’s look; the switch by the title shows it in light.</p>
-    <div class="gx-chips"><span class="gx-chip"><b>1</b> design</span><span class="gx-chip">Codex: <b>10</b> models</span><span class="gx-chip"><b>17</b> pictures, <b>1</b> live</span><span class="gx-chip"><b>2</b> questions</span></div>
+    <div class="gx-chips"><span class="gx-chip"><b>1</b> design</span><span class="gx-chip">Codex: <b>10</b> models</span><span class="gx-chip"><b>21</b> pictures, <b>1</b> live</span><span class="gx-chip"><b>2</b> questions</span></div>
   </header>
 
   <h2>How it works</h2>
@@ -145,6 +145,7 @@
     <li><b>The dots are that model’s levels</b>, the lightest on the left and the strongest on the right, all tracks the same length: three, four, five or six dots, whatever the agent reports. A model without levels says so where its dots would be.</li>
     <li><b>Your model has a raised fill</b> up to its level, with a round knob, and the level’s name at the end of its row (“Medium”). There is no check: the fill is the mark. At the strongest level the fill turns warm, as it does today.</li>
     <li><b>Point at a dot</b> and the end of its row names that level. <b>Click it</b> and Sandhill picks that model at that level: the fill slides there and the popup closes. Clicking a model’s <b>name</b> picks it at the same level, or at its usual level when it doesn’t have that one.</li>
+    <li><b>Drag</b> along a row to slide its level; drag onto another row to move the fill there; letting go picks it and closes the popup.</li>
     <li><b>Each agent is a group</b> under its mark and name, in alphabetical order. An agent with more than five models shows your starred ones, the chosen one and the one it starts with (“Default”), in its own order; the rest are under <b>More models</b>, with their number. Claude Code has four, so all of them show.</li>
     <li><b>“Thinking effort”</b> stands once over the dots, so you know what they are.</li>
   </ul>
@@ -232,10 +233,10 @@
 
   <h2>What this changes in the settled decisions</h2>
   <ul>
-    <li><b>The model and effort popup</b> (agents, “Model and effort pickers”, direction B of this morning): the models list beside the chosen model’s levels becomes one list of rows, each with its own dots; 380 points wide and as tall as its rows, up to 440, then the list scrolls (was 380 × 360).</li>
+    <li><b>The model and effort popup</b> (agents, “Model and effort pickers”, direction B of this morning): the models list beside the chosen model’s levels becomes one list of rows, each with its own dots; 380 points wide and as tall as its rows, up to 440 (or the room above the message box, when that is less), then the list scrolls (was 380 × 360).</li>
     <li><b>Favorites is no longer a group of its own:</b> a starred model leads its agent’s group, so every model shows once. An agent with more than five models keeps the others under More models.</li>
     <li><b>The chosen model has no check:</b> its fill marks it, warm at the strongest level as today. Its level is named at the end of its row; any level is named while the pointer or the ring is on it.</li>
-    <li><b>Every pick closes the popup</b> (picking a model kept it open). Clicking a name picks that model at the same level, or its usual one.</li>
+    <li><b>Every pick closes the popup</b> (picking a model kept it open), 0.2 s later, once the fill has landed. Clicking a name picks that model at the same level, or its usual one; dragging along a row, or onto another, picks where you let go.</li>
     <li><b>Keys:</b> ↑↓ between models (they were within a column), ←→ along a model’s levels (they were between the two columns), Return picks the model and the level together and closes, Esc closes with nothing changed. Return before any arrow still closes it, the caret stays in the message box, Tab does nothing, “/model” opens it.</li>
     <li><b>The message box’s model pill</b> shows the level’s name in muted words after the model’s name (it was small bars), and the bars again when there is no room; its words change with a small rise and fade.</li>
     <li><b>Look:</b> the model popup’s exception (“the check alone”) becomes “the fill alone”. <b>Motion</b> gains the fill’s slide, its pour-in on opening, and the pill’s words; the levels’ 0.12 s fade goes.</li>
@@ -453,7 +454,7 @@ var MP2 = (function () {
   var host = document.getElementById('try');
   if (!host) return;
   var s, reduce = false, drag = null, swallowClick = false;
-  function reset() { s = MP2.st({}); s.shown = { kind: s.kind, model: s.model, effort: s.effort }; draw(); }
+  function reset() { s = MP2.st({}); s.shown = { kind: s.kind, model: s.model, effort: s.effort }; freeze(); draw(); }
   function moves() { return !reduce; }
   function freeze() { s.split = { codex: MP2.groupRows(s, 'codex').top, claude: MP2.groupRows(s, 'claude').top }; }
   function draw(opening) {
