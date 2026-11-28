@@ -700,3 +700,17 @@ Each with the choices, what each costs, and a recommendation.
      none if it qualifies.
    - A university cluster. Costs: waits for the cluster plan.
    - A rented cloud server for a day. Costs: money, and setting it up.
+
+## Juanjose's answers (2026-11-27)
+
+All nine as recommended, and the plan approved:
+
+1. **Where it's offered:** a second way inside Count the reads, on servers only, plus "Also Run the Full Pipeline…" after a quick count.
+2. **A server without a container system:** say an administrator must install Apptainer, Singularity or Docker, and offer the quick count; Sandhill installs none.
+3. **Route:** nf-core's defaults, unchanged.
+4. **STAR index:** built by the first full run with nf-core's own option, then kept in the reference folder and reused.
+5. **Alignments:** kept and listed with their size; "Delete the Alignments…" asked in their row.
+6. **Work folder:** inside the analysis folder, with Change… to another disk, remembered for that server.
+7. **Clusters with Slurm:** a plan of their own after phase 4.
+8. **Side by side:** one analysis, compared at the end of Read quality including the changed genes; the first count stays until "Use These Counts".
+9. **Phase 4's real data:** the lab server from phase 1, if it qualifies.
