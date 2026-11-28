@@ -121,7 +121,7 @@
   .allow { padding: 2px 12px 0; font-size: 12px; color: var(--muted); }
   /* The pill's words, frame by frame */
   .pframes { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px; background: var(--wall); border-radius: 12px; }
-  .pbox { position: relative; display: inline-block; width: 168px; height: 19px; }
+  .pbox { position: relative; display: inline-block; width: 180px; height: 19px; }
   .pbox .pw { position: absolute; left: 22px; top: 0; height: 19px; }
   .pbox .chev { position: absolute; right: 0; top: 4.5px; }
   /* Pictures side by side, wrapping; captions don't widen their picture */
@@ -142,7 +142,7 @@
     <span class="gx-eyebrow">AI pane · the model pill’s popup</span>
     <h1>Model picker: one agent per page, like the video</h1>
     <p class="gx-lede">Redrawn after <a href="https://www.cssscript.com/wp-content/uploads/2026/07/animated-model-picker.mp4?_=1">the video you liked</a>: the level names stand across the top, each model is a row of dots under them, and your model’s row fills in its own colour. Each agent has its own page, showing only the newest model of each family; older ones fold away. Drawn at real size in Sandhill’s look; the switch by the title shows it in light.</p>
-    <div class="gx-chips"><span class="gx-chip">Codex: <b>4</b> newest + <b>6</b> older</span><span class="gx-chip">Claude Code: <b>4</b> + <b>9</b></span><span class="gx-chip"><b>20</b> pictures, <b>1</b> live</span><span class="gx-chip"><b>2</b> questions</span></div>
+    <div class="gx-chips"><span class="gx-chip">Codex: <b>4</b> newest + <b>6</b> older</span><span class="gx-chip">Claude Code: <b>4</b> + <b>9</b></span><span class="gx-chip"><b>19</b> pictures, <b>1</b> live</span><span class="gx-chip"><b>2</b> questions</span></div>
   </header>
 
   <h2>How it works</h2>
@@ -193,7 +193,7 @@
   <gx-wide><div class="row2">
     <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-wide"></div></div><figcaption>Closed: the agent’s mark, the model’s name, its level in grey and a chevron, which flips while the popup is open.</figcaption></figure>
     <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-claude"></div></div><figcaption>Claude Code: “Opus 5.5 High”. The version stays now that older ones can be picked.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-narrow"></div></div><figcaption>In the narrowest AI pane (300 points) the level goes back to the small bars and the chevron gives its room to the name.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-narrow"></div></div><figcaption>In the narrowest AI pane (300 points) there is room only for the family, “Sol”, and the level as the small bars, without the chevron; the popup shows the rest.</figcaption></figure>
   </div></gx-wide>
 
   <h2>From the keyboard</h2>
@@ -464,10 +464,16 @@ var MP3 = (function () {
     }
     return '<div class="pop' + (s.stars ? ' wide' : '') + (s.opening ? ' opening' : '') + '"' + (s.popStyle ? ' style="' + s.popStyle + '"' : '') + '>' + inner + '</div>';
   }
+  /* Where there is no room, the family alone: "GPT-6.2-Sol" is "Sol", "Opus 5.5" is "Opus" (its name less the version and a leading maker's word) */
+  function famName(k, id) {
+    var l = label(k, id), sep = l.indexOf(' ') >= 0 ? ' ' : '-', w = l.split(/[- ]/).filter(function (x) { return !/^\d+(\.\d+)*$/.test(x); });
+    if (!parse(id)) return l;
+    return (w.length > 1 ? w.slice(1) : w).join(sep);
+  }
   /* The pill: the agent's mark, the model's name, its level in grey (the small bars when there is no room) and a chevron */
   function pillWords(p, narrow, anim) {
     var lv = levels(p.kind, p.model), i = lv.indexOf(p.effort);
-    var name = AG[p.kind].own ? 'Posit Assistant' : label(p.kind, p.model);
+    var name = AG[p.kind].own ? 'Posit Assistant' : narrow ? famName(p.kind, p.model) : label(p.kind, p.model);
     var tail = !lv.length || i < 0 || narrow ? '' : '<span class="plv">' + ename(p.effort) + '</span>';
     return '<span class="pw' + (anim ? ' ' + anim : '') + '"><span class="pn ell">' + name + '</span>' + tail + '</span>' + (narrow && lv.length && i >= 0 ? bars(i, lv.length) : '');
   }
@@ -489,7 +495,7 @@ var MP3 = (function () {
   function pillFrames() {
     var a = { kind: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, b = { kind: 'codex', model: 'gpt-6.2-astra', effort: 'medium' };
     function box(inner) {
-      return '<span class="pill" style="width:180px;justify-content:flex-start;overflow:hidden"><span class="pbox">' + ic('codex', 12, '', 'position:absolute;left:0;top:3.5px') + inner +
+      return '<span class="pill" style="width:192px;justify-content:flex-start;overflow:hidden"><span class="pbox">' + ic('codex', 12, '', 'position:absolute;left:0;top:3.5px') + inner +
         '<span class="chev" style="position:absolute;right:0;top:4.5px">' + ic('chevron.down', 10, '', 'transform:rotate(180deg)') + '</span></span></span>';
     }
     function words(p, style) { return pillWords(p, false, '').replace('<span class="pw', '<span style="' + style + '" class="pw'); }
