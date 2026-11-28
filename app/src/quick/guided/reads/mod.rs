@@ -18,7 +18,7 @@
 //!   Use These Counts (FASTQ phase 4b).
 
 pub mod banners;
-pub(super) mod cells;
+pub(crate) mod cells;
 pub mod check;
 pub mod compare;
 pub mod failures;
