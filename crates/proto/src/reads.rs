@@ -142,7 +142,7 @@ pub struct GuidedReads {
     pub counts: Option<String>,
     /// The full pipeline's record, once it has run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pipeline: Option<GuidedPipeline>,
+    pub pipeline: Option<Box<GuidedPipeline>>,
 }
 
 impl GuidedReads {

@@ -114,6 +114,7 @@ pub(crate) fn inside(project: &Path, work_folder: &Path) -> bool {
 /// marker naming the analysis, so Delete never touches another folder.
 pub(crate) fn prepare_work_folder(project: &Path, work_folder: &Path) -> Result<()> {
     if inside(project, work_folder) {
+        fs::create_dir_all(work_folder)?;
         return Ok(());
     }
     let parent = work_folder
@@ -132,6 +133,7 @@ pub(crate) fn prepare_work_folder(project: &Path, work_folder: &Path) -> Result<
         }
         Err(error) => return Err(error.into()),
     }
+    fs::create_dir_all(work_folder)?;
     Ok(())
 }
 

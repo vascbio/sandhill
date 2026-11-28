@@ -1,0 +1,2 @@
+### STAR   --runMode genomeGenerate
+versionGenome	2.7.4a

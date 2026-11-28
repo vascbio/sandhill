@@ -721,7 +721,7 @@ mod tests {
         assert_eq!(rows[0].exit, Some(0));
         assert_eq!(rows[0].peak_rss, Some(40_000_000_000));
         assert_eq!(rows[0].workdir.as_deref(), Some("/work/ab/123456abc"));
-        write!(file, "654321\t43\tNFCORE_RNASEQ:RNASEQ:MULTIQC\t-\tNFCORE_RNASEQ:RNASEQ:MULTIQC\tCACHED\t0\t1\t-\t-\t-\t-\t-\t1\t-\t-\t-\n").unwrap();
+        writeln!(file, "654321\t43\tNFCORE_RNASEQ:RNASEQ:MULTIQC\t-\tNFCORE_RNASEQ:RNASEQ:MULTIQC\tCACHED\t0\t1\t-\t-\t-\t-\t-\t1\t-\t-\t-").unwrap();
         file.set_modified(later).unwrap();
         let rows = reader.poll();
         assert_eq!(rows.len(), 1);

@@ -1,0 +1,12 @@
+## htsjdk.samtools.metrics.StringHeader
+# MarkDuplicates --INPUT SAMPLE.sorted.bam --OUTPUT SAMPLE.markdup.sorted.bam --METRICS_FILE SAMPLE.markdup.sorted.MarkDuplicates.metrics.txt
+## htsjdk.samtools.metrics.StringHeader
+# Started on: Sat Nov 28 10:30:00 UTC 2026
+
+## METRICS CLASS	picard.sam.DuplicationMetrics
+LIBRARY	UNPAIRED_READS_EXAMINED	READ_PAIRS_EXAMINED	SECONDARY_OR_SUPPLEMENTARY_RDS	UNMAPPED_READS	UNPAIRED_READ_DUPLICATES	READ_PAIR_DUPLICATES	READ_PAIR_OPTICAL_DUPLICATES	PERCENT_DUPLICATION	ESTIMATED_LIBRARY_SIZE
+Unknown Library	1200	27360000	1500000	0	300	12312000	20000	0.450002	21000000
+
+## HISTOGRAM	java.lang.Double
+BIN	CoverageMult
+1.0	1.0

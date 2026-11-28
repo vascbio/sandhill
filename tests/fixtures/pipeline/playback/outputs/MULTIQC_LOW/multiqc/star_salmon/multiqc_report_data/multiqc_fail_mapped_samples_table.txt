@@ -1,0 +1,2 @@
+Sample	percent_mapped	pass
+treated3	2.1	False

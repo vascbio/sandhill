@@ -52,6 +52,12 @@ struct Stopped;
 /// Writes the four files and the approved record. A new approval starts
 /// the run again from the start; Continue Counting keeps the approval.
 pub(crate) fn approve(project: &Path, plan: PipelinePlan) -> Result<()> {
+    let environment = NEXTFLOW.environment()?;
+    approve_with(project, plan, environment)
+}
+
+/// The same, with sandhill-nextflow's folder given.
+pub(super) fn approve_with(project: &Path, plan: PipelinePlan, environment: PathBuf) -> Result<()> {
     let _lock = try_lock(project)?;
     let analysis = guided::read(project)?;
     let samples = sheet_samples(project, &analysis, &Default::default())?;
@@ -67,7 +73,6 @@ pub(crate) fn approve(project: &Path, plan: PipelinePlan) -> Result<()> {
         .chosen
         .clone()
         .context("The full pipeline needs Apptainer, Singularity or Docker.")?;
-    let environment = NEXTFLOW.environment()?;
     let star = match plan.reference.star_index.state {
         PipelineStarIndexState::Kept => StarUse::Use {
             folder: plan.reference.star_index.folder.clone(),
@@ -221,7 +226,12 @@ pub fn worker(project: &Path, record: &Path, resume: bool) -> Result<()> {
 }
 
 /// Records how an attempt ended, when the run itself didn't.
-fn finish(project: &Path, work: &Work, error: Option<&anyhow::Error>, stop: &AtomicBool) {
+pub(super) fn finish(
+    project: &Path,
+    work: &Work,
+    error: Option<&anyhow::Error>,
+    stop: &AtomicBool,
+) {
     let progress = read_progress(project).unwrap_or_default();
     if matches!(
         progress.stage,
@@ -438,7 +448,7 @@ fn prepare_and_run(
         );
         held.push(index::usage_lease(Path::new(folder), true)?);
     }
-    run(project, work, resume, stop, Some(&found))
+    run(project, work, resume, stop, Some(&found), &Watch::default())
 }
 
 /// Switches the parameters to a STAR index another run kept meanwhile.
@@ -467,28 +477,20 @@ fn use_kept_index(project: &Path, work: &mut Work, folder: &Path) -> Result<()> 
     save_work(project, work)
 }
 
-/// How long between disk checks; tests shorten it.
-fn watch_every() -> Duration {
-    if cfg!(debug_assertions)
-        && let Some(ms) = std::env::var("SANDHILL_PIPELINE_TEST_WATCH_MS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-    {
-        return Duration::from_millis(ms);
-    }
-    Duration::from_secs(15)
+/// How the worker watches the work folder's disk.
+pub(crate) struct Watch {
+    pub every: Duration,
+    /// Tests raise the reserve; the run uses the settled one.
+    pub reserve: Option<u64>,
 }
 
-/// The reserve at which the run is stopped; tests raise it.
-fn reserve_for(total: u64) -> u64 {
-    if cfg!(debug_assertions)
-        && let Some(bytes) = std::env::var("SANDHILL_PIPELINE_TEST_RESERVE")
-            .ok()
-            .and_then(|v| v.parse().ok())
-    {
-        return bytes;
+impl Default for Watch {
+    fn default() -> Self {
+        Self {
+            every: Duration::from_secs(15),
+            reserve: None,
+        }
     }
-    reserve(total)
 }
 
 fn spawn_lines(child: &mut Child) -> mpsc::Receiver<String> {
@@ -533,6 +535,7 @@ pub(super) fn run(
     resume: bool,
     stop: &AtomicBool,
     found: Option<&sources::Sources>,
+    watch: &Watch,
 ) -> Result<()> {
     for file in &work.plan.files {
         let text = fs::read_to_string(project.join(&file.path)).unwrap_or_default();
@@ -577,7 +580,6 @@ pub(super) fn run(
     let mut last_watch = Instant::now() - Duration::from_secs(3600);
     let mut last_images = Instant::now() - Duration::from_secs(3600);
     let mut last_trace = Instant::now();
-    let watch = watch_every();
     let exit = loop {
         while let Ok(line) = lines.recv_timeout(Duration::from_millis(200)) {
             println!("{line}");
@@ -608,7 +610,7 @@ pub(super) fn run(
             let bytes = image_bytes(images);
             event(project, "images", "", &bytes.to_string())?;
         }
-        if disk_stop.is_none() && last_watch.elapsed() >= watch {
+        if disk_stop.is_none() && last_watch.elapsed() >= watch.every {
             last_watch = Instant::now();
             let at = work
                 .work_folder
@@ -617,7 +619,7 @@ pub(super) fn run(
                 .unwrap_or(project)
                 .to_path_buf();
             if let Some(disk) = crate::system::disk(&at)
-                && disk.available <= reserve_for(disk.total)
+                && disk.available <= watch.reserve.unwrap_or_else(|| reserve(disk.total))
             {
                 println!(
                     "Stopping: the disk with the work folder has {} left.",

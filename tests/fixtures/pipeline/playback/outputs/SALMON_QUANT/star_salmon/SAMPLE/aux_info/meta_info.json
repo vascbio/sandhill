@@ -1,0 +1,7 @@
+{
+  "salmon_version": "2.11.0",
+  "library_types": ["ISR"],
+  "num_processed": 30000000,
+  "num_mapped": 27900000,
+  "percent_mapped": 93.0
+}

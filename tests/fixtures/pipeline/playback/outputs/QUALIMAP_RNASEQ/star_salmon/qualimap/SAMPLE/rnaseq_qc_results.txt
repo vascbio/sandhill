@@ -1,0 +1,30 @@
+RNA-Seq QC report
+-----------------------------------
+
+>>>>>>> Input
+
+    bam file = SAMPLE.markdup.sorted.bam
+    gff file = genes.gtf
+    counting algorithm = uniquely-mapped-reads
+    protocol = strand-specific-reverse
+
+
+>>>>>>> Reads alignment
+
+    reads aligned (left/right) = 27,360,000 / 27,360,000
+    read pairs aligned  = 27,360,000
+
+
+>>>>>>> Reads genomic origin
+
+    exonic =  45,000,000 (82.24%)
+    intronic = 8,000,000 (14.62%)
+    intergenic = 1,720,000 (3.14%)
+    overlapping exon = 2,000,000 (3.66%)
+
+
+>>>>>>> Transcript coverage profile
+
+    5' bias = 0.61
+    3' bias = 0.58
+    5'-3' bias = 1.05

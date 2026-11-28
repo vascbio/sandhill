@@ -1,0 +1,12 @@
+
+SUMMARISING RUN PARAMETERS
+==========================
+Input filename: SAMPLE.fastq.gz
+Trimming mode: single-end
+Trim Galore version: 2.3.0
+
+RUN STATISTICS FOR INPUT FILE: SAMPLE.fastq.gz
+=============================================
+30123456 sequences processed in total
+Sequences removed because they became shorter than the length cutoff of 20 bp:	123456 (0.4%)
+

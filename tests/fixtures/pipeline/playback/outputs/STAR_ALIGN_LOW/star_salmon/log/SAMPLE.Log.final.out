@@ -1,0 +1,17 @@
+                                 Started job on |	Nov 28 10:00:00
+                             Started mapping on |	Nov 28 10:01:12
+                                    Finished on |	Nov 28 10:21:40
+       Mapping speed, Million of reads per hour |	87.95
+
+                          Number of input reads |	30000000
+                      Average input read length |	298
+                                    UNIQUE READS:
+                   Uniquely mapped reads number |	630000
+                        Uniquely mapped reads % |	2.10%
+                          Average mapped length |	296.12
+                       Number of splices: Total |	15012345
+                MULTI-MAPPING READS:
+        Number of reads mapped to multiple loci |	1200000
+             % of reads mapped to multiple loci |	4.00%
+        Number of reads mapped to too many loci |	15000
+             % of reads mapped to too many loci |	0.05%

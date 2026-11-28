@@ -100,7 +100,7 @@ pub(crate) fn hand_over(
             .reads
             .as_mut()
             .context("This analysis doesn't start from FASTQ.")?;
-        reads.pipeline = Some(GuidedPipeline {
+        reads.pipeline = Some(Box::new(GuidedPipeline {
             name: PIN.name.clone(),
             release: PIN.release.clone(),
             commit: PIN.commit.clone(),
@@ -113,7 +113,7 @@ pub(crate) fn hand_over(
             star_built_here: work.star == super::StarUse::Build,
             counts: Some(PIPELINE_COUNTS.into()),
             samples: samples.clone(),
-        });
+        }));
         let quick_in_use = reads
             .counts
             .as_deref()

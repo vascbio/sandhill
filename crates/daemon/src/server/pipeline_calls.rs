@@ -30,7 +30,7 @@ impl Daemon {
                     &crate::quick::guided::read(&project)?,
                     &record,
                     options,
-                    &plan::Device::here(),
+                    &plan::Device::here()?,
                     found,
                 )
             }
@@ -81,7 +81,7 @@ impl Daemon {
                     &crate::quick::guided::read(&project)?,
                     &record,
                     approved.options.clone(),
-                    &plan::Device::here(),
+                    &plan::Device::here()?,
                     approved.containers.clone(),
                 )?;
                 if !current.problems.is_empty() {

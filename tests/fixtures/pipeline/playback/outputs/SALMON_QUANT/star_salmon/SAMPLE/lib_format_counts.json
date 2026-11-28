@@ -1,0 +1,7 @@
+{
+  "read_files": "SAMPLE.Aligned.toTranscriptome.out.bam",
+  "expected_format": "ISR",
+  "compatible_fragment_ratio": 1.0,
+  "num_compatible_fragments": 27900000,
+  "num_assigned_fragments": 27900000
+}

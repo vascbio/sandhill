@@ -31,15 +31,18 @@ pub(crate) struct Device {
     pub memory: Option<u64>,
     /// Intel or AMD Linux.
     pub linux: bool,
+    /// sandhill-nextflow's folder in Sandhill's folder.
+    pub environment: PathBuf,
 }
 
 impl Device {
-    pub(crate) fn here() -> Self {
-        Self {
+    pub(crate) fn here() -> Result<Self> {
+        Ok(Self {
             cores: crate::system::cores(),
             memory: crate::system::memory().map(|memory| memory.total),
             linux: cfg!(all(target_os = "linux", target_arch = "x86_64")),
-        }
+            environment: NEXTFLOW.environment()?,
+        })
     }
 }
 
@@ -191,7 +194,7 @@ pub(crate) fn prepare(
         .chosen
         .as_ref()
         .map_or(PipelineContainerKind::Apptainer, |system| system.kind);
-    let environment = NEXTFLOW.environment()?;
+    let environment = device.environment.clone();
     let tools = NEXTFLOW.plan(&environment);
     if device.linux && tools.state != ReadsToolsState::Ready && !NEXTFLOW.can_install(&environment)
     {

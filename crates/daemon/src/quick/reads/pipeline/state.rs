@@ -357,12 +357,13 @@ pub(crate) fn state(
         let view = sample_view(&progress, &sample.name, &all, running);
         let numbers = measured.get(&sample.name);
         let mut stage = view.stage;
-        if progress.stage == PipelineStage::Done
-            && progress.handed_over.is_some()
-            && stage != Stage::Failed
-            && numbers.is_some_and(|n| n.counted)
-        {
-            stage = Stage::Done;
+        if progress.stage == PipelineStage::Done && progress.handed_over.is_some() {
+            // Handed over: a sample is done when nf-core's counts hold it.
+            stage = if numbers.is_some_and(|n| n.counted) {
+                Stage::Done
+            } else {
+                Stage::Failed
+            };
         }
         if stage == Stage::Done {
             completed += 1;

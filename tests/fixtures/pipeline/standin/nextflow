@@ -1,0 +1,136 @@
+#!/bin/bash
+# A stand-in for Nextflow running nf-core/rnaseq, for Sandhill's checks. It
+# plays back a run from a list of steps: Nextflow's plain log lines, its
+# trace rows (Sandhill's columns, as numbers) and nf-core's output files,
+# made by hand from nf-core's documented outputs until a real run exists.
+#
+# The launch folder's `standin-scenario` names the steps file (line 1) and
+# the folder of output templates (line 2). In a template, SAMPLE in a path
+# or text becomes the step's tag; `<step>@<sample>` folders win over
+# `<step>` ones. Steps: hash, process, tag, status, exit, attempt, seconds,
+# outputs. Status is COMPLETED, FAILED (nf-core's 'finish': the run ends
+# with an error once the step is done) or RETRY (failed with a note that
+# nf-core tries it again). It honours -resume, and stops on HUP or TERM.
+
+set -u
+work=""
+resume=no
+outdir=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -w) work="$2"; shift ;;
+    -resume) resume=yes ;;
+    -params-file)
+      outdir=$(sed -n 's/^outdir: "\(.*\)"$/\1/p' "$2")
+      shift ;;
+  esac
+  shift
+done
+[ -n "$work" ] && [ -n "$outdir" ] || { echo "ERROR ~ stand-in: missing -w or outdir" >&2; exit 2; }
+steps=$(sed -n 1p standin-scenario)
+templates=$(sed -n 2p standin-scenario)
+mkdir -p .nextflow "$work" "$outdir/pipeline_info"
+done_file=.nextflow/standin-done
+touch "$done_file"
+
+stopped() {
+  echo "WARN: Killing running tasks"
+  exit "$1"
+}
+trap 'stopped 129' HUP
+trap 'stopped 143' TERM
+
+echo "N E X T F L O W  ~  version 26.10.7"
+echo "Launching \`https://github.com/nf-core/rnaseq\` [stand_in] DSL2 - revision: f24c6c0e94 [3.28.0]"
+trace="$outdir/pipeline_info/execution_trace_$(date +%Y-%m-%d_%H-%M-%S)_$$.txt"
+printf 'task_id\thash\tnative_id\tprocess\ttag\tname\tstatus\texit\tattempt\tsubmit\tstart\tcomplete\tduration\trealtime\tcpus\tmemory\tpeak_rss\tworkdir\n' > "$trace"
+task=0
+
+row() { # hash process tag status exit attempt workdir
+  task=$((task + 1))
+  now="$(date +%s)000"
+  name="$2"
+  [ "$3" != "-" ] && name="$2 ($3)"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    "$task" "$1" "$((4000 + task))" "$2" "$3" "$name" "$4" "$5" "$6" \
+    "$now" "$now" "$now" 1200 1000 2 2147483648 1048576 "$7" >> "$trace"
+}
+
+label() { # process tag
+  if [ "$2" = "-" ]; then echo "$1"; else echo "$1 ($2)"; fi
+}
+
+copy_template() { # folder tag
+  [ -d "$1" ] || return 0
+  (cd "$1" && find . -type f) | while read -r file; do
+    target="$outdir/${file#./}"
+    target="${target//SAMPLE/$2}"
+    mkdir -p "$(dirname "$target")"
+    sed "s/SAMPLE/$2/g" "$1/$file" > "$target"
+  done
+}
+
+failed=""
+while IFS=$'\t' read -r hash process tag status code attempt seconds outputs; do
+  case "$hash" in ''|'#'*) continue ;; esac
+  dir="$work/${hash%%/*}/${hash#*/}0000000000000000000000000"
+  if [ "$resume" = yes ] && grep -qx "$hash" "$done_file"; then
+    echo "[$hash] Cached process > $(label "$process" "$tag")"
+    row "$hash" "$process" "$tag" CACHED 0 "$attempt" "$dir"
+    continue
+  fi
+  echo "[$hash] Submitted process > $(label "$process" "$tag")"
+  mkdir -p "$dir"
+  ticks=$(awk "BEGIN { print int($seconds * 10) }")
+  i=0
+  while [ "$i" -lt "$ticks" ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  case "$status" in
+    RETRY)
+      echo "oom-killer: STAR" > "$dir/.command.log"
+      row "$hash" "$process" "$tag" FAILED "$code" "$attempt" "$dir"
+      echo "[$hash] NOTE: Process \`$(label "$process" "$tag")\` terminated with an error exit status ($code) -- Execution is retried ($attempt)"
+      ;;
+    FAILED)
+      if [ "$code" = 137 ]; then
+        echo "Killed" > "$dir/.command.log"
+      else
+        echo "ERROR: the file check found a truncated record" > "$dir/.command.log"
+      fi
+      row "$hash" "$process" "$tag" FAILED "$code" "$attempt" "$dir"
+      failed="$process|$tag|$code|$dir"
+      ;;
+    *)
+      step="${process##*:}"
+      if [ "$outputs" != "-" ]; then
+        case "$outputs" in /*) base="$outputs" ;; *) base="$templates/$outputs" ;; esac
+        copy_template "$base" "$tag"
+        copy_template "$base@$tag" "$tag"
+      else
+        copy_template "$templates/$step" "$tag"
+        copy_template "$templates/$step@$tag" "$tag"
+      fi
+      if [ "$step" = STAR_GENOMEGENERATE ]; then
+        mkdir -p "$dir/star"
+        cp -R "$outdir/genome/index/star/." "$dir/star/"
+      fi
+      row "$hash" "$process" "$tag" COMPLETED 0 "$attempt" "$dir"
+      echo "$hash" >> "$done_file"
+      ;;
+  esac
+done < "$steps"
+
+if [ -n "$failed" ]; then
+  IFS='|' read -r process tag code dir <<< "$failed"
+  echo "ERROR ~ Error executing process > '$(label "$process" "$tag")'"
+  echo ""
+  echo "Caused by:"
+  echo "  Process \`$(label "$process" "$tag")\` terminated with an error exit status ($code)"
+  echo ""
+  echo "Work dir:"
+  echo "  $dir"
+  exit 1
+fi
+exit 0

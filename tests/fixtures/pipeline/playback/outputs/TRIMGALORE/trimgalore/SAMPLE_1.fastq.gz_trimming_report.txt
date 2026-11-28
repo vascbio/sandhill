@@ -1,0 +1,20 @@
+
+SUMMARISING RUN PARAMETERS
+==========================
+Input filename: SAMPLE_1.fastq.gz
+Trimming mode: paired-end
+Trim Galore version: 2.3.0
+Quality Phred score cutoff: 20
+Adapter sequence: 'AGATCGGAAGAGC' (Illumina TruSeq, Sanger iPCR; auto-detected)
+Minimum required sequence length for both reads before a sequence pair gets removed: 20 bp
+
+=== Summary ===
+
+Total reads processed:              30,123,456
+Reads with adapters:                10,241,975 (34.0%)
+Reads written (passing filters):    30,123,456 (100.0%)
+
+RUN STATISTICS FOR INPUT FILE: SAMPLE_1.fastq.gz
+=============================================
+30123456 sequences processed in total
+

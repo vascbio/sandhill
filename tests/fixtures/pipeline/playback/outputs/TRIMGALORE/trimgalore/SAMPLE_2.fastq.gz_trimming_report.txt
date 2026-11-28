@@ -1,0 +1,22 @@
+
+SUMMARISING RUN PARAMETERS
+==========================
+Input filename: SAMPLE_2.fastq.gz
+Trimming mode: paired-end
+Trim Galore version: 2.3.0
+Quality Phred score cutoff: 20
+Minimum required sequence length for both reads before a sequence pair gets removed: 20 bp
+
+=== Summary ===
+
+Total reads processed:              30,123,456
+Reads with adapters:                10,119,734 (33.6%)
+Reads written (passing filters):    30,123,456 (100.0%)
+
+RUN STATISTICS FOR INPUT FILE: SAMPLE_2.fastq.gz
+=============================================
+30123456 sequences processed in total
+
+Total number of sequences analysed for the sequence pair length validation: 30123456
+
+Number of sequence pairs removed because at least one read was shorter than the length cutoff (20 bp): 123456 (0.41%)
