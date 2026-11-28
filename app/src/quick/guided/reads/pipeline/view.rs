@@ -1,0 +1,1436 @@
+//! The full pipeline's pages and footers, drawn from plain values (the
+//! drawings' screens 1 to 5 in `docs/design/ui/fastq-nfcore/screens-page.html`)
+//! with phase 1's own pieces, so they sit beside the quick count's pages
+//! without a seam. What each button does comes from the caller, so every
+//! state is drawn in the tests without a window.
+
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    GuidedOutcome, PipelineContainerKind, PipelineDeleteKind, PipelineFailureKind,
+    PipelineRunState, PipelineSampleProgress, PipelineSampleStage, PipelineStage,
+    PipelineStepState, ReadsReferenceUsed, ReadsToolsState,
+};
+
+use super::words::{self, Button, Mark, RefLine};
+use super::{Asking, PipelineGuide, Way};
+use crate::icons::{icon, picture};
+use crate::look;
+use crate::quick::guided::reads::view::{
+    Act, act, cell, cell_text, footer_bar, mark_line, muted, ok_line, review_box, stop_row,
+    table_box, table_row, title, top,
+};
+use crate::quick::guided::reads::words::Device;
+use crate::quick::guided::view::{
+    GUIDE_PROSE, bold, column, look_at_note, prose, result_table, row, t, text_tile,
+};
+use crate::quick::single_cell::python::download::decimal_size;
+use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
+use crate::units::duration;
+use crate::welcome::widgets::{self, Kind};
+
+/// What the full pipeline's page shows.
+pub struct PipelinePage<'a> {
+    pub device: Device<'a>,
+    /// The organism as sentences name it: "human".
+    pub organism: String,
+    /// The samples ticked in Your reads.
+    pub samples: usize,
+    pub guide: &'a PipelineGuide,
+    /// The record holds the pipeline's counts.
+    pub finished: bool,
+    /// Change…'s Cores to use, as typed.
+    pub cores: Signal<String>,
+    /// How many genes the count table has, once read.
+    pub genes: Option<u64>,
+    /// Results beside their notes.
+    pub wide: bool,
+    /// Both counts: the pills, with the line beside them.
+    pub pills: Option<Option<String>>,
+    /// The way back to the quick count shows (one way, before it starts).
+    pub way_line: bool,
+    /// A second count beside a quick count in use.
+    pub second: bool,
+    /// Now, in Unix seconds, for how long a delete has run.
+    pub now: u64,
+    /// The library types' line, from Read quality's measurements.
+    pub library: Option<(bool, String)>,
+    /// The release, "nf-core/rnaseq" and "3.28.0".
+    pub release: (String, String),
+    /// The reference the run aligns to, once known.
+    pub reference: Option<ReadsReferenceUsed>,
+    /// The container system the run uses, for its failure's words.
+    pub container: Option<PipelineContainerKind>,
+    /// This run built the STAR index and Sandhill kept it.
+    pub star_built_here: bool,
+}
+
+/// What the full pipeline's buttons do.
+#[derive(Clone)]
+pub struct PipelineActions {
+    /// Use the Quick Count, Use the Full Pipeline…, and the pills.
+    pub way: Rc<dyn Fn(Way)>,
+    /// The footer's Set Up and Count: opens the review.
+    pub review: Act,
+    pub cancel_review: Act,
+    /// The review's verb.
+    pub start: Act,
+    pub files: Act,
+    pub allow: Rc<dyn Fn(bool)>,
+    /// Change… or Hide Choices.
+    pub change: Act,
+    pub apply: Act,
+    /// Change… where the work folder goes.
+    pub work_folder: Act,
+    /// Change… the reference folder.
+    pub reference_folder: Act,
+    pub space: Act,
+    pub stop_ask: Act,
+    pub stop_cancel: Act,
+    pub stop: Act,
+    /// Continue Counting, and Try Again.
+    pub resume: Act,
+    pub log: Act,
+    /// Show the Step's Log, with the log's path.
+    pub step_log: Rc<dyn Fn(String)>,
+    /// Delete the Alignments… or Delete the Work Folder…: asks in the row.
+    pub ask_delete: Rc<dyn Fn(PipelineDeleteKind)>,
+    /// Cancel in a row's question.
+    pub cancel_ask: Act,
+    /// The red Delete in the row.
+    pub delete: Act,
+    /// Leave Out a Sample…: picks the sample, then asks in the row.
+    pub pick_leave_out: Act,
+    pub leave_out: Act,
+    pub repair: Act,
+    pub organism: Act,
+    pub next: Act,
+    pub table: Act,
+}
+
+/// Where the run is, for the page and the footer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Not started: what will happen, Change…, the review.
+    Before,
+    Running,
+    /// Stopped or failed before the counts were handed over.
+    Stopped,
+    /// The counts are handed over.
+    Done,
+}
+
+pub fn phase(page: &PipelinePage) -> Phase {
+    let Some(state) = &page.guide.state else {
+        return if page.finished {
+            Phase::Done
+        } else {
+            Phase::Before
+        };
+    };
+    if words::running(state.stage) {
+        Phase::Running
+    } else if state.counts.is_some() || page.finished {
+        Phase::Done
+    } else if !words::started(state) {
+        Phase::Before
+    } else {
+        Phase::Stopped
+    }
+}
+
+/// A quiet line with its button at the right: the way lines, the work
+/// folder after a stop.
+pub(crate) fn line_button(text_: String, button: View) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .child(view().flex_1().min_w(px(0.0)).child(line(text_, p.muted)))
+        .child(button)
+}
+
+/// The Counts pills of an analysis with both counts, and the line beside
+/// them.
+pub(crate) fn pills(picked: Way, note: Option<String>, choose: &Rc<dyn Fn(Way)>) -> View {
+    let p = gp();
+    let pick = |way: Way, label: &str, id: &str| {
+        let choose = choose.clone();
+        pill(label, picked == way, move || choose(way)).test_id(id)
+    };
+    row()
+        .test_id("counts-pills")
+        .child(t("Counts"))
+        .child(
+            view()
+                .flex_row()
+                .gap(px(look::GAP_2))
+                .child(pick(Way::Quick, "Quick count", "counts-pill-quick"))
+                .child(pick(Way::Pipeline, "Full pipeline", "counts-pill-pipeline")),
+        )
+        .children(note.map(|n| line(n, p.muted)))
+}
+
+fn section(s: &str) -> View {
+    let p = gp();
+    view().child(
+        text(s.to_string())
+            .text_size(move || px(look::small()))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.muted)
+            .pt(px(look::GAP_4)),
+    )
+}
+
+fn wide_text(s: impl Into<String>) -> View {
+    view().child(t(s).max_w(px(GUIDE_PROSE + 56.0)))
+}
+
+/// The busy dot in a line's mark slot.
+fn busy_line(s: impl Into<String>) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_4))
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .child(
+            view()
+                .w(move || px(look::icon_small()))
+                .flex_none()
+                .items_center()
+                .pt(px(4.0))
+                .child(view().size(px(7.0)).rounded_full().bg(p.busy)),
+        )
+        .child(t(s).flex_1().min_w(px(0.0)))
+}
+
+/// A line still to come, its mark slot empty.
+fn waiting_line(s: impl Into<String>) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_4))
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .child(view().w(move || px(look::icon_small())).flex_none())
+        .child(line(s.into(), p.muted).flex_1().min_w(px(0.0)))
+}
+
+fn error_line(s: impl Into<String>) -> View {
+    view().child(line(s.into(), gp().err).max_w(px(GUIDE_PROSE + 80.0)))
+}
+
+/// "What this step makes", as the quick count says it.
+fn makes() -> View {
+    let p = gp();
+    let item = |name: &str, detail: &str| {
+        view()
+            .flex_row()
+            .gap(px(look::GAP_6))
+            .child(view().w(px(look::icon_small())).flex_none())
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .max_w(px(GUIDE_PROSE))
+                    .child(bold(name.to_string()))
+                    .child(line(detail.to_string(), p.muted)),
+            )
+    };
+    view()
+        .gap(px(look::GAP_8))
+        .mt(px(look::GAP_6))
+        .test_id("pipeline-makes")
+        .child(
+            text("What this step makes")
+                .text_size(move || px(look::label()))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(bold("Tables"))
+        .child(item("Gene counts", words::GENE_COUNTS))
+        .child(bold("Files"))
+        .child(item("Alignments", words::ALIGNMENTS_MADE))
+        .child(item("MultiQC report", words::MULTIQC_MADE))
+}
+
+/// What will happen, in up to three lines with their icons.
+fn will_happen(page: &PipelinePage) -> View {
+    let p = gp();
+    let mut list = view()
+        .gap(px(look::GAP_4))
+        .max_w(px(GUIDE_PROSE + 40.0))
+        .test_id("pipeline-will-happen");
+    match (&page.guide.plan, &page.guide.plan_error) {
+        (Some(plan), _) => {
+            for (name, text_) in words::will_happen(&page.device, plan, page.samples) {
+                list = list.child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .gap(px(look::GAP_6))
+                        .child(
+                            view()
+                                .mt(px(1.0))
+                                .child(icon(name, look::icon_small, p.muted)),
+                        )
+                        .child(t(text_).flex_1().min_w(px(0.0))),
+                );
+            }
+        }
+        (None, Some(err)) => list = list.child(line(err.clone(), p.err)),
+        (None, None) => {
+            list = list.child(line(
+                "Reading what the full pipeline needs on this server…",
+                p.muted,
+            ));
+        }
+    }
+    list
+}
+
+/// Change…'s form: Cores to use, Where the work folder goes.
+fn choices(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
+    let p = gp();
+    if !page.guide.choices {
+        return None;
+    }
+    let plan = page.guide.plan.as_ref();
+    let cores = plan
+        .map(|plan| words::cores_line(&page.device, plan))
+        .unwrap_or_default();
+    let folder = plan.map(|p| p.work_folder.clone()).unwrap_or_default();
+    let free = plan
+        .and_then(words::work_folder_free)
+        .or(page.guide.work_folders.as_ref().and_then(|w| w.free_bytes))
+        .map(|b| format!(" · {} free", decimal_size(b)))
+        .unwrap_or_default();
+    Some(
+        view()
+            .gap(px(look::GAP_6))
+            .test_id("pipeline-choices")
+            .child(
+                row()
+                    .child(t("Cores to use"))
+                    .child(
+                        field(page.cores, "")
+                            .w(px(GUIDE_NUMBER_FIELD))
+                            .label("Cores to use".to_string())
+                            .test_id("pipeline-cores"),
+                    )
+                    .child(line(cores, p.muted)),
+            )
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_8))
+                    .max_w(px(GUIDE_PROSE + 80.0))
+                    .child(t("Where the work folder goes").flex_none())
+                    .child(
+                        t(folder)
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Middle)
+                            .min_w(px(0.0))
+                            .flex_shrink(1.0),
+                    )
+                    .child(line(free, p.muted).flex_none())
+                    .child(
+                        small_button("Change…", Kind::Plain, true, act(&a.work_folder))
+                            .test_id("pipeline-work-folder-change"),
+                    ),
+            )
+            .child(muted(words::work_folder_note(&page.device)))
+            .child(
+                row()
+                    .child(
+                        small_button("Cancel", Kind::Plain, true, act(&a.change))
+                            .test_id("pipeline-choices-cancel"),
+                    )
+                    .child(
+                        small_button("Apply", Kind::Primary, true, act(&a.apply))
+                            .test_id("pipeline-choices-apply"),
+                    ),
+            ),
+    )
+}
+
+/// The review, opened in place above the footer.
+fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
+    let p = gp();
+    let guide = page.guide;
+    if !guide.reviewing {
+        return None;
+    }
+    let plan = guide.plan.as_ref()?;
+    let refusals = words::refusals(&page.device, plan);
+    let mut lines: Vec<View> = vec![
+        view().child(
+            t(words::review_head(&page.device, plan, page.samples))
+                .font_weight(FontWeight::MEDIUM)
+                .max_w(px(GUIDE_PROSE + 56.0)),
+        ),
+        section(page.device.label),
+    ];
+    let mark = |ok: bool| {
+        if ok {
+            GuidedOutcome::Pass
+        } else {
+            GuidedOutcome::Fail
+        }
+    };
+    for c in words::server_checks(plan) {
+        lines.push(mark_line(mark(c.ok), c.text, false));
+    }
+    let container = words::container_check(plan);
+    lines.push(mark_line(mark(container.ok), container.text, false));
+    if plan.scheduler.is_some() {
+        lines.push(mark_line(
+            GuidedOutcome::Warning,
+            crate::quick::guided::reads::words::LOGIN_NODE,
+            true,
+        ));
+        let allow = a.allow.clone();
+        lines.push(
+            view().pl(px(18.0)).child(
+                widgets::checkbox(
+                    guide.allow_login_node,
+                    crate::quick::guided::reads::words::LOGIN_TICK,
+                    move |on| allow(on),
+                )
+                .test_id("pipeline-login-node"),
+            ),
+        );
+    }
+    if !refusals.is_empty() {
+        let wanted = |w: words::Way| refusals.iter().any(|r| r.way == w);
+        let mut ways = view()
+            .flex_row()
+            .flex_wrap()
+            .justify_end()
+            .gap(px(look::GAP_8));
+        if wanted(words::Way::Space) {
+            ways = ways
+                .child(
+                    small_button("Free Up Space", Kind::Plain, true, act(&a.space))
+                        .test_id("pipeline-free-space"),
+                )
+                .child(
+                    small_button("Change…", Kind::Plain, true, act(&a.work_folder))
+                        .test_id("pipeline-work-folder-change"),
+                );
+        }
+        if wanted(words::Way::Folder) {
+            ways = ways.child(
+                small_button("Change…", Kind::Plain, true, act(&a.reference_folder))
+                    .test_id("pipeline-reference-change"),
+            );
+        }
+        let quick = a.way.clone();
+        ways = ways
+            .child(
+                small_button(words::USE_QUICK, Kind::Plain, true, move || {
+                    quick(Way::Quick)
+                })
+                .test_id("pipeline-use-quick"),
+            )
+            .child(
+                small_button("Cancel", Kind::Plain, true, act(&a.cancel_review))
+                    .test_id("pipeline-review-cancel"),
+            );
+        let mut b = review_box("pipeline-review");
+        for l in lines {
+            b = b.child(l);
+        }
+        for r in &refusals {
+            b = b.child(error_line(r.text.clone()));
+        }
+        return Some(b.child(ways));
+    }
+    lines.push(section("Nextflow"));
+    if plan.tools.state == ReadsToolsState::Ready {
+        lines.push(ok_line(words::tools_line(plan)));
+    } else {
+        lines.push(wide_text(words::tools_line(plan)));
+        let mut packages = view().pl(px(look::GAP_12)).gap(px(look::GAP_2));
+        for package in &plan.tools.packages {
+            packages = packages.child(
+                view()
+                    .child(t(format!(
+                        "{} {}",
+                        package.name,
+                        package.version.as_deref().unwrap_or("")
+                    )))
+                    .child(line(package.source.clone(), p.muted)),
+            );
+        }
+        lines.push(packages.child(line("and the rest of Sandhill’s tested list", p.muted)));
+    }
+    lines.push(section("Pipeline"));
+    let ((ready, first), images) = words::pipeline_lines(plan);
+    lines.push(if ready {
+        ok_line(first)
+    } else {
+        wide_text(first)
+    });
+    if let Some(images) = images {
+        lines.push(muted(images));
+    }
+    lines.push(section("Reference"));
+    for l in words::reference_lines(&page.device, plan) {
+        lines.push(match l {
+            RefLine::Ready(s) => ok_line(s),
+            RefLine::Plain(s) => wide_text(s),
+            RefLine::Busy(s) => busy_line(s),
+            RefLine::Folder { folder, free } => view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(line("Folder: ", p.muted))
+                        .child(t(folder))
+                        .child(line(
+                            free.map(|b| format!(" · {} free", decimal_size(b)))
+                                .unwrap_or_default(),
+                            p.muted,
+                        )),
+                )
+                .child(
+                    small_button("Change…", Kind::Plain, true, act(&a.reference_folder))
+                        .test_id("pipeline-reference-change"),
+                ),
+        });
+    }
+    lines.push(section("Work folder"));
+    lines.push(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(t(plan.work_folder.clone()))
+                    .child(line(
+                        words::work_folder_free(plan)
+                            .map(|b| format!(" · {} free", decimal_size(b)))
+                            .unwrap_or_default(),
+                        p.muted,
+                    )),
+            )
+            .child(
+                small_button("Change…", Kind::Plain, true, act(&a.work_folder))
+                    .test_id("pipeline-work-folder-change"),
+            ),
+    );
+    lines.push(muted(words::WORK_FOLDER_REVIEW));
+    lines.push(section("In all"));
+    lines.push(muted(words::in_all(plan)));
+    let all_ready = words::all_ready(plan);
+    if !all_ready {
+        if let Some(downloads) = words::downloads_line(plan) {
+            lines.push(muted(downloads));
+        }
+        lines.push(muted(words::estimates_line(&page.device)));
+    }
+    lines.push(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(line(words::FILES_LINE, p.muted)),
+            )
+            .child(
+                small_button(
+                    if guide.show_files {
+                        "Hide the Files"
+                    } else {
+                        "Show the Files"
+                    },
+                    Kind::Plain,
+                    true,
+                    act(&a.files),
+                )
+                .test_id("pipeline-show-files"),
+            ),
+    );
+    if guide.show_files {
+        let mut files = view().gap(px(look::GAP_4)).test_id("pipeline-files");
+        for f in &plan.files {
+            let (name, shown, more) = words::file_shown(&f.path, &f.text);
+            files = files
+                .child(t(name).font_weight(FontWeight::MEDIUM).pt(px(look::GAP_2)))
+                .child(
+                    view()
+                        .min_w(px(0.0))
+                        .p(px(look::GAP_8))
+                        .rounded(px(look::CONTROL_RADIUS))
+                        .bg(p.ink(look::ROW_HOVER))
+                        .child(
+                            text(shown)
+                                .font_family(look::mono_family)
+                                .text_size(move || px(look::small())),
+                        ),
+                )
+                .children(more.map(|m| line(m, p.muted)));
+        }
+        lines.push(files);
+    }
+    let verb = if all_ready {
+        "Count"
+    } else {
+        "Set Up and Count"
+    };
+    let ready = plan.review.is_some()
+        && (plan.scheduler.is_none() || guide.allow_login_node)
+        && !guide.sending;
+    let mut b = review_box("pipeline-review");
+    for l in lines {
+        b = b.child(l);
+    }
+    if let Some(err) = &guide.action_error {
+        b = b.child(error_line(err.clone()));
+    }
+    Some(
+        b.child(
+            view()
+                .flex_row()
+                .justify_end()
+                .gap(px(look::GAP_8))
+                .child(
+                    small_button("Cancel", Kind::Plain, true, act(&a.cancel_review))
+                        .test_id("pipeline-review-cancel"),
+                )
+                .child(
+                    small_button(verb, Kind::Primary, ready, act(&a.start))
+                        .test_id("pipeline-review-run"),
+                ),
+        ),
+    )
+}
+
+/// The full pipeline's page.
+pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
+    let mut body = column()
+        .test_id("pipeline-page")
+        .child(title("Count the reads"));
+    if let Some(note) = &page.pills {
+        body = body.child(pills(Way::Pipeline, note.clone(), &a.way));
+    }
+    let phase = phase(page);
+    if phase != Phase::Done {
+        body = body.child(prose(words::explanation(
+            &page.release.0,
+            &page.release.1,
+            &page.organism,
+        )));
+    }
+    match phase {
+        Phase::Before => {
+            body = body.child(will_happen(page));
+            if page.way_line {
+                let quick = a.way.clone();
+                body = body.child(line_button(
+                    words::WAY_PIPELINE.into(),
+                    small_button(words::USE_QUICK, Kind::Plain, true, move || {
+                        quick(Way::Quick)
+                    })
+                    .test_id("pipeline-way"),
+                ));
+            }
+            body = body
+                .children(choices(page, a))
+                .children(review(page, a))
+                .child(makes());
+        }
+        Phase::Running => body = running(page, body),
+        Phase::Stopped => body = stopped(page, a, body),
+        Phase::Done => body = done(page, a, body),
+    }
+    if phase != Phase::Before
+        && let Some(err) = &page.guide.action_error
+    {
+        body = body.child(error_line(err.clone()));
+    }
+    if let Some(err) = &page.guide.state_error {
+        body = body.child(error_line(err.clone()));
+    }
+    body
+}
+
+fn reference_line(page: &PipelinePage, state: &PipelineRunState) -> Option<View> {
+    let reference = page.reference.as_ref()?;
+    Some(ok_line(words::reference_ready(reference, state)))
+}
+
+fn running(page: &PipelinePage, mut body: View) -> View {
+    let state = page.guide.state.as_ref().expect("a state while running");
+    let star_built_here = state
+        .setup
+        .iter()
+        .any(|l| l.step == sandhill_proto::PipelineSetupStep::BuildingStarIndex);
+    let sub = match state.stage {
+        PipelineStage::InstallingNextflow | PipelineStage::NotStarted => {
+            Some(words::then_line(&page.device, star_built_here))
+        }
+        PipelineStage::WaitingForStarIndex => Some(words::waiting_detail(&page.device)),
+        _ if page.guide.continued => words::continued_line(state.reused_steps),
+        _ => None,
+    };
+    body = body.child(top(words::top_line(state), sub));
+    if matches!(
+        state.stage,
+        PipelineStage::InstallingNextflow | PipelineStage::NotStarted
+    ) {
+        return body;
+    }
+    if state.stage != PipelineStage::WaitingForStarIndex && words::setup_matters(state) {
+        let pipeline = format!("{} {}", page.release.0, page.release.1);
+        let mut list = view().gap(px(look::GAP_4)).test_id("pipeline-setup");
+        for l in &state.setup {
+            if let Some((mark, text_)) =
+                words::setup_line(l, &page.device, &pipeline, &page.organism)
+            {
+                list = list.child(match mark {
+                    Mark::Done => ok_line(text_),
+                    Mark::Busy => busy_line(text_),
+                    Mark::Waiting => waiting_line(text_),
+                });
+            }
+        }
+        body = body.child(list);
+    } else if state.stage != PipelineStage::WaitingForStarIndex {
+        body = body.children(reference_line(page, state));
+    }
+    body.child(rows(state, false))
+}
+
+/// A row per sample with its state, read pairs and share aligned, then the
+/// study's three rows.
+fn rows(state: &PipelineRunState, stopped: bool) -> View {
+    let p = gp();
+    let row_h = look::row();
+    let (name_w, state_w, reads_w, aligned_w) =
+        (row_h * 6.0, row_h * 9.0, row_h * 3.2, row_h * 2.6);
+    let paired = state.samples.iter().all(|s| s.paired);
+    let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let mark_cell = |name: &str, color: AdaptiveColor, words_: String| {
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_4))
+            .child(icon(name, look::icon_small, color))
+            .child(cell_text(words_))
+    };
+    let busy_cell = |words_: String| {
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_4))
+            .child(view().size(px(7.0)).rounded_full().bg(p.busy))
+            .child(cell_text(words_))
+    };
+    let mut table = table_box().test_id("pipeline-rows").child(
+        table_row(true, false)
+            .child(cell(name_w).child(bold_cell("Sample")))
+            .child(cell(state_w).child(bold_cell("State")))
+            .child(cell(reads_w).items_end().child(bold_cell(if paired {
+                "Read pairs"
+            } else {
+                "Reads"
+            })))
+            .child(cell(aligned_w).items_end().child(bold_cell("Aligned"))),
+    );
+    for (ix, s) in state.samples.iter().enumerate() {
+        let state_cell: View = match s.stage {
+            PipelineSampleStage::Done => mark_cell("step.done", p.ok, "Done".into()),
+            PipelineSampleStage::Failed => mark_cell(
+                "step.failed",
+                p.err,
+                match words::failed_reason(&s.name, &state.failures) {
+                    Some(why) => format!("Failed · {why}"),
+                    None => "Failed".into(),
+                },
+            ),
+            _ if stopped => view().child(cell_text("Stopped").text_color(p.muted)),
+            PipelineSampleStage::Waiting if !s.retrying => {
+                view().child(cell_text("Waiting").text_color(p.muted))
+            }
+            _ => busy_cell(words::row_state(s).into()),
+        };
+        table = table.child(sample_row(
+            ix,
+            s,
+            state_cell,
+            (name_w, state_w, reads_w, aligned_w),
+        ));
+    }
+    if !state.study.is_empty() {
+        table = table.child(
+            table_row(true, false)
+                .child(cell(name_w).child(bold_cell("The study")))
+                .child(cell(state_w).child(bold_cell("State")))
+                .child(cell(reads_w))
+                .child(cell(aligned_w)),
+        );
+        for (ix, r) in state.study.iter().enumerate() {
+            let state_cell: View = match r.state {
+                PipelineStepState::Done => mark_cell("step.done", p.ok, "Done".into()),
+                PipelineStepState::Failed => mark_cell("step.failed", p.err, "Failed".into()),
+                PipelineStepState::Running if !stopped => busy_cell("Running".into()),
+                _ if stopped => view().child(cell_text("Stopped").text_color(p.muted)),
+                _ => view().child(cell_text("Waiting").text_color(p.muted)),
+            };
+            table = table.child(
+                table_row(false, ix % 2 == 1)
+                    .test_id(&format!("pipeline-study-{ix}"))
+                    .child(cell(name_w).child(cell_text(words::study_row(r.step))))
+                    .child(cell(state_w).child(state_cell))
+                    .child(cell(reads_w))
+                    .child(cell(aligned_w)),
+            );
+        }
+    }
+    table
+}
+
+fn sample_row(
+    ix: usize,
+    s: &PipelineSampleProgress,
+    state_cell: View,
+    (name_w, state_w, reads_w, aligned_w): (f32, f32, f32, f32),
+) -> View {
+    let done = s.stage == PipelineSampleStage::Done;
+    table_row(false, ix % 2 == 1)
+        .test_id(&format!("pipeline-progress-{ix}"))
+        .child(cell(name_w).child(cell_text(s.name.clone())))
+        .child(cell(state_w).child(state_cell))
+        .child(
+            cell(reads_w).items_end().child(
+                cell_text(if done {
+                    s.reads
+                        .map(crate::quick::guided::reads::words::reads_cell)
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                })
+                .tabular_nums(),
+            ),
+        )
+        .child(
+            cell(aligned_w).items_end().child(
+                cell_text(if done {
+                    s.percent_aligned
+                        .map(crate::quick::guided::reads::words::percent)
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                })
+                .tabular_nums(),
+            ),
+        )
+}
+
+/// A question asked in its row: bold words, one line, Cancel before the
+/// verb; Escape is Cancel.
+fn ask_row(
+    question: String,
+    detail: String,
+    verb: &str,
+    danger: bool,
+    a: &PipelineActions,
+    confirm: &Act,
+) -> View {
+    let p = gp();
+    let escape = a.cancel_ask.clone();
+    on_key("escape", move |_| escape());
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_4))
+        .min_h(move || px(look::row()))
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(p.ink(look::ROW_HOVER))
+        .test_id("pipeline-ask")
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_4))
+                .child(t(question).font_weight(FontWeight::SEMIBOLD))
+                .child(t(detail)),
+        )
+        .child(
+            small_button("Cancel", Kind::Plain, true, act(&a.cancel_ask))
+                .test_id("pipeline-ask-cancel"),
+        )
+        .child(
+            small_button(
+                verb,
+                if danger { Kind::Danger } else { Kind::Primary },
+                true,
+                act(confirm),
+            )
+            .test_id("pipeline-ask-confirm"),
+        )
+}
+
+/// The delete's size: the plan's once read, else the state's measure.
+fn delete_bytes(page: &PipelinePage, kind: PipelineDeleteKind, measured: u64) -> u64 {
+    page.guide
+        .delete_plan
+        .as_ref()
+        .filter(|plan| plan.kind == kind)
+        .map_or(measured, |plan| plan.bytes)
+}
+
+/// The work folder after a stop or a failure: its size and Delete, asked in
+/// its row.
+fn work_after_stop(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
+    let state = page.guide.state.as_ref()?;
+    let work = state.work_folder.as_ref()?;
+    if work.deleting {
+        let since = page
+            .guide
+            .deleting_since
+            .map(|s| page.now.saturating_sub(s));
+        return Some(
+            view()
+                .gap(px(look::GAP_2))
+                .child(busy_line(words::deleting_line(since)))
+                .child(muted(words::deleting_detail(work.bytes, &work.path))),
+        );
+    }
+    if let Some((_, freed)) = page
+        .guide
+        .freed
+        .iter()
+        .find(|(k, _)| *k == PipelineDeleteKind::WorkFolder)
+    {
+        let (head, detail) = words::deleted(
+            PipelineDeleteKind::WorkFolder,
+            *freed,
+            page.guide.work_disk.as_deref(),
+        );
+        return Some(ok_line(format!("{head}: {detail}")));
+    }
+    let bytes = work.bytes.filter(|b| *b > 0)?;
+    if page.guide.asking == Some(Asking::Delete(PipelineDeleteKind::WorkFolder)) {
+        let (q, detail) = words::delete_question(
+            PipelineDeleteKind::WorkFolder,
+            delete_bytes(page, PipelineDeleteKind::WorkFolder, bytes),
+            &work.path,
+            false,
+        );
+        return Some(ask_row(q.into(), detail, "Delete", true, a, &a.delete));
+    }
+    let ask = a.ask_delete.clone();
+    Some(line_button(
+        words::work_after_stop(bytes, &work.path),
+        small_button(
+            &words::delete_button(PipelineDeleteKind::WorkFolder, bytes),
+            Kind::Plain,
+            !page.guide.sending,
+            move || ask(PipelineDeleteKind::WorkFolder),
+        )
+        .test_id("pipeline-delete-work"),
+    ))
+}
+
+fn failure_buttons(buttons: &[Button], page: &PipelinePage, a: &PipelineActions) -> Option<View> {
+    if buttons.is_empty() {
+        return None;
+    }
+    let mut r = row();
+    for b in buttons {
+        let label = b.label();
+        let on = !page.guide.sending;
+        let button =
+            match b {
+                Button::UseQuickCount => {
+                    let way = a.way.clone();
+                    small_button(label, Kind::Plain, true, move || way(Way::Quick))
+                        .test_id("pipeline-use-quick")
+                }
+                Button::StepLog(path) => {
+                    let open = a.step_log.clone();
+                    let path = path.clone();
+                    small_button(label, Kind::Plain, true, move || open(path.clone()))
+                        .test_id("pipeline-step-log")
+                }
+                Button::FreeSpace => small_button(label, Kind::Plain, true, act(&a.space))
+                    .test_id("pipeline-free-space"),
+                Button::LeaveOut => small_button(label, Kind::Plain, on, act(&a.pick_leave_out))
+                    .test_id("pipeline-leave-out"),
+                Button::TryAgain => small_button(label, Kind::Plain, on, act(&a.resume))
+                    .test_id("pipeline-try-again"),
+                Button::Repair => small_button(label, Kind::Plain, true, act(&a.repair))
+                    .test_id("pipeline-repair"),
+                Button::ChangeOrganism => small_button(label, Kind::Plain, true, act(&a.organism))
+                    .test_id("pipeline-change-organism"),
+                Button::ReferenceFolder => {
+                    small_button(label, Kind::Plain, true, act(&a.reference_folder))
+                        .test_id("pipeline-reference-change")
+                }
+            };
+        r = r.child(button);
+    }
+    Some(r)
+}
+
+/// The failures that stopped the run, each with its ways forward; a sample
+/// left out for aligning too little is the end's, not a stop's.
+fn shown_failures(page: &PipelinePage) -> Vec<words::Failed> {
+    let Some(state) = page.guide.state.as_ref() else {
+        return Vec::new();
+    };
+    state
+        .failures
+        .iter()
+        .filter(|f| f.kind != PipelineFailureKind::LowMapping)
+        .map(|f| words::failure(f, state, &page.device, page.container))
+        .collect()
+}
+
+fn stopped(page: &PipelinePage, a: &PipelineActions, mut body: View) -> View {
+    let state = page.guide.state.as_ref().expect("a state when stopped");
+    let failures = shown_failures(page);
+    let head = if page.guide.stopped_by_you {
+        top(
+            words::stopped_line(state),
+            Some(words::STOPPED_BY_YOU.into()),
+        )
+    } else if let Some((text_, sub)) = failures.iter().find_map(|f| f.top.clone()) {
+        top(text_, sub)
+    } else if !failures.is_empty() {
+        top(words::failed_line(state), None)
+    } else {
+        top(
+            words::stopped_line(state),
+            state.message.as_deref().map(words::curly),
+        )
+    };
+    body = body.child(head);
+    if state.completed_samples > 0 || page.star_built_here {
+        body = body.children(reference_line(page, state));
+    }
+    for f in &failures {
+        if let Some(m) = &f.message {
+            body = body.child(error_line(m.clone()));
+        }
+        if let Some(advice) = &f.advice {
+            body = body.child(muted(advice.clone()));
+        }
+        body = body.children(failure_buttons(&f.buttons, page, a));
+    }
+    if let Some(Asking::LeaveOut(sample)) = &page.guide.asking {
+        let others = state
+            .samples
+            .iter()
+            .filter(|s| &s.name != sample)
+            .count()
+            .saturating_sub(state.left_out.len());
+        let (q, detail) = words::leave_out_question(sample, others);
+        body = body.child(ask_row(q, detail, "Leave Out", false, a, &a.leave_out));
+    }
+    body.children(work_after_stop(page, a))
+        .child(rows(state, true))
+}
+
+fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
+    let p = gp();
+    let Some(state) = page.guide.state.as_ref() else {
+        return body.child(muted("Reading the run…"));
+    };
+    let missing = words::missing(state);
+    let counted = state.samples.len().saturating_sub(missing.len());
+    let mut tiles =
+        row()
+            .gap(px(look::GAP_6))
+            .child(text_tile("Samples", counted.to_string(), p.text));
+    if let Some(genes) = page.genes {
+        tiles = tiles.child(text_tile(
+            "Genes",
+            crate::quick::guided::count(genes),
+            p.text,
+        ));
+    }
+    tiles = tiles.child(text_tile(
+        "Time",
+        duration(state.elapsed_seconds as i64 * 1000),
+        p.text,
+    ));
+    let open = a.table.clone();
+    let mut results = column()
+        .child(
+            view()
+                .child(t(words::done_sentence(state)).max_w(px(GUIDE_PROSE)))
+                .test_id("pipeline-done-sentence"),
+        )
+        .child(tiles)
+        .child(result_table(
+            "Gene counts",
+            small_button("Open Table", Kind::Plain, true, move || open())
+                .test_id("pipeline-open-gene_counts"),
+        ));
+    // A sample nf-core left out of the counts for aligning too little.
+    for f in state
+        .failures
+        .iter()
+        .filter(|f| f.kind == PipelineFailureKind::LowMapping)
+    {
+        let Some(sample) = &f.sample else {
+            continue;
+        };
+        let aligned = state
+            .samples
+            .iter()
+            .find(|s| &s.name == sample)
+            .and_then(|s| s.percent_aligned);
+        results = results
+            .child(mark_line(
+                GuidedOutcome::Warning,
+                words::low_mapping_line(sample, aligned, &page.organism),
+                true,
+            ))
+            .child(
+                view().pl(px(18.0)).child(
+                    row()
+                        .child(
+                            small_button(
+                                Button::ChangeOrganism.label(),
+                                Kind::Plain,
+                                true,
+                                act(&a.organism),
+                            )
+                            .test_id("pipeline-change-organism"),
+                        )
+                        .child(line(words::go_on_line(counted, missing.len() > 1), p.muted)),
+                ),
+            );
+    }
+    let mut notes = column().gap(px(look::GAP_8));
+    if let Some((same, text_)) = &page.library {
+        notes = notes.child(mark_line(
+            if *same {
+                GuidedOutcome::Pass
+            } else {
+                GuidedOutcome::Warning
+            },
+            text_.clone(),
+            false,
+        ));
+    }
+    notes = notes.child(ok_line(words::COUNTS_FROM_STAR));
+    if page.star_built_here
+        && let Some(index) = &state.star_index
+    {
+        let build = page
+            .guide
+            .plan
+            .as_ref()
+            .map_or(3600, |plan| plan.reference.star_index.build_seconds);
+        notes = notes.child(ok_line(words::star_kept_line(index, &page.device, build)));
+    }
+    notes = notes.child(look_at_note(words::NEXT_STEP_NOTE));
+    let body = if page.wide {
+        body.child(
+            view()
+                .flex_row()
+                .w_full()
+                .items_start()
+                .gap(px(look::GAP_12))
+                .child(results.flex_1().min_w(px(0.0)))
+                .child(notes.flex_shrink_0().w(percentage(0.4))),
+        )
+    } else {
+        body.child(results).child(notes)
+    };
+    body.children(kept(page, a))
+}
+
+/// A row of "Files the run kept": its picture, its words, its button.
+fn kept_row(picture_: View, name: String, detail: String, button: Option<View>) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_8))
+        .px(px(look::GAP_12))
+        .py(px(look::GAP_8))
+        .min_h(move || px(look::row()))
+        .child(view().mt(px(1.0)).flex_none().child(picture_))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_2))
+                .child(t(name).font_weight(FontWeight::MEDIUM))
+                .child(line(detail, p.muted)),
+        )
+        .children(button)
+}
+
+/// Files the run kept: the alignments and the work folder, each with its
+/// size and Delete, asked in its row; deleting the work folder runs as a
+/// job.
+fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
+    use PipelineDeleteKind as K;
+    let p = gp();
+    let state = page.guide.state.as_ref()?;
+    let freed = |k: K| {
+        page.guide
+            .freed
+            .iter()
+            .find(|(kind, _)| *kind == k)
+            .map(|(_, b)| *b)
+    };
+    let asking = |k: K| page.guide.asking == Some(Asking::Delete(k));
+    let ask_in_box = |k: K, bytes: u64, place: &str| {
+        let (q, detail) = words::delete_question(k, delete_bytes(page, k, bytes), place, true);
+        ask_row(q.into(), detail, "Delete", true, a, &a.delete)
+            .max_w(relative(1.0))
+            .rounded(px(0.0))
+    };
+    let done_mark = || icon("step.done", look::icon, p.ok);
+    let mut rows: Vec<View> = Vec::new();
+    if let Some(bytes) = freed(K::Alignments) {
+        let (head, detail) =
+            words::deleted(K::Alignments, bytes, page.guide.results_disk.as_deref());
+        rows.push(kept_row(
+            view().child(done_mark()),
+            head.into(),
+            detail,
+            None,
+        ));
+    } else if let Some(al) = state.alignments.as_ref().filter(|al| al.bytes > 0) {
+        if asking(K::Alignments) {
+            rows.push(ask_in_box(K::Alignments, al.bytes, &al.folder));
+        } else {
+            let ask = a.ask_delete.clone();
+            rows.push(
+                kept_row(
+                    view().child(picture("bio/alignment", look::icon)),
+                    "Alignments".into(),
+                    words::alignments_line(&al.folder),
+                    Some(
+                        small_button(
+                            &words::delete_button(K::Alignments, al.bytes),
+                            Kind::Plain,
+                            !page.guide.sending,
+                            move || ask(K::Alignments),
+                        )
+                        .test_id("pipeline-delete-alignments"),
+                    ),
+                )
+                .test_id("pipeline-alignments"),
+            );
+        }
+    }
+    if let Some(bytes) = freed(K::WorkFolder) {
+        let (head, detail) = words::deleted(K::WorkFolder, bytes, page.guide.work_disk.as_deref());
+        rows.push(kept_row(
+            view().child(done_mark()),
+            head.into(),
+            detail,
+            None,
+        ));
+    } else if let Some(work) = &state.work_folder {
+        if work.deleting {
+            let since = page
+                .guide
+                .deleting_since
+                .map(|s| page.now.saturating_sub(s));
+            rows.push(kept_row(
+                view()
+                    .w(move || px(look::icon()))
+                    .items_center()
+                    .pt(px(3.0))
+                    .child(view().size(px(7.0)).rounded_full().bg(p.busy)),
+                words::deleting_line(since),
+                words::deleting_detail(work.bytes, &work.path),
+                None,
+            ));
+        } else if let Some(bytes) = work.bytes.filter(|b| *b > 0) {
+            if asking(K::WorkFolder) {
+                rows.push(ask_in_box(K::WorkFolder, bytes, &work.path));
+            } else {
+                let ask = a.ask_delete.clone();
+                rows.push(
+                    kept_row(
+                        view().child(icon("folder", look::icon, p.muted)),
+                        "Work folder".into(),
+                        words::work_line(&work.path),
+                        Some(
+                            small_button(
+                                &words::delete_button(K::WorkFolder, bytes),
+                                Kind::Plain,
+                                !page.guide.sending,
+                                move || ask(K::WorkFolder),
+                            )
+                            .test_id("pipeline-delete-work"),
+                        ),
+                    )
+                    .test_id("pipeline-work-folder"),
+                );
+            }
+        }
+    }
+    if rows.is_empty() {
+        return None;
+    }
+    let mut boxed = view()
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .overflow_hidden()
+        .test_id("pipeline-kept");
+    for (ix, r) in rows.into_iter().enumerate() {
+        boxed = boxed.child(if ix == 0 {
+            r
+        } else {
+            r.border_t_1().border_t_color(p.line)
+        });
+    }
+    Some(
+        view()
+            .gap(px(look::GAP_6))
+            .child(
+                text(words::KEPT_HEADING)
+                    .text_size(move || px(look::label()))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .mt(px(look::GAP_6)),
+            )
+            .child(boxed),
+    )
+}
+
+/// The footer: the line, then Change… and the verb, Show Log and Stop,
+/// Continue Counting, or Continue; Stop asks in its row.
+pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
+    let p = gp();
+    let phase = phase(page);
+    let guide = page.guide;
+    let state = guide.state.as_ref();
+    let log_on = state.is_some_and(|s| s.terminal.is_some());
+    let log =
+        || small_button("Show Log", Kind::Plain, log_on, act(&a.log)).test_id("pipeline-show-log");
+    match phase {
+        Phase::Before => {
+            let plan = guide.plan.as_ref();
+            let refused = plan
+                .map(|plan| words::refusals(&page.device, plan))
+                .unwrap_or_default();
+            let verb = if plan.is_some_and(words::all_ready) {
+                "Count the Reads"
+            } else {
+                "Set Up and Count"
+            };
+            let change = small_button(
+                if guide.choices {
+                    "Hide Choices"
+                } else {
+                    "Change…"
+                },
+                Kind::Plain,
+                plan.is_some() && !guide.sending,
+                act(&a.change),
+            )
+            .test_id("pipeline-change");
+            let go = small_button(
+                verb,
+                Kind::Primary,
+                plan.is_some() && refused.is_empty() && !guide.sending,
+                act(&a.review),
+            )
+            .test_id("pipeline-set-up");
+            match refused.first() {
+                Some(r) => footer_bar(Some(("warning", p.warn)), r.text.clone(), vec![change, go]),
+                None => footer_bar(
+                    None,
+                    if page.second {
+                        "Count the same reads again, with the full pipeline.".into()
+                    } else {
+                        "Run this step to continue.".into()
+                    },
+                    vec![change, go],
+                ),
+            }
+        }
+        Phase::Running if guide.stop_asked => {
+            let (q, detail) = words::STOP_QUESTION;
+            stop_row(q, detail.into(), &a.stop_cancel, &a.stop, "pipeline")
+        }
+        Phase::Running => {
+            let state = state.expect("a state while running");
+            footer_bar(
+                Some(("warning", p.warn)),
+                words::footer_running(state),
+                vec![
+                    log(),
+                    small_button("Stop", Kind::Plain, !guide.sending, act(&a.stop_ask))
+                        .test_id("pipeline-stop"),
+                ],
+            )
+        }
+        Phase::Stopped => {
+            let state = state.expect("a state when stopped");
+            let failures = shown_failures(page);
+            let resume = failures.iter().all(|f| f.resume);
+            let message = match failures.first() {
+                Some(f) if !guide.stopped_by_you => f.footer.clone(),
+                _ => words::stopped_footer(state),
+            };
+            let mut buttons = vec![log()];
+            if state.can_continue && resume {
+                buttons.push(
+                    small_button(
+                        "Continue Counting",
+                        Kind::Primary,
+                        !guide.sending,
+                        act(&a.resume),
+                    )
+                    .test_id("pipeline-continue"),
+                );
+            }
+            footer_bar(Some(("warning", p.warn)), message, buttons)
+        }
+        Phase::Done => {
+            let next = small_button("Continue", Kind::Primary, true, act(&a.next))
+                .test_id("guided-continue");
+            match state.filter(|s| !words::missing(s).is_empty()) {
+                Some(state) => footer_bar(
+                    Some(("warning", p.warn)),
+                    words::left_out_footer(state),
+                    vec![log(), next],
+                ),
+                None => footer_bar(
+                    Some(("step.done", p.ok)),
+                    "Ready to continue".into(),
+                    vec![log(), next],
+                ),
+            }
+        }
+    }
+}

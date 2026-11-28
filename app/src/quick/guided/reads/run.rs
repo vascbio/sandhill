@@ -58,6 +58,7 @@ impl Workbench {
                 ..ReadsGuide::default()
             });
         }
+        self.pipeline_open(&analysis);
         let state = daemon.call::<ReadsRunState>(Call::ReadsState {
             project: project.clone(),
         });

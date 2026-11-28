@@ -14,6 +14,7 @@
 //! Read quality is phase 2: its step stays in the record (the background
 //! program owns the three steps) and is not drawn until it is built.
 
+pub mod pipeline;
 pub mod run;
 pub mod view;
 pub mod words;
@@ -212,6 +213,11 @@ pub struct ReadsGuide {
     pub save_error: Option<String>,
     /// The counts were handed to Your samples in this window.
     pub handed_over: bool,
+    /// The way picked in this window: Use the Full Pipeline…, Use the
+    /// Quick Count, Also Run the Full Pipeline… or a pill.
+    pub way: Option<pipeline::Way>,
+    /// The full pipeline's run, review and deletes.
+    pub pipeline: pipeline::PipelineGuide,
 }
 
 impl ReadsGuide {

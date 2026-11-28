@@ -26,24 +26,24 @@ use crate::welcome::widgets::{self, Kind};
 /// A button's work, from the caller.
 pub type Act = Rc<dyn Fn()>;
 
-fn act(a: &Act) -> impl Fn() + 'static {
+pub(crate) fn act(a: &Act) -> impl Fn() + 'static {
     let a = a.clone();
     move || a()
 }
 
-fn title(s: &str) -> Text {
+pub(crate) fn title(s: &str) -> Text {
     text(s.to_string())
         .text_size(move || px(look::title()))
         .line_height(look::title_line())
         .font_weight(FontWeight::SEMIBOLD)
 }
 
-fn muted(s: impl Into<String>) -> View {
+pub(crate) fn muted(s: impl Into<String>) -> View {
     view().child(line(s.into(), gp().muted).max_w(px(GUIDE_PROSE + 80.0)))
 }
 
 /// A line with its mark: met, a warning (tinted) or failed (tinted).
-fn mark_line(outcome: GuidedOutcome, text: impl Into<String>, tint: bool) -> View {
+pub(crate) fn mark_line(outcome: GuidedOutcome, text: impl Into<String>, tint: bool) -> View {
     let p = gp();
     let line = check_line(&sandhill_proto::GuidedCheck {
         outcome,
@@ -67,7 +67,7 @@ fn mark_line(outcome: GuidedOutcome, text: impl Into<String>, tint: bool) -> Vie
     }
 }
 
-fn ok_line(text: impl Into<String>) -> View {
+pub(crate) fn ok_line(text: impl Into<String>) -> View {
     mark_line(GuidedOutcome::Pass, text, false)
 }
 
@@ -91,7 +91,7 @@ fn card(heading: &str) -> View {
 }
 
 /// A table's cell of `width` rows' height.
-fn cell(width: f32) -> View {
+pub(crate) fn cell(width: f32) -> View {
     view()
         .w(px(width))
         .flex_none()
@@ -100,11 +100,11 @@ fn cell(width: f32) -> View {
         .overflow_hidden()
 }
 
-fn cell_text(s: impl Into<String>) -> Text {
+pub(crate) fn cell_text(s: impl Into<String>) -> Text {
     widgets::line(s).text_size(move || px(look::small()))
 }
 
-fn table_row(header: bool, odd: bool) -> View {
+pub(crate) fn table_row(header: bool, odd: bool) -> View {
     let p = gp();
     let r = view()
         .flex_row()
@@ -123,7 +123,7 @@ fn table_row(header: bool, odd: bool) -> View {
     }
 }
 
-fn table_box() -> View {
+pub(crate) fn table_box() -> View {
     let p = gp();
     view()
         .flex_none()
@@ -611,7 +611,7 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
 }
 
 /// The footer's mark and line, then buttons.
-fn footer_bar(
+pub(crate) fn footer_bar(
     mark: Option<(&'static str, AdaptiveColor)>,
     message: String,
     buttons: Vec<View>,
@@ -711,11 +711,18 @@ pub struct CountPage<'a> {
     pub reads_bytes: u64,
     /// Results beside their notes.
     pub wide: bool,
+    /// On a server, before counting starts: the line offering the full
+    /// pipeline.
+    pub way_line: bool,
+    /// Both counts: the Counts pills, with the line beside them.
+    pub pills: Option<Option<String>>,
 }
 
 /// What Count the reads' buttons do.
 #[derive(Clone)]
 pub struct CountActions {
+    /// Use the Full Pipeline…, and the pills.
+    pub way: Rc<dyn Fn(super::pipeline::Way)>,
     /// The footer's Set Up and Count: opens the review.
     pub review: Act,
     pub cancel_review: Act,
@@ -1146,6 +1153,11 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
 }
 
 fn review_frame() -> View {
+    review_box("reads-review")
+}
+
+/// The review's box, opened in place above the footer.
+pub(crate) fn review_box(id: &str) -> View {
     let p = gp();
     view()
         .min_w(px(0.0))
@@ -1157,11 +1169,11 @@ fn review_frame() -> View {
         .border_color(p.glass_edge)
         .rounded(px(look::CONTROL_RADIUS))
         .bg(p.chrome)
-        .test_id("reads-review")
+        .test_id(id)
 }
 
 /// The top line, and the quiet one under it.
-fn top(text_: String, sub: Option<String>) -> View {
+pub(crate) fn top(text_: String, sub: Option<String>) -> View {
     let p = gp();
     view()
         .gap(px(look::GAP_2))
@@ -1258,14 +1270,34 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
     let mut body = column()
         .test_id("reads-count-page")
         .child(title("Count the reads"));
+    if let Some(note) = &page.pills {
+        body = body.child(super::pipeline::view::pills(
+            super::pipeline::Way::Quick,
+            note.clone(),
+            &a.way,
+        ));
+    }
     let phase = phase(page);
     if phase != Phase::Done {
         body = body.child(prose(explanation(page.organism)));
     }
     match phase {
         Phase::Before => {
+            body = body.child(will_happen(page));
+            if page.way_line {
+                let way = a.way.clone();
+                body = body.child(super::pipeline::view::line_button(
+                    super::pipeline::words::WAY_QUICK.into(),
+                    small_button(
+                        super::pipeline::words::USE_PIPELINE,
+                        Kind::Plain,
+                        true,
+                        move || way(super::pipeline::Way::Pipeline),
+                    )
+                    .test_id("reads-way"),
+                ));
+            }
             body = body
-                .child(will_happen(page))
                 .children(choices(page, a))
                 .children(review(page, a))
                 .child(makes());
@@ -1516,7 +1548,7 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
         Phase::Running if page.reads.stop_asked => {
             let state = state.expect("a state while running");
             let (q, detail) = words::stop_question(state);
-            stop_row(q, detail, a)
+            stop_row(q, detail, &a.stop_cancel, &a.stop, "reads")
         }
         Phase::Running => {
             let state = state.expect("a state while running");
@@ -1576,9 +1608,9 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
 
 /// "Stop counting?" in the footer's row: Cancel before the red Stop, and
 /// Escape is Cancel.
-fn stop_row(question: &str, detail: String, a: &CountActions) -> View {
+pub(crate) fn stop_row(question: &str, detail: String, cancel: &Act, stop: &Act, id: &str) -> View {
     let p = gp();
-    let escape = a.stop_cancel.clone();
+    let escape = cancel.clone();
     on_key("escape", move |_| escape());
     view()
         .flex_row()
@@ -1609,10 +1641,13 @@ fn stop_row(question: &str, detail: String, a: &CountActions) -> View {
                 ),
         )
         .child(
-            small_button("Cancel", Kind::Plain, true, act(&a.stop_cancel))
-                .test_id("reads-stop-cancel"),
+            small_button("Cancel", Kind::Plain, true, act(cancel))
+                .test_id(&format!("{id}-stop-cancel")),
         )
-        .child(small_button("Stop", Kind::Danger, true, act(&a.stop)).test_id("reads-stop-confirm"))
+        .child(
+            small_button("Stop", Kind::Danger, true, act(stop))
+                .test_id(&format!("{id}-stop-confirm")),
+        )
 }
 
 /// The rail's line for the FASTQ steps: Your reads' summary, Count the

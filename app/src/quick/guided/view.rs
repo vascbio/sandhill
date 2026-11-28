@@ -461,7 +461,10 @@ impl Workbench {
 pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
     // "Bulk RNA-seq · human, GENCODE 50 · 12 samples".
     if let Some(reads) = reads::header_facts(analysis) {
-        return format!("{} · {reads}", analysis.kind.label());
+        let way = reads::pipeline::header_way(analysis)
+            .map(|way| format!(" · {way}"))
+            .unwrap_or_default();
+        return format!("{} · {reads}{way}", analysis.kind.label());
     }
     let single_cell = analysis.kind == GuidedKind::SingleCell;
     let organism = if single_cell {
@@ -2254,17 +2257,41 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
 /// The FASTQ steps' lines in the rail: Your reads' summary, and where the
 /// count is.
 fn reads_rail(s: &Shown) -> Option<(String, String)> {
+    use reads::pipeline::{Way, words as pw};
     let reads = s.analysis.reads.as_ref()?;
     let folder = reads::words::common_folder(&reads.selection).unwrap_or_default();
-    let finished_count =
-        step(&s.analysis, GuidedStepId::CountReads).is_some_and(|step| finished(step.status));
+    let count_step = step(&s.analysis, GuidedStepId::CountReads);
+    let finished_count = count_step.is_some_and(|step| finished(step.status));
     let guide = s.wb.guide.reads.get();
-    Some(reads::view::rail_summary(
+    let in_use = reads::pipeline::in_use(&s.analysis);
+    let (summary, quick_line) = reads::view::rail_summary(
         &reads.selection,
         &folder,
         guide.state.as_ref(),
-        finished_count,
-    ))
+        finished_count && in_use != Some(Way::Pipeline),
+    );
+    let pipeline = guide.pipeline.state.as_ref().filter(|st| pw::started(st));
+    let pipeline_line = |state: &sandhill_proto::PipelineRunState| {
+        if state.counts.is_some() {
+            pw::done_sentence(state)
+        } else {
+            pw::rail_line(state).unwrap_or_else(|| reads::words::COUNT_PURPOSE.into())
+        }
+    };
+    let quick_started = reads::pipeline::quick_started(&s.analysis, &guide);
+    let count = match (in_use, pipeline) {
+        (Some(Way::Pipeline), Some(state)) => pipeline_line(state),
+        (Some(Way::Pipeline), None) => count_step
+            .and_then(|step| step.sentence.clone())
+            .unwrap_or(quick_line),
+        (Some(Way::Quick), Some(state)) if state.counts.is_some() => {
+            "Counted both ways; the quick count’s table is in use".into()
+        }
+        (Some(Way::Quick), Some(state)) => pw::rail_beside(state).unwrap_or(quick_line),
+        (None, Some(state)) if !quick_started => pipeline_line(state),
+        _ => quick_line,
+    };
+    Some((summary, count))
 }
 
 fn device(s: &Shown) -> (String, bool) {
@@ -2351,8 +2378,9 @@ fn count_actions(wb: &Workbench) -> reads::view::CountActions {
         let wb = wb.clone();
         std::rc::Rc::new(move || f(&wb))
     };
-    let (allow, keep, table) = (wb.clone(), wb.clone(), wb.clone());
+    let (allow, keep, table, way) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
     reads::view::CountActions {
+        way: std::rc::Rc::new(move |w| way.reads_set_way(w)),
         review: w(Workbench::reads_review),
         cancel_review: w(Workbench::reads_cancel_review),
         start: w(Workbench::reads_start),
@@ -2380,6 +2408,7 @@ fn count_page<'a>(
     guide: &'a reads::ReadsGuide,
     label: &'a str,
     mac: bool,
+    showing: reads::pipeline::Showing,
 ) -> Option<reads::view::CountPage<'a>> {
     let r = s.analysis.reads.as_ref()?;
     let included = reads::view::included(&r.selection);
@@ -2407,13 +2436,164 @@ fn count_page<'a>(
         genes,
         reads_bytes: included.iter().map(|x| reads::words::sample_bytes(x)).sum(),
         wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+        way_line: !mac && !showing.two && !guide.started(),
+        pills: showing
+            .two
+            .then(|| pills_note(&s.analysis, guide, reads::pipeline::Way::Quick)),
+    })
+}
+
+/// The line beside the Counts pills: which table is in use.
+fn pills_note(
+    analysis: &GuidedAnalysis,
+    guide: &reads::ReadsGuide,
+    picked: reads::pipeline::Way,
+) -> Option<String> {
+    use reads::pipeline::Way;
+    Some(
+        match (reads::pipeline::in_use(analysis)?, picked) {
+            (Way::Quick, Way::Pipeline) if !guide.pipeline.started() => {
+                "The quick count is done; its table is in use."
+            }
+            (Way::Quick, Way::Pipeline) => "The quick count’s table stays in use.",
+            (Way::Quick, Way::Quick) => "The quick count’s table is in use.",
+            (Way::Pipeline, _) => "The full pipeline’s table is in use.",
+        }
+        .into(),
+    )
+}
+
+fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
+    let w = |f: fn(&Workbench)| -> reads::view::Act {
+        let wb = wb.clone();
+        std::rc::Rc::new(move || f(&wb))
+    };
+    let (way, allow, step_log, ask) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    reads::pipeline::view::PipelineActions {
+        way: std::rc::Rc::new(move |w| way.reads_set_way(w)),
+        review: w(Workbench::pipeline_review),
+        cancel_review: w(Workbench::pipeline_cancel_review),
+        start: w(Workbench::pipeline_start),
+        files: w(|wb| {
+            wb.guide
+                .reads
+                .update(|r| r.pipeline.show_files = !r.pipeline.show_files)
+        }),
+        allow: std::rc::Rc::new(move |on| {
+            allow
+                .guide
+                .reads
+                .update(|r| r.pipeline.allow_login_node = on)
+        }),
+        change: w(Workbench::pipeline_toggle_choices),
+        apply: w(Workbench::pipeline_apply_choices),
+        work_folder: w(Workbench::pipeline_work_folder),
+        reference_folder: w(Workbench::reads_reference_folder),
+        space: w(Workbench::reads_free_space),
+        stop_ask: w(|wb| wb.guide.reads.update(|r| r.pipeline.stop_asked = true)),
+        stop_cancel: w(|wb| wb.guide.reads.update(|r| r.pipeline.stop_asked = false)),
+        stop: w(Workbench::pipeline_stop),
+        resume: w(Workbench::pipeline_continue),
+        log: w(Workbench::pipeline_show_log),
+        step_log: std::rc::Rc::new(move |path| step_log.pipeline_step_log(path)),
+        ask_delete: std::rc::Rc::new(move |kind| ask.pipeline_ask_delete(kind)),
+        cancel_ask: w(Workbench::pipeline_cancel_ask),
+        delete: w(Workbench::pipeline_delete),
+        pick_leave_out: w(Workbench::pipeline_pick_leave_out),
+        leave_out: w(Workbench::pipeline_leave_out),
+        repair: w(Workbench::pipeline_repair),
+        organism: w(Workbench::pipeline_change_organism),
+        next: w(|wb| wb.guided_open_next(GuidedStepId::CountReads)),
+        table: w(Workbench::pipeline_open_table),
+    }
+}
+
+fn pipeline_page<'a>(
+    s: &'a Shown,
+    guide: &'a reads::ReadsGuide,
+    label: &'a str,
+    showing: reads::pipeline::Showing,
+) -> Option<reads::pipeline::view::PipelinePage<'a>> {
+    use reads::pipeline::{Way, words as pw};
+    let r = s.analysis.reads.as_ref()?;
+    let included = reads::view::included(&r.selection);
+    let record = r.pipeline.as_deref();
+    let plan = guide.pipeline.plan.as_ref();
+    let reference = plan
+        .map(|p| p.reference.reference.clone())
+        .filter(|r| !r.release.is_empty())
+        .or_else(|| record.map(|p| p.reference.clone()))
+        .or_else(|| r.reference.clone());
+    let organism = reference
+        .as_ref()
+        .map(pw::organism_name)
+        .unwrap_or_else(|| pw::organism_word(r.selection.organism).to_string());
+    let release = plan
+        .map(|p| (p.pipeline.name.clone(), p.pipeline.release.clone()))
+        .or_else(|| record.map(|p| (p.name.clone(), p.release.clone())))
+        .unwrap_or_else(|| ("nf-core/rnaseq".into(), "3.28.0".into()));
+    let container = plan
+        .and_then(|p| p.containers.chosen.as_ref().map(|c| c.kind))
+        .or_else(|| record.and_then(|p| p.container.as_ref().map(|c| c.kind)));
+    let built = guide.pipeline.state.as_ref().is_some_and(|st| {
+        st.setup.iter().any(|l| {
+            l.step == sandhill_proto::PipelineSetupStep::BuildingStarIndex
+                && l.state == sandhill_proto::PipelineStepState::Done
+        })
+    });
+    let in_use = reads::pipeline::in_use(&s.analysis);
+    let genes = (in_use == Some(Way::Pipeline))
+        .then(|| {
+            counts_table(&s.q).and_then(|table| {
+                s.q.tables
+                    .iter()
+                    .find(|t| t.name == table.name)
+                    .map(|t| t.rows)
+            })
+        })
+        .flatten();
+    let quality = if in_use == Some(Way::Pipeline) {
+        step(&s.analysis, GuidedStepId::ReadQuality).and_then(|step| {
+            serde_json::from_value::<sandhill_proto::ReadsQuality>(step.facts.clone()).ok()
+        })
+    } else {
+        guide.pipeline.quality.clone()
+    };
+    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
+    Some(reads::pipeline::view::PipelinePage {
+        device: reads::words::Device { label, mac: false },
+        organism,
+        samples: included.len(),
+        guide: &guide.pipeline,
+        finished: record.is_some_and(|p| p.counts.is_some()),
+        cores: s.wb.guide.reads_cores,
+        genes,
+        wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+        pills: showing
+            .two
+            .then(|| pills_note(&s.analysis, guide, Way::Pipeline)),
+        way_line: !showing.two && !guide.pipeline.started(),
+        second: in_use == Some(Way::Quick) && !guide.pipeline.started(),
+        now: reads::pipeline::run::now(),
+        library: quality.as_ref().and_then(pw::library_line),
+        release,
+        reference,
+        container,
+        star_built_here: record.is_some_and(|p| p.star_built_here) || built,
     })
 }
 
 fn count_page_body(s: &Shown, step: &GuidedStep) -> View {
     let guide = s.wb.guide.reads.get();
     let (label, mac) = device(s);
-    match count_page(s, step, &guide, &label, mac) {
+    let showing = reads::pipeline::showing(&s.analysis, &guide, !mac);
+    if showing.way == reads::pipeline::Way::Pipeline {
+        return match pipeline_page(s, &guide, &label, showing) {
+            Some(page) => reads::pipeline::view::body(&page, &pipeline_actions(&s.wb)),
+            None => view(),
+        };
+    }
+    match count_page(s, step, &guide, &label, mac, showing) {
         Some(page) => reads::view::count_body(&page, &count_actions(&s.wb)),
         None => view(),
     }
@@ -2422,7 +2602,14 @@ fn count_page_body(s: &Shown, step: &GuidedStep) -> View {
 fn count_page_footer(s: &Shown, step: &GuidedStep) -> View {
     let guide = s.wb.guide.reads.get();
     let (label, mac) = device(s);
-    match count_page(s, step, &guide, &label, mac) {
+    let showing = reads::pipeline::showing(&s.analysis, &guide, !mac);
+    if showing.way == reads::pipeline::Way::Pipeline {
+        return match pipeline_page(s, &guide, &label, showing) {
+            Some(page) => reads::pipeline::view::footer(&page, &pipeline_actions(&s.wb)),
+            None => view(),
+        };
+    }
+    match count_page(s, step, &guide, &label, mac, showing) {
         Some(page) => reads::view::count_footer(&page, &count_actions(&s.wb)),
         None => view(),
     }

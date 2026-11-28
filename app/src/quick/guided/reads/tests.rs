@@ -67,6 +67,7 @@ fn reads_actions() -> ReadsActions {
 fn count_actions() -> CountActions {
     let nothing: view::Act = Rc::new(|| {});
     CountActions {
+        way: Rc::new(|_| {}),
         review: nothing.clone(),
         cancel_review: nothing.clone(),
         start: nothing.clone(),
@@ -325,6 +326,8 @@ fn count_page<'a>(
         genes: Some(82_323),
         reads_bytes: 57_600_000_000,
         wide: false,
+        way_line: false,
+        pills: None,
     }
 }
 
