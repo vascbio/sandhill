@@ -57,11 +57,17 @@ it, Apple's Xcode 27 pages don't say it; that part is my reading.
   at most three groups of toolbar items. Keep glass for the controls and
   navigation layer, never for content.
 
-Sandhill keeps its floating panes (Juanjose, 2026-11-26, "Keep the
-floating panes for now"), so the drawings float every pane on the window's
-glass. From Xcode they take only the left sidebar's full height and its
-place under the window's buttons. Apple's edge-to-edge inspector is drawn
-as a floating pane.
+The drawings follow Xcode's way for panes (Juanjose, 2026-11-28,
+question 321, at the end of this plan):
+
+- Only the left sidebar floats: a glass pane with rounded corners, full
+  height, with the window's buttons on it.
+- The right column (A's inspector, B's and C's AI pane) runs edge to edge
+  beside the content, as Apple's inspector does.
+- The editor, the Console, Variables and the rest of the bottom area sit
+  flat and solid, split by thin lines.
+
+Today's window, in the page's first tab, stays as built, for comparison.
 
 ## Where today's pieces go
 
@@ -81,36 +87,42 @@ as a floating pane.
 | AI pane header: name, +, history, maximize | The conversation is an editor tab; + is the toolbar's New Conversation; history is the sidebar's Conversations list | Kept; the toolbar adds New Conversation and the agents' state | Kept |
 | Pane size buttons (fold, fill, maximize) | Retired: area buttons, dragging, View → Show Editor Only | Retired, as A; the AI pane keeps maximize | Kept |
 | The notice stack (bottom right) | Kept | Kept | Kept |
+| Every pane a rounded card floating on the glass | Only the left sidebar floats; the editor and the area under it sit flat; the inspector runs edge to edge | As A, with the AI pane edge to edge | As A: the left column floats, the AI pane runs edge to edge |
 
 ## The three directions
 
-**A. Xcode's five areas.** The left sidebar has Files, Git, Kernels and
-Packages, and its speech-bubble button swaps in the Conversations list.
+**A. Xcode's five areas.** The left sidebar, the one floating pane, has
+Files, Git, Kernels and Packages, and its speech-bubble button swaps in
+the Conversations list.
 The middle holds the notebook with tabs and a jump bar, and a conversation
-opens as a pane beside it or as a tab. An inspector on the right holds
-Variables, Help, Plots and Viewer. Console, Terminal and Jobs sit under
-the editor. Better: the closest copy of Xcode 27; several conversations
+opens as a pane beside it or as a tab. An inspector running edge to edge
+on the right holds Variables, Help, Plots and Viewer. Console, Terminal and
+Jobs sit flat under the editor. Better: the closest copy of Xcode 27; several conversations
 can be open side by side; there is room to review an agent's changes.
-Costs: the notebook gets the least room (550 points at 1512, against 746
+Costs: the notebook gets the least room (556 points at 1512, against 746
 today), and the AI pane is no longer always on screen. It is also the
 most to build.
 
 **B. Xcode's frame, the AI in its own column (recommended).** The left
-sidebar has Files, Git, Packages and Kernels over Plots, Viewer and Help.
-Under the notebook, Variables sits beside the Console, Terminal and Jobs,
-as Xcode shows variables beside its console. The AI pane is the right
-column, full height under the toolbar, where Xcode keeps its inspector.
+sidebar, the one floating pane, has Files, Git, Packages and Kernels over
+Plots, Viewer and Help. Under the notebook, Variables sits beside the
+Console, Terminal and Jobs, flat, as Xcode shows variables beside its
+console. The AI pane is the right column, running edge to edge under the
+toolbar, where Xcode keeps its inspector.
 Better: the notebook, the Console with Variables, and the conversation
-are all on screen at once. The notebook gets 850 points, 104 more than
+are all on screen at once. The notebook gets 856 points, 110 more than
 today. The AI pane stays where Juanjose knows it. Costs: it parts from
 Xcode 27 on the AI. Variables folds away with the bottom area. The editor
 gets two bars. Switching projects takes one more click.
 
 **C. Today's columns under Xcode's toolbar.** The toolbar gains Run and
 Stop, the device-and-kernel picker and the activity in the middle (Xcode
-26's arrangement). The file tabs move onto the editor's one bar.
-Everything below stays. Better: the least change. Costs: only the top
-looks like Xcode.
+26's arrangement). The file tabs move onto the editor's one bar. The panes
+keep their places and groups; in Xcode's way the left column becomes one
+floating sidebar, full height, the notebook and the Console sit flat, and
+the AI pane runs edge to edge. Better: the least change. Costs: no jump
+bar and no inspector, and the toolbar is tight beside the 373-point
+sidebar.
 
 ### Why B
 
@@ -137,7 +149,8 @@ The guided layout's rules stay, in B's frame:
   its bars.
 - The AI pane is on the right when an agent is signed in.
 
-View → Full Layout opens the sidebar and the bottom area. The Guide's
+With the sidebar hidden nothing floats: the editor runs from the window's
+left edge. View → Full Layout opens the sidebar and the bottom area. The Guide's
 header row takes the jump bar's place. Run All is faint while the Guide
 is in front, since each step has its own Run and Continue. The picker
 shows the R or Python the Guide uses.
@@ -155,7 +168,7 @@ shows the R or Python the Guide uses.
 | The editor's one bar for its actions and size buttons (editor-and-kernels.md, The editor) | Changes | Changes | Kept: the tabs join it |
 | Run All and the kernel picker on the notebook's bar (`cells.rs`) | To the toolbar | To the toolbar | To the toolbar |
 | Guided layout (window.md, 2026-11-21 to 2026-11-23) | Adapted | Adapted: Variables folds too | Kept |
-| Floating panes, the editor solid (look.md, 2026-11-05; kept 2026-11-26) | Kept | Kept | Kept |
+| Floating panes, the editor solid (look.md, 2026-11-05; kept 2026-11-26) | Changes: only the sidebar floats (question 321) | Changes: only the sidebar floats (question 321) | Changes: only the sidebar floats (question 321) |
 | The title bar's file tabs, their close button and sliding pill (look.md, 2026-11-26) | To the editor | To the editor | To the editor |
 | History inside the AI pane (agents.md, 2026-11-26) | To the sidebar | Kept | Kept |
 | No status bar (window.md, 2026-11-23) | Kept | Kept | Kept |
@@ -200,9 +213,14 @@ A plan of its own, once the answers are in. The parts it would touch:
   toolbar (and, with A, conversations as editor tabs).
 - `app/src/guide/layout.rs`: the guided layout in the new frame.
 - `app/src/look.rs`: the toolbar's height (46 points in the drawings,
-  against today's 31) and its spacing, as named values.
+  against today's 31) and its spacing, as named values; the floating
+  sidebar's surface, and flat surfaces with thin dividing lines for the
+  editor, the bottom area and the edge-to-edge right column (question
+  321).
 
-Risks: the toolbar is 15 points taller than today's title bar, and the
+Risks: the panes lose the floating cards chosen on 2026-11-05, so the
+window reads flatter; with Glass off, the sidebar and the right column turn
+solid too. The toolbar is 15 points taller than today's title bar, and the
 jump bar adds 24 points over the notebook. Projects saved with today's
 pane choices need their choices read into the new places once. Both
 themes and Glass off need checking, as every pane moves.
@@ -237,3 +255,5 @@ through Apple's own data copies of the same pages
 ## Juanjose's answer on floating panes (2026-11-28)
 
 Question 321: **Xcode's way.** In the Xcode-style window only the left sidebar floats, as a glass pane; the right column runs edge to edge beside the content; the editor, the Console and Variables sit flat and solid. This replaces "Keep the floating panes for now" (look.md, 2026-11-26) for the new layout, once it is built. The mockups are redrawn this way before he answers the layout questions.
+
+Redrawn this way on 2026-11-28: directions A, B and C and the guided view on the page, in light and dark; today's window is unchanged.
