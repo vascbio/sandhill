@@ -219,6 +219,18 @@ pub(crate) fn prepare(
         }
     };
     let work_folder = outputs::work_folder_for(project, record)?;
+    if files::sheet_for_params(project, &nextflow_home)
+        .to_string_lossy()
+        .contains(char::is_whitespace)
+    {
+        problem(
+            Problem::Other,
+            format!(
+                "nf-core refuses a sheet path with spaces, and Sandhill's folder {} has one.",
+                nextflow_home.display()
+            ),
+        );
+    }
     let input_bytes: u64 = samples.iter().map(|sample| sample.bytes).sum();
     let (reference, star) = match &sources {
         Some(sources) => {
@@ -230,6 +242,20 @@ pub(crate) fn prepare(
                     Problem::Reference,
                     format!(
                         "Sandhill can't write to {}. Choose another reference folder.",
+                        sources.release.display()
+                    ),
+                );
+            }
+            // nf-core refuses genome and GTF paths with any space, and the
+            // containers read them where they are, so no link can help.
+            if [sources.genome_path(), sources.annotation_path()]
+                .iter()
+                .any(|path| path.to_string_lossy().contains(char::is_whitespace))
+            {
+                problem(
+                    Problem::Reference,
+                    format!(
+                        "nf-core refuses file paths with spaces, and the reference folder {} has one. Choose another reference folder with Change….",
                         sources.release.display()
                     ),
                 );

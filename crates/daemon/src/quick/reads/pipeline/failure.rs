@@ -299,6 +299,9 @@ const NETWORK_WORDS: &[&str] = &[
     "Cannot download plugin",
     "Remote resource not found",
     "Unable to access the GitHub",
+    // GitHub allows 60 requests an hour without signing in.
+    "API rate limit exceeded",
+    "Cannot read project manifest",
 ];
 
 /// Steps that failed for good in this attempt, each in plain words. When
@@ -396,5 +399,12 @@ mod tests {
             disk(Path::new("/scratch/work"), 20_000_000_000).message,
             "Stopped: the disk with the work folder has 20 GB left."
         );
+    }
+
+    #[test]
+    fn githubs_hourly_limit_is_a_fetch_to_try_again() {
+        let log = "Pulling nf-core/rnaseq:f24c6c0e ...\nWARN: Cannot read project manifest -- Cause: API rate limit exceeded -- Provide your GitHub user name and password to get a higher rate limit\n";
+        assert_eq!(network().kind, Kind::Network);
+        assert!(NETWORK_WORDS.iter().any(|w| log.contains(w)));
     }
 }

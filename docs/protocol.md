@@ -1510,7 +1510,10 @@ it), `options`, `device_cores`, `memory_bytes`, `minimum_cores` (16),
 - `files` are the four files behind Show the Files (`path`, `text`):
   `pipeline/samplesheet.csv`, `pipeline/params.yaml`,
   `pipeline/sandhill.config` (the limits file) and
-  `pipeline/run-pipeline.sh`.
+  `pipeline/run-pipeline.sh`. nf-core refuses a sheet, genome or GTF
+  path with any space: when the analysis's path has one, `params.yaml`
+  names a link without spaces in Sandhill's folder; a reference folder
+  with a space is a `reference` problem (choose another with Change…).
 
 Sizes and times are estimates until a real run measures them.
 `start_pipeline` needs the review's token, refuses when the files, tools

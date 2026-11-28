@@ -84,6 +84,7 @@ pub(super) fn approve_with(project: &Path, plan: PipelinePlan, environment: Path
     for file in &plan.files {
         crate::files::write_atomic(&project.join(&file.path), file.text.as_bytes())?;
     }
+    files::link_sheet(project, &plan::nextflow_home(&environment))?;
     let work = Work {
         samples,
         container,
@@ -572,6 +573,7 @@ pub(super) fn run(
             file.path
         );
     }
+    files::link_sheet(project, &work.nextflow_home)?;
     outputs::prepare_work_folder(project, &work.work_folder)?;
     super::plain_dir(&project.join("results"))?;
     super::plain_dir(&project.join(PIPELINE_RESULTS))?;

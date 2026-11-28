@@ -100,6 +100,42 @@ fn yaml(value: &str) -> String {
     quoted
 }
 
+/// The sheet as params.yaml names it. nf-core refuses an input path with
+/// any space (`^\S+\.csv$`), and analyses are often named with spaces, so
+/// then it names a link without spaces in Sandhill's folder. Nextflow reads
+/// the sheet itself, outside the containers, so the link is followed.
+pub(crate) fn sheet_for_params(project: &Path, nextflow_home: &Path) -> PathBuf {
+    let own = project.join(PIPELINE_SHEET);
+    if !own.to_string_lossy().contains(char::is_whitespace) {
+        return own;
+    }
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(project.to_string_lossy().as_bytes());
+    let id: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+    nextflow_home
+        .join("sandhill-inputs")
+        .join(format!("{id}-samplesheet.csv"))
+}
+
+/// Makes the sheet's link when params.yaml names one.
+pub(crate) fn link_sheet(project: &Path, nextflow_home: &Path) -> Result<()> {
+    let link = sheet_for_params(project, nextflow_home);
+    let own = project.join(PIPELINE_SHEET);
+    if link == own {
+        return Ok(());
+    }
+    let folder = link.parent().context("The sheet's link has no folder.")?;
+    std::fs::create_dir_all(folder)?;
+    if std::fs::read_link(&link).is_ok_and(|target| target == own) {
+        return Ok(());
+    }
+    if link.symlink_metadata().is_ok() {
+        std::fs::remove_file(&link)?;
+    }
+    std::os::unix::fs::symlink(&own, &link)?;
+    Ok(())
+}
+
 fn absolute(project: &Path, relative: &str) -> String {
     project.join(relative).to_string_lossy().into_owned()
 }
@@ -111,11 +147,13 @@ fn params(inputs: &Inputs) -> Result<String> {
         PIN.label()
     );
     let path = |p: &Path| p.to_str().map(yaml).context("A reference path isn't text.");
-    let _ = writeln!(
-        text,
-        "input: {}",
-        yaml(&absolute(inputs.project, PIPELINE_SHEET))
-    );
+    let sheet = sheet_for_params(inputs.project, inputs.nextflow_home);
+    if sheet != inputs.project.join(PIPELINE_SHEET) {
+        text.push_str(
+            "# nf-core refuses a sheet path with spaces: this link names pipeline/samplesheet.csv.\n",
+        );
+    }
+    let _ = writeln!(text, "input: {}", yaml(&sheet.to_string_lossy()));
     let _ = writeln!(
         text,
         "outdir: {}",
@@ -317,7 +355,21 @@ mod tests {
         let samples = samples();
         let build = render(&inputs(&samples, &StarUse::Build)).unwrap();
         let text = &build[1].text;
-        assert!(text.contains("input: \"/data/Treated vs control/pipeline/samplesheet.csv\"\n"));
+        // nf-core refuses a sheet path with spaces: a link without them.
+        let link = sheet_for_params(
+            Path::new("/data/Treated vs control"),
+            Path::new("/home/me/.sandhill/environment/nextflow-tools/nextflow-home"),
+        );
+        assert!(link.starts_with(
+            "/home/me/.sandhill/environment/nextflow-tools/nextflow-home/sandhill-inputs/"
+        ));
+        assert!(!link.to_string_lossy().contains(' '));
+        assert!(text.contains(&format!("input: \"{}\"\n", link.display())));
+        assert!(text.contains("# nf-core refuses a sheet path with spaces"));
+        assert_eq!(
+            sheet_for_params(Path::new("/data/study"), Path::new("/nowhere")),
+            Path::new("/data/study/pipeline/samplesheet.csv")
+        );
         assert!(text.contains("outdir: \"/data/Treated vs control/results/pipeline\"\n"));
         assert!(text.contains("gencode: true\nsave_reference: true\n"));
         assert!(text.contains("multiqc_title: \"Treated \\\"vs\\\" control\"\n"));

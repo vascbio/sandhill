@@ -186,7 +186,7 @@ pub(super) fn approve(
         images: None,
         work_folder: &work_folder,
         tools: prefix,
-        nextflow_home: &root.join("nextflow-home"),
+        nextflow_home: &plan::nextflow_home(&root.join("nextflow-tools")),
     })
     .unwrap();
     for file in &mut files {

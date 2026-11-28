@@ -3,7 +3,9 @@
 //! seconds long. Skipped without Nextflow and Java: set
 //! `SANDHILL_NEXTFLOW_TEST_PREFIX` to a folder with `bin/nextflow` and
 //! `lib/jvm` (a sandhill-nextflow environment). nf-core's own stub run
-//! needs the network and runs only when `SANDHILL_NFCORE_STUB=1` too.
+//! needs the network and runs only when `SANDHILL_NFCORE_STUB=1` too; with
+//! `SANDHILL_NFCORE_STUB_HOME` its download is kept in that folder, and
+//! `SANDHILL_NFCORE_STUB_OFFLINE=1` then runs it without the network.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -318,12 +320,37 @@ fn nf_cores_stub_run_accepts_sandhills_files() {
     let sources = root.join("refs/human-50/sources");
     fs::create_dir_all(&sources).unwrap();
     let fixture = Path::new(crate::quick::reads::reference::tests::FIXTURE);
-    fs::copy(fixture.join("transcripts.fa"), sources.join("genome.fa.gz")).unwrap();
-    fs::copy(fixture.join("annotation.gtf"), sources.join("genes.gtf.gz")).unwrap();
+    for (from, to) in [
+        ("transcripts.fa", "genome.fa.gz"),
+        ("annotation.gtf", "genes.gtf.gz"),
+    ] {
+        use std::io::Write;
+        let mut gz = flate2::write::GzEncoder::new(
+            fs::File::create(sources.join(to)).unwrap(),
+            flate2::Compression::fast(),
+        );
+        gz.write_all(&fs::read(fixture.join(from)).unwrap())
+            .unwrap();
+        gz.finish().unwrap();
+    }
+    let home = std::env::var_os("SANDHILL_NFCORE_STUB_HOME").map(PathBuf::from);
+    let offline = std::env::var_os("SANDHILL_NFCORE_STUB_OFFLINE").is_some();
     let mut work = approve(&root, &project, &prefix, |text| {
         text.lines()
             .filter(|line| !line.contains("APPTAINER") && !line.starts_with("scratch="))
             .map(|line| line.replace("  -profile apptainer \\", "  -stub \\"))
+            .map(|line| match &home {
+                Some(home) if line.starts_with("export NXF_HOME=") => format!(
+                    "export NXF_HOME={}{}",
+                    crate::agents::shell_quote(&home.to_string_lossy()),
+                    if offline {
+                        "\nexport NXF_OFFLINE=true"
+                    } else {
+                        ""
+                    }
+                ),
+                _ => line,
+            })
             .collect::<Vec<_>>()
             .join("\n")
             + "\n"
