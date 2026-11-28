@@ -46,10 +46,15 @@ async fn stand_in(
         })
         .await
         .unwrap();
+    wait_for_state(terminals, &info.id, state).await;
+    info
+}
+
+async fn wait_for_state(terminals: &Terminals, id: &str, state: &str) {
     tokio::time::timeout(TIMEOUT, async {
         loop {
             if terminals
-                .info(&info.id)
+                .info(id)
                 .unwrap()
                 .agent
                 .as_ref()
@@ -61,8 +66,7 @@ async fn stand_in(
         }
     })
     .await
-    .unwrap();
-    info
+    .unwrap_or_else(|_| panic!("terminal {id} did not report {state}"));
 }
 
 #[tokio::test]
@@ -120,9 +124,10 @@ async fn idle_resumable_agents_stop_and_the_next_message_restarts_them() {
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let claude = bin.join("claude");
+    let restart_args = dir.path().join("restart-args");
     std::fs::write(&claude, format!(
-        "#!/bin/sh\nif [ \"$1\" = --help ]; then echo --resume; exit 0; fi\nprintf '%s\\n' \"$@\" > '{}'; echo '{{\"session_id\":\"idle-test\"}}' | '{DAEMON}' terminal-event state busy; while read -r line; do :; done\n",
-        dir.path().join("restart-args").display()
+        "#!/bin/sh\nif [ \"$1\" = --help ]; then echo --resume; exit 0; fi\nprintf '%s\\n' \"$@\" > '{}' && echo '{{\"session_id\":\"idle-test\"}}' | '{DAEMON}' terminal-event state busy; while read -r line; do :; done\n",
+        restart_args.display()
     )).unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
     let home = dir.path().join("home");
@@ -235,14 +240,9 @@ async fn idle_resumable_agents_stop_and_the_next_message_restarts_them() {
         .await
         .unwrap();
     assert!(restarted.running && restarted.exit.is_none());
-    tokio::time::timeout(TIMEOUT, async {
-        while !dir.path().join("restart-args").exists() {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let args = std::fs::read_to_string(dir.path().join("restart-args")).unwrap();
+    // The new process reports busy only after it finishes writing its arguments.
+    wait_for_state(&terminals, &idle.id, "busy").await;
+    let args = std::fs::read_to_string(&restart_args).unwrap();
     assert!(args.contains("--resume\nidle-test\n"), "{args}");
     assert!(args.contains("continue"), "{args}");
     client.stop_terminal(&idle.id).await.unwrap();

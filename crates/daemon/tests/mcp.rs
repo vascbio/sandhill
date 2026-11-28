@@ -11,7 +11,10 @@ use std::time::Duration;
 use sandhill_daemon::mcp::Tools;
 use sandhill_daemon::{Daemon, DaemonOptions, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{AgentOptions, Call, CellRef, EVENT_RUN_FINISHED, Focus, TerminalInfo};
+use sandhill_proto::{
+    AgentOptions, Call, CellRef, EVENT_RUN_FINISHED, Focus, SessionInfo, SessionStatus,
+    TerminalInfo,
+};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixListener;
@@ -75,6 +78,16 @@ async fn call(tools: &Tools, name: &str, args: Value) -> String {
         .filter_map(|i| i["text"].as_str())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+async fn only_running_session(client: &Client) -> SessionInfo {
+    let mut sessions = client.list_sessions().await.unwrap();
+    // A startup that loses a port leaves an ended entry even if a retry succeeds.
+    sessions.retain(|session| session.status != SessionStatus::Ended);
+    assert_eq!(sessions.len(), 1, "{sessions:#?}");
+    let session = sessions.pop().unwrap();
+    assert_eq!(session.status, SessionStatus::Running, "{session:#?}");
+    session
 }
 
 #[tokio::test]
@@ -420,9 +433,8 @@ async fn agents_write_cells_into_documents_on_disk() {
     .await;
     assert!(outputs.contains("42"), "{outputs}");
     let client = daemon.client().await;
-    let sessions = client.list_sessions().await.unwrap();
-    assert_eq!(sessions.len(), 1);
-    assert_eq!(Path::new(&sessions[0].cwd), project.join("notes"));
+    let session = only_running_session(&client).await;
+    assert_eq!(Path::new(&session.cwd), project.join("notes"));
 
     // A failed cell is fixed in place, in the same session.
     let fixed = call(
@@ -438,7 +450,7 @@ async fn agents_write_cells_into_documents_on_disk() {
             .unwrap()
             .contains("```{python}\nprint(y + 1)\n```")
     );
-    assert_eq!(client.list_sessions().await.unwrap().len(), 1);
+    assert_eq!(only_running_session(&client).await.id, session.id);
 
     // Where the user is decides where the next cell goes, and the agent can
     // see it when it asks.
@@ -500,9 +512,7 @@ async fn agents_write_cells_into_documents_on_disk() {
         "{text}"
     );
 
-    for session in client.list_sessions().await.unwrap() {
-        client.shutdown(&session.id).await.unwrap();
-    }
+    client.shutdown(&session.id).await.unwrap();
 }
 
 /// A conversation started about a notebook writes there by default.
