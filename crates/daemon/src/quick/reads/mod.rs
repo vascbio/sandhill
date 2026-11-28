@@ -16,7 +16,7 @@ pub(crate) mod tools;
 
 use std::collections::HashMap;
 use std::fmt::Write;
-use std::fs;
+use std::fs::{self, File};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
@@ -27,6 +27,16 @@ use sandhill_proto::{
 };
 
 use super::{folder, guided};
+
+pub(crate) struct FileLock(File);
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // A fork can inherit the descriptor until exec. Unlock even if
+        // closing our copy would leave the inherited one open.
+        let _ = self.0.unlock();
+    }
+}
 
 pub(crate) fn create(
     parent: &str,

@@ -27,7 +27,7 @@ use crate::agents::shell_quote;
 use crate::quick::{guided, run as quick_run};
 use crate::terminal::Launch;
 
-use super::{Sample, cells, check, failure, plan, reference, samples, summary, tools};
+use super::{FileLock, Sample, cells, check, failure, plan, reference, samples, summary, tools};
 
 mod single_cell;
 
@@ -124,7 +124,7 @@ pub(super) fn plain_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn try_project_lock(project: &Path) -> Result<File> {
+pub(crate) fn try_project_lock(project: &Path) -> Result<FileLock> {
     ensure!(
         project.join(".sandhill").symlink_metadata()?.is_dir(),
         "The analysis record folder has moved."
@@ -139,7 +139,7 @@ pub(crate) fn try_project_lock(project: &Path) -> Result<File> {
         .open(path)?;
     file.try_lock()
         .context("This analysis is already counting reads.")?;
-    Ok(file)
+    Ok(FileLock(file))
 }
 
 pub(crate) fn approve(project: &Path, plan: ReadsPlan) -> Result<()> {

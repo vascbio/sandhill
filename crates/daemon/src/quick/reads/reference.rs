@@ -19,7 +19,7 @@ use sandhill_proto::{
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
-use super::failure;
+use super::{FileLock, failure};
 use crate::quick::{download, install, record};
 
 mod annotation;
@@ -628,8 +628,8 @@ fn managed(release: &Path) -> bool {
             .is_ok_and(|text| matches!(text.as_str(), "GENCODE" | MANAGED_REFERENCE))
 }
 
-fn release_lock(release: &Path, wait: bool) -> io::Result<File> {
-    open_lock(&release.join(".build.lock"), wait, false)
+fn release_lock(release: &Path, wait: bool) -> io::Result<FileLock> {
+    open_lock(&release.join(".build.lock"), wait, false).map(FileLock)
 }
 
 fn usage_lock(folder: &Path, shared: bool) -> io::Result<File> {
@@ -908,7 +908,7 @@ fn same_files(left: &[ReadsReferenceFile], right: &[ReadsReferenceFile]) -> bool
         })
 }
 
-fn wait_for_release(release: &Path, check: &dyn Fn() -> Result<()>) -> Result<File> {
+fn wait_for_release(release: &Path, check: &dyn Fn() -> Result<()>) -> Result<FileLock> {
     loop {
         check()?;
         match release_lock(release, false) {

@@ -151,14 +151,48 @@ fn the_receiver_rejects_bad_chunks_and_discards_a_bad_checksum() {
     assert!(
         changed
             .to_string()
-            .contains("differs from what the server already received")
+            .contains("differs from what the server already received"),
+        "{changed:#}"
     );
     let damage = save(&pins, name, chunk(4, b"reference!")).unwrap_err();
-    assert!(damage.to_string().contains("doesn't match its checksum"));
+    assert!(
+        damage.to_string().contains("doesn't match its checksum"),
+        "{damage:#}"
+    );
     let folder = source_folder(&pins).unwrap();
     assert_eq!(state(&folder, &pins.files[0]).unwrap().received, 0);
     assert!(!folder.join(name).exists() && !partial(&folder, &pins.files[0]).exists());
     assert!(save(&pins, name, chunk(0, data)).unwrap().ready);
+}
+
+#[test]
+fn the_receiver_can_reuse_a_lock_after_its_owner_releases_it() {
+    let temp = tempdir().unwrap();
+    let data = b"tiny reference";
+    let pins = fixture(&temp.path().canonicalize().unwrap(), data);
+    let (release, _) = super::super::parts(&pins.reference).unwrap();
+    super::super::make_release(release).unwrap();
+    let lock = super::super::release_lock(release, false).unwrap();
+    // A fork can hold a copy of the open lock file until it executes the new program.
+    let _inherited = lock.0.try_clone().unwrap();
+    let receive = || {
+        save(
+            &pins,
+            &pins.files[0].name,
+            ReadsReferenceChunk {
+                offset: 0,
+                data: STANDARD.encode(data),
+            },
+        )
+    };
+    let busy = receive().unwrap_err();
+    assert!(
+        busy.to_string()
+            .contains("Another job is preparing this reference"),
+        "{busy:#}"
+    );
+    drop(lock);
+    assert!(receive().unwrap().ready);
 }
 
 #[test]
