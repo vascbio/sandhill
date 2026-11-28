@@ -14,6 +14,9 @@ like PR and CI.
   2026-11-21).
 - No tests or experiments that weren't asked for. When Juanjose is only asking
   or exploring, answer from what you know instead of running things.
+- Checks and test runs on real data use human data only; never test other
+  species, your own reference files or mouse (Juanjose tests mouse himself)
+  (Juanjose, 2026-11-28).
 - Before a big change, write a plan and wait for Juanjose to approve it (Juanjose
   may change it). Small fixes Juanjose asked for need no plan.
 - Design and building are separate steps; design answers go into the

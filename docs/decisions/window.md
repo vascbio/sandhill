@@ -301,7 +301,11 @@ differs, this wins.
   Other…, which opens Choose a reference and Use Your Own Files… (for
   the quick count also a transcript FASTA, with the genome or instead of
   it), and Download on This Mac and Send is single-cell's transfer.
-  Which of the two both kinds keep waits for Juanjose's choice.
+  Juanjose chose this shared way on 2026-11-28 (questions 307, 301 and
+  308): single-cell's Other… list and own-files form for both kinds,
+  single-cell's Download on This Mac and Send for both, and the quick
+  count's three own-files lines (the transcript FASTA line, "Choose
+  Transcript FASTA…" and its file-picker line) as built.
   The full pipeline (Juanjose, 2026-11-27,
   [the nf-core plan](../design/fastq-nfcore-plan.md)): on a server, Count
   the reads offers nf-core/rnaseq with nf-core's default settings as a
