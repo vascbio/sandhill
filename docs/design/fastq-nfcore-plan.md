@@ -1,7 +1,9 @@
 # Bulk RNA-seq from FASTQ, phase 4: the full pipeline on servers
 
 Juanjose asked for this plan on 2026-11-27 ("write it now"). Status:
-proposed, waiting for Juanjose's answers; nothing is built. It is phase 4
+approved on 2026-11-27 with every recommended answer (at the end); its
+screens were drawn on 2026-11-28 (Screens, at the end) and wait for
+Juanjose's answer; nothing is built. It is phase 4
 of the approved [Bulk RNA-seq from FASTQ files](fastq-bulk-plan.md)
 (phases 1 to 3 built) and keeps that plan's answers unless a question
 below asks to change one. **Read** marks what was read on the web on
@@ -422,7 +424,7 @@ much the two agree is the finding. Tables and figure go to
 
 ## 9. The screens
 
-For a designer to draw later; nothing is drawn here.
+Drawn on 2026-11-28: see Screens, at the end.
 
 **New:**
 1. Count the reads' way line (servers only), and the pipeline's first page
@@ -714,3 +716,75 @@ All nine as recommended, and the plan approved:
 7. **Clusters with Slurm:** a plan of their own after phase 4.
 8. **Side by side:** one analysis, compared at the end of Read quality including the changed genes; the first count stays until "Use These Counts".
 9. **Phase 4's real data:** the lab server from phase 1, if it qualifies.
+
+## Screens (drawn 2026-11-28)
+
+Section 9's screens for phases 4a and 4b, drawn in the built app's look
+(phase 1's Count the reads in `app/src/quick/guided/reads/` and the
+approved FASTQ drawings), at real size, in dark and light, on a server:
+`docs/design/ui/fastq-nfcore/screens-page.html`. Sizes and times are this
+plan's estimates; where it gives none (sandhill-nextflow's size, the
+versions of Apptainer, Docker and STAR) they are placeholders until 4a's
+first run. What each drawing settles:
+
+1. **Choosing** (screen 1): the quick count stays Count the reads' page;
+   on a server the plan's line sits under its three lines with Use the
+   Full Pipeline…, and the pipeline's page has Use the Quick Count. That
+   page has three lines on what will happen, What this step makes (gene
+   counts, the alignments, nf-core's MultiQC report), and Change… with
+   Cores to use and Where the work folder goes. A Mac shows no line.
+2. **The review** (screen 2): opened in place by Set Up and Count (Count
+   when everything is there). The server against section 2's line, a line
+   per disk with what goes on it, the container system found (Apptainer or
+   Singularity; Docker, its images in Docker's own store) or the
+   administrator line with Use the Quick Count (Podman noticed, not used);
+   then Nextflow (sandhill-nextflow), Pipeline (nf-core's default settings,
+   the tools' images), Reference ("STAR index: built by this run, then
+   kept"), Work folder with Change…, In all with a line that sizes and
+   times are estimates, and the four files behind Show the Files. Also
+   drawn: everything ready, a server under the line, too little disk, a
+   login node, and a run waiting for another run's STAR index.
+3. **Running** (screen 3): the top line ("4 of 12 samples done · 3
+   aligning · 5h 20m so far", time left once samples finish), setting-up
+   lines (sandhill-nextflow, the pipeline, the images, the STAR index), a
+   row per sample with the plan's states and the share aligned, then the
+   study's three rows. No bar. "Stop the pipeline? Finished steps are
+   kept." is asked in the footer's row; Continue Counting says how many
+   finished steps were reused. The Guide's header names the way whose
+   counts are in use ("· full pipeline"); a quick count alone keeps
+   today's header.
+4. **Stopped and failed** (screen 4): each row of section 5's table with
+   its way forward, Show the Step's Log beside Show Log, and after any
+   stop or failure the work folder's size and Delete, asked in its row
+   with "The next start begins from the start."
+5. **Done** (screen 5): the hand-over, then "Files the run kept": the
+   alignments with Delete the Alignments (52 GB)… and the work folder with
+   Delete the Work Folder (412 GB)…, each asked in its row; deleting the
+   work folder runs as a job. A sample nf-core left out is named.
+6. **Read quality** (screen 6): summary, tiles, figures, the checks with
+   section 6's proposed cutoffs (for Juanjose to judge before 4a ships),
+   a table with exons, introns and between genes, Open the Full Report
+   with nf-core's MultiQC in the Viewer, and Also Count the Quick Way….
+   Page question A: four figures (adding where the reads fall and
+   coverage along genes) or the quick count's two.
+7. **Both counts** (screen 7): Also Run the Full Pipeline… on the quick
+   count's line about alignments (servers only); two pills, Quick count
+   and Full pipeline, under the titles of Count the reads and Read quality
+   (page question B: or one under the other); the comparison at the end
+   of Read quality: two cards with Use These Counts, per sample, per gene
+   with one figure and the genes that differ most, the changed genes both
+   ways, what is expected to differ, no winner, and a tick to add the
+   report's paragraph. After Use These Counts the later steps are out of
+   date until they run again.
+8. **What changes elsewhere** (screens 8 to 11): a sandhill-nextflow row
+   in R and Python, on servers; in Sandhill's Files, Nextflow's
+   pipelines, the STAR index and the tools' images under References, and
+   a Work folders group, each with Remove asked in its row and refused
+   while a run holds it; Recent's and the notification's words; the
+   report's methods and the comparison's paragraph.
+
+The page lists its new wording for Juanjose's approval; the plan's own
+wording counts as approved. One change from the plan: the work folder's
+button is in title case, "Delete the Work Folder (412 GB)…", like every
+Sandhill button. The page's last question asks whether to build these
+screens as drawn.
