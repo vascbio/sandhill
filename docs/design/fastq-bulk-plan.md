@@ -1197,3 +1197,11 @@ page's last question asks whether to build these screens as drawn.
 ## Juanjose's answer on the screens (2026-11-27)
 
 **Build the screens as drawn** (Q221). He left the other four questions unanswered, so the drawn (recommended) answers stand: counting's progress as words and a row per sample, no bar; Read quality with its table and two figures (read pairs per sample, reads on ribosomal RNA genes); the drawings' new wording as drawn; and "Quality check" keeps its name beside "Read quality".
+
+## Juanjose's answers on the built phase 2–3 screens (2026-11-28)
+
+Questions 296 to 299:
+- **Phase 3's screens are fine as built** (they weren't drawn first): the organism pills Human, Mouse, Zebrafish, Rat and Your Own Files; the "Your reference" card (name, GTF, genome FASTA, transcripts FASTA; the genome gives the full index, transcripts only the smaller one); the count review naming the real reference with its folder and Change…; Download on This Mac and Send.
+- **The new wording is fine:** phase 2's added lines and all of phase 3's.
+- **Failure messages use the drawings' words, keeping the measured numbers** where the drawing has a place for them, instead of the background program's own sentences. Single-cell's approved failure lines stay as they are.
+- **The background program closes the screens' gaps:** the methods paragraph saved in the record so the Report step shows its drawn methods box; the count time without the wait after Leave Out; the smaller-index review honouring Change…; Leave Out while counting runs, as drawn; the number of files a checksum list names, before counting.
