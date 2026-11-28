@@ -13,6 +13,7 @@
 
 use std::borrow::Cow;
 
+use sandhill_daemon::{mcp::IMAGE_SIZE_META_KEY, outputs::ImageDisplaySize};
 use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
 
@@ -385,10 +386,15 @@ pub fn plots(step: &Step) -> Vec<MadePlot> {
         .into_iter()
         .filter(|item| item["type"] == "image")
         .filter_map(|item| {
+            let mime = item["mimeType"].as_str().unwrap_or("image/png");
             Some(MadePlot {
                 run: run.clone(),
                 data: item["data"].as_str()?.to_string(),
-                mime: item["mimeType"].as_str().unwrap_or("image/png").to_string(),
+                mime: mime.to_string(),
+                display_size: ImageDisplaySize::from_metadata(
+                    &item["_meta"][IMAGE_SIZE_META_KEY],
+                    mime,
+                ),
             })
         })
         .collect()
@@ -402,6 +408,7 @@ pub struct MadePlot {
     /// The image, base64.
     pub data: String,
     pub mime: String,
+    pub display_size: ImageDisplaySize,
 }
 
 /// The lines one step changed in one file: how many it added and removed
@@ -1269,14 +1276,19 @@ mod tests {
         );
         run.output = Some(json!([
             {"type": "text", "text": "Ran in R session 1a2b · ok · 0.5 s\nRun ID: run-77\n"},
-            {"type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png"}
+            {"type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png",
+             "_meta": {(IMAGE_SIZE_META_KEY): {"width": 400, "height": 300}}}
         ]));
         assert_eq!(
             plots(&run),
             [MadePlot {
                 run: Some("run-77".into()),
                 data: "iVBORw0KGgo=".into(),
-                mime: "image/png".into()
+                mime: "image/png".into(),
+                display_size: ImageDisplaySize {
+                    width: Some(400.0),
+                    height: Some(300.0)
+                },
             }]
         );
     }

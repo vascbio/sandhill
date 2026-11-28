@@ -1172,6 +1172,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
         .child(
             scroll()
                 .flex_1()
+                .test_id("console-transcript")
                 .style_when(move || empty.get(), |s| s.hidden())
                 .element_ref(&scroll_ref)
                 .child(

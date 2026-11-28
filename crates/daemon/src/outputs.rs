@@ -212,6 +212,32 @@ pub fn is_page(data: &Value, metadata: &Value) -> bool {
 /// A plotly figure as data, which Python's plotly shows in Jupyter.
 pub const PLOTLY_MIME: &str = "application/vnd.plotly.v1+json";
 
+/// An image output's intended display size, which can differ from its pixels.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
+pub struct ImageDisplaySize {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f32>,
+}
+
+impl ImageDisplaySize {
+    pub fn from_metadata(metadata: &Value, mime: &str) -> Self {
+        let dimension = |value: &Value| {
+            value
+                .as_f64()
+                .map(|n| n as f32)
+                .filter(|n| n.is_finite() && *n > 0.0)
+        };
+        let read =
+            |name: &str| dimension(&metadata[mime][name]).or_else(|| dimension(&metadata[name]));
+        Self {
+            width: read("width"),
+            height: read("height"),
+        }
+    }
+}
+
 /// A script's file (`.R`, `.py`), whose code runs as the Console's does.
 fn is_script(file: &str) -> bool {
     let lower = file.to_ascii_lowercase();

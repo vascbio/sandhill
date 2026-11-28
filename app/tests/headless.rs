@@ -8,6 +8,7 @@
 
 #![cfg(target_os = "macos")]
 
+use base64::Engine as _;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -29,6 +30,14 @@ fn sandhilld() -> Option<PathBuf> {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
         });
     path.exists().then_some(path)
+}
+
+fn at_display_size(selector: &str, screen: &nsh_testing::Screen) -> bool {
+    screen
+        .layout(selector)
+        .ok()
+        .flatten()
+        .is_some_and(|p| p.bounds.size == size(px(100.0), px(50.0)))
 }
 
 #[test]
@@ -76,6 +85,9 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .to_string(),
     )
     .unwrap();
+    let mut plot = resvg::tiny_skia::Pixmap::new(200, 100).unwrap();
+    plot.fill(resvg::tiny_skia::Color::BLACK);
+    let png = base64::engine::general_purpose::STANDARD.encode(plot.encode_png().unwrap());
     std::fs::write(
         project.join("second.ipynb"),
         serde_json::json!({
@@ -86,7 +98,10 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
                  "source": "df", "outputs": [{"output_type": "execute_result", "execution_count": 1,
                     "metadata": {}, "data": {
                         "text/plain": "   gene  count\n0  CD3E     12",
-                        "text/html": "<table border=\"1\" class=\"dataframe\"><thead><tr><th></th><th>gene</th><th>count</th></tr></thead><tbody><tr><th>0</th><td>CD3E</td><td>12</td></tr><tr><th>1</th><td>MS4A1</td><td>7</td></tr></tbody></table><p>2 rows × 2 columns</p>"}}]}
+                        "text/html": "<table border=\"1\" class=\"dataframe\"><thead><tr><th></th><th>gene</th><th>count</th></tr></thead><tbody><tr><th>0</th><td>CD3E</td><td>12</td></tr><tr><th>1</th><td>MS4A1</td><td>7</td></tr></tbody></table><p>2 rows × 2 columns</p>"}}]},
+                {"cell_type": "code", "id": "saved-plot", "metadata": {}, "execution_count": 2,
+                 "source": "figure", "outputs": [{"output_type": "display_data",
+                    "data": {"image/png": png}, "metadata": {"image/png": {"width": 100, "height": 50}}}]}
             ],
             "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
             "nbformat": 4, "nbformat_minor": 5
@@ -220,6 +235,10 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("text:Second notebook", long).unwrap();
     app.wait_for_within("id:table", long).unwrap();
     app.wait_for_within("text:MS4A1", long).unwrap();
+    app.wait_until("the plot reopened at display size", long, |s| {
+        at_display_size("id:output-content-saved-plot >> id:plot", s)
+    })
+    .unwrap();
     let tabs = app
         .screen()
         .texts()
@@ -684,20 +703,29 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
 
     // Inline PNGs are sent by the Console control, and the zoom card can save
     // the original to the project even when it cannot redraw it.
-    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
     app.type_text(
         "id:console-input",
-        &format!("from IPython.display import Image, display; import base64; display(Image(data=base64.b64decode('{png}')))"),
+        &format!("from IPython.display import Image, display; import base64; display(Image(data=base64.b64decode('{png}'), retina=True))"),
     ).unwrap();
     app.press_key("enter").unwrap();
+    app.wait_until("the Console plot at display size", long, |s| {
+        at_display_size("id:console-transcript >> id:plot", s)
+    })
+    .unwrap();
     app.wait_for_within("id:console-send-plot", long).unwrap();
     app.press("id:console-send-plot").unwrap();
-    app.wait_for_within("id:plot-stage", long).unwrap();
+    app.wait_until("the Plots pane plot at display size", long, |s| {
+        at_display_size("id:plot-stage >> id:plot", s)
+    })
+    .unwrap();
     app.press("id:plot-size").unwrap();
     app.choose_menu_item("7 × 5 in").unwrap();
     app.wait_for_within("text:7×5", long).unwrap();
     app.press("id:plot-zoom").unwrap();
-    app.wait_for_within("id:plot-zoom-card", long).unwrap();
+    app.wait_until("the zoom card plot at display size", long, |s| {
+        at_display_size("id:plot-zoom-card >> id:plot", s)
+    })
+    .unwrap();
     app.wait_until("plot capabilities loaded", long, |screen| {
         screen
             .texts()

@@ -1052,11 +1052,14 @@ fn made_card(
         for plot in plots {
             let w = wb.clone();
             let run = plot.run.clone();
+            let height = 71.0;
             thumbs = thumbs.child(
                 view()
                     .test_id("agent-made-plot")
                     .w(px(112.0))
-                    .h(px(71.0))
+                    .h(px(height))
+                    .items_center()
+                    .justify_center()
                     .rounded(px(look::CONTROL_RADIUS))
                     .overflow_hidden()
                     .bg(look::both(0xFFFFFF, 0xFFFFFF))
@@ -1069,11 +1072,12 @@ fn made_card(
                             w.side.plots.open_run(&w, run);
                         }
                     })
-                    .child(
-                        image(crate::workbench::data_url(&plot.mime, &plot.data))
-                            .size_full()
-                            .object_fit(ResizeMode::Contain),
-                    ),
+                    .child(crate::plot_image::render(
+                        crate::workbench::data_url(&plot.mime, &plot.data),
+                        plot.display_size,
+                        crate::plot_image::intrinsic_size(&plot.mime, &plot.data),
+                        Some(height - 2.0),
+                    )),
             );
         }
         card = card.child(thumbs);

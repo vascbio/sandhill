@@ -17,14 +17,14 @@
     ]
   },
   {
-    "name": "results, displays and errors keep their fields",
+    "name": "results, double-sharpness displays and errors keep their fields",
     "events": [
-      {"msg_type": "display_data", "content": {"data": {"image/png": {"sandhill_blob": "ab", "size": 4}, "text/plain": "<Figure>"}, "metadata": {"image/png": {"width": 400}}, "transient": {}}},
+      {"msg_type": "display_data", "content": {"data": {"image/png": {"sandhill_blob": "ab", "size": 4}, "text/plain": "<Figure>"}, "metadata": {"image/png": {"width": 400, "height": 300}}, "transient": {}}},
       {"msg_type": "execute_result", "content": {"execution_count": 3, "data": {"text/plain": "2"}, "metadata": {}}},
       {"msg_type": "error", "content": {"ename": "ZeroDivisionError", "evalue": "division by zero", "traceback": ["line 1", "line 2"]}}
     ],
     "outputs": [
-      {"output_type": "display_data", "data": {"image/png": {"sandhill_blob": "ab", "size": 4}, "text/plain": "<Figure>"}, "metadata": {"image/png": {"width": 400}}},
+      {"output_type": "display_data", "data": {"image/png": {"sandhill_blob": "ab", "size": 4}, "text/plain": "<Figure>"}, "metadata": {"image/png": {"width": 400, "height": 300}}},
       {"output_type": "execute_result", "execution_count": 3, "data": {"text/plain": "2"}, "metadata": {}},
       {"output_type": "error", "ename": "ZeroDivisionError", "evalue": "division by zero", "traceback": ["line 1", "line 2"]}
     ]

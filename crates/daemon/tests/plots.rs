@@ -185,23 +185,48 @@ async fn a_sessions_plots_come_from_every_kind_of_run() {
 
 #[tokio::test]
 async fn r_plots_show_up() {
-    if !have_kernel("ir").await {
-        return;
-    }
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
-    let session = client.start_session("ir", None).await.unwrap().id;
-    run(&mut client, &session, "x <- 1:10", None, None, false).await;
-    run(&mut client, &session, "plot(x, x^2)", None, None, false).await;
-    let plots = client.session_plots(&session, None).await.unwrap().plots;
-    assert_eq!(plots.len(), 1, "{plots:#?}");
-    assert!(
-        plots[0].data["image/png"][BLOB_KEY].is_string(),
-        "{plots:#?}"
-    );
-    assert_eq!(plots[0].code, "plot(x, x^2)");
-    client.shutdown(&session).await.unwrap();
+    for kernel in ["ark", "ir"] {
+        if !have_kernel(kernel).await {
+            continue;
+        }
+        let session = client.start_session(kernel, None).await.unwrap().id;
+        run(&mut client, &session, "x <- 1:10", None, None, false).await;
+        run(&mut client, &session, "plot(x, x^2)", None, None, false).await;
+        let plots = client.session_plots(&session, None).await.unwrap().plots;
+        assert_eq!(plots.len(), 1, "{kernel}: {plots:#?}");
+        assert!(plots[0].data["image/png"][BLOB_KEY].is_string(), "{kernel}");
+        assert_eq!(plots[0].code, "plot(x, x^2)");
+
+        let show_image = format!(
+            "if (is.function(getOption('jupyter.base_display_func')) && \
+             requireNamespace('IRdisplay', quietly = TRUE)) {{\n\
+             IRdisplay::publish_mimebundle(list('image/png' = '{PNG}'), \
+             list('image/png' = list(width = 40, height = 24)))\n\
+             }} else cat('IRdisplay unavailable')"
+        );
+        let stdout = run(&mut client, &session, &show_image, None, None, false).await;
+        if stdout.contains("IRdisplay unavailable") {
+            eprintln!("skipping explicit display dimensions: IRdisplay unavailable in {kernel}");
+        } else {
+            let plots = client.session_plots(&session, Some(1)).await.unwrap().plots;
+            assert_eq!(plots[0].code, show_image, "{kernel}");
+            assert_eq!(
+                sandhill_daemon::outputs::ImageDisplaySize::from_metadata(
+                    &plots[0].metadata,
+                    "image/png",
+                ),
+                sandhill_daemon::outputs::ImageDisplaySize {
+                    width: Some(40.0),
+                    height: Some(24.0),
+                },
+                "{kernel}"
+            );
+        }
+        client.shutdown(&session).await.unwrap();
+    }
 }
 
 /// Asks the daemon to draw a session's plot again: whether it can, with no

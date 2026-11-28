@@ -5,6 +5,7 @@ mod save;
 mod ui;
 
 use nsh_core::prelude::*;
+use sandhill_daemon::outputs::ImageDisplaySize;
 use sandhill_proto::{Blob, Call, Plot, SessionPlots};
 use serde_json::{Value, json};
 
@@ -31,6 +32,10 @@ struct Item {
 }
 
 impl Item {
+    fn display_size(&self) -> ImageDisplaySize {
+        ImageDisplaySize::from_metadata(&self.plot.metadata, &self.mime)
+    }
+
     fn key(&self) -> String {
         format!("{}:{}", self.plot.run, notebook::image_key(&self.image))
     }
@@ -410,7 +415,10 @@ impl Plots {
     fn fetch(&self, wb: &Workbench, found: &[Item]) {
         let outputs = found
             .iter()
-            .map(|it| json!({"output_type":"display_data","data":it.plot.data}))
+            .map(|it| {
+                json!({"output_type": "display_data", "data": {(&it.mime): it.image},
+                       "metadata": it.plot.metadata})
+            })
             .collect::<Vec<_>>();
         wb.fetch_pictures(&outputs);
     }
@@ -488,7 +496,7 @@ impl Plots {
             let data = notebook::multiline(&image);
             let picture = crate::workbench::Picture::Ready(
                 crate::workbench::data_url("image/png", &data),
-                crate::workbench::pixel_size("image/png", &data),
+                crate::plot_image::intrinsic_size("image/png", &data),
             );
             wb.pictures.update(|p| {
                 p.insert(key, picture);

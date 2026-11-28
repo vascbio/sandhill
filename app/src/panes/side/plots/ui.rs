@@ -3,6 +3,7 @@ use nsh_core::{
     element::desktop::{MenuItem, popup_menu},
     prelude::*,
 };
+use sandhill_daemon::outputs::ImageDisplaySize;
 
 use super::{
     Item, Plots,
@@ -237,8 +238,10 @@ pub fn pane(wb: &Workbench) -> View {
             let ts = item.plot.ts_ms;
             let key = notebook::image_key(&item.image);
             let fit_key = item.key();
+            let display_size = item.display_size();
             view().flex_1().min_h(px(0.0))
                 .child(view().flex_1().min_h(px(0.0)).m(px(look::GAP_8)).overflow_hidden()
+                    .items_center().justify_center()
                     .test_id("plot-stage")
                     .on_layout(move |frame: &Bounds<Points>| {
                         let extent = (frame.size.width.0.round(), frame.size.height.0.round());
@@ -248,7 +251,7 @@ pub fn pane(wb: &Workbench) -> View {
                     .child(dynamic(move || {
                         let preview = fitted.with(|value| value.as_ref()
                             .filter(|(id, _)| id == &fit_key).map(|(_, src)| src.clone()));
-                        image_of(pictures.with(|all| all.get(&key).cloned()), preview)
+                        image_of(pictures.with(|all| all.get(&key).cloned()), preview, display_size, room.get().1)
                     })))
                 .child(tool_row().child(note(source, p.muted)).child(view().flex_1()).child(note(age(ts), p.faint)))
                 .into_element()
@@ -261,7 +264,10 @@ pub fn pane(wb: &Workbench) -> View {
                         let key = item.key();
                         let pic = notebook::image_key(&item.image);
                         let chosen = key.clone();
-                        view().w(px(64.0)).h(px(48.0)).flex_none().p(px(look::GAP_2))
+                        let display_size = item.display_size();
+                        let height = 48.0;
+                        view().w(px(64.0)).h(px(height)).flex_none().p(px(look::GAP_2))
+                            .items_center().justify_center()
                             .rounded(px(look::CONTROL_RADIUS)).border_1()
                             .border_color(move || {
                                 let picked = selected.get().or_else(|| history.with(|all| all.last().map(Item::key)));
@@ -269,7 +275,8 @@ pub fn pane(wb: &Workbench) -> View {
                             })
                             .bg(p.bg).cursor_pointer()
                             .test_id(&format!("plot-thumb-{}", i.get_untracked()))
-                            .child(dynamic(move || image_of(pictures.with(|all| all.get(&pic).cloned()), None)))
+                            .child(dynamic(move || image_of(pictures.with(|all| all.get(&pic).cloned()),
+                                None, display_size, height - 2.0 * (look::GAP_2 + 1.0))))
                             .on_press(move || selected.set(Some(chosen.clone())))
                     }))
             )
@@ -292,7 +299,12 @@ pub fn pane(wb: &Workbench) -> View {
         }))
 }
 
-fn image_of(picture: Option<Picture>, alternate: Option<String>) -> AnyElement {
+fn image_of(
+    picture: Option<Picture>,
+    alternate: Option<String>,
+    display_size: ImageDisplaySize,
+    max_height: f32,
+) -> AnyElement {
     let p = look::palette();
     if let Some(url) = alternate {
         return image(url)
@@ -301,10 +313,9 @@ fn image_of(picture: Option<Picture>, alternate: Option<String>) -> AnyElement {
             .into_element();
     }
     match picture {
-        Some(Picture::Ready(url, _)) => image(url)
-            .size_full()
-            .object_fit(ResizeMode::Contain)
-            .into_element(),
+        Some(Picture::Ready(url, size)) => {
+            crate::plot_image::render(url, display_size, size, Some(max_height)).into_element()
+        }
         Some(Picture::Failed(err)) => {
             note(format!("Could not show the plot: {err}"), p.err).into_element()
         }
@@ -388,6 +399,7 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
     let next = wb.clone();
     let pictures = wb.pictures;
     let preview = s.preview;
+    let room = s.room;
     let status = s.note;
     let can = s.can;
     let narrow = computed(move || bounds.get().2 < 720.0);
@@ -486,6 +498,8 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
                             view()
                                 .flex_1()
                                 .min_h(px(0.0))
+                                .items_center()
+                                .justify_center()
                                 .on_layout(move |frame: &Bounds<Points>| {
                                     let (w, h) = (frame.size.width.0, frame.size.height.0);
                                     if w > 1.0
@@ -497,11 +511,16 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
                                     }
                                 })
                                 .child(dynamic(move || {
-                                    let picture = item.get().and_then(|i| {
-                                        let key = notebook::image_key(&i.image);
-                                        pictures.with(|all| all.get(&key).cloned())
-                                    });
-                                    image_of(picture, preview.get())
+                                    let Some(item) = item.get() else {
+                                        return view().into_element();
+                                    };
+                                    let key = notebook::image_key(&item.image);
+                                    image_of(
+                                        pictures.with(|all| all.get(&key).cloned()),
+                                        preview.get(),
+                                        item.display_size(),
+                                        room.get().1,
+                                    )
                                 })),
                         )
                         .child(dynamic(move || {

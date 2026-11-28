@@ -741,13 +741,16 @@ fn timeout(args: &Value) -> Duration {
         .unwrap_or(DEFAULT_TIMEOUT)
 }
 
+/// The optional display dimensions attached to a kernel image in an MCP reply.
+pub const IMAGE_SIZE_META_KEY: &str = "sandhill/imageSize";
+
 /// The plots of a reply as MCP image items, fetching stored ones.
 async fn images(client: &Client, rendered: &Rendered) -> Vec<Value> {
     let mut items = Vec::new();
-    for (mime, value) in rendered.images.iter().take(text::MAX_IMAGES) {
-        let data = match value {
+    for image in rendered.images.iter().take(text::MAX_IMAGES) {
+        let data = match &image.value {
             Value::String(data) => Some(data.clone()),
-            _ => match value.get(BLOB_KEY).and_then(Value::as_str) {
+            value => match value.get(BLOB_KEY).and_then(Value::as_str) {
                 Some(hash) => client.get_blob(hash).await.ok().map(|b| b.data),
                 None => None,
             },
@@ -766,7 +769,11 @@ async fn images(client: &Client, rendered: &Rendered) -> Vec<Value> {
             )));
             continue;
         }
-        items.push(json!({"type": "image", "data": data, "mimeType": mime}));
+        let mut item = json!({"type": "image", "data": data, "mimeType": image.mime});
+        if image.display_size != crate::outputs::ImageDisplaySize::default() {
+            item["_meta"][IMAGE_SIZE_META_KEY] = json!(image.display_size);
+        }
+        items.push(item);
     }
     items
 }

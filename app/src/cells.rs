@@ -883,37 +883,26 @@ pub(crate) fn render_output(
             .text_size(move || px(look::small()))
             .text_color(p.faint)
             .into_element(),
-        Shown::Plot { value, .. } => {
+        Shown::Plot {
+            value,
+            display_size,
+            ..
+        } => {
             let key = notebook::image_key(&value);
-            view()
-                .max_w(px(look::PLOT_MAX_WIDTH))
-                .child(dynamic(move || {
-                    match pictures.with(|p| p.get(&key).cloned()) {
-                        // At its pixel size in points, as GPUI drew it, no
-                        // wider than the outputs.
-                        Some(Picture::Ready(url, size)) => {
-                            let (w, h) = size.unwrap_or((600, 400));
-                            image(url)
-                                .w(px(w as f32))
-                                .max_w(relative(1.0))
-                                .aspect_ratio(w as f32 / h.max(1) as f32)
-                                .object_fit(ResizeMode::Contain)
-                                .test_id("plot")
-                                .into_element()
-                        }
-                        Some(Picture::Failed(e)) => {
-                            text(format!("The plot could not be shown: {e}"))
-                                .text_size(move || px(look::small()))
-                                .text_color(p.err)
-                                .into_element()
-                        }
-                        _ => text("Loading the plot…")
-                            .text_size(move || px(look::small()))
-                            .text_color(p.faint)
-                            .into_element(),
-                    }
-                }))
-                .into_element()
+            dynamic(move || match pictures.with(|p| p.get(&key).cloned()) {
+                Some(Picture::Ready(url, size)) => {
+                    crate::plot_image::render(url, display_size, size, None).into_element()
+                }
+                Some(Picture::Failed(e)) => text(format!("The plot could not be shown: {e}"))
+                    .text_size(move || px(look::small()))
+                    .text_color(p.err)
+                    .into_element(),
+                _ => text("Loading the plot…")
+                    .text_size(move || px(look::small()))
+                    .text_color(p.faint)
+                    .into_element(),
+            })
+            .into_element()
         }
         Shown::Table(table) => output_table(table),
         Shown::Page(page) => {
@@ -1090,4 +1079,86 @@ pub fn follow_agent(wb: &Workbench, id: &str) {
             lit.set(None);
         }
     });
+}
+
+#[cfg(test)]
+mod plot_tests {
+    use std::{collections::HashMap, time::Duration};
+
+    use base64::Engine as _;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+    use serde_json::json;
+
+    use super::*;
+
+    #[component]
+    fn Plots() -> impl IntoElement {
+        let mut png = resvg::tiny_skia::Pixmap::new(640, 360).unwrap();
+        png.fill(resvg::tiny_skia::Color::BLACK);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(png.encode_png().unwrap());
+        let mime = "image/png";
+        let mut plain = json!({"output_type": "display_data", "data": {(mime): encoded}});
+        let key = notebook::image_key(&plain["data"][mime]);
+        let pictures = signal(HashMap::from([(
+            key,
+            Picture::Ready(
+                crate::workbench::data_url(mime, &encoded),
+                crate::plot_image::intrinsic_size(mime, &encoded),
+            ),
+        )]));
+        let pages = signal(HashMap::new());
+        let ordinary = notebook::show(&plain);
+        plain["metadata"] = json!({(mime): {"width": 320, "height": 180}});
+        let retina = notebook::show(&plain);
+        plain["metadata"] = json!({(mime): {"width": 960, "height": 540}});
+        let oversized = notebook::show(&plain);
+        plain["metadata"] = json!({"width": 320});
+        let width_only = notebook::show(&plain);
+
+        let mut out = view();
+        for (id, shown, room) in [
+            ("retina", retina.clone(), 1000.0),
+            ("ordinary", ordinary, 1000.0),
+            ("narrow", retina, 240.0),
+            ("capped", oversized, 1000.0),
+            ("width-only", width_only, 1000.0),
+        ] {
+            out = out.child(
+                view()
+                    .w(px(room))
+                    .test_id(id)
+                    .child(render_output(shown, pictures, pages))
+                    .child(view().h(px(5.0)).test_id("after-plot")),
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn plots_use_display_dimensions_and_leave_no_band_when_constrained() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Plots>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(1100.0), px(1500.0));
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within("id:width-only >> id:after-plot", Duration::from_secs(5))
+            .unwrap();
+        let bounds = |id: &str| app.screen().layout(id).unwrap().unwrap().bounds;
+        for (id, width, height) in [
+            ("retina", 320.0, 180.0),
+            ("ordinary", 640.0, 360.0),
+            ("narrow", 240.0, 135.0),
+            ("capped", look::PLOT_MAX_WIDTH, 405.0),
+            ("width-only", 320.0, 180.0),
+        ] {
+            let plot = bounds(&format!("id:{id} >> id:plot"));
+            let after = bounds(&format!("id:{id} >> id:after-plot"));
+            assert_eq!(
+                plot.size,
+                nsh_core::geometry::size(px(width), px(height)),
+                "{id}"
+            );
+            assert_eq!(after.origin.y, plot.origin.y + plot.size.height, "{id}");
+        }
+    }
 }

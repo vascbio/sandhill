@@ -30,6 +30,7 @@ pub mod missing_packages;
 pub mod notebook;
 pub mod notices;
 pub mod panes;
+mod plot_image;
 pub mod quick;
 pub mod quit;
 pub mod screens;

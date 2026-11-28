@@ -1177,7 +1177,8 @@ async fn qmd_outputs_are_saved_next_to_the_file() {
 
     let code = "from IPython.display import display\n\
                 print('hi')\n\
-                display({'image/png': 'iVBORw0KGgo=', 'text/plain': '<plot>'}, raw=True)\n\
+                display({'image/png': 'iVBORw0KGgo=', 'text/plain': '<plot>'}, \
+                         metadata={'image/png': {'width': 400, 'height': 300}}, raw=True)\n\
                 6 * 7";
     let path = doc.to_string_lossy();
     let text = format!("```{{python}}\n#| label: setup\n{code}\n```\n");
@@ -1196,6 +1197,10 @@ async fn qmd_outputs_are_saved_next_to_the_file() {
         .collect();
     assert_eq!(types, ["stream", "display_data", "execute_result"]);
     assert_eq!(outputs[0]["text"], "hi\n");
+    assert_eq!(
+        outputs[1]["metadata"]["image/png"],
+        serde_json::json!({"width": 400, "height": 300})
+    );
     assert_eq!(outputs[2]["data"]["text/plain"], "42");
 
     // The plot was copied next to the document, so it can be served even

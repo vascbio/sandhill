@@ -259,7 +259,8 @@ async fn agents_read_the_outputs_of_a_document() {
     client.subscribe(&session, None).await.unwrap();
     let code = "from IPython.display import display\n\
                 print('hi')\n\
-                display({'image/png': 'iVBORw0KGgo=', 'text/plain': '<plot>'}, raw=True)\n\
+                display({'image/png': 'iVBORw0KGgo=', 'text/plain': '<plot>'}, \
+                         metadata={'image/png': {'width': 400, 'height': 300}}, raw=True)\n\
                 6 * 7";
     let cell = CellRef {
         file: doc.to_string_lossy().into(),
@@ -291,6 +292,9 @@ async fn agents_read_the_outputs_of_a_document() {
     assert!(text.contains("[plot 1]"), "{text}");
     assert_eq!(items[1]["type"], "image");
     assert_eq!(items[1]["data"], "iVBORw0KGgo=");
+    let size = &items[1]["_meta"][sandhill_daemon::mcp::IMAGE_SIZE_META_KEY];
+    assert_eq!(size["width"].as_f64(), Some(400.0));
+    assert_eq!(size["height"].as_f64(), Some(300.0));
 
     let other = call(
         &tools,

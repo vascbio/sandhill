@@ -4,6 +4,8 @@
 use sandhill_proto::BLOB_KEY;
 use serde_json::Value;
 
+use crate::outputs::ImageDisplaySize;
+
 /// Text returned for one tool call; longer output keeps its start and end.
 pub const MAX_TEXT: usize = 30_000;
 /// Plots returned for one tool call.
@@ -13,8 +15,15 @@ pub const MAX_IMAGES: usize = 4;
 #[derive(Debug, Default)]
 pub struct Rendered {
     pub text: String,
-    /// `(mime type, base64 data or blob reference)`.
-    pub images: Vec<(String, Value)>,
+    pub images: Vec<RenderedImage>,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct RenderedImage {
+    pub mime: &'static str,
+    /// Base64 data or a blob reference.
+    pub value: Value,
+    pub display_size: ImageDisplaySize,
 }
 
 impl Rendered {
@@ -23,7 +32,7 @@ impl Rendered {
         match output["output_type"].as_str().unwrap_or("") {
             "stream" => self.text.push_str(&joined(&output["text"])),
             "error" => self.add_error(output),
-            _ => self.add_data(&output["data"]),
+            _ => self.add_data(&output["data"], &output["metadata"]),
         }
     }
 
@@ -33,7 +42,7 @@ impl Rendered {
             "stream" => self.text.push_str(&joined(&content["text"])),
             "error" => self.add_error(content),
             "execute_result" | "display_data" | "update_display_data" => {
-                self.add_data(&content["data"])
+                self.add_data(&content["data"], &content["metadata"])
             }
             _ => {}
         }
@@ -57,13 +66,17 @@ impl Rendered {
         }
     }
 
-    fn add_data(&mut self, data: &Value) {
+    fn add_data(&mut self, data: &Value, metadata: &Value) {
         let Some(data) = data.as_object() else {
             return;
         };
         for mime in ["image/png", "image/jpeg"] {
             if let Some(value) = data.get(mime) {
-                self.images.push((mime.to_string(), value.clone()));
+                self.images.push(RenderedImage {
+                    mime,
+                    value: value.clone(),
+                    display_size: ImageDisplaySize::from_metadata(metadata, mime),
+                });
                 self.newline();
                 self.text
                     .push_str(&format!("[plot {}]\n", self.images.len()));
@@ -375,7 +388,14 @@ mod tests {
             out.finished_text(),
             "a\nb\n[1] 2\n[plot 1]\nValueError: bad\n"
         );
-        assert_eq!(out.images, vec![("image/png".to_string(), json!("iVBOR"))]);
+        assert_eq!(
+            out.images,
+            [RenderedImage {
+                mime: "image/png",
+                value: json!("iVBOR"),
+                display_size: ImageDisplaySize::default(),
+            }]
+        );
     }
 
     #[test]

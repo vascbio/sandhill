@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 
-use sandhill_daemon::outputs::{PLOTLY_MIME, is_page};
+use sandhill_daemon::outputs::{ImageDisplaySize, PLOTLY_MIME, is_page};
 use sandhill_daemon::viewer::MIME as VIEWER_MIME;
 use sandhill_proto::BLOB_KEY;
 
@@ -21,6 +21,7 @@ pub enum Shown {
     Plot {
         mime: String,
         value: Value,
+        display_size: ImageDisplaySize,
     },
     /// A web page (an htmlwidget, a plotly figure, a report), drawn in a
     /// web view.
@@ -203,6 +204,7 @@ pub fn show(output: &Value) -> Shown {
                 Shown::Plot {
                     mime: mime.to_string(),
                     value: data[mime].clone(),
+                    display_size: ImageDisplaySize::from_metadata(&output["metadata"], mime),
                 }
             } else if let Some(table) = data
                 .get("text/html")
@@ -282,7 +284,8 @@ mod tests {
             show(&out),
             Shown::Plot {
                 mime: "image/png".into(),
-                value: json!({"sandhill_blob": "ab"})
+                value: json!({"sandhill_blob": "ab"}),
+                display_size: ImageDisplaySize::default(),
             }
         );
         let out = json!({"output_type": "display_data", "data": {"text/html": "<b>"}});
