@@ -184,7 +184,7 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
@@ -292,7 +292,6 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
     );
 
     drop(app);
-    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

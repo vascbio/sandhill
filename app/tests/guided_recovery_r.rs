@@ -95,11 +95,10 @@ fn the_guide_starts_r_again_after_it_stops_mid_step() {
         },
     );
 
-    let mut app = recovery::open(&exe, &home, &state, &project);
+    let mut app = recovery::open(&dir.app_daemon(&exe).unwrap(), &home, &state, &project);
     recovery::stop_and_run_again(&mut app, &socket, &project, "R");
 
     drop(app);
-    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

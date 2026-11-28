@@ -224,7 +224,7 @@ fn console_completes_with_python_and_ark() {
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_DAEMON", temp.app_daemon(&exe).unwrap());
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::set_var("SANDHILL_GLASS", "1");
@@ -487,7 +487,6 @@ fn console_completes_with_python_and_ark() {
     }
 
     drop(app);
-    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

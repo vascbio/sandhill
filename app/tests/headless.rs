@@ -140,7 +140,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
@@ -799,7 +799,6 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     assert_eq!(close_asked.lock().unwrap().len(), 2);
 
     drop(app);
-    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

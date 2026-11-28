@@ -1541,6 +1541,7 @@ name = "sandhill-link"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "libc",
  "sandhill-proto",
  "serde",
  "serde_json",

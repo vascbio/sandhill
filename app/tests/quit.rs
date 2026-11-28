@@ -58,7 +58,7 @@ fn quit_from_the_card_with_clean_and_edited_tabs() {
     // SAFETY: This is the only test in this process.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
@@ -138,5 +138,4 @@ fn quit_from_the_card_with_clean_and_edited_tabs() {
         assert!(start.elapsed() < wait, "stop all left the daemon running");
         std::thread::sleep(Duration::from_millis(20));
     }
-    support::stop_app_daemons(&state);
 }

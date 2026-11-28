@@ -90,7 +90,7 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
@@ -308,7 +308,6 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     app.wait_for_gone("id:project-capsule-atac", long).unwrap();
 
     drop(app);
-    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

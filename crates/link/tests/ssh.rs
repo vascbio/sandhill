@@ -3,6 +3,10 @@
 //! home. Everything else is real: the probe script, copying the build over
 //! ssh's stdin, and `sandhilld attach --start --confirm-exit` starting a daemon there.
 
+#[path = "../../daemon/tests/common/mod.rs"]
+#[allow(dead_code)]
+mod common;
+
 use std::io::{BufRead as _, Write as _};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -10,8 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use sandhill_link::{Error, Options, Target, connect};
 use sandhill_proto::{
-    ARK_PATH, DAEMON_PATH, INSTALL_PATH, OLD_DAEMON_LAYOUT, OLD_DAEMON_PATH, RUFF_PATH, STATE_PATH,
-    TY_PATH,
+    ARK_PATH, DAEMON_PATH, INSTALL_PATH, OLD_DAEMON_LAYOUT, OLD_DAEMON_PATH, RUFF_PATH, TY_PATH,
 };
 use sha2::{Digest, Sha256};
 
@@ -63,16 +66,13 @@ const TOOLS: &[&str] = &[
 
 struct Server {
     /// Short, so the daemon's socket path stays under the platform limit.
-    home: tempfile::TempDir,
+    home: common::TempDir,
     ssh: PathBuf,
 }
 
 impl Server {
     fn new() -> Server {
-        let home = tempfile::Builder::new()
-            .prefix("shs")
-            .tempdir_in("/tmp")
-            .unwrap();
+        let home = common::tempdir_in(Path::new("/tmp")).unwrap();
         let ssh = home.path().join("fake-ssh");
         let script = format!(
             "#!/bin/sh\n\
@@ -127,23 +127,6 @@ impl Server {
             builds: builds.map(Path::to_path_buf),
             ssh: Some(self.ssh.clone()),
             ..Options::default()
-        }
-    }
-}
-
-impl Drop for Server {
-    /// Stops the daemon the test started; it would outlive the test.
-    fn drop(&mut self) {
-        let socket = self.home.path().join(STATE_PATH).join("sandhilld.sock");
-        // Dropped inside the test's runtime, which tokio's stream needs.
-        if let Ok(stream) = std::os::unix::net::UnixStream::connect(socket)
-            && stream.set_nonblocking(true).is_ok()
-            && let Ok(stream) = tokio::net::UnixStream::from_std(stream)
-            && let Ok(Some(pid)) = stream.peer_cred().map(|c| c.pid())
-        {
-            let _ = std::process::Command::new("kill")
-                .arg(pid.to_string())
-                .status();
         }
     }
 }
@@ -765,29 +748,24 @@ async fn reports_what_ssh_said() {
     assert_eq!(err.to_string(), "me@lab: Permission denied (publickey).");
 }
 
-/// Against a real server, when one is named: `SANDHILL_TEST_SSH=lab`. The
-/// server must be able to run this machine's build. Its daemon keeps running.
+/// A connection check against an already running daemon on a real server
+/// (`SANDHILL_TEST_SSH=lab`). The fake server exercises install and startup.
 #[tokio::test]
 async fn real_server() {
     let Some(host) = std::env::var("SANDHILL_TEST_SSH").ok() else {
         eprintln!("skipping: set SANDHILL_TEST_SSH to an ssh host to test against");
         return;
     };
-    let Some(daemon) = daemon_binary() else {
-        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
-        return;
-    };
-    let builds = builds(&daemon);
-    let options = Options {
-        builds: Some(builds.path().to_path_buf()),
-        ..Options::default()
-    };
-    let said = Mutex::new(Vec::<String>::new());
-    let progress = |note: &str| said.lock().unwrap().push(note.to_string());
-    let target = Target::parse(&host).unwrap();
-    let connection = connect(&target, &options, &progress)
+    let destination = sandhill_link::Destination::parse(&host).unwrap();
+    let mut command = tokio::process::Command::new("ssh");
+    command.args(["-o", "BatchMode=yes", "--", destination.as_str()]);
+    command.arg(format!(
+        r#"exec "$HOME/{DAEMON_PATH}" attach --confirm-exit"#
+    ));
+    let (client, mut bridge) = sandhill_proto::client::Client::connect_command(command)
         .await
         .expect("connects");
-    let ping = connection.client.ping().await.unwrap();
-    eprintln!("{host}: {ping:?}; said {:?}", said.lock().unwrap());
+    let ping = client.ping().await.unwrap();
+    eprintln!("{host}: {ping:?}");
+    bridge.kill().await.unwrap();
 }

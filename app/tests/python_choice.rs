@@ -129,7 +129,6 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
         .unwrap();
     support::wait_for_daemon(&socket, &mut serve);
     let stop = |serve: &mut std::process::Child| {
-        support::stop_app_daemons(&state);
         let _ = serve.kill();
         let _ = serve.wait();
     };
@@ -159,7 +158,7 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

@@ -96,7 +96,7 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     std::fs::create_dir_all(&home).unwrap();
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
@@ -253,7 +253,6 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     assert_eq!(offsets(&app), (output_top - px(80.0), end));
 
     drop(app);
-    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

@@ -139,7 +139,7 @@ fn the_device_menu_measures_and_lists_the_device() {
         std::env::set_var("SANDHILL_CHECKS", &checks);
         std::env::set_var("HOME", &home);
         std::env::set_var("JUPYTER_PATH", home.join("jupyter"));
-        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
@@ -407,7 +407,6 @@ fn the_device_menu_measures_and_lists_the_device() {
     }
 
     drop(app);
-    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }
