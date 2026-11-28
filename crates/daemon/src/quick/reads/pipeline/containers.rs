@@ -3,7 +3,6 @@
 //! never installs, sets up or changes a container system.
 
 use std::io::Read;
-use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -33,23 +32,17 @@ pub(crate) const ADMINISTRATOR: &str = "The full pipeline needs Apptainer, Singu
 /// Finds the systems through the user's login shell, started as an
 /// interactive one as jobs are, so the same modules and start-up files apply.
 pub(crate) fn find() -> PipelineContainers {
-    let shell = crate::jobs::login_shell();
-    probe(&shell, &["-l", "-i", "-c"], None)
+    let mut command = Command::new(crate::jobs::login_shell());
+    command.args(["-l", "-i", "-c"]);
+    probe(command)
 }
 
-/// Runs the probe with `shell args… PROBE`. Tests pass a plain shell and
-/// their own `PATH`.
-pub(crate) fn probe(shell: &Path, args: &[&str], path: Option<&str>) -> PipelineContainers {
-    let mut command = Command::new(shell);
+fn probe(mut command: Command) -> PipelineContainers {
     command
-        .args(args)
         .arg(PROBE)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if let Some(path) = path {
-        command.env("PATH", path);
-    }
     let output = run(command, Duration::from_secs(30)).unwrap_or_default();
     choose(parse(&output))
 }
@@ -148,6 +141,7 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
     fn tool(folder: &Path, name: &str, script: &str) {
         let path = folder.join(name);
@@ -156,8 +150,9 @@ mod tests {
     }
 
     fn found(folder: &Path) -> PipelineContainers {
-        let path = format!("{}:/usr/bin:/bin", folder.display());
-        probe(Path::new("/bin/sh"), &["-c"], Some(&path))
+        let mut command = Command::new("/bin/sh");
+        command.env_clear().env("PATH", folder).arg("-c");
+        probe(command)
     }
 
     #[test]
@@ -165,7 +160,15 @@ mod tests {
         let dir = crate::quick::test_common::tempdir().unwrap();
         let bin = dir.path().join("bin");
         fs::create_dir(&bin).unwrap();
-        assert_eq!(found(&bin).problem.as_deref(), Some(ADMINISTRATOR));
+        // The probe only calls head to get the first line of a version.
+        tool(
+            &bin,
+            "head",
+            r#"IFS= read -r line && printf '%s\n' "$line""#,
+        );
+        let missing = found(&bin);
+        assert!(missing.found.is_empty(), "{:?}", missing.found);
+        assert_eq!(missing.problem.as_deref(), Some(ADMINISTRATOR));
 
         tool(
             &bin,
@@ -206,13 +209,21 @@ mod tests {
 
     #[test]
     fn a_shell_that_hangs_gives_up() {
-        let started = Instant::now();
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", "sleep 30"]).stdout(Stdio::piped());
-        assert_eq!(
-            run(command, Duration::from_millis(200)).as_deref(),
-            Some("")
+        // The shell blocks reading from a pipe held open by the parent.
+        command
+            .env_clear()
+            .args(["-c", "read -r line; printf 'The pipe closed\\n'"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let limit = Duration::from_millis(200);
+        let started = Instant::now();
+        assert_eq!(run(command, limit).as_deref(), Some(""));
+        let elapsed = started.elapsed();
+        assert!(elapsed >= limit, "the shell exited after {elapsed:?}");
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "giving up took {elapsed:?}"
         );
-        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }
