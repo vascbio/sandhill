@@ -148,7 +148,11 @@ fn without_host(sentence: &str) -> String {
 
 /// The failure that stopped the whole count (not one sample), if any.
 pub fn of_run(state: &ReadsRunState) -> Option<&ReadsFailure> {
-    state.failures.iter().find(|f| f.sample.is_none())
+    // A full disk names the sample it stopped before, but stops the run.
+    state
+        .failures
+        .iter()
+        .find(|f| f.sample.is_none() || f.kind == ReadsFailureKind::Disk)
 }
 
 /// Samples that failed while the others went on, with their failures.
@@ -161,6 +165,9 @@ pub fn of_samples(state: &ReadsRunState) -> Vec<&ReadsFailure> {
             let Some(name) = f.sample.as_deref() else {
                 return false;
             };
+            if f.kind == ReadsFailureKind::Disk {
+                return false;
+            }
             let done = state
                 .samples
                 .iter()
@@ -531,12 +538,34 @@ pub(crate) fn leftovers(
 /// The failed sample's footer while the others count: "Counting the
 /// reads: sample 9 of 12. KO_2 failed."
 pub fn running_footer(state: &ReadsRunState, base: String) -> String {
-    let names: Vec<String> = of_samples(state)
-        .iter()
-        .filter_map(|f| f.sample.clone())
-        .collect();
+    let names = failed_names(state);
     if names.is_empty() {
         return base;
     }
     format!("{base}. {} failed.", listed(&names))
+}
+
+/// Every sample that failed: those with the background program's reason,
+/// and those only marked failed so far (a file cut short during the long
+/// count is explained once the count ends).
+pub fn failed_names(state: &ReadsRunState) -> Vec<String> {
+    let mut names: Vec<String> = of_samples(state)
+        .iter()
+        .filter_map(|f| f.sample.clone())
+        .collect();
+    for row in unexplained(state) {
+        names.push(row.name.clone());
+    }
+    names
+}
+
+/// Rows marked failed with no failure of their own yet.
+pub fn unexplained(state: &ReadsRunState) -> Vec<&sandhill_proto::ReadsSampleProgress> {
+    let known = of_samples(state);
+    state
+        .samples
+        .iter()
+        .filter(|row| row.stage == ReadsSampleStage::Failed)
+        .filter(|row| !known.iter().any(|f| f.sample.as_deref() == Some(&row.name)))
+        .collect()
 }

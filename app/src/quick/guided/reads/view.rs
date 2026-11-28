@@ -1812,6 +1812,21 @@ fn sample_failures(
             alone,
         ));
     }
+    // While the long count runs, a sample can fail before the background
+    // program has said why: its row's own line, until counting ends.
+    if ended == Some(false) {
+        for row in super::failures::unexplained(state) {
+            let why = row
+                .message
+                .clone()
+                .unwrap_or_else(|| "Counting this sample failed. Show Log has the details.".into());
+            body = body.child(mark_line(
+                GuidedOutcome::Fail,
+                format!("{}: {why}", row.name),
+                true,
+            ));
+        }
+    }
     let Some(ended) = ended else {
         return body;
     };

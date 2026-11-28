@@ -344,14 +344,19 @@ fn Failures() -> impl IntoElement {
             &[ReadsAction::FreeSpace, ReadsAction::Continue],
         ),
     );
-    // The disk's failure names the sample it stopped at, but stops the run.
-    let mut disk = disk;
-    disk.failures[0].sample = None;
+    // As the background program gives it: the full disk names the sample
+    // it stopped before (`read_progress`'s `space` event).
     let mut cut = failed_state(ReadsStage::CountingSamples, 7, cut_file());
     cut.samples[7].stage = ReadsSampleStage::Failed;
     cut.samples[8].stage = ReadsSampleStage::Counting;
     cut.can_continue = false;
     cut.message = None;
+    let mut unexplained = counting(ReadsStage::CountingSamples);
+    unexplained.samples[7] = progress("KO_2", ReadsSampleStage::Failed);
+    unexplained.samples[7].message =
+        Some("A compressed FASTQ file ends early or is damaged.".into());
+    unexplained.samples[4].stage = ReadsSampleStage::Done;
+    unexplained.samples[8].stage = ReadsSampleStage::Counting;
     let tool = failed_state(
         ReadsStage::Failed,
         3,
@@ -434,6 +439,12 @@ fn Failures() -> impl IntoElement {
         .child(count_drawing("mem-review", &mem_review, false, false))
         .child(count_drawing("disk", &with_state(disk), false, false))
         .child(count_drawing("cut", &with_state(cut), false, false))
+        .child(count_drawing(
+            "unexplained",
+            &with_state(unexplained),
+            false,
+            false,
+        ))
         .child(count_drawing("tool", &with_state(tool), false, false))
         .child(count_drawing("net", &with_state(net.clone()), false, false))
         .child(count_drawing("net-mac", &with_state(net), true, false))
@@ -493,6 +504,14 @@ fn each_failure_says_what_happened_and_one_way_forward() {
         ("cut", "Leave Out a Sample…"),
         ("cut", "Counting the reads: sample 9 of 12. KO_2 failed."),
         ("cut", "Failed"),
+        (
+            "unexplained",
+            "KO_2: A compressed FASTQ file ends early or is damaged.",
+        ),
+        (
+            "unexplained",
+            "Counting the reads: sample 9 of 12. KO_2 failed.",
+        ),
         ("tool", "Counting stopped: 3 of 12 samples are done."),
         ("tool", "Check and Repair"),
         (
@@ -559,6 +578,9 @@ fn each_failure_says_what_happened_and_one_way_forward() {
             "{id}: {words}"
         );
     }
+    // The full disk stops the run: no sample block, its way forward.
+    assert!(!has(&app, "id:disk >> id:reads-sample-failure"));
+    assert!(has(&app, "id:disk >> id:reads-failure-space"));
     // One way forward each, and Continue Counting only where it helps.
     assert!(!has(&app, "id:mem >> id:reads-continue"));
     assert!(!has(&app, "id:net >> id:reads-continue"));
