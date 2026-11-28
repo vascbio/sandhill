@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 pub(in crate::quick::reads) const FIXTURE: &str =
     concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/reads");
 
-fn serve(
+pub(super) fn serve(
     requests: usize,
     mut send: impl FnMut(usize, &str, &mut TcpStream) + Send + 'static,
 ) -> (String, JoinHandle<()>) {

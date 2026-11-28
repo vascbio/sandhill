@@ -34,7 +34,9 @@ single-cell action.
   “Find the Kit from the Reads,” “10x 3′ v2,” “10x 3′ v3 / v3.1,” and
   “10x 3′ v4.”
 - “A single-cell library needs matching R1 and R2 files.” Index reads and
-  files without a mate keep the existing set-aside wording.
+  files without a mate keep the existing set-aside wording. A library
+  left out during the quick check appears in “Set aside” with the same
+  reason shown in Count the reads.
 - Directly choosing files on a server asks “Choose Read 1,” then
   “Choose Read 2.”
 
@@ -170,12 +172,19 @@ single-cell action.
   “Cells ready · [N] samples · [N] cells,” “Stopped: no space left,”
   or “Stopped · [N] of [N] libraries counted.” The completion notice
   uses “[Analysis]: cells ready, [N] samples, [N] cells.”
-- The report gives the simpleaf, alevin-fry, piscem and Matrix versions,
-  the GENCODE release and genome, the annotation filters, whole molecules
-  from exons and introns, the two steps of cell finding, the raw droplet
-  table, each library’s kit, barcode list, read pairs and cells, and the
-  reason for any excluded library. The report links to the counting
-  tools and the EmptyDrops paper.
+- **Methods** — “Single-cell reads were counted with [tools and
+  versions] using [organism] GENCODE release [release] ([genome]).
+  The annotation was restricted to the primary assembly and to the
+  protein-coding, long noncoding and immune gene types used by 10x.
+  Readthrough transcripts and duplicate human chrY pseudoautosomal gene
+  models were excluded. Counts from exons, introns and ambiguous regions
+  were added as whole molecules. Sandhill called cells with ordmag
+  followed by EmptyDrops_CR when enough background barcodes were present.
+  Raw droplet matrices were retained alongside filtered matrices.”
+- Per library — “[Library] used [kit] and barcode list [list]. Sandhill
+  found [N] cells from [N] read pairs.” An exclusion adds “[Library] was
+  left out ([reason]).” The report links to simpleaf and alevin-fry,
+  and EmptyDrops.
 - **Start Again in R… / Python…** — “Sandhill makes a new analysis,
   [name], and copies the counted cells and raw droplet matrices. The new
   Guide starts at Your samples.”

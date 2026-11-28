@@ -302,8 +302,22 @@ reader <- environment(sandhill_quick)
 matrix <- reader$sc_mex(args[2])$counts
 stopifnot(identical(dim(matrix), c(12L,300L)), all(matrix@x == trunc(matrix@x)))
 if (requireNamespace("Seurat", quietly=TRUE) && requireNamespace("SeuratObject", quietly=TRUE)) {
-    found <- sandhill_quick(list(action="sc_read", samples=list(list(name="Lanes",path=args[2]))))
+    samples <- list(list(name="Lanes", path=args[2], condition="Control"))
+    found <- sandhill_quick(list(action="sc_read", samples=samples))
     stopifnot(found$facts$samples[[1]]$cells == 300, found$facts$samples[[1]]$raw)
+    packages <- c("scop", "thisutils", "ggplot2", "patchwork", "ggsci", "geomtextpath")
+    if (all(vapply(packages, requireNamespace, logical(1), quietly=TRUE))) {
+        grDevices::pdf(tempfile(fileext=".pdf"))
+        sandhill_quick(list(action="sc_quality", samples=samples,
+            cutoffs=list(max_mito=100, lower_mads=1000, upper_mads=1000,
+                         min_genes=1, min_counts=1, doublets=FALSE),
+            output="results/test-filtered.rds"))
+        grDevices::dev.off()
+        filtered <- readRDS("results/test-filtered.rds")
+        stopifnot(ncol(filtered) == 300, all(filtered$condition == "Control"))
+    } else {
+        message("skipping the R Quality check: scop and its plotting packages are needed")
+    }
 } else {
     message("skipping the R Guide step: Seurat and SeuratObject are needed")
 }

@@ -408,7 +408,13 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
                 .child(cell(more_w).child(menu)),
         );
     }
-    table
+    if single_cell {
+        view()
+            .max_w(relative(1.0))
+            .child(scroll().horizontal().child(table))
+    } else {
+        table
+    }
 }
 
 fn sheet_card(page: &ReadsPage, a: &ReadsActions, matching: Option<&Matching>) -> View {
@@ -567,8 +573,19 @@ fn matching_box(page: &ReadsPage, a: &ReadsActions, m: &Matching) -> Option<View
 /// The files set aside, with their reasons.
 fn set_aside(page: &ReadsPage) -> Option<View> {
     let p = gp();
-    let found = page.reads.found.as_ref()?.as_ref().ok()?;
-    if found.excluded.is_empty() {
+    let excluded = page
+        .reads
+        .found
+        .as_ref()
+        .and_then(|found| found.as_ref().ok())
+        .map_or(&[][..], |found| found.excluded.as_slice());
+    let left = page
+        .reads
+        .state
+        .as_ref()
+        .filter(|_| page.reads.single_cell)
+        .map_or(&[][..], |state| state.left_out.as_slice());
+    if excluded.is_empty() && left.is_empty() {
         return None;
     }
     let mut list = view()
@@ -582,7 +599,7 @@ fn set_aside(page: &ReadsPage) -> Option<View> {
                 .text_color(p.muted)
                 .pt(px(look::GAP_8)),
         );
-    for excluded in &found.excluded {
+    for excluded in excluded {
         let name = words::file_name(&excluded.file.path).to_string();
         list = list.child(
             view()
@@ -599,6 +616,14 @@ fn set_aside(page: &ReadsPage) -> Option<View> {
                         .child(t(name))
                         .child(line(words::aside_reason(excluded), p.muted)),
                 ),
+        );
+    }
+    for library in left {
+        list = list.child(
+            row()
+                .child(icon("folder", look::icon_small, p.muted))
+                .child(t(library.sample.clone()))
+                .child(line(library.reason.clone(), p.muted)),
         );
     }
     Some(list)

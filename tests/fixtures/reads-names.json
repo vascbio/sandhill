@@ -53,5 +53,26 @@
       "A": [["A_L001_R1_001.fq.gz", "A_L001_R2_001.fq.gz"], ["A_L001_R1_002.fq.gz", "A_L001_R2_002.fq.gz"]]
     },
     "excluded": ["B_R1.fastq", "B_R1.fq", "B_R2.fq"]
+  },
+  {
+    "single_cell": true,
+    "files": [
+      "RunA/Demux/Project/FASTQ/PBMC_S4_L001_R2_001.fastq.gz",
+      "RunA/Demux/Project/FASTQ/PBMC_S4_L001_R1_001.fastq.gz",
+      "RunB/Demux/Project/FASTQ/PBMC_S3_L001_R1_001.fastq.gz",
+      "RunB/Demux/Project/FASTQ/PBMC_S3_L001_R2_001.fastq.gz",
+      "RunB/Demux/Project/FASTQ/PBMC_S3_L001_I1_001.fastq.gz",
+      "RunB/Demux/Project/FASTQ/Orphan_R2.fq.gz",
+      "PBMC_Antibody_R1.fq.gz",
+      "PBMC_Antibody_R2.fq.gz"
+    ],
+    "samples": {
+      "PBMC": [
+        ["RunA/Demux/Project/FASTQ/PBMC_S4_L001_R1_001.fastq.gz", "RunA/Demux/Project/FASTQ/PBMC_S4_L001_R2_001.fastq.gz"],
+        ["RunB/Demux/Project/FASTQ/PBMC_S3_L001_R1_001.fastq.gz", "RunB/Demux/Project/FASTQ/PBMC_S3_L001_R2_001.fastq.gz"]
+      ],
+      "PBMC_Antibody": [["PBMC_Antibody_R1.fq.gz", "PBMC_Antibody_R2.fq.gz"]]
+    },
+    "excluded": ["RunB/Demux/Project/FASTQ/Orphan_R2.fq.gz", "RunB/Demux/Project/FASTQ/PBMC_S3_L001_I1_001.fastq.gz"]
   }
 ]

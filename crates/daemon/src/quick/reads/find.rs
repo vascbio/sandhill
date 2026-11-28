@@ -549,6 +549,8 @@ mod tests {
 
     #[derive(serde::Deserialize)]
     struct Names {
+        #[serde(default)]
+        single_cell: bool,
         files: Vec<String>,
         samples: BTreeMap<String, Vec<(String, Option<String>)>>,
         excluded: Vec<String>,
@@ -568,7 +570,7 @@ mod tests {
                 fs::create_dir_all(path.parent().unwrap()).unwrap();
                 fs::write(path, b"reads").unwrap();
             }
-            let found = find(&root, false).unwrap();
+            let found = find(&root, case.single_cell).unwrap();
             let relative = |file: &ReadsFile| {
                 Path::new(&file.path)
                     .strip_prefix(&root)
@@ -628,6 +630,17 @@ mod tests {
                 .path
                 .ends_with("a4.fq")
         );
+        fs::write(
+            &sheet,
+            "sample,fastq_1,fastq_2,expected_cells\nKO,a1.fq,a2.fq,300\nKO,a3.fq,a4.fq,300\n",
+        )
+        .unwrap();
+        let ReadsSheet::NfCore { samples } = read_sheet(sheet.to_str().unwrap(), true).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(samples[0].expected_cells, Some(300));
+        assert_eq!(samples[0].lanes.len(), 2);
         let sheet = dir.path().join("groups.tsv");
         fs::write(&sheet, "condition\tsample\nbaseline\tKO\n").unwrap();
         assert_eq!(

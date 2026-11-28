@@ -190,3 +190,58 @@ pub(super) fn remove(root: &Path, kit: ReadsKit) -> Result<()> {
     fs::remove_file(file)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::quick::test_common::tempdir;
+    use std::io::Write;
+
+    #[test]
+    fn a_barcode_download_reports_progress_and_discards_a_bad_checksum() {
+        let root = tempdir().unwrap();
+        let data = b"ACGTACGTACGTACGT\n";
+        let (address, web) = super::super::tests::serve(2, move |attempt, _, client| {
+            write!(
+                client,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                data.len()
+            )
+            .unwrap();
+            if attempt == 0 {
+                client.write_all(data).unwrap();
+            } else {
+                client.write_all(b"ACGTACGTACGTACGA\n").unwrap();
+            }
+        });
+        let source = root.path().join("good.txt");
+        let target = root.path().join("list.txt");
+        fs::write(&source, data).unwrap();
+        let pin = ReadsReferenceFile {
+            name: "list.txt".into(),
+            url: address,
+            md5: String::new(),
+            bytes: data.len() as u64,
+            ready: false,
+            input: None,
+            role: None,
+            sha256: Some(crate::quick::guided::file_sha256(&source).unwrap()),
+        };
+        let mut progress = Vec::new();
+        let agent = crate::quick::download::agent();
+        fetch(&agent, &pin, &target, &|| Ok(()), |bytes| {
+            progress.push(bytes);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(progress, [0, pin.bytes]);
+        assert!(check_download(&target, &pin, &|| Ok(())).unwrap());
+
+        let bad = root.path().join("damaged.txt");
+        let error = fetch(&agent, &pin, &bad, &|| Ok(()), |_| Ok(())).unwrap_err();
+        assert!(format!("{error:#}").contains("pinned checksum"));
+        assert!(!bad.exists());
+        assert!(!super::super::download_part(root.path(), &pin).exists());
+        web.join().unwrap();
+    }
+}
