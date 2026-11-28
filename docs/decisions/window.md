@@ -435,6 +435,13 @@ differs, this wins.
   The four-thread PBMC count peaked at 4.60 GB of resident memory. Linux
   uses 24 GB to build and 16 GB to count until measured.
   [Single-cell FASTQ plan and measurements](../design/fastq-singlecell-plan.md#phase-2-memory-measurements-2026-11-28)
+  Phase 3 (Juanjose, 2026-11-28) adds Ensembl 116 zebrafish and rat and
+  a person's own genome FASTA and GTF in Your reads. Count the reads'
+  review has Change… for the device's reference folder. After a server
+  download fails, Download on This Mac and Send reviews both devices
+  and carries the missing published files and pinned barcode lists. The
+  server checks each file and builds the index.
+  [Phase 3 plan and zebrafish measurement](../design/fastq-singlecell-plan.md#phase-3-ensembl-index-measurement-2026-11-28)
   A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), links only the filtered matrix into

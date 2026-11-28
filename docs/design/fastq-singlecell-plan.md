@@ -460,10 +460,34 @@ question 5). Two filters, both written into the methods:
   annotation (GigaScience, **read**). The mitochondrial protein genes the
   Quality check measures (`MT-ND1`, `MT-CO1`…) are kept.
 
-For Ensembl's species the same filter uses Ensembl's gene types. For a
-person's own reference, a genome FASTA and a GTF are needed (the
-unspliced forms come from the genome; transcripts alone are refused with
-that reason), filtered only by its gene types when the GTF has them.
+For the pinned Ensembl 116 zebrafish and rat references, the genome is the
+published toplevel FASTA. Sandhill keeps models on its sequences and reads
+`gene_biotype` and `transcript_biotype` in addition to the GENCODE spellings
+`gene_type` and `transcript_type`. The 10x gene selection also recognizes
+Ensembl's long noncoding labels `lincRNA`, `antisense`, `antisense_RNA`,
+`3prime_overlapping_ncRNA`, `sense_intronic`, `sense_overlapping`,
+`macro_lncRNA` and `bidirectional_promoter_lncRNA`. An absent transcript
+type uses the gene's type. As with the 10x filter, a gene can qualify via
+one eligible transcript. Sandhill keeps its other annotated transcripts
+with exons except those tagged as readthrough. The human GRCh38 rule
+for duplicate pseudoautosomal models on Y applies to the pinned human
+GENCODE reference. [10x's 2024-A selection](https://www.10xgenomics.com/support/software/cell-ranger/downloads/cr-ref-build-steps) · [Ensembl biotypes](https://static.ensembl.org/info/genome/genebuild/biotypes.html)
+
+For a person's own reference, choose a genome FASTA and a GTF on the
+counting device. Either can be gzip-compressed. The same type selection
+applies where the annotation gives a type. A gene with no declared type
+can qualify if its exons are on a sequence in the FASTA, have valid
+coordinates and carry gene and transcript IDs. This also supports GTFs
+made of exon rows. The review checks whether at least one gene qualifies
+before saving the choice or copying the files.
+
+The review's Change… chooses where the counting device keeps its source
+files, index and barcode lists. Old reference folders remain in Storage.
+When a server cannot fetch its published reference or barcode lists,
+Download on This Mac and Send reviews the space on both devices and
+carries the missing files. The server checks each file against its
+pinned checksum and builds the index there. Barcode lists also travel
+for a custom reference whose genome and GTF are already on the server.
 
 **The index:** simpleaf's index of each gene's spliced and unspliced forms
 (its `spliced+unspliced` kind; its default kind depends on the read
@@ -1181,6 +1205,30 @@ threads below 16 GB. This measurement covers the small PBMC library.
 Linux uses a 24 GB minimum to build and 16 GB to count until it has
 measurements of its own.
 
+### Phase 3 Ensembl index measurement (2026-11-28)
+
+The pinned Ensembl 116 zebrafish reference (GRCz11) built on an Apple M1
+Ultra with 64 GiB installed. The run used simpleaf 0.31.0 and piscem
+0.25.0, with four threads, a 1 GiB sort limit and scratch on the internal
+disk. It timed Sandhill's gene selection, exon preparation and index
+build together, from the checked downloads. It kept 32,543 of 37,241
+annotated genes on the genome sequences. The index included 60,498
+transcripts and the unspliced gene models.
+
+| Measurement | Zebrafish |
+|---|---:|
+| Elapsed | 2 min 55 s |
+| Peak physical memory charged by macOS, across the process group | 4.89 GB (4.55 GiB) |
+| Peak summed resident memory, including shared pages | 7.76 GB (7.23 GiB) |
+| Peak working files on disk, including the index in progress | 6.12 GB |
+| Finished index on disk | 1.67 GB |
+| Lowest free disk space during the run | 62.63 GB |
+
+The zebrafish review allows about five minutes and 12 GB for the build,
+plus any missing source files. The run measured an index build on this
+Mac. Rat, real zebrafish reads and the server's memory use remain to be
+measured.
+
 ## 11. Checks
 
 Following `CLAUDE.md`: every daemon feature gets an integration test with
@@ -1232,6 +1280,12 @@ genome, 10x's barcode lists or public reads.
 - **Downloads:** a local web server stands in for the barcode lists' home
   and for GENCODE, as the bulk tests do: progress, a wrong checksum thrown
   away, two analyses sharing one build of the single-cell index.
+- **More references and sending:** Check the pinned Ensembl genome and
+  GTF choices in the review without downloading them. Build a custom
+  index from the made-up genome and GTF in the chosen folder. Check
+  Ensembl and untyped gene selection with made-up annotations, and check
+  a resumed transfer and a rejected checksum with a made-up barcode
+  list. Test the choice and review lines without a window.
 - **Failures:** each row of section 7's table from a saved log or a
   made-up case.
 - **App tests without a window:** Start an Analysis's single-cell order

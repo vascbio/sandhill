@@ -1425,8 +1425,9 @@ the release's shared managed files, including unfinished sends. A
 `sources_only` row has no index yet, so `built_on` is empty and `bytes`
 is zero. `analyses` has
 `project`, `name` and `counting` for known projects. Each reference
-object has `organism`, `release`, `genome`, `index` (`small` or
-`full`), `folder`, `salmon_version` and optional `origin`. Missing
+object has `organism`, `release`, `genome`, `index` (`small`, `full`
+or `single_cell`), `folder`, `salmon_version` (the index builder's
+version) and optional `origin`. Missing
 `origin` means GENCODE. Ensembl's origin is `{kind: "ensembl", species, name}`.
 A person's own is `{kind: "files", name, fingerprint}`, where the
 fingerprint covers the reference name and file checksums. Confirm removal using an entry
@@ -1435,16 +1436,27 @@ index has changed since it was built. The folder choice is per device
 and applies to new reviews. Previously installed indexes stay at their
 original locations and remain listed.
 
+`list_reads_organisms` lists published species and releases.
+`check_reads_reference` accepts a file choice on the counting device.
+With `single_cell: true`, it checks the genome FASTA and GTF and reports
+the genes and transcripts selected by the single-cell filter.
+
 **Download on This Mac and Send.** The counting device can return
 `DownloadAndSend` as the `download_and_send` action on a reference
-network failure. Use the server's `reads_reference_send` with the
-approved, idle count. It returns `reference`, `space` on the server,
+network or barcode download failure. Use the server's
+`reads_reference_send` with the approved, idle count. It returns
+`reference`, `space` on the server,
 and `files`. Each file has `name`, `bytes`, `received` and `ready`.
+Single-cell replies also name the reviewed `barcode_kits` whose pinned
+lists are in `files`.
 Review the local download through `plan_reads_reference_fetch` (local
-`reference`, `files`, `download_bytes`, `space`, `problems`). Use
-that reply's local `reference` with `fetch_reads_reference` after
-confirmation. It returns `job` and `log`; the job finishes when the
-Mac has checked the pinned files. Use the existing job Stop action to
+`reference`, `files`, `download_bytes`, `space`, `problems`). Pass
+the missing `barcode_kits` and the missing published `source_files` by
+name. Omitting `source_files` requests every published source.
+Use the reply's local `reference` and the same choices with
+`fetch_reads_reference` after confirmation. It returns `job` and
+`log`. The job finishes when the Mac has checked the pinned files.
+Use the existing job Stop action to
 cancel that download.
 
 Then use `sandhill_link::reads::send_reference` with the two attached
@@ -1452,11 +1464,13 @@ clients and `project`. It reports `ReadsReferenceSendFile` as it sends
 each part. On the wire `file` is its `name` and `chunk` is
 `{offset, data}` with Base64 data and at most 1 MiB decoded. Offsets are
 bytes in the original file. The server verifies size and checksum
-before returning `ready: true`. Drop the future to stop sending, and
-call it again after reattaching to resume at the saved offsets. Call
+before returning `ready: true`. The app stops between full requests
+with `send_reviewed_reference` and reviews again to resume at the saved offsets. Call
 `continue_reads` on the server once all files are ready. The server
 builds its own index and needs the pinned counting tools. For a custom
-reference, choose files already on the counting device.
+reference, choose files already on the counting device. Barcode lists
+for that count can still be sent. They are kept in the selected reference
+folder and shared by counts on that device.
 
 **Counting tools.** `ReadsToolsReview` has `plan` (the `ReadsToolsPlan`
 above), `review`, `space` (one disk row), measured `bytes`, `in_use`,

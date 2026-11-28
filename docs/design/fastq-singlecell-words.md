@@ -231,3 +231,69 @@ single-cell action.
 - **Methods:** “Libraries assigned to [sample] were counted separately,
   then joined with a different barcode suffix for each library.”
 - **Start Again:** “A joined sample has an incomplete library list.”
+
+## Phase 3 wording for approval
+
+- **Your reads:** “Other…” opens “Choose a reference.” The list shows the
+  common name (“Zebrafish” or “Rat”) beside “[Scientific name] · Ensembl
+  [release] ([assembly]).” While it opens, “Looking up references…”.
+  Once chosen, the row shows “Reference · [name].”
+- **Your own files:** “Use Your Own Files…” opens “Your own reference.”
+  The form says “Single-cell counting needs a genome FASTA and a GTF
+  annotation so it can count introns.” It has “Reference name,” “Choose
+  Genome FASTA…,” “Choose GTF Annotation…,” and “Use These Files.”
+  “Checking the genome and annotation…” appears while the files are checked.
+  The file picker can say “Choose a genome FASTA file (.fa, .fasta or
+  .fna, optionally gzipped).” or “Choose a GTF annotation file (.gtf,
+  optionally gzipped).” If nothing qualifies, “No annotated genes with
+  exons on the genome's sequences qualify for the single-cell index.”
+  An invalid exon says “Transcript [ID] has an exon with invalid
+  coordinates or strand on [sequence]. Choose a genome and GTF from the
+  same assembly.” The check may say “A GTF feature has no gene ID.”
+  or “A GTF feature has no transcript ID.” A transcript assigned to
+  inconsistent models says “Transcript [ID] has different genes,
+  sequences or strands in the annotation.” The count failure offers the existing Change Organism…
+  button with “Check the reference files in Your reads and choose files
+  from the same assembly and release.”
+- **Count review:** “[Reference] · Genome and annotation from Ensembl,
+  [size] to download.” Cached sources say “[Reference] · Genome and
+  annotation checked.” For custom files, “[Name] · Your files · [size]
+  to copy into the reference folder.”, or “[Name] · Your files · Genome
+  and annotation copied.” Disk rows can name “Single-cell index and
+  Ensembl reference” or “Single-cell index and reference files.” The
+  folder row keeps its existing Change… control. During work the line
+  can say “Preparing the genome and annotation” with “· [size] of [size].”
+  The job log can say “Selecting genes from the Ensembl annotation.” or
+  “Selecting genes from your annotation.” It gives the total as “Kept
+  [N] of [N] annotated genes on the genome's sequences.”
+- **Download and send:** A failed barcode download adds “Try again, or
+  download on this Mac and send the files if the count is on a server.”
+  “Download on This Mac and Send” opens a card with “Checking the files
+  and free space on both devices…,” “This Mac · [size] to download ·
+  [size] free,” “Server · [size] left to send · [size] free,” and the
+  missing file names and sizes. The buttons are “Download and Send” or
+  “Send Files,” and Cancel. If the server is short of space it says
+  “The server needs more free space to receive the files.” with the
+  existing Choose Another Folder… button.
+- **Transfer progress:** “Downloading the checked files on this Mac…,”
+  “Sending to the server · [size] of [size],” “Stop Download,” and
+  “Stop Sending.” A stopped transfer says “Download stopped. Try again
+  when you’re ready to send the files.” or “Sending stopped. You can pick
+  up from the last part the server received.” A download failure starts
+  “The Mac download failed.” The panel offers Close and Try Again. On
+  success, “The server checked the files. It will use them when counting
+  continues.” The next button keeps the existing Continue Counting words.
+  If the reviewed files change, the transfer can say “The reference
+  details have changed.” or “A requested source file isn't part of the
+  published reference.” The receiving device can say “This file isn't
+  part of the approved reference or barcode lists.”
+- **Methods:** The reference is identified as “[Organism] Ensembl release
+  [release] ([assembly])” or “the user-supplied reference [name] ([short
+  SHA-256 fingerprint]).” “Gene models were restricted to sequences in
+  the genome FASTA. Sandhill applied 10x's protein-coding, long noncoding
+  and immune gene selection and excluded tagged readthrough transcripts.”
+  For Ensembl, “Ensembl's equivalent long noncoding RNA types were
+  included.” For custom files, “The gene selection used types where
+  provided. Untyped genes with matching exons were eligible.” For the
+  pinned human reference, “Duplicate human chrY pseudoautosomal gene
+  models were excluded.”
