@@ -1,8 +1,10 @@
 # Single-cell RNA-seq from FASTQ files
 
 Juanjose asked on 2026-11-28: "add support for single cell fastq files".
-Status: a plan for Juanjose to approve; nothing is built. It builds on the
-approved [Bulk RNA-seq from FASTQ files](fastq-bulk-plan.md) (phases 1 to
+Juanjose approved the plan on 2026-11-28. The phase 1 gate stopped the
+build on the gene-family check. See the measurements in section 10.
+This plan builds on the approved
+[Bulk RNA-seq from FASTQ files](fastq-bulk-plan.md) (phases 1 to
 3 built), which named single-cell reads "a plan of its own", and on the
 approved [full pipeline on servers](fastq-nfcore-plan.md), and keeps their
 answers unless a question below asks to change one.
@@ -134,8 +136,9 @@ step after it stay as they are.
 6. **The hand-over is each sample's `filtered_feature_bc_matrix` folder:**
    whole numbers, intronic reads counted as Cell Ranger 7 and later count
    them, so Your samples, the Quality check and everything after are
-   unchanged, in R and in Python. Ambient RNA is left in, as Cell Ranger
-   leaves it.
+   unchanged, in R and in Python. Floating RNA is removed by default
+   once Juanjose approves the removal tool. The original table is kept,
+   and a person can choose to use it.
 7. **Three steps in front, as in bulk:** Your reads, Count the reads, Read
    quality (cells found, reads per cell, genes per cell, the knee plot,
    saturation). The language is still asked at the start; counting is the
@@ -674,9 +677,9 @@ read it. In it:
   so a person who compares with a facility's Cell Ranger output finds the
   same names.
 
-Beside it, `raw_feature_bc_matrix/` keeps every barcode, for the knee plot
-and a later ambient-RNA step. Its name is one the readers already refuse,
-so it can never be chosen as a sample by mistake. simpleaf's own files
+Beside it, `raw_feature_bc_matrix/` keeps every barcode for the knee plot
+and to estimate the RNA found in empty droplets. The readers already
+refuse this folder as a sample. simpleaf's own files
 (spliced, unspliced and ambiguous kept apart) and the logs go beside them.
 
 **Then nothing after it changes.** The record gains each sample's matrix
@@ -699,29 +702,42 @@ nuclei (**read**); question 4 offers that instead.
 
 ### Ambient RNA
 
-Floating RNA also lands in droplets with cells, adding a little of other
-cells' genes to every cell (haemoglobin in every cell of a blood sample,
-for example). Tools exist to subtract it: SoupX (R), CellBender (Python),
-DecontX (R).
+Floating RNA from broken cells can land in droplets that hold a cell.
+It can make haemoglobin counts appear across unrelated cell types.
 
-**Recommended: left in at first, said in one line, the unfiltered matrix
-kept** (question 7). Reasons:
-- Cell Ranger leaves it in too, so results stay comparable with facility
-  output and GEO studies.
-- Bioconductor's book on droplet data says "for routine analyses, there is
-  usually no need to remove the ambient contamination from each library"
-  (**read**); a 2023 Genome Biology comparison recommends removal for
-  marker genes and only "when background noise levels are high" for
-  clustering (**read**).
-- Each tool has its own cost: CellBender "is meant to be run on a GPU",
-  and an older version took about 45 hours of processor time per channel
-  in that comparison; SoupX's guide "strongly" recommends clusters, which
-  come two steps later (**read**).
-- The Quality check already shows % haemoglobin per cell.
+**Juanjose's decision (2026-11-28) is to remove floating RNA by default.**
+Count the reads offers “Remove floating RNA”, ticked by default. Read
+quality says which choice was used. The PBMC gate uses the original
+counts so it can compare them with 10x's published table.
 
-Read quality says: "Floating RNA from broken cells is not removed, as Cell
-Ranger doesn't remove it." A later plan can add one tool as a switch, off
-at first.
+**The proposed tool is SoupX 1.6.2, awaiting Juanjose's approval.** It
+estimates the mix of floating RNA from droplets and subtracts it from the called
+cells. The tool set's R can make temporary groups of similar cells with
+Seurat and pass them to SoupX. This happens inside Count the reads before
+the hand-over. SoupX can write whole numbers with reproducible rounding.
+Its automatic estimate can fail on a small or uniform library, in which
+case Count the reads offers the original counts. The CRAN release is
+GPL-2-only and has a native Apple-silicon build. The conda-forge package
+uses R 4.5 and can use native Apple-silicon Seurat (MIT). Both would be
+installed into the reviewed R tool set after approval. [SoupX package
+and licence](https://cran.r-project.org/web/packages/SoupX/index.html) ·
+[conda-forge's SoupX package](https://anaconda.org/conda-forge/r-soupx/files) ·
+[Apple-silicon Seurat builds](https://anaconda.org/conda-forge/r-seurat/files?channel=main&page=1&type=)
+
+A published comparison timed SoupX's correction at seconds per
+library. Reading the tables and making the temporary groups add time and
+memory. Budget roughly 1–3 minutes and 1–2 GiB for a library of about
+1,000 cells as a planning estimate. The Mac check after approval will
+measure both, and larger libraries can need more. The corrected table
+takes extra disk space and can change which genes the Guide detects.
+[Published timing comparison](https://doi.org/10.1186/s13059-023-02978-x)
+
+Save the unremoved counts for the cells found in
+`filtered_feature_bc_matrix_uncorrected/` beside the Guide's
+`filtered_feature_bc_matrix/`. Both use the same genes and barcodes.
+With removal turned off, the Guide gets the original counts. The
+`raw_feature_bc_matrix/` still holds all droplets and their original
+counts.
 
 ## 7. While it runs, and when it ends
 
@@ -939,8 +955,8 @@ drawn) wherever a single-cell screen has a bulk twin.
    failed, done, and done with 7 of 8.
 5. **Read quality** (Guide step 3) for single-cell: the summary sentence,
    tiles, the per-library table, the knee plots, the checks with Leave Out
-   a Sample… beside a warning, What to look at, and the line on what Count
-   the reads didn't do (no ambient-RNA removal, no BAM files).
+   a Sample… beside a warning, What to look at, and the choice used for
+   floating RNA.
 6. **The kit question,** when the quick check can't tell: the library,
    what it found ("Read 1 is 28 letters; 2% of barcodes are on any 10x
    list"), the kits to pick from, and Leave Out.
@@ -1048,7 +1064,7 @@ Each ends with something Juanjose opens on real data.
    *Juanjose opens:* a study of an organism the lab's colleagues use.
 
 Later plans, not phases of this one: nf-core/scrnaseq on servers
-(question 10), ambient-RNA removal (question 7), the libraries and
+(question 10), the libraries and
 platforms in section 13, and public single-cell FASTQ from SRA or ENA.
 
 ### The phase 1 gate
@@ -1084,6 +1100,70 @@ Juanjose with STARsolo on devices with 32 GB or more as the first choice.
 *(Changed 2026-11-28: there is no other tool to fall back on; a failure
 comes back to Juanjose with the numbers. The gate also writes down
 simpleaf's own knee cut beside Sandhill's cell finding.)*
+
+### Phase 1 gate measurements (2026-11-28)
+
+**Phase 1 stopped at the gene-family check.** The port passed the cell
+overlap, extra cells, count correlation and whole-number checks. The
+built-in knee cut also fell below the 95% cell overlap mark.
+
+The run used 10x Genomics' public 1k PBMCs v3 library (CC BY 4.0) on a
+64 GiB Apple-silicon Mac. Both lanes, all 66,601,887 read pairs, went
+through simpleaf 0.31.0, piscem 0.25.0 and alevin-fry 0.19.0. The
+reference was GENCODE 50 on the GRCh38 primary assembly with 10x's
+gene-type selection. The annotation filter also removed readthrough
+transcripts and chrY copies tagged as pseudoautosomal. The Rust port used
+ordmag followed by EmptyDrops_CR with the written defaults, including
+3,000 expected cells. 10x recorded 1,000 expected
+cells for its Cell Ranger 3.0.0 run. The knee used simpleaf's built-in
+filter on the same FASTQs and mapping settings. [10x dataset](https://www.10xgenomics.com/datasets/1-k-pbm-cs-from-a-healthy-donor-v-3-chemistry-3-standard-3-0-0) ·
+[10x published results](https://cf.10xgenomics.com/samples/cell-exp/3.0.0/pbmc_1k_v3/pbmc_1k_v3_web_summary.html) ·
+[Reference gene selection](https://www.10xgenomics.com/support/software/cell-ranger/downloads/cr-ref-build-steps)
+
+| Measure | 10x published | Port, spliced + ambiguous | Port, introns included | Knee, spliced + ambiguous | Knee, introns included |
+|---|---:|---:|---:|---:|---:|
+| Cells found | 1,222 | 1,227 | 1,226 | 1,150 | 1,150 |
+| 10x cells recovered | — | 1,217 (99.59%) | 1,209 (98.94%) | 1,139 (93.21%) | 1,139 (93.21%) |
+| Extra cells as share of calls | — | 10 (0.81%) | 17 (1.39%) | 11 (0.96%) | 11 (0.96%) |
+| Median per-cell count correlation | — | 0.99086 | 0.97076 | 0.99054 | 0.97063 |
+| Median genes per cell | 1,919 | 2,142 | 3,404.5 | 2,196.5 | 3,466 |
+| Median molecules per cell | 6,628 | 7,290 | 10,492 | 7,686.5 | 10,922 |
+| Genes detected overall | 18,391 | 24,610 | 33,732 | 24,615 | 33,799 |
+
+Correlations use Pearson's measure on the 31,735 shared stable Ensembl
+gene IDs in cells found by both methods. The headline gene and molecule
+counts use each table's full set of genes. All matrix entries checked were
+finite, nonnegative whole numbers. The spliced-plus-ambiguous table had
+226,526 barcodes with at least one molecule. Both port runs used 45,000
+background droplets. EmptyDrops added 87 cells in the comparison run
+and 74 with introns included.
+
+Of 2,226 HGNC groups represented among shared genes, 25 had expression
+in only one table in the spliced-plus-ambiguous comparison. For example,
+10x recorded 20 molecules across eight clustered protocadherin genes in
+the shared cells. simpleaf counted zero for that family in those cells. The
+olfactory receptor family 8 showed two molecules in simpleaf and zero
+in 10x. Separately, 10x recorded 11,545 molecules across 16 genes in
+the pseudoautosomal region 1 group, which had zero in simpleaf's
+spliced-plus-ambiguous counts. The cause of these differences and the
+Guide's cell types and marker genes remain unverified. [HGNC gene groups](https://hgnc.genenames.org/download/statistics-and-files/)
+
+Preparing the spliced and unspliced reference took about 74 seconds
+after annotation filtering. An earlier combined run reached 14.18 GB of
+process memory before the index finished. The completed index build
+used eight threads, took 4m 15s and reached 14.79 GB of process memory.
+The finished index took 4.45 GB and the peak scratch use was about
+33.46 GB. The 8 GiB setting limits one sort step. An earlier attempt
+briefly reached 49.45 GB of free disk. The completed build used a
+memory-backed scratch disk.
+
+Both counts used 16 threads and memory-backed scratch space. The
+unfiltered count took 77.98 seconds, reached 4.76 GB of process memory
+and used up to 11.81 GB of temporary files. The knee run took 77.80
+seconds, reached 4.76 GB and used 11.58 GB of temporary files. Cell
+finding in the Rust port took 1.1 seconds on the comparison table and
+1.5 seconds with introns. Small Macs and servers still need their own
+measurements.
 
 ## 11. Checks
 
@@ -1228,9 +1308,9 @@ Written into the decision files, with the date, once approved.
   read them in place, but time grows with them. The review gives the
   expected time from the input size, and the time left once libraries
   finish.
-- **Ambient RNA** is left in (section 6). Tissues with many broken cells
-  may show a faint haze of other cell types' genes. Read quality's line
-  says so, and the unfiltered matrix is kept for a later step.
+- **Ambient RNA estimates** can be unreliable for small or uniform
+  libraries. Read quality records the choice and the original table is
+  kept (section 6).
 - **10x's facts read through search summaries** (Cell Ranger 11, the
   reference build notes, the web-summary numbers): read again on 10x's
   pages in phase 1.
@@ -1253,7 +1333,7 @@ Written into the decision files, with the date, once approved.
   likely next addition once the 3′ kits are solid.
 - **Other platforms** (section 2): Parse, BD Rhapsody, Drop-seq,
   Smart-seq plates, and others.
-- **Ambient-RNA removal, RNA velocity** (the spliced and unspliced counts
+- **RNA velocity** (the spliced and unspliced counts
   are kept but not used), **BAM files** and a genome browser.
 - **Public single-cell FASTQ from SRA or ENA:** the next plan after this
   one, as for bulk; GEO's filtered files already work.

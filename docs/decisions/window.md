@@ -402,6 +402,11 @@ differs, this wins.
   refused with 31 GB free). Studies with only whole-study `.h5ad`, `.rds`
   or tables list them and explain that the guided analysis needs one 10x
   output per sample for now.
+  Single-cell FASTQ counting uses simpleaf with Sandhill's cell finding
+  and depends on the PBMC comparison passing (Juanjose, 2026-11-28).
+  The comparison missed the gene-family mark, so the FASTQ start is on
+  hold. The plan keeps the same filtered folders the Guide already opens.
+  [Single-cell FASTQ plan and measurements](../design/fastq-singlecell-plan.md#phase-1-gate-measurements-2026-11-28)
   A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), links only the filtered matrix into
