@@ -1205,3 +1205,8 @@ Questions 296 to 299:
 - **The new wording is fine:** phase 2's added lines and all of phase 3's.
 - **Failure messages use the drawings' words, keeping the measured numbers** where the drawing has a place for them, instead of the background program's own sentences. Single-cell's approved failure lines stay as they are.
 - **The background program closes the screens' gaps:** the methods paragraph saved in the record so the Report step shows its drawn methods box; the count time without the wait after Leave Out; the smaller-index review honouring Change…; Leave Out while counting runs, as drawn; the number of files a checksum list names, before counting.
+
+## After the screens' gaps were closed (Juanjose, 2026-11-28)
+
+- **Reference choices:** the quick count shares single-cell's Other… list, own-files form and Download on This Mac and Send (questions 307, 301 and 308); other species and own files stay as options but are never tested ("Focus on human and mouse" in `docs/decisions/window.md`). Sandhill keeps its current references, GENCODE for human and mouse (his note: "forget about the priorities on the references. Just keep current way.").
+- **The new wording is fine** (question 313): Leave Out while counting ("Counting goes on for the other samples. [Sample]'s files stay where they are.", "Left out while counting.", "Choose a sample to leave out.", "Continue Counting to leave those samples out of the saved counts."), the checksums card's lines, and the methods' variants with citations.
