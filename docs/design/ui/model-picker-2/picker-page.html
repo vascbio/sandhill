@@ -4,86 +4,94 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="ghostex-page" content="v2">
-<title>Model and thinking effort: one slider per model</title>
+<title>Model picker: one agent per page, like the video</title>
 <style>
-  /* ---- Sandhill as built (app/src/look.rs), at Interface size 14: the palette of model-picker/picker-page.html ---- */
-  .sh { --bg: #0a0a0a; --text: #fafafa; --muted: #a3a3a3; --faint: rgba(82,82,82,.9); --line: #262626; --accent: #8dacd5; --onac: #142844;
-    --warn: #facc15; --capbg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12);
+  /* ---- Sandhill as built (app/src/look.rs) at the default Interface size 14; palette of model-picker/picker-page.html ---- */
+  .sh { --bg: #0a0a0a; --text: #fafafa; --muted: #a3a3a3; --faint: rgba(82,82,82,.9); --line: #262626; --accent: #8dacd5;
+    --capbg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20);
     --float: #1c1c1c; --fedge: rgba(255,255,255,.09); --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5);
-    --tabsh: 0 1px 2px rgba(10,10,10,.35); --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --ink10: rgba(250,250,250,.10);
-    --ink24: rgba(250,250,250,.24); --pane: #0f0f0f; --wall: #171717; --pedge: rgba(255,255,255,.07);
-    --warmtint: rgba(250,204,21,.22); --focus: rgba(141,172,213,.6); --knob: #fafafa;
+    --tabsh: 0 1px 2px rgba(10,10,10,.35); --ink8: rgba(250,250,250,.08); --ink10: rgba(250,250,250,.10);
+    --ink24: rgba(250,250,250,.24); --pane: #0f0f0f; --wall: #171717; --pedge: rgba(255,255,255,.07); --focus: rgba(141,172,213,.6);
+    /* Sandhill's family colours, dark (docs/design/ui/icons/build.py, FAMILIES) */
+    --f-reads: #d3aa64; --f-documents: #aaa0e6; --f-tables: #a8db9d; --f-code: #81cffc; --f-features: #e3928b; --f-matrices: #5fc6b3; --f-figures: #f0abd9; --f-neutral: #a4a4a4;
+    --ondot: rgba(10,10,10,.34); --kshadow: 0 1px 3px rgba(0,0,0,.5), 0 0 0 .5px rgba(0,0,0,.3);
     color: var(--text); font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
-  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --muted: #737373; --faint: rgba(163,163,163,.9); --line: #e5e5e5; --accent: #142844; --onac: #ffffff;
-    --warn: #eab308; --capbg: rgba(10,10,10,.055); --capon: #ffffff; --raised: #ffffff;
+  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --muted: #737373; --faint: rgba(163,163,163,.9); --line: #e5e5e5; --accent: #142844;
+    --capbg: rgba(10,10,10,.055); --capon: #ffffff;
     --float: #ffffff; --fedge: rgba(0,0,0,.08); --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14);
-    --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10); --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --ink10: rgba(10,10,10,.10);
-    --ink24: rgba(10,10,10,.24); --pane: #fcfcfc; --wall: #f0f0f0; --pedge: rgba(10,10,10,.08);
-    --warmtint: rgba(234,179,8,.24); --focus: rgba(20,40,68,.6); --knob: #0a0a0a; }
+    --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10); --ink8: rgba(10,10,10,.08); --ink10: rgba(10,10,10,.10);
+    --ink24: rgba(10,10,10,.24); --pane: #fcfcfc; --wall: #f0f0f0; --pedge: rgba(10,10,10,.08); --focus: rgba(20,40,68,.6);
+    --f-reads: #8d671d; --f-documents: #746aab; --f-tables: #37652d; --f-code: #06658e; --f-features: #a75c56; --f-matrices: #008171; --f-figures: #82456f; --f-neutral: #525252;
+    --ondot: rgba(255,255,255,.6); --kshadow: 0 1px 3px rgba(10,10,10,.3), 0 0 0 .5px rgba(10,10,10,.12); }
   .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
-  .sh p, .sh ul, .sh li { margin: 0; padding: 0; }
+  .sh p { margin: 0; }
   .sh .ic { display: inline-block; flex: none; vertical-align: middle; }
-  .sh .mu { color: var(--muted); } .sh .fa { color: var(--faint); } .sh .b { font-weight: 600; }
+  .sh .mu { color: var(--muted); } .sh .fa { color: var(--faint); }
   .sh .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .still, .still * { transition: none !important; }
   /* Where the popup is drawn: the bottom of the AI pane, the popup over the message box's right end */
   .stage { position: relative; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 14px 14px 0; background: var(--wall); border-radius: 12px; }
   .anchor { align-self: flex-end; margin-right: 6px; }
   .pane { width: 100%; background: var(--pane); border: 1px solid var(--pedge); border-radius: 12px 12px 0 0; border-bottom: 0; padding: 0 0 6px; }
-  /* The floating surface (look::float_surface): 12 corners, hairline, soft shadow, 6 inside */
-  .pop { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); padding: 6px; display: flex; flex-direction: column; gap: 6px; flex: none; max-height: 440px; }
+  /* The floating surface (look::float_surface): 12 corners, a hairline, a soft shadow, 6 inside */
+  .pop { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); padding: 6px; display: flex; flex-direction: column; gap: 6px; flex: none; width: 420px; max-height: 440px; }
+  .pop.wide { width: 438px; }
   .pop.opening { animation: popin .16s cubic-bezier(.25,1,.5,1) both; transform-origin: 100% 100%; }
   @keyframes popin { from { opacity: 0; transform: scale(.96); } }
-  /* Menu rows (look::menu_row): 24 high, 6 inside, 6 corners, 13 text, a 14 lead slot */
+  /* One tab per agent: a track with the picked tab raised (look::tab_track, tab_h) */
+  .tabs { position: relative; display: flex; align-items: center; gap: 2px; height: 23px; padding: 2px; border-radius: 999px; background: var(--capbg); align-self: flex-start; flex: none; max-width: 100%; min-width: 0; }
+  .tabpill { position: absolute; top: 2px; left: 2px; width: 0; height: 19px; border-radius: 999px; background: var(--capon); box-shadow: var(--tabsh); transition: left .2s cubic-bezier(.25,1,.5,1), width .2s cubic-bezier(.25,1,.5,1); }
+  .tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 19px; padding: 0 8px; border-radius: 999px; font-size: 13px; color: var(--muted); white-space: nowrap; flex: 0 1 auto; min-width: 0; }
+  .tab > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .tab.on { color: var(--text); }
+  .tab.mark { padding: 0 6px; }
+  .tab.kb { box-shadow: inset 0 0 0 1px var(--focus); }
+  .note { padding: 0 6px; font-size: 12px; line-height: 16px; color: var(--muted); }
+  /* The levels' names across the top, over their dots */
+  .hg { display: grid; padding: 0 6px; align-items: end; flex: none; }
+  .hd { justify-self: center; width: max-content; text-align: center; font-size: 12px; line-height: 16px; color: var(--muted); transition: color .12s ease; }
+  .hd.lit { color: var(--text); }
+  /* The grid: names on the left, one well of dots (look::row high, the tracks' faint wash) */
+  .g { display: grid; grid-template-columns: 98px 296px; padding: 0 6px; flex: none; }
+  .pop.wide .g { grid-template-columns: 116px 296px; }
+  .g .well { grid-column: 2; background: var(--capbg); border-radius: 12px; }
+  .g .nm { grid-column: 1; display: flex; align-items: center; gap: 4px; padding-right: 10px; min-width: 0; font-size: 13px; color: var(--text); transition: color .12s ease; }
+  .g .nm > span:not(.star) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .g .nm.on { color: var(--fc); }
+  .g .nm.off { color: var(--faint); }
+  .g .star { width: 14px; flex: none; display: inline-flex; justify-content: center; }
+  .trk { grid-column: 2; position: relative; min-width: 0; }
+  .trk .fill { position: absolute; left: 4px; top: 4px; height: 19px; border-radius: 999px; background: var(--fc); transition: width .2s cubic-bezier(.25,1,.5,1), opacity .12s ease; }
+  .trk .cell { position: absolute; top: 0; bottom: 0; }
+  .trk .dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--faint); transition: transform .12s ease, background-color .2s ease; }
+  .trk .dot.in { background: var(--ondot); }
+  .trk .cell.lit .dot { transform: scale(1.75); background: var(--fc); }
+  .trk .cell.lit .dot.in { background: #fff; }
+  .trk .cell.kb::before { content: ""; position: absolute; left: 50%; top: 50%; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--focus); }
+  .trk .knob { position: absolute; top: 3px; width: 21px; height: 21px; margin-left: -10.5px; border-radius: 50%; background: #fff; box-shadow: var(--kshadow); pointer-events: none; transition: left .2s cubic-bezier(.25,1,.5,1), opacity .12s ease; }
+  .trk.off .dot { opacity: .6; }
+  .trk.txt { display: flex; align-items: center; padding: 0 12px; font-size: 12px; color: var(--muted); border-radius: 999px; }
+  .trk.txt.off { color: var(--faint); }
+  .trk.txt.kb { box-shadow: inset 0 0 0 1px var(--focus); }
+  /* Rows like a menu's (look::menu_row): Older models and the account */
   .mrow { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; font-size: 13px; color: var(--text); flex: none; white-space: nowrap; }
-  .mrow .lead { width: 14px; flex: none; display: inline-flex; justify-content: center; }
-  .mrow.hov { background: var(--ink8); }
-  .mrow.kb, .srow.kb { background: var(--ink8); box-shadow: inset 0 0 0 1px var(--focus); }
+  .mrow.kb { background: var(--ink8); box-shadow: inset 0 0 0 1px var(--focus); }
   .mrow.off { color: var(--faint); }
+  .mrow .lead { width: 14px; flex: none; display: inline-flex; justify-content: center; }
   .mrow .tag { font-size: 12px; color: var(--faint); flex: none; }
   .mrow .tail { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
+  .mrow .chev { display: inline-flex; color: var(--muted); transition: transform .2s cubic-bezier(.25,1,.5,1); }
+  .mrow.open .chev { transform: rotate(180deg); }
   .msep { height: 1px; margin: 0 6px; background: var(--line); flex: none; }
   .mline { padding: 0 6px 2px 26px; font-size: 12px; color: var(--muted); line-height: 16px; white-space: normal; }
-  .scroll { overflow-y: auto; overflow-x: hidden; min-height: 0; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; scrollbar-color: var(--ink24) transparent; }
-  .scroll::-webkit-scrollbar { width: 6px; } .scroll::-webkit-scrollbar-thumb { background: var(--ink24); border-radius: 3px; }
-  /* An agent's group: its mark in the star column, its name over the models' names */
-  .grp { display: flex; flex-direction: column; gap: 2px; flex: none; }
-  .ghead { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-  .ghead .colh { margin-left: auto; width: 188px; flex: none; font-weight: 400; color: var(--faint); }
-  /* A model's row: star, name, its own effort dots, the level's name */
-  .srow { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 13px; color: var(--text); flex: none; white-space: nowrap; }
-  .srow .lead { width: 14px; flex: none; display: inline-flex; justify-content: center; }
-  .srow .nm { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
-  .srow .tag { font-size: 12px; color: var(--faint); flex: none; }
-  .srow.hov { background: var(--ink8); }
-  .srow.off { color: var(--faint); }
-  .srow.off .trk { opacity: .5; }
-  .hollow { display: inline-flex; opacity: 0; } .hollow.show { opacity: 1; }
-  .trk { position: relative; width: 120px; height: 23px; border-radius: 999px; background: var(--capbg); flex: none; }
-  .trk .fill { position: absolute; left: 2px; top: 2px; height: 19px; border-radius: 999px; background: var(--capon); box-shadow: var(--tabsh); transition: width .2s cubic-bezier(.25,1,.5,1), opacity .12s ease; }
-  .trk .cell { position: absolute; top: 0; bottom: 0; display: block; }
-  .trk .dot { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--faint); transition: transform .12s ease, background-color .12s ease; }
-  .trk .dot.in { background: var(--muted); }
-  .trk .cell.lit::before { content: ""; position: absolute; left: 50%; top: 50%; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; border-radius: 50%; background: var(--ink8); }
-  .trk .cell.lit .dot { transform: scale(1.5); background: var(--text); }
-  .trk .knob { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--knob); pointer-events: none; transition: left .2s cubic-bezier(.25,1,.5,1), opacity .12s ease; }
-  .trk.warm .fill { background: var(--warmtint); box-shadow: none; }
-  .trk.warm .knob { background: var(--warn); }
-  /* Question A's other fill: Sandhill's blue with a white knob */
-  .trk.blue .fill { background: var(--accent); box-shadow: none; }
-  .trk.blue .dot.in { background: var(--onac); opacity: .55; }
-  .trk.blue .knob { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
-  .trk.blue .cell.lit .dot { background: var(--accent); }
-  .trk.blue.warm .fill { background: var(--warn); }
-  .srow .rd { width: 62px; flex: none; font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; }
-  .srow .rd.mu { color: var(--muted); }
-  .srow .own { width: 188px; flex: none; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
-  .srow.off .own { color: var(--faint); }
-  /* The live drawing: the pointer's wash and the dot it points at */
-  .live .srow:not(.off):hover, .live .mrow[data-more]:hover, .live .mrow[data-account]:hover, .live .mrow[data-back]:hover { background: var(--ink8); }
-  .live .srow:not(.off):hover .hollow { opacity: 1; }
-  .live .srow:not(.off) .cell:hover::before { content: ""; position: absolute; left: 50%; top: 50%; width: 17px; height: 17px; margin: -8.5px 0 0 -8.5px; border-radius: 50%; background: var(--ink8); }
-  .live .srow:not(.off) .cell:hover .dot { transform: scale(1.5); background: var(--text); }
-  .live .srow, .live .mrow[data-more], .live .mrow[data-account], .live .pill[data-pill] { cursor: default; }
+  .scroll { overflow-y: auto; overflow-x: hidden; min-height: 0; display: flex; flex-direction: column; gap: 6px; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  /* The live drawing: what the pointer does */
+  .live .trk:not(.off):not(.txt) .cell:hover .dot { transform: scale(1.75); background: var(--fc); }
+  .live .trk:not(.off):not(.txt) .cell:hover .dot.in { background: #fff; }
+  .live .mrow[data-older]:hover, .live .mrow[data-account]:hover, .live .mrow[data-back]:hover { background: var(--ink8); }
+  .live .tab:not(.on):hover { color: var(--text); }
+  .live .nm, .live .trk, .live .mrow, .live .tab, .live [data-pill] { cursor: default; }
   .live:focus { outline: none; }
   .live.reduce *, .live.reduce *::before { transition: none !important; animation: none !important; }
   /* The message box and its row of pills (composer_box, composer_actions) */
@@ -94,7 +102,10 @@
   .pill { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 999px; background: var(--capbg); font-size: 12px; color: var(--text); white-space: nowrap; flex: none; min-width: 0; }
   .pill.shrink { flex: 0 1 auto; overflow: hidden; }
   .pill.open { background: var(--ink10); }
+  .pill .chev { display: inline-flex; color: var(--muted); flex: none; transition: transform .2s cubic-bezier(.25,1,.5,1); }
+  .pill.open .chev { transform: rotate(180deg); }
   .pw { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+  .pw .pn { font-weight: 600; }
   .pw .plv { color: var(--muted); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .pw.leave { animation: wout .12s ease-in forwards; }
   .pw.enter { animation: win .12s ease-out both; }
@@ -110,8 +121,9 @@
   .allow { padding: 2px 12px 0; font-size: 12px; color: var(--muted); }
   /* The pill's words, frame by frame */
   .pframes { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px; background: var(--wall); border-radius: 12px; }
-  .pbox { position: relative; display: inline-block; width: 150px; height: 19px; }
+  .pbox { position: relative; display: inline-block; width: 168px; height: 19px; }
   .pbox .pw { position: absolute; left: 22px; top: 0; height: 19px; }
+  .pbox .chev { position: absolute; right: 0; top: 4.5px; }
   /* Pictures side by side, wrapping; captions don't widen their picture */
   .row2 { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; justify-content: center; }
   .row2 > figure { margin: 0; min-width: 0; max-width: 100%; }
@@ -128,135 +140,133 @@
 <gx-questions submit="Send to the agent">
   <header>
     <span class="gx-eyebrow">AI pane · the model pill’s popup</span>
-    <h1>Model and thinking effort: one slider per model</h1>
-    <p class="gx-lede">Every model is a row with its own thinking-effort slider, as on <a href="https://www.cssscript.com/animated-model-picker/">the page you liked</a>: one click on a dot picks the model and how hard it thinks. Drawn at real size in Sandhill’s look; the switch by the title shows it in light.</p>
-    <div class="gx-chips"><span class="gx-chip"><b>1</b> design</span><span class="gx-chip">Codex: <b>10</b> models</span><span class="gx-chip"><b>21</b> pictures, <b>1</b> live</span><span class="gx-chip"><b>2</b> questions</span></div>
+    <h1>Model picker: one agent per page, like the video</h1>
+    <p class="gx-lede">Redrawn after <a href="https://www.cssscript.com/wp-content/uploads/2026/07/animated-model-picker.mp4?_=1">the video you liked</a>: the level names stand across the top, each model is a row of dots under them, and your model’s row fills in its own colour. Each agent has its own page, showing only the newest model of each family; older ones fold away. Drawn at real size in Sandhill’s look; the switch by the title shows it in light.</p>
+    <div class="gx-chips"><span class="gx-chip">Codex: <b>4</b> newest + <b>6</b> older</span><span class="gx-chip">Claude Code: <b>4</b> + <b>9</b></span><span class="gx-chip"><b>20</b> pictures, <b>1</b> live</span><span class="gx-chip"><b>2</b> questions</span></div>
   </header>
 
   <h2>How it works</h2>
-  <p class="how">This one is live: point at the dots, click one, click a star, open More models or the account row, or click the drawing and use the arrow keys. Click the model pill to open it again.</p>
+  <p class="how">This one is live: click the pill, point at the dots, click one, switch to Claude Code, open Older models, or click the drawing and use the arrow keys.</p>
   <gx-wide>
     <figure class="gx-figure solo"><div class="gx-frame"><div id="try" class="live" tabindex="0" aria-label="The new popup, live"></div></div>
-      <figcaption>Codex is chosen: GPT-6.2-Sol at Medium. Your stars bring a model to the top of its agent; Codex’s other seven wait under More models.</figcaption></figure>
+      <figcaption>Codex’s page as it opens, with GPT-6.2-Sol at High. The pill under it changes as soon as you pick.</figcaption></figure>
     <div class="bar"><span class="gx-seg" id="motion"><button aria-pressed="true" data-motion="on">Motion</button><button aria-pressed="false" data-motion="off">Reduce Motion</button></span><button class="gx-button" id="again">Start again</button></div>
   </gx-wide>
   <ul>
-    <li><b>One row per model:</b> its star, its name, its own thinking-effort dots, and the name of a level at the end.</li>
-    <li><b>The dots are that model’s levels</b>, the lightest on the left and the strongest on the right, all tracks the same length: three, four, five or six dots, whatever the agent reports. A model without levels says so where its dots would be.</li>
-    <li><b>Your model has a raised fill</b> up to its level, with a round knob, and the level’s name at the end of its row (“Medium”). There is no check: the fill is the mark. At the strongest level the fill turns warm, as it does today.</li>
-    <li><b>Point at a dot</b> and the end of its row names that level. <b>Click it</b> and Sandhill picks that model at that level: the fill slides there and the popup closes. Clicking a model’s <b>name</b> picks it at the same level, or at its usual level when it doesn’t have that one.</li>
-    <li><b>Drag</b> along a row to slide its level; drag onto another row to move the fill there; letting go picks it and closes the popup.</li>
-    <li><b>Each agent is a group</b> under its mark and name, in alphabetical order. An agent with more than five models shows your starred ones, the chosen one and the one it starts with (“Default”), in its own order; the rest are under <b>More models</b>, with their number. Claude Code has four, so all of them show.</li>
-    <li><b>“Thinking effort”</b> stands once over the dots, so you know what they are.</li>
+    <li><b>One page per agent.</b> Its mark and name are a tab at the top, and the popup opens on your model’s agent. Only agents you turned on have a tab.</li>
+    <li><b>The level names stand across the top</b>, the lightest on the left. Each model is a row of dots under them, one for each level it has.</li>
+    <li><b>Your model’s row is filled</b> in its family’s colour up to its level, with a white knob, and its name takes the same colour.</li>
+    <li><b>Point at a dot</b> and it lights in its row’s colour while its level’s name brightens. <b>Click it</b> for that model at that level. As in the video, the popup stays open and the pill under it changes at once; Esc, Return or a click anywhere else closes it.</li>
+    <li><b>Click a name</b> for that model at the level you have now, or its usual level if it hasn’t that one. You can also drag the knob along its row.</li>
   </ul>
 
+  <h2>Which models show</h2>
+  <p class="how">Each family of models shows only its newest version; the older ones wait, folded, under Older models.</p>
+  <ul>
+    <li><b>The rule.</b> Sandhill reads each model’s ID. Its numbers are the version (<code>gpt-6.2-sol</code> is 6.2, <code>claude-opus-5-5</code> is 5.5; a date such as 20251001 doesn’t count) and its words are the family (Sol, Opus). The highest version of each family shows, and 6.10 counts as newer than 6.9. An ID with no number, such as an alias like “opus” or a model you set up yourself in OpenScience, is a family of its own and always shows.</li>
+    <li><b>Codex today</b> (its own list on this Mac, Codex 0.172): GPT-6.2-Sol, GPT-6.2-Astra, GPT-6.1-Terra and GPT-6-Luna, with six older ones folded.</li>
+    <li><b>Claude Code</b> doesn’t tell Sandhill its models, so Sandhill keeps the list: Fable 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5, with nine older ones from Anthropic’s current list.</li>
+    <li><b>The columns</b> are every level any of the agent’s models has, so opening Older models never moves them. Codex’s last one, <b>Ultra</b>, is Codex’s own strongest level (it thinks the most and hands parts of the work to helpers), not the video’s lever. A model without a level has no dot in its column; one with no levels says so in its row.</li>
+    <li><b>Colours.</b> A family keeps one colour through all its versions. They are Sandhill’s family colours, the ones the file icons use, made for dark and light and for colour-blind eyes, given out in the agent’s order. A model with no family is grey.</li>
+  </ul>
+  <h3>Codex</h3>
+  <gx-wide><div class="row2">
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="codex-older"></div></div><figcaption>Older models opened: the six older ones join the same grid, in Codex’s order. Both Lunas stop at Max, so they have no Ultra dot.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="old-chosen"></div></div><figcaption>Your model is an older one (GPT-5.6-Sol at High): it shows under Older models even while they’re folded, until you pick another.</figcaption></figure>
+  </div></gx-wide>
+  <h3>Claude Code</h3>
+  <gx-wide><div class="row2">
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="claude"></div></div><figcaption>Claude Code’s page with Opus 5.5 at High. Its five levels spread across the same width.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="claude-older"></div></div><figcaption>Older models opened and scrolled down; the level names stay at the top. Opus 4.6 at Max: its fill runs past Extra high, a level it doesn’t have. Haiku 4.5 has no levels and says so.</figcaption></figure>
+  </div></gx-wide>
+
   <h2>Every case</h2>
-  <h3>Codex’s ten models</h3>
   <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="codex-more"></div></div><figcaption>More models opened: the other seven follow your three in Codex’s order. The popup grows up to 440 points, then the list scrolls; the account row stays at the foot.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="hover"></div></div><figcaption>Pointing at a dot: it grows and darkens, and the end of its row says “High”. A click picks GPT-6.1-Terra at High.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="hover"></div></div><figcaption>Pointing at GPT-6.1-Terra’s Extra high dot: it lights in Terra’s green and “Extra high” brightens.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="many"></div></div><figcaption>Four agents turned on: their names don’t all fit, so the tabs you’re not on show only their marks; pointing at one names it.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="convo"></div></div><figcaption>In a conversation with Codex, on Claude Code’s page: its models are faint and can’t be picked, and the line says why. This page has no account row.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="posit"></div></div><figcaption>Posit Assistant’s page: it chooses its model in its own settings.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="accounts"></div></div><figcaption>“Codex account · Default ›” at the foot opens Codex’s accounts in place, as today. Each page has its own agent’s account row.</figcaption></figure>
   </div></gx-wide>
-  <h3>Claude Code, and the strongest level</h3>
+
+  <h2>The pill</h2>
   <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="claude-high"></div></div><figcaption>Claude Code chosen: Opus 5.5 at High. Its models have five levels; the last is Max.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="claude-max"></div></div><figcaption>At Max, the strongest, the fill and its knob are warm; the pill says Max.</figcaption></figure>
-  </div></gx-wide>
-  <h3>Three levels, six levels, none</h3>
-  <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="three"></div></div><figcaption>Three levels: GPT-5.6-Luna at High, its strongest. It shows above More models because it is the chosen one.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="six"></div></div><figcaption>Six levels: GPT-6.2-Astra at Minimal; pointing at its first dot names it, None. The dots sit closer, the track keeps its length.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="none"></div></div><figcaption>No levels (an example): GPT-6-Luna says “Codex sets its own effort.” where its dots would be, and the pill has no level. OpenScience, turned on, has none at all, so its group says it once.</figcaption></figure>
-  </div></gx-wide>
-  <h3>Favourites</h3>
-  <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="fav"></div></div><figcaption>A filled, muted star on each favourite; the pointer’s row shows a hollow one to click (Sonnet 5.5). A starred row stays where it is until the popup opens again. A favourite Codex no longer lists shows its ID, faint, “Not offered now”.</figcaption></figure>
-  </div></gx-wide>
-  <h3>In a conversation, and Posit Assistant</h3>
-  <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="convo"></div></div><figcaption>In a conversation with Codex: Claude Code’s models are faint and the line says why. The keyboard skips them.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="posit"></div></div><figcaption>Posit Assistant turned on: its group says it chooses its model in its own settings.</figcaption></figure>
-  </div></gx-wide>
-  <h3>The account row</h3>
-  <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="accounts"></div></div><figcaption>“Codex account · Default ›” at the foot opens Codex’s accounts in place, as today (here inside a conversation, so the switching line shows).</figcaption></figure>
-  </div></gx-wide>
-  <h3>The closed pill</h3>
-  <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-wide"></div></div><figcaption>The pill says the level in words, after the model’s name: “GPT-6.2-Sol Medium”.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-max"></div></div><figcaption>Claude Code at Max: “Opus Max”.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-narrow"></div></div><figcaption>In the narrowest AI pane (300 points) there is no room for the word, so the small bars come back, as today.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-wide"></div></div><figcaption>Closed: the agent’s mark, the model’s name, its level in grey and a chevron, which flips while the popup is open.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-claude"></div></div><figcaption>Claude Code: “Opus 5.5 High”. The version stays now that older ones can be picked.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="closed-narrow"></div></div><figcaption>In the narrowest AI pane (300 points) the level goes back to the small bars and the chevron gives its room to the name.</figcaption></figure>
   </div></gx-wide>
 
   <h2>From the keyboard</h2>
   <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="kb"></div></div><figcaption>After ↓ and → →: the ring is on GPT-6.2-Astra’s fifth dot and its row says High. Your model is still GPT-6.2-Sol at Medium; Return makes it Astra at High.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="kb"></div></div><figcaption>After ↓ ↓ → →: the ring is on GPT-6.2-Astra’s Max dot, and “Max” brightens over its column.</figcaption></figure>
   </div></gx-wide>
   <table class="keys">
     <thead><tr><th>Key</th><th>What it does</th></tr></thead>
     <tbody>
-      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>The first press puts a ring on your model; then it moves between the models you can pick, More models and the account row. It keeps the level’s name when the next model has it.</td></tr>
-      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Moves the ring along that model’s dots; the end of the row names the level.</td></tr>
-      <tr><td><kbd>Return</kbd></td><td>Picks the ringed model at the ringed level and closes. Before any arrow (opened with the mouse) it just closes, as a Mac menu does. On More models it opens them; on the account row, the accounts.</td></tr>
-      <tr><td><kbd>Esc</kbd></td><td>Closes; nothing changes.</td></tr>
+      <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>The first press puts the ring on your model. Then it moves between the models, Older models and the account row; ↑ from the first model reaches the agents’ tabs. The ring keeps its column, or takes the nearest one the model has.</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Moves the ring along a model’s dots, skipping levels it doesn’t have. On the tabs, switches page.</td></tr>
+      <tr><td><kbd>Return</kbd></td><td>Picks the ringed model and level and closes. On Older models it opens or folds them; on the account row it opens the accounts. Before any arrow (opened with the mouse) it just closes, as a Mac menu does.</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>Closes. What you clicked stays picked; a ring you didn’t confirm changes nothing.</td></tr>
       <tr><td><kbd>Tab</kbd></td><td>Nothing.</td></tr>
     </tbody>
   </table>
-  <p>The caret stays in the message box, as with the @ list, and “/model” opens the popup with the ring already on your model. One difference from the page you liked: there the arrows change the choice at once; here they only move the ring until Return, as in a Mac menu, so a stray key can’t change your model.</p>
+  <p>The caret stays in the message box, as with the @ list, and “/model” opens the popup with the ring on your model.</p>
 
   <h2>What moves</h2>
   <gx-wide><div class="row2">
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="m-open"></div></div><figcaption>Opening, 0.05 s in: the popup grows out of the pill and your fill pours in from the left end.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="m-switch"></div></div><figcaption>0.1 s after clicking High on GPT-6.2-Astra: Sol’s fill shrinks to its left end and fades while Astra’s grows.</figcaption></figure>
-    <figure class="gx-figure"><div class="gx-frame"><div data-draw="m-pill"></div></div><figcaption>Then the popup closes and the pill’s words change: the old ones rise and fade (0.06 s), the new ones rise into place (0.18 s, 0.24 s).</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="m-open"></div></div><figcaption>Opening, 0.05 s in: the popup grows out of the pill and your fill pours in from the left.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="m-switch"></div></div><figcaption>0.1 s after clicking High on GPT-6.2-Astra: Sol’s fill shrinks back and fades while Astra’s grows from the left.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="m-pill"></div></div><figcaption>The pill’s words, frame by frame: the old ones rise and fade, the new ones rise in.</figcaption></figure>
   </div></gx-wide>
   <ul>
-    <li><b>Opening:</b> a fade and a grow from 96% out of the pill, in 0.16 s, like every Sandhill popup; your fill pours in from the left end to its level (0.2 s).</li>
-    <li><b>Pointing at a dot:</b> it grows by half and darkens (0.12 s); the name at the end of the row changes at once.</li>
-    <li><b>A pick:</b> the fill and its knob slide to the new dot on Sandhill’s soft spring, with no bounce (0.2 s); on another model the old fill shrinks and fades (0.12 s) while the new one grows. Then the popup closes.</li>
-    <li><b>The pill:</b> the old words rise 4 points and fade, the new ones rise in from 4 points below (0.12 s each).</li>
-    <li><b>More models</b> unfolds smoothly and the popup grows upward.</li>
-    <li><b>With Reduce Motion</b> everything lands at once (try the switch above the list).</li>
-    <li><b>Left out from the page you liked:</b> the overshoot of its spring (Sandhill’s motion has no bounce), the blur on the pill’s words (Sandhill’s motion has no blur; the rise and fade read the same at this size), and the ULTRA lever, falling ball, confetti and glow, which mean nothing in Sandhill: Max, where a model has it, is simply its last dot.</li>
+    <li><b>Opening:</b> a fade and a grow from 96% out of the pill in 0.16 s, like every Sandhill popup; your fill pours in from the left (0.2 s) and the pill’s chevron flips.</li>
+    <li><b>Pointing:</b> the dot grows and lights in 0.12 s, and its level’s name brightens.</li>
+    <li><b>A pick:</b> on the same row the fill and its knob slide to the new dot; on another row the old fill shrinks back and fades while the new one grows from the left. Both use Sandhill’s soft spring with no bounce (0.2 s).</li>
+    <li><b>The pill:</b> the old words rise 4 points and fade, then the new ones rise in (0.12 s each).</li>
+    <li><b>Switching agent:</b> the raised tab slides to the new one and its page fades in. <b>Older models</b> unfold smoothly.</li>
+    <li><b>With Reduce Motion</b> everything lands at once (try the switch under the live drawing).</li>
+    <li><b>Left out from the video:</b> the ULTRA lever and its glow, the spring’s overshoot (Sandhill’s motion has no bounce) and the blur on the pill’s words.</li>
   </ul>
 
-  <h2>The fill’s colour</h2>
-  <p class="how">The one place where taste decides. The page you liked colours each model’s fill; Sandhill keeps its blue for the main button, focus and links, and shows picked things as raised and neutral, like a picked tab.</p>
-  <gx-wide><div class="gx-options" style="--gx-option-min: 460px">
-    <section data-question="Q-A" data-choice="raised"><span class="gx-ribbon">Recommended</span><h3>A. Raised, like a picked tab</h3><div class="gx-frame"><div data-draw="qa-raised"></div></div><p class="how">White in light, the text colour at 20% in dark, with a knob in the text colour. Quiet, and the same language as tabs and selected rows.</p></section>
-    <section data-question="Q-A" data-choice="blue"><h3>B. Sandhill’s blue</h3><div class="gx-frame"><div data-draw="qa-blue"></div></div><p class="how">Navy in light, light blue in dark, with a white knob. Closer to the coloured fills you liked, but it is the strongest colour in the AI pane while the popup is open.</p></section>
+  <h2>Stars</h2>
+  <p class="how">Stars put your favourites first when the popup listed every model of every agent. With one agent a page, four or five rows, and your model always in view, there is little left for them to do.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min: 500px">
+    <section data-question="Q-A" data-choice="no stars"><span class="gx-ribbon">Recommended</span><h3>A. No stars</h3><div class="gx-frame"><div data-draw="qa-none"></div></div><p class="how">Clean, as in the video. The stars you have today stop showing.</p></section>
+    <section data-question="Q-A" data-choice="stars"><h3>B. Keep a star on each model</h3><div class="gx-frame"><div data-draw="qa-stars"></div></div><p class="how">A starred older model stays in view under Older models, like your own (GPT-5.6-Sol here). The names move right to make room.</p></section>
   </div></gx-wide>
-  <gx-question tag="Q-A" name="Q-A" title="Which colour should your model’s fill be?">
-    <p>Either way it turns warm at a model’s strongest level.</p>
-    <gx-choice value="raised" recommended>A. Raised, like a picked tab<small>Neutral; follows the settled look.</small></gx-choice>
-    <gx-choice value="blue">B. Sandhill’s blue<small>Stronger; the model popup becomes an exception to “blue only for the main button, focus and links”.</small></gx-choice>
+  <gx-question tag="Q-A" name="Q-A" title="Should the stars stay?">
+    <gx-choice value="no stars" recommended>A. No stars<small>As in the video; the list is already short.</small></gx-choice>
+    <gx-choice value="stars">B. Keep a star on each model<small>A star keeps an older model in view.</small></gx-choice>
   </gx-question>
 
   <h2>What this changes in the settled decisions</h2>
   <ul>
-    <li><b>The model and effort popup</b> (agents, “Model and effort pickers”, direction B of this morning): the models list beside the chosen model’s levels becomes one list of rows, each with its own dots; 380 points wide and as tall as its rows, up to 440 (or the room above the message box, when that is less), then the list scrolls (was 380 × 360).</li>
-    <li><b>Favorites is no longer a group of its own:</b> a starred model leads its agent’s group, so every model shows once. An agent with more than five models keeps the others under More models.</li>
-    <li><b>The chosen model has no check:</b> its fill marks it, warm at the strongest level as today. Its level is named at the end of its row; any level is named while the pointer or the ring is on it.</li>
-    <li><b>Every pick closes the popup</b> (picking a model kept it open), 0.2 s later, once the fill has landed. Clicking a name picks that model at the same level, or its usual one; dragging along a row, or onto another, picks where you let go.</li>
-    <li><b>Keys:</b> ↑↓ between models (they were within a column), ←→ along a model’s levels (they were between the two columns), Return picks the model and the level together and closes, Esc closes with nothing changed. Return before any arrow still closes it, the caret stays in the message box, Tab does nothing, “/model” opens it.</li>
-    <li><b>The message box’s model pill</b> shows the level’s name in muted words after the model’s name (it was small bars), and the bars again when there is no room; its words change with a small rise and fade.</li>
-    <li><b>Look:</b> the model popup’s exception (“the check alone”) becomes “the fill alone”. <b>Motion</b> gains the fill’s slide, its pour-in on opening, and the pill’s words; the levels’ 0.12 s fade goes.</li>
-    <li><b>New words for you to approve:</b> “Thinking effort” (over the dots) and “More models” (with its number). The rest are today’s approved words: “Default”, “Not offered now”, “… needs a new conversation; this one is with …”, “… sets its own effort.”, “Posit Assistant chooses its model in its own settings.”, “Default for new chats”, “Sign in on Agents”, “Switching keeps this conversation: it resumes on the other account.” and “Manage Accounts…”.</li>
-    <li><b>Unchanged:</b> stars, Codex’s names written like their IDs, the account row and the accounts in place, another agent’s models said plainly inside a conversation, the agent’s mark per group.</li>
+    <li><b>The model and effort popup</b> (agents, “Model and effort pickers”): one page per agent with tabs at the top, in place of one list of every agent (Favorites, then each agent under its name). It is 420 points wide (it was 380 × 360) and as tall as its page, up to 440 or the room above the message box; then the rows scroll under the tabs and the level names.</li>
+    <li><b>Newest only:</b> each family shows its newest version and the rest fold under “Older models” with their number. Your model is always in view.</li>
+    <li><b>Levels across the top:</b> the columns are every level the agent’s models have, lowest first, in place of the chosen model’s own levels beside the list. A model without a level has no dot in that column; one without levels says “… sets its own effort.” in its row.</li>
+    <li><b>Colour:</b> your model’s name and fill, and a dot you point at, take its family’s colour, with a white knob, in place of the check. The warm colour at the strongest level goes. In look, “Popups and dropdowns”, the model popup’s “the check alone” becomes “its family colour alone”.</li>
+    <li><b>Stars</b> go if you agree (Q-A), and so does the “Default” mark on Codex’s starting model: the newest models lead anyway.</li>
+    <li><b>Picking:</b> a click picks the model and the level, and the popup stays open (picking a level used to close it). Return picks and closes; Esc closes and keeps what you clicked. The keys become ↑↓ between models and up to the tabs, and ←→ along the dots or between tabs (they were ↑↓ within a column and ←→ between the two columns).</li>
+    <li><b>The pill</b> (agents, “Message box”): the model’s full name with its version, its level in grey words and a chevron that flips (it was the short name and small bars). The bars come back when there is no room.</li>
+    <li><b>Motion</b> (look, “Motion”): adds the fill’s pour, shrink and grow, the chevron’s flip and the pill’s words; the levels’ 0.12 s fade goes.</li>
+    <li><b>Unchanged:</b> Codex’s names written like their IDs, the account row and the accounts in place, the line for another agent’s models in a conversation, Posit Assistant’s line, “/model”, the caret in the message box, Return before any arrow closing it, and Tab doing nothing.</li>
+    <li><b>New words for you to approve:</b> “Older models”. The rest are today’s approved words, the agents’ names and their own level names.</li>
   </ul>
 
   <h2>Build it</h2>
-  <section data-question="Q-B" data-choice="as drawn"><h3>Build it as drawn</h3><figure class="gx-figure solo"><div class="gx-frame"><div data-draw="main"></div></div><figcaption>The popup as it would be built, with the fill you pick in Q-A.</figcaption></figure></section>
+  <section data-question="Q-B" data-choice="as drawn"><h3>Build it as drawn</h3><figure class="gx-figure solo"><div class="gx-frame"><div data-draw="main"></div></div><figcaption>The popup to build, on Codex’s page.</figcaption></figure></section>
   <gx-question tag="Q-B" name="Q-B" title="Build it as drawn, or change something?">
-    <gx-choice value="as drawn" recommended>Build it as drawn<small>With the fill you chose in Q-A.</small></gx-choice>
+    <gx-choice value="as drawn" recommended>Build it as drawn<small>With your answer to Q-A; this also approves “Older models”.</small></gx-choice>
     <gx-choice value="change">Change something first<small>Say what in the note.</small></gx-choice>
   </gx-question>
 </gx-questions>
 
 <script>
 var IC = {"star": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />\n</g>"}, "star.filled": {"vb": "0 0 16 16", "body": "<g fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />\n</g>"}, "check": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M20 6 9 17l-5-5\" />\n</g>"}, "chevron.right": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"m9 18 6-6-6-6\" />\n</g>"}, "chevron.down": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"m6 9 6 6 6-6\" />\n</g>"}, "add": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />\n</g>"}, "arrow.up": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"m5 12 7-7 7 7\" />\n  <path d=\"M12 19V5\" />\n</g>"}, "search": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />\n</g>"}, "more": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"19\" cy=\"12\" r=\"1\" />\n  <circle cx=\"5\" cy=\"12\" r=\"1\" />\n</g>"}, "claude": {"vb": "0 0 16 16", "body": "<g style=\"flex:none;line-height:1\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path fill=\"#D97757\" d=\"m4.709 15.955 4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a3 3 0 0 1-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312z\" /></g>"}, "codex": {"vb": "0 0 16 16", "body": "<g fill=\"none\" transform=\"matrix(0.16 0 0 0.16 0 0)\"><path fill=\"currentColor\" d=\"M93.06 40.937c1.25-3.437 1.563-6.875 1.25-10.312-.312-3.438-1.562-6.875-3.125-10C88.373 15.937 84.31 12.187 79.623 10c-5-2.188-10.313-2.813-15.625-1.563-2.5-2.5-5.313-4.687-8.438-6.25S48.685 0 45.248 0c-5.313 0-10.625 1.562-15 4.687a24.16 24.16 0 0 0-9.063 12.5c-3.75.938-6.875 2.5-10 4.375-2.812 2.188-5 5-6.875 7.813-2.812 4.687-3.75 10-3.125 15.312a27.2 27.2 0 0 0 6.25 14.375c-1.25 3.438-1.562 6.875-1.25 10.313.313 3.437 1.563 6.875 3.125 10 2.813 4.687 6.875 8.437 11.563 10.625 5 2.187 10.312 2.812 15.625 1.562 2.5 2.5 5.312 4.688 8.437 6.25S51.81 100 55.248 100c5.312 0 10.625-1.563 15-4.688s7.5-7.5 9.062-12.5c3.438-.625 6.875-2.187 9.688-4.375 2.812-2.187 5.312-4.687 6.875-7.812 2.812-4.688 3.75-10 3.125-15.313C98.373 50 96.498 45 93.06 40.937m-37.5 52.5c-5 0-8.75-1.562-12.187-4.375 0 0 .312-.312.625-.312l20-11.563c.625-.312.937-.625 1.25-1.25s.312-.937.312-1.562V46.25l8.438 5v23.125c.312 10.937-8.438 19.062-18.438 19.062M15.248 76.25c-2.188-3.75-3.125-8.125-2.188-12.5 0 0 .313.312.625.312l20 11.563c.625.312.938.312 1.563.312s1.25 0 1.562-.312l24.375-14.063v9.688L40.873 83.125c-4.375 2.5-9.375 3.125-14.063 1.875-5-1.25-9.062-4.375-11.562-8.75M9.935 32.812c2.188-3.75 5.625-6.562 9.688-8.125v23.75c0 .625 0 1.25.312 1.563.313.625.625.937 1.25 1.25L45.56 65.312l-8.437 5-20-11.562c-4.375-2.5-7.5-6.563-8.75-11.25s-.938-10.313 1.562-14.688M78.998 48.75 54.623 34.687l8.437-5 20 11.563c3.125 1.875 5.625 4.375 7.188 7.5s2.5 6.562 2.187 10.312c-.312 3.438-1.562 6.875-3.75 9.688-2.187 2.812-5 5-8.437 6.25V51.25c0-.625 0-1.25-.313-1.563 0 0-.312-.625-.937-.937m8.437-12.5s-.312-.313-.625-.313l-20-11.562c-.625-.313-.937-.313-1.562-.313s-1.25 0-1.563.313L39.31 38.437V28.75l20.313-11.875c3.125-1.875 6.562-2.5 10.312-2.5 3.438 0 6.875 1.25 10 3.437 2.813 2.188 5.313 5 6.563 8.125s1.562 6.875.937 10.313m-52.5 17.5-8.437-5V25.312c0-3.437.937-7.187 2.812-10 1.875-3.125 4.688-5.312 7.813-6.875s6.875-2.187 10.312-1.562c3.438.312 6.875 1.875 9.688 4.062 0 0-.313.313-.625.313l-20 11.562c-.625.313-.938.625-1.25 1.25s-.313.938-.313 1.563zm4.375-10 10.938-6.25 10.937 6.25v12.5L50.248 62.5 39.31 56.25z\" /></g>"}, "openscience": {"vb": "0 0 16 16", "body": "<!-- Official mark: https://syntheticsciences.ai/img/logo.svg --><g fill=\"none\" transform=\"matrix(0.0347826 0 0 0.0347826 -26.7826 -12.3826)\"><path d=\"M1121.22,577.27c33.62-36.6,51.16-72.98,35.14-96.82-16.02-23.84-56.33-21.34-102.92-4.03-1.2-3.83-2.45-7.56-3.76-11.2-1.15-3.21-2.34-6.34-3.57-9.37-3.57-8.87-7.48-16.98-11.69-24.16-1.35-2.29-2.73-4.5-4.14-6.59-12.18-18.12-26.67-28.64-43.11-27.52-28.65,1.95-46.64,38.12-54.95,87.11-1.44,8.48-2.58,17.34-3.44,26.47-1.18,12.43-1.82,25.37-1.95,38.53-.11,10.84.13,21.83.72,32.83.01.33.03.65.05.98.12,2.31.27,4.63.43,6.94.16,2.31.33,4.62.52,6.93.03.33.05.66.09.99.58,7.02,1.3,14.02,2.16,20.96.48,3.91,1.01,7.8,1.58,11.65.77,5.24,1.61,10.43,2.54,15.54,2.76-1.19,5.54-2.42,8.33-3.7,5.49-2.51,11.02-5.19,16.57-8.02,5.92-3.02,11.85-6.21,17.77-9.55,9.72-5.48,19.4-11.37,28.89-17.57,1.94-1.27,3.88-2.55,5.8-3.84,1.93-1.29,3.84-2.6,5.75-3.92.35-.25.71-.49,1.06-.74,7.97-5.53,15.77-11.27,23.32-17.17-.35-.21-.71-.42-1.07-.63-7.89-4.67-16.01-9.17-24.26-13.46-1.5-.78-3.01-1.56-4.52-2.32-.29-.15-.58-.3-.88-.45-2.07-1.05-4.15-2.09-6.23-3.11-2.08-1.02-4.17-2.03-6.27-3.02-.29-.14-.59-.28-.88-.42-9.96-4.7-20.05-9.08-30.12-13.07-4.88-1.94-9.76-3.78-14.62-5.53.11-3.5.25-6.98.44-10.4.21-3.83.47-7.61.78-11.32.77-9.32,1.86-18.27,3.25-26.77,1.34-8.23,2.97-16.03,4.87-23.3,6.31-24.09,14.66-37.73,21.51-42.34,1.62-1.09,3.16-1.67,4.56-1.77,4.95-.34,12.32,5.08,20.19,17.32,3.84,5.95,7.78,13.53,11.64,22.84.12.3.24.6.36.9,1.35,3.29,2.65,6.71,3.9,10.24,1.29,3.64,2.53,7.4,3.72,11.28,2.53,8.23,4.82,16.96,6.85,26.08,8.45-4,16.76-7.53,24.8-10.58,7.8-2.95,15.37-5.44,22.62-7.43,29.69-8.14,47.12-5.6,51.24.52,4.12,6.13-.12,23.23-18.87,47.64-4.58,5.96-9.74,12.03-15.43,18.14-10.17-7.23-21.06-14.26-32.4-20.95-9.33-5.52-18.97-10.8-28.78-15.78-.29-.15-.58-.3-.88-.45-2.07-1.05-4.15-2.09-6.23-3.11-2.08-1.02-4.17-2.03-6.27-3.02-.29-.14-.59-.28-.88-.42-9.96-4.7-20.05-9.08-30.12-13.07-8.38-3.33-16.75-6.39-25.03-9.14-1.21,7.69-2.17,15.8-2.86,24.13-.08.94-.15,1.89-.22,2.85,9.87,3.43,19.96,7.35,30.14,11.71,7.82,3.35,15.7,6.96,23.57,10.82,5.5,2.7,10.92,5.46,16.21,8.3h0c2.28,1.21,4.54,2.45,6.78,3.69,6.08,3.38,12.01,6.83,17.74,10.34,3.63,2.22,7.18,4.47,10.65,6.74,3.21,2.09,6.35,4.2,9.42,6.33-2.74,2.53-5.57,5.05-8.47,7.55-8.08,7.02-16.72,13.97-25.82,20.77-6.81,5.1-13.88,10.11-21.16,15.01-7.28,4.89-14.59,9.54-21.89,13.92-9.73,5.85-19.44,11.23-28.99,16.06-3.42,1.73-6.81,3.4-10.19,4.99-8.45,3.99-16.75,7.53-24.8,10.58-7.8,2.95-15.37,5.44-22.61,7.43-29.68,8.14-47.13,5.6-51.24-.53-4.11-6.12.12-23.23,18.87-47.64,4.58-5.96,9.74-12.03,15.42-18.14,1.58-1.7,3.21-3.4,4.86-5.1.65-.66,1.3-1.33,1.96-1.99.55-.55,1.1-1.11,1.65-1.66.51-.5,1.01-1.01,1.53-1.51.7-.69,1.4-1.37,2.11-2.06,1.42-1.37,2.86-2.75,4.33-4.12.9-.84,1.81-1.68,2.72-2.52-1.02-.71-2.04-1.42-3.04-2.13-.95-.68-1.9-1.36-2.84-2.03-.86-.62-1.71-1.25-2.56-1.87-.65-.48-1.29-.95-1.93-1.43-.48-.36-.97-.72-1.44-1.08-.5-.37-.99-.74-1.48-1.12-.51-.39-1.02-.78-1.52-1.17-.06-.04-.11-.08-.16-.12-.74-.57-1.47-1.13-2.19-1.71-1.5-1.18-2.97-2.36-4.41-3.54-6.46-5.28-12.4-10.58-17.74-15.87-21.89-21.64-28.41-38.01-25.17-44.64,3.25-6.63,20.18-11.51,50.7-7.48,3.84.51,7.77,1.13,11.79,1.88.87-9.01,2.03-17.77,3.43-26.03.02-.12.04-.25.06-.37-32.8-5.95-60.83-4.83-77.54,6.4-5.32,3.58-9.49,8.19-12.3,13.92-12.63,25.79,9.69,59.45,47.97,91.14-33.62,36.59-51.17,72.98-35.15,96.81,16.02,23.84,56.34,21.34,102.92,4.03,8.06-2.99,16.31-6.43,24.65-10.25,11.35-5.2,22.88-11.11,34.34-17.58,9.72-5.48,19.4-11.37,28.89-17.57,1.94-1.27,3.88-2.55,5.8-3.84,1.93-1.29,3.84-2.6,5.75-3.92,9.33-6.45,18.43-13.18,27.18-20.11,10.32-8.17,20.15-16.61,29.25-25.16,6.46,5.28,12.4,10.58,17.74,15.87,21.89,21.64,28.41,38.01,25.16,44.64-3.25,6.62-20.18,11.51-50.7,7.48-3.83-.5-7.76-1.14-11.78-1.88-3.8-.71-7.69-1.51-11.63-2.41-.91-.21-1.82-.42-2.74-.64-.14-.03-.29-.06-.42-.1-.78-.19-1.56-.38-2.34-.58-.82-.2-1.64-.41-2.46-.62-1.07-.28-2.15-.56-3.22-.85-.9-.24-1.81-.49-2.72-.74-.69-.19-1.37-.38-2.05-.58-3.32-.94-6.68-1.94-10.06-3-.78,9.32-1.86,18.27-3.25,26.77-1.34,8.23-2.97,16.03-4.87,23.3-7.8,29.78-18.71,43.61-26.07,44.11-7.36.5-20.06-11.72-31.82-40.17-1.48-3.57-2.9-7.29-4.27-11.15-8.26,3.76-16.42,7.13-24.26,10.04-.12.04-.24.09-.35.13,14.84,41.38,36.18,69.45,62.52,67.65,6.37-.44,12.21-2.56,17.53-6.14,18.64-12.52,30.96-42.87,37.41-80.98,3.92.87,7.78,1.66,11.58,2.34,32.8,5.95,60.83,4.83,77.54-6.4,5.33-3.58,9.5-8.18,12.31-13.91,12.63-25.79-9.69-59.45-47.97-91.14ZM970.22,575.07c7.34,3.14,14.73,6.52,22.12,10.12-5.58,3.66-11.17,7.17-16.76,10.51-6.52,3.92-13.02,7.62-19.48,11.09-.62-5.98-1.15-12.04-1.56-18.15-.47-6.85-.79-13.64-.98-20.34,5.51,2.12,11.07,4.38,16.66,6.77Z\" fill=\"currentColor\" />\n</g>"}, "posit": {"vb": "0 0 16 16", "body": "<g fill=\"none\" transform=\"matrix(0.355556 0 0 0.355556 -0.32 -0.711111)\"><path fill=\"none\" d=\"M0 0h176v47.904H0z\" /><path d=\"M96.959 11.68c7.92 0 13.504 5.393 13.504 12.883S104.881 37.4 96.959 37.4c-7.923 0-13.41-5.393-13.41-12.837s5.487-12.882 13.41-12.882m0 19.279c3.77 0 6.346-2.387 6.346-6.396 0-4.008-2.862-6.441-6.346-6.441s-6.252 2.338-6.252 6.441c0 3.628 2.53 6.396 6.252 6.396M140.9 1.535c2.243 0 3.865 1.606 3.865 3.727 0 2.228-1.622 3.832-3.865 3.832-2.433 0-3.914-1.604-3.914-3.832s1.622-3.727 3.914-3.727m-3.484 10.614h6.919v24.814h-6.919zm10.043 0h4.725V6.375h6.919v5.774h7.478v6.441h-7.478v8.063c0 3.006.668 4.152 2.53 4.152 1.622 0 2.912-.573 4.247-1.622l3.525 4.37c-1.719 1.813-5.052 3.694-8.439 3.694-5.201 0-8.78-2.817-8.78-8.542V18.587h-4.725v-6.441zm-13.625 3.034c-1.696-1.627-5.213-3.73-10.209-3.73-7.115 0-11.3 2.942-11.3 7.766 0 7.488 11.926 7.67 14.743 9.322.509.284.811.68.629 1.256-.529 1.66-7.214 2.471-12.143-2.294l-4.022 4.794c1.791 2.37 5.741 5.154 12.149 5.154 5.953 0 11.1-2.412 11.1-7.91 0-4.93-4.592-6.912-8.675-8.073-1.161-.32-2.284-.583-3.256-.844-1.61-.412-3.766-.875-3.421-2.077.627-2.185 7.803-.817 10.312 1.48l4.101-4.842zM56.61 12.207h6.93V13.5c1.288-1.194 3.632-1.816 5.545-1.816 7.552 0 12.238 5.211 12.238 12.573 0 7.363-4.876 13.193-12.43 13.193-2.389 0-4.589-.382-5.354-1.244v10.422h-6.93zm6.93 8.747v7.935c.764 1.146 2.437 2.103 4.396 2.103 3.873 0 6.214-2.438 6.214-6.214 0-4.397-2.197-6.643-5.832-6.643-2.295 0-3.87 1.146-4.779 2.819\" fill=\"#404041\" /><path d=\"m10.071 19.562 2.05-.913 9.265-4.129 2.021-.9 22.384-9.98v12.036l-9.051 3.886-2.047-.913 9.463-4.065V6.175L25.428 14.52l-2.021.903-9.227 4.111-2.047.913-6.528 2.909v2.159l6.429 2.868 2.046.913 9.47 4.218 2.01.895 18.596 8.289V34.2l-9.363-4.02 2.05-.912 8.948 3.842v12.12l-22.233-9.91-2.008-.895-9.53-4.244-2.048-.913-6.004-2.679v-4.305z\" fill=\"#ee6331\" /><path d=\"m25.492 24.392 9.189-3.945-2.05-.913-11.314 4.858 11.414 4.904 2.047-.913z\" fill=\"#ee6331\" /><path d=\"m12.034 28.383 2.046.913 9.327-4.006-2.087-.898zm2.146-8.849-2.047.913 9.187 3.945 2.087-.895z\" fill=\"#447099\" /><path d=\"m36.74 19.562-2.047-.913-9.265-4.129-2.021-.9L1.023 3.64v12.036l9.048 3.886 2.05-.913-9.463-4.065V6.175l18.728 8.345 2.021.903 9.227 4.111 2.047.913 6.528 2.909v2.159l-6.428 2.868-2.047.913-9.47 4.218-2.011.895-18.595 8.289V34.2l9.363-4.02-2.05-.912-8.948 3.842v12.12l22.233-9.91 2.008-.895 9.53-4.244 2.048-.913 6.004-2.679v-4.305z\" fill=\"#447099\" /><path d=\"M174.117 14.29c0 1.24-.974 2.213-2.241 2.213-1.266 0-2.253-.975-2.253-2.213s1-2.187 2.253-2.187 2.241.974 2.241 2.187m-3.934 0c0 .974.719 1.747 1.706 1.747.988 0 1.668-.773 1.668-1.734 0-.962-.706-1.76-1.681-1.76-.974 0-1.693.788-1.693 1.747m1.348 1.146h-.507v-2.187c.2-.041.481-.067.839-.067.415 0 .602.067.76.161.12.092.213.266.213.481 0 .24-.187.427-.453.507v.025c.212.08.332.24.399.532.066.333.107.466.161.548h-.547c-.067-.08-.108-.279-.174-.532-.041-.24-.174-.348-.453-.348h-.241v.88zm.013-1.24h.24c.279 0 .507-.093.507-.32 0-.2-.146-.333-.466-.333-.133 0-.228.013-.279.025v.627z\" fill=\"#404041\" /></g>"}, "pi": {"vb": "0 0 16 16", "body": "<g transform=\"matrix(0.032 0 0 0.032 -4.8 -4.8)\"><path fill=\"#F09082\" d=\"M165.29 165.29H517.36V400H400V282.65H165.29Z\" />\n  <path fill=\"#4D9ABF\" d=\"M165.29 282.65H282.65V400H400V517.36H282.65V634.72H165.29Z\" />\n  <path fill=\"#F1BE58\" d=\"M517.36 400H634.72V634.72H517.36Z\" />\n</g>"}, "omp": {"vb": "0 0 16 16", "body": "<g transform=\"matrix(0.4 0 0 0.4 -4.8 -6.4)\"><defs>\n    <linearGradient id=\"agent-omp-g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\">\n      <stop offset=\"0\" stop-color=\"#ed4abf\" />\n      <stop offset=\".5\" stop-color=\"#9b4dff\" />\n      <stop offset=\"1\" stop-color=\"#5ad8e6\" />\n    </linearGradient>\n  </defs>\n  <rect width=\"64\" height=\"64\" rx=\"12\" fill=\"none\" />\n  <path fill=\"url(#agent-omp-g)\" d=\"M14 16h36v8H40v32h-8V24h-6v22h-8V24h-4z\" />\n</g>"}, "antigravity": {"vb": "0 0 16 16", "body": "<g fill=\"none\" transform=\"matrix(0.0888889 0 0 0.0888889 0 0)\"><path d=\"M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z\" fill=\"#3186FF\" />\n<mask id=\"agent-antigravity-mask0_6001_409\" style=\"mask-type:alpha\" maskUnits=\"userSpaceOnUse\" x=\"22\" y=\"28\" width=\"136\" height=\"125\">\n<path d=\"M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z\" fill=\"white\" />\n</mask>\n<g mask=\"url(#agent-antigravity-mask0_6001_409)\">\n<g filter=\"url(#agent-antigravity-filter0_f_6001_409)\">\n<ellipse cx=\"36.6225\" cy=\"43.0872\" rx=\"36.6225\" ry=\"43.0872\" transform=\"matrix(-0.112784 0.99362 -0.99362 -0.112781 106.557 -26.4847)\" fill=\"#FFE432\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter1_f_6001_409)\">\n<ellipse cx=\"155.163\" cy=\"54.9292\" rx=\"47.4118\" ry=\"48.4541\" transform=\"rotate(76.9243 155.163 54.9292)\" fill=\"#FC413D\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter2_f_6001_409)\">\n<ellipse cx=\"14.6006\" cy=\"65.4425\" rx=\"49.5515\" ry=\"64.192\" transform=\"rotate(74.1257 14.6006 65.4425)\" fill=\"#00B95C\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter3_f_6001_409)\">\n<ellipse cx=\"14.6006\" cy=\"65.4425\" rx=\"49.5515\" ry=\"64.192\" transform=\"rotate(74.1257 14.6006 65.4425)\" fill=\"#00B95C\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter4_f_6001_409)\">\n<ellipse cx=\"18.1226\" cy=\"67.414\" rx=\"48.5679\" ry=\"53.4688\" transform=\"rotate(45.6065 18.1226 67.414)\" fill=\"#00B95C\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter5_f_6001_409)\">\n<ellipse cx=\"121.837\" cy=\"166.945\" rx=\"46.6356\" ry=\"44.9084\" transform=\"rotate(76.9243 121.837 166.945)\" fill=\"#3186FF\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter6_f_6001_409)\">\n<ellipse cx=\"53.9456\" cy=\"56.8997\" rx=\"53.9456\" ry=\"56.8997\" transform=\"matrix(-0.409539 0.912293 -0.912294 -0.409537 162.811 -25.895)\" fill=\"#FBBC04\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter7_f_6001_409)\">\n<path d=\"M4.21557 239.063C-25.3231 227.467 25.1577 132.061 37.7105 100.085C50.2634 68.1097 84.3853 51.5888 113.924 63.1848C143.463 74.7809 178.474 138.65 165.921 170.626C153.368 202.601 33.7543 250.659 4.21557 239.063Z\" fill=\"#3186FF\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter8_f_6001_409)\">\n<path d=\"M183.197 120.315C175.289 129.545 154.652 124.839 137.102 109.803C119.553 94.7668 111.738 75.0955 119.646 65.8656C127.554 56.6357 148.191 61.3423 165.74 76.3782C183.289 91.414 191.105 111.085 183.197 120.315Z\" fill=\"#749BFF\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter9_f_6001_409)\">\n<ellipse cx=\"148.928\" cy=\"36.7252\" rx=\"71.1018\" ry=\"44.199\" transform=\"rotate(34.0763 148.928 36.7252)\" fill=\"#FC413D\" />\n</g>\n<g filter=\"url(#agent-antigravity-filter10_f_6001_409)\">\n<ellipse cx=\"37.848\" cy=\"46.0346\" rx=\"38.1008\" ry=\"22.1575\" transform=\"rotate(112.516 37.848 46.0346)\" fill=\"#FFEE48\" />\n</g>\n</g>\n<defs>\n<filter id=\"agent-antigravity-filter0_f_6001_409\" x=\"4.09591\" y=\"-44.1761\" width=\"111.037\" height=\"98.4416\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"6.25234\" />\n</filter>\n<filter id=\"agent-antigravity-filter1_f_6001_409\" x=\"46.2974\" y=\"-53.0009\" width=\"217.731\" height=\"215.86\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"30.2268\" />\n</filter>\n<filter id=\"agent-antigravity-filter2_f_6001_409\" x=\"-100.018\" y=\"-36.7558\" width=\"229.238\" height=\"204.397\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"25.6957\" />\n</filter>\n<filter id=\"agent-antigravity-filter3_f_6001_409\" x=\"-100.018\" y=\"-36.7558\" width=\"229.238\" height=\"204.397\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"25.6957\" />\n</filter>\n<filter id=\"agent-antigravity-filter4_f_6001_409\" x=\"-84.3985\" y=\"-35.003\" width=\"205.042\" height=\"204.834\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"25.6957\" />\n</filter>\n<filter id=\"agent-antigravity-filter5_f_6001_409\" x=\"27.9915\" y=\"71.5493\" width=\"187.691\" height=\"190.791\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"24.4184\" />\n</filter>\n<filter id=\"agent-antigravity-filter6_f_6001_409\" x=\"-11.8808\" y=\"-98.7085\" width=\"201.38\" height=\"197.45\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"22.1301\" />\n</filter>\n<filter id=\"agent-antigravity-filter7_f_6001_409\" x=\"-44.4432\" y=\"19.9522\" width=\"252.513\" height=\"260.404\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"19.7631\" />\n</filter>\n<filter id=\"agent-antigravity-filter8_f_6001_409\" x=\"81.1915\" y=\"25.7722\" width=\"140.46\" height=\"134.637\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"17.6843\" />\n</filter>\n<filter id=\"agent-antigravity-filter9_f_6001_409\" x=\"55.1499\" y=\"-47.2531\" width=\"187.555\" height=\"167.957\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"14.9365\" />\n</filter>\n<filter id=\"agent-antigravity-filter10_f_6001_409\" x=\"-24.2633\" y=\"-27.1515\" width=\"124.223\" height=\"146.372\" filterUnits=\"userSpaceOnUse\" color-interpolation-filters=\"sRGB\">\n<feGaussianBlur stdDeviation=\"18.4865\" />\n</filter>\n</defs>\n</g>"}, "generic": {"vb": "0 0 16 16", "body": "<g fill=\"none\" stroke=\"#808080\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"><path d=\"M12 6V2H8\" />\n  <path d=\"M15 11v2\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"M20 16a2 2 0 0 1-2 2H8.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 4 20.286V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z\" />\n  <path d=\"M9 11v2\" />\n</g>"}};
-/* The new model and effort popup, drawn from one state object per picture. Sizes and colours are the built look's
-   (app/src/look.rs, agents/picker/view.rs); the agents and models are the ones the direction-B page used. */
-var MP2 = (function () {
+/* The popup redrawn after the video: one page per agent, the newest model of each family, the levels' names across the top.
+   Sizes and colours are the built look's (app/src/look.rs, docs/design/ui/icons/build.py); Codex's models and levels are
+   its own list on this Mac (Codex 0.172), Claude Code's Anthropic's current list. */
+var MP3 = (function () {
   function ic(name, size, color, extra) {
     var d = IC[name];
     if (!d) return '';
@@ -264,130 +274,206 @@ var MP2 = (function () {
     return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="' + d.vb + '" aria-hidden="true"' +
       ' style="' + (color ? 'color:' + color + ';' : '') + (extra || '') + '">' + body + '</svg>';
   }
+  var F5 = ['low', 'medium', 'high', 'xhigh', 'max'], F4 = ['low', 'medium', 'high', 'max'];
+  var X6 = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+  /* [ID, name, levels, usual level]; each agent's models in its own order. */
   var AG = {
-    claude: { name: 'Claude Code', ask: 'Ask Claude…', mode: 'Manual', models: [['claude-fable-5-1', 'Fable 5.1'], ['claude-opus-5-5', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5'], ['claude-haiku-5-5', 'Haiku 5.5']],
-      efforts: ['low', 'medium', 'high', 'xhigh', 'max'], account: 'Default' },
-    codex: { name: 'Codex', ask: 'Ask Codex…', mode: 'Default', models: [['gpt-6.2-sol', 'GPT-6.2-Sol'], ['gpt-6.2-astra', 'GPT-6.2-Astra'], ['gpt-6.1-terra', 'GPT-6.1-Terra'], ['gpt-6.1-sol', 'GPT-6.1-Sol'],
-      ['gpt-6-astra', 'GPT-6-Astra'], ['gpt-6-sol', 'GPT-6-Sol'], ['gpt-6-luna', 'GPT-6-Luna'], ['gpt-5.6-sol', 'GPT-5.6-Sol'], ['gpt-5.6-terra', 'GPT-5.6-Terra'], ['gpt-5.6-luna', 'GPT-5.6-Luna']],
-      efforts: ['low', 'medium', 'high', 'xhigh'], def: 'gpt-6.2-sol', account: 'Default' },
-    openscience: { name: 'OpenScience', ask: 'Ask OpenScience…', mode: 'Build', models: [['', 'OpenScience’s configured model']], efforts: [], none: true, account: '' },
-    posit: { name: 'Posit Assistant', ask: 'Ask Posit Assistant…', mode: 'Agent', own: true, models: [], efforts: [], account: '' }
+    claude: { name: 'Claude Code', ask: 'Ask Claude…', mode: 'Manual', account: 'Default', usual: 'medium', models: [
+      ['claude-fable-5-2', 'Fable 5.2', F5], ['claude-opus-5-5', 'Opus 5.5', F5], ['claude-sonnet-5-5', 'Sonnet 5.5', F5], ['claude-haiku-5-5', 'Haiku 5.5', F5],
+      ['claude-fable-5-1', 'Fable 5.1', F5], ['claude-fable-5', 'Fable 5', F5], ['claude-opus-5', 'Opus 5', F5], ['claude-opus-4-8', 'Opus 4.8', F5],
+      ['claude-opus-4-7', 'Opus 4.7', F5], ['claude-opus-4-6', 'Opus 4.6', F4], ['claude-sonnet-5', 'Sonnet 5', F5], ['claude-sonnet-4-6', 'Sonnet 4.6', F4],
+      ['claude-haiku-4-5', 'Haiku 4.5', []]] },
+    codex: { name: 'Codex', ask: 'Ask Codex…', mode: 'Default', account: 'Default', models: [
+      ['gpt-6.2-sol', 'GPT-6.2-Sol', X6, 'low'], ['gpt-6.2-astra', 'GPT-6.2-Astra', X6, 'low'], ['gpt-6.1-terra', 'GPT-6.1-Terra', X6, 'low'],
+      ['gpt-6.1-sol', 'GPT-6.1-Sol', X6, 'low'], ['gpt-6-astra', 'GPT-6-Astra', X6, 'low'], ['gpt-6-sol', 'GPT-6-Sol', X6, 'medium'],
+      ['gpt-6-luna', 'GPT-6-Luna', F5, 'medium'], ['gpt-5.6-sol', 'GPT-5.6-Sol', X6, 'low'], ['gpt-5.6-terra', 'GPT-5.6-Terra', X6, 'medium'],
+      ['gpt-5.6-luna', 'GPT-5.6-Luna', F5, 'medium']] },
+    openscience: { name: 'OpenScience', ask: 'Ask OpenScience…', mode: 'Build', account: '', models: [['', 'OpenScience’s configured model', []]] },
+    posit: { name: 'Posit Assistant', ask: 'Ask Posit Assistant…', mode: 'Agent', own: true, account: '', models: [] }
   };
-  /* Models whose levels differ from their agent's: six and three as an agent might send them, and one with none (an example). */
-  var EFF = { 'codex:gpt-6.2-astra': ['none', 'minimal', 'low', 'medium', 'high', 'xhigh'], 'codex:gpt-5.6-luna': ['low', 'medium', 'high'], 'codex:gpt-6-luna': [] };
-  var GONE = 'gpt-5.5-sol', TW = 120;
-  var S0 = { agents: ['claude', 'codex'], kind: 'codex', model: 'gpt-6.2-sol', effort: 'medium',
-    favs: ['claude:claude-opus-5-5', 'codex:gpt-6.2-sol', 'codex:gpt-6.2-astra', 'codex:gpt-6.1-terra'],
-    more: {}, hover: null, kb: null, convo: false, accounts: false, fill: 'raised', width: 420, popup: true, narrow: false,
-    gone: false, scroll: '', anim: null, split: null, shown: null, pillAnim: '', popStyle: '' };
-  function st(o) { var s = {}, k; for (k in S0) s[k] = S0[k]; for (k in o || {}) s[k] = o[k]; s.more = JSON.parse(JSON.stringify(s.more)); s.favs = s.favs.slice(); return s; }
-  function levels(k, id) { if (AG[k].own || AG[k].none) return []; var e = EFF[k + ':' + id]; return e !== undefined ? e : AG[k].efforts; }
+  /* Tab names' widths at the label size, from SF Pro (13 points) */
+  var NAMEW = { claude: 78, codex: 38.6, openscience: 80.6, posit: 89.3 };
+  var ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+  var HUES = ['reads', 'documents', 'tables', 'code', 'features', 'matrices', 'figures'];
+  var IN = 288; /* the well's inside: 296 less 4 on each side */
+  var S0 = { agents: ['claude', 'codex'], page: null, kind: 'codex', model: 'gpt-6.2-sol', effort: 'high', older: {}, pinned: undefined,
+    hover: null, kb: null, convo: false, accounts: false, width: 460, popup: true, narrow: false, shown: null, pillAnim: '',
+    popStyle: '', anim: null, stars: false, starred: [], end: false, opening: false };
+  function st(o) {
+    var s = {}, k;
+    for (k in S0) s[k] = S0[k];
+    for (k in o || {}) s[k] = o[k];
+    s.older = JSON.parse(JSON.stringify(s.older)); s.starred = s.starred.slice(); s.agents = s.agents.slice();
+    if (s.page == null) s.page = s.kind;
+    if (s.pinned === undefined) s.pinned = isOlder(s.kind, s.model) ? s.model : null;
+    return s;
+  }
+  function find(k, id) { return AG[k].models.filter(function (m) { return m[0] === id; })[0]; }
+  function label(k, id) { var m = find(k, id); return m ? m[1] : id; }
+  function levels(k, id) { var m = find(k, id); return m ? m[2] : []; }
   function ename(e) { return e === 'xhigh' ? 'Extra high' : e.charAt(0).toUpperCase() + e.slice(1); }
-  function label(k, id) { var m = AG[k].models.filter(function (m) { return m[0] === id; })[0]; return m ? m[1] : id; }
-  function shortName(l) { var m = l.match(/^(.*) (\d[\d.]*)$/); return m ? m[1] : l; }
-  /* Moving to another model keeps the level's name when it has it, else its usual level (Medium). */
-  function carry(e, k, id) { var lv = levels(k, id); if (!lv.length) return ''; if (lv.indexOf(e) >= 0) return e; return lv.indexOf('medium') >= 0 ? 'medium' : lv[Math.floor((lv.length - 1) / 2)]; }
-  function key(k, id) { return k + ':' + id; }
-  function isFav(s, k, id) { return s.favs.indexOf(key(k, id)) >= 0; }
+  function usual(k, id) {
+    var m = find(k, id), lv = levels(k, id), u = (m && m[3]) || AG[k].usual || 'medium';
+    return lv.indexOf(u) >= 0 ? u : lv.indexOf('medium') >= 0 ? 'medium' : (lv[0] || '');
+  }
+  /* Another model keeps the level's name when it has it, else takes its usual level. */
+  function carry(e, k, id) { var lv = levels(k, id); if (!lv.length) return ''; return lv.indexOf(e) >= 0 ? e : usual(k, id); }
+  /* The family rule: an ID's numbers are its version (a date is not), its words the family. */
+  function parse(id) {
+    if (!id) return null;
+    var words = [], ver = [];
+    id.split('-').forEach(function (p) {
+      if (/^\d{8}$/.test(p)) return;
+      if (/^\d+(\.\d+)*$/.test(p)) p.split('.').forEach(function (n) { ver.push(+n); });
+      else words.push(p);
+    });
+    return ver.length && words.length ? { fam: words.join('-'), ver: ver } : null;
+  }
+  function newer(a, b) {
+    for (var i = 0; i < Math.max(a.length, b.length); i++) { var x = a[i] || 0, y = b[i] || 0; if (x !== y) return x > y; }
+    return false;
+  }
+  function sort(k) {
+    var best = {}, fams = [], newest = [], older = [];
+    AG[k].models.forEach(function (m) {
+      var p = parse(m[0]);
+      if (!p) return;
+      if (fams.indexOf(p.fam) < 0) fams.push(p.fam);
+      if (!best[p.fam] || newer(p.ver, best[p.fam].ver)) best[p.fam] = { id: m[0], ver: p.ver };
+    });
+    AG[k].models.forEach(function (m) { var p = parse(m[0]); (!p || best[p.fam].id === m[0] ? newest : older).push(m[0]); });
+    return { newest: newest, older: older, fams: fams };
+  }
+  function isOlder(k, id) { return sort(k).older.indexOf(id) >= 0; }
+  function hue(k, id) { var p = parse(id); return p ? 'var(--f-' + HUES[sort(k).fams.indexOf(p.fam) % HUES.length] + ')' : 'var(--f-neutral)'; }
+  /* The columns: every level any of the agent's models has, lowest first. */
+  function cols(k) {
+    var seen = [];
+    AG[k].models.forEach(function (m) { m[2].forEach(function (e) { if (seen.indexOf(e) < 0) seen.push(e); }); });
+    return seen.sort(function (a, b) { var i = ORDER.indexOf(a), j = ORDER.indexOf(b); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j); });
+  }
+  function cw(k) { return IN / Math.max(cols(k).length, 1); }
+  function dx(k, i) { return 4 + cw(k) * (i + 0.5); }
+  function geom(k, id, e) { var i = cols(k).indexOf(e); if (i < 0) return null; var x = dx(k, i); return { w: x + 9.5 - 4, kl: x }; }
   function usable(s, k) { return !s.convo || k === s.kind; }
+  function chosen(s, k, id) { return s.kind === k && s.model === id; }
+  function pinnedFor(s, k) { return s.kind === k ? s.pinned : null; }
   function bars(i, n) {
     var h = '';
     for (var k = 0; k < n; k++) h += '<i class="' + (k <= i ? 'on' : '') + '" style="height:' + Math.round(5 + 6 * k / (Math.max(n, 2) - 1)) + 'px"></i>';
     return '<span class="bars">' + h + '</span>';
   }
-  /* An agent with more than five models: favourites, the chosen one and the one it starts with, then More models. */
-  function groupRows(s, k) {
-    var ids = AG[k].models.map(function (m) { return m[0]; });
-    if (s.gone && k === 'codex') ids.push(GONE);
-    if (ids.length <= 5) return { top: ids, rest: [] };
-    var top = s.split && s.split[k] ? s.split[k] : ids.filter(function (id) { return isFav(s, k, id) || (s.kind === k && s.model === id) || id === AG[k].def; });
-    return { top: top, rest: ids.filter(function (id) { return top.indexOf(id) < 0; }) };
+  /* The column the pointer or the keyboard is on, on this page */
+  function pointed(s, k) {
+    if (s.kb && s.kb.z === 'dot') return s.kb.col;
+    if (s.hover && s.hover.name) { var c = cols(k).indexOf(carry(s.effort, k, s.hover.id)); return chosen(s, k, s.hover.id) ? -1 : c; }
+    if (s.hover) return s.hover.col;
+    return -1;
   }
-  function cx(i, n) { return 2 + (TW - 4) / n * (i + 0.5); }
-  function track(s, k, id, lv, ci, pi) {
-    var n = lv.length, c = (TW - 4) / n, warm = ci >= 0 && n > 1 && ci === n - 1, h = '';
-    var an = s.anim && s.anim[key(k, id)];
-    var w = ci >= 0 ? cx(ci, n) + 9.5 - 2 : 19, op = ci >= 0 ? 1 : 0, kl = ci >= 0 ? cx(ci, n) : cx(0, n);
-    if (an) { w = an.w; op = an.o; kl = 2 + an.w - 9.5; }
-    h += '<i class="fill" style="width:' + w.toFixed(1) + 'px;opacity:' + op + '"></i>';
-    for (var i = 0; i < n; i++) {
-      var inside = an ? an.o > .5 && cx(i, n) <= kl + .5 : ci >= 0 && i <= ci;
-      h += '<b class="cell' + (i === pi && i !== ci ? ' lit' : '') + '" data-i="' + i + '" style="left:' + (2 + c * i).toFixed(1) + 'px;width:' + c.toFixed(1) + 'px"><i class="dot' + (inside ? ' in' : '') + '"></i></b>';
+  function track(s, k, id, row) {
+    var C = cols(k), lv = levels(k, id), on = chosen(s, k, id), off = !usable(s, k), pos = 'grid-row:' + row + ';--fc:' + hue(k, id);
+    if (!lv.length) {
+      var kbRow = s.kb && s.kb.z === 'row' && s.kb.id === id;
+      return '<div class="trk txt' + (off ? ' off' : '') + (kbRow ? ' kb' : '') + '" data-k="' + k + '" data-id="' + id + '" style="' + pos + '"><span class="ell">' +
+        (id ? AG[k].name + ' sets its own effort.' : '') + '</span></div>';
+    }
+    var mine = (s.hover && s.hover.id === id) || (s.kb && s.kb.z === 'dot' && s.kb.id === id), pc = mine ? pointed(s, k) : -1;
+    var an = s.anim && s.anim[id], g = on ? geom(k, id, s.effort) : null;
+    var w = g ? g.w : 19, op = g ? 1 : 0, kl = g ? g.kl : 13.5;
+    if (an) { w = an.w; op = an.o; kl = 4 + an.w - 9.5; }
+    var h = '<i class="fill" style="width:' + w.toFixed(1) + 'px;opacity:' + op + '"></i>', c = cw(k);
+    for (var i = 0; i < C.length; i++) {
+      if (lv.indexOf(C[i]) < 0) continue;
+      var x = dx(k, i), inside = op > .5 && x <= kl + .5;
+      h += '<b class="cell' + (i === pc && !(on && i === C.indexOf(s.effort)) ? ' lit' : '') + (s.kb && s.kb.z === 'dot' && s.kb.id === id && s.kb.col === i ? ' kb' : '') +
+        '" data-c="' + i + '" style="left:' + (x - c / 2).toFixed(1) + 'px;width:' + c.toFixed(1) + 'px"><i class="dot' + (inside ? ' in' : '') + '"></i></b>';
     }
     h += '<i class="knob" style="left:' + kl.toFixed(1) + 'px;opacity:' + op + '"></i>';
-    return '<span class="trk' + (s.fill === 'blue' ? ' blue' : '') + (warm ? ' warm' : '') + '">' + h + '</span>';
+    return '<div class="trk' + (off ? ' off' : '') + '" data-k="' + k + '" data-id="' + id + '" style="' + pos + '">' + h + '</div>';
   }
-  function row(s, k, id) {
-    var lv = levels(k, id), on = s.kind === k && s.model === id, gone = id === GONE, off = !usable(s, k) || gone;
-    var hv = s.hover && s.hover.k === k && s.hover.id === id ? s.hover : null;
-    var kb = s.kb && typeof s.kb === 'object' && s.kb.k === k && s.kb.id === id ? s.kb : null;
-    var ci = on ? lv.indexOf(s.effort) : -1, pi = -1;
-    if (kb) pi = kb.lv; else if (hv) pi = typeof hv.lv === 'number' ? hv.lv : (hv.lv === 'name' && !on ? lv.indexOf(carry(s.effort, k, id)) : -1);
-    var star = isFav(s, k, id) ? ic('star.filled', 12, 'var(--muted)') : '<span class="hollow' + ((hv || kb) && !gone ? ' show' : '') + '">' + ic('star', 12, 'var(--muted)') + '</span>';
-    var tag = k === 'codex' && id === AG.codex.def ? '<span class="tag">Default</span>' : '';
-    var right;
-    if (gone) right = '<span class="own">Not offered now</span>';
-    else if (!lv.length) right = AG[k].none ? '' : '<span class="own">' + AG[k].name + ' sets its own effort.</span>';
-    else {
-      var t = '', tc = '';
-      if (pi >= 0 && pi !== ci) { t = ename(lv[pi]); tc = kb ? '' : ' mu'; } else if (ci >= 0) t = ename(lv[ci]);
-      right = track(s, k, id, lv, ci, pi) + '<span class="rd' + tc + '">' + t + '</span>';
-    }
-    return '<div class="srow' + (hv && !off ? ' hov' : '') + (kb ? ' kb' : '') + (off ? ' off' : '') + (on ? ' on' : '') + '" data-k="' + k + '" data-id="' + id + '">' +
-      '<span class="lead" data-star="1">' + star + '</span><span class="nm" data-name="1"><span class="ell">' + label(k, id) + '</span>' + tag + '</span>' + right + '</div>';
+  function grid(s, k, ids, extra) {
+    var h = '<div class="g' + (extra || '') + '" style="grid-template-rows:2px repeat(' + ids.length + ',27px) 2px"><i class="well" style="grid-row:1/' + (ids.length + 3) + '"></i>';
+    ids.forEach(function (id, r) {
+      var on = chosen(s, k, id), off = !usable(s, k), star = '';
+      if (s.stars) star = '<span class="star">' + (s.starred.indexOf(id) >= 0 ? ic('star.filled', 12, 'var(--muted)') : '') + '</span>';
+      h += '<div class="nm' + (on ? ' on' : '') + (off ? ' off' : '') + '" data-k="' + k + '" data-id="' + id + '" style="grid-row:' + (r + 2) + ';--fc:' + hue(k, id) + '">' +
+        star + '<span>' + label(k, id) + '</span></div>' + track(s, k, id, r + 2);
+    });
+    return h + '</div>';
   }
-  function head(k, first) { return '<div class="ghead">' + ic(k, 14) + '<span class="ell">' + AG[k].name + '</span>' + (first ? '<span class="colh">Thinking effort</span>' : '') + '</div>'; }
-  function moreRow(s, k, n) {
-    return '<div class="mrow' + (s.kb === 'more:' + k ? ' kb' : '') + '" data-more="' + k + '"><span class="lead"></span><span class="mu">More models</span><span class="tail"><span class="fa">' + n + '</span>' + ic('chevron.down', 12) + '</span></div>';
+  function heads(s, k) {
+    var C = cols(k), c = cw(k), pc = -1;
+    if (s.kb && s.kb.z === 'dot') pc = s.kb.col; else if (s.hover) pc = pointed(s, k);
+    var h = '<div class="hg" style="grid-template-columns:' + (s.stars ? 116 : 98) + 'px 4px repeat(' + C.length + ',' + c.toFixed(2) + 'px) 4px">';
+    C.forEach(function (e, i) {
+      h += '<span class="hd' + (i === pc ? ' lit' : '') + '" data-c="' + i + '" style="grid-column:' + (i + 3) + ';max-width:' + Math.round(c * 1.25) + 'px">' + ename(e) + '</span>';
+    });
+    return h + '</div>';
   }
-  function accountRow(s) {
-    var a = AG[s.kind];
+  function tabs(s) {
+    var room = 406 - 4 - 2 * (s.agents.length - 1), need = 0;
+    s.agents.forEach(function (k) { need += NAMEW[k] + 36; });
+    var h = '<div class="tabs"><i class="tabpill"></i>';
+    s.agents.forEach(function (k) {
+      var on = k === s.page, named = need <= room || on, kb = s.kb && s.kb.z === 'tab' && on;
+      h += '<span class="tab' + (on ? ' on' : '') + (named ? '' : ' mark') + (kb ? ' kb' : '') + '" data-tab="' + k + '"' + (named ? '' : ' title="' + AG[k].name + '"') + '>' +
+        ic(k, 14) + (named ? '<span>' + AG[k].name + '</span>' : '') + '</span>';
+    });
+    return h + '</div>';
+  }
+  function olderRow(s, k, n, open) {
+    return '<div class="mrow' + (open ? ' open' : '') + (s.kb && s.kb.z === 'older' ? ' kb' : '') + '" data-older="' + k + '"><span class="mu">Older models</span><span class="fa">· ' + n + '</span>' +
+      '<span class="chev">' + ic('chevron.down', 12) + '</span></div>';
+  }
+  function accountRow(s, k) {
+    var a = AG[k];
     if (!a.account) return '';
-    return '<div class="mrow' + (s.kb === 'account' ? ' kb' : '') + '" data-account="1"><span class="lead"></span><span class="mu ell">' + a.name + ' account</span><span class="tail"><span style="color:var(--text)">' + a.account + '</span>' + ic('chevron.right', 12) + '</span></div>';
+    return '<div class="mrow' + (s.kb && s.kb.z === 'acct' ? ' kb' : '') + '" data-account="' + k + '"><span class="mu ell">' + a.name + ' account</span><span class="tail"><span style="color:var(--text)">' +
+      a.account + '</span>' + ic('chevron.right', 12) + '</span></div>';
   }
   function accountsPane(s) {
-    var a = AG[s.kind];
-    return '<div class="mrow" data-back="1"><span class="lead">' + ic('chevron.right', 12, 'var(--muted)', 'transform:scaleX(-1)') + '</span><span class="b">' + a.name + ' accounts</span></div><div class="msep"></div>' +
+    var a = AG[s.page];
+    return '<div class="mrow" data-back="1"><span class="lead">' + ic('chevron.right', 12, 'var(--muted)', 'transform:scaleX(-1)') + '</span><span style="font-weight:600">' + a.name + ' accounts</span></div><div class="msep"></div>' +
       '<div class="mrow"><span class="lead">' + ic('check', 14, 'var(--text)') + '</span><span>Default</span><span class="tag" style="margin-left:auto">Default for new chats</span></div>' +
       '<div class="mrow"><span class="lead"></span><span>Lab</span></div>' +
       '<div class="mrow off"><span class="lead"></span><span>Teaching</span><span class="tag" style="margin-left:auto">Sign in on Agents</span></div>' +
       (s.convo ? '<div class="mline">Switching keeps this conversation: it resumes on the other account.</div>' : '') +
       '<div class="msep"></div><div class="mrow"><span class="lead"></span><span>Manage Accounts…</span></div>';
   }
+  /* The rows shown on a page: the newest, Older models, then the older ones that show */
+  function shown(s, k) {
+    var so = sort(k), open = !!s.older[k], pin = pinnedFor(s, k);
+    var old = open ? so.older : so.older.filter(function (id) { return id === pin || chosen(s, k, id) || (s.stars && s.starred.indexOf(id) >= 0); });
+    return { newest: so.newest, older: old, count: so.older.length, open: open };
+  }
   function popup(s) {
-    var inner;
+    var k = s.page, a = AG[k], inner = '';
     if (s.accounts) inner = accountsPane(s);
     else {
-      var list = '', first = true;
-      s.agents.forEach(function (k) {
-        var a = AG[k];
-        list += '<div class="grp"' + (s.scroll === k ? ' data-anchor="1"' : '') + '>' + head(k, first && !a.own && !a.none);
-        if (!a.own && !a.none) first = false;
-        if (!usable(s, k)) list += '<div class="mline">' + a.name + ' needs a new conversation; this one is with ' + AG[s.kind].name + '.</div>';
-        if (a.own) list += '<div class="mline">Posit Assistant chooses its model in its own settings.</div>';
-        else {
-          if (a.none) list += '<div class="mline">' + a.name + ' sets its own effort.</div>';
-          var g = groupRows(s, k);
-          list += g.top.map(function (id) { return row(s, k, id); }).join('');
-          if (g.rest.length) list += s.more[k] ? g.rest.map(function (id) { return row(s, k, id); }).join('') : moreRow(s, k, g.rest.length);
-        }
-        list += '</div>';
-      });
-      var acct = accountRow(s);
-      inner = '<div class="scroll"' + (s.scroll ? ' data-scroll="1"' : '') + '>' + list + '</div>' + (acct ? '<div class="msep"></div>' + acct : '');
+      inner += tabs(s);
+      if (!usable(s, k)) inner += '<p class="note">' + a.name + ' needs a new conversation; this one is with ' + AG[s.kind].name + '.</p>';
+      if (a.own) inner += '<p class="note">Posit Assistant chooses its model in its own settings.</p>';
+      else {
+        var v = shown(s, k), body = grid(s, k, v.newest, '');
+        if (cols(k).length) inner += heads(s, k);
+        if (v.count) body += olderRow(s, k, v.count, v.open) + (v.older.length ? grid(s, k, v.older, ' old') : '');
+        inner += '<div class="scroll"' + (s.end ? ' data-end="1"' : '') + '>' + body + '</div>';
+      }
+      var acct = usable(s, k) ? accountRow(s, k) : '';
+      if (acct) inner += '<div class="msep"></div>' + acct;
     }
-    return '<div class="pop" style="width:380px' + (s.popStyle ? ';' + s.popStyle : '') + '">' + inner + '</div>';
+    return '<div class="pop' + (s.stars ? ' wide' : '') + (s.opening ? ' opening' : '') + '"' + (s.popStyle ? ' style="' + s.popStyle + '"' : '') + '>' + inner + '</div>';
   }
-  /* The pill: the agent's mark, the model's short name and the level in words (the small bars when there is no room). */
+  /* The pill: the agent's mark, the model's name, its level in grey (the small bars when there is no room) and a chevron */
   function pillWords(p, narrow, anim) {
     var lv = levels(p.kind, p.model), i = lv.indexOf(p.effort);
-    var name = AG[p.kind].own ? 'Posit Assistant' : shortName(label(p.kind, p.model));
-    var tail = !lv.length || i < 0 ? '' : narrow ? '<span style="margin-left:2px;display:inline-flex">' + bars(i, lv.length) + '</span>' : '<span class="plv">' + ename(p.effort) + '</span>';
-    return '<span class="pw' + (anim ? ' ' + anim : '') + '"><span class="ell">' + name + '</span>' + tail + '</span>';
+    var name = AG[p.kind].own ? 'Posit Assistant' : label(p.kind, p.model);
+    var tail = !lv.length || i < 0 || narrow ? '' : '<span class="plv">' + ename(p.effort) + '</span>';
+    return '<span class="pw' + (anim ? ' ' + anim : '') + '"><span class="pn ell">' + name + '</span>' + tail + '</span>' + (narrow && lv.length && i >= 0 ? bars(i, lv.length) : '');
   }
   function modelPill(s, open) {
     var p = s.shown || s;
-    return '<span class="pill shrink' + (open ? ' open' : '') + '" data-pill="1">' + ic(p.kind, 12) + pillWords(p, s.narrow, s.pillAnim) + '</span>';
+    return '<span class="pill shrink' + (open ? ' open' : '') + '" data-pill="1">' + ic(p.kind, 12) + pillWords(p, s.narrow, s.pillAnim) + (s.narrow ? '' : '<span class="chev">' + ic('chevron.down', 10) + '</span>') + '</span>';
   }
   function mbox(s, open) {
     var a = AG[(s.shown || s).kind];
@@ -397,199 +483,258 @@ var MP2 = (function () {
       '<span class="spacer"></span>' + modelPill(s, open) + '<span class="send">' + ic('arrow.up', 14) + '</span></div></div>';
   }
   function stage(s) {
-    return '<div class="sh stage" style="width:' + s.width + 'px">' + (s.popup ? '<div class="anchor">' + popup(s) + '</div>' : '') +
+    return '<div class="sh stage" style="width:' + (s.stars ? s.width + 18 : s.width) + 'px">' + (s.popup ? '<div class="anchor">' + popup(s) + '</div>' : '') +
       '<div class="pane">' + mbox(s, s.popup) + (s.convo ? '<div class="allow">5-hour: 69% left · resets in 2h 40m</div>' : '') + '</div></div>';
   }
   function pillFrames() {
-    var a = { kind: 'codex', model: 'gpt-6.2-sol', effort: 'medium' }, b = { kind: 'codex', model: 'gpt-6.2-astra', effort: 'high' };
-    function box(inner) { return '<span class="pill" style="width:158px;justify-content:flex-start;overflow:hidden"><span class="pbox">' + ic('codex', 12, '', 'position:absolute;left:0;top:3.5px') + inner + '</span></span>'; }
+    var a = { kind: 'codex', model: 'gpt-6.2-sol', effort: 'high' }, b = { kind: 'codex', model: 'gpt-6.2-astra', effort: 'medium' };
+    function box(inner) {
+      return '<span class="pill" style="width:180px;justify-content:flex-start;overflow:hidden"><span class="pbox">' + ic('codex', 12, '', 'position:absolute;left:0;top:3.5px') + inner +
+        '<span class="chev" style="position:absolute;right:0;top:4.5px">' + ic('chevron.down', 10, '', 'transform:rotate(180deg)') + '</span></span></span>';
+    }
     function words(p, style) { return pillWords(p, false, '').replace('<span class="pw', '<span style="' + style + '" class="pw'); }
     return '<div class="sh pframes">' + box(words(a, '')) + box(words(a, 'transform:translateY(-3px);opacity:.35')) +
       box(words(b, 'transform:translateY(3px);opacity:.5')) + box(words(b, '')) + '</div>';
   }
-  function settle(root) {
-    Array.prototype.forEach.call(root.querySelectorAll('[data-scroll]'), function (el) {
-      var a = el.querySelector('[data-anchor]');
-      if (a) el.scrollTop = a.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 2;
+  /* Lay the raised tab under the picked one (from where it was, when it slides); scroll the pictures that show the end */
+  function place(root, from) {
+    Array.prototype.forEach.call(root.querySelectorAll('.tabs'), function (tb) {
+      var on = tb.querySelector('.tab.on'), p = tb.querySelector('.tabpill');
+      if (!on || !p) return;
+      if (from) { p.classList.add('still'); p.style.left = from.l + 'px'; p.style.width = from.w + 'px'; void p.offsetWidth; p.classList.remove('still'); }
+      p.style.left = on.offsetLeft + 'px'; p.style.width = on.offsetWidth + 'px';
     });
+    Array.prototype.forEach.call(root.querySelectorAll('.scroll[data-end]'), function (el) { el.scrollTop = el.scrollHeight; });
   }
-  return { st: st, stage: stage, popup: popup, levels: levels, carry: carry, key: key, ename: ename, cx: cx, pillFrames: pillFrames, settle: settle, groupRows: groupRows, S0: S0 };
+  return { st: st, stage: stage, modelPill: modelPill, pillFrames: pillFrames, place: place, levels: levels, cols: cols, carry: carry, dx: dx,
+    geom: geom, usable: usable, isOlder: isOlder, shown: shown, sort: sort, AG: AG };
 })();
 
 /* The pictures */
 (function () {
-  var favsGone = MP2.S0.favs.concat(['codex:gpt-5.5-sol']);
   var D = {
     'main': {},
-    'codex-more': { more: { codex: true }, scroll: 'codex' },
-    'hover': { hover: { k: 'codex', id: 'gpt-6.1-terra', lv: 2 } },
-    'claude-high': { kind: 'claude', model: 'claude-opus-5-5', effort: 'high' },
-    'claude-max': { kind: 'claude', model: 'claude-opus-5-5', effort: 'max' },
-    'three': { model: 'gpt-5.6-luna', effort: 'high' },
-    'six': { model: 'gpt-6.2-astra', effort: 'minimal', hover: { k: 'codex', id: 'gpt-6.2-astra', lv: 0 } },
-    'none': { model: 'gpt-6-luna', effort: '', agents: ['claude', 'codex', 'openscience'] },
-    'fav': { favs: favsGone, gone: true, hover: { k: 'claude', id: 'claude-sonnet-5-5', lv: 'star' } },
-    'convo': { convo: true },
-    'posit': { agents: ['claude', 'codex', 'posit'] },
-    'accounts': { accounts: true, convo: true },
+    'codex-older': { older: { codex: true } },
+    'old-chosen': { model: 'gpt-5.6-sol', effort: 'high' },
+    'claude': { kind: 'claude', model: 'claude-opus-5-5', effort: 'high' },
+    'claude-older': { kind: 'claude', model: 'claude-opus-4-6', effort: 'max', older: { claude: true }, end: true },
+    'hover': { hover: { id: 'gpt-6.1-terra', col: 3 } },
+    'many': { agents: ['claude', 'codex', 'openscience', 'posit'] },
+    'convo': { convo: true, page: 'claude' },
+    'posit': { agents: ['claude', 'codex', 'posit'], page: 'posit' },
+    'accounts': { accounts: true },
+    'kb': { kb: { z: 'dot', id: 'gpt-6.2-astra', col: 4 } },
     'closed-wide': { popup: false },
-    'closed-max': { popup: false, kind: 'claude', model: 'claude-opus-5-5', effort: 'max' },
+    'closed-claude': { popup: false, kind: 'claude', model: 'claude-opus-5-5', effort: 'high' },
     'closed-narrow': { popup: false, width: 328, narrow: true },
-    'kb': { kb: { k: 'codex', id: 'gpt-6.2-astra', lv: 4 } },
-    'm-open': { popStyle: 'transform:scale(.96);transform-origin:100% 100%;opacity:.6', anim: { 'codex:gpt-6.2-sol': { w: 26, o: 1 } } },
-    'm-switch': { model: 'gpt-6.2-astra', effort: 'high', anim: { 'codex:gpt-6.2-sol': { w: 30, o: .45 }, 'codex:gpt-6.2-astra': { w: 62, o: 1 } } },
-    'qa-raised': {},
-    'qa-blue': { fill: 'blue' }
+    'm-open': { popStyle: 'transform:scale(.97);transform-origin:100% 100%;opacity:.7', anim: { 'gpt-6.2-sol': { w: 60, o: 1 } } },
+    'm-switch': { model: 'gpt-6.2-astra', effort: 'high', anim: { 'gpt-6.2-sol': { w: 52, o: .45 }, 'gpt-6.2-astra': { w: 78, o: 1 } } },
+    'qa-none': {},
+    'qa-stars': { stars: true, starred: ['gpt-5.6-sol'] }
   };
   Array.prototype.forEach.call(document.querySelectorAll('[data-draw]'), function (el) {
     var k = el.getAttribute('data-draw');
-    el.innerHTML = k === 'm-pill' ? MP2.pillFrames() : MP2.stage(MP2.st(D[k]));
+    el.innerHTML = k === 'm-pill' ? MP3.pillFrames() : MP3.stage(MP3.st(D[k]));
+    MP3.place(el);
   });
-  MP2.settle(document);
-  [120, 600].forEach(function (ms) { setTimeout(function () { MP2.settle(document); }, ms); });
+  [120, 600].forEach(function (ms) { setTimeout(function () { MP3.place(document); }, ms); });
 })();
 
 /* The live drawing */
 (function () {
   var host = document.getElementById('try');
   if (!host) return;
-  var s, reduce = false, drag = null, swallowClick = false;
-  function reset() { s = MP2.st({}); s.shown = { kind: s.kind, model: s.model, effort: s.effort }; freeze(); draw(); }
-  function moves() { return !reduce; }
-  function freeze() { s.split = { codex: MP2.groupRows(s, 'codex').top, claude: MP2.groupRows(s, 'claude').top }; }
-  function draw(opening) {
-    var prev = {};
-    Array.prototype.forEach.call(host.querySelectorAll('.srow'), function (r) {
-      var f = r.querySelector('.fill'), kn = r.querySelector('.knob');
-      if (f) prev[r.getAttribute('data-k') + ':' + r.getAttribute('data-id')] = { w: parseFloat(getComputedStyle(f).width), o: getComputedStyle(f).opacity, kl: parseFloat(getComputedStyle(kn).left) };
-    });
-    host.innerHTML = MP2.stage(s);
-    if (!moves()) return;
-    if (opening) { var p = host.querySelector('.pop'); if (p) p.classList.add('opening'); }
-    Array.prototype.forEach.call(host.querySelectorAll('.srow'), function (r) {
-      var f = r.querySelector('.fill'), kn = r.querySelector('.knob');
-      if (!f) return;
-      var first = r.querySelector('.cell'), x0 = parseFloat(first.style.left) + parseFloat(first.style.width) / 2;
-      var from = opening ? (r.classList.contains('on') ? { w: 19, o: 1, kl: x0 } : null) : prev[r.getAttribute('data-k') + ':' + r.getAttribute('data-id')];
-      if (!from) return;
-      var to = { w: f.style.width, o: f.style.opacity, kl: kn.style.left };
-      if (Math.abs(parseFloat(to.w) - from.w) < .5 && +to.o === +from.o) return;
-      f.style.transition = kn.style.transition = 'none';
-      f.style.width = from.w + 'px'; f.style.opacity = from.o; kn.style.left = from.kl + 'px'; kn.style.opacity = from.o;
-      void f.offsetWidth;
-      f.style.transition = kn.style.transition = '';
-      f.style.width = to.w; f.style.opacity = to.o; kn.style.left = to.kl; kn.style.opacity = to.o;
-    });
+  var s, reduce = false, timers = [], drag = null;
+  function later(fn, ms) { if (reduce) { fn(); return; } timers.push(setTimeout(fn, ms)); }
+  function all(sel) { return Array.prototype.slice.call(host.querySelectorAll(sel)); }
+  function one(sel) { return host.querySelector(sel); }
+  function reset() {
+    timers.forEach(clearTimeout); timers = [];
+    s = MP3.st({}); s.shown = { kind: s.kind, model: s.model, effort: s.effort }; s.arrowed = false;
+    render(true);
   }
-  function open() { s.popup = true; s.kb = null; s.accounts = false; s.more = {}; freeze(); draw(true); }
-  function close() {
-    var was = s.shown, now = { kind: s.kind, model: s.model, effort: s.effort };
-    var changed = was.kind !== now.kind || was.model !== now.model || was.effort !== now.effort;
-    s.popup = false; s.kb = null; s.accounts = false; s.split = null;
-    draw();
-    if (!changed) return;
-    if (!moves()) { s.shown = now; draw(); return; }
-    var w = host.querySelector('.pw');
-    if (w) w.classList.add('leave');
-    setTimeout(function () { s.shown = now; s.pillAnim = 'enter'; draw(); s.pillAnim = ''; }, 120);
+  function render(opening) {
+    s.opening = !!opening && !reduce;
+    host.innerHTML = MP3.stage(s);
+    s.opening = false;
+    MP3.place(host);
+    if (opening && !reduce) pour();
   }
-  function pick(k, id, e) { s.kind = k; s.model = id; s.effort = e || ''; s.kb = null; draw(); setTimeout(close, moves() ? 220 : 0); }
-  function rowOf(el) { var r = el && el.closest ? el.closest('.srow') : null; return r && host.contains(r) && !r.classList.contains('off') ? r : null; }
-  host.addEventListener('click', function (e) {
-    if (swallowClick) { swallowClick = false; return; }
-    var t = e.target;
-    if (t.closest('[data-pill]')) { if (s.popup) close(); else open(); return; }
+  /* The chosen fill pours in from its left end */
+  function pour() {
+    var t = one('.trk[data-id="' + s.model + '"]');
+    if (!t || s.page !== s.kind) return;
+    var f = t.querySelector('.fill'), kn = t.querySelector('.knob');
+    if (!f) return;
+    var w = f.style.width, l = kn.style.left;
+    t.classList.add('still'); f.style.width = '19px'; kn.style.left = '13.5px'; void t.offsetWidth; t.classList.remove('still');
+    f.style.width = w; kn.style.left = l;
+  }
+  function dots(t, kl) { Array.prototype.forEach.call(t.querySelectorAll('.cell'), function (c) { var x = parseFloat(c.style.left) + parseFloat(c.style.width) / 2; c.firstChild.classList.toggle('in', kl != null && x <= kl + .5); }); }
+  function pick(k, id, e, close) {
+    if (!MP3.usable(s, k)) return;
+    var pk = s.kind, pid = s.model, same = pk === k && pid === id;
+    if (same && s.effort === e) { if (close) shut(); return; }
+    s.kind = k; s.model = id; s.effort = e;
+    if (!same) {
+      var ot = one('.trk[data-id="' + pid + '"]'), on = one('.nm[data-id="' + pid + '"]');
+      if (on) on.classList.remove('on');
+      if (ot && ot.querySelector('.fill')) {
+        var of = ot.querySelector('.fill'), ok = ot.querySelector('.knob');
+        of.style.width = '19px'; of.style.opacity = '0'; ok.style.left = '13.5px'; ok.style.opacity = '0'; dots(ot, null);
+      }
+    }
+    var t = one('.trk[data-id="' + id + '"]'), n = one('.nm[data-id="' + id + '"]');
+    if (n) n.classList.add('on');
+    if (t && t.querySelector('.fill')) {
+      var f = t.querySelector('.fill'), kn = t.querySelector('.knob'), g = MP3.geom(k, id, e);
+      if (!same) { t.classList.add('still'); f.style.width = '19px'; f.style.opacity = '1'; kn.style.left = '13.5px'; kn.style.opacity = '1'; void t.offsetWidth; t.classList.remove('still'); }
+      f.style.width = g.w.toFixed(1) + 'px'; kn.style.left = g.kl.toFixed(1) + 'px'; dots(t, g.kl);
+      Array.prototype.forEach.call(t.querySelectorAll('.cell.lit'), function (c) { c.classList.remove('lit'); });
+    }
+    swapPill();
+    if (close) later(shut, 220);
+  }
+  function repill() { var p = one('[data-pill]'); if (p) p.outerHTML = MP3.modelPill(s, s.popup); }
+  function swapPill() {
+    var to = { kind: s.kind, model: s.model, effort: s.effort };
+    if (reduce) { s.shown = to; s.pillAnim = ''; repill(); return; }
+    s.pillAnim = 'leave'; repill();
+    later(function () { s.shown = to; s.pillAnim = 'enter'; repill(); later(function () { s.pillAnim = ''; }, 130); }, 120);
+  }
+  function open() {
+    s.popup = true; s.page = s.kind; s.pinned = MP3.isOlder(s.kind, s.model) ? s.model : null; s.older = {}; s.kb = null; s.hover = null; s.arrowed = false; s.accounts = false;
+    render(true);
+  }
+  function shut() { timers.forEach(clearTimeout); timers = []; s.shown = { kind: s.kind, model: s.model, effort: s.effort }; s.pillAnim = ''; s.popup = false; s.kb = null; s.hover = null; s.accounts = false; render(); }
+  function switchTo(k) {
+    if (k === s.page) return;
+    var o = one('.tab.on'), from = o ? { l: o.offsetLeft, w: o.offsetWidth } : null;
+    s.page = k; s.hover = null; if (s.kb && s.kb.z !== 'tab') s.kb = null;
+    host.innerHTML = MP3.stage(s);
+    MP3.place(host, reduce ? null : from);
+    var sc = one('.scroll'), nt = one('.pop .note');
+    [sc, nt].forEach(function (el) { if (el && !reduce && el.animate) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'ease-out' }); });
+  }
+  function toggleOlder() {
+    var k = s.page, before = one('.g.old'), h0 = before ? before.offsetHeight : 0;
+    s.older[k] = !s.older[k];
+    host.innerHTML = MP3.stage(s); MP3.place(host);
+    var after = one('.g.old');
+    if (after && s.older[k] && !reduce && after.animate) after.animate([{ height: h0 + 'px', overflow: 'hidden' }, { height: after.offsetHeight + 'px', overflow: 'hidden' }], { duration: 200, easing: 'cubic-bezier(.25,1,.5,1)' });
+  }
+  /* The keyboard's stops, top to bottom: the tabs, the newest models, Older models, the older ones shown, the account row */
+  function stops() {
+    var k = s.page, a = MP3.AG[k], list = [{ z: 'tab' }];
+    if (!a.own && MP3.usable(s, k)) {
+      var v = MP3.shown(s, k), row = function (id) { list.push({ z: MP3.levels(k, id).length ? 'dot' : 'row', id: id }); };
+      v.newest.forEach(row);
+      if (v.count) { list.push({ z: 'older' }); v.older.forEach(row); }
+      if (a.account) list.push({ z: 'acct' });
+    }
+    return list;
+  }
+  function same(a, b) { return a && b && a.z === b.z && (a.id || '') === (b.id || ''); }
+  /* The ring on a model's dot: the level asked for, else the nearest the model has (the lighter one on a tie) */
+  function ringAt(stop, e) {
+    if (stop.z !== 'dot') return { z: stop.z, id: stop.id };
+    var k = s.page, C = MP3.cols(k), lv = MP3.levels(k, stop.id), want = C.indexOf(e || (s.kind === k && s.model === stop.id ? s.effort : MP3.carry(s.effort, k, stop.id))), best = -1;
+    lv.forEach(function (x) { var c = C.indexOf(x); if (best < 0 || Math.abs(c - want) < Math.abs(best - want)) best = c; });
+    return { z: 'dot', id: stop.id, col: best };
+  }
+  function arrow(key) {
+    var list = stops(), k = s.page, C = MP3.cols(k);
+    if (!s.kb) {
+      var mine = list.filter(function (x) { return x.id === s.model && s.kind === k; })[0];
+      s.kb = ringAt(mine || list[1] || list[0]);
+      return;
+    }
+    var i = -1;
+    list.forEach(function (x, j) { if (same(x, s.kb)) i = j; });
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      var j = i + (key === 'ArrowDown' ? 1 : -1);
+      if (j >= 0 && j < list.length) s.kb = ringAt(list[j], s.kb.z === 'dot' ? C[s.kb.col] : null);
+      return;
+    }
+    var d = key === 'ArrowRight' ? 1 : -1;
+    if (s.kb.z === 'tab') { var p = s.agents.indexOf(s.page) + d; if (p >= 0 && p < s.agents.length) switchTo(s.agents[p]); return; }
+    if (s.kb.z === 'dot') {
+      var lv = MP3.levels(k, s.kb.id), c = s.kb.col + d;
+      while (c >= 0 && c < C.length && lv.indexOf(C[c]) < 0) c += d;
+      if (c >= 0 && c < C.length) s.kb.col = c;
+    }
+  }
+  function enter() {
+    if (!s.arrowed || !s.kb) { shut(); return; }
+    var z = s.kb.z, k = s.page;
+    if (z === 'dot') pick(k, s.kb.id, MP3.cols(k)[s.kb.col], true);
+    else if (z === 'row') pick(k, s.kb.id, '', true);
+    else if (z === 'older') { toggleOlder(); }
+    else if (z === 'acct') { s.accounts = true; s.kb = null; render(); }
+    else if (z === 'tab') { arrow('ArrowDown'); render(); }
+  }
+  function lit(c, id) {
+    all('.hd.lit, .cell.lit').forEach(function (e) { e.classList.remove('lit'); });
+    if (c < 0) return;
+    var h = one('.hd[data-c="' + c + '"]'); if (h) h.classList.add('lit');
+    if (id) { var cl = one('.trk[data-id="' + id + '"] .cell[data-c="' + c + '"]'); if (cl) cl.classList.add('lit'); }
+  }
+  host.addEventListener('mouseover', function (ev) {
+    if (!s.popup || s.accounts) return;
+    var cell = ev.target.closest('.cell'), nm = ev.target.closest('.nm');
+    if (cell) { var t = cell.closest('.trk'); lit(MP3.usable(s, t.getAttribute('data-k')) ? +cell.getAttribute('data-c') : -1); return; }
+    if (nm && !nm.classList.contains('off') && !nm.classList.contains('on')) {
+      var k = nm.getAttribute('data-k'), id = nm.getAttribute('data-id');
+      lit(MP3.cols(k).indexOf(MP3.carry(s.effort, k, id)), id); return;
+    }
+    lit(-1);
+  });
+  host.addEventListener('click', function (ev) {
+    var el = ev.target;
+    if (el.closest('[data-pill]')) { if (s.popup) shut(); else open(); host.focus(); return; }
     if (!s.popup) return;
-    if (t.closest('[data-back]')) { s.accounts = false; draw(); return; }
-    if (t.closest('[data-account]')) { s.accounts = true; s.kb = null; draw(); return; }
-    var more = t.closest('[data-more]');
-    if (more) { s.more[more.getAttribute('data-more')] = true; draw(); return; }
-    var r = rowOf(t);
-    if (!r) return;
-    var k = r.getAttribute('data-k'), id = r.getAttribute('data-id');
-    if (t.closest('[data-star]')) { var i = s.favs.indexOf(k + ':' + id); if (i >= 0) s.favs.splice(i, 1); else s.favs.push(k + ':' + id); draw(); return; }
-    var cell = t.closest('.cell'), lv = MP2.levels(k, id);
-    pick(k, id, cell ? lv[+cell.getAttribute('data-i')] : MP2.carry(s.effort, k, id));
+    if (!el.closest('.pop')) { shut(); return; }
+    if (el.closest('[data-back]')) { s.accounts = false; s.kb = null; render(); return; }
+    if (el.closest('[data-account]')) { s.accounts = true; s.kb = null; render(); return; }
+    var tab = el.closest('[data-tab]'); if (tab) { switchTo(tab.getAttribute('data-tab')); return; }
+    if (el.closest('[data-older]')) { toggleOlder(); return; }
+    var cell = el.closest('.cell');
+    if (cell) { var t = cell.closest('.trk'), k = t.getAttribute('data-k'); pick(k, t.getAttribute('data-id'), MP3.cols(k)[+cell.getAttribute('data-c')]); return; }
+    var nm = el.closest('.nm');
+    if (nm) { var nk = nm.getAttribute('data-k'), nid = nm.getAttribute('data-id'); pick(nk, nid, MP3.carry(s.effort, nk, nid)); return; }
+    var txt = el.closest('.trk.txt'); if (txt) pick(txt.getAttribute('data-k'), txt.getAttribute('data-id'), '');
   });
-  /* Pointing: the dot's name (or, on a name, the level a click gives) at the row's end */
-  host.addEventListener('mouseover', function (e) {
-    if (drag) return;
-    var r = rowOf(e.target);
-    Array.prototype.forEach.call(host.querySelectorAll('.rd[data-was]'), function (rd) { rd.textContent = rd.getAttribute('data-was'); rd.className = rd.getAttribute('data-cls'); rd.removeAttribute('data-was'); });
-    Array.prototype.forEach.call(host.querySelectorAll('.cell.lit'), function (c) { c.classList.remove('lit'); });
-    if (!r) return;
-    var k = r.getAttribute('data-k'), id = r.getAttribute('data-id'), lv = MP2.levels(k, id), rd = r.querySelector('.rd');
-    if (!rd) return;
-    var cell = e.target.closest('.cell'), i = cell ? +cell.getAttribute('data-i') : (e.target.closest('[data-name]') && !r.classList.contains('on') ? lv.indexOf(MP2.carry(s.effort, k, id)) : -1);
-    if (i < 0) return;
-    var on = r.classList.contains('on') && lv[i] === s.effort;
-    if (!cell) r.querySelectorAll('.cell')[i].classList.add('lit');
-    rd.setAttribute('data-was', rd.textContent); rd.setAttribute('data-cls', rd.className);
-    rd.textContent = MP2.ename(lv[i]); rd.className = 'rd' + (on ? '' : ' mu');
+  /* Dragging along a row: the level follows the pointer */
+  host.addEventListener('pointerdown', function (ev) {
+    var t = ev.target.closest('.trk');
+    if (!s.popup || !t || t.classList.contains('txt') || !MP3.usable(s, t.getAttribute('data-k'))) return;
+    drag = { t: t, k: t.getAttribute('data-k'), id: t.getAttribute('data-id') };
   });
-  /* Dragging along a row scrubs the level; onto another row hands the fill over; letting go picks */
-  host.addEventListener('pointerdown', function (e) {
-    var cell = e.target.closest('.cell'), r = rowOf(e.target);
-    if (!cell || !r || !s.popup) return;
-    drag = { moved: false, at: r.getAttribute('data-k') + ':' + r.getAttribute('data-id') + ':' + cell.getAttribute('data-i') };
+  host.addEventListener('pointermove', function (ev) {
+    if (!drag || !(ev.buttons & 1)) return;
+    var r = drag.t.getBoundingClientRect(), x = ev.clientX - r.left, C = MP3.cols(drag.k), lv = MP3.levels(drag.k, drag.id), best = -1, bd = 1e9;
+    C.forEach(function (e, i) { if (lv.indexOf(e) < 0) return; var d = Math.abs(MP3.dx(drag.k, i) - x); if (d < bd) { bd = d; best = i; } });
+    if (best >= 0) pick(drag.k, drag.id, C[best]);
   });
-  document.addEventListener('pointermove', function (e) {
-    if (!drag) return;
-    var el = document.elementFromPoint(e.clientX, e.clientY), r = rowOf(el), cell = el && el.closest ? el.closest('.cell') : null;
-    if (!r || !cell) return;
-    var k = r.getAttribute('data-k'), id = r.getAttribute('data-id'), i = +cell.getAttribute('data-i'), at = k + ':' + id + ':' + i;
-    if (at === drag.at) return;
-    drag.at = at; drag.moved = true;
-    s.kind = k; s.model = id; s.effort = MP2.levels(k, id)[i]; draw();
+  window.addEventListener('pointerup', function () { drag = null; });
+  host.addEventListener('keydown', function (ev) {
+    if (!s.popup) return;
+    var key = ev.key;
+    if (key === 'Escape') { ev.preventDefault(); if (s.accounts) { s.accounts = false; s.kb = null; render(); } else shut(); return; }
+    if (key === 'Enter') { ev.preventDefault(); enter(); return; }
+    if (key === 'Tab') { ev.preventDefault(); return; }
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].indexOf(key) < 0 || s.accounts) return;
+    ev.preventDefault(); s.arrowed = true; s.hover = null;
+    var page = s.page;
+    arrow(key);
+    if (s.page === page) render();
   });
-  document.addEventListener('pointerup', function () {
-    if (!drag) return;
-    var moved = drag.moved; drag = null;
-    if (moved) { swallowClick = true; setTimeout(close, moves() ? 220 : 0); }
-  });
-  /* Keys: a ring that previews; Return picks */
-  function items() {
-    return Array.prototype.map.call(host.querySelectorAll('.srow:not(.off), [data-more], [data-account]'), function (el) {
-      if (el.hasAttribute('data-more')) return 'more:' + el.getAttribute('data-more');
-      if (el.hasAttribute('data-account')) return 'account';
-      return el.getAttribute('data-k') + ':' + el.getAttribute('data-id');
+  Array.prototype.forEach.call(document.querySelectorAll('#motion button'), function (b) {
+    b.addEventListener('click', function () {
+      reduce = b.getAttribute('data-motion') === 'off';
+      host.classList.toggle('reduce', reduce);
+      Array.prototype.forEach.call(document.querySelectorAll('#motion button'), function (x) { x.setAttribute('aria-pressed', String(x === b)); });
     });
-  }
-  function ringKey() { return !s.kb ? null : typeof s.kb === 'string' ? s.kb : s.kb.k + ':' + s.kb.id; }
-  function ringTo(item, level) {
-    if (item === 'account' || item.indexOf('more:') === 0) { s.kb = item; return; }
-    var p = item.indexOf(':'), k = item.slice(0, p), id = item.slice(p + 1), lv = MP2.levels(k, id);
-    s.kb = { k: k, id: id, lv: lv.length ? lv.indexOf(MP2.carry(level, k, id)) : -1 };
-  }
-  host.addEventListener('keydown', function (e) {
-    if (!s.popup) { if (e.key === 'Enter') { e.preventDefault(); open(); } return; }
-    if (s.accounts) { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); close(); } return; }
-    var list = items(), cur = ringKey(), i = list.indexOf(cur);
-    var level = s.kb && typeof s.kb === 'object' && s.kb.lv >= 0 ? MP2.levels(s.kb.k, s.kb.id)[s.kb.lv] : s.effort;
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      if (i < 0) ringTo(MP2.key(s.kind, s.model), s.effort);
-      else ringTo(list[Math.max(0, Math.min(list.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))], level);
-      draw();
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      e.preventDefault();
-      if (i < 0) ringTo(MP2.key(s.kind, s.model), s.effort);
-      else if (typeof s.kb === 'object') { var n = MP2.levels(s.kb.k, s.kb.id).length; if (n) s.kb.lv = Math.max(0, Math.min(n - 1, s.kb.lv + (e.key === 'ArrowRight' ? 1 : -1))); }
-      draw();
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (!s.kb) close();
-      else if (s.kb === 'account') { s.accounts = true; s.kb = null; draw(); }
-      else if (typeof s.kb === 'string') { var g = s.kb.slice(5); s.more[g] = true; draw(); var l2 = items(), j = l2.indexOf(s.kb); if (j >= 0 && j < l2.length) { ringTo(l2[j], level); draw(); } }
-      else { var lv = MP2.levels(s.kb.k, s.kb.id); pick(s.kb.k, s.kb.id, s.kb.lv >= 0 ? lv[s.kb.lv] : ''); }
-    } else if (e.key === 'Escape') { e.preventDefault(); s.kind = s.shown.kind; s.model = s.shown.model; s.effort = s.shown.effort; close(); }
-  });
-  var seg = document.getElementById('motion');
-  if (seg) seg.addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b) return;
-    reduce = b.getAttribute('data-motion') === 'off';
-    host.classList.toggle('reduce', reduce);
-    Array.prototype.forEach.call(seg.querySelectorAll('button'), function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
   });
   var again = document.getElementById('again');
   if (again) again.addEventListener('click', reset);
