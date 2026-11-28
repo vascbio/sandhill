@@ -157,20 +157,12 @@ pub fn every_sample_low(state: &ReadsRunState) -> Option<f64> {
 }
 
 /// The organism's name as the reference line says it: "human", "mouse",
-/// or the reference's own name.
+/// or the reference's own name as `words::organism_of` gives it.
 pub fn organism(state_organism: ReadsOrganism, reference_name: Option<&str>) -> String {
     match (state_organism, reference_name) {
         (ReadsOrganism::Human | ReadsOrganism::Mouse, _) => state_organism.name().into(),
-        (_, Some(name)) => lower_first(name),
+        (_, Some(name)) => name.into(),
         (_, None) => "chosen".into(),
-    }
-}
-
-fn lower_first(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(first) => format!("{}{}", first.to_lowercase(), chars.as_str()),
-        None => String::new(),
     }
 }
 

@@ -1911,7 +1911,13 @@ fn stopped(page: &CountPage, a: &CountActions, mut body: View) -> View {
             ));
         }
     }
-    body = body.children(reference_line(page));
+    // The reference's line once its index is there: a sample counted, or
+    // the quick check (which needs the index) has read.
+    if state.completed_samples > 0
+        || state.quick_check.stage != sandhill_proto::ReadsCheckStage::Waiting
+    {
+        body = body.children(reference_line(page));
+    }
     if let Some(failed) = &run {
         body = body.child(super::failures::run_block(failed, &a.fix, on));
     }
@@ -1934,13 +1940,13 @@ fn stopped(page: &CountPage, a: &CountActions, mut body: View) -> View {
 /// The organism as the reference names it: "human", "mouse", "zebrafish",
 /// or a person's own reference's name.
 fn organism_name(page: &CountPage) -> String {
-    let named = page
-        .reads
+    page.reads
         .plan
         .as_ref()
-        .map(|p| p.reference.reference.organism_name().to_string())
-        .or_else(|| page.reference.map(|r| r.organism_name().to_string()));
-    super::check::organism(page.organism, named.as_deref())
+        .map(|p| &p.reference.reference)
+        .or(page.reference)
+        .map(words::organism_of)
+        .unwrap_or_else(|| super::check::organism(page.organism, None))
 }
 
 fn capital(s: &str) -> String {
