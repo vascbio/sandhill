@@ -1456,11 +1456,19 @@ parameter names.
 | `create_reads` | `parent`, `name`, `selection` | Absolute project path |
 | `save_reads` | `project`, `selection` | `GuidedAnalysis` |
 | `plan_reads` | `project`, optional `options` | `ReadsPlan` |
+| `plan_reads_smaller_index` | `project` | `ReadsPlan` with the small index |
 | `start_reads` | `project`, `review`, optional `allow_scheduler_node` (false) | `ReadsRunState` |
 | `continue_reads` | `project` | `ReadsRunState` |
+| `resolve_reads_check` | `project`, `sample`, `decision` (`leave_out` or `go_on`) | `ReadsRunState` |
+| `leave_out_failed_read` | `project`, `sample` | `ReadsRunState` |
 | `reads_state` | `project` | `ReadsRunState` |
 | `stop_reads` | `project` | `ReadsRunState` |
-| `clean_reads` | `project` | `ReadsRunState` |
+| `plan_clean_reads` | `project` | `ReadsCleanupPlan` |
+| `clean_reads` | `project`, `review` | `ReadsRunState` |
+| `read_quality` | `project` | `ReadsQuality` or null |
+| `reads_notices` | `after_ms` | `ReadsNotice[]` |
+| `plan_reads_tools` | None | `ReadsToolsReview` |
+| `run_reads_tools` | `review` | `QuickInstalling` |
 | `list_reads_references` | None | `ReadsReferences` |
 | `set_reads_reference_folder` | `folder` (null for the default) | `ReadsReferences` |
 | `remove_reads_reference` | `reference` from a listed entry | `ReadsReferences` |
@@ -1478,7 +1486,9 @@ and confirm guesses before passing factors to Your samples.
 A `selection` has `organism` (`human` or `mouse`), `samples` and
 optional `sample_sheet` (a source path). Use the file objects from
 discovery or supply paths the reader selected on this device. Saving
-replaces the linked selection before the first approval.
+replaces the linked selection before the first approval or when the quick
+check pauses before any sample finishes. Editing at a pause clears the
+count approval. Review the new selection before starting again.
 
 **Review.** `options` has optional `cores` and `keep_trimmed` (false).
 `ReadsPlan` has `review`, `options`, `device_cores`, `memory_bytes`,
@@ -1493,6 +1503,8 @@ selection invalidates the previous approval. When `scheduler` names a
 command, Start requires `allow_scheduler_node: true` after the person
 confirms. A stopped job keeps its approved settings and reference.
 Reopen its review if an installed prerequisite needs to be rebuilt.
+`plan_reads_smaller_index` supplies a new review if the full build needs
+more memory. Once a sample finishes, the count keeps the same index.
 
 - `tools` has `name`, `folder`, `tool`,
   `state` (`not_installed`, `ready`, `needs_repair`, `unsupported`),
@@ -1508,7 +1520,9 @@ Reopen its review if an installed prerequisite needs to be rebuilt.
 Its fields are `stage`, `terminal`, `started_at` (Unix seconds),
 `elapsed_seconds`, `estimated_remaining_seconds`, `completed_samples`,
 `samples`, `transfer`, `message`, `counts`, `multiqc_report`,
-`can_continue` and `temporary_bytes`. An unfinished Stop can initially
+`can_continue`, `temporary_bytes`, `quick_check`, `failures`,
+`assignment_samples`, `assignments_wait_for_counts`, `partial` and
+`left_out` (`sample`, `reason`). Stop can initially
 return the current stage while a tool or transfer exits. The stages are
 `not_started`, `installing_tools`, `waiting_for_reference`,
 `downloading_reference`, `building_index`, `counting_samples`,
@@ -1518,27 +1532,98 @@ A sample row contains `name`, `stage` (`waiting`, `trimming`,
 `percent_counted` (0–100), `library_type` (Salmon's code) and
 `message`. A transfer contains `file`, `bytes` and `total_bytes`,
 cumulative across the current download. Show Log uses the `terminal` ID
-in Jobs. Confirm Clean Up before calling `clean_reads`.
+in Jobs.
+
+**Quick check.** Check `quick_check.stage` before showing the ordinary
+counting or stopped state. Its values are `waiting`, `checking`,
+`paused` and `checked`. The other fields are `sample` (current sample
+while checking), `samples` (`sample`, `examined`, `percent_counted`,
+`library_type`), `problems` and `checksums` (`file`, `matched_files`).
+The check runs after the index is ready. `resolve_reads_check` answers
+one flagged sample and starts a new job when the last answer is given.
+Use the actions in each problem to decide which choices to offer. A
+damaged sample can fail separately while the others finish.
+`leave_out_failed_read` keeps the partial table and stops retrying the
+named sample.
+
+**Failures.** Both `failures` and `quick_check.problems` hold
+`ReadsFailure` rows with `kind`, nullable `sample` and `file`, plain
+`message`, `advice` and `actions`. Kinds are `memory`, `disk`,
+`damaged_fastq`, `pair_mismatch`, `not_fastq`, `missing_fastq`,
+`input_changed`, `missing_tool`, `network`, `checksum`,
+`reference_folder`, `low_mapping`, `library_type`, `restarted`,
+`r_stopped`, `multiqc` and `other`. Actions are `smaller_index`,
+`other_device`, `free_space`, `continue`, `replace_fastq`, `leave_out`,
+`choose_files`, `repair_tools`, `try_again`, `change_reference_folder`,
+`change_organism`, `go_on` and `run`.
+
+**Clean Up.** Show the result of `plan_clean_reads` before confirming.
+Its fields are `review`, `items` (`sample`, project-relative `path`,
+`bytes`), total `bytes` and `keeps`. Pass `review` to `clean_reads`
+on confirmation. A running count or changed list of files needs a fresh
+review.
+
+**Read quality.** `ReadsQuality` has `summary`, `samples`,
+`median_reads`, `median_percent_counted`, `warning_count`, `checks`,
+`table`, `figures`, `figure_notes` and `multiqc_report`. Each sample
+has `sample`, `paired`, `reads`, `kept`, `counted`, `percent_kept`,
+`percent_counted`, `library_type`, `library_type_label`,
+`percent_duplicated`, `percent_ribosomal` and `percent_mitochondrial`.
+Counts are pairs for paired-end input and reads for single-end input.
+The share kept uses the input as its denominator. The share counted uses
+the kept reads. Ribosomal and mitochondrial shares use the unrounded
+transcript estimates. Missing measurements are null.
+Each check has `kind` (`counted`, `read_depth`, `library_type`,
+`ribosomal`), `outcome`, optional `sample` and `text`. A warning's
+sample is the one to offer to leave out. Each figure is a `GuidedFigure`
+with `file` and `label`. `table` and `multiqc_report` are project-relative
+paths for the table and HTML Viewer. Read quality is also saved in the
+Guide's `read-quality` step for the report.
 
 **Your samples.** The record is still `bulk-rnaseq` in R. Its optional
 `reads` field has `selection`, `reference` and `tools`
 (`name`, `version`). The three leading steps are `reads`,
-`count-reads` and `read-quality` in that order. Sample names come from
-the included selection while counting runs. When `counts` becomes
+`count-reads` and `read-quality` in that order. Show `assignment_samples`
+so people can assign groups and save `QuickCard.factors` with
+`save_quick_card` during the count. Run count-based checks once
+`assignments_wait_for_counts` is false. When `counts` becomes
 available, read the record again with `guided_read`. The generated table
 is the `counts` input at `results/reads/gene_counts.tsv`. Load it through
 the existing `quick_run` with the `load` request. The daemon owns the
 three reads steps when `guided_save` saves the Guide. A partial run can
-have both `stage: "failed"` and a usable count table for completed samples.
+have `stage: "failed"`, `partial: true` and a usable count table for the
+completed samples.
 If Continue adds samples, the dependent steps become out of date. Each
 `fastq` input stores its `file`, original `source`, `bytes`, `sample`
 and `sha256`. The checksum is filled in when its sample finishes.
 
 **Reference folder.** `ReadsReferences` has the current `folder` and
-`entries` (`reference`, `built_on`, `bytes`, `in_use`). Each reference
+`entries` (`reference`, `built_on`, `bytes`, `in_use`, `intact`,
+`source_bytes`, `removable_bytes`, `downloads_next_time`, `build_seconds`,
+`analyses`). `bytes` counts the index directory. `source_bytes` counts
+the release's shared downloads once on disk. `analyses` has
+`project`, `name` and `counting` for known projects. Each reference
 object has `organism`, `release`, `genome`, `index` (`small` or
 `full`), `folder` and `salmon_version`. Confirm removal using an entry
-from the list. The daemon refuses while a job holds that index.
+from the list. The daemon refuses if a job holds that index or if the
+index has changed since it was built.
+
+**Counting tools.** `ReadsToolsReview` has `plan` (the `ReadsToolsPlan`
+above), `review`, `space` (one disk row), measured `bytes`, `in_use`,
+`installed` (an `InstalledKey` for `remove_installed`),
+`pinned_packages`, `differences` (`name`, `expected`, `installed`) and
+`problems`. Confirm Make or Repair before using its `review` token.
+
+**Notices.** Poll each connected device with `reads_notices` after the
+last seen Unix timestamp in milliseconds. Results are ordered by
+`ended_ms` and `terminal`. Each notice has `terminal`, `project`,
+`ended_ms`, `kind` (`ready`, `partial`, `stopped` or `failed`),
+`title`, `body`, `completed_samples`, `total_samples` and
+`elapsed_seconds`. The daemon makes a notice available when the job
+ends. A pause for a quick-check decision is shown through `reads_state`.
+Use a one-millisecond overlap and deduplicate by terminal ID. The app owns macOS permission, focus and
+delivery. Use a fresh timestamp when the app opens and read project
+state for earlier outcomes in Recent.
 
 ## Windows and agents' edits
 
