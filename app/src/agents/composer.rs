@@ -12,10 +12,35 @@ pub struct ModelChoice {
     /// What the CLI takes; `None` leaves the CLI's own choice.
     pub id: Option<String>,
     pub label: String,
-    /// Not in the agent's list now (a favourite, or a conversation's model,
-    /// it no longer offers): its label is its ID, and the model popup says
-    /// "Not offered now".
+    /// Not in the agent's list now (a conversation's model it no longer
+    /// offers): its label is its ID, and the model popup says "Not offered
+    /// now".
     pub gone: bool,
+    /// Its thinking levels, lowest first, as the agent lists them for it
+    /// (none: it sets its own).
+    pub efforts: Vec<String>,
+    /// The level it starts with when none is picked: its own.
+    pub usual: Option<String>,
+}
+
+impl ModelChoice {
+    /// A model with no levels known yet.
+    pub fn new(id: Option<String>, label: impl Into<String>) -> Self {
+        ModelChoice {
+            id,
+            label: label.into(),
+            gone: false,
+            efforts: Vec::new(),
+            usual: None,
+        }
+    }
+
+    /// With these levels and usual level.
+    pub fn with_levels(mut self, efforts: Vec<String>, usual: Option<String>) -> Self {
+        self.efforts = efforts;
+        self.usual = usual;
+        self
+    }
 }
 
 /// An agent's models and efforts, as its model menu lists them.
@@ -50,19 +75,15 @@ pub fn configured_models(kind: &str) -> bool {
 pub fn known_models(kind: &str) -> Models {
     match kind {
         "claude" => Models {
-            models: [
-                ("claude-fable-5-1", "Fable 5.1"),
-                ("claude-opus-5-5", "Opus 5.5"),
-                ("claude-sonnet-5-5", "Sonnet 5.5"),
-                ("claude-haiku-5-5", "Haiku 5.5"),
-            ]
-            .iter()
-            .map(|(id, label)| ModelChoice {
-                id: Some(id.to_string()),
-                label: label.to_string(),
-                gone: false,
-            })
-            .collect(),
+            models: CLAUDE_MODELS
+                .iter()
+                .map(|(id, label, levels)| {
+                    ModelChoice::new(Some(id.to_string()), *label).with_levels(
+                        strings(levels),
+                        (!levels.is_empty()).then(|| "medium".to_string()),
+                    )
+                })
+                .collect(),
             start: 1,
             efforts: strings(&["low", "medium", "high", "xhigh", "max"]),
             recommended: "medium".into(),
@@ -70,11 +91,10 @@ pub fn known_models(kind: &str) -> Models {
             listed: true,
         },
         "codex" => Models {
-            models: vec![ModelChoice {
-                id: None,
-                label: "Codex's default model".into(),
-                gone: false,
-            }],
+            models: vec![ModelChoice::new(None, "Codex's default model").with_levels(
+                strings(&["low", "medium", "high", "xhigh"]),
+                Some("medium".into()),
+            )],
             start: 0,
             efforts: strings(&["low", "medium", "high", "xhigh"]),
             recommended: "medium".into(),
@@ -82,16 +102,14 @@ pub fn known_models(kind: &str) -> Models {
             listed: false,
         },
         "openscience" | "omp" | "pi" => Models {
-            models: vec![ModelChoice {
-                id: None,
-                label: match kind {
+            models: vec![ModelChoice::new(
+                None,
+                match kind {
                     "omp" => "Oh My Pi's default model",
                     "pi" => "pi's default model",
                     _ => "OpenScience's configured model",
-                }
-                .into(),
-                gone: false,
-            }],
+                },
+            )],
             start: 0,
             efforts: Vec::new(),
             recommended: String::new(),
@@ -99,11 +117,10 @@ pub fn known_models(kind: &str) -> Models {
             listed: false,
         },
         _ => Models {
-            models: vec![ModelChoice {
-                id: None,
-                label: "Antigravity models not loaded".into(),
-                gone: false,
-            }],
+            models: vec![
+                ModelChoice::new(None, "Antigravity models not loaded")
+                    .with_levels(strings(&["low", "medium", "high"]), Some("medium".into())),
+            ],
             start: 0,
             efforts: strings(&["low", "medium", "high"]),
             recommended: "medium".into(),
@@ -112,6 +129,37 @@ pub fn known_models(kind: &str) -> Models {
         },
     }
 }
+
+/// Claude Code's models: it lists none to Sandhill (it runs in a terminal
+/// and reports only the model in use), so this is Sandhill's own list,
+/// from Anthropic's current models (Juanjose, 2026-11-27), each with the
+/// levels Claude Code offers for it: the newest of each family first,
+/// then the older ones. Claude Mythos (verified organizations only) is
+/// left out.
+const CLAUDE_MODELS: [(&str, &str, &[&str]); 13] = [
+    ("claude-fable-5-2", "Fable 5.2", &FIVE),
+    ("claude-opus-5-5", "Opus 5.5", &FIVE),
+    ("claude-sonnet-5-5", "Sonnet 5.5", &FIVE),
+    ("claude-haiku-5-5", "Haiku 5.5", &FIVE),
+    ("claude-fable-5-1", "Fable 5.1", &FIVE),
+    ("claude-fable-5", "Fable 5", &FIVE),
+    ("claude-opus-5", "Opus 5", &FIVE),
+    ("claude-opus-4-8", "Opus 4.8", &FIVE),
+    ("claude-opus-4-7", "Opus 4.7", &FIVE),
+    (
+        "claude-opus-4-6",
+        "Opus 4.6",
+        &["low", "medium", "high", "max"],
+    ),
+    ("claude-sonnet-5", "Sonnet 5", &FIVE),
+    (
+        "claude-sonnet-4-6",
+        "Sonnet 4.6",
+        &["low", "medium", "high", "max"],
+    ),
+    ("claude-haiku-4-5", "Haiku 4.5", &[]),
+];
+const FIVE: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Only exact, returned sibling IDs form an effort family. A lone suffix
 /// (or a similarly named model) is not evidence of interchangeable models.
@@ -146,13 +194,11 @@ impl Models {
             .find(|m| self.same_model(m.id.as_deref(), Some(id)))
             .map(|m| ModelChoice {
                 id: Some(id.into()),
-                label: m.label.clone(),
-                gone: m.gone,
+                ..m.clone()
             })
             .unwrap_or_else(|| ModelChoice {
-                id: Some(id.into()),
-                label: id.into(),
                 gone: self.listed,
+                ..ModelChoice::new(Some(id.into()), id)
             })
     }
 
@@ -216,6 +262,8 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
             .unwrap_or(0)
     };
     let selected = chosen.or_else(|| listed[start]["id"].as_str());
+    // A model whose listing doesn't say keeps the agent's own levels.
+    let (own_levels, own_usual) = (models.efforts.clone(), models.recommended.clone());
     models.models.clear();
     models.listed = true;
     for m in listed {
@@ -228,11 +276,23 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
             continue;
         }
         let label = m["label"].as_str().or(id).unwrap_or_default();
-        let mut choice = ModelChoice {
-            id: id.map(str::to_string),
-            label: model_name(kind, id.unwrap_or_default(), label),
-            gone: false,
-        };
+        let efforts = m["efforts"].as_array().map_or_else(
+            || own_levels.clone(),
+            |list| {
+                list.iter()
+                    .filter_map(|e| e.as_str().map(str::to_string))
+                    .collect()
+            },
+        );
+        let usual = m["effort"]
+            .as_str()
+            .map(str::to_string)
+            .or_else(|| (!efforts.is_empty() && !own_usual.is_empty()).then(|| own_usual.clone()));
+        let mut choice = ModelChoice::new(
+            id.map(str::to_string),
+            model_name(kind, id.unwrap_or_default(), label),
+        )
+        .with_levels(efforts, usual);
         if kind == "antigravity"
             && let Some((base, _)) = id.and_then(variant)
         {
@@ -253,6 +313,8 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
             family.dedup_by(|a, b| a.0 == b.0);
             if family.len() > 1 {
                 let suffix = variant(id.unwrap()).unwrap().1;
+                choice.efforts = family.iter().map(|(level, _)| level.clone()).collect();
+                choice.usual = Some(suffix.to_string());
                 let title = effort_name(suffix);
                 choice.label = choice
                     .label
@@ -354,28 +416,98 @@ pub fn effort_of(t: &TerminalInfo) -> Option<String> {
         .or_else(|| t.options.effort.clone())
 }
 
-/// A model's name as Sandhill shows it: as the agent sends it, except that
-/// Codex's are written like their IDs when a space where the ID has a
-/// hyphen is the only difference, letter case aside ("GPT-6.1 Terra" for
-/// `gpt-6.1-terra` is "GPT-6.1-Terra"; Juanjose, 2026-11-27).
+/// A model's name as Sandhill shows it, written as Claude's are (Juanjose,
+/// 2026-11-27, replacing Codex's names written like their IDs): its family
+/// and version from its ID, "Sol 6.2" for `gpt-6.2-sol`, "Opus 5.5" for
+/// `claude-opus-5-5`. A name whose ID has no family and version shows as
+/// the agent sends it.
 pub fn model_name(kind: &str, id: &str, label: &str) -> String {
-    if kind == "codex" && label.contains(' ') && label.replace(' ', "-").eq_ignore_ascii_case(id) {
-        return label.replace(' ', "-");
-    }
-    label.to_string()
+    family_of(kind, id).map_or_else(
+        || label.to_string(),
+        |family| format!("{} {}", family.name, family.version_text()),
+    )
 }
 
-/// "Opus" for "Opus 5.5": the chip leaves the version out.
-pub fn short_model(label: &str) -> String {
-    match label.rsplit_once(' ') {
-        Some((name, version))
-            if version.starts_with(|c: char| c.is_ascii_digit())
-                && version.chars().all(|c| c.is_ascii_digit() || c == '.') =>
-        {
-            name.to_string()
-        }
-        _ => label.to_string(),
+/// A model's family and version, read from its ID: the numbers are the
+/// version (a date such as 20251001 isn't), the words its family, the
+/// maker's first word left out of its name (`gpt-6.2-sol`: Sol, 6.2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Family {
+    /// What tells families apart: the ID's words ("gpt-sol").
+    pub key: String,
+    /// "Sol", "Opus", "Codex Max".
+    pub name: String,
+    /// 6.2 is `[6, 2]`; newer is higher, number by number.
+    pub version: Vec<u32>,
+}
+
+impl Family {
+    pub fn version_text(&self) -> String {
+        self.version
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(".")
     }
+
+    /// Newer than `other`: 6.10 is newer than 6.9, and 6 is 6.0.
+    pub fn newer_than(&self, other: &Family) -> bool {
+        let n = self.version.len().max(other.version.len());
+        let at = |v: &[u32], i: usize| v.get(i).copied().unwrap_or(0);
+        (0..n)
+            .map(|i| at(&self.version, i).cmp(&at(&other.version, i)))
+            .find(|order| order.is_ne())
+            .is_some_and(|order| order.is_gt())
+    }
+}
+
+/// `id`'s family, when it has words and a version: none for an alias
+/// ("opus"), a maker's word alone ("gpt-5") or a provider's route
+/// ("anthropic/claude-opus-5-5", whose provider tells two routes apart).
+/// An Antigravity sibling's last word is its level, not its family.
+pub fn family_of(kind: &str, id: &str) -> Option<Family> {
+    if id.contains('/') || id.contains(':') {
+        return None;
+    }
+    let mut words: Vec<&str> = Vec::new();
+    let mut version = Vec::new();
+    for part in id.split('-') {
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        if part.len() == 8 && digits(part) {
+            continue;
+        }
+        if part.split('.').all(digits) {
+            version.extend(part.split('.').filter_map(|n| n.parse::<u32>().ok()));
+        } else {
+            words.push(part);
+        }
+    }
+    if kind == "antigravity"
+        && words.len() > 2
+        && words
+            .last()
+            .is_some_and(|w| ["low", "medium", "high", "xhigh", "max"].contains(w))
+    {
+        words.pop();
+    }
+    if version.is_empty() || words.len() < 2 {
+        return None;
+    }
+    let name = words[1..]
+        .iter()
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect::<String>())
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(Family {
+        key: words.join("-"),
+        name,
+        version,
+    })
 }
 
 /// "High", "Extra high".
@@ -1090,7 +1222,8 @@ mod tests {
         let listed = antigravity_listing();
         let models = listed_models("antigravity", &listed, None);
         assert_eq!(models.models.len(), 2);
-        assert_eq!(models.models[0].label, "Gemini 3.8 Flash");
+        // Written as Claude's are, its level left out (Juanjose, 2026-11-27).
+        assert_eq!(models.models[0].label, "Flash 3.8");
         assert_eq!(
             models.models[0].id.as_deref(),
             Some("gemini-3.8-flash-high")
@@ -1430,11 +1563,6 @@ mod tests {
 
     #[test]
     fn names_models_efforts_and_sizes() {
-        assert_eq!(short_model("Opus 5.5"), "Opus");
-        assert_eq!(
-            short_model("Codex's default model"),
-            "Codex's default model"
-        );
         assert_eq!(effort_name("xhigh"), "Extra high");
         assert_eq!(effort_name("high"), "High");
         assert_eq!(tokens(12_300), "12K");

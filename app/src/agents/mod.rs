@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 
 use crate::{settings, workbench::Workbench};
-use composer::{Mention, ModelChoice, Models};
+use composer::{Mention, Models};
 
 pub use edits::ask_cell;
 pub(crate) use edits::{on_request, selection_menu, watch_focus};
@@ -130,6 +130,16 @@ pub fn turned_off(kind: &str) -> bool {
 
 pub fn drives_chat(kind: &str) -> bool {
     matches!(kind, "codex" | "antigravity" | "openscience" | "omp" | "pi")
+}
+
+/// A new conversation's options: its code goes to the Console (Juanjose,
+/// 2026-11-27; it went into the file in front). A conversation keeps what
+/// it was started with.
+pub(super) fn fresh_options() -> AgentOptions {
+    AgentOptions {
+        code: Some("console".into()),
+        ..Default::default()
+    }
 }
 
 fn default_kind() -> String {
@@ -247,7 +257,6 @@ pub struct Agents {
     preferences: Signal<u64>,
     confirm_remove: Signal<bool>,
     rename: Signal<Option<String>>,
-    favourites: Signal<Vec<String>>,
     scroll: ElementRef,
     #[allow(clippy::type_complexity)]
     recall: Signal<Option<(usize, String)>>,
@@ -272,7 +281,7 @@ impl Default for Agents {
             selected: signal(None),
             drafts: signal(HashMap::new()),
             kind: signal(default_kind()),
-            new_options: signal(AgentOptions::default()),
+            new_options: signal(fresh_options()),
             choices: signal(HashMap::new()),
             installed: signal(Vec::new()),
             accounts: signal(Vec::new()),
@@ -296,7 +305,6 @@ impl Default for Agents {
             preferences: signal(0),
             confirm_remove: signal(false),
             rename: signal(None),
-            favourites: signal(settings::agent_favourites()),
             scroll: element_ref(),
             recall: signal(None),
             focus_report: signal(None),
@@ -350,7 +358,7 @@ impl Agents {
             self.models.set(HashMap::new());
             self.focus_report.set(None);
             self.summary.set(None);
-            self.new_options.set(AgentOptions::default());
+            self.new_options.set(fresh_options());
             self.kind.set(default_kind());
             self.pending.set(false);
             self.select(None);
@@ -417,7 +425,7 @@ impl Agents {
         let kind = self.kind.get_untracked();
         if turned_off(&kind) && !turned_off(&default_kind()) {
             self.kind.set(default_kind());
-            self.new_options.set(AgentOptions::default());
+            self.new_options.set(fresh_options());
         }
         let Some(daemon) = wb.daemon() else { return };
         let generation = self.generation.get_untracked();
@@ -663,28 +671,6 @@ impl Agents {
                 });
             }
         });
-    }
-
-    fn choose_model(&self, wb: &Workbench, kind: String, model: ModelChoice) {
-        let convo = self.current();
-        if convo.as_ref().is_some_and(|c| c.info.kind != kind) {
-            return;
-        }
-        if convo.is_none() && self.kind.get_untracked() != kind {
-            self.kind.set(kind.clone());
-            self.new_options.set(AgentOptions::default());
-        }
-        let models = self.available_models(&kind, model.id.as_deref());
-        let effort = models.start_effort(model.id.as_deref(), None);
-        self.set_choice(
-            wb,
-            convo,
-            |options| {
-                options.model = model.id.clone();
-                options.effort = effort.clone();
-            },
-            json!({"model": model.id, "effort": effort}),
-        );
     }
 
     fn set_choice(

@@ -1,21 +1,29 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::agents::composer::{self, known_models, listed_models};
+use crate::agents::composer::{self, known_models, listed_models, model_name};
 
-/// Codex's list as the daemon gives it, with levels of every number: three,
-/// six, none, and a name with a space (as Codex sends "GPT-6.1 Terra").
+/// Codex's list as the daemon gives it, from its own catalog (Codex
+/// 0.172): Sol, Astra, Terra and Luna, newest first; both Lunas stop at
+/// Max; Terra comes with a space ("GPT-6.1 Terra").
 fn codex_listing() -> Vec<Value> {
+    let six = json!(["low", "medium", "high", "xhigh", "max", "ultra"]);
+    let five = json!(["low", "medium", "high", "xhigh", "max"]);
+    let model = |id: &str, label: &str, efforts: &Value, effort: &str| {
+        json!({"id": id, "label": label, "efforts": efforts, "effort": effort,
+            "default": id == "gpt-6.2-sol"})
+    };
     vec![
-        json!({"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "default": true, "effort": "medium",
-            "efforts": ["low", "medium", "high", "xhigh", "max"]}),
-        json!({"id": "gpt-6.2-astra", "label": "GPT-6.2-Astra", "effort": "medium",
-            "efforts": ["none", "minimal", "low", "medium", "high", "xhigh"]}),
-        json!({"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "effort": "medium",
-            "efforts": ["low", "medium", "high", "xhigh"]}),
-        json!({"id": "gpt-5.6-luna", "label": "GPT-5.6-Luna", "effort": "medium",
-            "efforts": ["low", "medium", "high"]}),
-        json!({"id": "gpt-5.6-mini", "label": "GPT-5.6-Mini", "efforts": []}),
+        model("gpt-6.2-sol", "GPT-6.2-Sol", &six, "low"),
+        model("gpt-6.2-astra", "GPT-6.2-Astra", &six, "low"),
+        model("gpt-6.1-terra", "GPT-6.1 Terra", &six, "low"),
+        model("gpt-6.1-sol", "GPT-6.1-Sol", &six, "low"),
+        model("gpt-6-astra", "GPT-6-Astra", &six, "low"),
+        model("gpt-6-sol", "GPT-6-Sol", &six, "medium"),
+        model("gpt-6-luna", "GPT-6-Luna", &five, "medium"),
+        model("gpt-5.6-sol", "GPT-5.6-Sol", &six, "low"),
+        model("gpt-5.6-terra", "GPT-5.6-Terra", &six, "medium"),
+        model("gpt-5.6-luna", "GPT-5.6-Luna", &five, "medium"),
     ]
 }
 
@@ -35,463 +43,337 @@ fn claude() -> Offer {
     }
 }
 
-fn rows(lines: &[Line]) -> Vec<&Row> {
-    lines
-        .iter()
-        .filter_map(|line| match line {
-            Line::Model(row) => Some(row),
-            _ => None,
-        })
-        .collect()
+fn page_of(offer: &Offer, chosen: (&str, Option<&str>, Option<&str>), older_open: bool) -> Page {
+    page(&Ask {
+        offer,
+        chosen,
+        conversation: None,
+        older_open,
+        pinned: None,
+    })
 }
 
-fn names(lines: &[Line]) -> Vec<String> {
-    lines
-        .iter()
-        .map(|line| match line {
-            Line::Heading { name, .. } => format!("# {name}"),
-            Line::Note(text) => format!("> {text}"),
-            Line::Model(row) => row.name.clone(),
-        })
+fn names(rows: &[Row]) -> Vec<&str> {
+    rows.iter().map(|row| row.name.as_str()).collect()
+}
+
+fn models_of(ids: &[&str]) -> Vec<composer::ModelChoice> {
+    ids.iter()
+        .map(|id| composer::ModelChoice::new(Some((*id).into()), *id))
         .collect()
 }
 
 #[test]
-fn favourites_first_then_each_agent_in_its_own_order() {
-    let agents = [claude(), codex(None)];
-    let favourites = vec![
-        "codex:gpt-6.2-astra".to_owned(),
-        "claude:claude-opus-5-5".to_owned(),
-        // Starred twice, shown once; a paused agent's favourite isn't shown.
-        "codex:gpt-6.2-astra".to_owned(),
-        "antigravity:gemini-3.8-flash-high".to_owned(),
-    ];
-    let lines = lines(&Lists {
-        agents: &agents,
-        favourites: &favourites,
-        conversation: None,
-        chosen: ("codex", None),
-    });
+fn names_are_family_and_version_as_claudes_are() {
+    for (kind, id, sent, shown) in [
+        ("codex", "gpt-6.2-sol", "GPT-6.2-Sol", "Sol 6.2"),
+        ("codex", "gpt-6.1-terra", "GPT-6.1 Terra", "Terra 6.1"),
+        ("codex", "gpt-6-luna", "GPT-6-Luna", "Luna 6"),
+        (
+            "codex",
+            "gpt-5.1-codex-max",
+            "GPT-5.1-Codex-Max",
+            "Codex Max 5.1",
+        ),
+        ("claude", "claude-opus-5-5", "Opus 5.5", "Opus 5.5"),
+        ("claude", "claude-fable-5", "Fable 5", "Fable 5"),
+        (
+            "claude",
+            "claude-haiku-4-5-20251001",
+            "Claude Haiku 4.5",
+            "Haiku 4.5",
+        ),
+        (
+            "antigravity",
+            "gemini-3.6-flash-high",
+            "Gemini 3.6 Flash",
+            "Flash 3.6",
+        ),
+        // No family and version: as the agent sends it.
+        ("codex", "test-model", "Test Model", "Test Model"),
+        ("claude", "opus", "Opus", "Opus"),
+        ("codex", "gpt-5", "GPT-5", "GPT-5"),
+        (
+            "openscience",
+            "anthropic/claude-opus-5-5",
+            "Claude Opus 5.5 (anthropic)",
+            "Claude Opus 5.5 (anthropic)",
+        ),
+    ] {
+        assert_eq!(model_name(kind, id, sent), shown, "{id}");
+    }
+    // The rows say it too, whatever Codex sends.
+    let offer = codex(None);
+    let page = page_of(&offer, ("codex", None, None), true);
     assert_eq!(
-        names(&lines),
+        names(&page.newest),
+        ["Sol 6.2", "Astra 6.2", "Terra 6.1", "Luna 6"]
+    );
+}
+
+#[test]
+fn each_family_shows_its_newest_and_folds_the_rest() {
+    let offer = codex(None);
+    let folded = page_of(&offer, ("codex", None, None), false);
+    assert_eq!(folded.older_count, 6);
+    assert!(folded.older.is_empty());
+    let open = page_of(&offer, ("codex", None, None), true);
+    assert_eq!(
+        names(&open.older),
         [
-            "# Favorites",
-            "GPT-6.2-Astra",
-            "Opus 5.5",
-            "# Claude Code",
-            "Fable 5.1",
-            "Opus 5.5",
-            "Sonnet 5.5",
-            "Haiku 5.5",
-            "# Codex",
-            "GPT-6.2-Sol",
-            "GPT-6.2-Astra",
-            "GPT-6.1-Terra",
-            "GPT-5.6-Luna",
-            "GPT-5.6-Mini",
+            "Sol 6.1",
+            "Astra 6",
+            "Sol 6",
+            "Sol 5.6",
+            "Terra 5.6",
+            "Luna 5.6"
         ]
     );
-    let all = rows(&lines);
-    // Favorites lead with the agent's mark; the agents' groups don't.
-    assert!(
-        all[..2]
-            .iter()
-            .all(|row| row.in_favourites && row.favourite)
+    // Claude Code: the four newest, nine older; Fable 5.2 leads.
+    let claude = claude();
+    let page = page_of(&claude, ("claude", None, None), false);
+    assert_eq!(
+        names(&page.newest),
+        ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"]
     );
-    assert_eq!(all[1].kind, "claude");
-    // Nothing picked yet: the check is on Codex's own default, which is
-    // marked "Default" under Codex only; Claude Code's start is Sandhill's.
-    let checked: Vec<_> = all.iter().filter(|row| row.chosen).collect();
-    assert_eq!(checked.len(), 1);
-    assert_eq!(checked[0].id.as_deref(), Some("gpt-6.2-sol"));
-    let defaults: Vec<_> = all.iter().filter(|row| row.default).collect();
-    assert_eq!(defaults.len(), 1);
-    assert_eq!(defaults[0].id.as_deref(), Some("gpt-6.2-sol"));
-    assert!(!defaults[0].in_favourites);
-    // Starred models show their star in their agent's group too.
-    assert!(
-        all.iter()
-            .any(|row| !row.in_favourites && row.favourite && row.name == "Opus 5.5")
+    assert_eq!(page.older_count, 9);
+    // Versions compare number by number; on a tie the first listed wins;
+    // a name with no version is a family of its own and always shows.
+    let models = models_of(&[
+        "gpt-6.9-sol",
+        "gpt-6.10-sol",
+        "gpt-6-sol",
+        "gpt-6.0-sol",
+        "test-model",
+    ]);
+    assert_eq!(newest("codex", &models), [false, true, false, false, true]);
+    assert_eq!(
+        newest("codex", &models_of(&["gpt-6-sol", "gpt-6.0-sol"])),
+        [true, false]
     );
-    // No favourites, no Favorites heading.
-    let plain = super::lines(&Lists {
-        agents: &agents,
-        favourites: &[],
+}
+
+#[test]
+fn a_chosen_older_model_keeps_its_row_while_folded() {
+    let offer = codex(Some("gpt-5.6-sol"));
+    let page = page_of(&offer, ("codex", Some("gpt-5.6-sol"), Some("high")), false);
+    assert_eq!(names(&page.older), ["Sol 5.6"]);
+    assert_eq!(page.older_count, 6);
+    let row = &page.older[0];
+    assert!(row.chosen);
+    assert_eq!(page.columns[row.level.unwrap()], "high");
+    // Its family keeps the newest Sol's colour.
+    assert_eq!(row.colour, page.newest[0].colour);
+    assert!(!page.newest[0].chosen);
+    // Kept as the popup opened, its row stays after another is chosen.
+    let later = super::page(&Ask {
+        offer: &offer,
+        chosen: ("codex", Some("gpt-6.2-sol"), Some("high")),
         conversation: None,
-        chosen: ("claude", Some("claude-sonnet-5-5")),
+        older_open: false,
+        pinned: Some("gpt-5.6-sol"),
     });
-    assert_eq!(names(&plain)[0], "# Claude Code");
-    assert_eq!(chosen_row(&plain).unwrap().name, "Sonnet 5.5");
+    assert_eq!(names(&later.older), ["Sol 5.6"]);
+    assert!(!later.older[0].chosen);
 }
 
 #[test]
-fn codex_names_are_written_like_their_ids_only_when_a_space_is_the_difference() {
+fn the_levels_are_columns_every_model_shares() {
+    // Codex: six columns; the Lunas have no Ultra dot.
+    let offer = codex(None);
+    let page = page_of(&offer, ("codex", None, None), true);
     assert_eq!(
-        composer::model_name("codex", "gpt-6.1-terra", "GPT-6.1 Terra"),
-        "GPT-6.1-Terra"
+        page.columns,
+        ["low", "medium", "high", "xhigh", "max", "ultra"]
     );
-    // Every space where the ID has a hyphen.
+    let luna = page.rows().find(|r| r.name == "Luna 6").unwrap();
+    assert!(luna.has(&page.columns, 4) && !luna.has(&page.columns, 5));
+    // Claude Code: the 4.6 models skip Extra high; Haiku 4.5 has none.
+    let claude = claude();
+    let page = page_of(&claude, ("claude", None, None), true);
+    assert_eq!(page.columns, ["low", "medium", "high", "xhigh", "max"]);
+    let opus = page.rows().find(|r| r.name == "Opus 4.6").unwrap();
+    assert!(!opus.has(&page.columns, 3) && opus.has(&page.columns, 4));
+    let haiku = page.rows().find(|r| r.name == "Haiku 4.5").unwrap();
+    assert!(haiku.levels.is_empty());
+    // None, three and six levels, as an agent might send them: the
+    // columns go lightest first, whatever order they came in.
+    let listing = vec![
+        json!({"id": "gpt-7-sol", "label": "GPT-7-Sol", "efforts": ["low", "medium", "high"],
+            "effort": "medium", "default": true}),
+        json!({"id": "gpt-7-astra", "label": "GPT-7-Astra",
+            "efforts": ["none", "minimal", "low", "medium", "high", "xhigh"], "effort": "medium"}),
+        json!({"id": "gpt-7-mini", "label": "GPT-7-Mini", "efforts": []}),
+    ];
+    let offer = Offer {
+        kind: "codex".into(),
+        name: "Codex".into(),
+        models: listed_models("codex", &listing, None),
+    };
+    let page = page_of(&offer, ("codex", None, None), false);
     assert_eq!(
-        composer::model_name("codex", "gpt-6.1-terra", "GPT 6.1 Terra"),
-        "GPT-6.1-Terra"
+        page.columns,
+        ["none", "minimal", "low", "medium", "high", "xhigh"]
     );
-    assert_eq!(
-        composer::model_name("codex", "gpt-6.2-sol", "GPT-6.2-Sol"),
-        "GPT-6.2-Sol"
-    );
-    // Any other difference, and other agents' names, stay as sent.
-    for (kind, id, label) in [
-        ("codex", "gpt-6.1-terra", "GPT-6.1 Terra Preview"),
-        ("codex", "gpt-6.1-terra", "GPT-6.1 Tera"),
-        ("codex", "o9", "Model nine"),
-        ("claude", "opus-5.5", "Opus 5.5"),
-        ("antigravity", "gemini-3.8-flash", "Gemini 3.8 Flash"),
-    ] {
-        assert_eq!(composer::model_name(kind, id, label), label, "{label}");
+    let counts: Vec<usize> = page.newest.iter().map(|r| r.levels.len()).collect();
+    assert_eq!(counts, [3, 6, 0]);
+    // Each model starts at its own level: Sol 7 at Medium.
+    let level = page.newest[0].level.map(|c| page.columns[c].as_str());
+    assert_eq!(level, Some("medium"));
+}
+
+#[test]
+fn a_models_usual_level_is_its_own() {
+    let offer = codex(None);
+    let models = &offer.models;
+    let sol = models.models.iter().find(|m| m.label == "Sol 6.2").unwrap();
+    assert_eq!(sol.usual.as_deref(), Some("low"));
+    assert_eq!(level_of(models, sol, None).as_deref(), Some("low"));
+    assert_eq!(level_of(models, sol, Some("max")).as_deref(), Some("max"));
+    // A name's click keeps the level when the model has it, else its own.
+    let page = page_of(&offer, ("codex", None, Some("ultra")), true);
+    let luna = page.rows().find(|r| r.name == "Luna 6").unwrap();
+    assert_eq!(carried(luna, Some("ultra")).as_deref(), Some("medium"));
+    assert_eq!(carried(luna, Some("high")).as_deref(), Some("high"));
+}
+
+fn tabs() -> Vec<String> {
+    vec!["claude".into(), "codex".into()]
+}
+
+fn dot(id: &str, column: usize) -> Ring {
+    Ring::Dot {
+        id: Some(id.into()),
+        column,
     }
-    // The list, the pill and a running conversation's name agree.
-    let models = listed_models("codex", &codex_listing(), Some("gpt-6.1-terra"));
-    assert_eq!(models.choice("gpt-6.1-terra").label, "GPT-6.1-Terra");
-    let running: sandhill_proto::TerminalInfo = serde_json::from_value(json!({
-        "id": "t1", "kind": "codex", "title": "Codex", "cwd": "/p",
-        "created_ms": 0, "running": true, "end": 0,
-        "agent": {"status": {"model_id": "gpt-6.1-terra", "model": "GPT-6.1 Terra"}}
-    }))
-    .unwrap();
-    assert_eq!(composer::model_label(&running), "GPT-6.1-Terra");
 }
 
 #[test]
-fn the_levels_column_shows_each_models_own_levels() {
-    // Three, six, and none: as the model lists them, in its order.
-    let three = codex(Some("gpt-5.6-luna"));
-    assert_eq!(
-        levels(&three, Some("gpt-5.6-luna"), None),
-        Levels::List {
-            levels: vec!["low".into(), "medium".into(), "high".into()],
-            chosen: 1,
+fn the_keys_move_a_ring_and_return_picks() {
+    let offer = codex(Some("gpt-6.2-sol"));
+    let page = page_of(&offer, ("codex", Some("gpt-6.2-sol"), Some("high")), false);
+    let col = |name: &str| page.columns.iter().position(|c| c == name).unwrap();
+    let key = |ring: Option<&Ring>, key: Key| press(ring, key, &page, &tabs(), true);
+    // Opened with the mouse, Return closes; Escape always does.
+    assert_eq!(key(None, Key::Return), (None, Act::Close));
+    // The first arrow rings the chosen model at its level.
+    let (ring, act) = key(None, Key::Down);
+    assert_eq!(act, Act::Nothing);
+    assert_eq!(ring, Some(dot("gpt-6.2-sol", col("high"))));
+    // ↓ keeps the column; → goes along the dots.
+    let (ring, _) = key(ring.as_ref(), Key::Down);
+    assert_eq!(ring, Some(dot("gpt-6.2-astra", col("high"))));
+    let (ring, _) = key(ring.as_ref(), Key::Right);
+    assert_eq!(ring, Some(dot("gpt-6.2-astra", col("xhigh"))));
+    // Return picks that dot and closes.
+    match key(ring.as_ref(), Key::Return).1 {
+        Act::Pick { row, level, close } => {
+            assert_eq!(row.name, "Astra 6.2");
+            assert_eq!(level.as_deref(), Some("xhigh"));
+            assert!(close);
         }
+        other => panic!("{other:?}"),
+    }
+    // Luna stops at Max: → there does nothing; ↓ from Ultra takes its
+    // nearest.
+    let at_max = dot("gpt-6-luna", col("max"));
+    assert_eq!(key(Some(&at_max), Key::Right).0, Some(at_max.clone()));
+    let terra_ultra = dot("gpt-6.1-terra", col("ultra"));
+    assert_eq!(key(Some(&terra_ultra), Key::Down).0, Some(at_max.clone()));
+    // ↑ from the first model reaches the tabs; ←→ there show a page.
+    let (ring, _) = key(Some(&dot("gpt-6.2-sol", col("high"))), Key::Up);
+    assert_eq!(ring, Some(Ring::Tabs));
+    assert_eq!(key(ring.as_ref(), Key::Left).1, Act::Page("claude".into()));
+    assert_eq!(key(ring.as_ref(), Key::Right).1, Act::Nothing);
+    // After the models: Older models, then the account row.
+    let (ring, _) = key(Some(&at_max), Key::Down);
+    assert_eq!(ring, Some(Ring::Older));
+    assert_eq!(key(ring.as_ref(), Key::Return).1, Act::Older);
+    let (ring, _) = key(ring.as_ref(), Key::Down);
+    assert_eq!(ring, Some(Ring::Account));
+    assert_eq!(key(ring.as_ref(), Key::Return).1, Act::Accounts);
+    assert_eq!(key(ring.as_ref(), Key::Escape).1, Act::Close);
+}
+
+#[test]
+fn a_gap_is_skipped_and_a_model_without_levels_is_one_stop() {
+    let claude = claude();
+    let page = page_of(
+        &claude,
+        ("claude", Some("claude-opus-4-6"), Some("max")),
+        true,
     );
-    let six = codex(Some("gpt-6.2-astra"));
-    let shown = levels(&six, Some("gpt-6.2-astra"), Some("high"));
-    assert_eq!(shown.len(), 6);
-    assert_eq!(shown.chosen(), Some(4));
+    let col = |name: &str| page.columns.iter().position(|c| c == name).unwrap();
+    let at_max = dot("claude-opus-4-6", col("max"));
     assert_eq!(
-        shown.set(),
-        Ok(["none", "minimal", "low", "medium", "high", "xhigh"]
-            .map(String::from)
-            .to_vec())
+        press(Some(&at_max), Key::Left, &page, &tabs(), true).0,
+        Some(dot("claude-opus-4-6", col("high")))
     );
-    // GPT-6.2-Sol stops at Max, not at Extra high.
-    let sol = codex(Some("gpt-6.2-sol"));
-    assert_eq!(levels(&sol, Some("gpt-6.2-sol"), None).len(), 5);
-    let none = codex(Some("gpt-5.6-mini"));
+    let haiku = Ring::Row(Some("claude-haiku-4-5".into()));
+    match press(Some(&haiku), Key::Return, &page, &tabs(), true).1 {
+        Act::Pick { row, level, close } => {
+            assert_eq!(row.name, "Haiku 4.5");
+            assert_eq!(level, None);
+            assert!(close);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn another_agents_page_in_a_conversation_says_why_and_has_only_tabs() {
+    let claude = claude();
+    let page = super::page(&Ask {
+        offer: &claude,
+        chosen: ("codex", Some("gpt-6.2-sol"), None),
+        conversation: Some("codex"),
+        older_open: false,
+        pinned: None,
+    });
     assert_eq!(
-        levels(&none, Some("gpt-5.6-mini"), Some("high")),
-        Levels::Own("Codex sets its own effort.".into())
+        page.note.as_deref(),
+        Some("Claude Code needs a new conversation; this one is with Codex.")
     );
-    // A model with no levels starts with none.
-    assert_eq!(none.models.start_effort(Some("gpt-5.6-mini"), None), None);
-    // A listing that doesn't say keeps the agent's own levels.
-    let unsaid = listed_models("codex", &[json!({"id": "a", "label": "A"})], Some("a"));
-    assert_eq!(unsaid.efforts, ["low", "medium", "high", "xhigh"]);
-    // An agent that chooses its own model chooses its own effort too.
+    assert!(page.rows().all(|r| !r.usable && !r.chosen));
+    let (ring, _) = press(None, Key::Down, &page, &tabs(), false);
+    assert_eq!(ring, Some(Ring::Tabs));
     let posit = Offer {
         kind: "posit".into(),
         name: "Posit Assistant".into(),
         models: known_models("posit"),
     };
+    let page = page_of(&posit, ("codex", None, None), false);
     assert_eq!(
-        levels(&posit, None, None),
-        Levels::Own("Posit Assistant sets its own effort.".into())
+        page.note.as_deref(),
+        Some("Posit Assistant chooses its model in its own settings.")
     );
-    // The set, not the pick, decides whether the column fades across.
-    assert_eq!(
-        levels(&three, Some("gpt-5.6-luna"), Some("low")).set(),
-        levels(&three, Some("gpt-5.6-luna"), Some("high")).set()
-    );
+    assert!(page.columns.is_empty() && page.newest.is_empty());
 }
 
 #[test]
-fn bars_rise_and_only_the_picked_strongest_is_warm() {
-    assert_eq!(bar_heights(3), [5.0, 8.0, 11.0]);
-    assert_eq!(bar_heights(6), [5.0, 6.0, 7.0, 9.0, 10.0, 11.0]);
-    assert_eq!(bar_heights(1), [5.0]);
-    assert!(warm(4, 5, 4));
-    assert!(!warm(4, 5, 3), "the strongest, not picked");
-    assert!(!warm(3, 5, 3), "picked, not the strongest");
-    assert!(!warm(0, 1, 0), "a single level is never warm");
-}
-
-#[test]
-fn a_pick_counts_unless_that_level_is_already_picked() {
-    // Nothing picked yet (the list still loading shows its first level):
-    // picking the level shown records it.
-    assert!(level_pick_counts(None, "low"));
-    assert!(level_pick_counts(Some("medium"), "low"));
-    assert!(!level_pick_counts(Some("low"), "low"));
-}
-
-/// The rows of `lines` the keyboard is on after `keys` in turn.
-fn walk(lines: &[Line], levels: &Levels, keys: &[Key]) -> (Option<Keys>, Act) {
-    let mut at = None;
-    let mut act = Act::Nothing;
-    for key in keys {
-        let (next, done) = press(at.as_ref(), *key, lines, levels);
-        at = next;
-        act = done;
-    }
-    (at, act)
-}
-
-#[test]
-fn the_keyboard_moves_in_both_columns_picks_and_closes() {
-    let agents = [claude(), codex(Some("gpt-6.2-sol"))];
-    let favourites = vec!["codex:gpt-6.2-astra".to_owned()];
-    let lines = lines(&Lists {
-        agents: &agents,
-        favourites: &favourites,
-        conversation: None,
-        chosen: ("codex", Some("gpt-6.2-sol")),
-    });
-    let shown = levels(&agents[1], Some("gpt-6.2-sol"), Some("high"));
-    let row = |keys: &Option<Keys>| {
-        keys.as_ref()
-            .unwrap()
-            .model_row(&lines)
-            .unwrap()
-            .name
-            .clone()
+fn the_account_row_names_the_account_in_use() {
+    let account = |id: &str, name: &str, signed_in: Option<bool>| -> sandhill_proto::AgentAccount {
+        serde_json::from_value(json!({"id": id, "kind": "codex", "name": name,
+            "method": "login", "signed_in": signed_in}))
+        .unwrap()
     };
-    // No ring until a key: then ↓ goes on from the chosen model.
-    let (keys, act) = walk(&lines, &shown, &[Key::Down]);
-    assert_eq!(act, Act::Nothing);
-    assert_eq!(row(&keys), "GPT-6.2-Astra");
-    let (keys, _) = walk(&lines, &shown, &[Key::Up]);
-    assert_eq!(row(&keys), "Haiku 5.5");
-    // Round the column: up from the first row is the last.
-    let (keys, _) = walk(
-        &lines,
-        &shown,
-        &[Key::Up, Key::Up, Key::Up, Key::Up, Key::Up, Key::Up],
-    );
-    assert_eq!(row(&keys), "GPT-5.6-Mini");
-    // Return on a model picks it and stays: the ring stays on it.
-    let (keys, act) = walk(&lines, &shown, &[Key::Down, Key::Return]);
-    let Act::Model(picked) = act else {
-        panic!("Return on a model picks it: {act:?}")
-    };
-    assert_eq!(picked.id.as_deref(), Some("gpt-6.2-astra"));
-    assert_eq!(row(&keys), "GPT-6.2-Astra");
-    // → goes to the levels, on the one picked; ↓ and ↑ move round them.
-    let (keys, _) = walk(&lines, &shown, &[Key::Right]);
-    let keys = keys.unwrap();
-    assert_eq!(keys.column, Column::Levels);
-    assert_eq!(keys.level_row(&shown), Some(2));
-    assert!(keys.model_row(&lines).is_none());
-    let (keys, _) = walk(
-        &lines,
-        &shown,
-        &[Key::Right, Key::Down, Key::Down, Key::Down],
-    );
-    assert_eq!(keys.unwrap().level_row(&shown), Some(0));
-    // Return on a level picks it (and the popup closes).
-    let (_, act) = walk(&lines, &shown, &[Key::Right, Key::Up, Key::Return]);
-    assert_eq!(act, Act::Level(1));
-    // ← comes back to the same model row.
-    let (keys, _) = walk(&lines, &shown, &[Key::Down, Key::Right, Key::Left]);
-    assert_eq!(row(&keys), "GPT-6.2-Astra");
-    // Escape closes, keeping what was picked; Return with no ring picks
-    // nothing and closes, as a Mac menu opened with the pointer does.
-    assert_eq!(
-        walk(&lines, &shown, &[Key::Down, Key::Escape]).1,
-        Act::Close
-    );
-    assert_eq!(walk(&lines, &shown, &[Key::Return]).1, Act::Close);
-    // A model with no levels: → stays in the models column.
-    let none = Levels::Own("Codex sets its own effort.".into());
-    let (keys, act) = walk(&lines, &none, &[Key::Down, Key::Right]);
-    assert_eq!(act, Act::Nothing);
-    assert_eq!(keys.unwrap().column, Column::Models);
-    // From "/model": the ring starts on the chosen model.
-    assert_eq!(
-        Keys::on_chosen().model_row(&lines).unwrap().id.as_deref(),
-        Some("gpt-6.2-sol")
-    );
-    assert_eq!(Key::named("ArrowDown"), Some(Key::Down));
-    assert_eq!(Key::named("Enter"), Some(Key::Return));
-    assert_eq!(Key::named("a"), None);
-}
-
-#[test]
-fn the_keyboard_passes_over_what_cant_be_picked() {
-    // In a Codex conversation, Claude Code's models are faint, and say why.
-    let agents = [claude(), codex(Some("gpt-6.2-sol"))];
-    let favourites = vec![
-        "claude:claude-opus-5-5".to_owned(),
-        "codex:gpt-5.5-sol".to_owned(),
-    ];
-    let lines = lines(&Lists {
-        agents: &agents,
-        favourites: &favourites,
-        conversation: Some("codex"),
-        chosen: ("codex", Some("gpt-6.2-sol")),
-    });
-    assert!(lines.contains(&Line::Note(
-        "Claude Code needs a new conversation; this one is with Codex.".into()
-    )));
-    assert!(
-        rows(&lines)
-            .iter()
-            .filter(|row| row.kind == "claude")
-            .all(|row| !row.usable)
-    );
-    assert!(
-        rows(&lines)
-            .iter()
-            .filter(|row| row.kind == "codex" && !row.gone)
-            .all(|row| row.usable)
-    );
-    let shown = levels(&agents[1], Some("gpt-6.2-sol"), None);
-    // Up from the chosen model passes over the faint ones at the top and
-    // goes round to the last of Codex's.
-    let (keys, _) = walk(&lines, &shown, &[Key::Up, Key::Up]);
-    assert_eq!(
-        keys.unwrap().model_row(&lines).unwrap().name,
-        "GPT-5.6-Luna"
-    );
-}
-
-#[test]
-fn a_favourite_not_offered_now_shows_its_id_faint() {
-    let agents = [codex(None)];
-    let favourites = vec!["codex:gpt-5.5-sol".to_owned()];
-    let lines = lines(&Lists {
-        agents: &agents,
-        favourites: &favourites,
-        conversation: None,
-        chosen: ("codex", None),
-    });
-    let gone = rows(&lines)[0];
-    assert!(gone.in_favourites && gone.gone && !gone.usable && gone.favourite);
-    assert_eq!(gone.name, "gpt-5.5-sol");
-    // Its star still takes it off.
-    assert_eq!(gone.favourite_key().as_deref(), Some("codex:gpt-5.5-sol"));
-    // While Codex's list is still on its way nothing is "not offered".
-    let loading = [Offer {
-        kind: "codex".into(),
-        name: "Codex".into(),
-        models: listed_models("codex", &[], None),
-    }];
-    let lines = super::lines(&Lists {
-        agents: &loading,
-        favourites: &favourites,
-        conversation: None,
-        chosen: ("codex", None),
-    });
-    let waiting = rows(&lines)[0];
-    assert!(!waiting.gone && waiting.usable);
-    // A conversation's model the agent no longer lists: under the agent,
-    // checked, named by its ID and not offered now.
-    let stale = [codex(Some("gpt-4.9"))];
-    let lines = super::lines(&Lists {
-        agents: &stale,
-        favourites: &[],
-        conversation: Some("codex"),
-        chosen: ("codex", Some("gpt-4.9")),
-    });
-    let row = chosen_row(&lines).unwrap();
-    assert!(row.gone && !row.usable);
-    assert_eq!(row.name, "gpt-4.9");
-}
-
-#[test]
-fn favourites_toggle_and_keep_their_order() {
-    let mut list = vec!["codex:a".to_owned(), "claude:b".to_owned()];
-    toggle_favourite(&mut list, "codex:c");
-    assert_eq!(list, ["codex:a", "claude:b", "codex:c"]);
-    toggle_favourite(&mut list, "codex:a");
-    assert_eq!(list, ["claude:b", "codex:c"]);
-    // A model with no ID can't be starred.
-    let agents = [Offer {
-        kind: "codex".into(),
-        name: "Codex".into(),
-        models: known_models("codex"),
-    }];
-    let lines = lines(&Lists {
-        agents: &agents,
-        favourites: &[],
-        conversation: None,
-        chosen: ("codex", None),
-    });
-    assert_eq!(rows(&lines)[0].favourite_key(), None);
-}
-
-#[test]
-fn an_agent_that_chooses_its_own_model_lists_none() {
-    let agents = [
-        codex(None),
-        Offer {
-            kind: "posit".into(),
-            name: "Posit Assistant".into(),
-            models: known_models("posit"),
-        },
-    ];
-    let favourites = vec!["posit:anything".to_owned()];
-    let lines = lines(&Lists {
-        agents: &agents,
-        favourites: &favourites,
-        conversation: None,
-        chosen: ("posit", None),
-    });
-    let at = lines
-        .iter()
-        .position(|line| matches!(line, Line::Heading { kind: Some(kind), .. } if kind == "posit"))
-        .unwrap();
-    assert_eq!(
-        lines[at + 1],
-        Line::Note("Posit Assistant chooses its model in its own settings.".into())
-    );
-    assert_eq!(lines.len(), at + 2);
-    assert!(rows(&lines).iter().all(|row| row.kind == "codex"));
-}
-
-fn account(id: &str, name: &str, signed_in: Option<bool>) -> AgentAccount {
-    AgentAccount {
-        id: id.into(),
-        kind: id.split(':').next().unwrap().into(),
-        name: name.into(),
-        method: "login".into(),
-        default: !id.contains(':'),
-        signed_in,
-        identity: None,
-        usage: None,
-    }
-}
-
-#[test]
-fn the_account_row_names_the_account_and_opens_the_accounts() {
-    let accounts = [
-        account("codex", "Default", Some(true)),
+    let all = [
+        account("codex", "Default", None),
         account("codex:lab", "Lab", None),
         account("codex:teaching", "Teaching", Some(false)),
-        account("claude", "Default", Some(true)),
     ];
-    // A conversation on Lab, new chats on the agent's own login.
-    let rows = account_rows(&accounts, "codex", "codex:lab", "codex");
-    assert_eq!(rows.len(), 3);
+    let rows = account_rows(&all, "codex", "codex:lab", "codex");
     assert_eq!(
         account_line("Codex", &rows),
         Some(("Codex account".into(), "Lab".into()))
     );
-    let lab = &rows[1];
-    assert!(lab.chosen && !lab.for_new_chats && lab.usable);
-    assert!(rows[0].for_new_chats && !rows[0].chosen);
-    // Signed out: faint, "Sign in on Agents".
-    assert!(!rows[2].usable);
-    // An agent with no accounts listed has no account row.
-    assert_eq!(account_line("OpenScience", &[]), None);
-    // An account no longer there: the one for new chats is named.
-    let rows = account_rows(&accounts, "codex", "codex:gone", "codex");
-    assert_eq!(account_line("Codex", &rows).unwrap().1, "Default");
+    assert!(rows[0].for_new_chats && rows[1].chosen && !rows[2].usable);
+}
+
+#[test]
+fn a_new_conversation_sends_its_code_to_the_console() {
+    assert_eq!(
+        crate::agents::fresh_options().code.as_deref(),
+        Some("console")
+    );
 }

@@ -2271,9 +2271,13 @@ struct Pills {
     console: bool,
     /// How full the conversation is, once the agent has said.
     percent: Option<f64>,
-    /// The model's name, short.
+    /// The model's name ("Sol 6.2").
     model: String,
-    /// The effort chosen and how many levels the model has.
+    /// Its family alone ("Sol"), where the name doesn't fit.
+    family: String,
+    /// Its level's name ("High"), when it has levels.
+    level: Option<String>,
+    /// The level chosen and how many levels the model has.
     bars: Option<(usize, usize)>,
     /// A turn runs: the round button is Stop.
     active: bool,
@@ -2290,6 +2294,7 @@ fn pills(wb: &Workbench) -> Pills {
     let options = a.options(c.as_ref());
     let models = a.available_models(&kind, options.model.as_deref());
     let model = selected_model(&models, options.model.as_deref());
+    let level = super::picker::level_of(&models, &model, options.effort.as_deref());
     let percent = c
         .as_ref()
         .and_then(|c| c.info.agent.as_ref())
@@ -2311,8 +2316,17 @@ fn pills(wb: &Workbench) -> Pills {
         mode: composer::mode(&kind, options.permission.as_deref()).map(|mode| mode.label),
         console: options.code.as_deref() == Some("console"),
         percent,
-        model: composer::short_model(&model.label),
-        bars: effort_level(&models, &model, &options),
+        family: model
+            .id
+            .as_deref()
+            .and_then(|id| composer::family_of(&kind, id))
+            .map_or_else(|| model.label.clone(), |f| f.name),
+        level: level.as_deref().map(composer::effort_name),
+        bars: level.and_then(|level| {
+            let at = model.efforts.iter().position(|l| *l == level)?;
+            Some((at, model.efforts.len()))
+        }),
+        model: model.label.clone(),
         active,
         ready,
         missing,
@@ -2332,7 +2346,17 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     // One row, as today's app: +, the mode and Code File at the left; the
     // ring, the model and send at the right; the model's name shortens
     // first when the pane is narrow.
-    let mut actions = row().p(px(look::GAP_4));
+    // Where the row is narrow (the narrowest AI pane), the model pill
+    // shows its family and the level as bars (Juanjose, 2026-11-27).
+    let narrow = signal(false);
+    let mut actions = row()
+        .p(px(look::GAP_4))
+        .on_layout(move |frame: &Bounds<Points>| {
+            let now = frame.size.width.0 < NARROW_ROW;
+            if narrow.get_untracked() != now {
+                narrow.set(now);
+            }
+        });
     let mention_wb = wb.clone();
     let add = icon_button("add", "Add context", "agent-add", move || {
         let a = &mention_wb.agents;
@@ -2413,10 +2437,14 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         },
     ));
     actions = actions.child(view().flex_1().min_w(px(0.0)));
-    // The model: the agent's mark, its name and the effort as small bars
-    // (Juanjose, 2026-11-26; idea B). A click opens the model popup (and a
-    // second closes it), the caret staying in the message box for its keys.
+    // The model: the agent's mark, its name, its level in grey and a
+    // chevron that turns up while the popup is open (Juanjose, 2026-11-27,
+    // as in the video); where the row is narrow, the family and the level
+    // as small bars. The words fade across when they change. A click opens
+    // the model popup (and a second closes it), the caret staying in the
+    // message box for its keys.
     let model_wb = wb.clone();
+    let open_menu = a.menu;
     let model_pill = look::capsule(look::control_row())
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
@@ -2431,30 +2459,68 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             |kind: &String| kind.clone(),
             |kind, _| agent_mark(&kind.get_untracked(), look::icon_small, palette().text),
         ))
-        .child(
-            text(move || SharedString::from(shown.with(|s| s.model.clone())))
-                .text_size(move || px(look::small()))
-                .text_color(p.text)
-                .number_of_lines(1)
-                .min_w(px(0.0)),
-        )
         .child(each(
             move || {
-                shown.with(|s| {
-                    s.bars
-                        .map(|(_, levels)| levels)
-                        .into_iter()
-                        .collect::<Vec<_>>()
-                })
+                let tight = narrow.get();
+                vec![shown.with(|s| {
+                    (
+                        if tight {
+                            s.family.clone()
+                        } else {
+                            s.model.clone()
+                        },
+                        if tight { None } else { s.level.clone() },
+                        if tight { s.bars } else { None },
+                    )
+                })]
             },
-            |levels: &usize| *levels,
-            move |levels, _| {
-                let level = move || shown.with(|s| s.bars.map_or(0, |(level, _)| level));
-                view().ml(px(look::GAP_2)).child(super::picker::view::bars(
-                    level,
-                    levels.get_untracked(),
-                    move || p.muted,
-                ))
+            |words: &(String, Option<String>, Option<(usize, usize)>)| words.clone(),
+            move |words, _| {
+                let (name, level, bars) = words.get_untracked();
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .min_w(px(0.0))
+                    .fades_across()
+                    .child(
+                        text(name)
+                            .text_size(move || px(look::small()))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Tail)
+                            .min_w(px(0.0)),
+                    )
+                    .child(level.map(|level| {
+                        text(level)
+                            .text_size(move || px(look::small()))
+                            .text_color(p.muted)
+                            .number_of_lines(1)
+                            .flex_none()
+                    }))
+                    .child(bars.map(|(at, levels)| {
+                        view().ml(px(look::GAP_2)).child(super::picker::view::bars(
+                            move || at,
+                            levels,
+                            move || p.muted,
+                        ))
+                    }))
+            },
+        ))
+        .child(when(
+            move || !narrow.get(),
+            move || {
+                view()
+                    .flex_none()
+                    .scale_y(move || {
+                        if open_menu.get() == Some(Menu::Models) {
+                            -1.0_f32
+                        } else {
+                            1.0
+                        }
+                    })
+                    .child(icon("chevron.down", look::icon_small, palette().muted))
             },
         ))
         .on_press(move || {
@@ -2507,21 +2573,8 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         ))
 }
 
-/// The effort chosen and how many levels the chosen model has, for the
-/// model pill's bars (the same as the model popup's levels).
-fn effort_level(
-    models: &composer::Models,
-    model: &composer::ModelChoice,
-    options: &sandhill_proto::AgentOptions,
-) -> Option<(usize, usize)> {
-    let levels = models.efforts.len();
-    (levels > 0).then(|| {
-        (
-            super::picker::chosen_level(models, model.id.as_deref(), options.effort.as_deref()),
-            levels,
-        )
-    })
-}
+/// The row of pills is narrow below this: the narrowest AI pane's.
+const NARROW_ROW: f32 = 330.0;
 
 /// The round send button (Juanjose, 2026-11-26; idea B): filled with the
 /// accent once there is something to send, faint while the box is empty,
@@ -2699,11 +2752,7 @@ pub(super) fn selected_model(models: &composer::Models, id: Option<&str>) -> com
                 .models
                 .get(models.start)
                 .cloned()
-                .unwrap_or(composer::ModelChoice {
-                    id: None,
-                    label: "Default".into(),
-                    gone: false,
-                })
+                .unwrap_or_else(|| composer::ModelChoice::new(None, "Default"))
         },
         |id| models.choice(id),
     )

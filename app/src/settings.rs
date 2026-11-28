@@ -855,15 +855,6 @@ pub(crate) fn set_agent_account(
     write_setting("agentAccounts", json!(devices))
 }
 
-pub(crate) fn agent_favourites() -> Vec<String> {
-    serde_json::from_value(read()["favouriteModels"].clone())
-        .unwrap_or_else(|_| vec!["claude:claude-opus-5-5".into()])
-}
-
-pub(crate) fn set_agent_favourites(favourites: &[String]) {
-    write("favouriteModels", json!(favourites));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

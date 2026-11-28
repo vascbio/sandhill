@@ -29,6 +29,10 @@ differs, this wins.
   and only with no document open into the Console (Juanjose, 2026-11-16;
   `docs/design/done/chat-editor-batch-plan.md`). Before, it ran in the
   Console whenever no file was named.
+  A new conversation starts on "Console": its code goes to the Console
+  until "Code File" is picked (Juanjose, 2026-11-27: "Default to send
+  the code to the console, instead of code file."; it started on Code
+  File); a conversation keeps what it was started with.
   A new conversation (Juanjose, 2026-11-14; `docs/design/done/new-conversation-plan.md`)
   shows the agent centred (mark, name, model and account, the project's live
   sessions as chips), then over the message box "Start with" rows that only
@@ -56,54 +60,77 @@ differs, this wins.
   in the composer picker, including Posit Assistant; PA manages models itself.
 
 ## Model and effort pickers
-- The model and effort popup (Juanjose, 2026-11-27: Juanjose's choice of
-  direction B on `docs/design/ui/model-picker/picker-page.html`, built as
-  drawn; it replaced the segmented effort bar and the agents' rail of
-  2026-11-12): it opens from the model pill and from "/model", keeps its
-  380 × 360 points, and shows one list of models beside the chosen model's
-  effort levels. The list has Favorites first, then each turned-on agent
-  under its name and mark, alphabetical, its models in the agent's own
-  order; Sandhill writes no descriptions. The chosen model and level have
-  a check before the name and no tint (the wash is the pointer's and the
-  keyboard's); a star shows only on favourites (filled, muted) and on the
-  row under the pointer or the keyboard; Codex's starting model is marked
-  "Default"; a favourite the agent no longer lists shows its ID, faint,
-  "Not offered now", and can't be picked; the list opens with the chosen
-  model in view. The levels are the ones the agent reports for that model,
-  in its order, whatever their number, each named, with bars rising to the
-  strongest; the picked level's bars are in the text colour, warm when it
-  is the strongest; a model with no levels, or an agent that chooses its
-  own model, says "… sets its own effort." Picking a model keeps the popup
-  open so its levels show; picking a level closes it. Inside a
-  conversation another agent's models are faint under "… needs a new
-  conversation; this one is with …"; Posit Assistant's group says "Posit
-  Assistant chooses its model in its own settings." The account is a row
-  at the foot (the agent's account, its name, ›) opening the agent's
-  accounts in place: the one used checked, "Default for new chats", one
-  signed out faint with "Sign in on Agents", inside a conversation
-  "Switching keeps this conversation: it resumes on the other account.",
-  and Manage Accounts…. Keys, with the caret staying in the message box as
-  with the @ list: ↑↓ within a column, ←→ between the models and the
-  levels, Return on a model picks it and stays open, on a level picks it
-  and closes, Esc closes keeping the pick; Return before any arrow key
-  (the popup opened with the mouse) closes it, as a Mac menu does
-  (Juanjose, 2026-11-27); Tab does nothing; the
-  keyboard's row has the wash and a thin accent ring. It opens with a fade and a grow
-  from 96% from the message box's right end, and the levels fade across in
-  0.12 s when the new model's levels differ; with Reduce Motion everything
-  lands at once. The pill in the message box stays as it was. Juanjose
-  approved the new words with this answer: "Default", "Not offered now",
-  "… needs a new conversation; this one is with …", "… sets its own
-  effort", "Posit Assistant chooses its model in its own settings.",
-  "Switching keeps this conversation: it resumes on the other account."
-  and "Sign in on Agents".
-- Codex's model names are written like their IDs (Juanjose, 2026-11-27):
-  when the only difference between a display name and its ID is a space
-  where the ID has a hyphen (letter case aside), the name shows
-  hyphenated ("GPT-6.1 Terra" for `gpt-6.1-terra` is "GPT-6.1-Terra")
-  wherever Sandhill names the model: the popup, the pill, a new
-  conversation and the context panel. Every other name, and every other
-  agent's, stays exactly as the agent sends it.
+- The model and effort popup (Juanjose, 2026-11-27: built as drawn on
+  `docs/design/ui/model-picker-2/picker-page.html`, after the video he
+  liked, Q-A no stars, Q-B as drawn; it replaced direction B of
+  `docs/design/ui/model-picker/picker-page.html`, the one list of every
+  agent with Favorites first beside the chosen model's levels, built the
+  same morning): it opens from the model pill and from "/model", 420
+  points wide (it was 380 × 360: Codex's six levels' names need it) and
+  as tall as its page, up to 440, its rows then scrolling under the tabs
+  and the levels' names. One page per agent: the turned-on agents are
+  tabs at the top (mark and name, the picked one raised on the sliding
+  pill; when the names don't all fit, the tabs not shown keep only their
+  marks), and it opens on the chosen model's agent. The levels' names
+  stand across the top: every level the agent's models have, lightest
+  first, so opening Older models never moves them (Codex: Low, Medium,
+  High, Extra high, Max, Ultra; Ultra is Codex's own strongest level, not
+  the video's lever, which is left out). Each model is a row: its name,
+  then one dot per level it has in one recessed well (no dot where it
+  lacks a level; one with no levels says "… sets its own effort."). The
+  chosen model's row is filled from the left to its level in its family's
+  colour with a white knob, and its name takes the colour; there is no
+  check and no warm colour at the strongest level. The family colours are
+  the file icons' (`docs/design/ui/icons/build.py`), given out in the
+  agent's order; a family keeps its colour through its versions; a model
+  with no family is grey. Each family shows only its newest version (read
+  from the ID: its numbers are the version, its words the family; 6.10 is
+  newer than 6.9; on a tie the first listed); a model with no family and
+  version always shows; the older ones fold under "Older models · N"
+  (new words, approved with Q-B), which opens in place in the same
+  columns, and a chosen older model keeps its row under it while folded.
+  Claude Code lists no models to Sandhill (it reports only the one in
+  use), so its list is Sandhill's own: Fable 5.2, Opus 5.5, Sonnet 5.5,
+  Haiku 5.5, and nine older (Anthropic's current models, Mythos left
+  out), each with its levels; Codex's are what it lists, each model with
+  its own levels and usual level. Pointing at a dot lights it in its
+  row's colour and brightens its level's name; a click picks that model
+  at that level and the popup stays open (as in the video; picking a
+  level used to close it), the pill changing at once; a click on a name
+  picks it at the level chosen now, or its own when it hasn't that one;
+  dragging along a row picks where the pointer is. Inside a conversation
+  another agent's page is faint under "… needs a new conversation; this
+  one is with …" and has no account row; Posit Assistant's page says
+  "Posit Assistant chooses its model in its own settings." No stars and
+  no "Default" mark on Codex's starting model (Q-A: the favourites are
+  gone). The account row at the foot of the page of the agent in use
+  (its account, its name, ›) opens the accounts in a small menu of its
+  own over the popup, which stays open behind it (Juanjose's note,
+  2026-11-27; they opened in place of the models): the one used checked,
+  "Default for new chats", one signed out faint with "Sign in on
+  Agents", inside a conversation "Switching keeps this conversation: it
+  resumes on the other account.", and Manage Accounts…; choosing an
+  account closes only that menu, and so does Escape. Keys, with the
+  caret staying in the message box as with the @ list: the first arrow
+  rings the chosen model's dot; ↑↓ go between the models, Older models
+  and the account row (↑ from the first model reaches the tabs, where
+  ←→ switch page), the ring keeping its column or taking the nearest the
+  model has; ←→ go along a model's dots, skipping levels it lacks;
+  Return picks the ringed dot and closes (on Older models it opens or
+  folds them, on the account row it opens the accounts); Return before
+  any arrow closes, as a Mac menu does; Escape closes keeping what was
+  clicked; Tab does nothing (they were ↑↓ within a column and ←→ between
+  the models and the levels).
+- Model names are written as Claude's are (Juanjose, 2026-11-27: "use
+  claude's format of model names. For example, Sol 6.2. No "-", no
+  GPT."; it replaced Codex's names written like their IDs, from the same
+  day): the family and the version read from the ID, the maker's first
+  word left out ("Sol 6.2" for `gpt-6.2-sol`, "Terra 6.1", "Opus 5.5",
+  "Flash 3.8" for Antigravity's `gemini-3.8-flash-…`), for every agent
+  whose IDs have both, wherever Sandhill names the model: the popup, the
+  pill, a new conversation and the context panel. A name whose ID has no
+  family and version (an alias, a provider's route such as
+  `anthropic/claude-opus-5-5`) shows as the agent sends it.
 - New conversation starts with Codex (Juanjose, 2026-11-14).
   Welcome → Agents (in Settings) has four tabs, Agents · Skills ·
   Connectors · Usage, beside the device tabs, each the page it was
@@ -129,7 +156,10 @@ differs, this wins.
 - Message box (Juanjose, 2026-11-16; `docs/design/done/composer-plan.md`):
   chips, then the text across the full width, then one row of pills:
   + (opens the @ list), the mode, "Code File/Console", the context ring,
-  the model (the agent's mark, the name and the effort as small bars) and
+  the model (the agent's mark, the model's name with its version, its level
+  in grey words and a chevron that turns up while the popup is open;
+  where the row is too narrow, the family and the level as small bars;
+  Juanjose, 2026-11-27, replacing the short name and the bars) and
   a round send button (a round stop while the agent works). The empty box
   says what @, # and / do (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`), in faint small text directly under

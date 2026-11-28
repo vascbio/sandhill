@@ -193,33 +193,29 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
             .shows("@ Files and variables   # Notebook cells   / Commands and skills   Enter Send")
     );
     assert!(!app.screen().enabled("id:agent-send").unwrap());
-    app.wait_for_within("id:agent-model >> id:agent-effort-ticks", wait)
+    // The model pill: the model's name and its level's (Juanjose,
+    // 2026-11-27); a new conversation's code goes to the Console.
+    app.wait_for_within("id:agent-model >> text:Medium", wait)
+        .unwrap();
+    app.wait_for_within("id:agent-code-target >> text:Console", wait)
         .unwrap();
     app.type_text("id:agent-composer", "x").unwrap();
     app.wait_for_gone("id:agent-box-hint", wait).unwrap();
     assert!(app.screen().enabled("id:agent-send").unwrap());
     app.press_key("backspace").unwrap();
     app.wait_for_within("id:agent-box-hint", wait).unwrap();
-    // The model popup: a level's pick closes it (Juanjose, 2026-11-27).
-    // One press each, also while the model list is still arriving (a
-    // press on the level shown before anything was chosen used to be
-    // passed over).
-    let checked = "id:model-picker-levels >> label:Low >> id:agent-effort-check";
+    // The model popup: a click on a dot picks the model at that level and
+    // keeps it open; the pill changes at once; a second press on the pill
+    // closes it (Juanjose, 2026-11-27).
     app.press("id:agent-model").unwrap();
-    app.wait_for_within("id:agent-model-option", wait).unwrap();
-    app.wait_for_within("id:agent-effort-option", wait).unwrap();
-    app.press("label:Low").unwrap();
-    app.wait_for_gone("id:model-picker", wait).unwrap();
-    app.press("id:agent-model").unwrap();
-    app.wait_for_within(checked, wait).unwrap();
-    app.press("label:Medium").unwrap();
-    app.wait_for_gone("id:model-picker", wait).unwrap();
-    app.press("id:agent-model").unwrap();
-    app.wait_for_within(
-        "id:model-picker-levels >> label:Medium >> id:agent-effort-check",
-        wait,
-    )
-    .unwrap();
+    app.wait_for_within("label:Test Model Low", wait).unwrap();
+    app.press("label:Test Model Low").unwrap();
+    app.wait_for_within("id:agent-model >> text:Low", wait)
+        .unwrap();
+    assert!(app.screen().matches("id:model-picker").unwrap());
+    app.press("label:Test Model Medium").unwrap();
+    app.wait_for_within("id:agent-model >> text:Medium", wait)
+        .unwrap();
     app.press("id:agent-model").unwrap();
     app.wait_for_gone("id:model-picker", wait).unwrap();
 

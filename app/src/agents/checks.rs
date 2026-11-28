@@ -5,12 +5,14 @@
 //!   the model popup (as a click on its pill opens it), closing a popup;
 //! - `kind KIND`: a new conversation with another agent (`claude`, `codex`),
 //!   as picking one of its models in the model popup does;
-//! - `choose KIND ID`: a model row of the open model popup picked (it
-//!   stays open); `favourite KIND:ID`: its star;
+//! - `choose KIND ID [LEVEL]`: a model of the open model popup picked at
+//!   LEVEL (else the level chosen now, or its own), as a click on its dot
+//!   or name does (it stays open); `page KIND`: its agent's tab;
+//!   `older`: the page's Older models opened or folded;
 //! - `key up|down|left|right|return|escape`: a key pressed while the model
 //!   popup is open (the caret in the message box);
 //! - `menu mode|context|account|actions`: a pill's or the header's popup
-//!   (`account`: the model popup's accounts, in place of its models);
+//!   (`account`: the model popup's accounts' menu, over it);
 //! - `draft TEXT`, `attach PATH`, `mention @|#|/QUERY`, `send`;
 //! - `cells …`: the agent's cell work (`agents::cell_ai::check`);
 //! - `trust yes|no`: the pinned folder-trust card's answer;
@@ -51,42 +53,32 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                 return Err(format!("{value} is turned off or paused"));
             }
             a.kind.set(value.to_owned());
-            a.new_options.set(Default::default());
+            a.new_options.set(super::fresh_options());
             a.load_models(wb, value);
         }
         "choose" => {
-            let (kind, id) = value.split_once(' ').ok_or("choose KIND ID")?;
+            let mut words = value.split(' ');
+            let (Some(kind), Some(id)) = (words.next(), words.next()) else {
+                return Err("choose KIND ID [LEVEL]".into());
+            };
             if a.menu.get_untracked() != Some(Menu::Models) {
                 return Err("the model popup isn't open".into());
             }
-            let row = super::picker::view::now(a)
-                .lines
-                .into_iter()
-                .find_map(|line| match line {
-                    super::picker::Line::Model(row)
-                        if !row.in_favourites
-                            && row.kind == kind
-                            && row.id.as_deref() == Some(id) =>
-                    {
-                        Some(row)
-                    }
-                    _ => None,
-                })
+            let (row, carried) = super::picker::view::row_of(a, kind, id)
                 .ok_or_else(|| format!("the popup has no {kind} model {id}"))?;
             if !row.usable {
                 return Err(format!("{id} can't be picked here"));
             }
-            a.pick_model(wb, &row);
+            let level = words.next().map(str::to_owned).or(carried);
+            a.pick(wb, &row, level, false);
         }
-        "favourite" => {
-            if !value.contains(':') {
-                return Err("favourite KIND:ID".into());
+        "page" => {
+            if a.menu.get_untracked() != Some(Menu::Models) {
+                return Err("the model popup isn't open".into());
             }
-            a.favourites.update(|list| {
-                super::picker::toggle_favourite(list, value);
-                crate::settings::set_agent_favourites(list);
-            });
+            a.show_page(wb, value.to_owned());
         }
+        "older" => a.toggle_older(),
         "key" => {
             if a.menu.get_untracked() != Some(Menu::Models) {
                 return Err("the model popup isn't open".into());

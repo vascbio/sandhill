@@ -81,8 +81,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   24 high at the default size (growing with General's size), 14-point
   muted icons, shortcuts faint at the right, a 1-point line between
   groups and group names in small semibold muted text. A picked item is
-  tinted neutrally with its check in the text colour (in the model popup
-  the check alone: its wash is the pointer's and the keyboard's; Juanjose,
+  tinted neutrally with its check in the text colour (the model popup
+  marks the chosen model with its family's colour alone, filled to its
+  level, as the file icons' colours say their family; Juanjose,
   2026-11-27, `agents.md`); the accent is for the one main button, focus
   and links. Menus the Mac draws stay as
   macOS draws them. The Console's, a notebook's and project settings'
@@ -130,9 +131,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   icon buttons (2026-11-26; `look::icon_button`): muted at rest; the text
   colour on an 8% wash when pointed at, 14% when pressed; on (a toggle
   on, its menu open) the text colour on 10%, 14% pointed at; picked (a
-  favourite's star, a chosen item's check) the text colour alone (the
-  model popup's favourite stars are filled and muted; Juanjose,
-  2026-11-27, `agents.md`);
+  chosen item's check) the text colour alone (the model popup's stars
+  went with its favourites, Juanjose, 2026-11-27);
   disabled faint, with no wash and no presses (`look::Off::off_when`; it
   was four opacities, and some still took presses). The accent is never
   an icon's colour (Wrap and the picture's hand tool were accent).
@@ -275,7 +275,12 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   completion list, the signature hint and the hover box, which follow
   typing or the pointer, don't move); cards fade and rise 4 points;
   notices slide up 8 points; a turn's steps and a step's details fold and
-  unfold smoothly. Closing doesn't fade yet (the plan's 0.12 s fade out
+  unfold smoothly. In the model popup (Juanjose, 2026-11-27) a pick's
+  fill and knob slide on the soft spring, the old fill shrinking back as
+  the new one grows from the left; the chosen fill pours in as it opens;
+  Older models unfold smoothly; the pill's words fade across and its
+  chevron turns up while it is open (the levels' 0.12 s fade across is
+  gone). Closing doesn't fade yet (the plan's 0.12 s fade out
   is not built). Numbers don't count up, nothing
   loops but a working spinner, menus the Mac draws itself are left
   alone, and with the Mac's Reduce Motion on everything lands at once.

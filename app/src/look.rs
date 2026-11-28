@@ -509,7 +509,7 @@ pub fn both(light: u32, dark: u32) -> AdaptiveColor {
     AdaptiveColor::new(hex(light), hex(dark))
 }
 
-fn both_a(light: u32, la: f32, dark: u32, da: f32) -> AdaptiveColor {
+pub fn both_a(light: u32, la: f32, dark: u32, da: f32) -> AdaptiveColor {
     AdaptiveColor::new(hex(light).alpha(la), hex(dark).alpha(da))
 }
 
@@ -881,7 +881,7 @@ pub fn capsule_divider() -> View {
 
 /// The picked tab's lift: a hairline and a soft shadow in light, one
 /// shadow in dark.
-fn raise<S: Styled>(v: S) -> S {
+pub fn raise<S: Styled>(v: S) -> S {
     let black = hex(0x0A0A0A);
     v.shadow([
         layer(black.alpha(0.06), 0.0, 0.0, 0.5, false),

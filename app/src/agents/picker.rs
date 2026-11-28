@@ -1,24 +1,25 @@
 //! The model and effort popup that opens from the model pill in the AI
-//! pane's message box (Juanjose, 2026-11-27: direction B of
-//! `docs/design/ui/model-picker/picker-page.html`). One list of models,
-//! Favorites first and then each agent under its name, its models in the
-//! agent's own order; beside it the chosen model's effort levels, each
-//! named, with bars that rise to the strongest. Picking a model keeps the
-//! popup open so its levels show; picking a level closes it. The account
-//! is a row at the foot that opens the accounts in place.
+//! pane's message box (Juanjose, 2026-11-27: built as drawn on
+//! `docs/design/ui/model-picker-2/picker-page.html`, after the video he
+//! liked, with no stars and the accounts in a menu of their own). One page
+//! per agent, the agents' tabs at the top; the levels' names across the
+//! top and each model a row of dots under them, the chosen one filled in
+//! its family's colour up to its level. Each family shows its newest
+//! version; the older ones fold under "Older models". A click picks a
+//! model and a level and keeps the popup open; Return picks and closes.
 //!
-//! This file works out what the popup lists and what its keys do;
-//! `picker/view.rs` draws it.
+//! This file works out each page and what the keys do; `picker/view.rs`
+//! draws it.
 
 use sandhill_proto::AgentAccount;
 
-use super::composer::{ModelChoice, Models};
+use super::composer::{Family, ModelChoice, Models, family_of};
 
 #[cfg(test)]
 mod tests;
 pub(super) mod view;
 
-/// An agent that chooses its model itself, in its own settings: the popup
+/// An agent that chooses its model itself, in its own settings: its page
 /// lists none of its models and says so (Posit Assistant, when it returns).
 pub(super) fn chooses_own_model(kind: &str) -> bool {
     kind == "posit"
@@ -27,15 +28,51 @@ pub(super) fn chooses_own_model(kind: &str) -> bool {
 /// The popup's own state while it is open.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct State {
-    /// The accounts, shown in place of the models.
+    /// The agent whose page shows; `None`: the chosen model's.
+    pub page: Option<String>,
+    /// The agents whose Older models are open.
+    pub older: Vec<String>,
+    /// The chosen model as the popup opened, when it was an older one: its
+    /// row stays under Older models while the popup is open.
+    pub pinned: Option<String>,
+    /// The accounts' menu, over the popup.
     pub accounts: bool,
     /// Where the keyboard is: nowhere until a key is pressed, unless the
     /// popup came from "/model".
-    pub keys: Option<Keys>,
+    pub ring: Option<Ring>,
+    /// The chosen fill has poured in, once, as the popup opened.
+    pub poured: bool,
 }
 
-/// An agent the popup lists: its kind, its name and its models (with the
-/// levels of the model asked about).
+/// Where the keyboard's ring is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Ring {
+    /// The agents' tabs: ←→ switch page.
+    Tabs,
+    /// A model's dot, in the page's column `column`.
+    Dot {
+        id: Option<String>,
+        column: usize,
+    },
+    /// A model with no levels.
+    Row(Option<String>),
+    Older,
+    Account,
+}
+
+impl Ring {
+    /// The same stop, whatever its column.
+    fn same_stop(&self, other: &Ring) -> bool {
+        match (self, other) {
+            (Ring::Dot { id: a, .. }, Ring::Dot { id: b, .. }) | (Ring::Row(a), Ring::Row(b)) => {
+                a == b
+            }
+            (a, b) => a == b,
+        }
+    }
+}
+
+/// An agent the popup has a page for: its kind, its name and its models.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Offer {
     pub kind: String,
@@ -43,272 +80,267 @@ pub(super) struct Offer {
     pub models: Models,
 }
 
-/// What the models column is made from.
-pub(super) struct Lists<'a> {
-    /// The agents turned on, in the popup's order (alphabetical).
-    pub agents: &'a [Offer],
-    /// "kind:id", in the order they were starred.
-    pub favourites: &'a [String],
-    /// The agent of the conversation open, if one is: another agent's
-    /// models need a new conversation.
-    pub conversation: Option<&'a str>,
-    /// The agent and model chosen now (`None`: the agent's own default).
-    pub chosen: (&'a str, Option<&'a str>),
-}
-
-/// One line of the models column.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Line {
-    /// A group's name: Favorites (no agent), or an agent's, with its mark.
-    Heading {
-        kind: Option<String>,
-        name: String,
-    },
-    /// A sentence under an agent's name.
-    Note(String),
-    Model(Row),
-}
-
-/// A model's row.
+/// A model's row on its page.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Row {
-    /// In Favorites (led by the agent's mark), not under its agent.
-    pub in_favourites: bool,
     pub kind: String,
     pub id: Option<String>,
     pub name: String,
-    /// The model chosen now: the check before its name.
+    /// Its levels, lowest first (none: it sets its own).
+    pub levels: Vec<String>,
+    /// The level it starts with.
+    pub usual: Option<String>,
+    /// The model chosen now.
     pub chosen: bool,
-    /// Starred: its star shows, filled.
-    pub favourite: bool,
-    /// Can be picked: offered now, and not another agent's while a
-    /// conversation is open.
+    /// The page's column its fill reaches, when it is chosen.
+    pub level: Option<usize>,
+    /// Its family's colour, in the order the agent lists its families
+    /// (`None`: no family, grey).
+    pub colour: Option<usize>,
+    /// Can be picked: offered now, and the conversation's agent's.
     pub usable: bool,
-    /// "Not offered now": the agent's list is in and doesn't have it.
+    /// "Not offered now": a conversation's model the agent no longer lists.
     pub gone: bool,
-    /// "Default": the model Codex starts with.
-    pub default: bool,
 }
 
 impl Row {
-    /// Where the keyboard is while on this row.
-    pub fn at(&self) -> At {
-        At {
-            in_favourites: self.in_favourites,
-            kind: self.kind.clone(),
-            id: self.id.clone(),
-        }
-    }
-
-    /// What picking it chooses.
-    pub fn choice(&self) -> ModelChoice {
-        ModelChoice {
-            id: self.id.clone(),
-            label: self.name.clone(),
-            gone: self.gone,
-        }
-    }
-
-    /// Its favourite's key, "kind:id"; a model with no ID (an agent's
-    /// default while its list loads) has no star.
-    pub fn favourite_key(&self) -> Option<String> {
-        self.id.as_ref().map(|id| format!("{}:{id}", self.kind))
+    /// Whether it has the level of the page's column `column`.
+    pub fn has(&self, columns: &[String], column: usize) -> bool {
+        columns.get(column).is_some_and(|c| self.levels.contains(c))
     }
 }
 
-/// The models column: Favorites (when there are any), then each agent under
-/// its name, in its own order. Inside a conversation another agent's models
-/// are faint, under a line saying why.
-pub(super) fn lines(lists: &Lists) -> Vec<Line> {
-    let open_to = |kind: &str| lists.conversation.is_none_or(|open| open == kind);
-    // Nothing picked: the model the agent starts with.
-    let chosen = |kind: &str, models: &Models, id: Option<&str>| {
-        let picked = lists.chosen.1.map(str::to_owned).or_else(|| {
-            models
-                .models
-                .get(models.start)
-                .and_then(|model| model.id.clone())
-        });
-        kind == lists.chosen.0 && models.same_model(id, picked.as_deref())
-    };
-    let mut out = Vec::new();
-    let mut starred: Vec<Row> = Vec::new();
-    for key in lists.favourites {
-        let Some((kind, id)) = key.split_once(':') else {
-            continue;
-        };
-        let Some(offer) = lists.agents.iter().find(|a| a.kind == kind) else {
-            continue;
-        };
-        if chooses_own_model(kind)
-            || starred
-                .iter()
-                .any(|row| row.kind == kind && row.id.as_deref() == Some(id))
-        {
-            continue;
-        }
-        let choice = offer.models.choice(id);
-        starred.push(Row {
-            in_favourites: true,
-            kind: kind.to_owned(),
-            id: Some(id.to_owned()),
-            name: choice.label,
-            chosen: chosen(kind, &offer.models, Some(id)),
-            favourite: true,
-            usable: open_to(kind) && !choice.gone,
-            gone: choice.gone,
-            default: false,
-        });
-    }
-    if !starred.is_empty() {
-        out.push(Line::Heading {
-            kind: None,
-            name: "Favorites".into(),
-        });
-        out.extend(starred.into_iter().map(Line::Model));
-    }
-    for offer in lists.agents {
-        out.push(Line::Heading {
-            kind: Some(offer.kind.clone()),
-            name: offer.name.clone(),
-        });
-        if let Some(open) = lists.conversation.filter(|open| *open != offer.kind) {
-            let with = super::kind_of(open).map_or(open, |k| k.name);
-            out.push(Line::Note(format!(
-                "{} needs a new conversation; this one is with {with}.",
-                offer.name
-            )));
-        }
-        if chooses_own_model(&offer.kind) {
-            out.push(Line::Note(format!(
-                "{} chooses its model in its own settings.",
-                offer.name
-            )));
-            continue;
-        }
-        let models = &offer.models;
-        for (i, model) in models.models.iter().enumerate() {
-            let key = model.id.as_ref().map(|id| format!("{}:{id}", offer.kind));
-            out.push(Line::Model(Row {
-                in_favourites: false,
-                kind: offer.kind.clone(),
-                id: model.id.clone(),
-                name: model.label.clone(),
-                chosen: chosen(&offer.kind, models, model.id.as_deref()),
-                favourite: key.is_some_and(|key| lists.favourites.contains(&key)),
-                usable: open_to(&offer.kind) && !model.gone,
-                gone: model.gone,
-                // Codex says which model it starts with; Claude Code's
-                // start is Sandhill's own.
-                default: offer.kind == "codex" && models.listed && i == models.start,
-            }));
-        }
-    }
-    out
+/// One agent's page.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Page {
+    pub kind: String,
+    pub name: String,
+    /// Why its models can't be picked here, or that it chooses its own.
+    pub note: Option<String>,
+    /// The levels' names across the top: every level its models have,
+    /// lowest first, so opening Older models never moves them.
+    pub columns: Vec<String>,
+    /// The newest model of each family, and every model with no family.
+    pub newest: Vec<Row>,
+    /// The older models that show: all of them with Older models open,
+    /// else only the chosen one.
+    pub older: Vec<Row>,
+    /// How many older models there are.
+    pub older_count: usize,
+    pub older_open: bool,
+    /// The chosen model's level, which a click on another model's name (or
+    /// the keyboard's first step onto it) keeps when that model has it.
+    pub effort: Option<String>,
 }
 
-/// The rows the keyboard goes through: the models that can be picked.
-fn usable(lines: &[Line]) -> Vec<&Row> {
-    lines
+impl Page {
+    /// Every row shown, top to bottom.
+    pub fn rows(&self) -> impl Iterator<Item = &Row> {
+        self.newest.iter().chain(&self.older)
+    }
+
+    /// The row of model `id`.
+    pub fn row(&self, id: &Option<String>) -> Option<&Row> {
+        self.rows().find(|row| &row.id == id)
+    }
+}
+
+/// What a page is made from.
+pub(super) struct Ask<'a> {
+    pub offer: &'a Offer,
+    /// The agent, model and level chosen now (model `None`: the agent's
+    /// own; level `None`: the model's own).
+    pub chosen: (&'a str, Option<&'a str>, Option<&'a str>),
+    /// The agent of the conversation open, if one is: another agent's
+    /// models need a new conversation.
+    pub conversation: Option<&'a str>,
+    pub older_open: bool,
+    /// The older model that keeps its row while Older models is folded.
+    pub pinned: Option<&'a str>,
+}
+
+/// The levels in their order, lightest first; a name Sandhill doesn't know
+/// goes after them, in the agent's order.
+const ORDER: [&str; 8] = [
+    "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
+];
+
+/// The page's columns: every level of `models`, lowest first.
+pub(super) fn columns(models: &Models) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for level in models.models.iter().flat_map(|m| &m.efforts) {
+        if !seen.contains(level) {
+            seen.push(level.clone());
+        }
+    }
+    seen.sort_by_key(|level| ORDER.iter().position(|o| o == level).unwrap_or(ORDER.len()));
+    seen
+}
+
+/// Which of `models` are the newest of their family: the highest version
+/// (the first listed on a tie), and every model with no family (an alias,
+/// a model with no version), which always shows.
+pub(super) fn newest(kind: &str, models: &[ModelChoice]) -> Vec<bool> {
+    let families: Vec<Option<Family>> = models
         .iter()
-        .filter_map(|line| match line {
-            Line::Model(row) if row.usable => Some(row),
-            _ => None,
+        .map(|m| m.id.as_deref().and_then(|id| family_of(kind, id)))
+        .collect();
+    families
+        .iter()
+        .enumerate()
+        .map(|(i, family)| {
+            let Some(f) = family else { return true };
+            !families.iter().enumerate().any(|(j, other)| {
+                other.as_ref().is_some_and(|g| {
+                    j != i && g.key == f.key && (g.newer_than(f) || (j < i && !f.newer_than(g)))
+                })
+            })
         })
         .collect()
 }
 
-/// The chosen model's row (its Favorites row when it is starred).
-pub(super) fn chosen_row(lines: &[Line]) -> Option<&Row> {
-    lines.iter().find_map(|line| match line {
-        Line::Model(row) if row.chosen => Some(row),
-        _ => None,
-    })
-}
-
-/// The levels column: the chosen model's levels, or why there are none.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(super) enum Levels {
-    /// "Codex sets its own effort.": a model with no levels, or an agent
-    /// that chooses its own model.
-    Own(String),
-    /// The levels as the agent lists them, lowest first, and the chosen one.
-    List { levels: Vec<String>, chosen: usize },
-}
-
-impl Levels {
-    /// How many there are.
-    pub fn len(&self) -> usize {
-        match self {
-            Levels::Own(_) => 0,
-            Levels::List { levels, .. } => levels.len(),
-        }
-    }
-
-    /// The chosen level, when there are levels.
-    pub fn chosen(&self) -> Option<usize> {
-        match self {
-            Levels::Own(_) => None,
-            Levels::List { chosen, .. } => Some(*chosen),
-        }
-    }
-
-    /// What the column shows, apart from which level is chosen: a change of
-    /// it fades the column across.
-    pub fn set(&self) -> Result<Vec<String>, String> {
-        match self {
-            Levels::Own(line) => Err(line.clone()),
-            Levels::List { levels, .. } => Ok(levels.clone()),
-        }
-    }
-}
-
-/// The chosen model's levels: the ones `offer` lists for it, in its order,
-/// whatever their number.
-pub(super) fn levels(offer: &Offer, model: Option<&str>, effort: Option<&str>) -> Levels {
-    if chooses_own_model(&offer.kind) || offer.models.efforts.is_empty() {
-        return Levels::Own(format!("{} sets its own effort.", offer.name));
-    }
-    Levels::List {
-        levels: offer.models.efforts.clone(),
-        chosen: chosen_level(&offer.models, model, effort),
-    }
-}
-
-/// Which level is chosen: the one the model's ID carries, else the one
-/// picked, else the model's own; the first while none of them is listed.
-/// The pill's bars show the same.
-pub(super) fn chosen_level(models: &Models, model: Option<&str>, effort: Option<&str>) -> usize {
-    let chosen = models
-        .variant_effort(model)
-        .or(effort)
-        .unwrap_or(&models.recommended);
+/// Each model's family colour: its family's place among the agent's
+/// families, in the order it lists them (`None`: no family).
+pub(super) fn colours(kind: &str, models: &[ModelChoice]) -> Vec<Option<usize>> {
+    let mut keys: Vec<String> = Vec::new();
     models
-        .efforts
         .iter()
-        .position(|level| level == chosen)
-        .unwrap_or(0)
+        .map(|m| {
+            let family = m.id.as_deref().and_then(|id| family_of(kind, id))?;
+            Some(
+                keys.iter()
+                    .position(|k| *k == family.key)
+                    .unwrap_or_else(|| {
+                        keys.push(family.key);
+                        keys.len() - 1
+                    }),
+            )
+        })
+        .collect()
 }
 
-/// Whether picking `level` changes anything: only when it isn't the level
-/// already picked. The one shown without a pick (the model's own, or the
-/// first while the list loads) counts, so picking it records it: before,
-/// picking "Low" while the list loaded did nothing, and "Medium" showed
-/// once it arrived.
-pub(super) fn level_pick_counts(picked: Option<&str>, level: &str) -> bool {
-    picked != Some(level)
+/// The level a model shows chosen: the one its ID carries (an Antigravity
+/// sibling's), else the one picked when it has it, else its own, else its
+/// first; none when it has no levels. The pill shows the same.
+pub(super) fn level_of(
+    models: &Models,
+    model: &ModelChoice,
+    picked: Option<&str>,
+) -> Option<String> {
+    if model.efforts.is_empty() {
+        return None;
+    }
+    let has = |level: &str| model.efforts.iter().any(|e| e == level);
+    models
+        .variant_effort(model.id.as_deref())
+        .filter(|level| has(level))
+        .or(picked.filter(|level| has(level)))
+        .or(model.usual.as_deref().filter(|level| has(level)))
+        .map(str::to_owned)
+        .or_else(|| model.efforts.first().cloned())
 }
 
-/// The rising bars' heights, 5 points up to 11.
+/// The level a pick of `row` by its name, or the keyboard's step onto it,
+/// takes: `effort` (the chosen model's level) when it has it, else its own.
+pub(super) fn carried(row: &Row, effort: Option<&str>) -> Option<String> {
+    let has = |level: &str| row.levels.iter().any(|l| l == level);
+    effort
+        .filter(|level| has(level))
+        .or(row.usual.as_deref().filter(|level| has(level)))
+        .map(str::to_owned)
+        .or_else(|| row.levels.first().cloned())
+}
+
+/// The page `ask` describes.
+pub(super) fn page(ask: &Ask) -> Page {
+    let offer = ask.offer;
+    let kind = offer.kind.as_str();
+    let models = &offer.models;
+    let open_here = ask.conversation.is_none_or(|open| open == kind);
+    let note = if !open_here {
+        let open = ask.conversation.unwrap_or_default();
+        let with = super::kind_of(open).map_or(open, |k| k.name);
+        Some(format!(
+            "{} needs a new conversation; this one is with {with}.",
+            offer.name
+        ))
+    } else if chooses_own_model(kind) {
+        Some(format!(
+            "{} chooses its model in its own settings.",
+            offer.name
+        ))
+    } else {
+        None
+    };
+    let mut out = Page {
+        kind: kind.to_owned(),
+        name: offer.name.clone(),
+        note,
+        columns: Vec::new(),
+        newest: Vec::new(),
+        older: Vec::new(),
+        older_count: 0,
+        older_open: ask.older_open,
+        effort: None,
+    };
+    if chooses_own_model(kind) {
+        return out;
+    }
+    out.columns = columns(models);
+    // Nothing picked: the model the agent starts with.
+    let picked = ask.chosen.1.map(str::to_owned).or_else(|| {
+        models
+            .models
+            .get(models.start)
+            .and_then(|model| model.id.clone())
+    });
+    let newest = newest(kind, &models.models);
+    let colours = colours(kind, &models.models);
+    for (i, model) in models.models.iter().enumerate() {
+        let chosen =
+            kind == ask.chosen.0 && models.same_model(model.id.as_deref(), picked.as_deref());
+        let level = chosen
+            .then(|| level_of(models, model, ask.chosen.2))
+            .flatten();
+        if chosen {
+            out.effort = level.clone();
+        }
+        let row = Row {
+            kind: kind.to_owned(),
+            id: model.id.clone(),
+            name: model.label.clone(),
+            levels: model.efforts.clone(),
+            usual: model.usual.clone(),
+            chosen,
+            level: level.and_then(|level| out.columns.iter().position(|c| *c == level)),
+            colour: colours[i],
+            usable: open_here && !model.gone,
+            gone: model.gone,
+        };
+        if newest[i] {
+            out.newest.push(row);
+        } else {
+            out.older_count += 1;
+            if ask.older_open
+                || row.chosen
+                || model.id.as_deref() == ask.pinned.filter(|_| open_here)
+            {
+                out.older.push(row);
+            }
+        }
+    }
+    if out.effort.is_none() && kind == ask.chosen.0 {
+        out.effort = ask.chosen.2.map(str::to_owned);
+    }
+    out
+}
+
+/// The rising bars' heights, 5 points up to 11 (the pill's level where its
+/// words don't fit).
 pub(super) fn bar_heights(levels: usize) -> Vec<f32> {
     (0..levels)
         .map(|i| (5.0 + 6.0 * i as f32 / (levels.max(2) - 1) as f32).round())
         .collect()
-}
-
-/// Whether a level row's bars are warm: the strongest level, picked.
-pub(super) fn warm(level: usize, levels: usize, chosen: usize) -> bool {
-    levels > 1 && level + 1 == levels && level == chosen
 }
 
 /// A key the popup takes while it is open; the caret stays in the message
@@ -338,162 +370,220 @@ impl Key {
     }
 }
 
-/// The column the keyboard is in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(super) enum Column {
-    #[default]
-    Models,
-    Levels,
-}
-
-/// A model row's place, whatever else about it changes.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
-pub(super) struct At {
-    pub in_favourites: bool,
-    pub kind: String,
-    pub id: Option<String>,
-}
-
-/// Where the keyboard is, shown as a wash and a ring.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Keys {
-    pub column: Column,
-    /// The model row; `None` is the chosen model's.
-    pub model: Option<At>,
-    /// The level; `None` is the chosen one.
-    pub level: Option<usize>,
-}
-
-impl Keys {
-    /// On the chosen model, as the popup opens from "/model".
-    pub fn on_chosen() -> Keys {
-        Keys::default()
-    }
-
-    /// The model row the ring is on, in the models column.
-    pub fn model_row<'a>(&self, lines: &'a [Line]) -> Option<&'a Row> {
-        if self.column != Column::Models {
-            return None;
-        }
-        match &self.model {
-            Some(at) => usable(lines).into_iter().find(|row| &row.at() == at),
-            None => chosen_row(lines).filter(|row| row.usable),
-        }
-    }
-
-    /// The level the ring is on, in the levels column.
-    pub fn level_row(&self, levels: &Levels) -> Option<usize> {
-        let count = levels.len();
-        (self.column == Column::Levels && count > 0)
-            .then(|| self.level.or(levels.chosen()).unwrap_or(0).min(count - 1))
-    }
-}
-
 /// What a key does besides moving the ring.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Act {
     Nothing,
-    /// Pick this model; the popup stays open with its levels.
-    Model(Row),
-    /// Pick this level; the popup closes.
-    Level(usize),
+    /// Pick this model at this level (`None`: it has none); `close`, as
+    /// Return's pick does.
+    Pick {
+        row: Row,
+        level: Option<String>,
+        close: bool,
+    },
+    /// Show this agent's page.
+    Page(String),
+    /// Open or fold Older models.
+    Older,
+    /// Open the accounts' menu.
+    Accounts,
     /// Close, keeping what was picked.
     Close,
 }
 
-/// `key` pressed with the ring at `keys` (`None`: not shown yet): ↑↓ move
-/// within a column (round), ←→ go between the models and the levels,
-/// Return picks (with no ring yet it closes), Escape closes. The ring
-/// shows from the first key; it starts on the chosen model.
-pub(super) fn press(
-    keys: Option<&Keys>,
-    key: Key,
-    lines: &[Line],
-    levels: &Levels,
-) -> (Option<Keys>, Act) {
-    let kept = keys.cloned();
-    if key == Key::Escape {
-        return (kept, Act::Close);
+/// The ring's stops, top to bottom: the tabs (with more than one agent),
+/// the models that can be picked, Older models, the older ones shown and
+/// the account row. A page whose models can't be picked has the tabs only.
+fn stops(page: &Page, tabs: bool, account: bool) -> Vec<Ring> {
+    let mut out = Vec::new();
+    if tabs {
+        out.push(Ring::Tabs);
     }
-    let rows = usable(lines);
-    let count = levels.len();
-    let in_levels = keys.is_some_and(|k| k.column == Column::Levels) && count > 0;
-    if in_levels {
-        let k = keys.expect("in the levels column");
-        let at = k.level_row(levels).unwrap_or(0);
-        return match key {
-            Key::Up | Key::Down => {
-                let level = if key == Key::Down {
-                    (at + 1) % count
-                } else {
-                    (at + count - 1) % count
-                };
-                (
-                    Some(Keys {
-                        level: Some(level),
-                        ..k.clone()
-                    }),
-                    Act::Nothing,
-                )
+    if page.note.is_some() {
+        return out;
+    }
+    let stop = |row: &Row| {
+        if row.levels.is_empty() {
+            Ring::Row(row.id.clone())
+        } else {
+            Ring::Dot {
+                id: row.id.clone(),
+                column: 0,
             }
-            Key::Left => (
-                Some(Keys {
-                    column: Column::Models,
-                    ..k.clone()
-                }),
-                Act::Nothing,
-            ),
-            Key::Return => (kept, Act::Level(at)),
-            Key::Right | Key::Escape => (kept, Act::Nothing),
-        };
-    }
-    // In the models column (or not shown yet).
-    let here = keys
-        .and_then(|k| k.model.clone())
-        .or_else(|| chosen_row(lines).map(Row::at));
-    let index = here
-        .as_ref()
-        .and_then(|at| rows.iter().position(|row| &row.at() == at));
-    let model = keys.and_then(|k| k.model.clone());
-    match key {
-        Key::Up | Key::Down if !rows.is_empty() => {
-            let next = match (index, key == Key::Down) {
-                (Some(i), true) => (i + 1) % rows.len(),
-                (Some(i), false) => (i + rows.len() - 1) % rows.len(),
-                (None, true) => 0,
-                (None, false) => rows.len() - 1,
-            };
-            (
-                Some(Keys {
-                    column: Column::Models,
-                    model: Some(rows[next].at()),
-                    level: None,
-                }),
-                Act::Nothing,
-            )
         }
-        Key::Right if count > 0 => (
-            Some(Keys {
-                column: Column::Levels,
-                model,
-                level: None,
-            }),
-            Act::Nothing,
-        ),
-        // The ring shows where it is, on the chosen model at first.
-        Key::Left if keys.is_none() => (Some(Keys::on_chosen()), Act::Nothing),
-        Key::Return => match keys.and_then(|k| k.model_row(lines)) {
-            Some(row) => (kept, Act::Model(row.clone())),
-            // Nothing under the keyboard yet: it closes, as a Mac menu
-            // opened with the pointer does.
-            None if keys.is_none() => (kept, Act::Close),
-            None => (kept, Act::Nothing),
-        },
-        _ => (kept, Act::Nothing),
+    };
+    out.extend(page.newest.iter().filter(|r| r.usable).map(stop));
+    if page.older_count > 0 {
+        out.push(Ring::Older);
+    }
+    out.extend(page.older.iter().filter(|r| r.usable).map(stop));
+    if account {
+        out.push(Ring::Account);
+    }
+    out
+}
+
+/// The ring on `stop`, coming from `from`: on a model's dot it keeps the
+/// column it was in, or takes the nearest one the model has (the lighter
+/// on a tie); from elsewhere, the chosen level when the model has it, else
+/// its own.
+fn enter(stop: &Ring, from: Option<&Ring>, page: &Page) -> Ring {
+    let Ring::Dot { id, .. } = stop else {
+        return stop.clone();
+    };
+    let Some(row) = page.row(id) else {
+        return stop.clone();
+    };
+    let want = match from {
+        Some(Ring::Dot { column, .. }) => *column,
+        _ => {
+            let level = if row.chosen {
+                row.level.and_then(|c| page.columns.get(c).cloned())
+            } else {
+                carried(row, page.effort.as_deref())
+            };
+            level
+                .and_then(|level| page.columns.iter().position(|c| *c == level))
+                .unwrap_or(0)
+        }
+    };
+    let column = (0..page.columns.len())
+        .filter(|c| row.has(&page.columns, *c))
+        .min_by_key(|c| (c.abs_diff(want), *c))
+        .unwrap_or(0);
+    Ring::Dot {
+        id: id.clone(),
+        column,
     }
 }
 
-/// An account the account row opens, in place of the models.
+/// `key` pressed with the ring at `ring` (`None`: not shown yet) on `page`;
+/// `tabs` are the agents' tabs in order, `account` whether the page has
+/// its account row. ↑↓ go between the stops, ←→ along a model's dots
+/// (skipping levels it doesn't have) or between the tabs; Return picks
+/// the ringed dot and closes (before any arrow, as a Mac menu opened with
+/// the pointer does, it only closes); Escape closes.
+pub(super) fn press(
+    ring: Option<&Ring>,
+    key: Key,
+    page: &Page,
+    tabs: &[String],
+    account: bool,
+) -> (Option<Ring>, Act) {
+    let kept = ring.cloned();
+    if key == Key::Escape {
+        return (kept, Act::Close);
+    }
+    let stops = stops(page, tabs.len() > 1, account);
+    let Some(at) = ring else {
+        if key == Key::Return {
+            return (None, Act::Close);
+        }
+        // The first arrow shows the ring, on the chosen model.
+        let first = stops
+            .iter()
+            .find(|s| match s {
+                Ring::Dot { id, .. } | Ring::Row(id) => page.row(id).is_some_and(|r| r.chosen),
+                _ => false,
+            })
+            .or_else(|| {
+                stops
+                    .iter()
+                    .find(|s| matches!(s, Ring::Dot { .. } | Ring::Row(_)))
+            })
+            .or(stops.first());
+        return (first.map(|s| enter(s, None, page)), Act::Nothing);
+    };
+    let index = stops.iter().position(|s| s.same_stop(at));
+    match key {
+        Key::Up | Key::Down => {
+            let next = match index {
+                Some(i) if key == Key::Down => stops.get(i + 1),
+                Some(i) => i.checked_sub(1).and_then(|i| stops.get(i)),
+                None => stops.first(),
+            };
+            match next {
+                Some(stop) => (Some(enter(stop, Some(at), page)), Act::Nothing),
+                None => (kept, Act::Nothing),
+            }
+        }
+        Key::Left | Key::Right => {
+            let right = key == Key::Right;
+            match at {
+                Ring::Tabs => {
+                    let here = tabs.iter().position(|k| *k == page.kind);
+                    let next = here
+                        .and_then(|h| {
+                            if right {
+                                h.checked_add(1)
+                            } else {
+                                h.checked_sub(1)
+                            }
+                        })
+                        .and_then(|n| tabs.get(n));
+                    match next {
+                        Some(kind) => (kept, Act::Page(kind.clone())),
+                        None => (kept, Act::Nothing),
+                    }
+                }
+                Ring::Dot { id, column } => {
+                    let Some(row) = page.row(id) else {
+                        return (kept, Act::Nothing);
+                    };
+                    let next = if right {
+                        (column + 1..page.columns.len()).find(|c| row.has(&page.columns, *c))
+                    } else {
+                        (0..*column).rev().find(|c| row.has(&page.columns, *c))
+                    };
+                    match next {
+                        Some(column) => (
+                            Some(Ring::Dot {
+                                id: id.clone(),
+                                column,
+                            }),
+                            Act::Nothing,
+                        ),
+                        None => (kept, Act::Nothing),
+                    }
+                }
+                _ => (kept, Act::Nothing),
+            }
+        }
+        Key::Return => match at {
+            Ring::Dot { id, column } => match page.row(id).filter(|r| r.usable) {
+                Some(row) => (
+                    kept,
+                    Act::Pick {
+                        row: row.clone(),
+                        level: page.columns.get(*column).cloned(),
+                        close: true,
+                    },
+                ),
+                None => (kept, Act::Nothing),
+            },
+            Ring::Row(id) => match page.row(id).filter(|r| r.usable) {
+                Some(row) => (
+                    kept,
+                    Act::Pick {
+                        row: row.clone(),
+                        level: None,
+                        close: true,
+                    },
+                ),
+                None => (kept, Act::Nothing),
+            },
+            Ring::Older => (kept, Act::Older),
+            Ring::Account => (kept, Act::Accounts),
+            Ring::Tabs => match stops.get(1) {
+                Some(stop) => (Some(enter(stop, Some(at), page)), Act::Nothing),
+                None => (kept, Act::Nothing),
+            },
+        },
+        Key::Escape => (kept, Act::Close),
+    }
+}
+
+/// An account in the accounts' menu.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct AccountRow {
     pub account: AgentAccount,
@@ -534,13 +624,4 @@ pub(super) fn account_line(agent: &str, rows: &[AccountRow]) -> Option<(String, 
         .or_else(|| rows.iter().find(|row| row.for_new_chats))
         .or_else(|| rows.first())?;
     Some((format!("{agent} account"), shown.account.name.clone()))
-}
-
-/// Stars or unstars `key` ("kind:id"); a new favourite goes last.
-pub(super) fn toggle_favourite(list: &mut Vec<String>, key: &str) {
-    if let Some(index) = list.iter().position(|item| item == key) {
-        list.remove(index);
-    } else {
-        list.push(key.to_owned());
-    }
 }
