@@ -224,7 +224,7 @@
     <section data-question="Q-A" data-choice="raised"><span class="gx-ribbon">Recommended</span><h3>A. Raised, like a picked tab</h3><div class="gx-frame"><div data-draw="qa-raised"></div></div><p class="how">White in light, the text colour at 20% in dark, with a knob in the text colour. Quiet, and the same language as tabs and selected rows.</p></section>
     <section data-question="Q-A" data-choice="blue"><h3>B. Sandhill’s blue</h3><div class="gx-frame"><div data-draw="qa-blue"></div></div><p class="how">Navy in light, light blue in dark, with a white knob. Closer to the coloured fills you liked, but it is the strongest colour in the AI pane while the popup is open.</p></section>
   </div></gx-wide>
-  <gx-question tag="Q-A" name="Q-A" title="Q-A: Which colour should your model’s fill be?">
+  <gx-question tag="Q-A" name="Q-A" title="Which colour should your model’s fill be?">
     <p>Either way it turns warm at a model’s strongest level.</p>
     <gx-choice value="raised" recommended>A. Raised, like a picked tab<small>Neutral; follows the settled look.</small></gx-choice>
     <gx-choice value="blue">B. Sandhill’s blue<small>Stronger; the model popup becomes an exception to “blue only for the main button, focus and links”.</small></gx-choice>
@@ -245,7 +245,7 @@
 
   <h2>Build it</h2>
   <section data-question="Q-B" data-choice="as drawn"><h3>Build it as drawn</h3><figure class="gx-figure solo"><div class="gx-frame"><div data-draw="main"></div></div><figcaption>The popup as it would be built, with the fill you pick in Q-A.</figcaption></figure></section>
-  <gx-question tag="Q-B" name="Q-B" title="Q-B: Build it as drawn, or change something?">
+  <gx-question tag="Q-B" name="Q-B" title="Build it as drawn, or change something?">
     <gx-choice value="as drawn" recommended>Build it as drawn<small>With the fill you chose in Q-A.</small></gx-choice>
     <gx-choice value="change">Change something first<small>Say what in the note.</small></gx-choice>
   </gx-question>
@@ -309,7 +309,10 @@ var MP2 = (function () {
     var w = ci >= 0 ? cx(ci, n) + 9.5 - 2 : 19, op = ci >= 0 ? 1 : 0, kl = ci >= 0 ? cx(ci, n) : cx(0, n);
     if (an) { w = an.w; op = an.o; kl = 2 + an.w - 9.5; }
     h += '<i class="fill" style="width:' + w.toFixed(1) + 'px;opacity:' + op + '"></i>';
-    for (var i = 0; i < n; i++) h += '<b class="cell' + (i === pi && i !== ci ? ' lit' : '') + '" data-i="' + i + '" style="left:' + (2 + c * i).toFixed(1) + 'px;width:' + c.toFixed(1) + 'px"><i class="dot' + (ci >= 0 && i <= ci ? ' in' : '') + '"></i></b>';
+    for (var i = 0; i < n; i++) {
+      var inside = an ? an.o > .5 && cx(i, n) <= kl + .5 : ci >= 0 && i <= ci;
+      h += '<b class="cell' + (i === pi && i !== ci ? ' lit' : '') + '" data-i="' + i + '" style="left:' + (2 + c * i).toFixed(1) + 'px;width:' + c.toFixed(1) + 'px"><i class="dot' + (inside ? ' in' : '') + '"></i></b>';
+    }
     h += '<i class="knob" style="left:' + kl.toFixed(1) + 'px;opacity:' + op + '"></i>';
     return '<span class="trk' + (s.fill === 'blue' ? ' blue' : '') + (warm ? ' warm' : '') + '">' + h + '</span>';
   }
