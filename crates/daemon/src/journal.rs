@@ -73,7 +73,8 @@ const MIGRATIONS: &[&str] = &[
      CREATE INDEX runs_by_session ON runs(session_id);",
     // 4: runs whose outputs the user cleared from their cell.
     "ALTER TABLE runs ADD COLUMN cleared INTEGER NOT NULL DEFAULT 0;",
-    // 5: authoritative bioinformatics declarations and measured evidence.
+    // 5: records from the former built-in guide tools. Keep the migration
+    // and its data so opening an existing journal preserves its history.
     "CREATE TABLE analyses (
          id TEXT PRIMARY KEY, project TEXT NOT NULL, record TEXT NOT NULL
      );
@@ -237,6 +238,7 @@ impl Journal {
         let mut conn = self.conn.lock().unwrap();
         self.check_history_storage()?;
         let transaction = conn.transaction()?;
+        // Old guide checks can still refer to runs in an existing journal.
         transaction.execute_batch("DELETE FROM analysis_checks; DELETE FROM analyses; DELETE FROM events; DELETE FROM runs; DELETE FROM sessions; DELETE FROM file_versions;")?;
         transaction.commit()?;
         conn.execute_batch(
@@ -783,162 +785,6 @@ impl Journal {
             });
         }
         Ok(events)
-    }
-}
-
-impl Journal {
-    pub(crate) fn analysis(
-        &self,
-        id: &str,
-    ) -> Result<Option<sandhill_proto::analysis::AnalysisRecord>> {
-        let conn = self.conn.lock().unwrap();
-        let text: Option<String> = conn
-            .query_row("SELECT record FROM analyses WHERE id = ?1", [id], |row| {
-                row.get(0)
-            })
-            .optional()?;
-        Ok(text.map(|text| serde_json::from_str(&text)).transpose()?)
-    }
-
-    pub(crate) fn analysis_checks(
-        &self,
-        id: &str,
-    ) -> Result<Vec<sandhill_proto::analysis::AnalysisCheck>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn
-            .prepare("SELECT record FROM analysis_checks WHERE analysis_id = ?1 ORDER BY rowid")?;
-        let rows = stmt.query_map([id], |row| row.get::<_, String>(0))?;
-        let mut checks = Vec::new();
-        for row in rows {
-            checks.push(serde_json::from_str(&row?)?);
-        }
-        Ok(checks)
-    }
-
-    /// A checkpoint and its measured baseline are committed together.
-    pub(crate) fn save_analysis(
-        &self,
-        record: &sandhill_proto::analysis::AnalysisRecord,
-        check: Option<&sandhill_proto::analysis::AnalysisCheck>,
-    ) -> Result<()> {
-        let mut conn = self.conn.lock().unwrap();
-        let tx = conn.transaction()?;
-        tx.execute(
-            "INSERT INTO analyses(id, project, record) VALUES (?1, ?2, ?3)
-             ON CONFLICT(id) DO UPDATE SET record = excluded.record WHERE analyses.project = excluded.project",
-            params![record.id, record.project, serde_json::to_string(record)?],
-        )?;
-        if let Some(check) = check {
-            tx.execute(
-                "INSERT INTO analysis_checks(id, analysis_id, run_id, record) VALUES (?1, ?2, ?3, ?4)",
-                params![check.id, record.id, check.run_id, serde_json::to_string(check)?],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
-    }
-
-    pub(crate) fn latest_session_run(&self, session: &str) -> Result<Option<String>> {
-        Ok(self
-            .conn
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT id FROM runs WHERE session_id = ?1 ORDER BY rowid DESC LIMIT 1",
-                [session],
-                |row| row.get(0),
-            )
-            .optional()?)
-    }
-
-    pub(crate) fn bio_run_status(&self, run: &str) -> Result<Option<String>> {
-        Ok(self
-            .conn
-            .lock()
-            .unwrap()
-            .query_row(
-                "SELECT status FROM runs WHERE id = ?1 AND finished_ms IS NOT NULL",
-                [run],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten())
-    }
-
-    pub(crate) fn bio_run_output(
-        &self,
-        run: &str,
-        max_bytes: usize,
-    ) -> Result<Vec<(String, Value)>> {
-        let conn = self.conn.lock().unwrap();
-        let size: i64 = conn.query_row(
-            "SELECT COALESCE(SUM(length(CAST(content AS BLOB))),0) FROM events
-             WHERE run_id = ?1 AND msg_type IN ('stream','error')",
-            [run],
-            |row| row.get(0),
-        )?;
-        if size > max_bytes as i64 {
-            return Err(std::io::Error::other("checker output exceeds bounded capture").into());
-        }
-        let mut stmt = conn.prepare("SELECT msg_type,content FROM events WHERE run_id=?1 AND msg_type IN ('stream','error') ORDER BY seq")?;
-        let rows = stmt.query_map([run], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (kind, text) = row?;
-            out.push((kind, serde_json::from_str(&text)?));
-        }
-        Ok(out)
-    }
-
-    pub(crate) fn analysis_execution_evidence(
-        &self,
-        session: &str,
-        ids: &[String],
-    ) -> Result<Value> {
-        use sha2::{Digest, Sha256};
-        let conn = self.conn.lock().unwrap();
-        let mut total = 0;
-        let mut evidence = Vec::new();
-        for id in ids {
-            let (owner, code, started, finished, status, quiet): (
-                String,
-                String,
-                i64,
-                Option<i64>,
-                Option<String>,
-                bool,
-            ) = conn.query_row(
-                "SELECT session_id,code,started_ms,finished_ms,status,quiet FROM runs WHERE id=?1",
-                [id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                },
-            )?;
-            if owner != session || finished.is_none() || status.as_deref() != Some("ok") || quiet {
-                return Err(std::io::Error::other("execution run must be completed successfully, non-tool code in the bound session").into());
-            }
-            total += code.len();
-            if total > 128 * 1024 {
-                return Err(
-                    std::io::Error::other("execution provenance code exceeds 128KiB").into(),
-                );
-            }
-            let code_digest = format!(
-                "sha256:{}",
-                sandhill_proto::hex(&Sha256::digest(code.as_bytes()))
-            );
-            evidence.push(serde_json::json!({"run_id":id,"session":session,"code":code,"code_digest":code_digest,"started_ms":started,"finished_ms":finished,"status":"ok"}));
-        }
-        Ok(Value::Array(evidence))
     }
 }
 

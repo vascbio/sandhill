@@ -479,7 +479,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press("id:page-accounts").unwrap();
     for (tab, id, sample) in [
         ("agents", "welcome-agents-page", "Claude Code"),
-        ("skills", "welcome-skills-page", "Built-in guides"),
+        ("skills", "welcome-skills-page", "Suggested"),
         (
             "connectors",
             "welcome-connectors-page",

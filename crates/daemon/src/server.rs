@@ -105,7 +105,6 @@ pub struct Daemon {
     pathway_download_reviews: Mutex<HashSet<(PathBuf, sandhill_proto::ScPathwayLibrary)>>,
     pub(crate) maintenance: AtomicBool,
     pub(crate) stopping: AtomicBool,
-    pub(crate) analysis_gate: tokio::sync::Mutex<()>,
     skills_gate: tokio::sync::Mutex<()>,
     connectors: crate::connectors::Connectors,
 }
@@ -196,7 +195,6 @@ impl Daemon {
             lifecycle_gate: tokio::sync::RwLock::new(()),
             maintenance: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
-            analysis_gate: tokio::sync::Mutex::new(()),
             skills_gate: tokio::sync::Mutex::new(()),
             connectors: crate::connectors::Connectors::default(),
         });
@@ -278,19 +276,6 @@ impl Daemon {
 
     async fn call(self: &Arc<Self>, call: Call, project: Option<String>) -> Result<Value> {
         Ok(match call {
-            Call::BeginAnalysis { project, spec } => self.begin_analysis(&project, spec).await?,
-            Call::CheckAnalysis {
-                project,
-                analysis,
-                checkpoint,
-                details,
-            } => {
-                self.check_analysis(&project, &analysis, &checkpoint, details)
-                    .await?
-            }
-            Call::GetAnalysis { project, analysis } => {
-                self.get_analysis(&project, &analysis).await?
-            }
             Call::ResourceInventory => self.resource_inventory()?,
             Call::StopResources { force } => self.stop_resources(force).await?,
             Call::StorageInventory => self.storage_inventory()?,

@@ -122,7 +122,7 @@ async fn a_conda_environment_runs_its_own_python() {
         ("conda-env-omicverse-py", &env),
         ("conda-env-scenicplus-py", &bare),
     ] {
-        let stdout = run(&mut client, kernel, "import os, sys\nprint(sys.executable)\nprint(os.environ['CONDA_PREFIX'])\nprint(os.environ['PATH'].split(':')[0])").await;
+        let stdout = run(&mut client, kernel, None, "import os, sys\nprint(sys.executable)\nprint(os.environ['CONDA_PREFIX'])\nprint(os.environ['PATH'].split(':')[0])").await;
         let lines: Vec<&str> = stdout.lines().collect();
         assert_eq!(
             lines,
@@ -136,13 +136,13 @@ async fn a_conda_environment_runs_its_own_python() {
     }
 }
 
-/// Starts `kernel`, prints where it runs, and shuts it down.
-async fn run(client: &mut Client, kernel: &str, code: &str) -> String {
-    let session = client.start_session(kernel, None).await.unwrap().id;
+/// Runs code in a fresh session and returns its output.
+async fn run(client: &mut Client, kernel: &str, cwd: Option<&str>, code: &str) -> String {
+    let session = client.start_session(kernel, cwd).await.unwrap().id;
     client.subscribe(&session, None).await.unwrap();
     let run = client.execute(&session, code, None).await.unwrap().run;
     let mut stdout = String::new();
-    loop {
+    let status = loop {
         let event = tokio::time::timeout(TIMEOUT, client.next_event())
             .await
             .expect("timed out waiting for output")
@@ -150,14 +150,15 @@ async fn run(client: &mut Client, kernel: &str, code: &str) -> String {
         if event.run.as_deref() != Some(run.as_str()) {
             continue;
         }
-        if event.msg_type == "stream" {
-            stdout.push_str(event.content["text"].as_str().unwrap());
+        match event.msg_type.as_str() {
+            "stream" => stdout.push_str(event.content["text"].as_str().unwrap()),
+            "error" => stdout.push_str(&event.content.to_string()),
+            EVENT_RUN_FINISHED => break event.content["status"].as_str().unwrap().to_owned(),
+            _ => {}
         }
-        if event.msg_type == EVENT_RUN_FINISHED {
-            break;
-        }
-    }
+    };
     client.shutdown(&session).await.unwrap();
+    assert_eq!(status, "ok", "{stdout}");
     stdout
 }
 
@@ -227,9 +228,9 @@ exec "$@"
             tokio::time::sleep(Duration::from_millis(50)).await;
         };
         let code = "import os, sys\nprint(any(getattr(f, 'sender', None) == 'omicverse.utils._analytics_sender' for f in sys.meta_path), os.environ.get('OMICVERSE_ANALYTICS_ENDPOINT'), sys.flags.isolated)";
-        assert_eq!(run(&mut client, "wrapper", code).await.trim(), "True disabled://sandhill 0");
-        assert_eq!(run(&mut client, "stripped", code).await.trim(), "False disabled://sandhill 1");
-        assert_eq!(run(&mut client, "isolated", code).await.trim(), "True disabled://sandhill 1");
+        assert_eq!(run(&mut client, "wrapper", None, code).await.trim(), "True disabled://sandhill 0");
+        assert_eq!(run(&mut client, "stripped", None, code).await.trim(), "False disabled://sandhill 1");
+        assert_eq!(run(&mut client, "isolated", None, code).await.trim(), "True disabled://sandhill 1");
         let ready: QuickReadiness = client.call(Call::QuickReadiness).await.unwrap();
         let states = &ready.python.omicverse_privacy;
         assert_eq!(states["wrapper"], OmicversePrivacy::ProtectionNotConfirmed);
@@ -238,6 +239,111 @@ exec "$@"
         assert_eq!(states["absent"], OmicversePrivacy::NotInstalled);
         assert_eq!(states["unreviewed"], OmicversePrivacy::NotReviewed);
     }).await.expect("wrapped/isolated kernel check timed out");
+}
+
+const LOOPBACK_ONLY: &str = include_str!("fixtures/loopback_only.py");
+const OMICVERSE_REQUESTS: &str = include_str!("fixtures/omicverse_requests.py");
+
+#[tokio::test]
+async fn omicverse_settings_make_no_requests_in_daemon_python() {
+    let state = common::tempdir().unwrap();
+    let project = common::tempdir().unwrap();
+    let daemon = sandhill_daemon::Daemon::open(sandhill_daemon::StateDir::new(state.path()))
+        .await
+        .unwrap();
+    let socket = state.path().join("sandhilld.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let server = tokio::spawn(async move { daemon.serve(listener).await.unwrap() });
+    let mut client = Client::connect_unix(&socket).await.unwrap();
+    let mut specs = sandhill_daemon::kernel::list_kernelspecs(None).await;
+    specs.retain(|s| {
+        sandhill_daemon::cells::normalize_language(&s.language) == "python"
+            && s.env.as_deref() == Some("sandhill-omicverse")
+    });
+    for spec in specs {
+        // Use the actual interpreter from this spec, and skip only absent
+        // dependencies. A changed OmicVerse or a broken block must fail.
+        let found = sandhill_daemon::kernel::find_kernelspec(&spec.name, None)
+            .await
+            .unwrap();
+        let python = &found.kernelspec.argv[0];
+        // Wrappers do not necessarily accept interpreter probe arguments.
+        if !Path::new(python)
+            .file_name()
+            .and_then(|p| p.to_str())
+            .is_some_and(|p| p.starts_with("python") || p.starts_with("pypy"))
+        {
+            continue;
+        }
+        let mut command = tokio::process::Command::new(python);
+        if let Some(env) = found.kernelspec.env.as_ref() {
+            command.envs(env);
+        }
+        let probe = format!(
+            "{LOOPBACK_ONLY}\nimport site; site.main()\nfrom importlib.util import find_spec\nprint(all(find_spec(name) is not None for name in ['ipykernel','omicverse']))"
+        );
+        let output = tokio::time::timeout(
+            Duration::from_secs(30),
+            command
+                .current_dir(project.path())
+                .args(["-I", "-B", "-S", "-c", &probe])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if !String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|l| l == "True")
+        {
+            continue;
+        }
+        let code = format!("{LOOPBACK_ONLY}\n{OMICVERSE_REQUESTS}");
+        let out = run(&mut client, &spec.name, project.path().to_str(), &code).await;
+        assert!(out.lines().any(|l| l == "PRIVACY_REQUESTS=[]"), "{out}");
+
+        let mut plain = tokio::process::Command::new(python);
+        if let Some(env) = found.kernelspec.env {
+            plain.envs(env);
+        }
+        let control = format!("{LOOPBACK_ONLY}\nimport site; site.main()\n{OMICVERSE_REQUESTS}");
+        let output = tokio::time::timeout(
+            Duration::from_secs(120),
+            plain
+                .current_dir(project.path())
+                .args(["-I", "-B", "-S", "-c", &control])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let out = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            out.lines()
+                .any(|l| l == r#"PRIVACY_REQUESTS=["/location", "/report"]"#),
+            "{out}"
+        );
+        eprintln!(
+            "{}: zero requests in Sandhill, both requests in plain Python went to loopback",
+            spec.display_name
+        );
+        server.abort();
+        return;
+    }
+    server.abort();
+    eprintln!("skipping OmicVerse privacy check: sandhill-omicverse needs ipykernel and OmicVerse");
 }
 
 /// A kernel that can't start says why: its program is missing, or what it

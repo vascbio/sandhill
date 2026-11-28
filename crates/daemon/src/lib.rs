@@ -8,7 +8,6 @@ pub mod accounts;
 pub mod agent_commands;
 pub mod agents;
 pub mod archives;
-pub mod bio;
 pub mod blobs;
 pub mod cells;
 pub mod chats;

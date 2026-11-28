@@ -744,67 +744,6 @@ async fn an_open_window_makes_the_edit_and_runs_the_cell() {
     window.shutdown(&session).await.unwrap();
 }
 
-/// Plan mode keeps analysis-changing tools unavailable without blocking guides.
-#[tokio::test]
-async fn plan_mode_keeps_analysis_tools_read_only() {
-    let dir = common::tempdir().unwrap();
-    let daemon = TestDaemon::start(&dir.path().join("state")).await;
-    let terminal = dir.path().join("terminal");
-    std::fs::create_dir_all(&terminal).unwrap();
-    let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_sandhilld"))
-        .arg("--socket")
-        .arg(&daemon.socket)
-        .arg("mcp")
-        .arg("--project")
-        .arg(dir.path())
-        .env("SANDHILL_TERMINAL", &terminal)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
-    let mut call = async |id: u64, name: &str, arguments: Value| -> Value {
-        let message = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
-                             "params": {"name": name, "arguments": arguments}});
-        stdin
-            .write_all(format!("{message}\n").as_bytes())
-            .await
-            .unwrap();
-        let line = tokio::time::timeout(TIMEOUT, lines.next_line())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        serde_json::from_str::<Value>(&line).unwrap()["result"].clone()
-    };
-    for report in [json!({"mode": "plan"}), json!({"permission": "plan"})] {
-        std::fs::write(terminal.join("agent.json"), report.to_string()).unwrap();
-        for (id, name) in [(20, "begin_analysis"), (21, "check_analysis")] {
-            let refused = call(id, name, json!({})).await;
-            assert_eq!(refused["isError"], true, "{refused}");
-            assert!(
-                refused["content"][0]["text"]
-                    .as_str()
-                    .unwrap()
-                    .contains("Plan mode"),
-                "{refused}"
-            );
-        }
-        let catalog = call(22, "get_bio_guide", json!({})).await;
-        assert_eq!(catalog["isError"], false, "{catalog}");
-        let history = call(23, "get_analysis", json!({"analysis": "missing"})).await;
-        assert!(
-            !history["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("Plan mode"),
-            "{history}"
-        );
-    }
-}
-
 /// With the user's choice of "Agent code goes: In the Console", add_cell
 /// runs the code in the document's session, shown in the Console as the
 /// agent's, and leaves the document alone.

@@ -288,16 +288,7 @@ fn content(state: &Skills) -> View {
                 }),
         );
     }
-    let mut builtin = super::card().child(caption("Built-in guides"));
-    for item in list.built_in {
-        builtin = builtin.child(
-            column()
-                .gap(px(look::GAP_2))
-                .child(caption(item.name))
-                .child(muted(item.description)),
-        );
-    }
-    content.child(installed).child(suggested).child(builtin)
+    content.child(installed).child(suggested)
 }
 
 fn skill_row(state: &Skills, item: &SkillInfo) -> View {

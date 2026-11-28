@@ -11,7 +11,6 @@
 //! and `delete_cell`; and the project's background jobs: `list_jobs` and
 //! `read_job_log`.
 
-pub(crate) mod bio;
 pub(crate) mod connectors;
 mod documents;
 pub mod http;
@@ -179,7 +178,7 @@ impl Tools {
                 } else {
                     let mut text = format!(
                         "{INSTRUCTIONS} {} {} {}",
-                        bio::GUIDANCE,
+                        crate::agents::BIO_GUIDANCE,
                         skills::GUIDANCE,
                         connectors::GUIDANCE
                     );
@@ -227,9 +226,6 @@ impl Tools {
         }
         let text = |s: &str| args[s].as_str().map(str::trim).filter(|s| !s.is_empty());
         match name {
-            "get_bio_guide" | "begin_analysis" | "check_analysis" | "get_analysis" => {
-                self.bio_tool(name, args).await
-            }
             "get_skill" => self.get_skill(args).await,
             "list_connectors" | "query_connector" | "call_connector" => {
                 self.connector_tool(name, args).await
@@ -972,7 +968,6 @@ fn tool_list(explore: bool) -> Value {
             "annotations": {"readOnlyHint": true},
         },
     ]);
-    tools.as_array_mut().unwrap().extend(bio::tool_list());
     tools.as_array_mut().unwrap().push(skills::tool());
     tools
         .as_array_mut()

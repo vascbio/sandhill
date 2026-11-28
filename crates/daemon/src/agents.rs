@@ -687,6 +687,12 @@ fn push_prompt(args: &mut Vec<String>, context: &Context<'_>) {
 /// permission request in the app before asking in its terminal.
 const ASK_TIMEOUT_S: u64 = 24 * 60 * 60;
 
+pub(crate) const BIO_GUIDANCE: &str = "Python analysis and plotting prefer omicverse when its \
+installed interfaces fit. Use other tools when needed and explain why. Keep analysis code in \
+the user's document. Checks establish technical facts. Biological conclusions require human \
+review. Ordinary questions do not authorize starting an analysis, downloading data or installing \
+packages. The CLI's shell and file access are independent of these tools.";
+
 const PUBOMIXR_GUIDANCE: &str = "When writing R plot code, keep any style the user chose. For an unstyled ggplot, use the matching \
 PubOmixR function when one fits, e.g. `PubOmixR::vizVolcano()` or `PubOmixR::vizEnrichment()`. \
 Otherwise write `+ PubOmixR::theme_pubomixr()` into the code and add the matching PubOmixR colour or \
@@ -753,7 +759,7 @@ pub fn instructions(options: &AgentOptions) -> String {
          for, in their words, as `<!-- next: Plot the top 20 genes | Save the table as CSV -->`.",
     );
     text.push(' ');
-    text.push_str(crate::mcp::bio::GUIDANCE);
+    text.push_str(BIO_GUIDANCE);
     text.push(' ');
     text.push_str(crate::mcp::skills::GUIDANCE);
     text.push(' ');

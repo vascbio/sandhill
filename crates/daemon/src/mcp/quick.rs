@@ -34,8 +34,8 @@ For a plot without a template, only write your own R code if the user asks. Use 
 session and say that it was made by AI code.";
 
 pub(crate) const GUIDANCE_PYTHON: &str = "This guided analysis uses Python. Read `.sandhill/analysis.json` \
-first and continue from the completed Guide steps and their saved files. Use the built-in Python \
-scRNA-seq guide (`scrna-scanpy`) for requested work by hand, with OmicVerse 2.4.3 first. \
+first and continue from the completed Guide steps and their saved files. For requested work by \
+hand, use OmicVerse 2.4.3 and follow the Guide's calls and defaults. \
 If the user asks for a plot without a template, use Python in this Explore session and say that it \
 was made by AI code. Send cluster name suggestions only through `quick_suggest` with `cluster_names`. \
 Use the Guide's Compare conditions step for changes within a cell type. Its unit is the sample. \

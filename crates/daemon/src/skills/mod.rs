@@ -84,7 +84,6 @@ fn list(root: &Path) -> Result<SkillList> {
     Ok(SkillList {
         installed,
         suggested,
-        built_in: crate::bio::guides::skills().collect(),
     })
 }
 

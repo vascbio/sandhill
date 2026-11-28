@@ -91,16 +91,7 @@ fn put(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-fn assert_guides(items: &[Value]) {
-    let expected: Vec<_> = sandhill_daemon::bio::guides::titles().collect();
-    assert!(items.len() >= expected.len());
-    for (item, (id, title)) in items[items.len() - expected.len()..].iter().zip(expected) {
-        assert_eq!(item["kind"], "guide");
-        assert_eq!(item["name"], id);
-        assert_eq!(item["description"], title);
-        assert!(item["prompt"].as_str().unwrap().contains("get_bio_guide"));
-        assert_eq!(item.as_object().unwrap().len(), 4);
-    }
+fn assert_clean_metadata(items: &[Value]) {
     for item in items {
         assert!(!item["name"].as_str().unwrap().starts_with('/'));
         assert!(!item["description"].as_str().unwrap().contains('\n'));
@@ -108,7 +99,7 @@ fn assert_guides(items: &[Value]) {
 }
 
 #[tokio::test]
-async fn agent_commands_scans_project_and_user_metadata_then_appends_guides() {
+async fn agent_commands_scans_project_and_user_metadata() {
     let machine = Machine::start(None).await;
     put(
         &machine.home.join(".claude/commands/team/review.md"),
@@ -131,7 +122,7 @@ async fn agent_commands_scans_project_and_user_metadata_then_appends_guides() {
         "---\nname: analysis\ndescription: user version\n---\n",
     );
     let items = machine.list("claude").await;
-    assert_guides(&items);
+    assert_clean_metadata(&items);
     assert!(items.contains(
         &json!({"kind": "command", "name": "team:review", "description": "Project review: concise"})
     ));
@@ -175,8 +166,8 @@ async fn agent_commands_scans_project_and_user_metadata_then_appends_guides() {
     }
     if !sandhill_proto::agent_paused("antigravity") {
         let items = machine.list("antigravity").await;
-        assert_guides(&items);
-        assert_eq!(items.len(), 6);
+        assert_clean_metadata(&items);
+        assert_eq!(items.len(), 2);
         assert!(items.iter().any(|i| i["name"] == "agy-global"));
         assert!(items.iter().any(|i| i["name"] == "agy-local"));
     }
@@ -185,10 +176,9 @@ async fn agent_commands_scans_project_and_user_metadata_then_appends_guides() {
             continue;
         }
         let items = machine.list(kind).await;
-        assert_guides(&items);
-        assert_eq!(items.len(), 4);
+        assert!(items.is_empty());
     }
-    // Process startup failures are a successful guides-only response.
+    // A failed probe returns an empty list when there are no installed skills.
     for kind in ["codex", "pi"] {
         if sandhill_proto::agent_paused(kind) {
             continue;
@@ -198,8 +188,7 @@ async fn agent_commands_scans_project_and_user_metadata_then_appends_guides() {
             .agent_commands(kind, machine.dir.path().join("missing").to_str().unwrap())
             .await
             .unwrap();
-        assert_guides(&items);
-        assert_eq!(items.len(), 4);
+        assert!(items.is_empty());
     }
     machine.finish().await;
 }
@@ -227,7 +216,7 @@ async fn installed_skills(kind: &str, folder: &str, name: &str) {
         "---\nname: sandhill-test\ndescription: Test metadata discovery without a model call\n---\nOnly used to test metadata discovery.\n",
     );
     let items = machine.list(kind).await;
-    assert_guides(&items);
+    assert_clean_metadata(&items);
     let skill = items
         .iter()
         .find(|item| item["name"] == name)

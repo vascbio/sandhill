@@ -56,10 +56,6 @@ enum Command {
         by: Option<String>,
         reply: oneshot::Sender<Result<RunStarted>>,
     },
-    BioCheck {
-        code: String,
-        reply: oneshot::Sender<Result<RunStarted>>,
-    },
     Complete {
         code: String,
         cursor_pos: usize,
@@ -441,13 +437,6 @@ impl SessionHandle {
         .context("Ark language server startup timed out")?
     }
 
-    /// The actor accepts this only while idle, atomically with queuing it.
-    pub(crate) async fn bio_check(&self, code: String) -> Result<RunStarted> {
-        let (reply, rx) = oneshot::channel();
-        self.send(Command::BioCheck { code, reply }).await?;
-        rx.await.map_err(|_| ended())?
-    }
-
     pub async fn interrupt(&self) -> Result<()> {
         let (reply, rx) = oneshot::channel();
         self.send(Command::Interrupt { reply }).await?;
@@ -642,20 +631,6 @@ impl Actor {
                 reply,
             } => {
                 let _ = reply.send(self.execute(code, cell, quiet, by).await);
-            }
-            Command::BioCheck { code, reply } => {
-                // Pending executes count as busy even before their IOPub status.
-                let result = if !self.runs.is_empty()
-                    || self.busy.is_some()
-                    || self.probe_id.is_some()
-                    || self.prelude.is_some()
-                {
-                    Err(anyhow!("the session is busy; checkpoint not checked"))
-                } else {
-                    self.execute(code, None, true, Some("Sandhill bio checker".into()))
-                        .await
-                };
-                let _ = reply.send(result);
             }
             Command::Complete {
                 code,

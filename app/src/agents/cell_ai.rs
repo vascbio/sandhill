@@ -739,7 +739,7 @@ impl NotebookAction {
                 "Explain this notebook: {path}. Describe its purpose, the analysis in cell order, inputs, outputs, assumptions, and any limitations. Use the attached file and its existing outputs. This is read-only: do not edit files or run code."
             ),
             Self::Improve => format!(
-                "Improve this notebook: {path}. First inspect the attached notebook and explain the changes you propose. Make targeted, per-cell changes using edit_cell so Sandhill shows each diff with Keep/Undo for the user to review. Do not rewrite the whole notebook or replace the file with a new version. Preserve the analysis intent and existing results unless a change is explained. For single-cell analysis, consult Sandhill's built-in bioinformatics guides before proposing changes. Do not run the analysis unless the user asks."
+                "Improve this notebook: {path}. First inspect the attached notebook and explain the changes you propose. Make targeted, per-cell changes using edit_cell so Sandhill shows each diff with Keep/Undo for the user to review. Do not rewrite the whole notebook or replace the file with a new version. Preserve the analysis intent and existing results unless a change is explained. Do not run the analysis unless the user asks."
             ),
         }
     }

@@ -902,6 +902,7 @@ fn rewrite_journal(path: &Path, rebase: &Rebase) -> Result<()> {
         ("trusted_folders", "path", false),
         ("runs", "cell_file", false),
         ("file_versions", "project", false),
+        // Keep existing records from the former guide tools readable.
         ("analyses", "project", false),
         ("analyses", "record", true),
         ("analysis_checks", "record", true),

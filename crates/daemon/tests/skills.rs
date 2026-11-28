@@ -181,7 +181,6 @@ async fn files_install_replace_toggle_remove_and_mcp() {
     );
     let listed = machine.list().await;
     assert_eq!(listed.installed, installed);
-    assert_eq!(listed.built_in.len(), 4);
     assert_eq!(listed.suggested.len(), 8);
     assert!(listed.suggested.iter().all(|s| !s.installed));
 
@@ -254,12 +253,12 @@ async fn files_install_replace_toggle_remove_and_mcp() {
             })
             .await
             .unwrap();
-        assert_eq!(commands.len(), 4 + usize::from(enabled));
+        assert_eq!(commands.len(), usize::from(enabled));
         if enabled {
-            assert_eq!(commands[4]["name"], "my-skill");
-            assert_eq!(commands[4]["kind"], "guide");
+            assert_eq!(commands[0]["name"], "my-skill");
+            assert_eq!(commands[0]["kind"], "guide");
             assert_eq!(
-                commands[4]["prompt"],
+                commands[0]["prompt"],
                 "For this message, follow the skill “my-skill”: read it first with the get_skill tool."
             );
         } else {

@@ -61,14 +61,6 @@ pub struct SuggestedSkill {
     pub installed: bool,
 }
 
-/// One of Sandhill's built-in bioinformatics guides.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct BuiltInSkill {
-    pub id: String,
-    pub name: String,
-    pub description: String,
-}
-
 /// The answer to [`crate::Call::ListSkills`].
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct SkillList {
@@ -76,7 +68,6 @@ pub struct SkillList {
     pub installed: Vec<SkillInfo>,
     /// In the list's order.
     pub suggested: Vec<SuggestedSkill>,
-    pub built_in: Vec<BuiltInSkill>,
 }
 
 /// One file of a skill sent over the wire.

@@ -900,8 +900,8 @@ pub fn filter_mentions<'a>(all: &'a [Mention], query: &str) -> Vec<(String, Vec<
         .collect()
 }
 
-/// The "/" list's groups, in order: Sandhill's own (Model, Compact, its
-/// guides), then the agent's commands and skills.
+/// The "/" list starts with Model, Compact and skills installed through
+/// Sandhill, followed by the agent's commands and skills.
 pub const SLASH_GROUPS: [(&str, &str); 3] = [
     ("sandhill", "Sandhill"),
     ("command", "Commands"),
@@ -956,7 +956,7 @@ pub fn filter_commands<'a>(all: &'a [Mention], query: &str) -> Vec<(String, Vec<
 /// What a message with a "/" pick sends: its text, and for Codex's skills
 /// the skill as a ref (Codex takes it as part of the message). Commands
 /// and other agents' skills go as "/name text", as typed in the agent's
-/// own screen; a Sandhill guide puts its instruction first.
+/// own screen. A skill installed through Sandhill puts its instruction first.
 pub fn slash_message(kind: &str, pick: &Value, text: &str) -> (String, Option<Value>) {
     let name = ref_name(pick);
     match ref_kind(pick) {

@@ -843,7 +843,6 @@ impl Daemon {
                     entry["reason"].as_str().unwrap_or("protected storage")
                 ))
             } else if id == "journal" {
-                let _analysis = self.analysis_gate.lock().await;
                 let result = self.journal.clear_history().map_err(anyhow::Error::from);
                 journal_cleared = result.is_ok();
                 if journal_cleared {
