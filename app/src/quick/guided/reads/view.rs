@@ -1494,7 +1494,7 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
                 if page.reads.choices.is_some() {
                     "Hide Choices"
                 } else {
-                    "Change..."
+                    "Change…"
                 },
                 Kind::Plain,
                 plan.is_some() && !page.reads.sending,

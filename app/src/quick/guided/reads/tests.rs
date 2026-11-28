@@ -434,7 +434,7 @@ fn before_counting_and_the_review() {
         "Gene TPM",
         "MultiQC report",
         "Run this step to continue.",
-        "Change...",
+        "Change…",
         "Set Up and Count",
     ] {
         assert!(has(&app, &format!("id:before >> text:{words}")), "{words}");
