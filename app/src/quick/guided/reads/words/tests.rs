@@ -104,9 +104,11 @@ pub(crate) fn plan(memory: u64, cores: u32, index: ReadsIndex) -> ReadsPlan {
                 index,
                 folder,
                 salmon_version: "2.12.0".into(),
+                origin: Default::default(),
             },
             ready: false,
             files: Vec::new(),
+            copy_bytes: 0,
             download_bytes: if index == ReadsIndex::Full {
                 1_157_912_228
             } else {
@@ -225,6 +227,7 @@ fn a_study_with_both_layouts_says_so() {
     );
     let selection = ReadsSelection {
         organism: ReadsOrganism::Human,
+        reference: None,
         samples: samples.clone(),
         sample_sheet: None,
     };

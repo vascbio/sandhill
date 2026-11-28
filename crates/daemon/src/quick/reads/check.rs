@@ -11,7 +11,7 @@ use flate2::read::MultiGzDecoder;
 use md5::{Digest, Md5};
 use sandhill_proto::{
     ReadsAction, ReadsCheckedSample, ReadsChecksumList, ReadsFailure, ReadsFailureKind,
-    ReadsOrganism, ReadsStage,
+    ReadsReferenceUsed, ReadsStage,
 };
 
 use super::{Sample, failure, summary};
@@ -312,7 +312,7 @@ impl Probe<'_> {
 pub(super) fn warnings(
     probes: &[ReadsCheckedSample],
     library_types: &[String],
-    organism: ReadsOrganism,
+    reference: &ReadsReferenceUsed,
 ) -> Vec<ReadsFailure> {
     let mut types = BTreeMap::<_, usize>::new();
     for library in library_types.iter().map(String::as_str).chain(
@@ -335,7 +335,7 @@ pub(super) fn warnings(
                 Some(failure::low_mapping(
                     &probe.sample,
                     probe.percent_counted,
-                    organism,
+                    reference,
                 ))
             } else if let (Some(library), Some(usual)) = (probe.library_type.as_deref(), usual) {
                 (library != usual).then(|| {

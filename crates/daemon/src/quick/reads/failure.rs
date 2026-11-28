@@ -116,22 +116,37 @@ pub(super) fn not_fastq(sample: &str, file: &str) -> ReadsFailure {
     )
 }
 
-pub(super) fn low_mapping(sample: &str, percent: f64, organism: ReadsOrganism) -> ReadsFailure {
-    let other = if organism == ReadsOrganism::Human {
-        "mouse"
-    } else {
-        "human"
+pub(super) fn low_mapping(
+    sample: &str,
+    percent: f64,
+    reference: &sandhill_proto::ReadsReferenceUsed,
+) -> ReadsFailure {
+    let question = match reference.organism {
+        ReadsOrganism::Human => "Is this mouse?",
+        ReadsOrganism::Mouse => "Is this human?",
+        ReadsOrganism::Other => "Is this the right organism and assembly?",
     };
     issue(
         Kind::LowMapping,
         Some(sample),
         None,
         format!(
-            "Only {percent:.0}% of sample {sample}'s reads match the {} reference. Is this {other}?",
-            organism.name()
+            "Only {percent:.0}% of sample {sample}'s reads match the {} reference. {question}",
+            reference.organism_name()
         ),
         "Check the organism in Your reads, leave this sample out, or go on with the selected reference.",
         &[ChangeOrganism, LeaveOut, GoOn],
+    )
+}
+
+pub(super) fn reference_input(reason: &str) -> ReadsFailure {
+    issue(
+        Kind::ReferenceInput,
+        None,
+        None,
+        reason,
+        "Check the reference files in Your reads and choose files from the same assembly and release.",
+        &[ChooseFiles, ChangeOrganism],
     )
 }
 
@@ -333,7 +348,9 @@ pub(super) fn classify(
             ],
         )
     {
-        let source = if reference {
+        let source = if reference && text.contains("ensembl") {
+            "Ensembl (ftp.ensembl.org)"
+        } else if reference {
             "GENCODE (ftp.ebi.ac.uk)"
         } else {
             "the download site for the counting tools"
@@ -343,8 +360,16 @@ pub(super) fn classify(
             None,
             None,
             format!("This device couldn't reach {source}."),
-            "Check its network connection and try again.",
-            &[TryAgain],
+            if reference {
+                "Check its network connection, or download on this Mac and send the files."
+            } else {
+                "Check its network connection and try again."
+            },
+            if reference {
+                &[TryAgain, DownloadAndSend]
+            } else {
+                &[TryAgain]
+            },
         );
     }
     if let Some(sample) = sample {

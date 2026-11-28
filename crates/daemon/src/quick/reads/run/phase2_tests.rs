@@ -172,6 +172,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
         "Read quality fixture",
         ReadsSelection {
             organism: ReadsOrganism::Human,
+            reference: None,
             samples: found,
             sample_sheet: None,
         },

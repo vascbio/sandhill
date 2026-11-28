@@ -774,6 +774,7 @@ fn explanation(organism: ReadsOrganism) -> &'static str {
     match organism {
         ReadsOrganism::Human => words::COUNT_EXPLANATION_HUMAN,
         ReadsOrganism::Mouse => words::COUNT_EXPLANATION_MOUSE,
+        ReadsOrganism::Other => "Count reads against the reference chosen in Your reads.",
     }
 }
 

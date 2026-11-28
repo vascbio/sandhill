@@ -658,13 +658,22 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
         sandhill_proto::ReadsIndex::Full => "full index with the genome as decoy",
         sandhill_proto::ReadsIndex::Small => "smaller, transcripts-only index",
     };
+    let name = reference.organism_name();
+    let source = match &reference.origin {
+        sandhill_proto::ReadsReferenceOrigin::Files { fingerprint, .. } => {
+            format!("the user-supplied {name} reference (SHA-256 {fingerprint})")
+        }
+        _ => format!(
+            "{name} {} release {} ({})",
+            reference.origin.provider(),
+            reference.release,
+            reference.genome
+        ),
+    };
     let mut text = format!(
-        "Reads were trimmed with {}. {} counted reads against {} GENCODE release {} ({}) using the {index}, automatic library-type detection, and sequence and GC bias correction. {} summed transcript estimates to genes using length-scaled TPM. Gene counts are estimates rounded to whole numbers.",
+        "Reads were trimmed with {}. {} counted reads against {source} using the {index}, automatic library-type detection, and sequence and GC bias correction. {} summed transcript estimates to genes using length-scaled TPM. Gene counts are estimates rounded to whole numbers.",
         tool("fastp"),
         tool("Salmon"),
-        reference.organism.name(),
-        reference.release,
-        reference.genome,
         tool("tximport"),
     );
     if quality.multiqc_report.is_some() {

@@ -73,6 +73,7 @@ impl ReadsStart {
         let conditions = matches!(self.sheet_read, Some(Ok(ReadsSheet::Conditions { .. })));
         Some(ReadsSelection {
             organism: ReadsOrganism::Human,
+            reference: None,
             samples: self.samples()?,
             sample_sheet: self.sheet.clone().filter(|_| conditions),
         })

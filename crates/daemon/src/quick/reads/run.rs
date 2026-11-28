@@ -154,13 +154,14 @@ fn save_work(project: &Path, work: &Work) -> Result<()> {
 }
 
 pub(super) fn can_edit_selection(project: &Path) -> Result<bool> {
-    Ok(
-        read_progress(project)?.quick.stage == ReadsCheckStage::Paused
-            && !work(project)?
-                .samples
-                .iter()
-                .any(|sample| complete(project, &sample.name)),
-    )
+    let progress = read_progress(project)?;
+    Ok(!reference_fixed(project)?
+        && (progress.quick.stage == ReadsCheckStage::Paused
+            || (progress.stage == ReadsStage::Failed
+                && progress
+                    .failures
+                    .iter()
+                    .any(|issue| issue.kind == ReadsFailureKind::ReferenceInput))))
 }
 
 pub(super) fn reset_selection(project: &Path) -> Result<()> {
@@ -337,7 +338,7 @@ pub(super) fn script(
     reserve: u64,
 ) -> Result<String> {
     let (_, index) = reference::parts(&reference.reference)?;
-    let (_, _, annotation) = reference::sources(reference)?;
+    let annotation = reference::analysis_annotation(reference)?;
     let bin = Path::new(&tools.folder).join("bin");
     let mut settings = String::new();
     for (var, path) in [
@@ -796,7 +797,7 @@ fn quick_check(project: &Path, work: &Work, salmon: &Path) -> Result<bool> {
     problems.extend(check::warnings(
         &checked,
         &completed_libraries,
-        work.plan.reference.reference.organism,
+        &work.plan.reference.reference,
     ));
     let pending = unresolved(
         work,
@@ -865,9 +866,12 @@ fn classify_samples(project: &Path, progress: &mut Progress) -> Result<()> {
         }
         let mut issue = named_tool.unwrap_or_else(|| {
             if text.contains("0 fragments mapped")
-                && let Some(reads) = &analysis.reads
+                && let Some(reference) = analysis
+                    .reads
+                    .as_ref()
+                    .and_then(|reads| reads.reference.as_ref())
             {
-                let mut low = failure::low_mapping(name, 0., reads.selection.organism);
+                let mut low = failure::low_mapping(name, 0., reference);
                 low.actions = vec![ReadsAction::ChangeOrganism, ReadsAction::LeaveOut];
                 low.advice = "Check the organism in Your reads or leave this sample out.".into();
                 return low;
@@ -913,9 +917,8 @@ fn record_left_out(project: &Path, work: &Work, progress: &Progress) -> Result<(
 fn record_read_quality(project: &Path, work: Option<&Work>) -> Result<ReadsQuality> {
     let analysis = guided::read(project)?;
     let samples = samples(project, &analysis)?;
-    let annotation = work
-        .and_then(|work| reference::sources(&work.plan.reference).ok())
-        .map(|(_, _, annotation)| annotation);
+    let annotation =
+        work.and_then(|work| reference::analysis_annotation(&work.plan.reference).ok());
     let rscript = work
         .map(|work| Path::new(&work.plan.tools.folder).join("bin/Rscript"))
         .filter(|path| crate::own_env::executable(path));

@@ -40,6 +40,7 @@ pub fn pinned_release(organism: ReadsOrganism) -> &'static str {
     match organism {
         ReadsOrganism::Human => "GENCODE 50",
         ReadsOrganism::Mouse => "GENCODE M39",
+        ReadsOrganism::Other => "Selected reference",
     }
 }
 

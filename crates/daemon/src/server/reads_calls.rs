@@ -1,10 +1,13 @@
 //! FASTQ calls on this daemon's device.
 
+use anyhow::ensure;
+
 use super::*;
-use crate::quick::reads::{self, plan, reference, run};
+use crate::quick::reads::{self, plan, reference, reference::transfer, run};
 use sandhill_proto::{
-    ReadsCheckDecision, ReadsIndex, ReadsOptions, ReadsReferenceAnalysis, ReadsReferences,
-    ReadsSelection, ReadsToolsState, TerminalInfo,
+    ReadsCheckDecision, ReadsIndex, ReadsOptions, ReadsReferenceAnalysis, ReadsReferenceChunk,
+    ReadsReferenceInput, ReadsReferenceUsed, ReadsReferences, ReadsSelection, ReadsToolsState,
+    TerminalInfo,
 };
 
 const READS_TOOLS_JOB: &str = "Make or repair sandhill-rnaseq";
@@ -400,6 +403,90 @@ impl Daemon {
         let record = self.install_record();
         let list = blocking(move || reference::list(&record)).await?;
         self.with_reads_usage(list).await
+    }
+
+    pub(super) async fn check_reads_reference(
+        &self,
+        reference: ReadsReferenceInput,
+    ) -> Result<Value> {
+        blocking(move || Ok(serde_json::to_value(reference::inspect_files(&reference))?)).await
+    }
+
+    pub(super) async fn reads_reference_send(&self, project: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "review the reference to send")
+            .await?;
+        let record = self.install_record();
+        blocking(move || Ok(serde_json::to_value(transfer::review(&record, &project)?)?)).await
+    }
+
+    pub(super) async fn plan_reads_reference_fetch(
+        &self,
+        reference: ReadsReferenceUsed,
+    ) -> Result<Value> {
+        let record = self.install_record();
+        blocking(move || {
+            Ok(serde_json::to_value(transfer::plan_fetch(
+                &record, &reference,
+            )?)?)
+        })
+        .await
+    }
+
+    pub(super) async fn fetch_reads_reference(
+        &self,
+        reference: ReadsReferenceUsed,
+    ) -> Result<Value> {
+        let executable = self.options.executable.clone();
+        let record = self.install_record();
+        self.quick_job(move |log| {
+            let review = transfer::plan_fetch(&record, &reference)?;
+            ensure!(
+                review.reference == reference,
+                "The reference folder changed. Review the Mac download again."
+            );
+            ensure!(review.problems.is_empty(), "{}", review.problems.join(" "));
+            crate::quick::install::launch(
+                &executable,
+                &record,
+                crate::quick::install::Job::ReadsReference(review.reference),
+                log,
+                "Download the read reference",
+            )
+        })
+        .await
+    }
+
+    pub(super) async fn read_reads_reference_chunk(
+        &self,
+        reference: ReadsReferenceUsed,
+        file: String,
+        offset: u64,
+    ) -> Result<Value> {
+        let record = self.install_record();
+        blocking(move || {
+            Ok(serde_json::to_value(transfer::read(
+                &record, &reference, &file, offset,
+            )?)?)
+        })
+        .await
+    }
+
+    pub(super) async fn receive_reads_reference_chunk(
+        &self,
+        project: String,
+        reference: ReadsReferenceUsed,
+        file: String,
+        chunk: ReadsReferenceChunk,
+    ) -> Result<Value> {
+        let project = self.reads_project(&project, "send the reference").await?;
+        let record = self.install_record();
+        blocking(move || {
+            Ok(serde_json::to_value(transfer::receive(
+                &record, &project, &reference, &file, chunk,
+            )?)?)
+        })
+        .await
     }
 
     pub(super) async fn set_reads_reference_folder(&self, folder: Option<String>) -> Result<Value> {

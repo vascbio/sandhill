@@ -85,12 +85,23 @@ pub(crate) fn prepare(
             |plan| plan.reference.reference.index,
         )
     };
-    let reference = reference::planned(
-        &reference_root,
-        reads.selection.organism,
-        index,
-        &super::tools::salmon_version(),
-    );
+    let reference = if counted {
+        let pinned = approved
+            .as_ref()
+            .context("The original reference review is missing.")?;
+        reference::refresh(
+            pinned.reference.reference.clone(),
+            pinned.reference.files.clone(),
+        )
+    } else {
+        reference::plan_selection(
+            &reference_root,
+            &reads.selection,
+            index,
+            &super::tools::salmon_version(),
+        )?
+    };
+    let index = reference.reference.index;
     let mut problems = Vec::new();
     if !super::tools::supported() {
         problems.push(
@@ -171,10 +182,11 @@ pub(crate) fn prepare(
     space.add(&environment, "Read-counting tools", tools_need)?;
     space.add(
         &reference_root,
-        "GENCODE reference",
+        reference::purpose(&reference.reference),
         reference
             .build_bytes
-            .saturating_add(reference.download_bytes),
+            .saturating_add(reference.download_bytes)
+            .saturating_add(reference.copy_bytes),
     )?;
     let space = space.finish();
     problems.extend(space.iter().filter(|disk| !disk.enough).map(disk_problem));
@@ -237,7 +249,7 @@ pub(super) fn size(bytes: u64) -> String {
     }
 }
 
-fn disk_problem(disk: &ReadsSpace) -> String {
+pub(super) fn disk_problem(disk: &ReadsSpace) -> String {
     format!(
         "The disk at {} has {} free. This needs {} and leaves {} free.",
         disk.path,
@@ -262,11 +274,15 @@ fn reserve(disk: &DiskStats) -> u64 {
 }
 
 pub(super) fn check_disk(path: &Path, purpose: &str, needed: u64) -> Result<()> {
-    let mut disks = Disks::default();
-    disks.add(path, purpose, needed)?;
-    let disk = disks.finish().pop().expect("one disk");
+    let disk = disk_space(path, purpose, needed)?;
     ensure!(disk.enough, "{}", disk_problem(&disk));
     Ok(())
+}
+
+pub(super) fn disk_space(path: &Path, purpose: &str, needed: u64) -> Result<ReadsSpace> {
+    let mut disks = Disks::default();
+    disks.add(path, purpose, needed)?;
+    Ok(disks.finish().pop().expect("one disk"))
 }
 
 pub(super) fn tool_space(path: &Path, plan: &sandhill_proto::ReadsToolsPlan) -> Result<ReadsSpace> {
@@ -277,9 +293,7 @@ pub(super) fn tool_space(path: &Path, plan: &sandhill_proto::ReadsToolsPlan) -> 
             .saturating_mul(2)
             .saturating_add(plan.download_bytes)
     };
-    let mut disks = Disks::default();
-    disks.add(path, "Read-counting tools", needed)?;
-    Ok(disks.finish().pop().expect("one disk"))
+    disk_space(path, "Read-counting tools", needed)
 }
 
 #[derive(Default)]

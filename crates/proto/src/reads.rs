@@ -13,6 +13,7 @@ pub const READS_SCRIPT: &str = "count-reads.sh";
 pub enum ReadsOrganism {
     Human,
     Mouse,
+    Other,
 }
 
 impl ReadsOrganism {
@@ -20,6 +21,7 @@ impl ReadsOrganism {
         match self {
             Self::Human => "human",
             Self::Mouse => "mouse",
+            Self::Other => "other organism",
         }
     }
 }
@@ -95,6 +97,35 @@ pub struct ReadsSelection {
     pub samples: Vec<ReadsSample>,
     #[serde(default)]
     pub sample_sheet: Option<String>,
+    /// Required for Other. Human and mouse use their pinned GENCODE files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<ReadsReferenceInput>,
+}
+
+/// Paths in a file choice are on the device that will count the reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReadsReferenceInput {
+    Ensembl {
+        species: String,
+    },
+    Files {
+        name: String,
+        genome: Option<String>,
+        annotation: String,
+        transcripts: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsReferenceSpecies {
+    pub organism: ReadsOrganism,
+    pub species: String,
+    pub name: String,
+    pub scientific_name: String,
+    pub provider: String,
+    pub release: String,
+    pub genome: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +165,55 @@ pub struct ReadsReferenceUsed {
     pub index: ReadsIndex,
     pub folder: String,
     pub salmon_version: String,
+    #[serde(default, skip_serializing_if = "ReadsReferenceOrigin::is_gencode")]
+    pub origin: ReadsReferenceOrigin,
+}
+
+impl ReadsReferenceUsed {
+    pub fn organism_name(&self) -> &str {
+        match &self.origin {
+            ReadsReferenceOrigin::Gencode => self.organism.name(),
+            ReadsReferenceOrigin::Ensembl { name, .. }
+            | ReadsReferenceOrigin::Files { name, .. } => name,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ReadsReferenceOrigin {
+    #[default]
+    Gencode,
+    Ensembl {
+        species: String,
+        name: String,
+    },
+    Files {
+        name: String,
+        fingerprint: String,
+    },
+}
+
+impl ReadsReferenceOrigin {
+    pub fn is_gencode(&self) -> bool {
+        matches!(self, Self::Gencode)
+    }
+
+    pub fn provider(&self) -> &'static str {
+        match self {
+            Self::Gencode => "GENCODE",
+            Self::Ensembl { .. } => "Ensembl",
+            Self::Files { .. } => "Your files",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsReferenceRole {
+    Transcripts,
+    Annotation,
+    Genome,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +223,55 @@ pub struct ReadsReferenceFile {
     pub md5: String,
     pub bytes: u64,
     pub ready: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<ReadsReferenceRole>,
+    /// User-selected source. Sandhill's managed copy has its own name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsReferenceCheck {
+    pub files: Vec<ReadsReferenceFile>,
+    pub transcripts: Option<usize>,
+    pub genes: Option<usize>,
+    pub problems: Vec<String>,
+}
+
+/// A review and resumable progress report for the published reference files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsReferenceSend {
+    pub reference: ReadsReferenceUsed,
+    pub files: Vec<ReadsReferenceSendFile>,
+    pub space: ReadsSpace,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsReferenceFetchPlan {
+    pub reference: ReadsReferenceUsed,
+    pub files: Vec<ReadsReferenceFile>,
+    pub download_bytes: u64,
+    pub space: ReadsSpace,
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsReferenceSendFile {
+    pub name: String,
+    pub bytes: u64,
+    pub received: u64,
+    pub ready: bool,
+}
+
+pub const READS_SEND_CHUNK: u64 = 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsReferenceChunk {
+    pub offset: u64,
+    /// Base64, at most READS_SEND_CHUNK bytes after decoding.
+    pub data: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,6 +280,8 @@ pub struct ReadsReferencePlan {
     pub ready: bool,
     pub files: Vec<ReadsReferenceFile>,
     pub download_bytes: u64,
+    #[serde(default)]
+    pub copy_bytes: u64,
     pub build_bytes: u64,
     pub build_seconds: u64,
     pub note: String,
@@ -159,6 +290,9 @@ pub struct ReadsReferencePlan {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadsReferenceEntry {
     pub reference: ReadsReferenceUsed,
+    /// Files downloaded or sent here, awaiting an index.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sources_only: bool,
     pub built_on: String,
     pub bytes: u64,
     pub in_use: bool,
@@ -407,6 +541,7 @@ pub enum ReadsFailureKind {
     Network,
     Checksum,
     ReferenceFolder,
+    ReferenceInput,
     LowMapping,
     LibraryType,
     Restarted,
@@ -427,6 +562,7 @@ pub enum ReadsAction {
     ChooseFiles,
     RepairTools,
     TryAgain,
+    DownloadAndSend,
     ChangeReferenceFolder,
     ChangeOrganism,
     GoOn,

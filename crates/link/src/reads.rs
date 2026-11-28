@@ -1,0 +1,81 @@
+//! Move a published RNA-seq reference between two already attached daemons.
+
+use sandhill_proto::client::{Client, ClientError};
+use sandhill_proto::{Call, ReadsReferenceChunk, ReadsReferenceSend, ReadsReferenceSendFile};
+
+#[derive(Debug, thiserror::Error)]
+pub enum SendError {
+    #[error(transparent)]
+    Connection(#[from] ClientError),
+    #[error(
+        "The reference transfer returned an unexpected offset or file. Check the send review and try again."
+    )]
+    Progress,
+    #[error(
+        "The server needs more free space at {0}. Change its reference folder or free some space."
+    )]
+    Space(String),
+}
+
+/// Send the checked files after the source device has downloaded them. The
+/// receiver commits one chunk at a time. After cancellation or disconnection,
+/// call this again with the attached clients to resume from the saved offsets.
+pub async fn send_reference(
+    local: &Client,
+    server: &Client,
+    project: &str,
+    mut progress: impl FnMut(&ReadsReferenceSendFile),
+) -> Result<ReadsReferenceSend, SendError> {
+    let mut review = server
+        .call::<ReadsReferenceSend>(Call::ReadsReferenceSend {
+            project: project.into(),
+        })
+        .await?;
+    if !review.space.enough && review.files.iter().any(|f| !f.ready) {
+        return Err(SendError::Space(review.space.path));
+    }
+    for current in &mut review.files {
+        if !valid(current) {
+            return Err(SendError::Progress);
+        }
+        progress(current);
+        while !current.ready {
+            let chunk = local
+                .call::<ReadsReferenceChunk>(Call::ReadReadsReferenceChunk {
+                    reference: review.reference.clone(),
+                    file: current.name.clone(),
+                    offset: current.received,
+                })
+                .await?;
+            if chunk.offset != current.received {
+                return Err(SendError::Progress);
+            }
+            let next = server
+                .call::<ReadsReferenceSendFile>(Call::ReceiveReadsReferenceChunk {
+                    project: project.into(),
+                    reference: review.reference.clone(),
+                    file: current.name.clone(),
+                    chunk,
+                })
+                .await?;
+            if next.name != current.name
+                || next.bytes != current.bytes
+                || next.received <= current.received
+                || !valid(&next)
+            {
+                return Err(SendError::Progress);
+            }
+            *current = next;
+            progress(current);
+        }
+    }
+    Ok(review)
+}
+
+fn valid(file: &ReadsReferenceSendFile) -> bool {
+    if file.ready {
+        file.received == file.bytes
+    } else {
+        file.received < file.bytes
+    }
+}

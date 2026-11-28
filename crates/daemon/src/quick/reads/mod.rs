@@ -25,6 +25,7 @@ use sandhill_proto::{
 use super::{folder, guided};
 
 pub(crate) fn create(parent: &str, name: &str, mut selection: ReadsSelection) -> Result<PathBuf> {
+    let organism = reference::selection_name(&selection)?;
     find::validate(&mut selection)?;
     guided::create_prepared(
         GuidedKind::BulkRnaseq,
@@ -35,9 +36,7 @@ pub(crate) fn create(parent: &str, name: &str, mut selection: ReadsSelection) ->
             let inputs = link(data, &selection)?;
             let card = QuickCard {
                 sources: inputs.iter().map(|file| file.source.clone()).collect(),
-                organism: Some(sandhill_proto::Known::found(
-                    selection.organism.name().to_owned(),
-                )),
+                organism: Some(sandhill_proto::Known::found(organism)),
                 ..QuickCard::default()
             };
             Ok((
@@ -69,6 +68,7 @@ pub(crate) fn save_selection(
         replace || (reads.reference.is_none() && !run::has_work(project)),
         "The samples are fixed after counting starts."
     );
+    let organism = reference::selection_name(&selection)?;
     find::validate(&mut selection)?;
     let data = project.join("data");
     ensure!(
@@ -79,7 +79,6 @@ pub(crate) fn save_selection(
     let former = fs::read(&sheet)?;
     let linked = link(&data, &selection)?;
     let old = std::mem::replace(&mut analysis.inputs, linked);
-    let organism = selection.organism;
     reads.selection = selection;
     if replace {
         reads.reference = None;
@@ -103,7 +102,7 @@ pub(crate) fn save_selection(
         run::reset_selection(project)?;
     }
     let mut card = folder::card(project)?;
-    card.organism = Some(sandhill_proto::Known::found(organism.name().to_owned()));
+    card.organism = Some(sandhill_proto::Known::found(organism));
     card.sources = analysis
         .inputs
         .iter()

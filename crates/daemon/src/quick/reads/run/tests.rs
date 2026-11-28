@@ -70,6 +70,7 @@ fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
         "study with spaces",
         ReadsSelection {
             organism: ReadsOrganism::Human,
+            reference: None,
             samples: found.samples,
             sample_sheet: None,
         },

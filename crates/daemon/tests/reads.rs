@@ -31,6 +31,7 @@ async fn a_fastq_analysis_is_trusted_linked_and_reviewed_before_it_can_run() {
     assert_eq!(found.layout, ReadsLayout::Mixed);
     let mut selection = ReadsSelection {
         organism: ReadsOrganism::Human,
+        reference: None,
         samples: found.samples,
         sample_sheet: None,
     };

@@ -521,7 +521,10 @@ impl Workbench {
         {
             return;
         }
-        self.reads_edit(|s| s.organism = organism);
+        self.reads_edit(|s| {
+            s.organism = organism;
+            s.reference = None;
+        });
     }
 
     /// A row's tick, or the header's for all.

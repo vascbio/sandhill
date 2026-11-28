@@ -1,0 +1,66 @@
+[
+  {
+    "id": "danio_rerio",
+    "name": "Zebrafish",
+    "scientific_name": "Danio rerio",
+    "genome": "GRCz11",
+    "files": [
+      {
+        "path": "fasta/danio_rerio/cdna/Danio_rerio.GRCz11.cdna.all.fa.gz",
+        "bytes": 32883050,
+        "sha256": "1312f29821adb94477ef731c9491bc27d826396c13e23fe1801bc4a30a5921fe",
+        "role": "transcripts"
+      },
+      {
+        "path": "fasta/danio_rerio/ncrna/Danio_rerio.GRCz11.ncrna.fa.gz",
+        "bytes": 1619865,
+        "sha256": "c3274090183327df23aaa0aadbeead89baacfe29dd1c7cef32f35e8b85d709e2",
+        "role": "transcripts"
+      },
+      {
+        "path": "gtf/danio_rerio/Danio_rerio.GRCz11.116.chr_patch_hapl_scaff.gtf.gz",
+        "bytes": 20320478,
+        "sha256": "a10518690ca041c4b6f4bbddd8d9b09cc18269f65354d0b8cec6ff6e4d7630c7",
+        "role": "annotation"
+      },
+      {
+        "path": "fasta/danio_rerio/dna/Danio_rerio.GRCz11.dna.toplevel.fa.gz",
+        "bytes": 502990668,
+        "sha256": "859cb52c411307dec097a2f632a72eac2308006200726b76c4337ebf5d426c71",
+        "role": "genome"
+      }
+    ]
+  },
+  {
+    "id": "rattus_norvegicus",
+    "name": "Rat",
+    "scientific_name": "Rattus norvegicus",
+    "genome": "GRCr8",
+    "files": [
+      {
+        "path": "fasta/rattus_norvegicus/cdna/Rattus_norvegicus.GRCr8.cdna.all.fa.gz",
+        "bytes": 35749653,
+        "sha256": "4f83911b79031aada477d5b6f1d820777c5f0402c594cc1dbb52ac5d0b0fb3c7",
+        "role": "transcripts"
+      },
+      {
+        "path": "fasta/rattus_norvegicus/ncrna/Rattus_norvegicus.GRCr8.ncrna.fa.gz",
+        "bytes": 21225099,
+        "sha256": "e0f3beb71ccfcd8300582a1d60c60fd61f7817c2bb6cd2db7f873235079fb07a",
+        "role": "transcripts"
+      },
+      {
+        "path": "gtf/rattus_norvegicus/Rattus_norvegicus.GRCr8.116.gtf.gz",
+        "bytes": 23181146,
+        "sha256": "e025aa7eeefa74e896fdfdf760d01166d8e3ba9d99ba1de2f1b004925f41d338",
+        "role": "annotation"
+      },
+      {
+        "path": "fasta/rattus_norvegicus/dna/Rattus_norvegicus.GRCr8.dna.toplevel.fa.gz",
+        "bytes": 851440915,
+        "sha256": "b6ebe12ad0b07531b277de1394b6fdd87f0a498945256890cfc70b57a96d51bf",
+        "role": "genome"
+      }
+    ]
+  }
+]

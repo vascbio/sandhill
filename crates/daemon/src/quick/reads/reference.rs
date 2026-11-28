@@ -1,8 +1,8 @@
-//! Pinned GENCODE files and shared Salmon indexes, with one builder per
-//! release and a shared lease held by every job using an index.
+//! Checked reference sources and shared Salmon indexes, with one builder
+//! per release and a shared lease held by every job using an index.
 
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
@@ -10,20 +10,28 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
-use flate2::read::MultiGzDecoder;
 use md5::{Digest, Md5};
 use sandhill_proto::{
-    ReadsIndex, ReadsOrganism, ReadsReferenceEntry, ReadsReferenceFile, ReadsReferencePlan,
-    ReadsReferenceUsed, ReadsReferences, ReadsTransfer, hex,
+    ReadsIndex, ReadsOrganism, ReadsReferenceEntry, ReadsReferenceFile, ReadsReferenceInput,
+    ReadsReferenceOrigin, ReadsReferencePlan, ReadsReferenceRole as Role, ReadsReferenceSpecies,
+    ReadsReferenceUsed, ReadsReferences, ReadsSelection, ReadsTransfer, hex,
 };
 use serde::{Deserialize, Serialize};
+use sha2::Sha256;
 
 use super::failure;
 use crate::quick::{download, install, record};
 
+mod annotation;
+mod catalog;
+mod custom;
+pub(crate) mod transfer;
+
 const EBI: &str = "https://ftp.ebi.ac.uk/pub/databases/gencode";
 const MARKER: &str = ".sandhill-reference";
 const RECEIPT: &str = "reference.json";
+const SOURCE_RECEIPT: &str = "sources.json";
+const MANAGED_REFERENCE: &str = "Sandhill RNA-seq reference";
 
 struct FilePin {
     name: &'static str,
@@ -37,8 +45,8 @@ struct Pin {
     files: [FilePin; 3],
 }
 
-fn pin(organism: ReadsOrganism) -> Pin {
-    match organism {
+fn pin(organism: ReadsOrganism) -> Option<Pin> {
+    Some(match organism {
         ReadsOrganism::Human => Pin {
             release: "50",
             genome: "GRCh38.p14",
@@ -81,7 +89,8 @@ fn pin(organism: ReadsOrganism) -> Pin {
                 },
             ],
         },
-    }
+        ReadsOrganism::Other => return None,
+    })
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -167,13 +176,53 @@ fn key(index: ReadsIndex, salmon: &str) -> String {
     format!("{}-salmon-{salmon}", index.name())
 }
 
+fn official(
+    root: &Path,
+    reference: &ReadsReferenceUsed,
+) -> Result<(ReadsReferenceUsed, Vec<ReadsReferenceFile>)> {
+    match &reference.origin {
+        ReadsReferenceOrigin::Gencode => specification(
+            root,
+            reference.organism,
+            reference.index,
+            &reference.salmon_version,
+        ),
+        ReadsReferenceOrigin::Ensembl { species, .. } => {
+            ensembl(root, species, reference.index, &reference.salmon_version)
+        }
+        ReadsReferenceOrigin::Files { .. } => anyhow::bail!(
+            "These are your own reference files. Choose the files on the device that will count the reads."
+        ),
+    }
+}
+
+fn local_pins(root: &Path, reference: &ReadsReferenceUsed) -> Result<SourceReceipt> {
+    // A request may name a remote folder. Reconstruct the local destination
+    // solely from the catalog and compare all the other metadata.
+    ensure!(
+        reference.salmon_version == super::tools::salmon_version(),
+        "This reference uses a different Salmon version. Review the count again."
+    );
+    let (local, files) = official(root, reference)?;
+    let mut remote = reference.clone();
+    remote.folder.clone_from(&local.folder);
+    ensure!(
+        remote == local,
+        "The reference pins have changed. Review the count again."
+    );
+    Ok(SourceReceipt {
+        reference: local,
+        files,
+    })
+}
+
 fn specification(
     root: &Path,
     organism: ReadsOrganism,
     index: ReadsIndex,
     salmon: &str,
-) -> (ReadsReferenceUsed, Vec<ReadsReferenceFile>) {
-    let pins = pin(organism);
+) -> Result<(ReadsReferenceUsed, Vec<ReadsReferenceFile>)> {
+    let pins = pin(organism).context("Choose a published human or mouse reference.")?;
     let at = root
         .join(format!("{}-{}", organism.name(), pins.release))
         .join(key(index, salmon));
@@ -184,50 +233,191 @@ fn specification(
         index,
         folder: at.to_string_lossy().into_owned(),
         salmon_version: salmon.into(),
+        origin: ReadsReferenceOrigin::Gencode,
     };
     let files = pins
         .files
         .into_iter()
         .take(if index == ReadsIndex::Small { 2 } else { 3 })
-        .map(|file| ReadsReferenceFile {
-            name: file.name.into(),
-            bytes: file.bytes,
-            md5: file.md5.into(),
+        .map(|f| ReadsReferenceFile {
+            name: f.name.into(),
+            bytes: f.bytes,
+            md5: f.md5.into(),
             url: format!(
                 "{EBI}/Gencode_{}/release_{}/{}",
                 organism.name(),
                 pins.release,
-                file.name
+                f.name
             ),
             ready: false,
+            sha256: None,
+            role: None,
+            input: None,
         })
         .collect();
-    (reference, files)
+    Ok((reference, files))
 }
 
+fn ensembl(
+    root: &Path,
+    species: &str,
+    index: ReadsIndex,
+    salmon: &str,
+) -> Result<(ReadsReferenceUsed, Vec<ReadsReferenceFile>)> {
+    let species = catalog::find(species)?;
+    let info = species.summary();
+    let at = root
+        .join(format!("ensembl-{}-{}", info.species, info.release))
+        .join(key(index, salmon));
+    Ok((
+        ReadsReferenceUsed {
+            organism: ReadsOrganism::Other,
+            release: info.release,
+            genome: info.genome,
+            index,
+            folder: at.to_string_lossy().into_owned(),
+            salmon_version: salmon.into(),
+            origin: species.origin(),
+        },
+        species.files(index),
+    ))
+}
+
+fn from_files(
+    root: &Path,
+    origin: ReadsReferenceOrigin,
+    index: ReadsIndex,
+    salmon: &str,
+) -> ReadsReferenceUsed {
+    let ReadsReferenceOrigin::Files { fingerprint, .. } = &origin else {
+        unreachable!("a file choice");
+    };
+    let at = root
+        .join(format!("files-{fingerprint}"))
+        .join(key(index, salmon));
+    ReadsReferenceUsed {
+        organism: ReadsOrganism::Other,
+        release: format!("SHA-256 {}", &fingerprint[..12]),
+        genome: "User-supplied".into(),
+        index,
+        folder: at.to_string_lossy().into_owned(),
+        salmon_version: salmon.into(),
+        origin,
+    }
+}
+
+pub(crate) fn organisms() -> Vec<ReadsReferenceSpecies> {
+    [
+        (
+            ReadsOrganism::Human,
+            "homo_sapiens",
+            "Human",
+            "Homo sapiens",
+        ),
+        (
+            ReadsOrganism::Mouse,
+            "mus_musculus",
+            "Mouse",
+            "Mus musculus",
+        ),
+    ]
+    .into_iter()
+    .map(|(organism, id, name, scientific)| {
+        let pins = pin(organism).expect("a GENCODE species");
+        ReadsReferenceSpecies {
+            organism,
+            species: id.into(),
+            name: name.into(),
+            scientific_name: scientific.into(),
+            provider: "GENCODE".into(),
+            release: pins.release.into(),
+            genome: pins.genome.into(),
+        }
+    })
+    .chain(catalog::list())
+    .collect()
+}
+
+pub(super) fn selection_name(selection: &ReadsSelection) -> Result<String> {
+    match (&selection.reference, selection.organism) {
+        (None, ReadsOrganism::Human | ReadsOrganism::Mouse) => Ok(selection.organism.name().into()),
+        (Some(ReadsReferenceInput::Ensembl { species }), ReadsOrganism::Other) => {
+            Ok(catalog::find(species)?.summary().name)
+        }
+        (Some(ReadsReferenceInput::Files { name, .. }), ReadsOrganism::Other)
+            if !name.trim().is_empty() =>
+        {
+            Ok(name.trim().into())
+        }
+        _ => anyhow::bail!(
+            "Choose human, mouse, an Ensembl species, or name your own reference files."
+        ),
+    }
+}
+
+pub(crate) fn inspect_files(input: &ReadsReferenceInput) -> sandhill_proto::ReadsReferenceCheck {
+    custom::inspect(input)
+}
+
+pub(super) fn plan_selection(
+    root: &Path,
+    selection: &ReadsSelection,
+    index: ReadsIndex,
+    salmon: &str,
+) -> Result<ReadsReferencePlan> {
+    selection_name(selection)?;
+    let (reference, files) = match &selection.reference {
+        None => specification(root, selection.organism, index, salmon)?,
+        Some(ReadsReferenceInput::Ensembl { species }) => ensembl(root, species, index, salmon)?,
+        Some(input @ ReadsReferenceInput::Files { genome, .. }) => {
+            let (origin, files) = custom::choose(input)?;
+            let index = if genome.is_none() {
+                ReadsIndex::Small
+            } else {
+                index
+            };
+            (from_files(root, origin, index, salmon), files)
+        }
+    };
+    Ok(refresh(reference, files))
+}
+
+#[cfg(test)]
 pub(super) fn planned(
     root: &Path,
     organism: ReadsOrganism,
     index: ReadsIndex,
     salmon: &str,
 ) -> ReadsReferencePlan {
-    let (reference, mut files) = specification(root, organism, index, salmon);
+    let (reference, files) = specification(root, organism, index, salmon).unwrap();
+    refresh(reference, files)
+}
+
+pub(super) fn refresh(
+    reference: ReadsReferenceUsed,
+    mut files: Vec<ReadsReferenceFile>,
+) -> ReadsReferencePlan {
     let at = Path::new(&reference.folder);
     let release = at.parent().expect("a reference release");
     let sources = release.join("sources");
     let managed = managed(release);
-    if managed && sources.symlink_metadata().is_ok_and(|info| info.is_dir()) {
-        for file in &mut files {
-            file.ready =
-                check_download(&sources.join(&file.name), file, &|| Ok(())).unwrap_or(false);
-        }
+    for file in &mut files {
+        file.ready = managed
+            && sources.symlink_metadata().is_ok_and(|info| info.is_dir())
+            && check_download(&sources.join(&file.name), file, &|| Ok(())).unwrap_or(false);
     }
     let index_ready = managed
         && receipt(at)
             .is_ok_and(|saved| saved.reference == reference && matches_receipt(at, &saved));
     let ready = index_ready && files.iter().all(|file| file.ready);
-    let (build_bytes, build_seconds) = build_cost(organism, index);
-    let note = match index {
+    let (build_bytes, build_seconds) = build_cost(reference.organism, reference.index);
+    let note = match reference.index {
+        ReadsIndex::Small
+            if files.iter().any(|file| file.input.is_some())
+                && !files.iter().any(|file| file.role == Some(Role::Genome)) =>
+        {
+            "A transcripts-only reference uses the smaller index. Give Sandhill a genome FASTA to use the full index."
+        }
         ReadsIndex::Small => {
             "The smaller index uses transcripts. Some look-alike genes may receive slightly more reads."
         }
@@ -235,14 +425,29 @@ pub(super) fn planned(
             "The full index also uses the genome to identify reads from outside known transcripts."
         }
     };
+    let missing = |is_local| {
+        files
+            .iter()
+            .filter(|file| !file.ready && file.input.is_some() == is_local)
+            .map(|file| file.bytes)
+            .sum()
+    };
+    let build_bytes = if !reference.origin.is_gencode() && reference.index == ReadsIndex::Full {
+        build_bytes.max(
+            files
+                .iter()
+                .filter(|f| f.role == Some(Role::Genome))
+                .map(|f| f.bytes.saturating_mul(20))
+                .sum(),
+        )
+    } else {
+        build_bytes
+    };
     ReadsReferencePlan {
         reference,
         ready,
-        download_bytes: files
-            .iter()
-            .filter(|file| !file.ready)
-            .map(|file| file.bytes)
-            .sum(),
+        download_bytes: missing(false),
+        copy_bytes: missing(true),
         files,
         build_bytes: if index_ready { 0 } else { build_bytes },
         build_seconds: if index_ready { 0 } else { build_seconds },
@@ -254,6 +459,7 @@ fn build_cost(organism: ReadsOrganism, index: ReadsIndex) -> (u64, u64) {
     match (organism, index) {
         (ReadsOrganism::Human, ReadsIndex::Small) => (4_700_000_000, 11),
         (ReadsOrganism::Mouse, ReadsIndex::Small) => (3_000_000_000, 8),
+        (ReadsOrganism::Other, ReadsIndex::Small) => (5_000_000_000, 20),
         (_, ReadsIndex::Full) => (22_000_000_000, 186),
     }
 }
@@ -273,20 +479,52 @@ pub(super) fn parts(reference: &ReadsReferenceUsed) -> Result<(&Path, &Path)> {
     Ok((release, folder))
 }
 
-pub(super) fn sources(
-    reference: &ReadsReferencePlan,
-) -> Result<(PathBuf, Option<PathBuf>, PathBuf)> {
+fn sources(reference: &ReadsReferencePlan) -> Result<annotation::Inputs> {
     let (release, _) = parts(&reference.reference)?;
     let base = release.join("sources");
-    let path = |i| -> Option<PathBuf> {
-        let file: &ReadsReferenceFile = reference.files.get(i)?;
-        Some(base.join(&file.name))
+    let on_disk = |file: &ReadsReferenceFile| base.join(&file.name);
+    if reference.reference.origin.is_gencode() {
+        return Ok(annotation::Inputs {
+            annotation: on_disk(
+                reference
+                    .files
+                    .get(1)
+                    .context("Missing annotation source.")?,
+            ),
+            genome: reference.files.get(2).map(on_disk),
+            transcripts: vec![on_disk(
+                reference
+                    .files
+                    .first()
+                    .context("Missing transcript source.")?,
+            )],
+        });
+    }
+    let path_for = |role| {
+        reference
+            .files
+            .iter()
+            .find(|file| file.role == Some(role))
+            .map(on_disk)
     };
-    Ok((
-        path(0).context("Missing transcript source")?,
-        path(2),
-        path(1).context("Missing annotation source")?,
-    ))
+    Ok(annotation::Inputs {
+        annotation: path_for(Role::Annotation).context("Missing annotation source.")?,
+        genome: path_for(Role::Genome),
+        transcripts: reference
+            .files
+            .iter()
+            .filter(|f| f.role == Some(Role::Transcripts))
+            .map(on_disk)
+            .collect(),
+    })
+}
+
+pub(super) fn analysis_annotation(reference: &ReadsReferencePlan) -> Result<PathBuf> {
+    if reference.reference.origin.is_gencode() {
+        Ok(sources(reference)?.annotation)
+    } else {
+        Ok(parts(&reference.reference)?.1.join(annotation::ANNOTATION))
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -294,9 +532,34 @@ struct Receipt {
     reference: ReadsReferenceUsed,
     built_on: String,
     index_identity: String,
+    #[serde(default)]
+    annotation_sha256: Option<String>,
     bytes: u64,
     #[serde(default)]
     files: Vec<ReadsReferenceFile>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct SourceReceipt {
+    reference: ReadsReferenceUsed,
+    files: Vec<ReadsReferenceFile>,
+}
+
+fn note_sources(release: &Path, pins: &SourceReceipt) -> Result<()> {
+    let path = release.join(SOURCE_RECEIPT);
+    let new = serde_json::to_vec(pins)?;
+    if fs::read(&path).as_deref().is_ok_and(|old| old == new) {
+        return Ok(());
+    }
+    crate::files::write_atomic(&path, &new)
+}
+
+fn noted_sources(release: &Path) -> Option<SourceReceipt> {
+    let pins: SourceReceipt =
+        serde_json::from_slice(&fs::read(release.join(SOURCE_RECEIPT)).ok()?).ok()?;
+    let root = release.parent()?;
+    check_pins(root, &pins.reference, &pins.files).ok()?;
+    (parts(&pins.reference).ok()?.0 == release).then_some(pins)
 }
 
 fn receipt(folder: &Path) -> Result<Receipt> {
@@ -309,6 +572,12 @@ fn receipt(folder: &Path) -> Result<Receipt> {
 
 fn matches_receipt(folder: &Path, saved: &Receipt) -> bool {
     record::directory_identity(&folder.join("index")).as_deref() == Some(&saved.index_identity)
+        && (saved.reference.origin.is_gencode()
+            || saved.annotation_sha256.as_ref().is_some_and(|sha| {
+                super::super::guided::file_sha256(&folder.join(annotation::ANNOTATION))
+                    .as_ref()
+                    .is_ok_and(|actual| actual == sha)
+            }))
 }
 
 fn file_size(path: &Path) -> Option<u64> {
@@ -318,7 +587,8 @@ fn file_size(path: &Path) -> Option<u64> {
 
 fn managed(release: &Path) -> bool {
     fs::symlink_metadata(release).is_ok_and(|info| info.is_dir())
-        && fs::read_to_string(release.join(MARKER)).is_ok_and(|text| text == "GENCODE")
+        && fs::read_to_string(release.join(MARKER))
+            .is_ok_and(|text| matches!(text.as_str(), "GENCODE" | MANAGED_REFERENCE))
 }
 
 fn release_lock(release: &Path, wait: bool) -> io::Result<File> {
@@ -364,7 +634,7 @@ fn make_release(release: &Path) -> Result<()> {
         // Rename a finished empty release into place, so a stop cannot leave
         // an unmarked folder at the final path.
         let temporary = tempfile::tempdir_in(root)?;
-        fs::write(temporary.path().join(MARKER), "GENCODE")?;
+        fs::write(temporary.path().join(MARKER), MANAGED_REFERENCE)?;
         fs::create_dir(temporary.path().join("sources"))?;
         fs::rename(temporary.path(), release)?;
     }
@@ -381,6 +651,35 @@ pub(super) enum Update {
     Building,
 }
 
+enum Checksum {
+    Md5(Md5),
+    Sha256(Sha256),
+}
+
+impl Checksum {
+    fn for_file(file: &ReadsReferenceFile) -> Self {
+        if file.sha256.is_some() {
+            Self::Sha256(Sha256::new())
+        } else {
+            Self::Md5(Md5::new())
+        }
+    }
+
+    fn update(&mut self, bytes: &[u8]) {
+        match self {
+            Self::Md5(digest) => digest.update(bytes),
+            Self::Sha256(digest) => digest.update(bytes),
+        }
+    }
+
+    fn agrees(self, file: &ReadsReferenceFile) -> bool {
+        match self {
+            Self::Md5(digest) => hex(&digest.finalize()) == file.md5,
+            Self::Sha256(digest) => file.sha256.as_deref() == Some(&hex(&digest.finalize())),
+        }
+    }
+}
+
 fn check_download(
     path: &Path,
     expected: &ReadsReferenceFile,
@@ -389,8 +688,11 @@ fn check_download(
     if file_size(path) != Some(expected.bytes) {
         return Ok(false);
     }
-    let mut input = File::open(path)?;
-    let mut digest = Md5::new();
+    let mut input = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    let mut digest = Checksum::for_file(expected);
     let mut buffer = vec![0; 512 * 1024];
     loop {
         check()?;
@@ -400,7 +702,7 @@ fn check_download(
         }
         digest.update(&buffer[..n]);
     }
-    Ok(hex(&digest.finalize()) == expected.md5)
+    Ok(digest.agrees(expected))
 }
 
 fn fetch(
@@ -413,7 +715,7 @@ fn fetch(
     let parent = destination
         .parent()
         .context("No folder for the reference download.")?;
-    let part = parent.join(format!(".{}.part", file.name));
+    let part = download_part(parent, file);
     let result = download::retry(
         || {
             check()?;
@@ -426,7 +728,7 @@ fn fetch(
                 .mode(0o600)
                 .custom_flags(libc::O_NOFOLLOW)
                 .open(&part)?;
-            let mut digest = Md5::new();
+            let mut digest = Checksum::for_file(file);
             let mut buffer = vec![0; 512 * 1024];
             let mut last = Instant::now();
             loop {
@@ -456,8 +758,8 @@ fn fetch(
                 .into());
             }
             ensure!(
-                hex(&digest.finalize()) == file.md5,
-                "The download for {} doesn't match GENCODE's checksum. Sandhill discarded it.",
+                digest.agrees(file),
+                "The download for {} doesn't match Sandhill's pinned checksum. Sandhill discarded it.",
                 file.name
             );
             output.sync_all()?;
@@ -486,7 +788,12 @@ fn fetch(
     if result.is_err() {
         let _ = fs::remove_file(part);
     }
-    result.with_context(|| format!("Couldn't download {} from GENCODE.", file.name))
+    let provider = if file.sha256.is_some() {
+        "Ensembl"
+    } else {
+        "GENCODE"
+    };
+    result.with_context(|| format!("Couldn't download {} from {provider}.", file.name))
 }
 
 #[cfg(test)]
@@ -511,21 +818,67 @@ pub(super) fn prepare_approved(
     let root = release
         .parent()
         .context("The reference folder has moved.")?;
-    let (expected, files) = specification(
-        root,
-        reference.reference.organism,
-        reference.reference.index,
-        &super::tools::salmon_version(),
-    );
     ensure!(
-        expected == reference.reference
-            && files.len() == reference.files.len()
-            && files.iter().zip(&reference.files).all(|(a, b)| {
-                a.name == b.name && a.bytes == b.bytes && a.url == b.url && a.md5 == b.md5
-            }),
+        reference.reference.salmon_version == super::tools::salmon_version(),
+        "The reviewed reference uses a different Salmon version."
+    );
+    check_pins(root, &reference.reference, &reference.files)?;
+    prepare_with(reference, salmon, threads, true, check, &mut progress)
+}
+
+fn check_pins(
+    root: &Path,
+    choice: &ReadsReferenceUsed,
+    reviewed: &[ReadsReferenceFile],
+) -> Result<()> {
+    let expected = if let ReadsReferenceOrigin::Files { name, fingerprint } = &choice.origin {
+        custom::validate_pins(name, fingerprint, reviewed)?;
+        ensure!(
+            choice.index == ReadsIndex::Small
+                || reviewed.iter().any(|file| file.role == Some(Role::Genome)),
+            "A full index needs a genome FASTA."
+        );
+        from_files(
+            root,
+            choice.origin.clone(),
+            choice.index,
+            &choice.salmon_version,
+        )
+    } else {
+        let (expected, files) = official(root, choice)?;
+        ensure!(
+            same_files(&files, reviewed),
+            "The reference pins have changed. Review the reference again."
+        );
+        expected
+    };
+    ensure!(
+        expected == *choice,
         "The reference pins have changed. Review the reference again."
     );
-    prepare_with(reference, salmon, threads, true, check, &mut progress)
+    Ok(())
+}
+
+fn same_files(left: &[ReadsReferenceFile], right: &[ReadsReferenceFile]) -> bool {
+    left.len() == right.len()
+        && left.iter().zip(right).all(|(pin, saved)| {
+            let mut saved = saved.clone();
+            saved.ready = pin.ready;
+            pin == &saved
+        })
+}
+
+fn wait_for_release(release: &Path, check: &dyn Fn() -> Result<()>) -> Result<File> {
+    loop {
+        check()?;
+        match release_lock(release, false) {
+            Ok(lock) => return Ok(lock),
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            Err(err) => return Err(err.into()),
+        }
+    }
 }
 
 fn prepare_with(
@@ -541,78 +894,24 @@ fn prepare_with(
     make_release(release)?;
     let lease = usage_lock(at, true)?;
     progress(Update::Waiting)?;
-    let _building = loop {
-        check()?;
-        match release_lock(release, false) {
-            Ok(lock) => break lock,
-            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(250));
-            }
-            Err(err) => return Err(err.into()),
-        }
-    };
+    let _building = wait_for_release(release, check)?;
     clean_while_locked(reference)?;
-    let source = release.join("sources");
-    let mut missing = Vec::new();
-    for file in &reference.files {
-        let path = source.join(&file.name);
-        if !check_download(&path, file, check)? {
-            ensure!(
-                !approved || !file.ready,
-                "{} has changed since the review. Review the reference again.",
-                file.name
-            );
-            missing.push(file);
-        }
-    }
-    let total = missing.iter().map(|f| f.bytes).sum();
     if approved {
         ensure!(
             !reference.ready || at.is_dir(),
             "The reviewed reference has been removed."
         );
-        if total > 0 || !at.is_dir() {
-            super::plan::check_disk(
+        if !at.is_dir() {
+            note_sources(
                 release,
-                "GENCODE reference",
-                reference.build_bytes.saturating_add(total),
-            )
-            .map_err(|err| {
-                failure::Reported(failure::reference_folder(
-                    &release.to_string_lossy(),
-                    &err.to_string(),
-                ))
-            })?;
+                &SourceReceipt {
+                    reference: reference.reference.clone(),
+                    files: reference.files.clone(),
+                },
+            )?;
         }
     }
-    let agent = download::agent();
-    let mut done = 0;
-    for file in missing {
-        fetch(&agent, file, &source.join(&file.name), check, |bytes| {
-            progress(Update::Download(ReadsTransfer {
-                file: file.name.clone(),
-                bytes: done + bytes,
-                total_bytes: total,
-            }))
-        })
-        .map_err(|error| {
-            if approved
-                && error.chain().any(|cause| {
-                    cause.downcast_ref::<io::Error>().is_some_and(|error| {
-                        error.kind() == io::ErrorKind::PermissionDenied
-                            || matches!(error.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT))
-                    })
-                })
-            {
-                return error.context(failure::Reported(failure::reference_folder(
-                    &release.to_string_lossy(),
-                    "Writing the download failed.",
-                )));
-            }
-            error
-        })?;
-        done += file.bytes;
-    }
+    fill_sources(reference, release, approved, check, progress)?;
     if at.symlink_metadata().is_ok() {
         let saved = receipt(at)?;
         ensure!(
@@ -627,11 +926,19 @@ fn prepare_with(
     fs::create_dir(&build)?;
     let result = build_index(reference, salmon, threads, &build, check).and_then(|()| {
         let index = build.join("index");
+        let annotation_sha256 = if reference.reference.origin.is_gencode() {
+            None
+        } else {
+            Some(super::super::guided::file_sha256(
+                &build.join(annotation::ANNOTATION),
+            )?)
+        };
         let saved = Receipt {
             reference: reference.reference.clone(),
             built_on: record::today(),
             index_identity: record::directory_identity(&index)
                 .context("Couldn't identify the built index.")?,
+            annotation_sha256,
             bytes: bytes(&index)?,
             files: reference
                 .files
@@ -654,6 +961,120 @@ fn prepare_with(
     Ok(lease)
 }
 
+/// The release lock covers checking, downloading and publishing all sources.
+fn fill_sources(
+    reference: &ReadsReferencePlan,
+    release: &Path,
+    approved: bool,
+    check: &dyn Fn() -> Result<()>,
+    progress: &mut impl FnMut(Update) -> Result<()>,
+) -> Result<()> {
+    let source = release.join("sources");
+    let mut missing = Vec::new();
+    for file in &reference.files {
+        let path = source.join(&file.name);
+        if !check_download(&path, file, check)? {
+            ensure!(
+                !approved || !file.ready,
+                "{} has changed since the review. Review the reference again.",
+                file.name
+            );
+            missing.push(file);
+        }
+    }
+    let total = missing.iter().map(|f| f.bytes).sum::<u64>();
+    let needed = reference.build_bytes.saturating_add(total);
+    if approved && needed > 0 {
+        check_disk(release, &reference.reference, needed)?;
+    }
+    let agent = download::agent();
+    let mut done = 0;
+    for file in missing {
+        let destination = source.join(&file.name);
+        let report = |bytes| {
+            progress(Update::Download(ReadsTransfer {
+                file: file.name.clone(),
+                bytes: done + bytes,
+                total_bytes: total,
+            }))
+        };
+        let result = if file.input.is_some() {
+            let part = download_part(&source, file);
+            let result = custom::copy(file, &destination, &part, check, report);
+            if result.is_err() && file_size(&part).is_some() {
+                let _ = fs::remove_file(&part);
+            }
+            result
+        } else {
+            fetch(&agent, file, &destination, check, report)
+        };
+        result.map_err(|error| {
+            if approved
+                && error.chain().any(|cause| {
+                    cause.downcast_ref::<io::Error>().is_some_and(|error| {
+                        error.kind() == io::ErrorKind::PermissionDenied
+                            || matches!(error.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT))
+                    })
+                })
+            {
+                return error.context(failure::Reported(failure::reference_folder(
+                    &release.to_string_lossy(),
+                    "Writing the reference file failed.",
+                )));
+            }
+            if file.input.is_some() {
+                let issue = failure::reference_input(&error.to_string());
+                return error.context(failure::Reported(issue));
+            }
+            error
+        })?;
+        done += file.bytes;
+    }
+    Ok(())
+}
+
+fn fetch_sources(
+    pins: SourceReceipt,
+    progress: &mut impl FnMut(Update) -> Result<()>,
+) -> Result<()> {
+    let (release, _) = parts(&pins.reference)?;
+    make_release(release)?;
+    progress(Update::Waiting)?;
+    let check = || Ok(());
+    let _building = wait_for_release(release, &check)?;
+    note_sources(release, &pins)?;
+    // This job needs only the source files. The receiving device builds the index.
+    let plan = ReadsReferencePlan {
+        reference: pins.reference,
+        files: pins.files,
+        ready: false,
+        download_bytes: 0,
+        copy_bytes: 0,
+        build_bytes: 0,
+        build_seconds: 0,
+        note: String::new(),
+    };
+    fill_sources(&plan, parts(&plan.reference)?.0, true, &check, progress)
+}
+
+pub(super) fn purpose(reference: &ReadsReferenceUsed) -> &'static str {
+    match reference.origin {
+        ReadsReferenceOrigin::Gencode => "GENCODE reference",
+        ReadsReferenceOrigin::Ensembl { .. } => "Ensembl reference",
+        ReadsReferenceOrigin::Files { .. } => "Reference files",
+    }
+}
+
+fn check_disk(release: &Path, reference: &ReadsReferenceUsed, needed: u64) -> Result<()> {
+    super::plan::check_disk(release, purpose(reference), needed).map_err(|error| {
+        failure::Reported(failure::reference_folder(
+            &release.to_string_lossy(),
+            &error.to_string(),
+        ))
+        .into()
+    })
+}
+
 fn build_index(
     reference: &ReadsReferencePlan,
     salmon: &Path,
@@ -661,7 +1082,15 @@ fn build_index(
     build: &Path,
     check: &dyn Fn() -> Result<()>,
 ) -> Result<()> {
-    let (transcript, genome, _) = sources(reference)?;
+    let inputs = sources(reference)?;
+    let gencode = reference.reference.origin.is_gencode();
+    let transcript = if gencode {
+        inputs.transcripts[0].clone()
+    } else {
+        annotation::prepare(&inputs, Some(build), check)
+            .map_err(|err| failure::Reported(failure::reference_input(&format!("{err:#}"))))?;
+        build.join(annotation::TRANSCRIPTS)
+    };
     let index = build.join("index");
     let mut command = if cfg!(target_os = "linux") {
         let mut command = Command::new("nice");
@@ -671,16 +1100,21 @@ fn build_index(
         Command::new(salmon)
     };
     command
-        .args(["index", "--gencode", "--no-version-check", "--threads"])
+        .args(["index", "--no-version-check", "--threads"])
         .arg(threads.to_string())
         .arg("--index")
         .arg(&index)
         .arg("--transcripts")
         .arg(&transcript);
-    if let Some(genome) = genome {
+    if gencode {
+        command.arg("--gencode");
+    }
+    if reference.reference.index == ReadsIndex::Full
+        && let Some(genome) = inputs.genome
+    {
         let decoys = build.join("decoys.txt");
         let mut out = File::create(&decoys)?;
-        let mut input = BufReader::new(MultiGzDecoder::new(File::open(&genome)?));
+        let mut input = annotation::text(&genome)?;
         let mut line = Vec::new();
         while input.read_until(b'\n', &mut line)? != 0 {
             if let Some(header) = line.strip_prefix(b">") {
@@ -698,7 +1132,8 @@ fn build_index(
         command.arg(&genome).arg("--decoys").arg(&decoys);
     }
     println!(
-        "Building GENCODE {} ({}) with {} threads.",
+        "Building {} {} ({}) with {} threads.",
+        reference.reference.origin.provider(),
         reference.reference.release,
         reference.reference.index.name(),
         threads
@@ -747,6 +1182,9 @@ fn build_index(
         return Err(failure::Reported(issue)).context("Salmon couldn't build the reference index.");
     }
     fs::remove_file(log)?;
+    if !gencode {
+        fs::remove_file(transcript)?;
+    }
     Ok(())
 }
 
@@ -764,12 +1202,16 @@ fn clean_while_locked(reference: &ReadsReferencePlan) -> Result<()> {
         fs::remove_dir_all(build)?;
     }
     for file in &reference.files {
-        let part = release.join("sources").join(format!(".{}.part", file.name));
+        let part = download_part(&release.join("sources"), file);
         if fs::symlink_metadata(&part).is_ok_and(|meta| meta.is_file()) {
             fs::remove_file(part)?;
         }
     }
     Ok(())
+}
+
+fn download_part(source: &Path, file: &ReadsReferenceFile) -> PathBuf {
+    source.join(format!(".{}.part", file.name))
 }
 
 pub(super) fn clean_stopped(reference: &ReadsReferencePlan) -> Result<()> {
@@ -810,38 +1252,59 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
                 })
                 .collect();
             let any = indexes.first().map(|(_, saved)| saved);
+            let source = release.join("sources");
+            if any.is_none()
+                && let Some(pins) = noted_sources(&release)
+            {
+                let shared = owned_sources(&release, &pins.reference, &pins.files)?;
+                let source_bytes = source_bytes(&source, &shared);
+                if source_bytes > 0 {
+                    entries.push(ReadsReferenceEntry {
+                        sources_only: true,
+                        reference: pins.reference,
+                        built_on: String::new(),
+                        bytes: 0,
+                        in_use: release_lock(&release, false).is_err(),
+                        intact: pins
+                            .files
+                            .iter()
+                            .all(|file| file_size(&source.join(&file.name)) == Some(file.bytes)),
+                        source_bytes,
+                        removable_bytes: source_bytes,
+                        downloads_next_time: pins
+                            .files
+                            .iter()
+                            .filter(|file| !file.url.is_empty())
+                            .map(|file| file.bytes)
+                            .sum(),
+                        build_seconds: None,
+                        analyses: Vec::new(),
+                    });
+                }
+            }
             let shared = any
-                .and_then(|saved| owned_sources(&release, saved).ok())
+                .and_then(|saved| owned_sources(&release, &saved.reference, &saved.files).ok())
                 .unwrap_or_default();
-            let source_bytes = shared
-                .iter()
-                .filter(|file| {
-                    file_size(&release.join("sources").join(&file.name)) == Some(file.bytes)
-                })
-                .map(|file| file.bytes)
-                .sum::<u64>();
+            let source_bytes = source_bytes(&source, &shared);
             let last = indexes.len() == 1;
             for (path, saved) in indexes {
                 let in_use = usage_lock(&path, false).is_err();
                 let intact = matches_receipt(&path, &saved);
                 let bytes = bytes(&path).unwrap_or(saved.bytes);
-                let downloads_next_time = if last {
-                    saved.files.iter().map(|file| file.bytes).sum()
-                } else {
-                    saved
-                        .files
-                        .iter()
-                        .filter(|file| {
-                            file_size(&release.join("sources").join(&file.name)) != Some(file.bytes)
-                        })
-                        .map(|file| file.bytes)
-                        .sum()
-                };
-                let build_seconds = (pin(saved.reference.organism).release
-                    == saved.reference.release)
-                    .then(|| build_cost(saved.reference.organism, saved.reference.index).1);
+                let downloads_next_time = saved
+                    .files
+                    .iter()
+                    .filter(|file| {
+                        !file.url.is_empty()
+                            && (last || file_size(&source.join(&file.name)) != Some(file.bytes))
+                    })
+                    .map(|file| file.bytes)
+                    .sum();
+                let build_seconds =
+                    Some(build_cost(saved.reference.organism, saved.reference.index).1);
                 entries.push(ReadsReferenceEntry {
                     reference: saved.reference,
+                    sources_only: false,
                     built_on: saved.built_on,
                     bytes,
                     in_use,
@@ -866,24 +1329,26 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
     })
 }
 
-fn owned_sources(release: &Path, receipt: &Receipt) -> Result<Vec<ReadsReferenceFile>> {
+fn owned_sources(
+    release: &Path,
+    reference: &ReadsReferenceUsed,
+    saved: &[ReadsReferenceFile],
+) -> Result<Vec<ReadsReferenceFile>> {
     let source = release.join("sources");
     if !source.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
         return Ok(Vec::new());
     }
-    let reference = &receipt.reference;
-    let mut files = if pin(reference.organism).release == reference.release {
-        specification(
-            release.parent().context("The reference root has moved.")?,
-            reference.organism,
-            ReadsIndex::Full,
-            &reference.salmon_version,
-        )
-        .1
-    } else {
-        Vec::new()
-    };
-    for file in &receipt.files {
+    let mut full = reference.clone();
+    full.index = ReadsIndex::Full;
+    let root = release.parent().context("The reference root has moved.")?;
+    let mut files = official(root, &full)
+        .ok()
+        .filter(|(at, _)| {
+            at.release == reference.release && parts(at).is_ok_and(|p| p.0 == release)
+        })
+        .map(|(_, files)| files)
+        .unwrap_or_default();
+    for file in saved {
         let mut path = Path::new(&file.name).components();
         if matches!(path.next(), Some(Component::Normal(_)))
             && path.next().is_none()
@@ -895,19 +1360,64 @@ fn owned_sources(release: &Path, receipt: &Receipt) -> Result<Vec<ReadsReference
     Ok(files)
 }
 
+fn source_bytes(source: &Path, files: &[ReadsReferenceFile]) -> u64 {
+    files
+        .iter()
+        .map(|file| {
+            file_size(&source.join(&file.name)).unwrap_or_default()
+                + file_size(&transfer::partial(source, file)).unwrap_or_default()
+                + file_size(&download_part(source, file)).unwrap_or_default()
+        })
+        .sum()
+}
+
+fn remove_sources(
+    release: &Path,
+    reference: &ReadsReferenceUsed,
+    files: &[ReadsReferenceFile],
+) -> Result<()> {
+    let source = release.join("sources");
+    for file in owned_sources(release, reference, files)? {
+        for path in [
+            source.join(&file.name),
+            transfer::partial(&source, &file),
+            download_part(&source, &file),
+        ] {
+            if file_size(&path).is_some() {
+                fs::remove_file(path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn remove(record: &Path, reference: &ReadsReferenceUsed) -> Result<ReadsReferences> {
     let (release, at) = parts(reference)?;
     ensure!(
         release
             .parent()
             .is_some_and(|p| all_roots(record).is_ok_and(|roots| roots.contains(&p.to_path_buf())))
-            && at.canonicalize()? == at
+            && release.canonicalize()? == release
             && managed(release),
         "This is not a managed reference folder."
     );
     let _lease = usage_lock(at, false).context("A reads job is using this reference.")?;
     let _builder =
         release_lock(release, false).context("A reads job is preparing this reference.")?;
+    if !at.exists()
+        && let Some(pins) = noted_sources(release)
+        && pins.reference == *reference
+        && !fs::read_dir(release)?
+            .flatten()
+            .any(|entry| receipt(&entry.path()).is_ok())
+    {
+        remove_sources(release, &pins.reference, &pins.files)?;
+        return list(record);
+    }
+    ensure!(
+        at.canonicalize()? == at,
+        "This is not a managed reference folder."
+    );
     let saved = receipt(at)?;
     ensure!(
         saved.reference == *reference && matches_receipt(at, &saved),
@@ -919,12 +1429,7 @@ pub(crate) fn remove(record: &Path, reference: &ReadsReferenceUsed) -> Result<Re
         .flatten()
         .any(|entry| receipt(&entry.path()).is_ok())
     {
-        for file in owned_sources(release, &saved)? {
-            let path = release.join("sources").join(&file.name);
-            if check_download(&path, &file, &|| Ok(()))? {
-                fs::remove_file(path)?;
-            }
-        }
+        remove_sources(release, reference, &saved.files)?;
     }
     list(record)
 }

@@ -478,6 +478,36 @@ impl Daemon {
             Call::RemoveReadsReference { reference } => {
                 self.remove_reads_reference(reference).await?
             }
+            Call::ListReadsOrganisms => {
+                serde_json::to_value(crate::quick::reads::reference::organisms())?
+            }
+            Call::CheckReadsReference { reference } => {
+                self.check_reads_reference(reference).await?
+            }
+            Call::ReadsReferenceSend { project } => self.reads_reference_send(project).await?,
+            Call::PlanReadsReferenceFetch { reference } => {
+                self.plan_reads_reference_fetch(reference).await?
+            }
+            Call::FetchReadsReference { reference } => {
+                self.fetch_reads_reference(reference).await?
+            }
+            Call::ReadReadsReferenceChunk {
+                reference,
+                file,
+                offset,
+            } => {
+                self.read_reads_reference_chunk(reference, file, offset)
+                    .await?
+            }
+            Call::ReceiveReadsReferenceChunk {
+                project,
+                reference,
+                file,
+                chunk,
+            } => {
+                self.receive_reads_reference_chunk(project, reference, file, chunk)
+                    .await?
+            }
             Call::GuidedCreate {
                 language,
                 kind,

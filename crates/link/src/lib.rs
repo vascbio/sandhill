@@ -11,6 +11,7 @@
 mod downloads;
 pub mod forward;
 mod local;
+pub mod reads;
 mod ssh;
 
 use std::path::PathBuf;

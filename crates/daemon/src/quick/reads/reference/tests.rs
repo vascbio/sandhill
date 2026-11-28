@@ -1,5 +1,6 @@
 use super::*;
 use crate::quick::test_common::tempdir;
+use std::io::BufReader;
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -90,6 +91,9 @@ fn file_pin(origin: &str, name: &str, data: &[u8]) -> ReadsReferenceFile {
         bytes: data.len() as u64,
         md5: hex(&Md5::digest(data)),
         ready: false,
+        sha256: None,
+        role: None,
+        input: None,
     }
 }
 

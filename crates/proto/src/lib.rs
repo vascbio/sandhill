@@ -1346,6 +1346,37 @@ pub enum Call {
     RemoveReadsReference {
         reference: ReadsReferenceUsed,
     },
+    /// Published reference choices for Your reads.
+    ListReadsOrganisms,
+    /// Checks a person's own reference files on the counting device.
+    CheckReadsReference {
+        reference: ReadsReferenceInput,
+    },
+    /// Returns the approved reference and partial files on the receiver.
+    ReadsReferenceSend {
+        project: String,
+    },
+    /// Reviews the space and downloads needed on the sending device.
+    PlanReadsReferenceFetch {
+        reference: ReadsReferenceUsed,
+    },
+    /// After approval, starts a job that downloads the pinned sources here.
+    FetchReadsReference {
+        reference: ReadsReferenceUsed,
+    },
+    /// Reads at most READS_SEND_CHUNK published bytes from the source device.
+    ReadReadsReferenceChunk {
+        reference: ReadsReferenceUsed,
+        file: String,
+        offset: u64,
+    },
+    /// Writes the next chunk for the approved reference on the receiver.
+    ReceiveReadsReferenceChunk {
+        project: String,
+        reference: ReadsReferenceUsed,
+        file: String,
+        chunk: ReadsReferenceChunk,
+    },
     /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
     /// the folder `parent/name` with `data/` (links to `inputs` and the
     /// optional `sheet`, all absolute paths), `results/`, an Explore card

@@ -41,6 +41,7 @@ fn sample(name: &str, paired: bool) -> ReadsSample {
 fn run42() -> ReadsSelection {
     ReadsSelection {
         organism: ReadsOrganism::Human,
+        reference: None,
         samples: (1..=6)
             .map(|i| format!("WT_{i}"))
             .chain((1..=6).map(|i| format!("KO_{i}")))
@@ -177,6 +178,7 @@ fn YourReads() -> impl IntoElement {
     };
     let mut mac = ReadsSelection {
         organism: ReadsOrganism::Mouse,
+        reference: None,
         samples: (1..=3)
             .map(|i| format!("WT_{i}"))
             .chain((1..=3).map(|i| format!("KO_{i}")))
