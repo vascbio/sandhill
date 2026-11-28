@@ -256,7 +256,7 @@ differs, this wins.
   sample sheet's card, a sheet's guesses confirmed as in GEO's matching
   table, and the files set aside with their reasons; the samples are
   fixed once counting starts. Count the reads says what will happen in up
-  to three lines, Change... holds Cores to use and Keep the trimmed reads,
+  to three lines, Change… holds Cores to use and Keep the trimmed reads,
   and Set Up and Count (Count the Reads once the tools and reference are
   there) opens the review in place: the device's lines with a tick or a
   cross, the tools and their pinned versions (tximport comes inside
@@ -277,6 +277,13 @@ differs, this wins.
   samples waits for the counts, and the quick check, the failure pages,
   Clean Up, the notification and the R and Python and Storage rows are
   left out. Juanjose approved phase 1's new wording on 2026-11-27.
+  Since 2026-11-28 (built with the full pipeline's screens, below), Read
+  quality is drawn for the quick count as approved for phase 2 (its two
+  figures, checks, table, Open the Full Report and the "no alignments"
+  line), R and Python has a sandhill-rnaseq row, Sandhill's Files lists
+  the references, and a macOS notification says when counting ends,
+  stops or fails; the quick check's pages, the failure pages and Clean Up
+  are still left out.
   The full pipeline (Juanjose, 2026-11-27,
   [the nf-core plan](../design/fastq-nfcore-plan.md)): on a server, Count
   the reads offers nf-core/rnaseq with nf-core's default settings as a
@@ -287,6 +294,62 @@ differs, this wins.
   first stays the analysis's counts until Use These Counts. Picking up
   again stays Continue Counting. The alignments are kept, with "Delete
   the Alignments…" asked in their row.
+  Its screens (Juanjose, 2026-11-27: the drawings in
+  `docs/design/ui/fastq-nfcore/screens-page.html`, built as drawn on
+  2026-11-28). On a server, Count the reads' page has the line "Counted
+  the quick way, with Salmon. Need alignments for a genome browser?" with
+  Use the Full Pipeline… under its three lines, and the pipeline's page
+  "Counted with the full pipeline, which keeps the alignments. Only need
+  the counts?" with Use the Quick Count; a Mac shows neither. The
+  pipeline's page has three lines on what will happen, What this step
+  makes (gene counts, the alignments, nf-core's MultiQC report) and
+  Change… with Cores to use and Where the work folder goes (remembered
+  for that server). Set Up and Count (Count the Reads once everything is
+  there) opens the review in place: the server against the line (16
+  cores, 64 GB, about 500 GB), a line per disk with what goes on it, the
+  container system found or the administrator line (Podman noticed, not
+  used), sandhill-nextflow, the pipeline with nf-core's default settings
+  and its tools' images, the reference with "STAR index: built by this
+  run, then kept", the work folder with Change…, In all, where downloads
+  come from (nothing needs an administrator's password), that sizes and
+  times are estimates, and the four files behind Show the Files. A
+  refusal gives the numbers and offers Use the Quick Count (and Free Up
+  Space and Change… for a disk); a login node's verb waits for its tick.
+  While it runs: the top line ("4 of 12 samples done · 3 aligning · 5h
+  20m so far", the time left once samples finish), setting-up lines
+  while they matter, a row per sample (Waiting, Checking the reads,
+  Trimming, Aligning, Counting, Measuring quality, Done with its read
+  pairs and share aligned, "Failed · out of memory", "Trying again with
+  more memory") and the study's three rows; no bar. Stop is asked in the
+  footer's row ("Stop the pipeline? Finished steps are kept.");
+  Continue Counting says how many finished steps it reused. Each failure
+  has its words and one way forward (Use the Quick Count, Free Up Space,
+  Leave Out a Sample… asked in its row, Show the Step's Log, Try Again,
+  Check and Repair, Change the Organism…); after any stop or failure the
+  work folder's size and Delete are asked in its row ("The next start
+  begins from the start."). When it ends: the hand-over and "Files the
+  run kept": the alignments with Delete the Alignments (size)… and the
+  work folder with Delete the Work Folder (412 GB)…, in title case like
+  every button, each asked in its row; deleting the work folder runs as
+  a job; a sample nf-core left out is named. Read quality for the full
+  pipeline has four figures (read pairs per sample, reads on ribosomal RNA
+  genes, where the reads fall, coverage along genes), the cutoffs
+  Juanjose approved (uniquely aligned usually above 70%, a warning under
+  50%, the organism asked about under 30%, a warning when more than one
+  read in five lands between genes), the table with exons, introns and
+  between genes, and Open the Full Report with nf-core's MultiQC page in
+  the Viewer. With both counts, two pills, "Quick count" and "Full
+  pipeline", switch Count the reads and Read quality; the Guide's header
+  names the count in use ("· full pipeline", and "· quick count" only
+  when both exist; a quick count alone keeps the header). Elsewhere: R and
+  Python has a sandhill-nextflow row on servers (Make… with its review,
+  Ready for, Check and Repair); Sandhill's Files lists Nextflow's
+  pipelines in Sandhill's folder, the STAR index and the tools' images
+  under References and a Work folders group, each with Remove asked in
+  its row and refused while a run holds it; Recent says "Full pipeline:
+  4 of 12 samples", "Counts ready" or "Stopped: no space left"; the
+  macOS notification names the analysis and the server. Use These Counts
+  and the comparison wait for the background program.
   A study in GEO (Juanjose, 2026-11-22,
   `docs/design/geo-bulk-plan.md`; single-cell below) is looked up
   by its GSE number and set up from GEO's own ready counts when it has them
