@@ -87,6 +87,11 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
     }
     let simpleaf = bin.join("simpleaf");
     let _lease = reference::prepare(&reference, &simpleaf, 4, &|| Ok(()), |_| Ok(())).unwrap();
+    let _other_job = reference::prepare(&reference, &simpleaf, 4, &|| Ok(()), |update| {
+        assert!(!matches!(update, reference::Update::Building));
+        Ok(())
+    })
+    .unwrap();
     let genes = fs::read_to_string(index.join("index/genes.tsv")).unwrap();
     assert_eq!(genes.lines().count(), 12);
     assert!(genes.contains("MT-TEST"));
@@ -259,6 +264,11 @@ fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {
     let raw = path(&project, "Lanes").join(matrix::RAW);
     assert!(crate::quick::cell_ranger::reject_raw(&raw).is_err());
     assert_eq!(gunzip(&raw.join("barcodes.tsv.gz")).lines().count(), 3300);
+    assert!(
+        path(&project, "Lanes")
+            .join("simpleaf/alevin/quants_mat.mtx")
+            .is_file()
+    );
     assert_eq!(
         quality(&project, "Runs").unwrap().cells.unwrap().called,
         300

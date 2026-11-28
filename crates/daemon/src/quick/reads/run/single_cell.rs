@@ -426,6 +426,8 @@ fn save_tool_files(from: &Path, to: &Path, log: &Path, keep_mapping: bool) -> Re
             }
         }
     }
+    // Keep simpleaf's three count types available for later analysis.
+    fs::rename(from.join("af_quant/alevin"), summaries.join("alevin"))?;
     if keep_mapping {
         let mapping = to.join("mapping");
         fs::create_dir(&mapping)?;

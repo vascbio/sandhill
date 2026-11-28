@@ -378,8 +378,15 @@ pub(super) fn validate(selection: &mut ReadsSelection, single_cell: bool) -> Res
                 sample.name
             );
             ensure!(
-                !["logs", "report", "samples", "work", "read-quality"]
-                    .contains(&sample.name.to_ascii_lowercase().as_str()),
+                ![
+                    "logs",
+                    "report",
+                    "samples",
+                    "work",
+                    "read-quality",
+                    "read_quality.tsv"
+                ]
+                .contains(&sample.name.to_ascii_lowercase().as_str()),
                 "Choose another name for {}.",
                 sample.name
             );

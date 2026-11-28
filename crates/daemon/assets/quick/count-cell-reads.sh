@@ -6,7 +6,7 @@ export TMPDIR="$ALEVIN_FRY_HOME"
 
 # SANDHILL_SETTINGS
 
-if [[ "${1:-}" == setup ]]; then
+if [[ $# == 1 && "$1" == setup ]]; then
     mkdir -p "$ALEVIN_FRY_HOME"
     exec "$simpleaf" set-paths --piscem "$piscem" --alevin-fry "$alevin_fry"
 fi

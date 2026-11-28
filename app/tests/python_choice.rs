@@ -237,11 +237,47 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     app.wait_for_gone("id:omicverse-review", wait).unwrap();
     assert!(!folder.exists(), "the review made {}", folder.display());
 
-    // Start an Analysis: Single-cell RNA-seq asks the language next.
+    // Single-cell FASTQ reaches the language, reads and place in order.
     app.press("id:page-analysis").unwrap();
     app.wait_for_within("text:What do you have?", wait).unwrap();
     app.press("id:analysis-own-data").unwrap();
     app.press("id:analysis-single-cell").unwrap();
+    app.wait_for_within("text:What do you start from?", wait)
+        .unwrap();
+    app.press("id:analysis-from-fastq").unwrap();
+    app.wait_for_within("id:analysis-language-python >> text:Count the reads, then use OmicVerse. Twelve steps, saving .h5ad files.", wait).unwrap();
+    app.press("id:analysis-language-python").unwrap();
+    app.wait_for_within("text:Your reads", wait).unwrap();
+    let fastqs = lab.join("fastqs");
+    std::fs::create_dir_all(&fastqs).unwrap();
+    for mate in [1, 2] {
+        std::fs::write(
+            fastqs.join(format!("Sample_R{mate}.fq")),
+            format!("@read/{mate}\nACGT\n+\nIIII\n"),
+        )
+        .unwrap();
+    }
+    app.on_pick_paths(vec![fastqs]).unwrap();
+    app.press("id:analysis-choose-reads").unwrap();
+    app.wait_for_within(
+        "id:analysis-reads-found >> text:/1 library, paired reads/",
+        wait,
+    )
+    .unwrap();
+    app.press("id:analysis-reads-continue").unwrap();
+    app.wait_for_within("text:Name and place", wait).unwrap();
+    for heading in [
+        "Your reads",
+        "Work in R or Python?",
+        "What do you start from?",
+    ] {
+        app.press("id:analysis-back").unwrap();
+        app.wait_for_within(&format!("text:{heading}"), wait)
+            .unwrap();
+    }
+
+    // A prepared matrix still follows the original Python Guide.
+    app.press("id:analysis-from-table").unwrap();
     app.wait_for_within("text:Work in R or Python?", wait)
         .unwrap();
     app.wait_for_within(
@@ -277,11 +313,17 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     app.press("id:analysis-compare").unwrap();
     app.wait_for_gone("id:analysis-compare-table", wait)
         .unwrap();
-    // Back goes to the kinds.
+    // Back goes through the input choice to the kinds.
+    app.press("id:analysis-back").unwrap();
+    app.wait_for_within("text:What do you start from?", wait)
+        .unwrap();
     app.press("id:analysis-back").unwrap();
     app.wait_for_within("text:What did you sequence?", wait)
         .unwrap();
     app.press("id:analysis-single-cell").unwrap();
+    app.wait_for_within("text:What do you start from?", wait)
+        .unwrap();
+    app.press("id:analysis-from-table").unwrap();
     app.wait_for_within("text:Work in R or Python?", wait)
         .unwrap();
 
