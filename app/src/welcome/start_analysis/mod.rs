@@ -36,7 +36,7 @@ pub enum Stage {
     Question,
     /// The kind of experiment.
     Kind,
-    /// What a bulk analysis starts from: a count table or FASTQ files.
+    /// What the analysis starts from.
     From,
     /// Your reads: where the FASTQ files are, and a sample sheet.
     Reads,
@@ -83,7 +83,7 @@ pub struct Setup {
     pub name: Signal<String>,
     pub creating: Signal<bool>,
     pub problem: Signal<Option<String>>,
-    /// A bulk analysis starts from FASTQ files, not a count table.
+    /// The analysis starts from FASTQ files.
     pub from_fastq: Signal<bool>,
     /// Your reads, when it does.
     pub reads: Signal<reads::ReadsStart>,
@@ -156,14 +156,20 @@ impl Setup {
                 self.parent.set(None);
                 self.name.set(String::new());
             }
-            self.kind.set(kind);
-            if kind == GuidedKind::SingleCell {
+            if self.kind.get_untracked() != kind {
                 self.from_fastq.set(false);
-                self.stage.set(Stage::Language);
-            } else {
-                self.language.set(GuidedLanguage::R);
-                self.stage.set(Stage::From);
+                self.reads.update(|previous| {
+                    *previous = reads::ReadsStart {
+                        generation: previous.generation + 1,
+                        ..reads::ReadsStart::default()
+                    };
+                });
             }
+            self.kind.set(kind);
+            if kind == GuidedKind::BulkRnaseq {
+                self.language.set(GuidedLanguage::R);
+            }
+            self.stage.set(Stage::From);
         });
     }
 
@@ -172,9 +178,17 @@ impl Setup {
     pub fn choose_language(&self, language: GuidedLanguage) {
         batch(|| {
             self.language.set(language);
-            self.stage.set(Stage::Files);
+            self.stage.set(if self.from_fastq.get_untracked() {
+                Stage::Reads
+            } else {
+                Stage::Files
+            });
             self.problem.set(None);
         });
+    }
+
+    pub(super) fn single_cell(&self) -> bool {
+        self.kind.get() == GuidedKind::SingleCell
     }
 
     /// The language the analysis is made in: a single-cell analysis's
@@ -573,7 +587,9 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         }),
         "analysis-reads-state" => {
             let r = s.reads.get_untracked();
-            let found = r.found_lines().map(|(_, first, detail)| (first, detail));
+            let found = r
+                .found_lines(s.single_cell())
+                .map(|(_, first, detail)| (first, detail));
             return Ok(format!(
                 ": stage {:?}, fastq {}, host {}, folder {:?}, looking {}, found {:?}, sheet {:?}",
                 s.stage.get_untracked(),
@@ -745,7 +761,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                     .child(choice(
                         "analysis-single-cell",
                         "Single-cell RNA-seq",
-                        "Cells and their genes, starting from Cell Ranger output (one folder per sample).",
+                        "Cells and their genes, starting from Cell Ranger output or FASTQ files.",
                         move || single_w.analysis_choose_kind(GuidedKind::SingleCell),
                     ))
                     .child(row().child(back(Stage::Question)))
@@ -981,22 +997,33 @@ fn language(w: &Welcome, page: View) -> View {
         )
         .test_id("analysis-python-line")
     });
+    let from_reads = s.from_fastq.get();
+    let r = if from_reads {
+        let ready = if r_ready { " Ready." } else { "" };
+        format!(
+            "Count the reads, then use Seurat and scop. Eleven steps, saving .rds files.{ready}"
+        )
+    } else {
+        r_detail(r_ready)
+    };
+    let python_line = if from_reads {
+        "Count the reads, then use OmicVerse. Twelve steps, saving .h5ad files."
+    } else {
+        PYTHON_DETAIL
+    };
     page.child(heading("Work in R or Python?"))
-        .child(choice(
-            "analysis-language-r",
-            "R",
-            &r_detail(r_ready),
-            move || s.choose_language(GuidedLanguage::R),
-        ))
+        .child(choice("analysis-language-r", "R", &r, move || {
+            s.choose_language(GuidedLanguage::R)
+        }))
         .child(choice_with(
             "analysis-language-python",
             "Python",
-            PYTHON_DETAIL,
+            python_line,
             python,
             move || s.choose_language(GuidedLanguage::Python),
         ))
         .child(compare_box(s.compare.get()))
-        .child(row().child(back(Stage::Kind)))
+        .child(row().child(back(Stage::From)))
 }
 
 /// "How the two differ", opening the comparison in place.
@@ -1210,7 +1237,12 @@ mod tests {
         };
         s.choose_kind(GuidedKind::SingleCell);
         note(&s);
+        reads::choose_from(true);
+        note(&s);
         s.choose_language(GuidedLanguage::Python);
+        note(&s);
+        reads::choose_from(false);
+        s.choose_language(GuidedLanguage::R);
         note(&s);
         // Bulk is R's, whatever was picked for single-cell.
         s.choose_kind(GuidedKind::BulkRnaseq);
@@ -1226,7 +1258,7 @@ mod tests {
         config.viewport = nsh_core::geometry::size(px(900.0), px(200.0));
         let mut app = nsh_testing::Headless::start(config).unwrap();
         app.wait_for_within(
-            "text:flow Language/R/Language Files/Python/Language From/R/From",
+            "text:flow From/R/Language Language/R/Language Reads/Python/Language Files/R/Language From/R/From",
             std::time::Duration::from_secs(5),
         )
         .unwrap();

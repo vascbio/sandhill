@@ -24,6 +24,7 @@ pub struct Asking {
     pub language: GuidedLanguage,
     /// The new analysis's name, which is its folder's.
     pub name: String,
+    pub counted_cells: bool,
     pub busy: bool,
     pub error: Option<String>,
 }
@@ -104,7 +105,10 @@ impl Workbench {
         self.with_quick(|q| {
             q.analysis
                 .as_ref()
-                .filter(|a| a.kind == GuidedKind::SingleCell)
+                .filter(|a| {
+                    a.kind == GuidedKind::SingleCell
+                        && (a.reads.is_none() || crate::quick::guided::reads::counted(a))
+                })
                 .map(|a| other(a.language))
         })
         .flatten()
@@ -133,6 +137,7 @@ impl Workbench {
         self.guide.start_again.set(Some(Asking {
             language,
             name,
+            counted_cells: analysis.reads.is_some(),
             busy: false,
             error: None,
         }));
@@ -198,7 +203,13 @@ pub fn card(wb: &Workbench) -> AnyElement {
     dynamic(move || {
         let a = asking.get()?;
         let p = palette();
-        let words = words(&a.name, a.language);
+        let mut words = words(&a.name, a.language);
+        if a.counted_cells {
+            words.body = format!(
+                "Sandhill makes a new analysis, {}, and copies the counted cells and raw droplet matrices. The new Guide starts at Your samples.",
+                a.name
+            );
+        }
         let (cancel, escape, outside, go) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
         look::on_escape(move || escape.cancel_start_again());
         let verb = if a.busy {

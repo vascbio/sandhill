@@ -74,6 +74,7 @@ impl Shown {
 fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
         GuidedStepId::Reads | GuidedStepId::CountReads => "",
+        GuidedStepId::ReadQuality if single_cell => "how the cells were found",
         GuidedStepId::ReadQuality => reads::quality::PURPOSE,
         GuidedStepId::Samples if single_cell => "cells, genes and conditions",
         GuidedStepId::Quality if single_cell => "which cells to keep",
@@ -846,6 +847,44 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         GuidedStepId::ReadQuality if reads::is_reads(&s.analysis) => {
             return quality_page_body(s, step);
         }
+        GuidedStepId::Samples
+            if reads::is_cell_reads(&s.analysis) && !reads::counted(&s.analysis) =>
+        {
+            let guide = s.wb.guide.reads.get();
+            let selection = &s
+                .analysis
+                .reads
+                .as_ref()
+                .expect("FASTQ selection")
+                .selection;
+            let libraries = guide
+                .state
+                .as_ref()
+                .filter(|state| !state.assignment_samples.is_empty())
+                .map(|state| state.assignment_samples.clone())
+                .unwrap_or_else(|| {
+                    selection
+                        .samples
+                        .iter()
+                        .filter(|row| row.included)
+                        .map(|row| row.name.clone())
+                        .collect()
+                });
+            let rows: Vec<_> = libraries.into_iter().map(|name| (name, None)).collect();
+            let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
+            return column()
+                .child(reads::view::title("Your samples"))
+                .child(line(reads::cells::SAMPLE_WAIT, p.muted))
+                .child(crate::quick::samples::view::your_samples(
+                    &s.wb,
+                    &s.q,
+                    &rows,
+                    None,
+                    true,
+                    busy,
+                    s.editor - 2.0 * look::PANE_PAD_X - rail,
+                ));
+        }
         id if reads::waits_for_counts(&s.analysis, id) => {
             return column()
                 .child(
@@ -886,6 +925,9 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             "Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.",
             p.muted,
         ));
+    }
+    if id == GuidedStepId::Quality && reads::is_cell_reads(&s.analysis) {
+        body = body.child(line("This step checks each cell. Read quality checks how the reads were counted and the cells found.", p.muted));
     }
     body = body.children(input_problems(s));
     if let Some(stopped) = q.stopped.filter(|stopped| stopped.shows_on(id)) {
@@ -2285,6 +2327,26 @@ fn reads_rail(s: &Shown) -> Option<(String, String)> {
     let count_step = step(&s.analysis, GuidedStepId::CountReads);
     let finished_count = count_step.is_some_and(|step| finished(step.status));
     let guide = s.wb.guide.reads.get();
+    if reads::is_cell_reads(&s.analysis) {
+        let (label, mac) = device(s);
+        let device = reads::words::Device { label: &label, mac };
+        let count = guide
+            .state
+            .as_ref()
+            .map(|state| {
+                if reads::state_has_counts(state) {
+                    reads::cells::ready(state)
+                } else {
+                    reads::words::top_line_cells(state, &device, reads.selection.organism)
+                }
+            })
+            .or_else(|| count_step.and_then(|step| step.sentence.clone()))
+            .unwrap_or_else(|| "count molecules and find cells".into());
+        return Some((
+            reads::words::cell_summary(&reads.selection.samples, &folder),
+            count,
+        ));
+    }
     let in_use = reads::pipeline::in_use(&s.analysis);
     let (summary, quick_line) = reads::view::rail_summary(
         &reads.selection,
@@ -2328,7 +2390,12 @@ fn reads_page_parts(
 ) -> Option<(reads::ReadsGuide, sandhill_proto::ReadsSelection, bool)> {
     let r = s.analysis.reads.as_ref()?;
     let guide = s.wb.guide.reads.get();
-    let fixed = r.reference.is_some() || guide.started();
+    let can_edit = guide.single_cell
+        && guide.state.as_ref().is_some_and(|state| {
+            state.quick_check.stage == sandhill_proto::ReadsCheckStage::Paused
+                && state.completed_samples == 0
+        });
+    let fixed = !can_edit && (r.reference.is_some() || guide.started());
     Some((guide, r.selection.clone(), fixed))
 }
 
@@ -2400,7 +2467,8 @@ fn count_actions(wb: &Workbench) -> reads::view::CountActions {
         let wb = wb.clone();
         std::rc::Rc::new(move || f(&wb))
     };
-    let (allow, keep, table, way) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    let (allow, keep, table, way, fix) =
+        (wb.clone(), wb.clone(), wb.clone(), wb.clone(), wb.clone());
     reads::view::CountActions {
         way: std::rc::Rc::new(move |w| way.reads_set_way(w)),
         review: w(Workbench::reads_review),
@@ -2421,6 +2489,7 @@ fn count_actions(wb: &Workbench) -> reads::view::CountActions {
         log: w(Workbench::reads_show_log),
         next: w(|wb| wb.guided_open_next(GuidedStepId::CountReads)),
         table: std::rc::Rc::new(move |name| table.reads_open_table(name)),
+        fix: std::rc::Rc::new(move |action| fix.reads_fix(action)),
     }
 }
 
@@ -2455,10 +2524,11 @@ fn count_page<'a>(
                 .ends_with("/.sandhill/references")
         }),
         cores: s.wb.guide.reads_cores,
+        cells_loaded: s.wb.guide.reads_cells_loaded,
         genes,
         reads_bytes: included.iter().map(|x| reads::words::sample_bytes(x)).sum(),
         wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
-        way_line: !mac && !showing.two && !guide.started(),
+        way_line: !reads::is_cell_reads(&s.analysis) && !mac && !showing.two && !guide.started(),
         pills: showing
             .two
             .then(|| pills_note(&s.analysis, guide, reads::pipeline::Way::Quick)),
@@ -2726,14 +2796,19 @@ fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
     let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     let report = shown.as_ref().and_then(|(q, _)| q.multiqc_report.clone());
     let page = reads::quality::QualityPage {
-        route: match way {
-            Way::Pipeline => sandhill_proto::ReadsRoute::Pipeline,
-            Way::Quick => sandhill_proto::ReadsRoute::Quick,
+        route: if reads::is_cell_reads(&s.analysis) {
+            sandhill_proto::ReadsRoute::SingleCell
+        } else {
+            match way {
+                Way::Pipeline => sandhill_proto::ReadsRoute::Pipeline,
+                Way::Quick => sandhill_proto::ReadsRoute::Quick,
+            }
         },
         quality: shown.as_ref().map(|(q, _)| q),
         figures,
         pills: two.then(|| pills_note(&s.analysis, &guide, way)),
-        also_run: !mac
+        also_run: !reads::is_cell_reads(&s.analysis)
+            && !mac
             && way == Way::Quick
             && reads::counted(&s.analysis)
             && !reads::pipeline::pipeline_started(&s.analysis, &guide),

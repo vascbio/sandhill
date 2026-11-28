@@ -908,7 +908,102 @@ pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String
     }
 }
 
+pub fn cell_reads_word(state: &sandhill_proto::ReadsRunState) -> Option<(String, bool)> {
+    use sandhill_proto::{ReadsCheckStage, ReadsFailureKind, ReadsStage};
+    if !state.single_cell || state.stage == ReadsStage::NotStarted {
+        return None;
+    }
+    let n = state.samples.len();
+    if state.quick_check.stage == ReadsCheckStage::Paused {
+        return Some(("Check the reads".into(), true));
+    }
+    match state.stage {
+        ReadsStage::Done | ReadsStage::Failed
+            if state.completed_samples > 0 && !state.assignments_wait_for_counts =>
+        {
+            let cells: usize = state
+                .samples
+                .iter()
+                .filter_map(|row| row.cells.as_ref())
+                .map(|row| row.called)
+                .sum();
+            Some((
+                format!(
+                    "Cells ready · {} samples · {} cells",
+                    state.completed_samples,
+                    crate::quick::guided::count(cells as u64)
+                ),
+                state.partial,
+            ))
+        }
+        ReadsStage::Stopped | ReadsStage::Failed => {
+            let text = if state
+                .failures
+                .iter()
+                .any(|f| f.kind == ReadsFailureKind::Disk)
+            {
+                "Stopped: no space left".into()
+            } else {
+                format!(
+                    "Stopped · {} of {n} libraries counted",
+                    state.completed_samples
+                )
+            };
+            Some((text, true))
+        }
+        _ => Some((
+            format!(
+                "Counting: library {} of {n}",
+                (state.completed_samples + 1).min(n)
+            ),
+            false,
+        )),
+    }
+}
+
 impl Welcome {
+    pub fn recent_cell_reads(&self, host: &str, path: &str) -> Option<(String, bool)> {
+        let key = format!("reads\n{host}\n{path}");
+        let running = self.machines.with_untracked(|machines| {
+            machines.get(host).is_some_and(|machine| {
+                machine.terminals.iter().any(|job| {
+                    job.running
+                        && job.title == "Count the reads"
+                        && job.project.as_deref() == Some(path)
+                })
+            })
+        });
+        let prior = self.pipeline_words.with(|words| words.get(&key).cloned());
+        let was_running = prior
+            .as_ref()
+            .is_some_and(|(word, _)| word.starts_with("Counting:"));
+        let stale = self.pipeline_asked.borrow().get(&key).is_none_or(|at| {
+            (running || was_running) && at.elapsed() > std::time::Duration::from_secs(5)
+        });
+        if stale && let Some(daemon) = self.daemon(host) {
+            self.pipeline_asked
+                .borrow_mut()
+                .insert(key.clone(), std::time::Instant::now());
+            let call =
+                daemon.call::<sandhill_proto::ReadsRunState>(sandhill_proto::Call::ReadsState {
+                    project: path.to_owned(),
+                });
+            let words = self.pipeline_words;
+            crate::tasks::lasting(async move {
+                if let Ok(state) = call.await {
+                    words.update(|values| {
+                        if let Some(word) = cell_reads_word(&state) {
+                            values.insert(key, word);
+                        } else {
+                            values.remove(&key);
+                        }
+                    });
+                }
+            });
+        }
+        prior
+    }
+
     /// Recent's words for a project's full pipeline, read once, and again
     /// every 20 seconds while its job runs; the row draws again when they
     /// come (a tracked read).

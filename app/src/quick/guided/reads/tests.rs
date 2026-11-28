@@ -15,8 +15,8 @@ use sandhill_proto::{
 };
 
 use super::view::{self, CountActions, CountPage, ReadsActions, ReadsPage};
-use super::words::Device;
 use super::words::tests::plan;
+use super::words::{self, Device};
 use super::{Choices, ReadsGuide, match_sheet};
 
 const GIB: u64 = 1 << 30;
@@ -28,9 +28,12 @@ fn sample(name: &str, paired: bool) -> ReadsSample {
         bytes: 2_400_000_000,
     };
     ReadsSample {
+        kit: None,
+        expected_cells: None,
         name: name.into(),
         included: true,
         lanes: vec![ReadsLane {
+            run: None,
             lane: String::new(),
             read1: file(1),
             read2: paired.then(|| file(2)),
@@ -67,6 +70,7 @@ fn reads_actions() -> ReadsActions {
 fn count_actions() -> CountActions {
     let nothing: view::Act = Rc::new(|| {});
     CountActions {
+        fix: std::rc::Rc::new(|_| {}),
         way: Rc::new(|_| {}),
         review: nothing.clone(),
         cancel_review: nothing.clone(),
@@ -311,6 +315,7 @@ fn count_page<'a>(
     cores: Signal<String>,
 ) -> CountPage<'a> {
     CountPage {
+        cells_loaded: signal(String::new()),
         device: Device {
             label: if mac { "This Mac" } else { "lab-server" },
             mac,
@@ -533,6 +538,7 @@ fn before_counting_and_the_review() {
 fn progress(name: &str, stage: ReadsSampleStage) -> ReadsSampleProgress {
     let done = stage == ReadsSampleStage::Done;
     ReadsSampleProgress {
+        cells: None,
         name: name.into(),
         stage,
         reads: done.then_some(31_200_000),
@@ -836,4 +842,105 @@ fn a_full_pipeline_count_opens_the_steps_after_it() {
     let waiting = counted_analysis(Some(PIPELINE_COUNTS), READS_COUNTS);
     assert!(!super::counted(&waiting));
     assert!(super::waits_for_counts(&waiting, GuidedStepId::Samples));
+}
+
+#[component]
+fn SingleCellPages() -> impl IntoElement {
+    use sandhill_proto::{
+        ReadsCheckStage, ReadsFailure, ReadsFailureKind, ReadsKit, ReadsQuickCheck,
+    };
+    let mut review = reviewing(plan(64 * GIB, 16, ReadsIndex::SingleCell));
+    review.single_cell = true;
+    let plan = review.plan.as_mut().unwrap();
+    plan.tools.packages.push(sandhill_proto::PlannedPackage {
+        name: "simpleaf".into(),
+        source: "bioconda".into(),
+        spec: "simpleaf=0.31.0".into(),
+        version: Some("0.31.0".into()),
+    });
+    plan.barcode_lists.push(sandhill_proto::ReadsBarcodeList {
+        kit: ReadsKit::TenxV3,
+        name: "3M-february-2018".into(),
+        url: String::new(),
+        sha256: String::new(),
+        bytes: 115_512_960,
+        ready: false,
+    });
+    review.choices = Some(Choices::default());
+    let checking = ReadsGuide {
+        single_cell: true,
+        state: Some(ReadsRunState {
+            stage: ReadsStage::Stopped,
+            quick_check: ReadsQuickCheck {
+                stage: ReadsCheckStage::Paused,
+                problems: vec![ReadsFailure {
+                    kind: ReadsFailureKind::Kit,
+                    sample: Some("WT_1".into()),
+                    file: None,
+                    message: "More than one 10x kit fits WT_1’s reads.".into(),
+                    advice: "Choose the kit from the sequencing facility’s sample sheet.".into(),
+                    actions: vec![
+                        sandhill_proto::ReadsAction::ChooseKit,
+                        sandhill_proto::ReadsAction::LeaveOut,
+                    ],
+                }],
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let finding = ReadsGuide {
+        single_cell: true,
+        state: Some(ReadsRunState {
+            stage: ReadsStage::CountingSamples,
+            completed_samples: 0,
+            samples: vec![progress("WT_1", ReadsSampleStage::FindingCells)],
+            elapsed_seconds: 45,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    view()
+        .child(count_drawing("cell-review", &review, true, false))
+        .child(count_drawing("cell-kit", &checking, true, false))
+        .child(count_drawing("cell-finding", &finding, true, false))
+}
+
+#[test]
+fn single_cell_review_kit_question_and_finding_cells_use_the_reads_pages() {
+    let mut app = headless::<SingleCellPages>(5000.0);
+    app.wait_for_within("id:cell-review >> text:10x barcode lists", LIMIT)
+        .unwrap();
+    assert!(has(&app, "id:cell-review >> text:Keep the mapping files"));
+    assert!(has(&app, "id:cell-review >> text:Cells loaded"));
+    assert!(has(
+        &app,
+        "id:cell-kit >> text:More than one 10x kit fits WT_1’s reads."
+    ));
+    assert!(has(&app, "id:cell-kit >> text:10x 3′ v4"));
+    assert!(has(
+        &app,
+        "id:cell-finding >> text:Library 1 of 1 · finding cells · 45s so far"
+    ));
+}
+
+#[test]
+fn single_cell_memory_review_distinguishes_counting_from_building() {
+    let device = Device {
+        label: "This Mac",
+        mac: true,
+    };
+    for gib in [8, 16, 32, 64] {
+        for (ready, need) in [(true, 16), (false, 24)] {
+            let mut p = plan(gib * GIB, 8, ReadsIndex::SingleCell);
+            p.reference.ready = ready;
+            p.minimum_memory_bytes = need * GIB;
+            if gib < need {
+                p.review = None;
+            }
+            assert_eq!(!words::refusals(&device, &p, true).is_empty(), gib < need);
+            assert!(words::small_index_line(&device, &p).is_none());
+        }
+    }
 }

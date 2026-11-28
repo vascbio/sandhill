@@ -1,0 +1,181 @@
+# Single-cell FASTQ screens and wording for Juanjose
+
+The screens use the existing bulk FASTQ pages, controls and spacing. The
+letters in square brackets stand for values from the current library, device
+or reference. Existing button labels are included where they take on a new
+single-cell action.
+
+## 1. Start an Analysis
+
+- **What did you sequence?** — “Cells and their genes, starting from Cell
+  Ranger output or FASTQ files.”
+- **What do you start from?** — “Cell Ranger output (one folder per sample)”
+  with “Choose a filtered gene expression matrix for each sample.” The
+  second choice is “FASTQ files (reads from the sequencer)” with “Choose the
+  paired reads from a 10x Chromium 3′ library.”
+- **Work in R or Python?** — “Count the reads, then use Seurat and scop.
+  Eleven steps, saving .rds files.” Adds “Ready.” when R is ready.
+  “Count the reads, then use OmicVerse. Twelve steps, saving .h5ad files.”
+- **Your reads** — “Choose the folder holding read 1 and read 2 for each
+  library. A sample sheet can supply the files or name the conditions.”
+  “Looking for paired FASTQ files in [folder] and up to four folders down…”
+  “No complete read pairs found in [folder]. Each library needs read 1
+  and read 2.” “[N] libraries, paired reads, [size], in [folder].”
+- **Name and place** uses the existing FASTQ page, including the device.
+
+## 2. Your reads
+
+- “Check that each library has read 1 and read 2. Sandhill joins lanes and
+  runs with the same library name.”
+- “Each library has paired reads.”
+- “Library,” “Runs and lanes,” “[N] runs · [N] lanes,” “Kit,”
+  “Find from reads,” and “[kit] · [N]% valid.”
+- The menu adds “Split Runs” and “Change Kit…”. The kit menu offers
+  “Find the Kit from the Reads,” “10x 3′ v2,” “10x 3′ v3 / v3.1,” and
+  “10x 3′ v4.”
+- “A single-cell library needs matching R1 and R2 files.” Index reads and
+  files without a mate keep the existing set-aside wording.
+- Directly choosing files on a server asks “Choose Read 1,” then
+  “Choose Read 2.”
+
+## 3. Setup review
+
+- “Count [N] libraries on [device]” with the existing setup ending when
+  something needs to be downloaded or built.
+- “[Memory] of memory. Counting single-cell reads needs at least 16 GB.”
+  “Building the single-cell index needs at least 24 GB.” The disk row shows “Analysis and mapping files” and “Single-cell index
+  and GENCODE reference” where space needs to be explained.
+- “Add simpleaf to sandhill-rnaseq for single-cell reads. About [size] once
+  installed.” or “Single-cell add-on ready · [package versions].”
+- “[Reference] · Genome and annotation from GENCODE, [size] to download.”
+  “The single-cell index includes exons and introns. It is built once on
+  this device in [time].”
+- “10x barcode lists,” “[kit] · [list] · Ready · [size]” and
+  “[kit] · [list] · Download · [size].”
+- The existing lines show total download, free space and time. The
+  refusal offers “Use a Server…,” “Free Up Space,” or
+  “Choose Another Folder…” using the device or disk results.
+
+## 4. Count the reads
+
+- “Simpleaf counts molecules from exons and introns. Sandhill finds the kit
+  from the reads and calls cells using the same two steps as Cell Ranger.”
+- “Each library gives you its filtered cell counts and a raw matrix with
+  all counted droplets.”
+- **Change…** adds “Cells loaded,” “Leave blank to start from 3,000 cells
+  per library,” “Keep the mapping files,” and “Allow up to [size] for
+  mapping files from all libraries.”
+- “Enter a whole number between 1 and 100,000 for Cells loaded.”
+- “Setting up the single-cell add-on,” “Building the single-cell index
+  (once on [device]) · [time] so far,” and “Getting the barcode list for
+  [kit] · [received] of [total].”
+- “Checking the reads,” “Checking up to 100,000 read pairs from [library],”
+  and “[library] · [kit or Kit unclear] · Read 1 is [N] letters · [N]%
+  valid barcodes.”
+- “Library [N] of [N] · [counting or finding cells] · [time] so far,”
+  plus “about [time] left” after the first library. The table adds
+  “Library,” “Finding cells,” “Cells,” and “Median genes per cell.”
+- “Making Read quality,” “[N] of [N] libraries counted · [N] cells,”
+  “Stopped. [N] of [N] libraries are done,” and
+  “Stop counting? Finished libraries are kept.”
+- “Clean Up…,” “Clean up [size] of unfinished mapping files?,”
+  “Cancel,” and “Clean Up.” Failed libraries can offer “Leave Out” and
+  “Continue Counting.” Failed setup can offer “Try Again.”
+
+## 5. Read quality
+
+- “Read quality checks each library and how its cells were found. The
+  Quality check looks at the individual cells.”
+- “Read quality shows the library measurements and the barcode rank plots.”
+- “[N] libraries ([kits]), [N] cells in all. [Range] genes per cell and
+  [range]% valid barcodes across libraries.”
+- “Libraries,” “Cells found,” “Library,” “Kit,” “Read pairs,”
+  “Valid barcodes,” “Placed on genes,” “Cells,” “Mean reads per cell,”
+  “Median genes per cell,” “Median molecules per cell,” “Reads in cells,”
+  and “Sequencing saturation.”
+- “Cells found per library,” “Median genes per cell,” “Barcode rank for
+  [library],” “Barcode rank,” “Molecules per barcode,” “Cells found,”
+  and “Other droplets.”
+- “Only [N]% of [library]’s barcodes match the kit’s list.” “Only [N]%
+  of [library]’s placed reads are in cells.” “Sandhill found [N] cells
+  in [library]. Check the library and its barcode rank plot.”
+  “Cells and empty droplets don’t separate clearly in [library]. Look
+  at its barcode rank plot.” The existing “Leave Out a Sample…” action
+  sits beside the warning.
+- **What to look at** — “a steep drop in the barcode rank plot, over 75%
+  valid barcodes and at least 70% of placed reads in cells. Around 20,000
+  read pairs per cell is a common starting depth. Median genes per cell
+  depends on the tissue. High saturation means more sequencing may find
+  few new molecules.”
+
+## 6. The kit question and quick-check problems
+
+- “Check these libraries.” Then the measured read length and valid barcode
+  share shown above.
+- “Only [N]% of [library]’s barcodes are on a 10x list. Is this a 10x
+  Chromium library?” or “More than one 10x kit fits [library]’s reads.”
+  “Choose the kit from the sequencing facility’s sample sheet.” The three
+  kit buttons and “Leave Out” appear.
+- “[Library]’s barcodes are in the file named R2.” “Swap read 1 and read 2
+  for this library.” “Swap the Files” and “Leave Out.”
+- “[Library]’s read [mate] has [length] letters. Counting needs at least
+  [length].” “[Library] contains a read shorter than its kit needs.”
+  “Ask the sequencing facility for the full reads.”
+- “[Library] has cell barcodes, but only [N]% of its reads match genes.”
+  “Check the organism and whether this is a gene expression library.”
+  “Go On” and “Leave Out.”
+- “[Library]’s reads match genes in the direction used by 10x 5′
+  libraries.” “Check the kit with the sequencing facility.”
+- “[Library] uses [kit]. This analysis has libraries from more than one
+  kit.” “Continue to count each library with its own kit.”
+- “Couldn’t get the [kit] barcode list.” “Try the download again.”
+- “No cells were found in [library].” “Sandhill found [N] cells in
+  [library]. The Guide opens libraries of up to 100,000 cells.”
+- “Install the read-counting tools to draw the barcode rank plots.”
+  “R stopped while drawing the read quality figures. Open the job log for
+  details.”
+
+## 7–8. Guide rail and Your samples
+
+- R has eleven steps and Python twelve. “Your reads,” “Count the reads”
+  and “Read quality” come first. The header shows “[organism], [release]
+  · [N] libraries.” The rail adds “count molecules and find cells” and
+  “how the cells were found.” During a run it uses the live library lines.
+- “You can name conditions now. Cell and gene numbers appear after
+  counting.”
+- **Quality check** — “This step checks each cell. Read quality checks how
+  the reads were counted and the cells found.”
+
+## 9–10. R and Python, and Sandhill’s Files
+
+- “Single-cell add-on,” “Adds simpleaf to sandhill-rnaseq for single-cell
+  FASTQ files,” “Add…,” “Add simpleaf and its dependencies to
+  sandhill-rnaseq,” and “Add.”
+- “Simpleaf counts molecules from paired reads. Sandhill finds the cells.”
+  “Ready for counting single-cell reads” and “Counting single-cell reads
+  (simpleaf [version]).” The existing package list gives the pins and
+  the sizes line adds “About [size] installed.”
+- “Adding the single-cell tools,” “The single-cell add-on is ready,” and
+  “Repair the single-cell add-on for sandhill-rnaseq.”
+- “Single-cell index (exons and introns), piscem [version],” then the
+  existing date, uses, free size and Remove wording.
+- “[Kit] barcode list,” “Checksum verified,” “Checksum needs checking,”
+  and “A count is using the barcode lists. Remove it once counting ends.”
+  “Remove the [kit] barcode list?” “[Size] on [device]. Sandhill downloads
+  it again when a library needs it.”
+
+## 11–13. Recent, report and Start Again
+
+- Recent shows “Counting: library [N] of [N],” “Check the reads,”
+  “Cells ready · [N] samples · [N] cells,” “Stopped: no space left,”
+  or “Stopped · [N] of [N] libraries counted.” The completion notice
+  uses “[Analysis]: cells ready, [N] samples, [N] cells.”
+- The report gives the simpleaf, alevin-fry, piscem and Matrix versions,
+  the GENCODE release and genome, the annotation filters, whole molecules
+  from exons and introns, the two steps of cell finding, the raw droplet
+  table, each library’s kit, barcode list, read pairs and cells, and the
+  reason for any excluded library. The report links to the counting
+  tools and the EmptyDrops paper.
+- **Start Again in R… / Python…** — “Sandhill makes a new analysis,
+  [name], and copies the counted cells and raw droplet matrices. The new
+  Guide starts at Your samples.”

@@ -69,34 +69,66 @@ impl ReadsStart {
     }
 
     /// What Create sends: human at first (Your reads can change it).
-    pub fn selection(&self) -> Option<ReadsSelection> {
+    pub fn selection(&self, single_cell: bool) -> Option<ReadsSelection> {
         let conditions = matches!(self.sheet_read, Some(Ok(ReadsSheet::Conditions { .. })));
         Some(ReadsSelection {
             organism: ReadsOrganism::Human,
             reference: None,
             samples: self.samples()?,
-            sample_sheet: self.sheet.clone().filter(|_| conditions),
+            sample_sheet: self.sheet.clone().filter(|_| {
+                conditions || single_cell && self.sheet_read.as_ref().is_some_and(Result::is_ok)
+            }),
         })
     }
 
     /// One line on what was found, and the line under it.
-    pub fn found_lines(&self) -> Option<(bool, String, Option<String>)> {
+    pub fn found_lines(&self, single_cell: bool) -> Option<(bool, String, Option<String>)> {
         if let (Some(Ok(ReadsSheet::NfCore { samples })), Some(sheet)) =
             (&self.sheet_read, &self.sheet)
         {
-            return Some((true, words::sheet_summary(samples, sheet), None));
+            return Some((
+                true,
+                if single_cell {
+                    words::cell_summary(samples, words::file_name(sheet))
+                } else {
+                    words::sheet_summary(samples, sheet)
+                },
+                None,
+            ));
         }
         let folder = self.folder.as_deref()?;
         if self.looking {
-            return Some((false, words::looking(folder), None));
+            return Some((
+                false,
+                if single_cell {
+                    format!(
+                        "Looking for paired FASTQ files in {folder} and up to four folders down…"
+                    )
+                } else {
+                    words::looking(folder)
+                },
+                None,
+            ));
         }
         match self.found.as_ref()? {
-            Ok(found) if found.samples.is_empty() => {
-                Some((false, words::nothing_found(folder), None))
-            }
+            Ok(found) if found.samples.is_empty() => Some((
+                false,
+                if single_cell {
+                    format!(
+                        "No complete read pairs found in {folder}. Each library needs read 1 and read 2."
+                    )
+                } else {
+                    words::nothing_found(folder)
+                },
+                None,
+            )),
             Ok(found) => Some((
                 true,
-                words::summary(&found.samples, &found.folder),
+                if single_cell {
+                    words::cell_summary(&found.samples, &found.folder)
+                } else {
+                    words::summary(&found.samples, &found.folder)
+                },
                 Some(words::found_detail(found)),
             )),
             Err(err) => Some((false, err.clone(), None)),
@@ -106,17 +138,30 @@ impl ReadsStart {
 
 /// Bulk RNA-seq picked: "What do you start from?".
 pub fn from_page(page: View) -> View {
+    let single_cell = setup().single_cell();
     page.child(heading("What do you start from?"))
         .child(choice(
             "analysis-from-table",
-            "A count table",
-            TABLE_LINE,
+            if single_cell {
+                "Cell Ranger output (one folder per sample)"
+            } else {
+                "A count table"
+            },
+            if single_cell {
+                "Choose a filtered gene expression matrix for each sample."
+            } else {
+                TABLE_LINE
+            },
             move || choose_from(false),
         ))
         .child(choice(
             "analysis-from-fastq",
             "FASTQ files (reads from the sequencer)",
-            FASTQ_LINE,
+            if single_cell {
+                "Choose the paired reads from a 10x Chromium 3′ library."
+            } else {
+                FASTQ_LINE
+            },
             move || choose_from(true),
         ))
         .child(row().child(super::back(Stage::Kind)))
@@ -132,7 +177,13 @@ pub fn choose_from(fastq: bool) {
         }
         s.from_fastq.set(fastq);
         s.problem.set(None);
-        s.stage.set(if fastq { Stage::Reads } else { Stage::Files });
+        s.stage.set(if s.single_cell() {
+            Stage::Language
+        } else if fastq {
+            Stage::Reads
+        } else {
+            Stage::Files
+        });
     });
 }
 
@@ -212,7 +263,7 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
     w.machines.with(|_| ());
     let r = s.reads.get();
     let connected = w.daemon(&r.host).is_some();
-    let found = r.found_lines().map(|(ok, first, detail)| {
+    let found = r.found_lines(s.single_cell()).map(|(ok, first, detail)| {
         let first: View = if ok {
             view().child(
                 text(first)
@@ -237,7 +288,9 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
     let (folder_w, sheet_w) = (w.clone(), w.clone());
     let has_sheet = r.sheet.is_some();
     page.child(heading("Your reads"))
-        .child(muted(READS_LINE))
+        .child(muted(if s.single_cell() {
+            "Choose the folder holding read 1 and read 2 for each library. A sample sheet can supply the files or name the conditions."
+        } else { READS_LINE }))
         .child(device_row(w, &r.host))
         .children(connection(w, &r.host))
         .child(file_line("Reads folder", r.folder.clone()))
@@ -245,7 +298,7 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
         .children(found)
         .child(
             row()
-                .child(super::back(Stage::From))
+                .child(super::back(if s.single_cell() { Stage::Language } else { Stage::From }))
                 .child(button(
                     "Choose the Folder…",
                     "analysis-choose-reads",
@@ -341,7 +394,10 @@ pub fn take_folder(w: &Welcome, folder: String) {
         s.name.set(String::new());
         s.problem.set(None);
     });
-    let found = daemon.call::<ReadsFound>(Call::FindReads { folder });
+    let found = daemon.call::<ReadsFound>(Call::FindReads {
+        folder,
+        single_cell: s.single_cell(),
+    });
     w.task(async move {
         let found = found.await.map_err(|err| format!("{err:#}"));
         setup().reads.update(|r| {
@@ -413,7 +469,10 @@ pub fn take_sheet(w: &Welcome, path: String) {
         r.sheet_read = None;
     });
     s.problem.set(None);
-    let read = daemon.call::<ReadsSheet>(Call::ReadReadsSheet { path });
+    let read = daemon.call::<ReadsSheet>(Call::ReadReadsSheet {
+        path,
+        single_cell: s.single_cell(),
+    });
     w.task(async move {
         let read = read.await.map_err(|err| format!("{err:#}"));
         let failed = read.as_ref().err().cloned();
@@ -503,7 +562,7 @@ pub fn create(w: &Welcome) {
         )));
         return;
     };
-    let Some(selection) = s.reads.with_untracked(ReadsStart::selection) else {
+    let Some(selection) = s.reads.with_untracked(|r| r.selection(s.single_cell())) else {
         return;
     };
     let Some(parent) = s.parent.get_untracked() else {
@@ -525,6 +584,7 @@ pub fn create(w: &Welcome) {
         parent,
         name,
         selection,
+        language: s.single_cell().then(|| s.language_made()),
     });
     let w2 = w.clone();
     w.task(async move {

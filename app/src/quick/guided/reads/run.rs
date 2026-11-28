@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedInputRole, Known, QuickFactor, QuickFrom, ReadsFile, ReadsFound,
-    ReadsLane, ReadsOptions, ReadsOrganism, ReadsPlan, ReadsReferences, ReadsRunState,
-    ReadsSelection, ReadsSheet, ReadsStage, TerminalInfo,
+    Call, GuidedAnalysis, GuidedInputRole, Known, QuickFactor, QuickFrom, ReadsCleanupPlan,
+    ReadsFile, ReadsFound, ReadsKit, ReadsLane, ReadsOptions, ReadsOrganism, ReadsPlan,
+    ReadsReferences, ReadsRunState, ReadsSelection, ReadsSheet, ReadsStage, TerminalInfo,
 };
 
 use super::{Choices, ReadsGuide, words};
@@ -48,6 +48,7 @@ impl Workbench {
             .as_ref()
             .map(|r| r.selection.clone())
             .expect("a FASTQ analysis");
+        let single_cell = super::is_cell_reads(&analysis);
         if self
             .guide
             .reads
@@ -55,22 +56,31 @@ impl Workbench {
         {
             self.guide.reads.set(ReadsGuide {
                 project: Some(project.clone()),
+                single_cell,
                 ..ReadsGuide::default()
             });
         }
-        self.pipeline_open(&analysis);
+        if !single_cell {
+            self.pipeline_open(&analysis);
+        }
         super::banners::follow(&crate::welcome::host_label(&self.host), &daemon);
         let state = daemon.call::<ReadsRunState>(Call::ReadsState {
             project: project.clone(),
         });
         let folder = words::common_folder(&selection);
-        let found = folder.map(|folder| daemon.call::<ReadsFound>(Call::FindReads { folder }));
+        let found = folder.map(|folder| {
+            daemon.call::<ReadsFound>(Call::FindReads {
+                folder,
+                single_cell,
+            })
+        });
         let sheet_file = analysis
             .inputs
             .iter()
             .find(|i| i.role == GuidedInputRole::SampleSheet)
             .map(|i| format!("{}/{}", project.trim_end_matches('/'), i.file));
-        let sheet = sheet_file.map(|path| daemon.call::<ReadsSheet>(Call::ReadReadsSheet { path }));
+        let sheet = sheet_file
+            .map(|path| daemon.call::<ReadsSheet>(Call::ReadReadsSheet { path, single_cell }));
         let counted = super::counted(&analysis);
         let wb = self.clone();
         self.task(async move {
@@ -79,7 +89,9 @@ impl Workbench {
                 return;
             }
             let running = state.as_ref().is_ok_and(|s| words::running(s.stage));
-            let ready = state.as_ref().is_ok_and(|s| s.counts.is_some() && !counted);
+            let ready = state
+                .as_ref()
+                .is_ok_and(|s| super::state_has_counts(s) && !counted);
             let not_started = state
                 .as_ref()
                 .is_ok_and(|s| s.stage == ReadsStage::NotStarted && s.started_at.is_none());
@@ -194,13 +206,20 @@ impl Workbench {
         });
         if !open {
             self.guide.reads_cores.set(cores);
+            let cells = self
+                .guide
+                .reads
+                .with_untracked(|r| r.options.expected_cells);
+            self.guide
+                .reads_cells_loaded
+                .set(cells.map(|n| n.to_string()).unwrap_or_default());
         }
         self.reads_update(|r| {
             r.choices = if open {
                 None
             } else {
                 Some(Choices {
-                    keep_trimmed: r.options.keep_trimmed,
+                    keep_trimmed: r.options.keep_trimmed || r.options.keep_mapping,
                 })
             };
             r.reviewing = false;
@@ -219,13 +238,29 @@ impl Workbench {
     pub fn reads_apply_choices(&self) {
         let typed = self.guide.reads_cores.get_untracked();
         let cores = typed.trim().parse::<u32>().ok();
+        let cells = self.guide.reads_cells_loaded.get_untracked();
+        let expected_cells = cells.trim().parse::<u32>().ok();
+        let single_cell = self.guide.reads.with_untracked(|r| r.single_cell);
+        if single_cell
+            && !cells.trim().is_empty()
+            && expected_cells.is_none_or(|n| !(1..=100_000).contains(&n))
+        {
+            self.reads_update(|r| {
+                r.action_error =
+                    Some("Enter a whole number between 1 and 100,000 for Cells loaded.".into())
+            });
+            return;
+        }
         self.reads_update(|r| {
             let keep = r.choices.as_ref().is_some_and(|c| c.keep_trimmed);
             r.options = ReadsOptions {
                 cores,
-                keep_trimmed: keep,
+                keep_trimmed: !single_cell && keep,
+                keep_mapping: single_cell && keep,
+                expected_cells: if single_cell { expected_cells } else { None },
             };
             r.choices = None;
+            r.action_error = None;
         });
         self.reads_plan();
     }
@@ -394,7 +429,7 @@ impl Workbench {
                     return;
                 }
                 let (running, counts) = match &state {
-                    Ok(s) => (words::running(s.stage), s.counts.is_some()),
+                    Ok(s) => (words::running(s.stage), super::state_has_counts(s)),
                     Err(_) => (false, false),
                 };
                 wb.reads_update(|r| match state {
@@ -437,7 +472,12 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            let single_cell = wb.guide.reads.with_untracked(|r| r.single_cell);
             wb.sc_load_record(read);
+            if single_cell {
+                wb.sc_maybe_read();
+                return;
+            }
             let session = wb.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
             if let Some(session) = session {
                 // As at a project's start: the Guide stays in front with
@@ -498,6 +538,9 @@ impl Workbench {
                         r.renaming = None;
                         r.plan = None;
                         r.reviewing = false;
+                        if r.single_cell {
+                            r.state = None;
+                        }
                     });
                     wb.sc_load_record(Ok(analysis));
                 }
@@ -546,10 +589,194 @@ impl Workbench {
     pub fn reads_row_menu(&self, ix: usize) {
         use nsh_core::element::desktop::{MenuItem, popup_menu};
         let (files, rename) = (self.clone(), self.clone());
-        drop(popup_menu(vec![
+        let mut menu = vec![
             MenuItem::new("Change Files…").on_select(move || files.reads_change_files(ix)),
             MenuItem::new("Rename…").on_select(move || rename.reads_rename_start(ix)),
-        ]));
+        ];
+        if self.guide.reads.with_untracked(|r| r.single_cell) {
+            let split = self.clone();
+            if self
+                .reads_selection()
+                .and_then(|s| s.samples.get(ix).cloned())
+                .is_some_and(|row| {
+                    row.lanes
+                        .iter()
+                        .map(|lane| lane.run.as_deref())
+                        .collect::<std::collections::HashSet<_>>()
+                        .len()
+                        > 1
+                })
+            {
+                menu.push(
+                    MenuItem::new("Split Runs").on_select(move || split.reads_split_runs(ix)),
+                );
+            }
+            let kit = self.clone();
+            menu.push(MenuItem::new("Change Kit…").on_select(move || kit.reads_kit_menu(ix)));
+        }
+        drop(popup_menu(menu));
+    }
+
+    pub(crate) fn reads_fix(&self, action: super::cells::Fix) {
+        use super::cells::Fix;
+        match action {
+            Fix::Kit(name, kit) => self.reads_edit(|selection| {
+                if let Some(row) = selection.samples.iter_mut().find(|row| row.name == name) {
+                    row.kit = Some(kit);
+                }
+            }),
+            Fix::Swap(name) => self.reads_edit(|selection| {
+                if let Some(row) = selection.samples.iter_mut().find(|row| row.name == name) {
+                    for lane in &mut row.lanes {
+                        if let Some(second) = &mut lane.read2 {
+                            std::mem::swap(&mut lane.read1, second);
+                        }
+                    }
+                }
+            }),
+            Fix::Decide(sample, decision) => {
+                self.reads_fix_call(|project| Call::ResolveReadsCheck {
+                    project,
+                    sample,
+                    decision,
+                });
+            }
+            Fix::LeaveFailed(sample) => {
+                self.reads_fix_call(|project| Call::LeaveOutFailedRead { project, sample });
+            }
+            Fix::PlanCleanup => self.reads_plan_cleanup(),
+            Fix::Clean => {
+                if let Some(review) = self
+                    .guide
+                    .reads
+                    .with_untracked(|r| r.cleanup.as_ref()?.review.clone())
+                {
+                    self.reads_fix_call(|project| Call::CleanReads {
+                        project,
+                        review: Some(review),
+                    });
+                }
+            }
+            Fix::CancelCleanup => self.reads_update(|r| r.cleanup = None),
+        }
+    }
+
+    fn reads_fix_call(&self, call: impl FnOnce(String) -> Call) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.reads_update(|r| {
+            r.sending = true;
+            r.action_error = None;
+        });
+        let answer = daemon.call::<ReadsRunState>(call(project.clone()));
+        let wb = self.clone();
+        self.task(async move {
+            let answer = answer.await;
+            if wb.project_path().as_deref() != Some(project.as_str()) {
+                return;
+            }
+            let running = answer
+                .as_ref()
+                .is_ok_and(|state| words::running(state.stage));
+            wb.reads_update(|r| {
+                r.sending = false;
+                match answer {
+                    Ok(state) => {
+                        r.state = Some(state);
+                        r.cleanup = None;
+                    }
+                    Err(error) => r.action_error = Some(format!("{error:#}")),
+                }
+            });
+            if running {
+                wb.reads_follow();
+            }
+        });
+    }
+
+    fn reads_plan_cleanup(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let plan = daemon.call::<ReadsCleanupPlan>(Call::PlanCleanReads {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let result = plan.await;
+            if wb.project_path().as_deref() != Some(project.as_str()) {
+                return;
+            }
+            wb.reads_update(|r| match result {
+                Ok(cleanup) => r.cleanup = Some(cleanup),
+                Err(error) => r.action_error = Some(format!("{error:#}")),
+            });
+        });
+    }
+
+    fn reads_kit_menu(&self, ix: usize) {
+        use nsh_core::element::desktop::{MenuItem, popup_menu};
+        let items = ReadsKit::ALL.into_iter().map(|kit| {
+            let wb = self.clone();
+            MenuItem::new(kit.label()).on_select(move || {
+                wb.reads_edit(|s| {
+                    if let Some(row) = s.samples.get_mut(ix) {
+                        row.kit = Some(kit);
+                    }
+                })
+            })
+        });
+        let wb = self.clone();
+        let auto = MenuItem::new("Find the Kit from the Reads").on_select(move || {
+            wb.reads_edit(|s| {
+                if let Some(row) = s.samples.get_mut(ix) {
+                    row.kit = None;
+                }
+            })
+        });
+        drop(popup_menu(std::iter::once(auto).chain(items).collect()));
+    }
+
+    fn reads_split_runs(&self, ix: usize) {
+        self.reads_edit(|selection| {
+            let Some(sample) = selection.samples.get(ix).cloned() else {
+                return;
+            };
+            let mut runs = std::collections::BTreeMap::new();
+            for lane in &sample.lanes {
+                runs.entry(lane.run.as_deref())
+                    .or_insert_with(Vec::new)
+                    .push(lane.clone());
+            }
+            if runs.len() <= 1 {
+                return;
+            }
+            let mut used: std::collections::HashSet<_> = selection
+                .samples
+                .iter()
+                .map(|row| row.name.to_ascii_lowercase())
+                .collect();
+            let mut suffix = 0;
+            let rows = runs
+                .into_values()
+                .map(|lanes| {
+                    let name = loop {
+                        suffix += 1;
+                        let candidate = format!("{}-run{suffix}", sample.name);
+                        if used.insert(candidate.to_ascii_lowercase()) {
+                            break candidate;
+                        }
+                    };
+                    sandhill_proto::ReadsSample {
+                        name,
+                        lanes,
+                        ..sample.clone()
+                    }
+                })
+                .collect::<Vec<_>>();
+            selection.samples.splice(ix..=ix, rows);
+        });
     }
 
     pub fn reads_rename_start(&self, ix: usize) {
@@ -586,6 +813,7 @@ impl Workbench {
     /// file is single-end, two a pair, more a pair per lane in name order.
     pub fn reads_change_files(&self, ix: usize) {
         let local = self.host == sandhill_link::LOCAL;
+        let single_cell = self.guide.reads.with_untracked(|r| r.single_cell);
         let wb = self.clone();
         if local {
             let picked = crate::checks::pick_paths(
@@ -610,15 +838,22 @@ impl Workbench {
                     let again = wb.clone();
                     let first2 = first.clone();
                     wb.reads_pick_on_server(
-                        "Choose Read 2, or Cancel for single-end reads".into(),
+                        if single_cell {
+                            "Choose Read 2"
+                        } else {
+                            "Choose Read 2, or Cancel for single-end reads"
+                        }
+                        .into(),
                         is_fastq,
                         std::rc::Rc::new(move |second: String| {
                             again.reads_set_files(ix, vec![first2.clone(), second])
                         }),
-                        Some(std::rc::Rc::new({
-                            let wb = wb.clone();
-                            move || wb.reads_set_files(ix, vec![first.clone()])
-                        })),
+                        (!single_cell).then(|| {
+                            std::rc::Rc::new({
+                                let wb = wb.clone();
+                                move || wb.reads_set_files(ix, vec![first.clone()])
+                            }) as std::rc::Rc<dyn Fn()>
+                        }),
                     );
                 }),
                 None,
@@ -717,7 +952,11 @@ impl Workbench {
             });
             return;
         }
-        let read = daemon.call::<ReadsSheet>(Call::ReadReadsSheet { path: path.clone() });
+        let single_cell = self.guide.reads.with_untracked(|r| r.single_cell);
+        let read = daemon.call::<ReadsSheet>(Call::ReadReadsSheet {
+            path: path.clone(),
+            single_cell,
+        });
         let wb = self.clone();
         self.task(async move {
             match read.await {
@@ -725,7 +964,7 @@ impl Workbench {
                     wb.reads_update(|r| r.confirmed.clear());
                     wb.reads_edit(|s| {
                         s.samples = samples;
-                        s.sample_sheet = None;
+                        s.sample_sheet = single_cell.then_some(path);
                     });
                 }
                 Ok(ReadsSheet::Conditions { .. }) => {
@@ -920,6 +1159,7 @@ pub fn lanes_of(mut paths: Vec<String>) -> Vec<ReadsLane> {
     if paths.len() == 1 {
         return vec![ReadsLane {
             lane: String::new(),
+            run: None,
             read1: file(paths.remove(0)),
             read2: None,
         }];
@@ -936,6 +1176,7 @@ pub fn lanes_of(mut paths: Vec<String>) -> Vec<ReadsLane> {
             } else {
                 format!("L{n:03}")
             },
+            run: None,
             read1: file(first),
             read2: second.map(file),
         });

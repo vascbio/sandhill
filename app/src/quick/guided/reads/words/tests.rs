@@ -22,9 +22,12 @@ fn file(path: &str, bytes: u64) -> ReadsFile {
 
 fn paired(name: &str, folder: &str, bytes: u64) -> ReadsSample {
     ReadsSample {
+        kit: None,
+        expected_cells: None,
         name: name.into(),
         included: true,
         lanes: vec![ReadsLane {
+            run: None,
             lane: String::new(),
             read1: file(&format!("{folder}/{name}_R1_001.fastq.gz"), bytes / 2),
             read2: Some(file(&format!("{folder}/{name}_R2_001.fastq.gz"), bytes / 2)),
@@ -34,9 +37,12 @@ fn paired(name: &str, folder: &str, bytes: u64) -> ReadsSample {
 
 fn single(name: &str, folder: &str, bytes: u64) -> ReadsSample {
     ReadsSample {
+        kit: None,
+        expected_cells: None,
         name: name.into(),
         included: true,
         lanes: vec![ReadsLane {
+            run: None,
             lane: String::new(),
             read1: file(&format!("{folder}/{name}.fastq.gz"), bytes),
             read2: None,
@@ -71,6 +77,7 @@ pub(crate) fn plan(memory: u64, cores: u32, index: ReadsIndex) -> ReadsPlan {
         index.name()
     );
     ReadsPlan {
+        barcode_lists: Vec::new(),
         review: Some("review".into()),
         options: ReadsOptions::default(),
         device_cores: cores,
@@ -550,6 +557,7 @@ fn other_problems_are_the_background_programs_words() {
 fn progress(name: &str, stage: ReadsSampleStage) -> ReadsSampleProgress {
     let done = stage == ReadsSampleStage::Done;
     ReadsSampleProgress {
+        cells: None,
         name: name.into(),
         stage,
         reads: done.then_some(31_200_000),

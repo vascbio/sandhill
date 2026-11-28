@@ -34,6 +34,7 @@ pub(super) struct ReadsStorage {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Item {
     Reference(ReadsReferenceUsed),
+    Barcode(String, sandhill_proto::ReadsKit),
     Pipeline(PipelineStorageItem),
 }
 
@@ -72,8 +73,13 @@ impl FootprintPage {
         });
         let page = self.clone();
         match item {
-            Item::Reference(reference) => {
-                let call = daemon.call::<ReadsReferences>(Call::RemoveReadsReference { reference });
+            Item::Reference(_) | Item::Barcode(_, _) => {
+                let request = match item {
+                    Item::Reference(reference) => Call::RemoveReadsReference { reference },
+                    Item::Barcode(folder, kit) => Call::RemoveReadsBarcodeList { folder, kit },
+                    Item::Pipeline(_) => unreachable!(),
+                };
+                let call = daemon.call::<ReadsReferences>(request);
                 self.spawn_task(async move {
                     let reply = call.await;
                     page.edit_device(&host, |d| {
@@ -121,6 +127,7 @@ fn index_words(index: ReadsIndex) -> &'static str {
     match index {
         ReadsIndex::Full => "Full index (the genome as decoy)",
         ReadsIndex::Small => "Smaller index (transcripts only)",
+        ReadsIndex::SingleCell => "Single-cell index (exons and introns)",
     }
 }
 
@@ -133,8 +140,13 @@ pub fn reference_note(entry: &ReadsReferenceEntry) -> String {
         parts.push("Downloaded files, waiting for an index".to_string());
     } else {
         parts.push(format!(
-            "{}, Salmon {}",
+            "{}, {} {}",
             index_words(entry.reference.index),
+            if entry.reference.index == ReadsIndex::SingleCell {
+                "piscem"
+            } else {
+                "Salmon"
+            },
             entry.reference.salmon_version
         ));
     }
@@ -175,6 +187,13 @@ pub fn remove_question(
                 ),
             )
         }
+        Item::Barcode(_, kit) => (
+            format!("Remove the {} barcode list?", kit.label()),
+            format!(
+                "{} on {device}. Sandhill downloads it again when a library needs it.",
+                decimal_size(bytes)
+            ),
+        ),
         Item::Pipeline(PipelineStorageItem::StarIndex { .. }) => (
             "Remove the STAR index?".into(),
             format!(
@@ -330,6 +349,38 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
     let pipeline = storage.pipeline.as_ref().and_then(|r| r.as_ref().ok());
     let storage_list = storage.references.as_ref().and_then(|r| r.as_ref().ok());
     if let Some(list) = storage_list {
+        for (ix, barcode) in list.barcode_lists.iter().enumerate() {
+            let kit = barcode.list.kit;
+            let item = Item::Barcode(barcode.folder.clone(), kit);
+            if asked(&item) {
+                let question = remove_question(&item, barcode.bytes, &device, None);
+                out.references
+                    .push(ask_row(page, host, item, question, busy));
+            } else {
+                out.references.push(row(
+                    format!("{} barcode list", kit.label()),
+                    &format!("{}/barcodes/{}.txt", barcode.folder, barcode.list.name),
+                    if barcode.list.ready {
+                        "Checksum verified"
+                    } else {
+                        "Checksum needs checking"
+                    }
+                    .into(),
+                    barcode.bytes,
+                    Some(remove_button(
+                        page,
+                        host,
+                        item,
+                        !barcode.in_use && !busy,
+                        format!("footprint-barcode-remove-{ix}"),
+                    )),
+                    barcode.in_use.then(|| {
+                        "A count is using the barcode lists. Remove it once counting ends.".into()
+                    }),
+                ));
+            }
+        }
+
         for (ix, entry) in list.entries.iter().enumerate() {
             let item = Item::Reference(entry.reference.clone());
             let bytes = if entry.removable_bytes > 0 {

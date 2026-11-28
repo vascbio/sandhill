@@ -61,6 +61,7 @@ pub struct Guide {
     pub reads_text: Signal<String>,
     /// Count the reads' Cores to use, as typed.
     pub reads_cores: Signal<String>,
+    pub reads_cells_loaded: Signal<String>,
 }
 
 impl Default for Guide {
@@ -86,6 +87,7 @@ impl Guide {
             reads: signal(Default::default()),
             reads_text: signal(String::new()),
             reads_cores: signal(String::new()),
+            reads_cells_loaded: signal(String::new()),
         }
     }
 }

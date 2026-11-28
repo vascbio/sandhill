@@ -454,7 +454,8 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
             e.open,
             &e.work,
             e.opened_ms,
-            w.pipeline_line(&e.host, &e.path, e.pipeline),
+            w.recent_cell_reads(&e.host, &e.path)
+                .or_else(|| w.pipeline_line(&e.host, &e.path, e.pipeline)),
         ));
     // Today's order: on Recent, ⋯ then the star; on a device's page, the
     // star then ⋯.

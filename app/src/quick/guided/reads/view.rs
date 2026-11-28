@@ -12,7 +12,7 @@ use sandhill_proto::{
 };
 
 use super::words::{self, Device, Way};
-use super::{Matching, ReadsGuide};
+use super::{Matching, ReadsGuide, cells};
 use crate::icons::{icon, picture};
 use crate::look;
 use crate::quick::guided::view::{
@@ -205,7 +205,11 @@ fn reads_checks(page: &ReadsPage, matching: Option<&Matching>) -> View {
     let p = gp();
     let samples = &page.selection.samples;
     let mut list = view().gap(px(look::GAP_4));
-    list = list.child(ok_line(words::pairs_check(samples)));
+    list = list.child(ok_line(if page.reads.single_cell {
+        "Each library has paired reads."
+    } else {
+        words::pairs_check(samples)
+    }));
     match (&page.reads.sheet, matching) {
         (Some(Err(err)), _) => {
             list = list.child(mark_line(GuidedOutcome::Fail, err.clone(), true));
@@ -246,6 +250,7 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
     let samples = &page.selection.samples;
     let usable = !page.fixed && !page.reads.saving;
     let row_h = look::row();
+    let single_cell = page.reads.single_cell;
     let (tick_w, name_w, reads_w, files_w, size_w, more_w) = (
         row_h * 3.0,
         row_h * 4.5,
@@ -278,15 +283,60 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
                     .child(bold_cell("Count")),
             ),
         )
-        .child(cell(name_w).child(bold_cell("Sample")))
-        .child(cell(reads_w).child(bold_cell("Reads")))
+        .child(cell(name_w).child(bold_cell(if single_cell { "Library" } else { "Sample" })))
+        .child(
+            cell(if single_cell { row_h * 5.0 } else { reads_w }).child(bold_cell(
+                if single_cell {
+                    "Runs and lanes"
+                } else {
+                    "Reads"
+                },
+            )),
+        )
         .child(cell(files_w).child(bold_cell("Files")))
         .child(cell(size_w).items_end().child(bold_cell("Size")))
+        .children(single_cell.then(|| cell(row_h * 8.0).child(bold_cell("Kit"))))
         .child(cell(more_w));
     let mut table = table_box().child(header);
     for (ix, sample) in samples.iter().enumerate() {
         let colour = if sample.included { p.text } else { p.muted };
         let paired = sample.lanes.first().is_some_and(|l| l.read2.is_some());
+        let evidence = page.reads.state.as_ref().and_then(|state| {
+            state
+                .quick_check
+                .samples
+                .iter()
+                .find(|row| row.sample == sample.name)?
+                .kit
+                .as_ref()
+        });
+        let kit = evidence.and_then(|row| row.kit).or(sample.kit);
+        let kits = kit
+            .map(|kit| {
+                evidence.map_or_else(
+                    || kit.label().into(),
+                    |row| format!("{} · {:.0}% valid", kit.label(), row.percent_valid_barcodes),
+                )
+            })
+            .unwrap_or_else(|| "Find from reads".into());
+        let layout = if single_cell {
+            let runs = sample
+                .lanes
+                .iter()
+                .map(|lane| lane.run.as_deref())
+                .collect::<std::collections::HashSet<_>>()
+                .len();
+            let lanes = sample.lanes.len();
+            format!(
+                "{runs} {} · {lanes} {}",
+                if runs == 1 { "run" } else { "runs" },
+                if lanes == 1 { "lane" } else { "lanes" }
+            )
+        } else if paired {
+            "Paired".into()
+        } else {
+            "Single".into()
+        };
         let files: Vec<&str> = sample
             .lanes
             .iter()
@@ -327,32 +377,36 @@ fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
                 widgets::enabled(b, false)
             }
         };
-        table =
-            table.child(
-                table_row(false, ix % 2 == 1)
-                    .test_id(&format!("reads-row-{ix}"))
-                    .child(cell(tick_w).child(toggle))
-                    .child(cell(name_w).child(name))
-                    .child(cell(reads_w).child(
-                        cell_text(if paired { "Paired" } else { "Single" }).text_color(colour),
-                    ))
-                    .child(
-                        cell(files_w).child(
-                            cell_text(files.join(", "))
-                                .number_of_lines(1)
-                                .text_overflow(nsh_core::EllipsizeMode::Middle)
-                                .text_color(colour),
-                        ),
-                    )
-                    .child(
-                        cell(size_w).items_end().child(
-                            cell_text(decimal_size(words::sample_bytes(sample)))
-                                .tabular_nums()
-                                .text_color(colour),
-                        ),
-                    )
-                    .child(cell(more_w).child(menu)),
-            );
+        table = table.child(
+            table_row(false, ix % 2 == 1)
+                .test_id(&format!("reads-row-{ix}"))
+                .child(cell(tick_w).child(toggle))
+                .child(cell(name_w).child(name))
+                .child(
+                    cell(if single_cell { row_h * 5.0 } else { reads_w })
+                        .child(cell_text(layout).text_color(colour)),
+                )
+                .child(
+                    cell(files_w).child(
+                        cell_text(files.join(", "))
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Middle)
+                            .text_color(colour),
+                    ),
+                )
+                .child(
+                    cell(size_w).items_end().child(
+                        cell_text(decimal_size(words::sample_bytes(sample)))
+                            .tabular_nums()
+                            .text_color(colour),
+                    ),
+                )
+                .children(
+                    single_cell
+                        .then(|| cell(row_h * 8.0).child(cell_text(kits).text_color(colour))),
+                )
+                .child(cell(more_w).child(menu)),
+        );
     }
     table
 }
@@ -589,14 +643,25 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
     let mut body = column()
         .test_id("reads-page")
         .child(title("Your reads"))
-        .child(prose(words::READS_EXPLANATION))
+        .child(prose(if page.reads.single_cell {
+            cells::READS
+        } else {
+            words::READS_EXPLANATION
+        }))
         .child(muted(words::LINKED));
     if page.fixed {
         body = body.child(muted("The samples are fixed after counting starts."));
     }
     body = body
         .child(reads_checks(page, matching.as_ref()))
-        .child(bold(words::summary(samples, &page.folder)).test_id("reads-summary"))
+        .child(
+            bold(if page.reads.single_cell {
+                words::cell_summary(samples, &page.folder)
+            } else {
+                words::summary(samples, &page.folder)
+            })
+            .test_id("reads-summary"),
+        )
         .child(organism)
         .child(lay)
         .children(matching.as_ref().and_then(|m| matching_box(page, a, m)))
@@ -704,6 +769,7 @@ pub struct CountPage<'a> {
     pub default_folder: bool,
     /// Change…'s cores field.
     pub cores: Signal<String>,
+    pub cells_loaded: Signal<String>,
     /// How many genes the count table has, once read.
     pub genes: Option<u64>,
     /// The ticked samples' reads, which keeping the trimmed reads takes
@@ -744,6 +810,7 @@ pub struct CountActions {
     pub log: Act,
     pub next: Act,
     pub table: Rc<dyn Fn(&'static str)>,
+    pub(crate) fix: Rc<dyn Fn(cells::Fix)>,
 }
 
 /// Where the count is, for the page and the footer.
@@ -875,17 +942,28 @@ fn choices(page: &CountPage, a: &CountActions) -> Option<View> {
             )
         }
     });
-    let keep_line = format!(
-        "About {} more on {}. Off: each sample’s are deleted once it is counted.",
-        decimal_size(page.reads_bytes),
-        page.device.inside()
-    );
+    let (keep_label, keep_line) = if page.reads.single_cell {
+        (
+            "Keep the mapping files",
+            format!(
+                "Allow up to {} for mapping files from all libraries.",
+                decimal_size(page.reads_bytes.saturating_mul(5).div_ceil(2))
+            ),
+        )
+    } else {
+        (
+            "Keep the trimmed reads",
+            format!(
+                "About {} more on {}. Off: each sample’s are deleted once it is counted.",
+                decimal_size(page.reads_bytes),
+                page.device.inside()
+            ),
+        )
+    };
     let keep = {
         let k = a.keep.clone();
-        widgets::switch(c.keep_trimmed, true, "Keep the trimmed reads", move |on| {
-            k(on)
-        })
-        .test_id("reads-keep-trimmed")
+        widgets::switch(c.keep_trimmed, true, keep_label, move |on| k(on))
+            .test_id("reads-keep-trimmed")
     };
     Some(
         view()
@@ -902,10 +980,24 @@ fn choices(page: &CountPage, a: &CountActions) -> Option<View> {
                     )
                     .child(line(of, p.muted)),
             )
+            .children(page.reads.single_cell.then(|| {
+                row()
+                    .child(t("Cells loaded"))
+                    .child(
+                        field(page.cells_loaded, "3,000")
+                            .w(px(GUIDE_NUMBER_FIELD))
+                            .label("Cells loaded".to_owned())
+                            .test_id("reads-cells-loaded"),
+                    )
+                    .child(line(
+                        "Leave blank to start from 3,000 cells per library.",
+                        p.muted,
+                    ))
+            }))
             .child(
                 row()
                     .child(keep)
-                    .child(t("Keep the trimmed reads"))
+                    .child(t(keep_label))
                     .child(line(keep_line, p.muted)),
             )
             .child(
@@ -1070,6 +1162,18 @@ fn review(page: &CountPage, a: &CountActions) -> Option<View> {
                 ),
         );
     }
+    if !plan.barcode_lists.is_empty() {
+        lines.push(view().child(section("10x barcode lists")));
+        for list in &plan.barcode_lists {
+            let state = if list.ready { "Ready" } else { "Download" };
+            lines.push(muted(format!(
+                "{} · {} · {state} · {}",
+                list.kit.label(),
+                list.name,
+                decimal_size(list.bytes)
+            )));
+        }
+    }
     lines.push(view().child(section("In all")));
     lines.push(muted(words::in_all(plan)));
     if page.device.mac
@@ -1184,7 +1288,7 @@ pub(crate) fn top(text_: String, sub: Option<String>) -> View {
 }
 
 /// A row per sample: its state, its reads and the share counted.
-fn sample_rows(samples: &[ReadsSampleProgress], paired: bool) -> View {
+fn sample_rows(samples: &[ReadsSampleProgress], paired: bool, single_cell: bool) -> View {
     let p = gp();
     let row_h = look::row();
     let (name_w, state_w, reads_w, counted_w) =
@@ -1192,14 +1296,23 @@ fn sample_rows(samples: &[ReadsSampleProgress], paired: bool) -> View {
     let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mut table = table_box().test_id("reads-rows").child(
         table_row(true, false)
-            .child(cell(name_w).child(bold_cell("Sample")))
+            .child(cell(name_w).child(bold_cell(if single_cell { "Library" } else { "Sample" })))
             .child(cell(state_w).child(bold_cell("State")))
             .child(cell(reads_w).items_end().child(bold_cell(if paired {
                 "Read pairs"
             } else {
                 "Reads"
             })))
-            .child(cell(counted_w).items_end().child(bold_cell("Counted"))),
+            .child(cell(counted_w).items_end().child(bold_cell(if single_cell {
+                "Cells"
+            } else {
+                "Counted"
+            })))
+            .children(single_cell.then(|| {
+                cell(row_h * 5.5)
+                    .items_end()
+                    .child(bold_cell("Median genes per cell"))
+            })),
     );
     for (ix, s) in samples.iter().enumerate() {
         let state: View = match s.stage {
@@ -1215,7 +1328,9 @@ fn sample_rows(samples: &[ReadsSampleProgress], paired: bool) -> View {
                 .gap(px(look::GAP_4))
                 .child(icon("step.failed", look::icon_small, p.err))
                 .child(cell_text("Failed")),
-            ReadsSampleStage::Trimming | ReadsSampleStage::Counting => view()
+            ReadsSampleStage::Trimming
+            | ReadsSampleStage::Counting
+            | ReadsSampleStage::FindingCells => view()
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
@@ -1241,14 +1356,27 @@ fn sample_rows(samples: &[ReadsSampleProgress], paired: bool) -> View {
                 )
                 .child(
                     cell(counted_w).items_end().child(
-                        cell_text(if done {
+                        cell_text(if let Some(cells) = &s.cells {
+                            words::reads_cell(cells.called as u64)
+                        } else if done {
                             s.percent_counted.map(words::percent).unwrap_or_default()
                         } else {
                             String::new()
                         })
                         .tabular_nums(),
                     ),
-                ),
+                )
+                .children(single_cell.then(|| {
+                    cell(row_h * 5.5).items_end().child(
+                        cell_text(
+                            s.cells
+                                .as_ref()
+                                .and_then(|c| c.median_genes)
+                                .map_or_else(String::new, |n| words::reads_cell(n.round() as u64)),
+                        )
+                        .tabular_nums(),
+                    )
+                })),
         );
     }
     table
@@ -1278,8 +1406,21 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
         ));
     }
     let phase = phase(page);
+    let single_cell = page.reads.single_cell;
     if phase != Phase::Done {
-        body = body.child(prose(explanation(page.organism)));
+        body = body.child(prose(if single_cell {
+            cells::COUNT
+        } else {
+            explanation(page.organism)
+        }));
+    }
+    if single_cell && let Some(check) = cells::check(page.reads, &a.fix) {
+        return body.child(check).children(
+            page.reads
+                .action_error
+                .as_ref()
+                .map(|err| muted(err.clone())),
+        );
     }
     match phase {
         Phase::Before => {
@@ -1300,14 +1441,33 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
             body = body
                 .children(choices(page, a))
                 .children(review(page, a))
-                .child(makes());
+                .child(if single_cell {
+                    muted("Each library gives you its filtered cell counts and a raw matrix with all counted droplets.")
+                } else { makes() });
+        }
+        Phase::Running if single_cell => {
+            let state = page
+                .reads
+                .state
+                .as_ref()
+                .expect("a running count has state");
+            body = body
+                .child(top(
+                    words::top_line_cells(state, &page.device, page.organism),
+                    None,
+                ))
+                .child(sample_rows(&state.samples, true, true));
         }
         Phase::Running => body = running(page, body),
         Phase::Stopped => {
             let state = page.reads.state.as_ref().expect("a state when stopped");
             body = body
                 .child(top(
-                    words::stopped_line(state),
+                    if single_cell {
+                        cells::stopped(state)
+                    } else {
+                        words::stopped_line(state)
+                    },
                     words::stopped_detail(
                         state,
                         page.reads.stopped_by_you,
@@ -1315,11 +1475,29 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
                     ),
                 ))
                 .children(reference_line(page))
-                .child(sample_rows(&state.samples, page.paired));
+                .child(sample_rows(&state.samples, page.paired, single_cell));
+        }
+        Phase::Done if single_cell => {
+            if let Some(state) = &page.reads.state {
+                body = body
+                    .child(top(cells::ready(state), None))
+                    .child(sample_rows(&state.samples, true, true));
+                if state.can_continue {
+                    body = body.child(small_button(
+                        "Continue Counting",
+                        Kind::Plain,
+                        !page.reads.sending,
+                        act(&a.resume),
+                    ));
+                }
+            }
         }
         Phase::Done => body = done(page, a, body),
     }
-    if phase != Phase::Before
+    if single_cell {
+        body = body.children(cells::failures(page.reads, &a.fix));
+    }
+    if (phase != Phase::Before || single_cell)
         && let Some(err) = &page.reads.action_error
     {
         body = body.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE))));
@@ -1384,7 +1562,7 @@ fn running(page: &CountPage, mut body: View) -> View {
             body = body
                 .child(top(top_line, sub))
                 .children(reference_line(page))
-                .child(sample_rows(&state.samples, page.paired));
+                .child(sample_rows(&state.samples, page.paired, false));
         }
     }
     body
@@ -1541,20 +1719,42 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
             )
             .test_id("reads-set-up");
             match refused.first() {
-                Some(r) => footer_bar(Some(("warning", p.warn)), r.text.clone(), vec![change, go]),
+                Some(r) => {
+                    let mut buttons = vec![change, go];
+                    if page.reads.single_cell {
+                        let remedy = match r.way {
+                            Way::Server => Some(("Use a Server…", &a.server)),
+                            Way::Space => Some(("Free Up Space", &a.space)),
+                            Way::Folder => Some(("Choose Another Folder…", &a.folder)),
+                            Way::None => None,
+                        };
+                        if let Some((label, action)) = remedy {
+                            buttons.push(small_button(label, Kind::Plain, true, act(action)));
+                        }
+                    }
+                    footer_bar(Some(("warning", p.warn)), r.text.clone(), buttons)
+                }
                 None => footer_bar(None, "Run this step to continue.".into(), vec![change, go]),
             }
         }
         Phase::Running if page.reads.stop_asked => {
             let state = state.expect("a state while running");
-            let (q, detail) = words::stop_question(state);
+            let (q, detail) = if page.reads.single_cell {
+                ("Stop counting?", "Finished libraries are kept.".into())
+            } else {
+                words::stop_question(state)
+            };
             stop_row(q, detail, &a.stop_cancel, &a.stop, "reads")
         }
         Phase::Running => {
             let state = state.expect("a state while running");
             footer_bar(
                 Some(("warning", p.warn)),
-                words::footer_running(state, page.organism),
+                if page.reads.single_cell {
+                    words::top_line_cells(state, &page.device, page.organism)
+                } else {
+                    words::footer_running(state, page.organism)
+                },
                 vec![
                     log(),
                     small_button("Stop", Kind::Plain, !page.reads.sending, act(&a.stop_ask))
@@ -1565,7 +1765,14 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
         Phase::Stopped => {
             let state = state.expect("a state when stopped");
             let mut buttons = vec![log()];
-            if state.can_continue {
+            if let Some(retry) = page
+                .reads
+                .single_cell
+                .then(|| cells::retry(page.reads, &a.resume))
+                .flatten()
+            {
+                buttons.push(retry);
+            } else if state.can_continue {
                 buttons.push(
                     small_button(
                         "Continue Counting",
@@ -1578,7 +1785,11 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
             }
             footer_bar(
                 Some(("warning", p.warn)),
-                words::stopped_footer(state),
+                if page.reads.single_cell {
+                    cells::stopped(state)
+                } else {
+                    words::stopped_footer(state)
+                },
                 buttons,
             )
         }
@@ -1593,7 +1804,11 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
             match state {
                 Some(state) if partial => footer_bar(
                     Some(("warning", p.warn)),
-                    words::partial_footer(state),
+                    if page.reads.single_cell {
+                        cells::ready(state)
+                    } else {
+                        words::partial_footer(state)
+                    },
                     vec![log(), next],
                 ),
                 _ => footer_bar(

@@ -95,6 +95,17 @@ pub fn summary(samples: &[ReadsSample], folder: &str) -> String {
     )
 }
 
+pub fn cell_summary(samples: &[ReadsSample], folder: &str) -> String {
+    let kept: Vec<_> = samples.iter().filter(|sample| sample.included).collect();
+    let number = kept.len();
+    let libraries = if number == 1 { "library" } else { "libraries" };
+    let bytes = kept.into_iter().map(sample_bytes).sum();
+    format!(
+        "{number} {libraries}, paired reads, {}, in {folder}",
+        decimal_size(bytes)
+    )
+}
+
 /// The line under the summary in Start an Analysis: "24 FASTQ files; 2
 /// set aside (Undetermined), shown in the first step."
 pub fn found_detail(found: &ReadsFound) -> String {
@@ -386,14 +397,22 @@ fn check(ok: bool, text: impl Into<String>) -> Check {
 
 /// Everything is there already: Count, not Set Up and Count.
 pub fn all_ready(plan: &ReadsPlan) -> bool {
-    plan.tools.state == ReadsToolsState::Ready && plan.reference.ready
+    plan.tools.state == ReadsToolsState::Ready
+        && plan.reference.ready
+        && plan.barcode_lists.iter().all(|list| list.ready)
 }
 
 /// "Count 12 samples on lab-server, after setting up what counting needs."
 pub fn review_head(device: &Device, plan: &ReadsPlan, samples: usize) -> String {
     format!(
         "Count {samples} {} on {}{}",
-        if samples == 1 { "sample" } else { "samples" },
+        if plan.reference.reference.index == ReadsIndex::SingleCell {
+            if samples == 1 { "library" } else { "libraries" }
+        } else if samples == 1 {
+            "sample"
+        } else {
+            "samples"
+        },
         device.inside(),
         if all_ready(plan) {
             "."
@@ -434,6 +453,19 @@ pub fn device_checks(device: &Device, plan: &ReadsPlan) -> Vec<Check> {
                 threshold(plan.full_index_memory_bytes)
             ),
         ),
+        Some(bytes) if plan.reference.reference.index == ReadsIndex::SingleCell => check(
+            true,
+            format!(
+                "{} of memory. {} needs at least {}.",
+                memory(bytes),
+                if plan.reference.ready {
+                    "Counting single-cell reads"
+                } else {
+                    "Building the single-cell index"
+                },
+                threshold(plan.minimum_memory_bytes)
+            ),
+        ),
         Some(bytes) => check(
             true,
             format!("{} of memory: enough for the smaller index.", memory(bytes)),
@@ -455,7 +487,15 @@ const TOOLS: &str = "Read-counting tools";
 const REFERENCE: &str = "GENCODE reference";
 
 fn holds(disk: &ReadsSpace, purpose: &str) -> bool {
-    disk.purposes.iter().any(|p| p == purpose)
+    disk.purposes.iter().any(|p| {
+        p == purpose
+            || matches!(
+                (purpose, p.as_str()),
+                (ANALYSIS, "Analysis and mapping files")
+                    | (TOOLS, "Single-cell read-counting tools")
+                    | (REFERENCE, "Single-cell index and GENCODE reference")
+            )
+    })
 }
 
 /// "2.1 TB free on /data, where the analysis is: counting needs about 7
@@ -491,6 +531,23 @@ pub fn disk_line(disk: &ReadsSpace, several: bool, plan: &ReadsPlan) -> String {
 
 /// The tools' line: ready with their versions, or what is made where.
 pub fn tools_line(plan: &ReadsPlan) -> String {
+    if plan.tools.is_single_cell() {
+        let versions = plan
+            .tools
+            .packages
+            .iter()
+            .filter_map(|pin| Some(format!("{} {}", pin.name, pin.version.as_deref()?)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return if plan.tools.state == ReadsToolsState::Ready {
+            format!("Single-cell add-on ready · {versions}")
+        } else {
+            format!(
+                "Add simpleaf to sandhill-rnaseq for single-cell reads. About {} once installed.",
+                decimal_size(plan.tools.installed_bytes)
+            )
+        };
+    }
     // As drawn: Salmon, fastp, MultiQC.
     let versions: Vec<String> = ["Salmon", "fastp", "MultiQC"]
         .iter()
@@ -565,6 +622,19 @@ pub fn reference_lines(plan: &ReadsPlan, built_on: Option<&str>) -> Vec<String> 
             parent_folder(&used.folder)
         )];
     }
+    if used.index == ReadsIndex::SingleCell {
+        return vec![
+            format!(
+                "{} · Genome and annotation from GENCODE, {} to download.",
+                reference_title(used),
+                decimal_size(r.download_bytes)
+            ),
+            format!(
+                "The single-cell index includes exons and introns. It is built once on this device in {}.",
+                about(r.build_seconds)
+            ),
+        ];
+    }
     let mut lines = vec![format!(
         "{}: the genome, the transcripts and the annotation, {} from GENCODE (ftp.ebi.ac.uk), checked against GENCODE’s checksums.",
         reference_title(used),
@@ -580,6 +650,7 @@ pub fn reference_lines(plan: &ReadsPlan, built_on: Option<&str>) -> Vec<String> 
             "The smaller index (transcripts only): about {}, built once in {build}.",
             decimal_size(r.build_bytes)
         ),
+        ReadsIndex::SingleCell => unreachable!("single-cell reference is handled above"),
     });
     lines
 }
@@ -589,6 +660,7 @@ pub fn index_words(index: ReadsIndex) -> &'static str {
     match index {
         ReadsIndex::Full => "full index",
         ReadsIndex::Small => "smaller index",
+        ReadsIndex::SingleCell => "single-cell index",
     }
 }
 
@@ -689,9 +761,15 @@ pub fn refusals(device: &Device, plan: &ReadsPlan, default_folder: bool) -> Vec<
         && bytes < plan.minimum_memory_bytes
     {
         handled_memory = true;
+        let task =
+            if plan.reference.reference.index == ReadsIndex::SingleCell && !plan.reference.ready {
+                "building the single-cell index".to_owned()
+            } else {
+                format!("counting {organism} reads")
+            };
         out.push(Refusal {
             text: format!(
-                "{} has {} of memory; counting {organism} reads needs {}.",
+                "{} has {} of memory; {task} needs {}.",
                 device.label,
                 memory(bytes),
                 threshold(plan.minimum_memory_bytes)
@@ -775,7 +853,9 @@ pub fn current(state: &ReadsRunState) -> Option<(usize, &ReadsSampleProgress)> {
         .find(|(_, s)| {
             matches!(
                 s.stage,
-                ReadsSampleStage::Trimming | ReadsSampleStage::Counting
+                ReadsSampleStage::Trimming
+                    | ReadsSampleStage::Counting
+                    | ReadsSampleStage::FindingCells
             )
         })
         .map(|(ix, s)| (ix + 1, s))
@@ -786,6 +866,7 @@ fn stage_word(stage: ReadsSampleStage) -> &'static str {
         ReadsSampleStage::Waiting => "waiting",
         ReadsSampleStage::Trimming => "trimming",
         ReadsSampleStage::Counting => "counting",
+        ReadsSampleStage::FindingCells => "finding cells",
         ReadsSampleStage::Done => "done",
         ReadsSampleStage::Failed => "failed",
     }
@@ -1173,3 +1254,59 @@ pub fn partial_footer(state: &ReadsRunState) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+pub(in crate::quick::guided) fn top_line_cells(
+    state: &ReadsRunState,
+    device: &Device,
+    organism: ReadsOrganism,
+) -> String {
+    let elapsed = duration(state.elapsed_seconds as i64 * 1000);
+    let total = state.samples.len();
+    match state.stage {
+        ReadsStage::InstallingTools => "Setting up the single-cell add-on".into(),
+        ReadsStage::BuildingIndex => format!(
+            "Building the single-cell index (once on {}) · {elapsed} so far",
+            device.inside()
+        ),
+        ReadsStage::DownloadingReference => {
+            if let Some(transfer) = &state.transfer
+                && let Some(kit) = sandhill_proto::ReadsKit::ALL
+                    .into_iter()
+                    .find(|kit| match kit {
+                        sandhill_proto::ReadsKit::TenxV2 => transfer.file.starts_with("737K-"),
+                        sandhill_proto::ReadsKit::TenxV3 => {
+                            transfer.file.starts_with("3M-february")
+                        }
+                        sandhill_proto::ReadsKit::TenxV4 => transfer.file.starts_with("3M-3pgex"),
+                    })
+            {
+                format!(
+                    "Getting the barcode list for {} · {} of {}",
+                    kit.label(),
+                    decimal_size(transfer.bytes),
+                    decimal_size(transfer.total_bytes)
+                )
+            } else {
+                top_line(state, device, organism)
+            }
+        }
+        ReadsStage::CountingSamples
+            if state.quick_check.stage == sandhill_proto::ReadsCheckStage::Checking =>
+        {
+            "Checking the reads".into()
+        }
+        ReadsStage::CountingSamples => {
+            let (at, stage) = current(state).map_or(
+                ((state.completed_samples + 1).min(total), "counting"),
+                |(i, row)| (i, stage_word(row.stage)),
+            );
+            let mut line = format!("Library {at} of {total} · {stage} · {elapsed} so far");
+            if let Some(left) = state.estimated_remaining_seconds {
+                line.push_str(&format!(" · about {} left", duration(left as i64 * 1000)));
+            }
+            line
+        }
+        ReadsStage::MakingReport => "Making Read quality".into(),
+        _ => top_line(state, device, organism),
+    }
+}

@@ -26,6 +26,7 @@ use crate::quick::single_cell::python::download::decimal_size;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Which {
     Rnaseq,
+    Cells,
     Nextflow,
 }
 
@@ -33,6 +34,7 @@ impl Which {
     pub fn name(self) -> &'static str {
         match self {
             Which::Rnaseq => "sandhill-rnaseq",
+            Which::Cells => "Single-cell add-on",
             Which::Nextflow => "sandhill-nextflow",
         }
     }
@@ -41,6 +43,7 @@ impl Which {
     fn first(self) -> &'static [&'static str] {
         match self {
             Which::Rnaseq => &["salmon", "fastp", "multiqc"],
+            Which::Cells => &["simpleaf", "alevin-fry", "piscem", "r-matrix", "matrix"],
             Which::Nextflow => &["nextflow", "openjdk", "java"],
         }
     }
@@ -49,6 +52,7 @@ impl Which {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Found {
     rnaseq: Option<Result<ReadsToolsReview, String>>,
+    cells: Option<Result<ReadsToolsReview, String>>,
     nextflow: Option<Result<ReadsToolsReview, String>>,
 }
 
@@ -90,6 +94,7 @@ impl State {
 /// The row's line before the set is made.
 pub fn offer_line(which: Which, device: &str) -> String {
     match which {
+        Which::Cells => "Adds simpleaf to sandhill-rnaseq for single-cell FASTQ files.".into(),
         Which::Rnaseq => format!(
             "For counting reads in bulk RNA-seq: Salmon, fastp and MultiQC, at the versions Sandhill tested. Made the first time you count, or now. Tools already on {device} stay as they are."
         ),
@@ -118,6 +123,13 @@ fn major(v: &str) -> &str {
 /// ~/.sandhill/environment."
 pub fn review_head(which: Which, review: &ReadsToolsReview) -> String {
     let repair = review.plan.state == ReadsToolsState::NeedsRepair;
+    if which == Which::Cells {
+        return if repair {
+            "Repair the single-cell add-on for sandhill-rnaseq.".into()
+        } else {
+            "Add simpleaf and its dependencies to sandhill-rnaseq.".into()
+        };
+    }
     if repair {
         return format!("Repair {} in ~/.sandhill/environment.", which.name());
     }
@@ -133,6 +145,7 @@ pub fn review_head(which: Which, review: &ReadsToolsReview) -> String {
             .collect();
             parts.join(", ")
         }
+        Which::Cells => unreachable!("single-cell review handled above"),
         Which::Nextflow => {
             let mut parts = Vec::new();
             if let Some(v) = version(review, &["nextflow"]) {
@@ -160,6 +173,7 @@ pub fn review_head(which: Which, review: &ReadsToolsReview) -> String {
 pub fn why(which: Which) -> &'static str {
     match which {
         Which::Rnaseq => "Why: counting reads for bulk RNA-seq.",
+        Which::Cells => "Simpleaf counts molecules from paired reads. Sandhill finds the cells.",
         Which::Nextflow => "Why: running the full pipeline, nf-core/rnaseq.",
     }
 }
@@ -170,6 +184,12 @@ pub fn size_line(review: &ReadsToolsReview) -> String {
         "About {} to download",
         decimal_size(review.plan.download_bytes)
     )];
+    if review.plan.is_single_cell() {
+        parts.push(format!(
+            "About {} installed",
+            decimal_size(review.plan.installed_bytes)
+        ));
+    }
     if let Some(space) = &review.space {
         parts.push(format!("{} free", decimal_size(space.free_bytes)));
     }
@@ -183,6 +203,7 @@ pub const PINNED_LINE: &str = "Pinned by Sandhill: these versions move only afte
 pub fn ready_line(which: Which) -> &'static str {
     match which {
         Which::Rnaseq => "Ready for counting reads",
+        Which::Cells => "Ready for counting single-cell reads",
         Which::Nextflow => "Ready for the full pipeline",
     }
 }
@@ -195,6 +216,10 @@ pub fn ready_for(which: Which, review: &ReadsToolsReview) -> String {
             Some(v) => format!("Counting reads, bulk RNA-seq (Salmon {v})"),
             None => "Counting reads, bulk RNA-seq".into(),
         },
+        Which::Cells => version(review, &["simpleaf"]).map_or_else(
+            || "Counting single-cell reads".into(),
+            |v| format!("Counting single-cell reads (simpleaf {v})"),
+        ),
         Which::Nextflow => match version(review, &["nextflow"]) {
             Some(v) => format!("The full pipeline, nf-core/rnaseq 3.28.0 (Nextflow {v})"),
             None => "The full pipeline, nf-core/rnaseq 3.28.0".into(),
@@ -299,11 +324,13 @@ impl Welcome {
             return;
         };
         let rnaseq = daemon.call::<ReadsToolsReview>(Call::PlanReadsTools);
+        let cells = daemon.call::<ReadsToolsReview>(Call::PlanCellReadsTools);
         let nextflow =
             (host != LOCAL).then(|| daemon.call::<ReadsToolsReview>(Call::PlanPipelineTools));
         let (q, host) = (q.clone(), host.to_string());
         lasting(async move {
             let rnaseq = rnaseq.await.map_err(|e| format!("{e:#}"));
+            let cells = cells.await.map_err(|e| format!("{e:#}"));
             let nextflow = match nextflow {
                 Some(call) => Some(call.await.map_err(|e| format!("{e:#}"))),
                 None => None,
@@ -314,6 +341,7 @@ impl Welcome {
                     host.clone(),
                     Found {
                         rnaseq: Some(rnaseq),
+                        cells: Some(cells),
                         nextflow,
                     },
                 );
@@ -342,6 +370,7 @@ impl Welcome {
                         f.get(&h2).and_then(|found| {
                             let review = match which {
                                 Which::Rnaseq => found.rnaseq.as_ref(),
+                                Which::Cells => found.cells.as_ref(),
                                 Which::Nextflow => found.nextflow.as_ref(),
                             }?;
                             review.as_ref().ok().map(|r| r.plan.state)
@@ -367,6 +396,11 @@ impl Welcome {
                 Call::RunReadsTools { review },
                 "Making sandhill-rnaseq",
                 "sandhill-rnaseq is ready.",
+            ),
+            Which::Cells => (
+                Call::RunReadsTools { review },
+                "Adding the single-cell tools",
+                "The single-cell add-on is ready.",
             ),
             Which::Nextflow => (
                 Call::RunPipelineTools { review },
@@ -397,6 +431,7 @@ pub(super) fn rows(w: &Welcome, busy: bool) -> Option<View> {
     let found = found?;
     for (which, review) in [
         (Which::Rnaseq, found.rnaseq.as_ref()),
+        (Which::Cells, found.cells.as_ref()),
         (Which::Nextflow, found.nextflow.as_ref()),
     ] {
         let Some(Ok(review)) = review else {
@@ -458,13 +493,26 @@ fn tool_box(
     let q = &w.ready.reads_tools;
     let open = q.open.get() == Some(which);
     let state = review.plan.state;
-    let id = |s: &str| format!("{}-{s}", which.name());
+    let id = |s: &str| {
+        format!(
+            "{}-{s}",
+            if which == Which::Cells {
+                "sandhill-rnaseq-cells"
+            } else {
+                which.name()
+            }
+        )
+    };
     match state {
         ReadsToolsState::NotInstalled => {
             let make = w.clone();
             let line = row_d(which.name(), offer_line(which, device)).child(
                 btn(
-                    "Make…",
+                    if which == Which::Cells {
+                        "Add…"
+                    } else {
+                        "Make…"
+                    },
                     if open { Kind::Primary } else { Kind::Plain },
                     !busy,
                 )
@@ -618,9 +666,19 @@ fn review_box(w: &Welcome, which: Which, review: &ReadsToolsReview) -> View {
     if let Some(token) = review.review.clone() {
         let run = w.clone();
         buttons = buttons.child(
-            btn(if repair { "Repair" } else { "Make" }, Kind::Primary, true)
-                .test_id(&format!("{}-review-run", which.name()))
-                .on_press(move || run.reads_tools_run(which, token.clone())),
+            btn(
+                if repair {
+                    "Repair"
+                } else if which == Which::Cells {
+                    "Add"
+                } else {
+                    "Make"
+                },
+                Kind::Primary,
+                true,
+            )
+            .test_id(&format!("{}-review-run", which.name()))
+            .on_press(move || run.reads_tools_run(which, token.clone())),
         );
     }
     b.child(buttons)

@@ -148,6 +148,12 @@ pub fn in_use(analysis: &GuidedAnalysis) -> Option<Way> {
 /// only; once both ways have something, the two pills switch between them,
 /// the picked one first, else the one in use, else the one running.
 pub fn showing(analysis: &GuidedAnalysis, guide: &ReadsGuide, server: bool) -> Showing {
+    if super::is_cell_reads(analysis) {
+        return Showing {
+            way: Way::Quick,
+            two: false,
+        };
+    }
     let quick = quick_started(analysis, guide);
     let pipeline = pipeline_started(analysis, guide);
     let one = |way| Showing { way, two: false };

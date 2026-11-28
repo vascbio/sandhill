@@ -167,6 +167,70 @@ fn columns(route: ReadsRoute, paired: bool) -> Vec<Column> {
             )
         },
     };
+    if route == ReadsRoute::SingleCell {
+        let number = |title, width, value: fn(&ReadsQualitySample) -> (String, bool)| Column {
+            title,
+            width,
+            number: true,
+            value,
+        };
+        return vec![
+            Column {
+                title: "Kit",
+                width: 6.2,
+                number: false,
+                value: |s| {
+                    (
+                        s.cells
+                            .as_ref()
+                            .map(|c| c.kit.label().to_owned())
+                            .unwrap_or_default(),
+                        false,
+                    )
+                },
+            },
+            reads,
+            number("Valid barcodes", 4.1, |s| {
+                (
+                    percent1(s.cells.as_ref().map(|c| c.percent_valid_barcodes)),
+                    s.cells
+                        .as_ref()
+                        .is_some_and(|c| c.percent_valid_barcodes < 75.0),
+                )
+            }),
+            number("Placed on genes", 4.4, |s| {
+                (percent1(s.percent_counted), false)
+            }),
+            number("Cells", 2.4, |s| {
+                (
+                    s.cells
+                        .as_ref()
+                        .map(|c| super::words::reads_cell(c.called as u64))
+                        .unwrap_or_default(),
+                    false,
+                )
+            }),
+            number("Mean reads per cell", 5.2, |s| {
+                (cell_number(s.cells.as_ref(), |c| c.mean_reads), false)
+            }),
+            number("Median genes per cell", 5.5, |s| {
+                (cell_number(s.cells.as_ref(), |c| c.median_genes), false)
+            }),
+            number("Median molecules per cell", 6.5, |s| {
+                (cell_number(s.cells.as_ref(), |c| c.median_molecules), false)
+            }),
+            number("Reads in cells", 4.0, |s| {
+                let n = s.cells.as_ref().and_then(|c| c.percent_reads_in_cells);
+                (percent1(n), n.is_some_and(|n| n < 70.0))
+            }),
+            number("Sequencing saturation", 5.7, |s| {
+                (
+                    percent1(s.cells.as_ref().and_then(|c| c.percent_saturation)),
+                    false,
+                )
+            }),
+        ];
+    }
     let kept = Column {
         title: "Kept",
         width: 2.4,
@@ -266,6 +330,16 @@ fn columns(route: ReadsRoute, paired: bool) -> Vec<Column> {
     }
 }
 
+fn cell_number(
+    cells: Option<&sandhill_proto::ReadsCellMetrics>,
+    value: impl FnOnce(&sandhill_proto::ReadsCellMetrics) -> Option<f64>,
+) -> String {
+    cells
+        .and_then(value)
+        .map(|n| super::words::reads_cell(n.round() as u64))
+        .unwrap_or_default()
+}
+
 /// The per-sample table, scrolled sideways when the pane is narrow.
 fn table(quality: &ReadsQuality, route: ReadsRoute) -> View {
     let p = gp();
@@ -274,7 +348,13 @@ fn table(quality: &ReadsQuality, route: ReadsRoute) -> View {
     let cols = columns(route, paired);
     let name_w = row_h * 4.0;
     let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
-    let mut header = table_row(true, false).child(cell(name_w).child(bold_cell("Sample")));
+    let mut header = table_row(true, false).child(cell(name_w).child(bold_cell(
+        if route == ReadsRoute::SingleCell {
+            "Library"
+        } else {
+            "Sample"
+        },
+    )));
     for c in &cols {
         let mut x = cell(row_h * c.width);
         if c.number {
@@ -312,10 +392,27 @@ fn tiles(quality: &ReadsQuality, route: ReadsRoute) -> View {
     let p = gp();
     let paired = quality.samples.iter().all(|s| s.paired);
     let mut r = row().gap(px(look::GAP_6)).child(text_tile(
-        "Samples",
+        if route == ReadsRoute::SingleCell {
+            "Libraries"
+        } else {
+            "Samples"
+        },
         quality.samples.len().to_string(),
         p.text,
     ));
+    if route == ReadsRoute::SingleCell {
+        let total: usize = quality
+            .samples
+            .iter()
+            .filter_map(|row| row.cells.as_ref())
+            .map(|cells| cells.called)
+            .sum();
+        r = r.child(text_tile(
+            "Cells found",
+            super::words::reads_cell(total as u64),
+            p.text,
+        ));
+    }
     if let Some(median) = quality.median_reads {
         r = r.child(text_tile(
             if paired {
@@ -391,6 +488,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
         wide,
     } = page;
     let full = pipeline(route);
+    let single_cell = route == ReadsRoute::SingleCell;
     let mut body = column()
         .test_id("quality-page")
         .child(title("Read quality"));
@@ -401,7 +499,9 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
             &a.way,
         ));
     }
-    body = body.child(prose(if full {
+    body = body.child(prose(if single_cell {
+        super::cells::QUALITY
+    } else if full {
         EXPLANATION_PIPELINE
     } else {
         EXPLANATION_QUICK
@@ -409,7 +509,13 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
     let Some(quality) = quality else {
         return body
             .child(view().child(line(WAITING, p.muted).max_w(px(GUIDE_PROSE + 80.0))))
-            .child(makes(route));
+            .child(if single_cell {
+                super::view::muted(
+                    "Read quality shows the library measurements and the barcode rank plots.",
+                )
+            } else {
+                makes(route)
+            });
     };
     let mut results = column()
         .child(
@@ -428,7 +534,13 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
         .gap(px(look::GAP_8))
         .child(checks(&left_out, quality, a))
         .children(leave_out)
-        .child(look_at_note(if full { LOOK_PIPELINE } else { LOOK_QUICK }));
+        .child(look_at_note(if single_cell {
+            super::cells::QUALITY_LOOK
+        } else if full {
+            LOOK_PIPELINE
+        } else {
+            LOOK_QUICK
+        }));
     body = if wide {
         body.child(
             view()
@@ -461,7 +573,7 @@ pub fn body(page: QualityPage, a: &QualityActions) -> View {
                 )),
         );
     }
-    if !full {
+    if !full && !single_cell {
         body = body.child(if also_run {
             line_button(
                 NO_ALIGNMENTS.into(),

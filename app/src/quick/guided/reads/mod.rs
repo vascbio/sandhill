@@ -16,6 +16,7 @@
 //!   program's measurements.
 
 pub mod banners;
+pub(super) mod cells;
 pub mod pipeline;
 pub mod quality;
 pub mod run;
@@ -26,8 +27,8 @@ pub mod words;
 mod tests;
 
 use sandhill_proto::{
-    GuidedAnalysis, GuidedStatus, GuidedStepId, ReadsFound, ReadsOptions, ReadsPlan, ReadsRunState,
-    ReadsSample, ReadsSheet, ReadsStage,
+    GuidedAnalysis, GuidedInputRole, GuidedKind, GuidedStatus, GuidedStepId, ReadsCleanupPlan,
+    ReadsFound, ReadsOptions, ReadsPlan, ReadsRunState, ReadsSample, ReadsSheet, ReadsStage,
 };
 
 /// The analysis starts from FASTQ files.
@@ -44,7 +45,22 @@ pub fn counted(analysis: &GuidedAnalysis) -> bool {
         .iter()
         .find(|s| s.id == GuidedStepId::CountReads)
         .is_some_and(|s| matches!(s.status, GuidedStatus::Done | GuidedStatus::Warning))
-        && analysis.reads_counts().is_some()
+        && if is_cell_reads(analysis) {
+            analysis
+                .inputs
+                .iter()
+                .any(|input| input.role == GuidedInputRole::CellRanger)
+        } else {
+            analysis.reads_counts().is_some()
+        }
+}
+
+pub fn is_cell_reads(analysis: &GuidedAnalysis) -> bool {
+    analysis.kind == GuidedKind::SingleCell && is_reads(analysis)
+}
+
+pub fn state_has_counts(state: &ReadsRunState) -> bool {
+    state.counts.is_some() || state.completed_samples > 0 && !state.assignments_wait_for_counts
 }
 
 /// Steps after Count the reads wait for the counts.
@@ -98,7 +114,13 @@ pub fn header_facts(analysis: &GuidedAnalysis) -> Option<String> {
     Some(format!(
         "{}, {release} · {n} {}",
         reads.selection.organism.name(),
-        if n == 1 { "sample" } else { "samples" }
+        if is_cell_reads(analysis) {
+            if n == 1 { "library" } else { "libraries" }
+        } else if n == 1 {
+            "sample"
+        } else {
+            "samples"
+        }
     ))
 }
 
@@ -162,6 +184,8 @@ pub fn match_sheet(sheet: &[String], samples: &[ReadsSample]) -> Matching {
 /// One window's FASTQ steps (`Guide::reads`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReadsGuide {
+    pub single_cell: bool,
+    pub cleanup: Option<ReadsCleanupPlan>,
     /// The analysis these are about.
     pub project: Option<String>,
     /// What the background program last said of the count.
