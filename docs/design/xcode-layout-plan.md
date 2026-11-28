@@ -233,3 +233,7 @@ themes and Glass off need checking, as every pane moves.
 Apple's design pages render with JavaScript, so their text was read
 through Apple's own data copies of the same pages
 (`developer.apple.com/tutorials/data/…`).
+
+## Juanjose's answer on floating panes (2026-11-28)
+
+Question 321: **Xcode's way.** In the Xcode-style window only the left sidebar floats, as a glass pane; the right column runs edge to edge beside the content; the editor, the Console and Variables sit flat and solid. This replaces "Keep the floating panes for now" (look.md, 2026-11-26) for the new layout, once it is built. The mockups are redrawn this way before he answers the layout questions.
