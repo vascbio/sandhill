@@ -86,6 +86,20 @@ where an older plan differs, this wins.
   Sandhill left them. The read-counting tools are owned by Sandhill in
   its separate `sandhill-rnaseq` environment. The review asks before
   installing the tools or downloading a reference.
+- The full pipeline's storage (Juanjose, 2026-11-27,
+  [the nf-core plan](../design/fastq-nfcore-plan.md)): on servers only,
+  with Apptainer, Singularity or Docker already there; Sandhill installs
+  no container system and never asks for the `docker` group, `sudo` or
+  modules. It installs only `sandhill-nextflow` (Nextflow and Java), asked
+  first and recorded, with Check and Repair; never Conda for the
+  pipeline's tools. A release folder also holds the STAR index the first
+  full run builds, and the tools' images go in `images` beside the
+  releases; a release's checked downloads stay while any of its indexes
+  does. Nextflow's home is inside `~/.sandhill` and `~/.nextflow` is not
+  used. The work folder is inside the analysis, or on another disk chosen
+  with Change… and remembered per server: a second exception to One
+  folder beside the reference folder, listed and deleted only when asked
+  in its row. Docker's images stay in Docker's own store.
 - What Sandhill has put here, and uninstalling (Juanjose, 2026-11-20;
   `docs/design/clean-footprint-plan.md`, section 7): Sandhill's Files,
   the last row of Settings → Resources and Storage, opens What Sandhill

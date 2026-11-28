@@ -51,3 +51,8 @@ are in `look.md`.
   (LGPL >= 2). The reference downloads use
   [GENCODE's open-access data](https://www.gencodegenes.org/pages/data_access.html).
   The test fixture keeps short reference fragments and simulated reads.
+- The full pipeline (Juanjose, 2026-11-27): Sandhill's review asks before
+  installing Nextflow 26.10.7 (Apache-2.0) and OpenJDK 21
+  (GPL-2.0-or-later WITH Classpath-exception-2.0) into sandhill-nextflow.
+  Nextflow fetches nf-core/rnaseq 3.28.0 (MIT) and the tools' images
+  nf-core names, at the person's request; Sandhill ships none of them.

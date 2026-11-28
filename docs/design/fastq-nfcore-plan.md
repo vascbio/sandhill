@@ -2,8 +2,9 @@
 
 Juanjose asked for this plan on 2026-11-27 ("write it now"). Status:
 approved on 2026-11-27 with every recommended answer (at the end); its
-screens were drawn on 2026-11-28 (Screens, at the end) and wait for
-Juanjose's answer; nothing is built. It is phase 4
+screens were drawn on 2026-11-28 (Screens, at the end) and Juanjose
+answered them; phase 4a's background program was built on 2026-11-28
+(what building found is the last section). It is phase 4
 of the approved [Bulk RNA-seq from FASTQ files](fastq-bulk-plan.md)
 (phases 1 to 3 built) and keeps that plan's answers unless a question
 below asks to change one. **Read** marks what was read on the web on
@@ -795,3 +796,41 @@ screens as drawn.
 ## Juanjose's answers on the screens (2026-11-27)
 
 All as recommended: Read quality for the full pipeline has **four figures** (adding where the reads fall and coverage along genes); two counts in one analysis show as **two pills**, "Quick count" and "Full pipeline"; the drawings' **new wording** is approved; the **Read quality cutoffs** are used as proposed (uniquely aligned usually above 70%, a warning under 50%, the organism asked about under 30%, a warning when more than one read in five lands between genes); the work folder's button is **"Delete the Work Folder (412 GB)…"** in title case like every Sandhill button; and the screens are **built as drawn**.
+
+## What building phase 4a's background program found (2026-11-28)
+
+The background program is built (`crates/daemon/src/quick/reads/pipeline/`);
+the screens are separate work. Read in nf-core/rnaseq's source at the
+pinned commit, or seen with Nextflow 26.10.7 on this Mac:
+- **The pin:** 3.28.0 is commit `f24c6c0e9469d04975d87c3a8bf9020800978782`
+  (GitHub's release, 12 November), plugins `nf-schema@2.7.3` and
+  `nf-core-utils@0.7.0`. It runs STAR 2.7.11b, Salmon 2.11.0, MultiQC
+  1.35 and Trim Galore 2.3.0. The kept index is named
+  `star-2.7.11b-rnaseq-3.28.0`.
+- **The images:** the default route uses 27 images; their Apptainer files
+  measured 7.36 GB in all as served on 2026-11-27 (each size is pinned).
+- **sandhill-nextflow:** 68 packages for Intel/AMD Linux, 288.8 MB to
+  download, 603.7 MB installed (measured by unpacking them on a Mac),
+  OpenJDK 21.0.13.1 and Nextflow 26.10.7 with its own jar (no download
+  at first start).
+- **The count table:** `gene_id`, `gene_name`, then a column per sample,
+  as nf-core's tximport template writes it; the length-scaled table is
+  tximport's `lengthScaledTPM`, as inferred. Samples under 5% uniquely
+  aligned are left out of it and named by Sandhill.
+- **The limits:** 3.28.0 sets no `resourceLimits` of its own, so the
+  limits file is what keeps a step within the server; a step asking for
+  64 cores and 500 GB ran at the limits.
+- **Nextflow's behaviour:** a reused step's trace row says `CACHED`; a
+  continued run saves reused steps' files into the results again (so a
+  kept STAR index's second copy is removed); a run stopped by a hangup
+  continues with `-resume`; `~/.nextflow` settings are ignored once
+  Nextflow's home is elsewhere, and nothing is written there; Nextflow
+  changes its output for AI agents when `AGENT` or `CLAUDECODE` is set,
+  and `NXF_AGENT_MODE=false` keeps the plain lines.
+- **Read quality** reads nf-core's per-sample files (STAR's report, Trim
+  Galore's, Picard, RSeQC, Qualimap, Salmon) rather than MultiQC's data
+  tables, whose names change between MultiQC releases; Trim Galore's
+  report is read with nf-core's own patterns.
+- **Not tried:** nf-core's stub run (it needs the network; it runs when
+  asked, `SANDHILL_NFCORE_STUB=1`), Docker's steps on Stop, real
+  container systems, a real STAR index, real sizes and times.

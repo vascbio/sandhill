@@ -1451,6 +1451,141 @@ Use a one-millisecond overlap and deduplicate by terminal ID. The app owns macOS
 delivery. Use a fresh timestamp when the app opens and read project
 state for earlier outcomes in Recent.
 
+### The full pipeline (nf-core/rnaseq)
+
+Count the reads' second way, on servers only: nf-core/rnaseq 3.28.0
+with nf-core's default settings, pinned by its commit. The same
+FASTQ analysis, sample sheet and reference folder as above; the run is a
+job titled `Full pipeline` with its own record (`.sandhill/pipeline/`)
+and lock. Types are in `crates/proto/src/pipeline.rs`.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `plan_pipeline` | `project`, optional `options` (`cores`) | `PipelinePlan` |
+| `start_pipeline` | `project`, `review`, optional `allow_scheduler_node` (false) | `PipelineRunState` |
+| `continue_pipeline` | `project` | `PipelineRunState` |
+| `pipeline_state` | `project` | `PipelineRunState` |
+| `stop_pipeline` | `project` | `PipelineRunState` |
+| `leave_out_pipeline_sample` | `project`, `sample` | `PipelineRunState` |
+| `plan_pipeline_delete` | `project`, `kind` (`work_folder` or `alignments`) | `PipelineDeletePlan` |
+| `delete_pipeline_files` | `project`, `review` | `PipelineRunState` |
+| `pipeline_quality` | `project` | `ReadsQuality` or null |
+| `pipeline_work_folder` | None | `PipelineWorkFolders` |
+| `set_pipeline_work_folder` | `folder` (null: inside each analysis) | `PipelineWorkFolders` |
+| `plan_pipeline_tools` | None | `ReadsToolsReview` for sandhill-nextflow |
+| `run_pipeline_tools` | `review` | `QuickInstalling` |
+| `pipeline_storage` | None | `PipelineStorage` |
+| `remove_pipeline_storage` | `item`: `{kind, folder}`, kind `star_index`, `images` or `pipelines` | `PipelineStorage` |
+
+**Review.** `PipelinePlan` has `review` (null when the server can't run
+it), `options`, `device_cores`, `memory_bytes`, `minimum_cores` (16),
+`minimum_memory_bytes` (64 GB), `typical_free_bytes` (500 GB),
+`cores_to_use` (all but two, up to 16, unless `options.cores`),
+`memory_to_use_bytes` (the server's less 8 GB), `scheduler`,
+`containers`, `tools`, `pipeline`, `reference`, `work_folder`, `space`,
+`download_bytes`, `estimated_seconds`, `problems` and `files`.
+- `containers` has `chosen`, `found` and `problem` (the administrator
+  line). Each system has `kind` (`apptainer`, `singularity`, `docker`,
+  `podman`), `version`, `path`, `usable` and `note`. Apptainer, then
+  Singularity, then Docker if this account may use it without `sudo`;
+  Podman is noticed, never used. Sandhill installs none.
+- `tools` is sandhill-nextflow's `ReadsToolsPlan` (Nextflow 26.10.7 and
+  Java 21), installed by the run itself when not `ready`.
+- `pipeline` has `name`, `release`, `commit`, `nextflow_minimum`,
+  `plugins`, `star_version`, `salmon_version`, `settings` ("nf-core's
+  default settings"), `images` (`steps`, `tools`, `bytes`, `ready`),
+  `image_bytes` (7.36 GB measured), `image_download_bytes`,
+  `images_folder` (null with Docker) and `fetched`.
+- `reference` has `reference` (organism, release, genome, origin),
+  `folder` (the release folder), `files` (genome FASTA and GTF, with
+  `ready`), `download_bytes`, `copy_bytes`, `gencode` and `star_index`:
+  `state` (`kept`, `built_by_this_run`, `building_elsewhere`), `folder`,
+  `star_version`, `bytes`, `built_on`, `build_bytes`, `build_seconds`.
+- `space` has one row per disk as for the quick count, with purposes
+  "Results with alignments", "Work folder", "Reference and STAR index",
+  "Tools' images" and "Nextflow and Java".
+- `problems` are `{kind, text}` with kinds `system`, `cores`, `memory`,
+  `disk`, `containers`, `tools`, `reference`, `samples` and `other`,
+  ready to show; offer Use the Quick Count beside them.
+- `files` are the four files behind Show the Files (`path`, `text`):
+  `pipeline/samplesheet.csv`, `pipeline/params.yaml`,
+  `pipeline/sandhill.config` (the limits file) and
+  `pipeline/run-pipeline.sh`.
+
+Sizes and times are estimates until a real run measures them.
+`start_pipeline` needs the review's token, refuses when the files, tools
+or downloads changed, writes the four files and starts the job.
+
+**Progress.** `PipelineRunState` has `stage` (`not_started`,
+`installing_nextflow`, `downloading_genome`, `waiting_for_star_index`,
+`starting`, `running`, `handing_over`, `done`, `stopped`, `failed`),
+`terminal` (Show Log), `started_at`, `elapsed_seconds`,
+`estimated_remaining_seconds` (only once samples finished),
+`completed_samples`, `samples`, `study`, `setup`, `message`, `failures`,
+`can_continue`, `reused_steps`, `counts`, `counts_in_use`,
+`missing_samples`, `multiqc_report`, `alignments`, `work_folder`,
+`left_out` and `star_index`.
+- A sample row has `name`, `stage` (`waiting`, `checking`, `trimming`,
+  `aligning`, `counting`, `measuring_quality`, `done`, `failed`),
+  `retrying` (nf-core is trying a step again with more memory), `paired`,
+  `reads`, `percent_aligned`, `reused_steps` and `message`.
+- `study` rows have `step` (`adding_up_counts`, `comparing_samples`,
+  `making_report`) and `state` (`waiting`, `running`, `done`, `failed`).
+- `setup` lines, only those that apply, have `step`
+  (`installing_nextflow`, `downloading_genome`, `waiting_for_star_index`,
+  `fetching_pipeline`, `getting_images`, `preparing_reference`,
+  `building_star_index`, `keeping_star_index`), `state`, and `bytes` and
+  `total_bytes` for downloads and images.
+- `failures` have `kind` (`memory`, `disk`, `damaged_fastq`,
+  `step_failed`, `low_mapping`, `containers`, `network`, `tools`,
+  `restarted`, `reference`, `other`), nullable `sample`, `step` and
+  `tool`, `message`, `advice`, `actions` (`use_quick_count`,
+  `other_server`, `free_space`, `continue`, `replace_fastq`, `leave_out`,
+  `show_step_log`, `change_organism`, `go_on`, `try_again`,
+  `repair_tools`, `show_log`, `ask_administrator`,
+  `change_reference_folder`) and `step_log`, the failed step's own log.
+- `alignments` has `folder`, `files` (`path`, `sample`, `kind`:
+  `alignment`, `alignment_index`, `coverage`; `bytes`) and `bytes`.
+- `work_folder` has `path`, `bytes` (null while running or deleting),
+  `inside_analysis` and `deleting`.
+
+Continue Counting (`continue_pipeline`) runs the same line with
+`-resume`: finished steps are reused. When the disk with the work folder
+reaches the settled reserve, the run stops (`stopped` with a `disk`
+failure) so it can continue later. `leave_out_pipeline_sample` takes a
+sample out of the sheet after a stop or failure.
+
+**Deletes.** Show `plan_pipeline_delete`'s `paths`, `bytes` and
+`consequence` in the row, then pass its `review` to
+`delete_pipeline_files`. The alignments go at once; the work folder (and
+Nextflow's record of it) by a job titled "Delete the pipeline's work
+folder", with `work_folder.deleting` true meanwhile. Continue Counting
+isn't possible after.
+
+**Counts and Read quality.** Done hands nf-core's
+`star_salmon/salmon.merged.gene_counts_length_scaled.tsv`, rounded, over
+as `results/pipeline/gene_counts.tsv` (`gene_id`, `gene_name`, a column
+per sample). The record's `reads.counts` names the count table the
+analysis uses, and `GuidedAnalysis::reads_counts()` returns it once it is
+the `counts` input: the full pipeline's table when it is the only count;
+beside a quick count it waits for Use These Counts (phase 4b), with
+`counts_in_use` false. `reads.pipeline` is the run's record (release,
+commit, Nextflow and Java versions, container, reference, STAR index,
+`counts`, `samples`) for the methods. `ReadsQuality` gains `route`
+(`quick` or `pipeline`); a pipeline row has `percent_aligned` (STAR's
+uniquely aligned share, in place of `percent_counted`),
+`percent_multimapped`, `library_type_confirmed` (RSeQC's check),
+`percent_exonic`, `percent_intronic`, `percent_intergenic` and
+`coverage_bias`, and checks gain kinds `aligned` and `intergenic`. The
+pipeline's MultiQC report is
+`results/pipeline/multiqc/star_salmon/multiqc_report.html`.
+
+**Storage and notices.** `PipelineStorage` has `star_indexes`
+(`reference`, `folder`, `star_version`, `pipeline`, `bytes`, `built_on`,
+`in_use`, `analyses`), `images` and `pipelines` (`folder`, `bytes`,
+`files`, `in_use`). The full pipeline's jobs report through
+`reads_notices` like the quick count's.
+
 ## Windows and agents' edits
 
 A project window tells the daemon where the user is with `set_focus`:
