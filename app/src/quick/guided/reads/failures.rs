@@ -165,7 +165,9 @@ pub fn of_samples(state: &ReadsRunState) -> Vec<&ReadsFailure> {
             let Some(name) = f.sample.as_deref() else {
                 return false;
             };
-            if f.kind == ReadsFailureKind::Disk {
+            // A full disk stops the run; a sample left out isn't counted
+            // any more, so its failure is history (Set aside says why).
+            if f.kind == ReadsFailureKind::Disk || state.left_out.iter().any(|l| l.sample == name) {
                 return false;
             }
             let done = state

@@ -628,6 +628,19 @@ fn each_failure_says_what_happened_and_one_way_forward() {
 }
 
 #[test]
+fn a_sample_left_out_after_failing_is_no_longer_a_failure() {
+    let mut left = failed_state(ReadsStage::Done, 12, cut_file());
+    left.samples.remove(7);
+    left.completed_samples = 11;
+    left.left_out = vec![sandhill_proto::GuidedLeftOut {
+        sample: "KO_2".into(),
+        reason: "KO_2_S8_R2_001.fastq.gz ends in the middle of a read.".into(),
+    }];
+    assert!(super::super::failures::of_samples(&left).is_empty());
+    assert!(super::super::failures::rail_warning(&left).is_none());
+}
+
+#[test]
 fn a_failed_sample_is_the_count_steps_warning_in_the_rail() {
     let mut eleven = failed_state(ReadsStage::Failed, 12, cut_file());
     eleven.samples[7] = progress("KO_2", ReadsSampleStage::Failed);
