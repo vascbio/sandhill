@@ -1662,3 +1662,7 @@ Questions 280 to 283:
 ### After phase 2 was built (Juanjose, 2026-11-28)
 
 Questions 285 and 286: **phase 2's new wording is fine** (the "Phase 2 wording for approval" section of [fastq-singlecell-words.md](fastq-singlecell-words.md)), and **phase 3 starts now.**
+
+### After phase 3 was built (Juanjose, 2026-11-28)
+
+Question 295: **phase 3's new wording is fine** (the "Phase 3 wording for approval" section of [fastq-singlecell-words.md](fastq-singlecell-words.md)). All three phases of this plan are built; the later plans named in section 10 (nf-core/scrnaseq on servers, other libraries and platforms, public single-cell FASTQ from SRA or ENA) wait for their own plans.
