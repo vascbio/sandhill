@@ -1552,3 +1552,11 @@ The sections above keep their wording as history where they name STAR; this sect
 - **No ambient RNA removal in single-cell FASTQ.** His words: "remove the ambient RNA removal plan for single cell FASTQ. User can do it after preprocessing in python or R." This replaces answer 7 and the SoupX proposal in section 6: Count the reads has no "Remove floating RNA" choice, installs no SoupX or Seurat, and writes no `filtered_feature_bc_matrix_uncorrected/`. The hand-over is the counted table as found, as Cell Ranger leaves it. `raw_feature_bc_matrix/` stays beside it, with every droplet, so a person can remove ambient RNA later in R or Python.
 
 This section wins where the sections above differ.
+
+### After phase 1 was built (Juanjose, 2026-11-28)
+
+Questions 280 to 283:
+- **The screens' wording is fine:** every line in [fastq-singlecell-words.md](fastq-singlecell-words.md), as built.
+- **The email to 10x Genomics support is approved as drafted** ([fastq-singlecell-barcode-email.md](fastq-singlecell-barcode-email.md)). Juanjose sends it himself, from his own email; no thread sends it.
+- **Lower the memory minimums.** Phase 1 measured 17.1 GB at the peak of the human index build (8 threads) and 4.8 GB counting one library, and set 24 GB to build and 16 GB to count. Phase 2 measures the index build with fewer threads and the tools' memory settings so it fits a 16 GB Mac, and lets an 8 GB Mac count once the index exists if counting stays near 5 GB; the review's minimums follow the measurements.
+- **Phase 2 starts now,** before Juanjose tries phase 1 on real data.
