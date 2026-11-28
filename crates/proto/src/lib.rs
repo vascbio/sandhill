@@ -1274,6 +1274,10 @@ pub enum Call {
         #[serde(default)]
         options: ReadsOptions,
     },
+    /// Reviews counting with the small index before any sample has finished.
+    PlanReadsSmallerIndex {
+        project: String,
+    },
     /// Approves the review and starts the job. Returns [ReadsRunState].
     StartReads {
         project: String,
@@ -1286,6 +1290,18 @@ pub enum Call {
     ContinueReads {
         project: String,
     },
+    /// Resolves a sample's pause in the quick check. Starts the remaining work
+    /// when there are no other samples that need a decision.
+    ResolveReadsCheck {
+        project: String,
+        sample: String,
+        decision: ReadsCheckDecision,
+    },
+    /// Keeps the published counts and records that a failed sample was left out.
+    LeaveOutFailedRead {
+        project: String,
+        sample: String,
+    },
     /// Returns [ReadsRunState] from disk and the current job, if any.
     ReadsState {
         project: String,
@@ -1294,9 +1310,30 @@ pub enum Call {
     StopReads {
         project: String,
     },
+    /// Returns [ReadsCleanupPlan] and remembers the reviewed items.
+    PlanCleanReads {
+        project: String,
+    },
     /// Removes unfinished sample work after confirmation. Returns [ReadsRunState].
     CleanReads {
         project: String,
+        #[serde(default)]
+        review: Option<String>,
+    },
+    /// Returns [Option<ReadsQuality>] once there are published counts.
+    ReadQuality {
+        project: String,
+    },
+    /// Returns recent [ReadsNotice]s from jobs which have finished, after this
+    /// exclusive Unix timestamp in milliseconds.
+    ReadsNotices {
+        after_ms: i64,
+    },
+    /// Returns [ReadsToolsReview], with an approval when a make or repair is available.
+    PlanReadsTools,
+    /// Starts the reviewed make or repair. Returns [QuickInstalling].
+    RunReadsTools {
+        review: String,
     },
     /// Lists the reference root and managed indexes. Returns [ReadsReferences].
     ListReadsReferences,

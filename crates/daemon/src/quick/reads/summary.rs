@@ -1,0 +1,804 @@
+//! Read quality from the tools' own measurements. The shares of ribosomal and
+//! mitochondrial RNA use Salmon's unrounded fragments, before length scaling.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write;
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read};
+use std::path::Path;
+use std::process::Command;
+
+use anyhow::{Result, ensure};
+use flate2::read::MultiGzDecoder;
+use sandhill_proto::{
+    GuidedAnalysis, GuidedCheck, GuidedFigure, GuidedOutcome, GuidedStatus, GuidedStep,
+    GuidedStepId, ReadsQuality, ReadsQualityCheck, ReadsQualityCheckKind as Kind,
+    ReadsQualitySample,
+};
+use serde::Deserialize;
+
+use super::{Sample, run};
+
+pub(super) const MULTIQC: &str = "results/reads/multiqc_report.html";
+const TABLE: &str = "results/reads/read_quality.tsv";
+const FIGURES: &[(&str, &str)] = &[
+    ("read-pairs-per-sample", "Read pairs per sample"),
+    ("ribosomal-rna", "Reads on ribosomal RNA genes"),
+];
+const PLOTS: &str = include_str!("../../../assets/quick/read-quality.R");
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(super) struct Salmon {
+    pub num_processed: Option<u64>,
+    pub num_mapped: Option<u64>,
+    pub percent_mapped: Option<f64>,
+    detected_library_type: Option<String>,
+    library_types: Vec<String>,
+    meta_info_complete: bool,
+    diagnostics: Vec<Diagnostic>,
+}
+
+#[derive(Deserialize)]
+struct Diagnostic {
+    code: String,
+}
+
+impl Salmon {
+    pub(super) fn no_fragments_mapped(&self, input_fragments: u64) -> bool {
+        self.meta_info_complete
+            && self.num_processed == Some(input_fragments)
+            && self.num_mapped == Some(0)
+            && self
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "no_fragments_mapped")
+    }
+    pub(super) fn library_type(&self) -> Option<String> {
+        self.detected_library_type
+            .as_ref()
+            .or(self.library_types.first())
+            .filter(|label| !label.is_empty() && label.as_str() != "A")
+            .cloned()
+    }
+}
+
+pub(super) fn salmon_info(path: &Path) -> Salmon {
+    fs::read(path.join("aux_info/meta_info.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_slice(&raw).ok())
+        .unwrap_or_default()
+}
+
+pub(super) fn library_label(code: &str) -> &str {
+    match code {
+        "IU" => "paired-end, unstranded",
+        "ISR" => "paired-end, stranded (reverse)",
+        "ISF" => "paired-end, stranded (forward)",
+        "OU" => "paired-end, outward, unstranded",
+        "OSR" => "paired-end, outward, stranded (reverse)",
+        "OSF" => "paired-end, outward, stranded (forward)",
+        "MU" => "paired-end, same direction, unstranded",
+        "MSR" => "paired-end, same direction, stranded (reverse)",
+        "MSF" => "paired-end, same direction, stranded (forward)",
+        "U" => "single-end, unstranded",
+        "SR" => "single-end, stranded (reverse)",
+        "SF" => "single-end, stranded (forward)",
+        _ => code,
+    }
+}
+
+#[derive(Deserialize)]
+struct Fastp {
+    summary: Filters,
+    duplication: Option<Duplication>,
+}
+
+#[derive(Deserialize)]
+struct Filters {
+    before_filtering: Filter,
+    after_filtering: Filter,
+}
+
+#[derive(Deserialize)]
+struct Filter {
+    total_reads: u64,
+}
+
+#[derive(Deserialize)]
+struct Duplication {
+    rate: f64,
+}
+
+fn sample_quality(
+    project: &Path,
+    sample: &Sample,
+    annotation: Option<&Markers>,
+) -> ReadsQualitySample {
+    let path = run::destination(project, &sample.name);
+    let salmon = salmon_info(&path.join("salmon"));
+    let paired = sample.lanes[0].len() == 2;
+    let mates = if paired { 2 } else { 1 };
+    let mut measured = 0;
+    let (mut reads, mut kept, mut duplicate_reads, mut duplicate_weight) = (0, 0, 0., 0);
+    for lane in 1..=sample.lanes.len() {
+        let file = path.join(format!("{}-L{lane}.fastp.json", sample.name));
+        if let Some(report) = fs::read(file)
+            .ok()
+            .and_then(|raw| serde_json::from_slice::<Fastp>(&raw).ok())
+        {
+            let before = report.summary.before_filtering.total_reads / mates;
+            reads += before;
+            kept += report.summary.after_filtering.total_reads / mates;
+            measured += 1;
+            if let Some(duplication) = report.duplication.filter(|d| (0. ..=1.).contains(&d.rate)) {
+                duplicate_reads += before as f64 * duplication.rate;
+                duplicate_weight += before;
+            }
+        }
+    }
+    let all_lanes = measured == sample.lanes.len();
+    let (percent_ribosomal, percent_mitochondrial) = annotation
+        .and_then(|markers| markers.shares(&path.join("salmon/quant.sf")).ok())
+        .unwrap_or_default();
+    let library_type = salmon.library_type();
+    ReadsQualitySample {
+        sample: sample.name.clone(),
+        paired,
+        reads: all_lanes.then_some(reads),
+        kept: if all_lanes {
+            Some(kept)
+        } else {
+            salmon.num_processed
+        },
+        counted: salmon.num_mapped,
+        percent_kept: (all_lanes && reads > 0).then(|| 100. * kept as f64 / reads as f64),
+        percent_counted: salmon.percent_mapped.filter(|n| (0. ..=100.).contains(n)),
+        library_type_label: library_type
+            .as_deref()
+            .map(library_label)
+            .map(str::to_owned),
+        library_type,
+        percent_duplicated: (all_lanes && duplicate_weight > 0 && duplicate_weight == reads)
+            .then(|| 100. * duplicate_reads / duplicate_weight as f64),
+        percent_ribosomal,
+        percent_mitochondrial,
+    }
+}
+
+struct Markers(HashMap<String, (bool, bool)>);
+
+fn attr<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
+    attributes.split(';').find_map(|attr| {
+        let (key, value) = attr.trim().split_once(' ')?;
+        (key == name).then(|| value.trim().trim_matches('"'))
+    })
+}
+
+impl Markers {
+    fn read(path: &Path) -> Result<Self> {
+        let file = File::open(path)?;
+        let mut raw: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "gz") {
+            Box::new(MultiGzDecoder::new(file))
+        } else {
+            Box::new(file)
+        };
+        let mut input = BufReader::new(&mut raw);
+        let mut line = String::new();
+        let mut markers = HashMap::new();
+        let mut transcripts = 0;
+        while input.read_line(&mut line)? != 0 {
+            let mut fields = line.trim_end().splitn(9, '\t');
+            let chromosome = fields.next().unwrap_or_default();
+            if fields.nth(1) == Some("transcript")
+                && let Some(attributes) = fields.nth(5)
+            {
+                transcripts += 1;
+                let mitochondrial = matches!(chromosome, "chrM" | "MT" | "M" | "chrMT");
+                let ribosomal = matches!(
+                    attr(attributes, "gene_type").or_else(|| attr(attributes, "gene_biotype")),
+                    Some("rRNA" | "Mt_rRNA")
+                );
+                if (mitochondrial || ribosomal)
+                    && let Some(id) = attr(attributes, "transcript_id")
+                {
+                    markers.insert(id.to_owned(), (ribosomal, mitochondrial));
+                }
+            }
+            line.clear();
+        }
+        ensure!(
+            transcripts > 0,
+            "The reference has no transcript annotation."
+        );
+        Ok(Markers(markers))
+    }
+
+    fn shares(&self, quant: &Path) -> Result<(Option<f64>, Option<f64>)> {
+        let mut lines = BufReader::new(File::open(quant)?).lines();
+        let header = lines.next().transpose()?.unwrap_or_default();
+        ensure!(
+            header == "Name\tLength\tEffectiveLength\tTPM\tNumReads",
+            "The Salmon table is missing its read estimates."
+        );
+        let (mut total, mut rrna, mut mito) = (0., 0., 0.);
+        for row in lines {
+            let row = row?;
+            let (id, rest) = row
+                .split_once('\t')
+                .ok_or_else(|| anyhow::anyhow!("The Salmon table has an incomplete row."))?;
+            let fragments: f64 = rest
+                .rsplit_once('\t')
+                .map(|(_, count)| count)
+                .unwrap_or("")
+                .parse()?;
+            ensure!(
+                fragments.is_finite() && fragments >= 0.,
+                "The Salmon table has an invalid estimate."
+            );
+            total += fragments;
+            if let Some(&(r, m)) = self.0.get(id.split('|').next().unwrap_or(id)) {
+                if r {
+                    rrna += fragments;
+                }
+                if m {
+                    mito += fragments;
+                }
+            }
+        }
+        if total == 0. {
+            Ok((None, None))
+        } else {
+            Ok((Some(100. * rrna / total), Some(100. * mito / total)))
+        }
+    }
+}
+
+fn median(values: impl Iterator<Item = f64>) -> Option<f64> {
+    let mut values: Vec<_> = values.collect();
+    values.sort_by(f64::total_cmp);
+    let n = values.len();
+    (n > 0).then(|| (values[(n - 1) / 2] + values[n / 2]) / 2.)
+}
+
+fn range(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
+    values
+        .map(|n| (n, n))
+        .reduce(|(lo, hi), (n, _)| (lo.min(n), hi.max(n)))
+}
+
+fn read_number(n: f64) -> String {
+    if n >= 1_000_000. {
+        format!("{:.1} million", n / 1_000_000.)
+    } else {
+        format!("{n:.0}")
+    }
+}
+
+fn across((lo, hi): (f64, f64), display: impl Fn(f64) -> String) -> String {
+    let left = display(lo);
+    let right = display(hi);
+    if left == right {
+        left
+    } else {
+        format!("{left} to {right}")
+    }
+}
+
+fn percent(n: f64) -> String {
+    format!("{n:.1}%")
+}
+
+fn types(rows: &[ReadsQualitySample]) -> BTreeMap<&str, usize> {
+    let mut types = BTreeMap::new();
+    for row in rows {
+        if let Some(library) = row.library_type.as_deref() {
+            *types.entry(library).or_default() += 1;
+        }
+    }
+    types
+}
+
+fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>) -> ReadsQuality {
+    let read_depth = || samples.iter().filter_map(|s| s.reads.map(|n| n as f64));
+    let mapped = || samples.iter().filter_map(|s| s.percent_counted);
+    let median_reads = median(read_depth());
+    let median_percent_counted = median(mapped());
+    let mapped_range = range(mapped());
+    let libraries = types(&samples);
+    let common = libraries
+        .keys()
+        .next()
+        .filter(|_| libraries.len() == 1)
+        .copied();
+    let mut parts = vec![format!(
+        "{} {}",
+        samples.len(),
+        if samples.len() == 1 {
+            "sample"
+        } else {
+            "samples"
+        }
+    )];
+    if let Some(reads) = range(read_depth()).filter(|_| read_depth().count() == samples.len()) {
+        let unit = if samples.iter().all(|s| s.paired) {
+            "read pairs"
+        } else {
+            "reads or read pairs"
+        };
+        parts.push(format!("{} {unit} per sample", across(reads, read_number)));
+    }
+    if let Some(mapped) = mapped_range.filter(|_| mapped().count() == samples.len()) {
+        parts.push(format!("{} counted", across(mapped, percent)));
+    }
+    if let Some(library) = common.filter(|_| samples.iter().all(|s| s.library_type.is_some())) {
+        parts.push(format!("all {}", library_label(library)));
+    }
+    let summary = format!("{}.", parts.join("; "));
+    let mut checks = Vec::new();
+    let mut add = |kind, sample: Option<&str>, text: String| {
+        checks.push(ReadsQualityCheck {
+            kind,
+            outcome: if sample.is_some() {
+                GuidedOutcome::Warning
+            } else {
+                GuidedOutcome::Pass
+            },
+            sample: sample.map(str::to_owned),
+            text,
+        });
+    };
+    let max = libraries.values().copied().max().unwrap_or(0);
+    let mut modes = libraries.iter().filter(|&(_, &n)| n == max);
+    let usual = modes
+        .next()
+        .filter(|_| modes.next().is_none())
+        .map(|(&code, _)| code);
+    if let Some(r) = mapped_range.filter(|(lo, _)| *lo >= 50. && mapped().count() == samples.len())
+    {
+        let detail = if r.0 >= 70. {
+            "at least 70% in every sample"
+        } else {
+            "at least 50% in every sample"
+        };
+        add(
+            Kind::Counted,
+            None,
+            format!("Share counted: {}, {detail}.", across(r, percent)),
+        );
+    }
+    if let Some(median) = median_reads.filter(|median| {
+        read_depth().count() == samples.len() && read_depth().all(|n| n >= median / 3.)
+    }) {
+        add(
+            Kind::ReadDepth,
+            None,
+            format!(
+                "Reads per sample: none under a third of the median ({}).",
+                read_number(median)
+            ),
+        );
+    }
+    if let Some(code) = common.filter(|_| samples.iter().all(|s| s.library_type.is_some())) {
+        add(
+            Kind::LibraryType,
+            None,
+            format!(
+                "Library type: {}, the same in every sample.",
+                library_label(code)
+            ),
+        );
+    }
+    for row in &samples {
+        let sample = Some(row.sample.as_str());
+        if let Some(pct) = row.percent_counted.filter(|pct| *pct < 50.) {
+            let advice = if pct < 30. {
+                " Is this the right organism?"
+            } else {
+                ""
+            };
+            add(
+                Kind::Counted,
+                sample,
+                format!(
+                    "{}: only {} of the trimmed reads were counted.{advice}",
+                    row.sample,
+                    percent(pct)
+                ),
+            );
+        }
+        if let Some((reads, median)) = row
+            .reads
+            .zip(median_reads)
+            .filter(|(reads, median)| (*reads as f64) < median / 3.)
+        {
+            add(
+                Kind::ReadDepth,
+                sample,
+                format!(
+                    "{}: {} {}, under a third of the median ({}).",
+                    row.sample,
+                    read_number(reads as f64),
+                    if row.paired { "read pairs" } else { "reads" },
+                    read_number(median)
+                ),
+            );
+        }
+        if let Some(code) = row
+            .library_type
+            .as_deref()
+            .filter(|code| libraries.len() > 1 && Some(*code) != usual)
+        {
+            add(
+                Kind::LibraryType,
+                sample,
+                format!(
+                    "{}: {}, a different library type from other samples.",
+                    row.sample,
+                    library_label(code)
+                ),
+            );
+        }
+        if let Some(rrna) = row.percent_ribosomal.filter(|pct| *pct > 20.) {
+            add(
+                Kind::Ribosomal,
+                sample,
+                format!(
+                    "{}: {} of its counted reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection may not have worked well.",
+                    row.sample,
+                    percent(rrna)
+                ),
+            );
+        }
+    }
+    let warning_count = checks
+        .iter()
+        .filter(|check| check.outcome == GuidedOutcome::Warning)
+        .count();
+    ReadsQuality {
+        samples,
+        summary,
+        median_reads,
+        median_percent_counted,
+        checks,
+        warning_count,
+        table: TABLE.into(),
+        figures: Vec::new(),
+        figure_notes: Vec::new(),
+        multiqc_report,
+    }
+}
+
+pub(super) fn saved(analysis: &GuidedAnalysis) -> Option<ReadsQuality> {
+    let step = analysis
+        .steps
+        .iter()
+        .find(|step| step.id == GuidedStepId::ReadQuality)?;
+    serde_json::from_value(step.facts.clone()).ok()
+}
+
+pub(super) fn measure(
+    project: &Path,
+    samples: &[Sample],
+    annotation: Option<&Path>,
+    rscript: Option<&Path>,
+) -> Result<ReadsQuality> {
+    let markers = annotation.and_then(|file| match Markers::read(file) {
+        Ok(markers) => Some(markers),
+        Err(error) => {
+            eprintln!("Could not read the gene types for Read quality: {error:#}");
+            None
+        }
+    });
+    let rows = samples
+        .iter()
+        .filter(|sample| run::complete(project, &sample.name))
+        .map(|sample| sample_quality(project, sample, markers.as_ref()))
+        .collect();
+    let report = project.join(MULTIQC).is_file().then(|| MULTIQC.to_owned());
+    let mut quality = make_quality(rows, report);
+    let card = crate::quick::folder::card(project)?;
+    let factor = card
+        .factors
+        .as_ref()
+        .and_then(|factors| factors.value.first());
+    let labels: HashMap<_, _> = factor
+        .into_iter()
+        .flat_map(|factor| &factor.assignments)
+        .map(|(sample, group)| (sample.as_str(), group.as_str()))
+        .collect();
+    let mut table = String::from(
+        "sample\tpaired\treads\tkept\tcounted\tpercent_kept\tpercent_counted\tlibrary_type\tpercent_duplicated\tpercent_ribosomal\tpercent_mitochondrial\tgroup\n",
+    );
+    fn cell(n: Option<impl ToString>) -> String {
+        n.map(|n| n.to_string()).unwrap_or_default()
+    }
+    for row in &quality.samples {
+        writeln!(
+            table,
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            row.sample,
+            row.paired,
+            cell(row.reads),
+            cell(row.kept),
+            cell(row.counted),
+            cell(row.percent_kept),
+            cell(row.percent_counted),
+            row.library_type.as_deref().unwrap_or(""),
+            cell(row.percent_duplicated),
+            cell(row.percent_ribosomal),
+            cell(row.percent_mitochondrial),
+            labels
+                .get(row.sample.as_str())
+                .unwrap_or(&"")
+                .replace(['\r', '\n', '\t'], " "),
+        )?;
+    }
+    crate::files::write_atomic(&project.join(TABLE), table.as_bytes())?;
+    let made = if let Some(rscript) = rscript {
+        figures(project, rscript, &quality)
+    } else {
+        Err(anyhow::anyhow!("Sandhill's counting R is unavailable."))
+    };
+    match made {
+        Ok((figures, notes)) => {
+            quality.figures = figures;
+            quality.figure_notes = notes;
+        }
+        Err(error) => {
+            for (_, label) in FIGURES {
+                let note = format!("{label} skipped. {error}");
+                eprintln!("{note}");
+                quality.figure_notes.push(note);
+            }
+        }
+    }
+    Ok(quality)
+}
+
+fn figures(
+    project: &Path,
+    rscript: &Path,
+    quality: &ReadsQuality,
+) -> Result<(Vec<GuidedFigure>, Vec<String>)> {
+    let out = project.join("results/figures");
+    super::run::plain_dir(&out)?;
+    let temp = tempfile::tempdir_in(&out)?;
+    let plot_read_depth = quality
+        .samples
+        .iter()
+        .any(|s| s.reads.zip(s.counted).is_some());
+    let plot_rrna = quality
+        .samples
+        .iter()
+        .any(|s| s.percent_ribosomal.is_some());
+    let status = Command::new(rscript)
+        .args(["--vanilla", "-e", PLOTS, TABLE])
+        .arg(temp.path())
+        .env_remove("R_HOME")
+        .env_remove("R_LIBS")
+        .env_remove("R_LIBS_USER")
+        .env_remove("R_LIBS_SITE")
+        .current_dir(project)
+        .status()?;
+    let mut figures = Vec::new();
+    let mut notes = Vec::new();
+    for ((stem, label), has_data) in FIGURES.iter().zip([plot_read_depth, plot_rrna]) {
+        let name = format!("{stem}.png");
+        let source = temp.path().join(&name);
+        if source.is_file() {
+            fs::rename(source, out.join(&name))?;
+            figures.push(GuidedFigure {
+                file: format!("results/figures/{name}"),
+                label: (*label).into(),
+                plot: None,
+                table: None,
+            });
+        } else {
+            let reason = if !has_data {
+                "the needed measurements are missing."
+            } else if !status.success() {
+                "R stopped while drawing it."
+            } else {
+                "R couldn't draw it."
+            };
+            let note = format!("{label} skipped because {reason}");
+            eprintln!("{note}");
+            notes.push(note);
+        }
+    }
+    Ok((figures, notes))
+}
+
+pub(super) fn record(analysis: &mut GuidedAnalysis, quality: &ReadsQuality) -> Result<()> {
+    if let Some(step) = analysis
+        .steps
+        .iter_mut()
+        .find(|step| step.id == GuidedStepId::ReadQuality)
+    {
+        step.status = if quality.warning_count == 0 {
+            GuidedStatus::Done
+        } else {
+            GuidedStatus::Warning
+        };
+        step.sentence = Some(quality.summary.clone());
+        step.checks = quality
+            .checks
+            .iter()
+            .map(|check| GuidedCheck {
+                outcome: check.outcome,
+                text: check.text.clone(),
+            })
+            .collect();
+        step.outputs = [TABLE.to_owned()]
+            .into_iter()
+            .chain(quality.multiqc_report.clone())
+            .collect();
+        step.set_figures(quality.figures.clone());
+        step.facts = serde_json::to_value(quality)?;
+    }
+    Ok(())
+}
+
+pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Option<String> {
+    let reads = analysis.reads.as_ref()?;
+    let reference = reads.reference.as_ref()?;
+    let quality = saved(analysis)?;
+    let tool = |name: &str| {
+        reads
+            .tools
+            .iter()
+            .find(|tool| tool.name.eq_ignore_ascii_case(name))
+            .map_or_else(
+                || name.to_owned(),
+                |tool| format!("{name} {}", tool.version),
+            )
+    };
+    let index = match reference.index {
+        sandhill_proto::ReadsIndex::Full => "full index with the genome as decoy",
+        sandhill_proto::ReadsIndex::Small => "smaller, transcripts-only index",
+    };
+    let mut text = format!(
+        "Reads were trimmed with {}. {} counted reads against {} GENCODE release {} ({}) using the {index}, automatic library-type detection, and sequence and GC bias correction. {} summed transcript estimates to genes using length-scaled TPM. Gene counts are estimates rounded to whole numbers.",
+        tool("fastp"),
+        tool("Salmon"),
+        reference.organism.name(),
+        reference.release,
+        reference.genome,
+        tool("tximport"),
+    );
+    if quality.multiqc_report.is_some() {
+        let _ = write!(
+            text,
+            " {} collected the read quality measurements.",
+            tool("MultiQC")
+        );
+    }
+    let library_sizes = quality
+        .samples
+        .iter()
+        .map(|row| {
+            let size = row.reads.map_or_else(
+                || "input depth unavailable".into(),
+                |reads| {
+                    format!(
+                        "{reads} {}",
+                        if row.paired { "read pairs" } else { "reads" }
+                    )
+                },
+            );
+            let kind = row
+                .library_type
+                .as_deref()
+                .map(library_label)
+                .unwrap_or("library type unavailable");
+            format!("{} ({size}, {kind})", row.sample)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let _ = write!(text, " The input libraries were {library_sizes}.");
+    let mut excluded = BTreeMap::new();
+    for left in done.iter().flat_map(|step| &step.left_out) {
+        excluded.insert(left.sample.as_str(), left.reason.as_str());
+    }
+    let complete: BTreeSet<_> = quality
+        .samples
+        .iter()
+        .map(|row| row.sample.as_str())
+        .collect();
+    for sample in &reads.selection.samples {
+        if !complete.contains(sample.name.as_str()) {
+            excluded.entry(&sample.name).or_insert(if sample.included {
+                "counting did not finish"
+            } else {
+                "left out in Your reads"
+            });
+        }
+    }
+    if !excluded.is_empty() {
+        let names = excluded
+            .into_iter()
+            .map(|(sample, reason)| format!("{sample} ({reason})"))
+            .collect::<Vec<_>>();
+        let _ = write!(text, " Samples left out were {}.", names.join(", "));
+    }
+    Some(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_read_quality_cutoffs_are_strict_and_duplication_is_informational() {
+        let row = |sample: &str, reads, counted, rrna, code: &str| ReadsQualitySample {
+            sample: sample.into(),
+            paired: true,
+            reads: Some(reads),
+            kept: Some(reads),
+            counted: None,
+            percent_kept: Some(100.),
+            percent_counted: Some(counted),
+            library_type: Some(code.into()),
+            library_type_label: Some(library_label(code).into()),
+            percent_duplicated: Some(99.),
+            percent_ribosomal: Some(rrna),
+            percent_mitochondrial: Some(90.),
+        };
+        let report = make_quality(
+            vec![
+                row("one", 120, 80., 5., "ISR"),
+                row("two", 120, 75., 1., "ISR"),
+                row("boundary", 40, 50., 20., "ISR"),
+                row("check", 30, 29., 20.1, "IU"),
+                row("short", 120, 49.9, 1., "ISR"),
+            ],
+            None,
+        );
+        assert_eq!(report.median_reads, Some(120.));
+        assert_eq!(report.median_percent_counted, Some(50.));
+        assert_eq!(report.warning_count, 5);
+        let concerns: Vec<_> = report
+            .checks
+            .iter()
+            .filter(|check| check.outcome == GuidedOutcome::Warning)
+            .collect();
+        assert!(
+            concerns
+                .iter()
+                .all(|check| matches!(check.sample.as_deref(), Some("check" | "short")))
+        );
+        assert!(
+            concerns
+                .iter()
+                .any(|check| check.text.contains("right organism"))
+        );
+        assert!(concerns.iter().any(|check| check.kind == Kind::LibraryType));
+    }
+
+    #[test]
+    fn rrna_and_mitochondrial_shares_use_unrounded_salmon_counts() {
+        let dir = crate::quick::test_common::tempdir().unwrap();
+        let annotation = dir.path().join("annotation.gtf");
+        fs::write(&annotation, concat!(
+            "chr1\ttest\ttranscript\t1\t2\t.\t+\t.\ttranscript_id \"rrna.1\"; gene_type \"rRNA\";\n",
+            "chrM\ttest\ttranscript\t1\t2\t.\t+\t.\ttranscript_id \"mt.1\"; gene_type \"protein_coding\";\n",
+            "chrM\ttest\ttranscript\t1\t2\t.\t+\t.\ttranscript_id \"mt-rrna.1\"; gene_type \"Mt_rRNA\";\n",
+            "chr1\ttest\ttranscript\t1\t2\t.\t+\t.\ttranscript_id \"other.1\"; gene_type \"rRNA_pseudogene\";\n",
+        )).unwrap();
+        let quant = dir.path().join("quant.sf");
+        fs::write(
+            &quant,
+            concat!(
+                "Name\tLength\tEffectiveLength\tTPM\tNumReads\n",
+                "rrna.1|gene\t100\t100\t999\t0.25\n",
+                "mt.1\t100\t100\t1\t1\n",
+                "mt-rrna.1\t100\t100\t0\t0.5\n",
+                "other.1\t100\t100\t0\t2.25\n",
+            ),
+        )
+        .unwrap();
+        let (r, m) = Markers::read(&annotation).unwrap().shares(&quant).unwrap();
+        assert_eq!((r, m), (Some(18.75), Some(37.5)));
+    }
+}

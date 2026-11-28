@@ -31,6 +31,7 @@ work="$out/work"
 logs="$out/logs"
 progress=.sandhill/reads/progress.tsv
 quant_list=.sandhill/reads/quant.tsv
+skip_samples=.sandhill/reads/skip-samples.txt
 mkdir -p "$samples" "$work" "$logs"
 
 event() {
@@ -56,13 +57,17 @@ snapshot() {
 }
 
 check_space() {
-    local free
-    free=$(df -Pk "$out" | awk 'END {print $4}')
-    [[ "$free" =~ ^[0-9]+$ ]] && (( free * 1024 >= reserve + $1 ))
+    local blocks
+    blocks=$(df -Pk "$out" | awk 'END {print $4}')
+    free_bytes=0
+    [[ "$blocks" =~ ^[0-9]+$ ]] || return 1
+    free_bytes=$((blocks * 1024))
+    (( free_bytes >= reserve + $1 ))
 }
 
 fail_sample() {
     event sample "$1" "failed:$2"
+    if [[ -n "${3:-}" ]]; then event failed_file "$1" "$3"; fi
     printf '%s: %s\n' "$1" "$2"
 }
 
@@ -70,6 +75,10 @@ count_sample() {
     local name="$1" bytes="$2" layout="$3"
     shift 3
     local sample="$samples/$name" temporary="$work/$name"
+    if [[ -f "$skip_samples" ]] && grep -Fxq -- "$name" "$skip_samples"; then
+        printf 'Skipping %s after the quick check.\n' "$name"
+        return
+    fi
     if [[ -f "$sample/complete" && -s "$sample/salmon/quant.sf" && -s "$sample/hashes.tsv" ]]; then
         printf 'Keeping the finished counts for %s.\n' "$name"
         return
@@ -79,7 +88,7 @@ count_sample() {
     local -a first=() second=() args=() stamps=()
     for file in "$@"; do
         if ! stamp=$(snapshot "$file" 2>/dev/null); then
-            fail_sample "$name" "A FASTQ file for this sample couldn't be opened."
+            fail_sample "$name" "A FASTQ file for this sample couldn't be opened." "$file"
             return
         fi
         stamps+=("$stamp")
@@ -88,7 +97,7 @@ count_sample() {
     done
     if (( source_bytes * 3 / 2 > bytes )); then bytes=$((source_bytes * 3 / 2)); fi
     if ! check_space "$bytes"; then
-        event stage '' 'no_space'
+        event space "$name" "$free_bytes $bytes"
         printf 'There is too little disk space to count %s.\n' "$name"
         exit 1
     fi
@@ -101,14 +110,14 @@ count_sample() {
     : > "$logs/$name.fastp.log"
     for file in "$@"; do
         if ! hash=$(checksum "$file"); then
-            fail_sample "$name" "A FASTQ file for this sample couldn't be read."
+            fail_sample "$name" "A FASTQ file for this sample couldn't be read." "$file"
             return
         fi
         size="${stamps[$pos]#*:*:}"
         printf '%s\t%s\t%s\n' "${hash%% *}" "$file" "${size%%:*}" >> "$temporary/hashes.tsv"
         pos=$((pos + 1))
         if [[ "$file" = *.gz ]] && ! gzip -t "$file" 2>> "$logs/$name.fastp.log"; then
-            fail_sample "$name" "A compressed FASTQ file ends early or is damaged. Open the sample log for its name."
+            fail_sample "$name" "A compressed FASTQ file ends early or is damaged." "$file"
             return
         fi
     done
@@ -126,9 +135,12 @@ count_sample() {
             args+=(--in2 "$1" --out2 "$r2" --detect_adapter_for_pe)
             shift
         fi
-        if ! "${lower_priority[@]}" "$fastp" "${args[@]}" --thread "$fastp_threads" \
+        if "${lower_priority[@]}" "$fastp" "${args[@]}" --thread "$fastp_threads" \
             --json "$temporary/$name-L${lane}.fastp.json" \
             --html "$temporary/$name-L${lane}.fastp.html" >> "$logs/$name.fastp.log" 2>&1; then
+            :
+        else
+            event tool_exit "$name" "fastp $?"
             fail_sample "$name" "fastp couldn't trim this sample. Open the sample log for details."
             return
         fi
@@ -141,9 +153,12 @@ count_sample() {
     else
         args=(--unmatedReads "${first[@]}")
     fi
-    if ! "${lower_priority[@]}" "$salmon" quant --index "$index" --threads "$threads" \
+    if "${lower_priority[@]}" "$salmon" quant --index "$index" --threads "$threads" \
         --libType A --seqBias --gcBias --no-version-check "${args[@]}" \
         --output "$temporary/salmon" > "$logs/$name.salmon.log" 2>&1; then
+        :
+    else
+        event tool_exit "$name" "Salmon $?"
         fail_sample "$name" "Salmon couldn't count this sample. Open the sample log for details."
         return
     fi
@@ -154,7 +169,7 @@ count_sample() {
     pos=0
     for file in "${inputs[@]}"; do
         if [[ "$(snapshot "$file" 2>/dev/null)" != "${stamps[$pos]}" ]]; then
-            fail_sample "$name" "A FASTQ file changed while it was being counted."
+            fail_sample "$name" "A FASTQ file changed while it was being counted." "$file"
             return
         fi
         pos=$((pos + 1))
@@ -186,12 +201,29 @@ if [[ $(wc -l < "$quant_list") -le 1 ]]; then
 fi
 
 event stage '' adding_up_counts
-"${lower_priority[@]}" "$rscript" --vanilla -e 'args <- commandArgs(TRUE); source(args[1]); invisible(sandhill_quick(list(action = "tximport", annotation = args[2], samples = args[3], directory = args[4])))' \
-    .sandhill/quick.R "$annotation" "$quant_list" "$out"
+if "${lower_priority[@]}" "$rscript" --vanilla -e 'args <- commandArgs(TRUE); source(args[1]); invisible(sandhill_quick(list(action = "tximport", annotation = args[2], samples = args[3], directory = args[4])))' \
+    .sandhill/quick.R "$annotation" "$quant_list" "$out" > "$logs/tximport.log" 2>&1; then
+    cat "$logs/tximport.log"
+else
+    status=$?
+    event tool_exit '' "Rscript $status"
+    cat "$logs/tximport.log"
+    exit "$status"
+fi
 
 event stage '' making_report
 # Trim and count timings stay in the sample logs. Use the report from
 # completed samples only, even if a different sample failed.
-"${lower_priority[@]}" "$multiqc" --no-ansi --no-version-check --ignore-symlinks --force --module fastp --module salmon \
-    --outdir "$out" "$samples" > "$logs/multiqc.log" 2>&1
+if "${lower_priority[@]}" "$multiqc" --no-ansi --no-version-check --ignore-symlinks --force --module fastp --module salmon \
+    --outdir "$out" "$samples" > "$logs/multiqc.log" 2>&1; then
+    if [[ ! -s "$out/multiqc_report.html" ]]; then
+        printf 'MultiQC did not write a report.\n'
+        exit 1
+    fi
+else
+    status=$?
+    event tool_exit '' "MultiQC $status"
+    cat "$logs/multiqc.log"
+    exit "$status"
+fi
 event stage '' report_ready

@@ -33,6 +33,7 @@ pub(crate) fn prepare(
     analysis: &GuidedAnalysis,
     record: &Path,
     options: ReadsOptions,
+    smaller: bool,
 ) -> Result<ReadsPlan> {
     let reads = analysis
         .reads
@@ -60,7 +61,10 @@ pub(crate) fn prepare(
         .map(str::to_owned);
     let environment = tools::environment()?;
     let tools = tools::plan(&environment);
-    let reference_root = if let Some(previous) = &approved {
+    let counted = run::reference_fixed(project)?;
+    let reference_root = if let Some(previous) = &approved
+        && counted
+    {
         reference::parts(&previous.reference.reference)?
             .0
             .parent()
@@ -69,10 +73,18 @@ pub(crate) fn prepare(
     } else {
         reference::root(record)?
     };
-    let index = approved.as_ref().map_or_else(
-        || choose_index(memory),
-        |plan| plan.reference.reference.index,
-    );
+    let index = if smaller {
+        ensure!(
+            !counted || approved.as_ref().is_some_and(|previous| previous.reference.reference.index == ReadsIndex::Small),
+            "Keep the original index after a sample has finished."
+        );
+        ReadsIndex::Small
+    } else {
+        approved.as_ref().map_or_else(
+            || choose_index(memory),
+            |plan| plan.reference.reference.index,
+        )
+    };
     let reference = reference::planned(
         &reference_root,
         reads.selection.organism,
@@ -118,9 +130,8 @@ pub(crate) fn prepare(
     if tools.state != ReadsToolsState::Ready && !super::tools::can_install(&environment) {
         problems.push("A different environment is using the sandhill-rnaseq folder.".into());
     }
-    if let Ok(status) = crate::quick::guided::inputs_status(project) {
-        problems.extend(status.missing.into_iter().map(|input| input.message()));
-    }
+    // A broken FASTQ goes through the per-sample checks. Other samples
+    // can still count, and the job can name the missing file.
     let sizes = reads
         .selection
         .samples
@@ -219,7 +230,8 @@ pub(super) fn trimmed_room(bytes: u64) -> u64 {
 
 pub(super) fn size(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
-        format!("{:.1} GB", bytes as f64 / 1e9)
+        let rounded = format!("{:.1}", bytes as f64 / 1e9);
+        format!("{} GB", rounded.strip_suffix(".0").unwrap_or(&rounded))
     } else {
         format!("{:.0} MB", bytes as f64 / 1e6)
     }
@@ -255,6 +267,19 @@ pub(super) fn check_disk(path: &Path, purpose: &str, needed: u64) -> Result<()> 
     let disk = disks.finish().pop().expect("one disk");
     ensure!(disk.enough, "{}", disk_problem(&disk));
     Ok(())
+}
+
+pub(super) fn tool_space(path: &Path, plan: &sandhill_proto::ReadsToolsPlan) -> Result<ReadsSpace> {
+    let needed = if plan.state == ReadsToolsState::Ready {
+        0
+    } else {
+        plan.installed_bytes
+            .saturating_mul(2)
+            .saturating_add(plan.download_bytes)
+    };
+    let mut disks = Disks::default();
+    disks.add(path, "Read-counting tools", needed)?;
+    Ok(disks.finish().pop().expect("one disk"))
 }
 
 #[derive(Default)]

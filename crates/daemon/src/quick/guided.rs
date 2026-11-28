@@ -535,6 +535,10 @@ pub(crate) fn record_geo_symbol_package(
 /// Writes the report from the record, dated today, never over a report the
 /// user changed, and records it as the Report step's output.
 pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
+    // Counted projects from before Read quality already have the measurements.
+    if read(project)?.reads.is_some() {
+        super::reads::run::read_quality(project)?;
+    }
     let _lock = record_lock(project)?;
     let mut analysis = read(project)?;
     match analysis.language {
@@ -873,6 +877,13 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
             super::python_report::step(&mut out, step);
             continue;
         }
+        if step.id == GuidedStepId::ReadQuality {
+            for figure in &step.figures {
+                if run::figure_file(&figure.file) {
+                    out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
+                }
+            }
+        }
         if step.id == GuidedStepId::Compare {
             compare_report(&mut out, step);
             continue;
@@ -988,6 +999,7 @@ fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String
         ))
     });
     let mut methods: Vec<_> = geo_method.into_iter().chain(geo_symbols).collect();
+    methods.extend(super::reads::summary::methods(analysis, done));
     if analysis.language == GuidedLanguage::Python {
         methods.extend(super::python_report::methods(done));
     } else {
@@ -1292,16 +1304,32 @@ fn explanation(kind: GuidedKind, language: GuidedLanguage, id: GuidedStepId) -> 
         GuidedStepId::Names => {
             "The names are the user's interpretations of the clusters from their marker genes, not verified cell identities. A cluster can remain Unknown when the evidence is weak."
         }
-        GuidedStepId::Reads
-        | GuidedStepId::CountReads
-        | GuidedStepId::ReadQuality
-        | GuidedStepId::Report => "",
+        GuidedStepId::ReadQuality => {
+            "These measurements describe how each sample's reads were trimmed and counted. The share counted uses the trimmed reads. The ribosomal and mitochondrial shares use the unrounded counts Salmon assigned to transcripts. Duplication is estimated within each lane and averaged by read depth. High duplication alone is common in highly expressed RNA."
+        }
+        GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::Report => "",
     }
 }
 
 /// The packages and gene set sources the report cites when the methods
 /// name them, from R's `citation()` or the project's citation guidance.
 const REFERENCES: &[(&str, &str)] = &[
+    (
+        "fastp",
+        "fastp (2018). *Bioinformatics* 34, i884–i890. <https://doi.org/10.1093/bioinformatics/bty560>.",
+    ),
+    (
+        "Salmon",
+        "Salmon (2017). *Nature Methods* 14, 417–419. <https://doi.org/10.1038/nmeth.4197>.",
+    ),
+    (
+        "tximport",
+        "tximport (2015). *F1000Research* 4, 1521. <https://doi.org/10.12688/f1000research.7563.2>.",
+    ),
+    (
+        "MultiQC",
+        "MultiQC (2016). *Bioinformatics* 32, 3047–3048. <https://doi.org/10.1093/bioinformatics/btw354>.",
+    ),
     (
         "OmicVerse",
         "Zeng et al. (2024). OmicVerse. *Nature Communications* 15, 5983. <https://doi.org/10.1038/s41467-024-50194-3>.",

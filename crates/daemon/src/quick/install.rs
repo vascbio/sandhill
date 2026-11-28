@@ -352,6 +352,7 @@ pub(crate) fn set_preferred_tool(
 pub(crate) enum Job {
     Packages(PackagePlan),
     Runtime(RuntimePlan),
+    ReadsTools(sandhill_proto::ReadsToolsPlan),
     ScsaDatabase(PathBuf),
     PathwayLibrary(PathBuf, ScPathwayLibrary),
     OwnSetup(super::own::Work),
@@ -404,6 +405,7 @@ pub(crate) fn launch(
     let own_install = matches!(
         &job,
         Job::OwnSetup(_)
+            | Job::ReadsTools(_)
             | Job::RemoveOwn(..)
             | Job::Environment(_)
             | Job::ProjectSetup(_)
@@ -495,6 +497,10 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     } else {
         serde_json::from_str(payload)?
     };
+    if let Job::ReadsTools(plan) = &job {
+        // The counting install holds its own usage and install-record locks.
+        return super::reads::tools::standalone_install(record_path, plan);
+    }
     let _lock = match record::lock(record_path, false) {
         Ok(lock) => lock,
         Err(_) => {
@@ -513,6 +519,7 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     match job {
         Job::Packages(plan) => super::package_plan::run(record_path, &plan),
         Job::Runtime(plan) => runtime_plan::run(record_path, &plan),
+        Job::ReadsTools(_) => unreachable!("handled before taking the install-record lock"),
         Job::ScsaDatabase(project) => super::scsa::download(&project),
         Job::PathwayLibrary(project, library) => {
             super::pathway_libraries::download(&project, library)

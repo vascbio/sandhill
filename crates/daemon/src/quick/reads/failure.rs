@@ -1,0 +1,531 @@
+//! Put the next step beside a short reason. Keep the original tool output in
+//! Jobs and in the sample logs.
+
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
+
+use sandhill_proto::{
+    ReadsAction::*, ReadsFailure, ReadsFailureKind as Kind, ReadsOrganism, ReadsStage,
+};
+
+pub(super) fn issue(
+    kind: Kind,
+    sample: Option<&str>,
+    file: Option<&str>,
+    message: impl Into<String>,
+    advice: impl Into<String>,
+    actions: &[sandhill_proto::ReadsAction],
+) -> ReadsFailure {
+    ReadsFailure {
+        kind,
+        sample: sample.map(str::to_owned),
+        file: file.map(str::to_owned),
+        message: message.into(),
+        advice: advice.into(),
+        actions: actions.to_vec(),
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Reported(pub(super) ReadsFailure);
+
+impl std::fmt::Display for Reported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0.message)
+    }
+}
+
+impl std::error::Error for Reported {}
+
+#[derive(Debug, thiserror::Error)]
+#[error("{completed} of {total} samples counted.")]
+pub(super) struct Partial {
+    pub(super) completed: usize,
+    pub(super) total: usize,
+}
+
+pub(super) fn log_tail(path: &Path) -> String {
+    let read = || -> std::io::Result<String> {
+        let mut f = File::open(path)?;
+        let length = f.metadata()?.len();
+        f.seek(SeekFrom::Start(length.saturating_sub(32 * 1024)))?;
+        let mut raw = Vec::new();
+        f.take(32 * 1024).read_to_end(&mut raw)?;
+        Ok(String::from_utf8_lossy(&raw).into_owned())
+    };
+    read().unwrap_or_default()
+}
+
+pub(super) fn damaged(sample: &str, file: &str) -> ReadsFailure {
+    let name = Path::new(file)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(file);
+    issue(
+        Kind::DamagedFastq,
+        Some(sample),
+        Some(file),
+        format!(
+            "{name} ends in the middle of a read or is damaged. It may not have been copied completely."
+        ),
+        "Check the file against the facility's checksum and copy it again. Then continue counting, or leave this sample out.",
+        &[ReplaceFastq, Continue, LeaveOut],
+    )
+}
+
+pub(super) fn pair(sample: &str, file: Option<&str>, different_lengths: bool) -> ReadsFailure {
+    let problem = if different_lengths {
+        "two files have different numbers of reads"
+    } else {
+        "read 1 and read 2 have different read names"
+    };
+    issue(
+        Kind::PairMismatch,
+        Some(sample),
+        file,
+        format!("{sample}'s {problem}, so they aren't a pair."),
+        "Choose the right files in Your reads.",
+        &[ChooseFiles, LeaveOut],
+    )
+}
+
+pub(super) fn missing_input(sample: &str, file: Option<&str>) -> ReadsFailure {
+    issue(
+        Kind::MissingFastq,
+        Some(sample),
+        file,
+        format!("A FASTQ file for {sample} couldn't be opened."),
+        "Put the file back, or choose it again in Your reads.",
+        &[ChooseFiles, Continue, LeaveOut],
+    )
+}
+
+pub(super) fn not_fastq(sample: &str, file: &str) -> ReadsFailure {
+    let name = Path::new(file)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(file);
+    issue(
+        Kind::NotFastq,
+        Some(sample),
+        Some(file),
+        format!("{name} doesn't contain FASTQ reads."),
+        "Choose the FASTQ file from the sequencer.",
+        &[ChooseFiles, LeaveOut],
+    )
+}
+
+pub(super) fn low_mapping(sample: &str, percent: f64, organism: ReadsOrganism) -> ReadsFailure {
+    let other = if organism == ReadsOrganism::Human {
+        "mouse"
+    } else {
+        "human"
+    };
+    issue(
+        Kind::LowMapping,
+        Some(sample),
+        None,
+        format!(
+            "Only {percent:.0}% of sample {sample}'s reads match the {} reference. Is this {other}?",
+            organism.name()
+        ),
+        "Check the organism in Your reads, leave this sample out, or go on with the selected reference.",
+        &[ChangeOrganism, LeaveOut, GoOn],
+    )
+}
+
+pub(super) fn library_type(sample: &str, library: &str, usual: &str) -> ReadsFailure {
+    issue(
+        Kind::LibraryType,
+        Some(sample),
+        None,
+        format!("{sample} is {library}. The other samples are mostly {usual}."),
+        "Check the sample's files and how the libraries were made, leave this sample out, or go on.",
+        &[ChooseFiles, LeaveOut, GoOn],
+    )
+}
+
+pub(super) fn mixed_libraries(sample: &str, library: &str) -> ReadsFailure {
+    issue(
+        Kind::LibraryType,
+        Some(sample),
+        None,
+        format!("{sample} is {library}. This study has more than one library type."),
+        "Check the sample's files and how the libraries were made, leave this sample out, or go on.",
+        &[ChooseFiles, LeaveOut, GoOn],
+    )
+}
+
+pub(super) fn missing_tool(tool: &str) -> ReadsFailure {
+    issue(
+        Kind::MissingTool,
+        None,
+        None,
+        format!("{tool} isn't where Sandhill installed it, or couldn't start."),
+        "Check and repair sandhill-rnaseq, then continue counting.",
+        &[RepairTools, Continue],
+    )
+}
+
+pub(super) fn disk(sample: Option<&str>, free: Option<u64>, need: Option<u64>) -> ReadsFailure {
+    let mut message = "The disk holding the analysis is full.".to_owned();
+    if let (Some(free), Some(need)) = (free, need) {
+        message = format!(
+            "The analysis disk has {} free. The next sample needs about {}, plus the space Sandhill keeps free.",
+            super::plan::size(free),
+            super::plan::size(need),
+        );
+    }
+    issue(
+        Kind::Disk,
+        sample,
+        None,
+        message,
+        "Free up space, then continue counting.",
+        &[FreeSpace, Continue],
+    )
+}
+
+pub(super) fn reference_folder(folder: &str, detail: &str) -> ReadsFailure {
+    issue(
+        Kind::ReferenceFolder,
+        None,
+        None,
+        format!("Sandhill couldn't prepare the reference in {folder}. {detail}"),
+        "Choose a writable reference folder with enough free space and review the count again.",
+        &[ChangeReferenceFolder],
+    )
+}
+
+pub(super) fn memory(
+    building: bool,
+    sample: Option<&str>,
+    total: Option<u64>,
+    full: bool,
+) -> ReadsFailure {
+    let mut message = if building {
+        "Salmon ran out of memory while building the index.".to_owned()
+    } else if let Some(sample) = sample {
+        format!("The device ran out of memory while counting {sample}.")
+    } else {
+        "The device ran out of memory while counting.".to_owned()
+    };
+    if building && let Some(total) = total {
+        let need = if full { "30 GB" } else { "6 GB" };
+        message.push_str(&format!(
+            " This device has {}. The build needs about {need}.",
+            super::plan::size(total)
+        ));
+    }
+    issue(
+        Kind::Memory,
+        sample,
+        None,
+        message,
+        if building && full {
+            "Use the smaller index or count on another device."
+        } else {
+            "Count on a device with more memory."
+        },
+        if building && full {
+            &[SmallerIndex, OtherDevice]
+        } else {
+            &[OtherDevice]
+        },
+    )
+}
+
+pub(super) fn restarted(done: usize, total: usize, restarted: bool) -> ReadsFailure {
+    let reason = if restarted && cfg!(target_os = "macos") {
+        "Counting stopped when this Mac restarted."
+    } else if restarted {
+        "Counting stopped when the server restarted."
+    } else {
+        "Counting stopped unexpectedly."
+    };
+    issue(
+        Kind::Restarted,
+        None,
+        None,
+        format!("{reason} {done} of {total} samples are done."),
+        "Continue counting to pick up where it stopped.",
+        &[Continue],
+    )
+}
+
+fn has(text: &str, needles: &[&str]) -> bool {
+    needles.iter().any(|needle| text.contains(needle))
+}
+
+/// For old saved logs and errors without a structured marker. Starts with
+/// conditions visible in more than one stage before stage-specific cases.
+pub(super) fn classify(
+    stage: ReadsStage,
+    sample: Option<&str>,
+    file: Option<&str>,
+    log: &str,
+    killed: bool,
+) -> ReadsFailure {
+    use ReadsStage::*;
+    let text = log.to_ascii_lowercase();
+    let reference = matches!(
+        stage,
+        WaitingForReference | DownloadingReference | BuildingIndex
+    );
+    if stage == DownloadingReference && has(&text, &["checksum", "larger than the pinned file"]) {
+        return issue(
+            Kind::Checksum,
+            None,
+            None,
+            "The reference download was damaged and was thrown away.",
+            "Try the download again.",
+            &[TryAgain],
+        );
+    }
+    if !reference
+        && has(
+            &text,
+            &["no space left", "disk quota exceeded", "too little space"],
+        )
+    {
+        return disk(sample, None, None);
+    }
+    if has(
+        &text,
+        &[
+            "out of memory",
+            "std::bad_alloc",
+            "cannot allocate memory",
+            "memoryerror",
+        ],
+    ) || (killed && matches!(stage, BuildingIndex | CountingSamples))
+    {
+        return memory(stage == BuildingIndex, sample, None, false);
+    }
+    if has(
+        &text,
+        &[
+            "command not found",
+            "no such file or directory",
+            "could not load",
+            "dyld: library not loaded",
+        ],
+    ) && let Some(tool) = ["Salmon", "fastp", "MultiQC", "Rscript"]
+        .into_iter()
+        .find(|tool| text.contains(&tool.to_ascii_lowercase()))
+    {
+        return missing_tool(tool);
+    }
+    if matches!(stage, InstallingTools | DownloadingReference)
+        && has(
+            &text,
+            &[
+                "couldn't download",
+                "connection",
+                "dns",
+                "could not resolve",
+                "couldn't get",
+                "timed out",
+                "network",
+                "ssl",
+                "http",
+            ],
+        )
+    {
+        let source = if reference {
+            "GENCODE (ftp.ebi.ac.uk)"
+        } else {
+            "the download site for the counting tools"
+        };
+        return issue(
+            Kind::Network,
+            None,
+            None,
+            format!("This device couldn't reach {source}."),
+            "Check its network connection and try again.",
+            &[TryAgain],
+        );
+    }
+    if let Some(sample) = sample {
+        if has(
+            &text,
+            &[
+                "different numbers of reads",
+                "not a pair",
+                "paired reads have different",
+            ],
+        ) {
+            return pair(sample, file, true);
+        }
+        if has(
+            &text,
+            &[
+                "unexpected end",
+                "ends early",
+                "invalid fastq",
+                "incomplete fastq",
+                "incomplete read",
+                "truncated",
+                "crc error",
+                "damaged",
+            ],
+        ) {
+            return file.map_or_else(|| issue(
+                Kind::DamagedFastq, Some(sample), None,
+                format!("A FASTQ file for {sample} ends in the middle of a read or is damaged."),
+                "Open the sample log and check the file against the facility's checksum. Copy it again, then continue counting.",
+                &[ReplaceFastq, Continue, LeaveOut],
+            ), |file| damaged(sample, file));
+        }
+        if has(&text, &["changed while", "changed during"]) {
+            return issue(
+                Kind::InputChanged,
+                Some(sample),
+                file,
+                format!("A FASTQ file for {sample} changed while it was being counted."),
+                "Wait for the copy to finish, then continue counting.",
+                &[Continue],
+            );
+        }
+        if has(&text, &["couldn't be opened", "couldn't be read"]) {
+            return missing_input(sample, file);
+        }
+    }
+    match stage {
+        AddingUpCounts => issue(
+            Kind::RStopped,
+            None,
+            None,
+            "R stopped before this step finished. Nothing already saved was changed.",
+            "Run the step again to start R and finish it.",
+            &[Run],
+        ),
+        MakingReport => issue(
+            Kind::Multiqc,
+            None,
+            None,
+            "MultiQC stopped before it finished the report. The gene counts are available.",
+            "Continue counting to make the report again.",
+            &[Continue],
+        ),
+        _ => issue(
+            Kind::Other,
+            sample,
+            file,
+            sample.map_or_else(
+                || "Read counting stopped before it finished.".to_owned(),
+                |sample| format!("Counting didn't finish for {sample}."),
+            ),
+            "Open the log to see what stopped, then continue counting.",
+            &[Continue],
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failures_from_the_run_have_reasons_and_recovery_actions() {
+        use ReadsStage::*;
+        let cases = [
+            (
+                BuildingIndex,
+                None,
+                None,
+                "bad allocation: std::bad_alloc",
+                Kind::Memory,
+                OtherDevice,
+            ),
+            (
+                CountingSamples,
+                Some("edited"),
+                Some("edited_R2.fastq.gz"),
+                "gzip: unexpected end of file",
+                Kind::DamagedFastq,
+                ReplaceFastq,
+            ),
+            (
+                CountingSamples,
+                Some("mixed"),
+                None,
+                "Paired reads have different numbers of reads",
+                Kind::PairMismatch,
+                ChooseFiles,
+            ),
+            (
+                CountingSamples,
+                None,
+                None,
+                "sed: write error: No space left on device",
+                Kind::Disk,
+                FreeSpace,
+            ),
+            (
+                CountingSamples,
+                None,
+                None,
+                "bin/salmon: No such file or directory",
+                Kind::MissingTool,
+                RepairTools,
+            ),
+            (
+                DownloadingReference,
+                None,
+                None,
+                "DNS connection error",
+                Kind::Network,
+                TryAgain,
+            ),
+            (
+                DownloadingReference,
+                None,
+                None,
+                "doesn't match GENCODE's checksum",
+                Kind::Checksum,
+                TryAgain,
+            ),
+            (
+                AddingUpCounts,
+                None,
+                None,
+                "R exited before saving",
+                Kind::RStopped,
+                Run,
+            ),
+            (
+                MakingReport,
+                None,
+                None,
+                "MultiQC: module failed",
+                Kind::Multiqc,
+                Continue,
+            ),
+            (
+                CountingSamples,
+                None,
+                None,
+                "unrecognized tool error",
+                Kind::Other,
+                Continue,
+            ),
+        ];
+        for (stage, sample, file, log, kind, action) in cases {
+            let issue = classify(stage, sample, file, log, false);
+            assert_eq!(issue.kind, kind, "{issue:?}");
+            assert!(issue.actions.contains(&action) && !issue.advice.is_empty());
+        }
+        let full = memory(true, None, Some(32_000_000_000), true);
+        assert!(full.actions.contains(&SmallerIndex) && full.message.contains("32 GB"));
+        let disk = disk(Some("next"), Some(2_000_000_000), Some(6_000_000_000));
+        assert!(disk.message.contains("2 GB") && disk.message.contains("6 GB"));
+        assert_eq!(restarted(7, 12, true).actions, [Continue]);
+        assert_eq!(
+            reference_folder("/scratch", "There is too little space.").actions,
+            [ChangeReferenceFolder]
+        );
+        assert_eq!(not_fastq("s", "s.fastq").kind, Kind::NotFastq);
+    }
+}

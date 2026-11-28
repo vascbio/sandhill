@@ -4,6 +4,7 @@
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -17,6 +18,7 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 
+use super::failure;
 use crate::quick::{download, install, record};
 
 const EBI: &str = "https://ftp.ebi.ac.uk/pub/databases/gencode";
@@ -224,12 +226,7 @@ pub(super) fn planned(
         && receipt(at)
             .is_ok_and(|saved| saved.reference == reference && matches_receipt(at, &saved));
     let ready = index_ready && files.iter().all(|file| file.ready);
-    let (build_bytes, build_seconds) = match (organism, index) {
-        (ReadsOrganism::Human, ReadsIndex::Small) => (4_700_000_000, 11),
-        (ReadsOrganism::Mouse, ReadsIndex::Small) => (3_000_000_000, 8),
-        (ReadsOrganism::Human, ReadsIndex::Full) => (22_000_000_000, 186),
-        (ReadsOrganism::Mouse, ReadsIndex::Full) => (22_000_000_000, 186),
-    };
+    let (build_bytes, build_seconds) = build_cost(organism, index);
     let note = match index {
         ReadsIndex::Small => {
             "The smaller index uses transcripts. Some look-alike genes may receive slightly more reads."
@@ -250,6 +247,14 @@ pub(super) fn planned(
         build_bytes: if index_ready { 0 } else { build_bytes },
         build_seconds: if index_ready { 0 } else { build_seconds },
         note: note.into(),
+    }
+}
+
+fn build_cost(organism: ReadsOrganism, index: ReadsIndex) -> (u64, u64) {
+    match (organism, index) {
+        (ReadsOrganism::Human, ReadsIndex::Small) => (4_700_000_000, 11),
+        (ReadsOrganism::Mouse, ReadsIndex::Small) => (3_000_000_000, 8),
+        (_, ReadsIndex::Full) => (22_000_000_000, 186),
     }
 }
 
@@ -571,7 +576,13 @@ fn prepare_with(
                 release,
                 "GENCODE reference",
                 reference.build_bytes.saturating_add(total),
-            )?;
+            )
+            .map_err(|err| {
+                failure::Reported(failure::reference_folder(
+                    &release.to_string_lossy(),
+                    &err.to_string(),
+                ))
+            })?;
         }
     }
     let agent = download::agent();
@@ -583,6 +594,22 @@ fn prepare_with(
                 bytes: done + bytes,
                 total_bytes: total,
             }))
+        })
+        .map_err(|error| {
+            if approved
+                && error.chain().any(|cause| {
+                    cause.downcast_ref::<io::Error>().is_some_and(|error| {
+                        error.kind() == io::ErrorKind::PermissionDenied
+                            || matches!(error.raw_os_error(), Some(libc::ENOSPC | libc::EDQUOT))
+                    })
+                })
+            {
+                return error.context(failure::Reported(failure::reference_folder(
+                    &release.to_string_lossy(),
+                    "Writing the download failed.",
+                )));
+            }
+            error
         })?;
         done += file.bytes;
     }
@@ -676,11 +703,50 @@ fn build_index(
         reference.reference.index.name(),
         threads
     );
-    ensure!(
-        command.status()?.success(),
-        "Salmon couldn't build the reference index. Open the job log for details."
-    );
+    let log = build.join("salmon-index.log");
+    let redirect = File::create(&log)?;
+    let status = command
+        .stdout(redirect.try_clone()?)
+        .stderr(redirect)
+        .status()
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied => anyhow::Error::new(error)
+                .context(failure::Reported(failure::missing_tool("Salmon"))),
+            _ => error.into(),
+        })?;
+    io::copy(&mut File::open(&log)?, &mut io::stdout().lock())?;
     check()?;
+    if !status.success() {
+        let text = failure::log_tail(&log);
+        if text.contains("No space left") || text.contains("Permission denied") {
+            return Err(failure::Reported(failure::reference_folder(
+                &reference.reference.folder,
+                "Writing the index failed.",
+            ))
+            .into());
+        }
+        if matches!(status.code(), Some(126 | 127)) {
+            return Err(failure::Reported(failure::missing_tool("Salmon")).into());
+        }
+        let issue = failure::classify(
+            sandhill_proto::ReadsStage::BuildingIndex,
+            None,
+            None,
+            &text,
+            status.signal() == Some(libc::SIGKILL),
+        );
+        if issue.kind == sandhill_proto::ReadsFailureKind::Memory {
+            return Err(failure::Reported(failure::memory(
+                true,
+                None,
+                crate::system::memory().map(|m| m.total),
+                reference.reference.index == ReadsIndex::Full,
+            ))
+            .into());
+        }
+        return Err(failure::Reported(issue)).context("Salmon couldn't build the reference index.");
+    }
+    fs::remove_file(log)?;
     Ok(())
 }
 
@@ -734,19 +800,62 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
             continue;
         };
         for release in releases.flatten().filter(|entry| managed(&entry.path())) {
-            for index in fs::read_dir(release.path())?.flatten() {
-                let path = index.path();
-                if let Ok(saved) = receipt(&path)
-                    && Path::new(&saved.reference.folder) == path
-                {
-                    let in_use = usage_lock(&path, false).is_err();
-                    entries.push(ReadsReferenceEntry {
-                        reference: saved.reference,
-                        built_on: saved.built_on,
-                        bytes: saved.bytes,
-                        in_use,
-                    });
-                }
+            let release = release.path();
+            let indexes: Vec<_> = fs::read_dir(&release)?
+                .flatten()
+                .filter_map(|index| {
+                    let path = index.path();
+                    let saved = receipt(&path).ok()?;
+                    (Path::new(&saved.reference.folder) == path).then_some((path, saved))
+                })
+                .collect();
+            let any = indexes.first().map(|(_, saved)| saved);
+            let shared = any
+                .and_then(|saved| owned_sources(&release, saved).ok())
+                .unwrap_or_default();
+            let source_bytes = shared
+                .iter()
+                .filter(|file| {
+                    file_size(&release.join("sources").join(&file.name)) == Some(file.bytes)
+                })
+                .map(|file| file.bytes)
+                .sum::<u64>();
+            let last = indexes.len() == 1;
+            for (path, saved) in indexes {
+                let in_use = usage_lock(&path, false).is_err();
+                let intact = matches_receipt(&path, &saved);
+                let bytes = bytes(&path).unwrap_or(saved.bytes);
+                let downloads_next_time = if last {
+                    saved.files.iter().map(|file| file.bytes).sum()
+                } else {
+                    saved
+                        .files
+                        .iter()
+                        .filter(|file| {
+                            file_size(&release.join("sources").join(&file.name)) != Some(file.bytes)
+                        })
+                        .map(|file| file.bytes)
+                        .sum()
+                };
+                let build_seconds = (pin(saved.reference.organism).release
+                    == saved.reference.release)
+                    .then(|| build_cost(saved.reference.organism, saved.reference.index).1);
+                entries.push(ReadsReferenceEntry {
+                    reference: saved.reference,
+                    built_on: saved.built_on,
+                    bytes,
+                    in_use,
+                    intact,
+                    source_bytes,
+                    removable_bytes: if last {
+                        bytes.saturating_add(source_bytes)
+                    } else {
+                        bytes
+                    },
+                    downloads_next_time,
+                    build_seconds,
+                    analyses: Vec::new(),
+                });
             }
         }
     }
@@ -755,6 +864,35 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
         folder: root(record)?.to_string_lossy().into_owned(),
         entries,
     })
+}
+
+fn owned_sources(release: &Path, receipt: &Receipt) -> Result<Vec<ReadsReferenceFile>> {
+    let source = release.join("sources");
+    if !source.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+        return Ok(Vec::new());
+    }
+    let reference = &receipt.reference;
+    let mut files = if pin(reference.organism).release == reference.release {
+        specification(
+            release.parent().context("The reference root has moved.")?,
+            reference.organism,
+            ReadsIndex::Full,
+            &reference.salmon_version,
+        )
+        .1
+    } else {
+        Vec::new()
+    };
+    for file in &receipt.files {
+        let mut path = Path::new(&file.name).components();
+        if matches!(path.next(), Some(Component::Normal(_)))
+            && path.next().is_none()
+            && !files.iter().any(|known| known.name == file.name)
+        {
+            files.push(file.clone());
+        }
+    }
+    Ok(files)
 }
 
 pub(crate) fn remove(record: &Path, reference: &ReadsReferenceUsed) -> Result<ReadsReferences> {
@@ -781,19 +919,10 @@ pub(crate) fn remove(record: &Path, reference: &ReadsReferenceUsed) -> Result<Re
         .flatten()
         .any(|entry| receipt(&entry.path()).is_ok())
     {
-        let pins = pin(reference.organism);
-        if pins.release == reference.release {
-            let (_, files) = specification(
-                release.parent().expect("reference root"),
-                reference.organism,
-                ReadsIndex::Full,
-                &reference.salmon_version,
-            );
-            for file in files {
-                let path = release.join("sources").join(&file.name);
-                if check_download(&path, &file, &|| Ok(()))? {
-                    fs::remove_file(path)?;
-                }
+        for file in owned_sources(release, &saved)? {
+            let path = release.join("sources").join(&file.name);
+            if check_download(&path, &file, &|| Ok(()))? {
+                fs::remove_file(path)?;
             }
         }
     }

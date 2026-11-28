@@ -9,7 +9,8 @@ use std::sync::LazyLock;
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    OWN_FOLDER, PlannedPackage, ReadsToolVersion, ReadsToolsPlan, ReadsToolsState, SetupStep,
+    OWN_FOLDER, PlannedPackage, ReadsToolDifference, ReadsToolVersion, ReadsToolsPlan,
+    ReadsToolsReview, ReadsToolsState, SetupStep,
 };
 use serde::Deserialize;
 
@@ -193,6 +194,13 @@ pub(super) fn versions(plan: &ReadsToolsPlan) -> Vec<ReadsToolVersion> {
         .collect()
 }
 
+pub(super) fn first_missing(environment: &Path) -> Option<&'static str> {
+    REQUESTED
+        .iter()
+        .find(|(_, _, bin)| !executable(&prefix(environment).join("bin").join(bin)))
+        .map(|(name, _, _)| *name)
+}
+
 pub(super) fn plan(environment: &Path) -> ReadsToolsPlan {
     let target = prefix(environment);
     let mut result = ReadsToolsPlan {
@@ -252,6 +260,156 @@ pub(super) fn plan(environment: &Path) -> ReadsToolsPlan {
         command: install_command(environment),
     });
     result
+}
+
+pub(crate) fn review(record_path: &Path) -> Result<ReadsToolsReview> {
+    let environment = environment()?;
+    let plan = plan(&environment);
+    let path = Path::new(&plan.folder);
+    let in_use = environment.is_dir() && lease(&environment, false, false).is_err();
+    let bytes = super::reference::bytes(path).unwrap_or(0);
+    let space = super::plan::tool_space(&environment, &plan).ok();
+    let mut problems = Vec::new();
+    match plan.state {
+        ReadsToolsState::Unsupported => {
+            problems.push("Read counting tools aren't offered on this device.".into())
+        }
+        ReadsToolsState::Ready => {}
+        _ => {
+            if in_use {
+                problems.push("A job is using or setting up the counting tools.".into());
+            }
+            if !can_install(&environment) {
+                problems
+                    .push("A different environment is using the sandhill-rnaseq folder.".into());
+            }
+            if let Some(disk) = &space {
+                if !disk.enough {
+                    problems.push(format!(
+                        "The tools need {}. This disk has {} free and Sandhill keeps {} free.",
+                        super::plan::size(disk.needed_bytes),
+                        super::plan::size(disk.free_bytes),
+                        super::plan::size(disk.reserve_bytes)
+                    ));
+                }
+            } else {
+                problems.push("Sandhill couldn't check free space for the counting tools.".into());
+            }
+        }
+    }
+    let installed = if !in_use && owned_directory(&environment) {
+        record::load(record_path)?
+            .into_iter()
+            .find(|item| {
+                item.kind == record::READS_ENV
+                    && item.place == plan.folder
+                    && record::directory_identity(path).as_ref() == Some(&item.version)
+            })
+            .as_ref()
+            .map(record::key)
+    } else {
+        None
+    };
+    let differences = MANIFEST
+        .platforms
+        .get(platform())
+        .filter(|_| plan.state == ReadsToolsState::NeedsRepair)
+        .map(|pins| differences(path, pins))
+        .unwrap_or_default();
+    let pinned_packages = MANIFEST
+        .platforms
+        .get(platform())
+        .into_iter()
+        .flat_map(|pins| &pins.packages)
+        .map(|archive| {
+            let (channel, name, version, build) = package(archive);
+            PlannedPackage {
+                name: name.into(),
+                spec: format!("{name}={version}={build}"),
+                source: channel.into(),
+                version: Some(version.into()),
+            }
+        })
+        .collect();
+    Ok(ReadsToolsReview {
+        plan,
+        review: None,
+        space,
+        bytes,
+        in_use,
+        installed,
+        pinned_packages,
+        differences,
+        problems,
+    })
+}
+
+fn differences(path: &Path, pins: &Pins) -> Vec<ReadsToolDifference> {
+    let expected = builds(pins);
+    let mut existing = record::conda_builds(path).unwrap_or_default();
+    let spec = |(version, build): (String, String)| format!("{version}={build}");
+    let mut notes: Vec<_> = expected
+        .into_iter()
+        .filter_map(|(name, pin)| {
+            let installed = existing.remove(&name);
+            if installed.as_ref() == Some(&pin) {
+                return None;
+            }
+            Some(ReadsToolDifference {
+                name,
+                expected: Some(spec(pin)),
+                installed: installed.map(spec),
+            })
+        })
+        .collect();
+    notes.extend(
+        existing
+            .into_iter()
+            .map(|(name, found)| ReadsToolDifference {
+                name,
+                expected: None,
+                installed: Some(spec(found)),
+            }),
+    );
+    if let Some(name) = REQUESTED
+        .iter()
+        .find(|(_, _, bin)| !executable(&path.join("bin").join(bin)))
+    {
+        notes.push(ReadsToolDifference {
+            name: name.2.into(),
+            expected: Some("An executable program".into()),
+            installed: None,
+        });
+    }
+    notes
+}
+
+pub(in crate::quick) fn standalone_install(
+    record_path: &Path,
+    reviewed: &ReadsToolsPlan,
+) -> Result<()> {
+    let environment = environment()?;
+    let current = plan(&environment);
+    ensure!(
+        current.state == ReadsToolsState::Ready
+            || (current.folder == reviewed.folder
+                && current.packages == reviewed.packages
+                && current.download_bytes <= reviewed.download_bytes
+                && (current.state != ReadsToolsState::NeedsRepair
+                    || reviewed.state == ReadsToolsState::NeedsRepair)),
+        "The tools have changed. Review the setup again."
+    );
+    let _lease = ensure_installed(&environment, record_path, true, || {
+        let space = super::plan::tool_space(&environment, &current)?;
+        ensure!(
+            space.enough,
+            "There is too little free space for the counting tools."
+        );
+        println!("Setting up sandhill-rnaseq.");
+        Ok(())
+    })?;
+    println!("Ready for counting reads.");
+    Ok(())
 }
 
 fn own_path(path: &Path) -> bool {

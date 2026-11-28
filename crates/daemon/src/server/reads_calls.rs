@@ -2,7 +2,12 @@
 
 use super::*;
 use crate::quick::reads::{self, plan, reference, run};
-use sandhill_proto::{ReadsOptions, ReadsSelection, TerminalInfo};
+use sandhill_proto::{
+    ReadsCheckDecision, ReadsIndex, ReadsOptions, ReadsReferenceAnalysis, ReadsReferences,
+    ReadsSelection, ReadsToolsState, TerminalInfo,
+};
+
+const READS_TOOLS_JOB: &str = "Make or repair sandhill-rnaseq";
 
 impl Daemon {
     pub(super) async fn find_reads(&self, folder: String) -> Result<Value> {
@@ -48,7 +53,12 @@ impl Daemon {
         Ok(serde_json::to_value(result)?)
     }
 
-    pub(super) async fn plan_reads(&self, project: String, options: ReadsOptions) -> Result<Value> {
+    pub(super) async fn plan_reads(
+        &self,
+        project: String,
+        options: ReadsOptions,
+        smaller: bool,
+    ) -> Result<Value> {
         let project = self
             .reads_project(&project, "review the read count")
             .await?;
@@ -62,6 +72,7 @@ impl Daemon {
                     &crate::quick::guided::read(&project)?,
                     &record,
                     options,
+                    smaller,
                 )
             }
         })
@@ -111,6 +122,7 @@ impl Daemon {
                     &crate::quick::guided::read(&project)?,
                     &record,
                     approved.options.clone(),
+                    approved.reference.reference.index == ReadsIndex::Small,
                 )?;
                 if !current.problems.is_empty() {
                     bail!("{}", current.problems.join("\n"));
@@ -150,7 +162,53 @@ impl Daemon {
         self.launch_reads(project).await
     }
 
+    pub(super) async fn resolve_reads_check(
+        &self,
+        project: String,
+        sample: String,
+        decision: ReadsCheckDecision,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "answer the quick check")
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        if self.reads_terminal(&project).is_some_and(|job| job.running) {
+            bail!("Wait for the quick check to finish.");
+        }
+        let resume = blocking({
+            let project = project.clone();
+            move || run::resolve_check(&project, &sample, decision)
+        })
+        .await?;
+        if resume {
+            self.launch_reads(project).await
+        } else {
+            Ok(serde_json::to_value(self.reads_state_at(&project).await?)?)
+        }
+    }
+
+    pub(super) async fn leave_out_failed_read(
+        &self,
+        project: String,
+        sample: String,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "leave out the failed sample")
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        if self.reads_terminal(&project).is_some_and(|job| job.running) {
+            bail!("Wait for counting to finish before leaving a sample out.");
+        }
+        blocking({
+            let project = project.clone();
+            move || run::leave_out_failed(&project, &sample)
+        })
+        .await?;
+        Ok(serde_json::to_value(self.reads_state_at(&project).await?)?)
+    }
+
     async fn launch_reads(&self, project: PathBuf) -> Result<Value> {
+        self.reads_cleanup_reviews.lock().unwrap().remove(&project);
         let executable = self.options.executable.clone();
         let record = self.install_record();
         let launch = blocking({
@@ -183,12 +241,7 @@ impl Daemon {
         self.terminals
             .list()
             .into_iter()
-            .filter(|job| {
-                job.kind == TERMINAL_JOB
-                    && job.project.as_deref() == Some(path)
-                    && job.title == run::TITLE
-                    && job.job.is_none()
-            })
+            .filter(|job| reads_job(job) && job.project.as_deref() == Some(path))
             .max_by_key(|job| (job.running, job.started_ms))
     }
 
@@ -209,34 +262,151 @@ impl Daemon {
         Ok(serde_json::to_value(self.reads_state_at(&project).await?)?)
     }
 
-    pub(super) async fn clean_reads(&self, project: String) -> Result<Value> {
+    pub(super) async fn plan_clean_reads(&self, project: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "review unfinished read work")
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        if self.reads_terminal(&project).is_some_and(|job| job.running) {
+            bail!("Wait for the counting job to stop before cleaning up.");
+        }
+        let mut plan = blocking({
+            let project = project.clone();
+            move || run::plan_cleanup(&project)
+        })
+        .await?;
+        plan.review = Some(uuid::Uuid::new_v4().simple().to_string());
+        self.reads_cleanup_reviews
+            .lock()
+            .unwrap()
+            .insert(project, plan.clone());
+        Ok(serde_json::to_value(plan)?)
+    }
+
+    pub(super) async fn clean_reads(
+        &self,
+        project: String,
+        review: Option<String>,
+    ) -> Result<Value> {
         let project = self
             .reads_project(&project, "clean unfinished read work")
             .await?;
         let _gate = self.reads_gate.lock().await;
+        let plan = {
+            let mut reviews = self.reads_cleanup_reviews.lock().unwrap();
+            let approved = review.as_ref().is_some_and(|token| {
+                reviews.get(&project).and_then(|plan| plan.review.as_ref()) == Some(token)
+            });
+            anyhow::ensure!(approved, "Review what Clean Up will remove first.");
+            let mut plan = reviews
+                .remove(&project)
+                .expect("the approved cleanup review");
+            plan.review = None;
+            plan
+        };
         blocking({
             let project = project.clone();
-            move || run::clean(&project)
+            move || run::clean(&project, &plan)
         })
         .await?;
         Ok(serde_json::to_value(self.reads_state_at(&project).await?)?)
     }
 
+    pub(super) async fn read_quality(&self, project: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "read the quality measurements")
+            .await?;
+        blocking(move || Ok(serde_json::to_value(run::read_quality(&project)?)?)).await
+    }
+
+    pub(super) async fn reads_notices(&self, after_ms: i64) -> Result<Value> {
+        let mut notices: Vec<_> = self
+            .terminals
+            .list()
+            .iter()
+            .filter(|job| reads_job(job))
+            .filter_map(|job| self.terminals.reads_notice(job, after_ms))
+            .collect();
+        notices.sort_by(|a, b| (a.ended_ms, &a.terminal).cmp(&(b.ended_ms, &b.terminal)));
+        Ok(serde_json::to_value(notices)?)
+    }
+
+    pub(super) async fn plan_reads_tools(&self) -> Result<Value> {
+        let _gate = self.reads_gate.lock().await;
+        let record = self.install_record();
+        let mut state = blocking(move || reads::tools::review(&record)).await?;
+        if !state.in_use
+            && self
+                .terminals
+                .list()
+                .iter()
+                .any(|job| job.running && uses_reads_tools(job))
+        {
+            state.in_use = true;
+            state.installed = None;
+            if state.plan.state != ReadsToolsState::Ready {
+                state
+                    .problems
+                    .push("A job is setting up or using the counting tools.".into());
+            }
+        }
+        let review = if state.problems.is_empty()
+            && matches!(
+                state.plan.state,
+                ReadsToolsState::NotInstalled | ReadsToolsState::NeedsRepair
+            ) {
+            let review = uuid::Uuid::new_v4().simple().to_string();
+            state.review = Some(review.clone());
+            Some((review, state.plan.clone()))
+        } else {
+            None
+        };
+        *self.reads_tools_review.lock().unwrap() = review;
+        Ok(serde_json::to_value(state)?)
+    }
+
+    pub(super) async fn run_reads_tools(&self, review: String) -> Result<Value> {
+        let _gate = self.reads_gate.lock().await;
+        if self
+            .terminals
+            .list()
+            .iter()
+            .any(|job| job.running && uses_reads_tools(job))
+        {
+            bail!("A job is already using or setting up the counting tools.");
+        }
+        let (_, plan) = self
+            .reads_tools_review
+            .lock()
+            .unwrap()
+            .take()
+            .filter(|(token, _)| token == &review)
+            .context("Review the counting tools before making changes.")?;
+        let executable = self.options.executable.clone();
+        let record = self.install_record();
+        self.quick_job(move |log| {
+            crate::quick::install::launch(
+                &executable,
+                &record,
+                crate::quick::install::Job::ReadsTools(plan),
+                log,
+                READS_TOOLS_JOB,
+            )
+        })
+        .await
+    }
+
     pub(super) async fn list_reads_references(&self) -> Result<Value> {
         let record = self.install_record();
-        blocking(move || Ok(serde_json::to_value(reference::list(&record)?)?)).await
+        let list = blocking(move || reference::list(&record)).await?;
+        self.with_reads_usage(list).await
     }
 
     pub(super) async fn set_reads_reference_folder(&self, folder: Option<String>) -> Result<Value> {
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
-        blocking(move || {
-            Ok(serde_json::to_value(reference::set_root(
-                &record,
-                folder.as_deref(),
-            )?)?)
-        })
-        .await
+        let list = blocking(move || reference::set_root(&record, folder.as_deref())).await?;
+        self.with_reads_usage(list).await
     }
 
     pub(super) async fn remove_reads_reference(
@@ -245,10 +415,72 @@ impl Daemon {
     ) -> Result<Value> {
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
+        let active = self.active_read_projects();
+        let list = blocking(move || {
+            if active
+                .iter()
+                .any(|path| run::approved_reference(path).as_ref() == Some(&reference))
+            {
+                bail!("A reads job is using this reference.");
+            }
+            reference::remove(&record, &reference)
+        })
+        .await?;
+        self.with_reads_usage(list).await
+    }
+
+    fn active_read_projects(&self) -> std::collections::BTreeSet<PathBuf> {
+        self.terminals
+            .list()
+            .into_iter()
+            .filter(|job| job.running && reads_job(job))
+            .filter_map(|job| job.project.map(PathBuf::from))
+            .collect()
+    }
+
+    async fn with_reads_usage(&self, mut list: ReadsReferences) -> Result<Value> {
+        if list.entries.is_empty() {
+            return Ok(serde_json::to_value(list)?);
+        }
+        let active = self.active_read_projects();
+        let journal = self.journal.clone();
         blocking(move || {
-            Ok(serde_json::to_value(reference::remove(
-                &record, &reference,
-            )?)?)
+            let mut projects = active.clone();
+            projects.extend(
+                journal
+                    .recent_projects()?
+                    .into_iter()
+                    .map(|(path, _)| PathBuf::from(path)),
+            );
+            projects.extend(
+                projects::trust::list(&journal)?
+                    .into_iter()
+                    .map(|folder| PathBuf::from(folder.path)),
+            );
+            for path in projects {
+                let Ok(analysis) = crate::quick::guided::read(&path) else {
+                    continue;
+                };
+                let counting = active.contains(&path);
+                let current = counting.then(|| run::approved_reference(&path)).flatten();
+                let stored = analysis.reads.and_then(|reads| reads.reference);
+                let Some(reference) = current.or(stored) else {
+                    continue;
+                };
+                if let Some(entry) = list
+                    .entries
+                    .iter_mut()
+                    .find(|entry| entry.reference == reference)
+                {
+                    entry.in_use |= counting;
+                    entry.analyses.push(ReadsReferenceAnalysis {
+                        project: path.to_string_lossy().into_owned(),
+                        name: analysis.name,
+                        counting,
+                    });
+                }
+            }
+            Ok(serde_json::to_value(list)?)
         })
         .await
     }
@@ -258,4 +490,12 @@ impl Daemon {
         self.trusted(vec![path.clone()], action).await?;
         Ok(path)
     }
+}
+
+fn reads_job(job: &TerminalInfo) -> bool {
+    job.kind == TERMINAL_JOB && job.title == run::TITLE && job.job.is_none()
+}
+
+fn uses_reads_tools(job: &TerminalInfo) -> bool {
+    reads_job(job) || job.kind == TERMINAL_JOB && job.title == READS_TOOLS_JOB
 }

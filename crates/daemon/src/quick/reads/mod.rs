@@ -1,10 +1,13 @@
 //! Bulk RNA-seq from FASTQ files. The daemon owns the review and the record;
 //! a job owns the work so that it outlives a connection or daemon restart.
 
+mod check;
+mod failure;
 pub(crate) mod find;
 pub(crate) mod plan;
 pub(crate) mod reference;
 pub mod run;
+pub(super) mod summary;
 pub(crate) mod tools;
 
 use std::collections::HashMap;
@@ -61,8 +64,9 @@ pub(crate) fn save_selection(
         .reads
         .as_mut()
         .context("This analysis doesn't start from FASTQ.")?;
+    let replace = run::has_work(project) && run::can_edit_selection(project)?;
     ensure!(
-        reads.reference.is_none() && !run::has_work(project),
+        replace || (reads.reference.is_none() && !run::has_work(project)),
         "The samples are fixed after counting starts."
     );
     find::validate(&mut selection)?;
@@ -77,6 +81,10 @@ pub(crate) fn save_selection(
     let old = std::mem::replace(&mut analysis.inputs, linked);
     let organism = selection.organism;
     reads.selection = selection;
+    if replace {
+        reads.reference = None;
+        reads.tools.clear();
+    }
     if let Err(error) = guided::save_record(project, &analysis) {
         let _ = crate::files::write_atomic(&sheet, &former);
         for input in analysis.inputs {
@@ -90,6 +98,9 @@ pub(crate) fn save_selection(
         if let Ok(Some(path)) = guided::input_link(project, &input) {
             let _ = fs::remove_file(path);
         }
+    }
+    if replace {
+        run::reset_selection(project)?;
     }
     let mut card = folder::card(project)?;
     card.organism = Some(sandhill_proto::Known::found(organism.name().to_owned()));

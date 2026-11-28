@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PlannedPackage, SetupStep};
+use crate::{GuidedFigure, GuidedLeftOut, GuidedOutcome, PlannedPackage, SetupStep};
 
 pub const READS_COUNTS: &str = "results/reads/gene_counts.tsv";
 pub const READS_SHEET: &str = "data/reads.csv";
@@ -162,6 +162,27 @@ pub struct ReadsReferenceEntry {
     pub built_on: String,
     pub bytes: u64,
     pub in_use: bool,
+    #[serde(default)]
+    pub intact: bool,
+    /// Checked downloads, shared by all indexes of this release here.
+    #[serde(default)]
+    pub source_bytes: u64,
+    /// Bytes removed by confirming this row, including sources if it is the last index.
+    #[serde(default)]
+    pub removable_bytes: u64,
+    #[serde(default)]
+    pub downloads_next_time: u64,
+    #[serde(default)]
+    pub build_seconds: Option<u64>,
+    #[serde(default)]
+    pub analyses: Vec<ReadsReferenceAnalysis>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsReferenceAnalysis {
+    pub project: String,
+    pub name: String,
+    pub counting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,6 +228,27 @@ pub struct ReadsToolsPlan {
     pub download_bytes: u64,
     pub installed_bytes: u64,
     pub steps: Vec<SetupStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsToolsReview {
+    pub plan: ReadsToolsPlan,
+    pub review: Option<String>,
+    pub space: Option<ReadsSpace>,
+    pub bytes: u64,
+    pub in_use: bool,
+    /// Present only for an installation that can be removed with RemoveInstalled.
+    pub installed: Option<crate::InstalledKey>,
+    pub pinned_packages: Vec<PlannedPackage>,
+    pub differences: Vec<ReadsToolDifference>,
+    pub problems: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsToolDifference {
+    pub name: String,
+    pub expected: Option<String>,
+    pub installed: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -292,4 +334,197 @@ pub struct ReadsRunState {
     pub multiqc_report: Option<String>,
     pub can_continue: bool,
     pub temporary_bytes: u64,
+    #[serde(default)]
+    pub quick_check: ReadsQuickCheck,
+    #[serde(default)]
+    pub failures: Vec<ReadsFailure>,
+    /// Samples that can be assigned to groups now. After counting, these
+    /// are the columns in the published count table.
+    #[serde(default)]
+    pub assignment_samples: Vec<String>,
+    /// When true, save group names normally and wait to check the counts.
+    #[serde(default)]
+    pub assignments_wait_for_counts: bool,
+    /// This attempt published counts for the samples that finished.
+    #[serde(default)]
+    pub partial: bool,
+    #[serde(default)]
+    pub left_out: Vec<GuidedLeftOut>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsCheckStage {
+    #[default]
+    Waiting,
+    Checking,
+    Paused,
+    Checked,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ReadsQuickCheck {
+    pub stage: ReadsCheckStage,
+    pub sample: Option<String>,
+    pub samples: Vec<ReadsCheckedSample>,
+    pub problems: Vec<ReadsFailure>,
+    pub checksums: Vec<ReadsChecksumList>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsCheckedSample {
+    pub sample: String,
+    /// Read pairs for paired-end inputs, reads for single-end inputs.
+    pub examined: u64,
+    pub percent_counted: f64,
+    pub library_type: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsChecksumList {
+    pub file: String,
+    pub matched_files: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsCheckDecision {
+    LeaveOut,
+    GoOn,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsFailureKind {
+    Memory,
+    Disk,
+    DamagedFastq,
+    PairMismatch,
+    NotFastq,
+    MissingFastq,
+    InputChanged,
+    MissingTool,
+    Network,
+    Checksum,
+    ReferenceFolder,
+    LowMapping,
+    LibraryType,
+    Restarted,
+    RStopped,
+    Multiqc,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsAction {
+    SmallerIndex,
+    OtherDevice,
+    FreeSpace,
+    Continue,
+    ReplaceFastq,
+    LeaveOut,
+    ChooseFiles,
+    RepairTools,
+    TryAgain,
+    ChangeReferenceFolder,
+    ChangeOrganism,
+    GoOn,
+    Run,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsFailure {
+    pub kind: ReadsFailureKind,
+    pub sample: Option<String>,
+    pub file: Option<String>,
+    pub message: String,
+    pub advice: String,
+    pub actions: Vec<ReadsAction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsCleanupPlan {
+    pub review: Option<String>,
+    pub items: Vec<ReadsCleanupItem>,
+    pub bytes: u64,
+    pub keeps: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsCleanupItem {
+    pub sample: String,
+    pub path: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsQuality {
+    pub summary: String,
+    pub samples: Vec<ReadsQualitySample>,
+    pub median_reads: Option<f64>,
+    pub median_percent_counted: Option<f64>,
+    pub warning_count: usize,
+    pub checks: Vec<ReadsQualityCheck>,
+    /// Project-relative paths, suitable for the table and figure viewers.
+    pub table: String,
+    pub figures: Vec<GuidedFigure>,
+    pub figure_notes: Vec<String>,
+    pub multiqc_report: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReadsQualitySample {
+    pub sample: String,
+    pub paired: bool,
+    /// Input, retained and mapped fragments, in pairs for paired-end samples.
+    pub reads: Option<u64>,
+    pub kept: Option<u64>,
+    pub counted: Option<u64>,
+    pub percent_kept: Option<f64>,
+    pub percent_counted: Option<f64>,
+    pub library_type: Option<String>,
+    pub library_type_label: Option<String>,
+    pub percent_duplicated: Option<f64>,
+    pub percent_ribosomal: Option<f64>,
+    pub percent_mitochondrial: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsQualityCheckKind {
+    Counted,
+    ReadDepth,
+    LibraryType,
+    Ribosomal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsQualityCheck {
+    pub kind: ReadsQualityCheckKind,
+    pub outcome: GuidedOutcome,
+    pub sample: Option<String>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsNoticeKind {
+    Ready,
+    Partial,
+    Stopped,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadsNotice {
+    pub terminal: String,
+    pub project: String,
+    pub ended_ms: i64,
+    pub kind: ReadsNoticeKind,
+    pub title: String,
+    pub body: String,
+    pub completed_samples: usize,
+    pub total_samples: usize,
+    pub elapsed_seconds: u64,
 }

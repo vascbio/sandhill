@@ -134,6 +134,26 @@ pub(crate) fn cores() -> u32 {
     u32::try_from(n).ok().filter(|&n| n > 0).unwrap_or(1)
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn boot_time() -> Option<u64> {
+    std::fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("btime ")?.parse().ok())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn boot_time() -> Option<u64> {
+    let bytes = sysctl_bytes("kern.boottime")?;
+    let seconds = libc::time_t::from_ne_bytes(
+        bytes
+            .get(..std::mem::size_of::<libc::time_t>())?
+            .try_into()
+            .ok()?,
+    );
+    u64::try_from(seconds).ok()
+}
+
 // The statvfs fields are u64 on Linux but u32 on macOS.
 #[allow(clippy::unnecessary_cast)]
 pub(crate) fn disk(path: &Path) -> Option<DiskStats> {

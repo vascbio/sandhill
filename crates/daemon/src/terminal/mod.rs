@@ -668,6 +668,25 @@ impl Terminals {
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
+    pub(crate) fn reads_notice(
+        &self,
+        job: &TerminalInfo,
+        after_ms: i64,
+    ) -> Option<sandhill_proto::ReadsNotice> {
+        let ended_ms = job.exit.as_ref()?.ended_ms;
+        if ended_ms <= after_ms {
+            return None;
+        }
+        let paths = self.paths(&job.id).ok()?;
+        let mut notice: sandhill_proto::ReadsNotice =
+            read_json(&paths.dir().join(crate::quick::reads::run::OUTCOME))?;
+        if notice.terminal != job.id || job.project.as_deref() != Some(notice.project.as_str()) {
+            return None;
+        }
+        notice.ended_ms = ended_ms;
+        Some(notice)
+    }
+
     /// Sends input, a resize or a hangup to a running terminal.
     pub async fn send(&self, id: &str, message: ToHost) -> Result<()> {
         let paths = self.paths(id)?;

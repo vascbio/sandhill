@@ -99,6 +99,8 @@ pub struct Daemon {
     guided_runtime_review: Mutex<Option<sandhill_proto::RuntimePlan>>,
     scsa_download_reviews: Mutex<HashSet<PathBuf>>,
     reads_reviews: Mutex<HashMap<PathBuf, sandhill_proto::ReadsPlan>>,
+    reads_cleanup_reviews: Mutex<HashMap<PathBuf, sandhill_proto::ReadsCleanupPlan>>,
+    reads_tools_review: Mutex<Option<(String, sandhill_proto::ReadsToolsPlan)>>,
     reads_gate: tokio::sync::Mutex<()>,
     pathway_download_reviews: Mutex<HashSet<(PathBuf, sandhill_proto::ScPathwayLibrary)>>,
     pub(crate) maintenance: AtomicBool,
@@ -178,6 +180,8 @@ impl Daemon {
             guided_runtime_review: Mutex::default(),
             scsa_download_reviews: Mutex::default(),
             reads_reviews: Mutex::default(),
+            reads_cleanup_reviews: Mutex::default(),
+            reads_tools_review: Mutex::default(),
             reads_gate: tokio::sync::Mutex::new(()),
             pathway_download_reviews: Mutex::default(),
             next_connection: AtomicU64::new(1),
@@ -436,7 +440,12 @@ impl Daemon {
                 selection,
             } => self.create_reads(parent, name, selection).await?,
             Call::SaveReads { project, selection } => self.save_reads(project, selection).await?,
-            Call::PlanReads { project, options } => self.plan_reads(project, options).await?,
+            Call::PlanReads { project, options } => {
+                self.plan_reads(project, options, false).await?
+            }
+            Call::PlanReadsSmallerIndex { project } => {
+                self.plan_reads(project, Default::default(), true).await?
+            }
             Call::StartReads {
                 project,
                 review,
@@ -446,9 +455,22 @@ impl Daemon {
                     .await?
             }
             Call::ContinueReads { project } => self.continue_reads(project).await?,
+            Call::ResolveReadsCheck {
+                project,
+                sample,
+                decision,
+            } => self.resolve_reads_check(project, sample, decision).await?,
+            Call::LeaveOutFailedRead { project, sample } => {
+                self.leave_out_failed_read(project, sample).await?
+            }
             Call::ReadsState { project } => self.reads_state(project).await?,
             Call::StopReads { project } => self.stop_reads(project).await?,
-            Call::CleanReads { project } => self.clean_reads(project).await?,
+            Call::PlanCleanReads { project } => self.plan_clean_reads(project).await?,
+            Call::CleanReads { project, review } => self.clean_reads(project, review).await?,
+            Call::ReadQuality { project } => self.read_quality(project).await?,
+            Call::ReadsNotices { after_ms } => self.reads_notices(after_ms).await?,
+            Call::PlanReadsTools => self.plan_reads_tools().await?,
+            Call::RunReadsTools { review } => self.run_reads_tools(review).await?,
             Call::ListReadsReferences => self.list_reads_references().await?,
             Call::SetReadsReferenceFolder { folder } => {
                 self.set_reads_reference_folder(folder).await?
