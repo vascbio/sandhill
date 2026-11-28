@@ -29,8 +29,9 @@ pub const LOGIN_NODE: &str = "This looks like a cluster’s login node. Most clu
 pub const LOGIN_TICK: &str = "I’m allowed to run this here";
 pub const SMALL_INDEX_MAC: &str = "This Mac has 16 GB, so Sandhill uses the smaller index. A few genes with close look-alikes can get slightly more reads.";
 
-/// The GENCODE release a reference uses, as people name it: "GENCODE 50",
-/// "GENCODE M39".
+/// The release a reference uses, as people name it: "GENCODE 50",
+/// "GENCODE M39", "Ensembl 116"; a person's own reference by its short
+/// fingerprint ("SHA-256 1a2b3c4d5e6f").
 pub fn release_name(reference: &ReadsReferenceUsed) -> String {
     if matches!(reference.origin, ReadsReferenceOrigin::Files { .. }) {
         return reference.release.clone();
@@ -57,6 +58,66 @@ fn reference_name(reference: &ReadsReferenceUsed) -> String {
         capitalized(reference.organism_name())
     } else {
         reference.organism_name().to_owned()
+    }
+}
+
+/// The organism a reference is for, in a sentence: "human", "zebrafish",
+/// or a person's own reference's name as they wrote it.
+pub fn organism_of(reference: &ReadsReferenceUsed) -> String {
+    match &reference.origin {
+        ReadsReferenceOrigin::Gencode => reference.organism.name().into(),
+        ReadsReferenceOrigin::Ensembl { name, .. } => lower_first(name),
+        ReadsReferenceOrigin::Files { name, .. } => name.clone(),
+    }
+}
+
+/// "Human reference GENCODE 50", "Zebrafish reference Ensembl 116",
+/// "Tiny reference reference SHA-256 1a2b3c4d5e6f", as the single-cell
+/// pages name it too.
+pub fn reference_label(reference: &ReadsReferenceUsed) -> String {
+    format!(
+        "{} reference {}",
+        reference_name(reference),
+        release_name(reference)
+    )
+}
+
+/// "the human reference (GENCODE 50)", "your reference (Tiny reference)".
+pub fn reference_phrase(reference: &ReadsReferenceUsed) -> String {
+    match &reference.origin {
+        ReadsReferenceOrigin::Files { name, .. } => format!("your reference ({name})"),
+        _ => format!(
+            "the {} reference ({})",
+            organism_of(reference),
+            release_name(reference)
+        ),
+    }
+}
+
+/// Where the reference's files come from, as the download lines say it.
+pub fn source_words(reference: &ReadsReferenceUsed) -> (&'static str, &'static str) {
+    match &reference.origin {
+        ReadsReferenceOrigin::Gencode => ("GENCODE (ftp.ebi.ac.uk)", "GENCODE’s checksums"),
+        ReadsReferenceOrigin::Ensembl { .. } => {
+            ("Ensembl (ftp.ensembl.org)", "Sandhill’s pinned checksums")
+        }
+        ReadsReferenceOrigin::Files { .. } => ("your files", "their own checks"),
+    }
+}
+
+pub fn lower_first(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}", first.to_lowercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+pub fn capital_first(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+        None => String::new(),
     }
 }
 
@@ -368,14 +429,11 @@ pub fn will_happen(
     }
     let tools = plan.tools.state != ReadsToolsState::Ready;
     let reference = !plan.reference.ready;
-    let organism = plan.reference.reference.organism.name();
-    let release = release_name(&plan.reference.reference);
+    let phrase = reference_phrase(&plan.reference.reference);
     let first = match (tools, reference) {
-        (true, true) => Some(format!(
-            "the tools (sandhill-rnaseq) and the {organism} reference ({release})"
-        )),
+        (true, true) => Some(format!("the tools (sandhill-rnaseq) and {phrase}")),
         (true, false) => Some("the tools (sandhill-rnaseq)".to_string()),
-        (false, true) => Some(format!("the {organism} reference ({release})")),
+        (false, true) => Some(phrase),
         (false, false) => None,
     };
     if let Some(first) = first {
@@ -621,7 +679,8 @@ fn list_and(items: &[String]) -> String {
     }
 }
 
-/// "Human, GENCODE 50 (GRCh38.p14)".
+/// "Human, GENCODE 50 (GRCh38.p14)", "Zebrafish, Ensembl 116 (GRCz11)",
+/// "Tiny reference · Your files".
 pub fn reference_title(reference: &ReadsReferenceUsed) -> String {
     if matches!(reference.origin, ReadsReferenceOrigin::Files { .. }) {
         return format!("{} · Your files", reference_name(reference));
@@ -639,10 +698,9 @@ pub fn reference_lines(plan: &ReadsPlan, built_on: Option<&str>) -> Vec<String> 
     let r = &plan.reference;
     let used = &r.reference;
     if r.ready {
-        let organism_title = reference_name(used);
         return vec![format!(
-            "{organism_title} reference {}: ready{} ({}), in {}.",
-            release_name(used),
+            "{}: ready{} ({}), in {}.",
+            reference_label(used),
             built_on.map(|d| format!(", built {d}")).unwrap_or_default(),
             index_words(used.index),
             parent_folder(&used.folder)
@@ -677,11 +735,27 @@ pub fn reference_lines(plan: &ReadsPlan, built_on: Option<&str>) -> Vec<String> 
             ),
         ];
     }
-    let mut lines = vec![format!(
-        "{}: the genome, the transcripts and the annotation, {} from GENCODE (ftp.ebi.ac.uk), checked against GENCODE’s checksums.",
-        reference_title(used),
-        decimal_size(r.download_bytes)
-    )];
+    let mut lines = vec![match &used.origin {
+        ReadsReferenceOrigin::Gencode => format!(
+            "{}: the genome, the transcripts and the annotation, {} from GENCODE (ftp.ebi.ac.uk), checked against GENCODE’s checksums.",
+            reference_title(used),
+            decimal_size(r.download_bytes)
+        ),
+        ReadsReferenceOrigin::Ensembl { .. } => format!(
+            "{}: {}, {} from Ensembl (ftp.ensembl.org), checked against Sandhill’s pinned checksums.",
+            reference_title(used),
+            parts_named(&r.files),
+            decimal_size(r.download_bytes)
+        ),
+        ReadsReferenceOrigin::Files { name, .. } => format!(
+            "Your reference {name}: Sandhill copies {}, {}, into its reference folder and checks them.",
+            parts_named(&r.files),
+            decimal_size(r.copy_bytes)
+        ),
+    }];
+    if matches!(used.origin, ReadsReferenceOrigin::Files { .. }) && !r.note.is_empty() {
+        lines.push(r.note.clone());
+    }
     let build = about(r.build_seconds);
     lines.push(match used.index {
         ReadsIndex::Full => format!(
@@ -695,6 +769,28 @@ pub fn reference_lines(plan: &ReadsPlan, built_on: Option<&str>) -> Vec<String> 
         ReadsIndex::SingleCell => unreachable!("single-cell reference is handled above"),
     });
     lines
+}
+
+/// The parts a reference's files hold, in a sentence: "the genome, the
+/// transcripts and the annotation", "the transcripts and the annotation".
+fn parts_named(files: &[sandhill_proto::ReadsReferenceFile]) -> String {
+    use sandhill_proto::ReadsReferenceRole as Role;
+    let has = |role| files.iter().any(|f| f.role == Some(role));
+    let mut parts = Vec::new();
+    if has(Role::Genome) {
+        parts.push("the genome".to_string());
+    }
+    if has(Role::Transcripts) {
+        parts.push("the transcripts".to_string());
+    }
+    if has(Role::Annotation) {
+        parts.push("the annotation".to_string());
+    }
+    match parts.as_slice() {
+        [] => "the reference's files".into(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 /// "full index" or "smaller index", as the reference line says it.
@@ -1139,15 +1235,14 @@ pub fn reference_ready(
     built_on: Option<&str>,
     today: &str,
 ) -> String {
-    let organism = reference_name(reference);
     let built = match built_on {
         Some(day) if day == today => ", built today".to_string(),
         Some(day) => format!(", built {day}"),
         None => String::new(),
     };
     format!(
-        "{organism} reference {}: ready{built} ({}).",
-        release_name(reference),
+        "{}: ready{built} ({}).",
+        reference_label(reference),
         index_words(reference.index)
     )
 }
@@ -1415,4 +1510,81 @@ pub fn symbols_wait(selection: &ReadsSelection) -> String {
         Some(sandhill_proto::ReadsReferenceInput::Files { .. }) => "your annotation",
     };
     format!("They come with the counts, from {whose}: nothing to add.")
+}
+
+// ---- References other than GENCODE (FASTQ phase 3) -------------------------
+
+/// The download's line with the reference named: "Downloading the
+/// zebrafish reference: 20 MB of 55 MB"; a person's own files are copied.
+pub fn downloading_line(state: &ReadsRunState, reference: &ReadsReferenceUsed) -> String {
+    let what = match &reference.origin {
+        ReadsReferenceOrigin::Files { .. } => "Copying your reference".to_string(),
+        _ => format!("Downloading the {} reference", organism_of(reference)),
+    };
+    match &state.transfer {
+        Some(t) => format!(
+            "{what}: {} of {}",
+            decimal_size(t.bytes),
+            decimal_size(t.total_bytes)
+        ),
+        None => what,
+    }
+}
+
+/// The line under the download: where from, where to, and how it's checked.
+pub fn download_detail(reference: &ReadsReferenceUsed, folder: &str, device: &Device) -> String {
+    let (from, checks) = source_words(reference);
+    match &reference.origin {
+        ReadsReferenceOrigin::Files { .. } => format!(
+            "From your files into {folder} on {}, then checked.",
+            device.inside()
+        ),
+        _ => format!(
+            "From {from} into {folder} on {}, then checked against {checks}.",
+            device.inside()
+        ),
+    }
+}
+
+/// "Then the zebrafish reference: the download, then its index."
+pub fn reference_next(reference: &ReadsReferenceUsed) -> String {
+    match &reference.origin {
+        ReadsReferenceOrigin::Files { .. } => {
+            "Then your reference: the copy, then its index.".into()
+        }
+        _ => format!(
+            "Then the {} reference: the download, then its index.",
+            organism_of(reference)
+        ),
+    }
+}
+
+/// "Zebrafish reference Ensembl 116: downloaded and checked."
+pub fn reference_fetched(reference: &ReadsReferenceUsed) -> String {
+    match &reference.origin {
+        ReadsReferenceOrigin::Files { .. } => {
+            format!("{}: copied and checked.", reference_label(reference))
+        }
+        _ => format!("{}: downloaded and checked.", reference_label(reference)),
+    }
+}
+
+/// Count the reads' explanation for a reference other than human or
+/// mouse: "…, Salmon counts them against the zebrafish transcripts, …".
+pub fn count_explanation(
+    reference: Option<&ReadsReferenceUsed>,
+    organism: ReadsOrganism,
+) -> String {
+    let against = match (reference.map(|r| &r.origin), organism) {
+        (Some(ReadsReferenceOrigin::Files { .. }), _) => "your reference’s transcripts".to_string(),
+        (Some(ReadsReferenceOrigin::Ensembl { .. }), _) => format!(
+            "the {} transcripts",
+            organism_of(reference.expect("an Ensembl reference"))
+        ),
+        (_, ReadsOrganism::Other) => "the chosen reference’s transcripts".to_string(),
+        (_, organism) => format!("the {} transcripts", organism.name()),
+    };
+    format!(
+        "fastp trims each sample’s reads and measures them, Salmon counts them against {against}, and tximport in R adds the transcripts up to genes. Your FASTQ files are only read, never changed."
+    )
 }

@@ -184,6 +184,8 @@ pub struct ReadsPage<'a> {
     /// The name being typed for the row being renamed.
     pub rename: Signal<String>,
     pub reference_name: Signal<String>,
+    /// The name typed for your own reference.
+    pub own_name: Signal<String>,
 }
 
 /// What Your reads' buttons do.
@@ -202,6 +204,8 @@ pub struct ReadsActions {
     pub next: Act,
     /// The quick check's answers: Don't Count, Go On, Change Files….
     pub(crate) fix: Rc<dyn Fn(cells::Fix)>,
+    /// The Organism row's pills and your own reference's card (bulk).
+    pub organism_act: Rc<dyn Fn(super::organisms::OrganismAct)>,
 }
 
 /// The checks above the table.
@@ -666,30 +670,53 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
                 widgets::enabled(pl, false)
             }
         };
-        row()
-            .child(t("Organism"))
-            .child(
-                view()
-                    .flex_row()
-                    .gap(px(look::GAP_2))
-                    .child(pick(ReadsOrganism::Human, "Human"))
-                    .child(pick(ReadsOrganism::Mouse, "Mouse"))
-                    .children(page.reads.single_cell.then(|| {
-                        let choose = a.reference.clone();
-                        let other = pill(
-                            "Other…",
-                            page.selection.organism == ReadsOrganism::Other,
-                            move || choose(references::Pick::Open),
-                        )
-                        .test_id("reads-organism-other");
-                        if usable {
-                            other
-                        } else {
-                            widgets::enabled(other, false)
-                        }
-                    })),
+        if page.reads.single_cell {
+            row()
+                .child(t("Organism"))
+                .child(
+                    view()
+                        .flex_row()
+                        .gap(px(look::GAP_2))
+                        .child(pick(ReadsOrganism::Human, "Human"))
+                        .child(pick(ReadsOrganism::Mouse, "Mouse"))
+                        .child({
+                            let choose = a.reference.clone();
+                            let other = pill(
+                                "Other…",
+                                page.selection.organism == ReadsOrganism::Other,
+                                move || choose(references::Pick::Open),
+                            )
+                            .test_id("reads-organism-other");
+                            if usable {
+                                other
+                            } else {
+                                widgets::enabled(other, false)
+                            }
+                        }),
+                )
+                .child(line(words::ORGANISM_LINE, p.muted))
+        } else {
+            super::organisms::organism_row(
+                page.selection,
+                &page.reads.species,
+                page.reads.own.is_some(),
+                usable,
+                &a.organism_act,
             )
-            .child(line(words::ORGANISM_LINE, p.muted))
+        }
+    };
+    let own = if page.reads.single_cell {
+        None
+    } else if let Some(own) = &page.reads.own {
+        Some(super::organisms::own_card(
+            own,
+            page.own_name,
+            &page.device,
+            usable,
+            &a.organism_act,
+        ))
+    } else {
+        super::organisms::own_summary(page.selection, usable, &a.organism_act)
     };
     let state = page
         .reads
@@ -763,6 +790,7 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
                 .map(|reference| muted(format!("Reference · {}", words::choice_name(reference)))),
         )
         .children(references::picker(page, a))
+        .children(own)
         .child(lay)
         .children(matching.as_ref().and_then(|m| matching_box(page, a, m)))
         .children(set_aside(page));
@@ -949,11 +977,18 @@ pub fn phase(page: &CountPage) -> Phase {
     }
 }
 
-fn explanation(organism: ReadsOrganism) -> &'static str {
-    match organism {
-        ReadsOrganism::Human => words::COUNT_EXPLANATION_HUMAN,
-        ReadsOrganism::Mouse => words::COUNT_EXPLANATION_MOUSE,
-        ReadsOrganism::Other => "Count reads against the reference chosen in Your reads.",
+fn explanation(page: &CountPage) -> String {
+    match page.organism {
+        ReadsOrganism::Human => words::COUNT_EXPLANATION_HUMAN.into(),
+        ReadsOrganism::Mouse => words::COUNT_EXPLANATION_MOUSE.into(),
+        ReadsOrganism::Other => words::count_explanation(
+            page.reads
+                .plan
+                .as_ref()
+                .map(|p| &p.reference.reference)
+                .or(page.reference),
+            page.organism,
+        ),
     }
 }
 
@@ -1567,9 +1602,9 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
     }
     if phase != Phase::Done {
         body = body.child(prose(if single_cell {
-            cells::COUNT
+            cells::COUNT.to_string()
         } else {
-            explanation(page.organism)
+            explanation(page)
         }));
     }
     if single_cell && let Some(check) = cells::check(page.reads, &a.fix) {
@@ -1678,13 +1713,20 @@ fn running(page: &CountPage, a: &CountActions, mut body: View) -> View {
     let organism = page.organism.name();
     let reference_new = plan.is_some_and(|p| !p.reference.ready);
     let tools_new = plan.is_some_and(|p| p.tools.state != ReadsToolsState::Ready);
-    let top_line = words::top_line(state, &page.device, page.organism);
+    let reference = plan.map(|p| &p.reference.reference).or(page.reference);
+    let top_line = match reference {
+        Some(r) if state.stage == ReadsStage::DownloadingReference => {
+            words::downloading_line(state, r)
+        }
+        _ => words::top_line(state, &page.device, page.organism),
+    };
     match state.stage {
         ReadsStage::InstallingTools | ReadsStage::WaitingForReference | ReadsStage::NotStarted => {
             body = body.child(top(
                 top_line,
-                (reference_new).then(|| {
-                    format!("Then the {organism} reference: the download, then its index.")
+                (reference_new).then(|| match reference {
+                    Some(r) => words::reference_next(r),
+                    None => format!("Then the {organism} reference: the download, then its index."),
                 }),
             ));
         }
@@ -1694,10 +1736,13 @@ fn running(page: &CountPage, a: &CountActions, mut body: View) -> View {
             });
             body = body.child(top(
                 top_line,
-                Some(format!(
-                    "From GENCODE (ftp.ebi.ac.uk) into {folder} on {}, then checked against GENCODE’s checksums.",
-                    page.device.inside()
-                )),
+                Some(match reference {
+                    Some(r) => words::download_detail(r, &folder, &page.device),
+                    None => format!(
+                        "From GENCODE (ftp.ebi.ac.uk) into {folder} on {}, then checked against GENCODE’s checksums.",
+                        page.device.inside()
+                    ),
+                }),
             ));
             if tools_new {
                 body = body.child(ok_line("sandhill-rnaseq: made."));
@@ -1712,14 +1757,16 @@ fn running(page: &CountPage, a: &CountActions, mut body: View) -> View {
                     page.samples
                 )
             });
-            body = body.child(top(top_line, sub)).child(ok_line(format!(
-                "{} reference {}: downloaded and checked.",
-                capital(organism),
-                plan.map_or_else(
-                    || words::pinned_release(page.organism).to_string(),
-                    |p| words::release_name(&p.reference.reference)
-                )
-            )));
+            body = body
+                .child(top(top_line, sub))
+                .child(ok_line(match reference {
+                    Some(r) => words::reference_fetched(r),
+                    None => format!(
+                        "{} reference {}: downloaded and checked.",
+                        capital(organism),
+                        words::pinned_release(page.organism)
+                    ),
+                }));
         }
         // The quick check, the first part of counting.
         _ if super::check::checking(state) => {
@@ -1852,6 +1899,9 @@ fn stopped(page: &CountPage, a: &CountActions, mut body: View) -> View {
     body = body.children(reference_line(page));
     if let Some(failed) = &run {
         body = body.child(super::failures::run_block(failed, &a.fix, on));
+    }
+    if let Some(sending) = &page.reads.send {
+        body = body.child(super::send::sending_view(sending, &page.device, &a.fix));
     }
     body = body.children(review(page, a));
     body = sample_failures(page, a, body, state, None);
@@ -2107,7 +2157,12 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
                 } else {
                     super::failures::running_footer(
                         state,
-                        words::footer_running(state, page.organism),
+                        match page.reads.plan.as_ref().map(|p| &p.reference.reference) {
+                            Some(r) if state.stage == ReadsStage::DownloadingReference => {
+                                words::downloading_line(state, r)
+                            }
+                            _ => words::footer_running(state, page.organism),
+                        },
                     )
                 },
                 vec![

@@ -22,6 +22,7 @@ pub(super) mod cells;
 pub mod check;
 pub mod compare;
 pub mod failures;
+pub mod organisms;
 pub mod pipeline;
 pub mod quality;
 pub(super) mod reference_send;
@@ -105,16 +106,51 @@ pub fn header_chips(analysis: &GuidedAnalysis) -> Option<Vec<(&'static str, Stri
     Some(chips)
 }
 
-/// The header's facts after the kind: "human, GENCODE 50 · 12 samples".
-pub fn header_facts(analysis: &GuidedAnalysis) -> Option<String> {
+/// The header's facts after the kind: "human, GENCODE 50 · 12 samples",
+/// "zebrafish, Ensembl 116 · 6 samples", "Tiny reference, your files · 6
+/// samples". `species` is the background program's list of published
+/// references, for an Ensembl species before counting names its release.
+pub fn header_facts(
+    analysis: &GuidedAnalysis,
+    species: &[sandhill_proto::ReadsReferenceSpecies],
+) -> Option<String> {
+    use sandhill_proto::{ReadsReferenceInput, ReadsReferenceOrigin};
     let reads = analysis.reads.as_ref()?;
-    let reference = if let Some(used) = &reads.reference {
-        format!("{}, {}", used.organism_name(), words::release_name(used))
-    } else if let Some(choice) = &reads.selection.reference {
-        words::choice_name(choice)
+    let organism = reads.selection.organism;
+    let reference = if is_cell_reads(analysis) {
+        if let Some(used) = &reads.reference {
+            format!("{}, {}", used.organism_name(), words::release_name(used))
+        } else if let Some(choice) = &reads.selection.reference {
+            words::choice_name(choice)
+        } else {
+            format!("{}, {}", organism.name(), words::pinned_release(organism))
+        }
     } else {
-        let organism = reads.selection.organism;
-        format!("{}, {}", organism.name(), words::pinned_release(organism))
+        let (named, release) = match (&reads.reference, &reads.selection.reference) {
+            (Some(used), _) => match &used.origin {
+                ReadsReferenceOrigin::Files { name, .. } => {
+                    (name.clone(), "your files".to_string())
+                }
+                _ => (words::organism_of(used), words::release_name(used)),
+            },
+            (None, Some(ReadsReferenceInput::Ensembl { species: id })) => {
+                match species.iter().find(|s| &s.species == id) {
+                    Some(s) => (
+                        words::lower_first(&s.name),
+                        format!("{} {}", s.provider, s.release),
+                    ),
+                    None => (id.replace('_', " "), "Ensembl".to_string()),
+                }
+            }
+            (None, Some(ReadsReferenceInput::Files { name, .. })) => {
+                (name.clone(), "your files".to_string())
+            }
+            (None, None) => (
+                organism.name().to_string(),
+                words::pinned_release(organism).to_string(),
+            ),
+        };
+        format!("{named}, {release}")
     };
     let n = reads
         .selection
@@ -208,6 +244,13 @@ pub struct ReadsGuide {
     pub leave_out_asked: Option<String>,
     /// Use the Smaller Index: the next review asks for the smaller index.
     pub smaller_index: bool,
+    /// The published references (human, mouse, the Ensembl species), as
+    /// the background program lists them; empty until read.
+    pub species: Vec<sandhill_proto::ReadsReferenceSpecies>,
+    /// Your own reference files while they are chosen in Your reads.
+    pub own: Option<organisms::OwnReference>,
+    /// Download on This Mac and Send, once asked for.
+    pub send: Option<send::Sending>,
     /// The analysis these are about.
     pub project: Option<String>,
     /// What the background program last said of the count.

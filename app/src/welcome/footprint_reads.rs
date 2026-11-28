@@ -184,18 +184,23 @@ pub fn remove_question(
 ) -> (String, String) {
     match item {
         Item::Reference(reference) => {
-            let organism = reference.organism_name();
-            let release = reference_title(reference);
-            let release = release
-                .split_once(", ")
-                .map_or(release.clone(), |(_, rest)| {
-                    rest.split(" (").next().unwrap_or(rest).to_string()
-                });
+            let organism = crate::quick::guided::reads::words::organism_of(reference);
+            let release = crate::quick::guided::reads::words::release_name(reference);
             let again = entry.map_or(0, |e| e.downloads_next_time);
             let build = entry
                 .and_then(|e| e.build_seconds)
                 .map(crate::quick::guided::reads::pipeline::words::span)
                 .unwrap_or_else(|| "an hour".into());
+            if let sandhill_proto::ReadsReferenceOrigin::Files { name, .. } = &reference.origin {
+                // A person's own files: the next analysis copies them again.
+                return (
+                    format!("Remove your reference {name}?"),
+                    format!(
+                        "{} on {device}. The next analysis that uses your files copies them again and builds its index: about {build}.",
+                        decimal_size(bytes),
+                    ),
+                );
+            }
             (
                 format!("Remove the {organism} reference, {release}?"),
                 format!(

@@ -67,6 +67,7 @@ fn reads_actions() -> ReadsActions {
         confirm: Rc::new(|_| {}),
         next: Rc::new(|| {}),
         fix: Rc::new(|_| {}),
+        organism_act: Rc::new(|_| {}),
     }
 }
 
@@ -122,6 +123,7 @@ fn reads_page<'a>(
         fixed: guide.started(),
         rename,
         reference_name: signal(String::new()),
+        own_name: signal(String::new()),
     }
 }
 
@@ -1060,3 +1062,6 @@ fn single_cell_memory_review_distinguishes_counting_from_building() {
 
 /// FASTQ phase 2: the quick check, the failures and Clean Up.
 mod phase2;
+
+/// FASTQ phase 3: other organisms, your own files, sending a reference.
+mod phase3;

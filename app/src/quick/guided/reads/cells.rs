@@ -55,6 +55,11 @@ pub(crate) enum Fix {
     CancelAsk,
     /// Clean Up: ask in its row.
     AskCleanup,
+    /// Download on This Mac and Send: its verb, Cancel, Stop, the log.
+    SendStart,
+    SendCancel,
+    SendStop,
+    SendDetails,
 }
 
 fn action(label: &str, fix: Fix, send: &Rc<dyn Fn(Fix)>, on: bool, kind: Kind) -> View {
