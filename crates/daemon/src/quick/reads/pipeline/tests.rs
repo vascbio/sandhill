@@ -641,6 +641,14 @@ fn the_star_index_is_kept_once_and_found_again() {
     assert!(!saved.exists(), "moved, not copied, on one disk");
     assert_eq!(fs::read_to_string(kept.join("index/SA")).unwrap(), "index");
     assert!(index::kept(&release, &genome, &gtf).is_some());
+    // A continued run saves it into the results again: that copy goes.
+    fs::create_dir_all(&saved).unwrap();
+    fs::write(saved.join("SA"), "index").unwrap();
+    assert_eq!(
+        index::keep(&project, &release, &built, &used, &genome, &gtf, &check).unwrap(),
+        kept
+    );
+    assert!(!saved.exists());
     let status = index::status(&release, &genome, &gtf);
     assert_eq!(status.state, PipelineStarIndexState::Kept);
     assert_eq!(status.build_seconds, 0);

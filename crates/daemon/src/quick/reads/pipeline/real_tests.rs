@@ -1,1 +1,335 @@
-//! The full pipeline with real Nextflow and a tiny pipeline of Sandhill's own.
+//! The full pipeline with real Nextflow and a tiny pipeline of Sandhill's
+//! own: plain shell steps named and tagged like nf-core's, no containers,
+//! seconds long. Skipped without Nextflow and Java: set
+//! `SANDHILL_NEXTFLOW_TEST_PREFIX` to a folder with `bin/nextflow` and
+//! `lib/jvm` (a sandhill-nextflow environment). nf-core's own stub run
+//! needs the network and runs only when `SANDHILL_NFCORE_STUB=1` too.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime};
+
+use sandhill_proto::{
+    PIPELINE_PARAMS, PIPELINE_RESULTS, PipelineFailureKind, PipelineSampleStage, PipelineStage,
+};
+
+use super::events::{TaskState, TraceReader, read_progress};
+use super::run::{self, Watch};
+use super::tests::{KEPT, approve, project};
+use super::*;
+use crate::quick::test_common::tempdir;
+
+fn prefix() -> Option<PathBuf> {
+    let prefix = PathBuf::from(std::env::var_os("SANDHILL_NEXTFLOW_TEST_PREFIX")?);
+    (crate::own_env::executable(&prefix.join("bin/nextflow"))
+        && crate::own_env::executable(&prefix.join("lib/jvm/bin/java")))
+    .then_some(prefix)
+}
+
+fn tiny() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/pipeline/tiny/main.nf")
+        .canonicalize()
+        .unwrap()
+}
+
+/// The reviewed script, running the tiny pipeline instead of nf-core's.
+fn tiny_script(text: String) -> String {
+    let start = text.find(" run nf-core/rnaseq").expect("the run line");
+    let end = text.find("  -params-file").expect("the parameters");
+    format!(
+        "{} run {} \\\n{}",
+        &text[..start],
+        crate::agents::shell_quote(&tiny().to_string_lossy()),
+        &text[end..]
+    )
+    .lines()
+    .filter(|line| !line.contains("APPTAINER") && !line.starts_with("scratch="))
+    .collect::<Vec<_>>()
+    .join("\n")
+        + "\n"
+}
+
+struct Real {
+    _dir: crate::quick::test_common::TempDir,
+    project: PathBuf,
+    work: Work,
+}
+
+fn real(align_seconds: u32) -> Option<Real> {
+    let Some(prefix) = prefix() else {
+        eprintln!(
+            "skipping the real Nextflow check: set SANDHILL_NEXTFLOW_TEST_PREFIX to a folder with Nextflow and Java"
+        );
+        return None;
+    };
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = project(&root);
+    let mut work = approve(&root, &project, &prefix, tiny_script);
+    // The tiny pipeline's own setting: how long each alignment takes.
+    set_align_seconds(&project, &mut work, align_seconds);
+    Some(Real {
+        _dir: dir,
+        project,
+        work,
+    })
+}
+
+fn set_align_seconds(project: &Path, work: &mut Work, seconds: u32) {
+    let file = work
+        .plan
+        .files
+        .iter_mut()
+        .find(|file| file.path == PIPELINE_PARAMS)
+        .unwrap();
+    let kept: Vec<&str> = file
+        .text
+        .lines()
+        .filter(|line| !line.starts_with("align_seconds:"))
+        .collect();
+    file.text = format!("{}\nalign_seconds: {seconds}\n", kept.join("\n"));
+    fs::write(project.join(PIPELINE_PARAMS), &file.text).unwrap();
+}
+
+fn attempt(real: &mut Real, resume: bool, stop: &AtomicBool, watch: &Watch) -> anyhow::Result<()> {
+    events::event(
+        &real.project,
+        "begin",
+        if resume { "resume" } else { "" },
+        "",
+    )
+    .unwrap();
+    let result = run::run(&real.project, &mut real.work, resume, stop, None, watch);
+    run::finish(&real.project, &real.work, result.as_ref().err(), stop);
+    result
+}
+
+fn state(project: &Path) -> sandhill_proto::PipelineRunState {
+    super::state::state(project, None, false).unwrap()
+}
+
+fn trace_rows(project: &Path) -> Vec<events::TraceRow> {
+    let mut reader = TraceReader::new(
+        project.join(PIPELINE_RESULTS).join("pipeline_info"),
+        SystemTime::UNIX_EPOCH,
+    );
+    reader.poll()
+}
+
+#[test]
+fn real_nextflow_reports_steps_as_they_finish_within_the_limits() {
+    let Some(mut real) = real(2) else { return };
+    let project = real.project.clone();
+    let seen = Arc::new(AtomicBool::new(false));
+    let done = Arc::new(AtomicBool::new(false));
+    let watcher = {
+        let (seen, done, project) = (seen.clone(), done.clone(), project.clone());
+        std::thread::spawn(move || {
+            while !done.load(Ordering::Relaxed) {
+                if let Ok(progress) = read_progress(&project) {
+                    let finished = progress
+                        .tasks
+                        .values()
+                        .filter(|t| t.state == TaskState::Completed)
+                        .count();
+                    let running = progress
+                        .tasks
+                        .values()
+                        .any(|t| t.state == TaskState::Running);
+                    if finished > 0 && running && progress.stage == PipelineStage::Running {
+                        seen.store(true, Ordering::Relaxed);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        })
+    };
+    let stop = AtomicBool::new(false);
+    let result = attempt(&mut real, false, &stop, &Watch::default());
+    done.store(true, Ordering::Relaxed);
+    watcher.join().unwrap();
+    result.unwrap();
+    assert!(
+        seen.load(Ordering::Relaxed),
+        "trace rows arrived while other steps still ran"
+    );
+    let state = state(&project);
+    assert_eq!(state.stage, PipelineStage::Done, "{state:#?}");
+    assert!(
+        state
+            .samples
+            .iter()
+            .all(|s| s.stage == PipelineSampleStage::Done)
+    );
+    assert_eq!(super::state::handover_samples(&project), KEPT);
+    // The tiny STAR_ALIGN asks for 64 cores and 500 GB; the limits file
+    // caps it at what the run may use.
+    let rows = trace_rows(&project);
+    let star: Vec<_> = rows
+        .iter()
+        .filter(|row| row.process.ends_with(":STAR_ALIGN"))
+        .collect();
+    assert_eq!(star.len(), 3);
+    let limit = files::nextflow_gb(real.work.plan.memory_to_use_bytes) << 30;
+    for row in star {
+        assert_eq!(row.cpus, Some(real.work.plan.cores_to_use), "{row:?}");
+        assert_eq!(row.memory, Some(limit), "{row:?}");
+        assert_eq!(row.status, "COMPLETED");
+        assert!(
+            row.workdir
+                .as_ref()
+                .is_some_and(|dir| Path::new(dir).is_dir())
+        );
+    }
+}
+
+#[test]
+fn a_real_run_stopped_by_a_signal_is_picked_up_by_resume() {
+    let Some(mut real) = real(30) else { return };
+    let project = real.project.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let watcher = {
+        let (stop, project) = (stop.clone(), project.clone());
+        std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(120);
+            while Instant::now() < deadline {
+                let progress = read_progress(&project).unwrap_or_default();
+                let trimmed = progress
+                    .tasks
+                    .values()
+                    .filter(|t| {
+                        t.process.ends_with(":TRIMGALORE") && t.state == TaskState::Completed
+                    })
+                    .count();
+                let aligning = progress
+                    .tasks
+                    .values()
+                    .any(|t| t.process.ends_with(":STAR_ALIGN") && t.state == TaskState::Running);
+                if trimmed == KEPT.len() && aligning {
+                    stop.store(true, Ordering::Relaxed);
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            false
+        })
+    };
+    let result = attempt(&mut real, false, &stop, &Watch::default());
+    assert!(
+        watcher.join().unwrap(),
+        "every sample was trimmed and one aligning"
+    );
+    assert!(result.is_err(), "the run stopped");
+    let stopped = state(&project);
+    assert_eq!(stopped.stage, PipelineStage::Stopped);
+    assert!(stopped.can_continue);
+    let first = trace_rows(&project);
+    assert!(
+        !first
+            .iter()
+            .any(|row| row.process.ends_with(":STAR_ALIGN") && row.status == "COMPLETED"),
+        "no alignment finished before the stop"
+    );
+    // nf-core publishes with copies; see whether a continued run saves
+    // reused steps' files again.
+    let reports = project.join(PIPELINE_RESULTS).join("trimgalore");
+    fs::remove_dir_all(&reports).unwrap();
+
+    set_align_seconds(&project, &mut real.work, 1);
+    let stop = AtomicBool::new(false);
+    attempt(&mut real, true, &stop, &Watch::default()).unwrap();
+    let done = state(&project);
+    assert_eq!(done.stage, PipelineStage::Done, "{done:#?}");
+    let progress = read_progress(&project).unwrap();
+    let reused: Vec<_> = progress
+        .tasks
+        .values()
+        .filter(|t| t.state == TaskState::Cached)
+        .map(|t| t.process.rsplit(':').next().unwrap().to_owned())
+        .collect();
+    for step in ["FQ_LINT", "TRIMGALORE", "STAR_GENOMEGENERATE"] {
+        assert!(
+            reused.iter().any(|name| name == step),
+            "{step} reused: {reused:?}"
+        );
+    }
+    assert!(
+        !reused.iter().any(|name| name == "STAR_ALIGN"),
+        "the stopped alignments ran again"
+    );
+    let rows = trace_rows(&project);
+    assert!(
+        rows.iter()
+            .any(|row| row.status == "CACHED" && row.process.ends_with(":TRIMGALORE")),
+        "a reused step's trace row says CACHED"
+    );
+    assert!(
+        reports.is_dir(),
+        "a continued run saves the reused steps' files into the results again"
+    );
+}
+
+#[test]
+fn the_disk_watch_stops_a_real_run_that_continues_later() {
+    let Some(mut real) = real(5) else { return };
+    let stop = AtomicBool::new(false);
+    let watch = Watch {
+        every: Duration::from_millis(300),
+        reserve: Some(u64::MAX),
+    };
+    attempt(&mut real, false, &stop, &watch).unwrap();
+    let stopped = state(&real.project);
+    assert_eq!(stopped.stage, PipelineStage::Stopped);
+    assert_eq!(stopped.failures[0].kind, PipelineFailureKind::Disk);
+    assert!(stopped.can_continue);
+    set_align_seconds(&real.project, &mut real.work, 1);
+    attempt(&mut real, true, &stop, &Watch::default()).unwrap();
+    assert_eq!(state(&real.project).stage, PipelineStage::Done);
+}
+
+/// nf-core's own stub run of the pinned release with Sandhill's sheet,
+/// parameters and limits: it checks they pass the release's own checks.
+#[test]
+fn nf_cores_stub_run_accepts_sandhills_files() {
+    if std::env::var_os("SANDHILL_NFCORE_STUB").is_none() {
+        eprintln!("skipping nf-core's stub run: set SANDHILL_NFCORE_STUB=1 (needs the network)");
+        return;
+    }
+    let Some(prefix) = prefix() else {
+        eprintln!("skipping nf-core's stub run: set SANDHILL_NEXTFLOW_TEST_PREFIX");
+        return;
+    };
+    let dir = tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let project = project(&root);
+    let sources = root.join("refs/human-50/sources");
+    fs::create_dir_all(&sources).unwrap();
+    let fixture = Path::new(crate::quick::reads::reference::tests::FIXTURE);
+    fs::copy(fixture.join("transcripts.fa"), sources.join("genome.fa.gz")).unwrap();
+    fs::copy(fixture.join("annotation.gtf"), sources.join("genes.gtf.gz")).unwrap();
+    let mut work = approve(&root, &project, &prefix, |text| {
+        text.lines()
+            .filter(|line| !line.contains("APPTAINER") && !line.starts_with("scratch="))
+            .map(|line| line.replace("  -profile apptainer \\", "  -stub \\"))
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    });
+    let stop = AtomicBool::new(false);
+    events::event(&project, "begin", "", "").unwrap();
+    let result = run::run(&project, &mut work, false, &stop, None, &Watch::default());
+    run::finish(&project, &work, result.as_ref().err(), &stop);
+    let state = state(&project);
+    assert!(
+        matches!(state.stage, PipelineStage::Done | PipelineStage::Failed),
+        "{state:#?}"
+    );
+    let rows = trace_rows(&project);
+    assert!(
+        rows.iter().any(|row| row.process.ends_with(":STAR_ALIGN")),
+        "nf-core accepted the sheet and parameters and reached the alignments: {state:#?}"
+    );
+}

@@ -177,6 +177,9 @@ pub(crate) fn keep(
     let at = folder(release);
     sources::with_release_lock(release, check, || {
         if kept(release, genome, annotation).is_some() {
+            // A continued run saves reused steps' files into the results
+            // again: the index is kept already, so that copy goes.
+            fs::remove_dir_all(&saved)?;
             return Ok(at.clone());
         }
         ensure!(
