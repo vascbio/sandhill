@@ -620,19 +620,32 @@ fn frame(s: &Shown) -> View {
     let python = sc::python::is_python(&s.analysis);
     let mut rows = Vec::new();
     let reads_lines = reads_rail(s);
+    // The quick check asks about a sample: Your reads carries the warning
+    // (the drawings' `r-checked`), though the record's step has none.
+    let reads_warning = (!single_cell && reads::is_reads(&s.analysis))
+        .then(|| {
+            s.wb.guide
+                .reads
+                .with(|r| r.state.as_ref().and_then(reads::check::rail_warning))
+        })
+        .flatten();
     for (ix, step) in s.analysis.steps.iter().enumerate() {
         if let Some((reads, count)) = &reads_lines
             && matches!(step.id, GuidedStepId::Reads | GuidedStepId::CountReads)
         {
             let summary = if step.id == GuidedStepId::Reads {
-                reads.clone()
+                reads_warning.clone().unwrap_or_else(|| reads.clone())
             } else {
                 count.clone()
             };
+            let mut shown = step.clone();
+            if step.id == GuidedStepId::Reads && reads_warning.is_some() {
+                shown.status = GuidedStatus::Warning;
+            }
             rows.push(step_row(
                 s,
                 ix,
-                step,
+                &shown,
                 open == Some(step.id),
                 narrow,
                 summary,
@@ -2405,15 +2418,19 @@ fn reads_page_parts(
 ) -> Option<(reads::ReadsGuide, sandhill_proto::ReadsSelection, bool)> {
     let r = s.analysis.reads.as_ref()?;
     let guide = s.wb.guide.reads.get();
-    let can_edit = guide.single_cell
-        && guide.state.as_ref().is_some_and(|state| {
-            state.completed_samples == 0
-                && (state.quick_check.stage == sandhill_proto::ReadsCheckStage::Paused
-                    || (state.stage == sandhill_proto::ReadsStage::Failed
-                        && state.failures.iter().any(|issue| {
-                            issue.kind == sandhill_proto::ReadsFailureKind::ReferenceInput
-                        })))
-        });
+    // As the background program allows (`run::can_edit_selection`): while
+    // the quick check asks, or after the reference files were refused,
+    // before any sample is counted, the samples and the organism can
+    // change; the count is then reviewed again.
+    let can_edit = guide.state.as_ref().is_some_and(|state| {
+        state.completed_samples == 0
+            && !reads::words::running(state.stage)
+            && (state.quick_check.stage == sandhill_proto::ReadsCheckStage::Paused
+                || (state.stage == sandhill_proto::ReadsStage::Failed
+                    && state.failures.iter().any(|issue| {
+                        issue.kind == sandhill_proto::ReadsFailureKind::ReferenceInput
+                    })))
+    });
     // Either way's start fixes the samples.
     let fixed = !can_edit
         && (r.reference.is_some()
@@ -2424,7 +2441,8 @@ fn reads_page_parts(
 }
 
 fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
-    let (organism, reference, tick, menu, done, cancel, sheet, confirm, next) = (
+    let (organism, reference, tick, menu, done, cancel, sheet, confirm, next, fix) = (
+        wb.clone(),
         wb.clone(),
         wb.clone(),
         wb.clone(),
@@ -2445,6 +2463,7 @@ fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
         sheet: std::rc::Rc::new(move || sheet.reads_choose_sheet()),
         confirm: std::rc::Rc::new(move |name| confirm.reads_confirm(name)),
         next: std::rc::Rc::new(move || next.reads_continue_from_reads()),
+        fix: std::rc::Rc::new(move |action| fix.reads_fix(action)),
     }
 }
 
@@ -2569,6 +2588,7 @@ fn count_page<'a>(
             .two
             .then(|| pills_note(&s.analysis, guide, reads::pipeline::Way::Quick, false)),
         second: in_use == Some(reads::pipeline::Way::Pipeline) && !guide.started(),
+        reference: r.reference.as_ref(),
     })
 }
 

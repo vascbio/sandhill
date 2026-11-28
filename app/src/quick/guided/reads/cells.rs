@@ -22,6 +22,7 @@ pub(in crate::quick::guided) const SAMPLE_WAIT: &str =
     "You can name conditions now. Cell and gene numbers appear after counting.";
 pub(super) const QUALITY_LOOK: &str = "a steep drop in the barcode rank plot, over 75% valid barcodes and at least 70% of placed reads in cells. Around 20,000 read pairs per cell is a common starting depth. Median genes per cell depends on the tissue. High saturation means more sequencing may find few new molecules.";
 
+/// A way forward on the FASTQ pages, for single-cell and the quick count.
 #[derive(Clone)]
 pub(crate) enum Fix {
     Kit(String, ReadsKit),
@@ -38,6 +39,22 @@ pub(crate) enum Fix {
     PlanCleanup,
     Clean,
     CancelCleanup,
+    /// The quick count: Your reads, where the files and organism change.
+    OpenReads,
+    /// Go On for every sample the check asked about.
+    GoOnAll(Vec<String>),
+    /// Use the Smaller Index: the review again, with the smaller index.
+    SmallerIndex,
+    /// Try Again: the same count, picked up again.
+    TryAgain,
+    /// Download on This Mac and Send, for a server that can't download.
+    Send,
+    /// Leave Out a Sample…: ask in its row (a menu first for several).
+    PickLeaveOut,
+    /// Cancel a question asked in its row.
+    CancelAsk,
+    /// Clean Up: ask in its row.
+    AskCleanup,
 }
 
 fn action(label: &str, fix: Fix, send: &Rc<dyn Fn(Fix)>, on: bool, kind: Kind) -> View {

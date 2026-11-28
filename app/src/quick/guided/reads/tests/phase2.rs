@@ -1,0 +1,596 @@
+//! FASTQ phase 2's states without a window, as drawn in
+//! `docs/design/ui/fastq-bulk/screens-page.html`: the quick check while
+//! it reads and when it asks (`c-quick`, `c-paused`, `f-pair`, `f-org`,
+//! `r-checked`), each failure with its way forward (`f-mem` to `f-r`),
+//! Clean Up asked in its row (`f-clean`) and 11 of 12 counted
+//! (`c-done11`).
+
+use super::*;
+use sandhill_proto::{
+    ReadsAction, ReadsCheckStage, ReadsCheckedSample, ReadsChecksumList, ReadsCleanupItem,
+    ReadsCleanupPlan, ReadsFailure, ReadsFailureKind, ReadsQuickCheck,
+};
+
+fn failure(
+    kind: ReadsFailureKind,
+    sample: Option<&str>,
+    message: &str,
+    advice: &str,
+    actions: &[ReadsAction],
+) -> ReadsFailure {
+    ReadsFailure {
+        kind,
+        sample: sample.map(str::to_owned),
+        file: None,
+        message: message.into(),
+        advice: advice.into(),
+        actions: actions.to_vec(),
+    }
+}
+
+fn checked(name: &str, percent: f64) -> ReadsCheckedSample {
+    ReadsCheckedSample {
+        sample: name.into(),
+        examined: 1_000_000,
+        percent_counted: percent,
+        library_type: Some("ISR".into()),
+        kit: None,
+    }
+}
+
+/// Twelve samples, none counted yet, the quick check at `stage`.
+fn checking_state(stage: ReadsCheckStage) -> ReadsRunState {
+    let mut state = counting(ReadsStage::CountingSamples);
+    for s in &mut state.samples {
+        *s = progress(&s.name.clone(), ReadsSampleStage::Waiting);
+    }
+    state.completed_samples = 0;
+    state.estimated_remaining_seconds = None;
+    state.quick_check.stage = stage;
+    state
+}
+
+fn low_mapping() -> ReadsFailure {
+    failure(
+        ReadsFailureKind::LowMapping,
+        Some("KO_2"),
+        "Only 3% of sample KO_2's reads match the human reference. Is this mouse?",
+        "Check the organism in Your reads, leave this sample out, or go on with the selected reference.",
+        &[
+            ReadsAction::ChangeOrganism,
+            ReadsAction::LeaveOut,
+            ReadsAction::GoOn,
+        ],
+    )
+}
+
+/// The check asked about KO_2: the drawings' `c-paused` and `r-checked`.
+fn paused_state(problem: ReadsFailure) -> ReadsRunState {
+    let mut state = checking_state(ReadsCheckStage::Paused);
+    state.stage = ReadsStage::Stopped;
+    state.message = Some(super::super::check::PAUSED.into());
+    state.quick_check.samples = state
+        .samples
+        .iter()
+        .map(|s| checked(&s.name, if s.name == "KO_2" { 3.0 } else { 93.0 }))
+        .collect();
+    state.quick_check.problems = vec![problem];
+    state.quick_check.checksums = vec![ReadsChecksumList {
+        file: "/data/run42/MD5.txt".into(),
+        matched_files: 24,
+    }];
+    state
+}
+
+#[component]
+fn QuickCheck() -> impl IntoElement {
+    let mut quick = checking_state(ReadsCheckStage::Checking);
+    quick.quick_check.samples = ["WT_1", "WT_2", "WT_3"]
+        .iter()
+        .map(|n| checked(n, 93.0))
+        .collect();
+    quick.quick_check.sample = Some("WT_4".into());
+    let paused = paused_state(low_mapping());
+    let pair = paused_state(failure(
+        ReadsFailureKind::PairMismatch,
+        Some("KO_2"),
+        "KO_2's two files have different numbers of reads, so they aren't a pair.",
+        "Choose the right files in Your reads.",
+        &[ReadsAction::ChooseFiles, ReadsAction::LeaveOut],
+    ));
+    // Every sample barely matches: the organism is asked about once.
+    let mut org = paused_state(low_mapping());
+    org.samples.truncate(3);
+    org.quick_check.samples = org.samples.iter().map(|s| checked(&s.name, 3.0)).collect();
+    org.quick_check.problems = org
+        .samples
+        .iter()
+        .map(|s| {
+            let mut p = low_mapping();
+            p.sample = Some(s.name.clone());
+            p
+        })
+        .collect();
+    let mut after = counting(ReadsStage::CountingSamples);
+    after.quick_check.stage = ReadsCheckStage::Checked;
+    after.quick_check.samples = after
+        .samples
+        .iter()
+        .map(|s| checked(&s.name, 93.0))
+        .collect();
+    view()
+        .child(count_drawing("quick", &with_state(quick), false, false))
+        .child(count_drawing(
+            "paused",
+            &with_state(paused.clone()),
+            false,
+            false,
+        ))
+        .child(count_drawing("pair", &with_state(pair), false, false))
+        .child(count_drawing("org", &with_state(org), false, false))
+        .child(count_drawing("after", &with_state(after), false, false))
+        .child(reads_drawing(
+            "checked",
+            &run42(),
+            &with_state(paused),
+            false,
+        ))
+        .child(reads_drawing(
+            "before-check",
+            &run42(),
+            &with_state(ReadsRunState {
+                quick_check: ReadsQuickCheck {
+                    checksums: vec![ReadsChecksumList {
+                        file: "/data/run42/MD5.txt".into(),
+                        matched_files: 0,
+                    }],
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            false,
+        ))
+}
+
+#[test]
+fn the_quick_check_reads_first_then_asks_about_a_sample() {
+    let mut app = headless::<QuickCheck>(12000.0);
+    app.wait_for_within("id:quick >> text:Count the reads", LIMIT)
+        .unwrap();
+    for (id, words) in [
+        ("quick", "Checking the first million reads: sample 4 of 12"),
+        (
+            "quick",
+            "About a minute a sample. Before the long run, it catches pairs that don’t match, files cut short and the wrong organism.",
+        ),
+        (
+            "quick",
+            "Human reference GENCODE 50: ready, built today (full index).",
+        ),
+        ("quick", "Checked"),
+        ("quick", "Checking"),
+        ("quick", "Waiting"),
+        (
+            "paused",
+            "Stopped after the quick check, before the long run.",
+        ),
+        (
+            "paused",
+            "Only 3% of sample KO_2’s reads match the human reference. Is this mouse?",
+        ),
+        ("paused", "Don’t Count KO_2"),
+        ("paused", "Go On"),
+        (
+            "paused",
+            "If every sample is mouse, choose Mouse in Your reads; Sandhill then gets the mouse reference.",
+        ),
+        ("paused", "Stopped after the quick check: KO_2 needs you."),
+        (
+            "pair",
+            "KO_2’s two files have different numbers of reads, so they aren’t a pair.",
+        ),
+        ("pair", "Choose the Files in Your Reads"),
+        ("org", "Only 3% of the reads match the human reference."),
+        ("org", "Change the Organism…"),
+        (
+            "org",
+            "Stopped after the quick check: the reads may not be human.",
+        ),
+        (
+            "after",
+            "Quick check: every sample looks right. The details are in Your reads.",
+        ),
+    ] {
+        assert!(
+            has(&app, &format!("id:{id} >> text:{words}")),
+            "{id}: {words}"
+        );
+    }
+    // The footer while the check reads says so too.
+    assert!(has(
+        &app,
+        "id:quick >> id:guided-footer >> text:Checking the first million reads: sample 4 of 12"
+    ));
+    // A pause waits for an answer: no Continue Counting, and no Don't
+    // Count for a pair (its files are chosen in Your reads).
+    assert!(!has(&app, "id:paused >> id:reads-continue"));
+    assert!(!has(&app, "id:pair >> text:Don’t Count KO_2"));
+    assert!(!has(&app, "id:org >> text:Don’t Count KO_1"));
+    // Your reads keeps what the check found.
+    for words in [
+        "All 24 files match the facility’s checksums (MD5.txt).",
+        "Library type: paired-end, stranded (reverse), the same in every sample.",
+        "Only 3% of sample KO_2’s reads match the human reference. Is this mouse?",
+        "Don’t Count KO_2",
+        "All 24 files match MD5.txt.",
+        "Done: 11 of 12 samples look right. KO_2 needs you.",
+    ] {
+        assert!(has(&app, &format!("id:checked >> text:{words}")), "{words}");
+    }
+    for words in [
+        "MD5.txt is beside the reads: the quick check compares the files it lists.",
+        "Runs first when you count, once the reference is ready: the first million reads of each sample, about a minute each.",
+    ] {
+        assert!(
+            has(&app, &format!("id:before-check >> text:{words}")),
+            "{words}"
+        );
+    }
+}
+
+#[test]
+fn the_rail_says_where_the_check_is() {
+    let quick = checking_state(ReadsCheckStage::Checking);
+    assert_eq!(
+        words::rail_line(&quick).as_deref(),
+        Some("Checking the reads")
+    );
+    let paused = paused_state(low_mapping());
+    assert_eq!(
+        words::rail_line(&paused).as_deref(),
+        Some("Stopped after the quick check")
+    );
+    assert_eq!(
+        super::super::check::rail_warning(&paused).as_deref(),
+        Some("1 warning: Only 3% of sample KO_2’s reads match the human reference. Is this mouse?")
+    );
+    // Stop asks plainly while nothing is counted yet.
+    assert_eq!(
+        words::stop_question(&quick).1,
+        "Nothing is counted yet; what was set up is kept."
+    );
+}
+
+// ---- Failures ---------------------------------------------------------------
+
+fn failed_state(stage: ReadsStage, done: usize, f: ReadsFailure) -> ReadsRunState {
+    let mut state = counting(stage);
+    let names: Vec<String> = state.samples.iter().map(|s| s.name.clone()).collect();
+    for (ix, s) in state.samples.iter_mut().enumerate() {
+        *s = progress(
+            &names[ix],
+            if ix < done {
+                ReadsSampleStage::Done
+            } else {
+                ReadsSampleStage::Waiting
+            },
+        );
+    }
+    state.completed_samples = done;
+    state.estimated_remaining_seconds = None;
+    state.message = Some(f.message.clone());
+    state.failures = vec![f];
+    state.can_continue = true;
+    state
+}
+
+fn cut_file() -> ReadsFailure {
+    let mut f = failure(
+        ReadsFailureKind::DamagedFastq,
+        Some("KO_2"),
+        "KO_2_S8_R2_001.fastq.gz ends in the middle of a read or is damaged. It may not have been copied completely.",
+        "Check the file against the facility's checksum and copy it again. Then continue counting, or leave this sample out.",
+        &[
+            ReadsAction::ReplaceFastq,
+            ReadsAction::Continue,
+            ReadsAction::LeaveOut,
+        ],
+    );
+    f.file = Some("/data/run42/KO_2_S8_R2_001.fastq.gz".into());
+    f
+}
+
+fn cleanup(asked: bool, state: ReadsRunState) -> ReadsGuide {
+    let mut guide = with_state(state);
+    guide.cleanup = Some(ReadsCleanupPlan {
+        review: Some("clean".into()),
+        items: vec![ReadsCleanupItem {
+            sample: "KO_1".into(),
+            path: "results/reads/work/KO_1".into(),
+            bytes: 4_100_000_000,
+        }],
+        bytes: 4_100_000_000,
+        keeps: Vec::new(),
+    });
+    guide.cleanup_asked = asked;
+    guide
+}
+
+#[component]
+fn Failures() -> impl IntoElement {
+    let mem = failed_state(
+        ReadsStage::Failed,
+        0,
+        failure(
+            ReadsFailureKind::Memory,
+            None,
+            "Salmon ran out of memory while building the index. This device has 32 GB. The build needs about 30 GB.",
+            "Use the smaller index or count on another device.",
+            &[ReadsAction::SmallerIndex, ReadsAction::OtherDevice],
+        ),
+    );
+    let mut mem_review = with_state(mem.clone());
+    mem_review.reviewing = true;
+    mem_review.smaller_index = true;
+    mem_review.plan = Some(plan(32 * GIB, 32, ReadsIndex::Small));
+    let disk = failed_state(
+        ReadsStage::Failed,
+        7,
+        failure(
+            ReadsFailureKind::Disk,
+            Some("KO_2"),
+            "The analysis disk has 2 GB free. The next sample needs about 6 GB, plus the space Sandhill keeps free.",
+            "Free up space, then continue counting.",
+            &[ReadsAction::FreeSpace, ReadsAction::Continue],
+        ),
+    );
+    // The disk's failure names the sample it stopped at, but stops the run.
+    let mut disk = disk;
+    disk.failures[0].sample = None;
+    let mut cut = failed_state(ReadsStage::CountingSamples, 7, cut_file());
+    cut.samples[7].stage = ReadsSampleStage::Failed;
+    cut.samples[8].stage = ReadsSampleStage::Counting;
+    cut.can_continue = false;
+    cut.message = None;
+    let tool = failed_state(
+        ReadsStage::Failed,
+        3,
+        failure(
+            ReadsFailureKind::MissingTool,
+            None,
+            "Salmon isn't where Sandhill installed it, or couldn't start.",
+            "Check and repair sandhill-rnaseq, then continue counting.",
+            &[ReadsAction::RepairTools, ReadsAction::Continue],
+        ),
+    );
+    let net = failed_state(
+        ReadsStage::Failed,
+        0,
+        failure(
+            ReadsFailureKind::Network,
+            None,
+            "This device couldn't reach GENCODE (ftp.ebi.ac.uk).",
+            "Check its network connection, or download on this Mac and send the files.",
+            &[ReadsAction::TryAgain, ReadsAction::DownloadAndSend],
+        ),
+    );
+    let sum = failed_state(
+        ReadsStage::Failed,
+        0,
+        failure(
+            ReadsFailureKind::Checksum,
+            None,
+            "The reference download was damaged and was thrown away.",
+            "Try the download again.",
+            &[ReadsAction::TryAgain],
+        ),
+    );
+    let refdir = failed_state(
+        ReadsStage::Failed,
+        0,
+        failure(
+            ReadsFailureKind::ReferenceFolder,
+            None,
+            "Sandhill couldn't prepare the reference in /home/someone/.sandhill/references/human-50. The disk at /home has 4.2 GB free; the reference needs about 20 GB.",
+            "Choose a writable reference folder with enough free space and review the count again.",
+            &[ReadsAction::ChangeReferenceFolder],
+        ),
+    );
+    let mut restart = failed_state(
+        ReadsStage::Stopped,
+        7,
+        failure(
+            ReadsFailureKind::Restarted,
+            None,
+            "Counting stopped when the server restarted. 7 of 12 samples are done.",
+            "Continue counting to pick up where it stopped.",
+            &[ReadsAction::Continue],
+        ),
+    );
+    restart.temporary_bytes = 4_100_000_000;
+    let mut r = failed_state(
+        ReadsStage::Failed,
+        12,
+        failure(
+            ReadsFailureKind::RStopped,
+            None,
+            "R stopped before this step finished. Nothing already saved was changed.",
+            "Run the step again to start R and finish it.",
+            &[ReadsAction::Run],
+        ),
+    );
+    r.completed_samples = 12;
+    // Eleven of twelve counted: KO_2's file was cut short.
+    let mut eleven = failed_state(ReadsStage::Failed, 12, cut_file());
+    eleven.samples[7] = progress("KO_2", ReadsSampleStage::Failed);
+    eleven.completed_samples = 11;
+    eleven.partial = true;
+    eleven.elapsed_seconds = 2 * 3600 + 37 * 60;
+    eleven.counts = Some("results/reads/gene_counts.tsv".into());
+    let mut leave = with_state(eleven.clone());
+    leave.leave_out_asked = Some("KO_2".into());
+    view()
+        .child(count_drawing("mem", &with_state(mem), false, false))
+        .child(count_drawing("mem-review", &mem_review, false, false))
+        .child(count_drawing("disk", &with_state(disk), false, false))
+        .child(count_drawing("cut", &with_state(cut), false, false))
+        .child(count_drawing("tool", &with_state(tool), false, false))
+        .child(count_drawing("net", &with_state(net.clone()), false, false))
+        .child(count_drawing("net-mac", &with_state(net), true, false))
+        .child(count_drawing("sum", &with_state(sum), false, false))
+        .child(count_drawing("refdir", &with_state(refdir), false, false))
+        .child(count_drawing(
+            "restart",
+            &cleanup(false, restart.clone()),
+            false,
+            false,
+        ))
+        .child(count_drawing(
+            "clean",
+            &cleanup(true, restart),
+            false,
+            false,
+        ))
+        .child(count_drawing("r", &with_state(r), false, false))
+        .child(count_drawing("eleven", &with_state(eleven), false, true))
+        .child(count_drawing("leave", &leave, false, true))
+}
+
+#[test]
+fn each_failure_says_what_happened_and_one_way_forward() {
+    let mut app = headless::<Failures>(16000.0);
+    app.wait_for_within("id:mem >> text:Count the reads", LIMIT)
+        .unwrap();
+    for (id, words) in [
+        ("mem", "Building the index stopped."),
+        (
+            "mem",
+            "Salmon ran out of memory while building the index. This device has 32 GB. The build needs about 30 GB.",
+        ),
+        ("mem", "Use the Smaller Index"),
+        ("mem", "Salmon ran out of memory while building the index."),
+        ("mem-review", "Set Up and Count"),
+        (
+            "mem-review",
+            "The smaller index (transcripts only): about 4.7 GB, built once in about a minute.",
+        ),
+        ("disk", "Counting stopped: 7 of 12 samples are done."),
+        (
+            "disk",
+            "The analysis disk has 2 GB free. The next sample needs about 6 GB, plus the space Sandhill keeps free.",
+        ),
+        ("disk", "Free Up Space"),
+        ("disk", "The disk holding the analysis is full."),
+        ("disk", "Continue Counting"),
+        (
+            "cut",
+            "KO_2_S8_R2_001.fastq.gz ends in the middle of a read or is damaged. It may not have been copied completely.",
+        ),
+        (
+            "cut",
+            "Check it against the facility’s checksum and copy it again; then Continue Counting counts KO_2 alone.",
+        ),
+        ("cut", "Leave Out a Sample…"),
+        ("cut", "Counting the reads: sample 9 of 12. KO_2 failed."),
+        ("cut", "Failed"),
+        ("tool", "Counting stopped: 3 of 12 samples are done."),
+        ("tool", "Check and Repair"),
+        (
+            "tool",
+            "Salmon isn’t where Sandhill installed it, or couldn’t start.",
+        ),
+        ("net", "Setting up stopped."),
+        ("net", "This server couldn’t reach GENCODE (ftp.ebi.ac.uk)."),
+        ("net", "Try Again"),
+        ("net", "Download on This Mac and Send"),
+        ("net", "This server couldn’t reach GENCODE."),
+        (
+            "net-mac",
+            "This Mac couldn’t reach GENCODE (ftp.ebi.ac.uk).",
+        ),
+        ("sum", "Setting up stopped."),
+        (
+            "sum",
+            "The reference download was damaged and was thrown away.",
+        ),
+        ("sum", "The reference download was damaged and thrown away."),
+        ("refdir", "Change…"),
+        ("refdir", "The reference folder is too small."),
+        (
+            "restart",
+            "Counting stopped when the server restarted. 7 of 12 samples are done.",
+        ),
+        ("restart", "KO_1 left 4.1 GB of trimmed reads behind."),
+        ("restart", "Clean Up"),
+        ("restart", "Counting stopped when the server restarted."),
+        ("restart", "Continue Counting"),
+        ("clean", "Clean up KO_1’s leftovers?"),
+        (
+            "clean",
+            "4.1 GB of trimmed reads in results/reads/work/KO_1 are deleted; your FASTQ files aren’t touched.",
+        ),
+        (
+            "r",
+            "R stopped before this step finished. Nothing already saved was changed. Run the step again to start R and finish it.",
+        ),
+        (
+            "r",
+            "All 12 samples are counted; running again only adds the transcripts up to genes.",
+        ),
+        ("r", "R stopped, so this step didn’t finish."),
+        ("r", "Count the Reads"),
+        (
+            "eleven",
+            "Counted 11 of 12 samples in 2h 37m. KO_2 failed: one of its files ends in the middle of a read.",
+        ),
+        (
+            "eleven",
+            "Check it against the facility’s checksum and copy it again; then Continue Counting counts KO_2 alone. Or leave KO_2 out: the other 11 go on.",
+        ),
+        ("eleven", "11 of 12 samples counted: KO_2 failed."),
+        ("leave", "Leave out KO_2?"),
+        (
+            "leave",
+            "The other 11 samples’ counts are kept; KO_2’s files stay where they are.",
+        ),
+    ] {
+        assert!(
+            has(&app, &format!("id:{id} >> text:{words}")),
+            "{id}: {words}"
+        );
+    }
+    // One way forward each, and Continue Counting only where it helps.
+    assert!(!has(&app, "id:mem >> id:reads-continue"));
+    assert!(!has(&app, "id:net >> id:reads-continue"));
+    assert!(!has(&app, "id:net-mac >> id:reads-send"));
+    assert!(has(&app, "id:tool >> id:reads-continue"));
+    // Clean Up asked in its row: Cancel before the red Clean Up.
+    assert!(has(
+        &app,
+        "id:clean >> id:reads-clean-cancel >> text:Cancel"
+    ));
+    assert!(has(
+        &app,
+        "id:clean >> id:reads-clean-confirm >> text:Clean Up"
+    ));
+    assert!(!has(&app, "id:clean >> id:reads-clean-up"));
+    // Leaving a failed sample out waits for the count to end.
+    assert!(has(&app, "id:eleven >> id:reads-continue-failed"));
+    assert!(has(
+        &app,
+        "id:leave >> id:reads-leave-out-ask-confirm >> text:Leave Out"
+    ));
+}
+
+#[test]
+fn a_failed_sample_is_the_count_steps_warning_in_the_rail() {
+    let mut eleven = failed_state(ReadsStage::Failed, 12, cut_file());
+    eleven.samples[7] = progress("KO_2", ReadsSampleStage::Failed);
+    eleven.completed_samples = 11;
+    eleven.counts = Some("results/reads/gene_counts.tsv".into());
+    let (_, count) = view::rail_summary(&run42(), "/data/run42", Some(&eleven), true);
+    assert_eq!(
+        count,
+        "1 warning: KO_2_S8_R2_001.fastq.gz ends in the middle of a read or is damaged. It may not have been copied completely"
+    );
+}

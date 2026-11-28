@@ -200,6 +200,8 @@ pub struct ReadsActions {
     /// Confirm one guess (its sheet name) or all.
     pub confirm: Rc<dyn Fn(Option<String>)>,
     pub next: Act,
+    /// The quick check's answers: Don't Count, Go On, Change Files….
+    pub(crate) fix: Rc<dyn Fn(cells::Fix)>,
 }
 
 /// The checks above the table.
@@ -590,11 +592,12 @@ fn set_aside(page: &ReadsPage) -> Option<View> {
         .as_ref()
         .and_then(|found| found.as_ref().ok())
         .map_or(&[][..], |found| found.excluded.as_slice());
+    // Libraries or samples left out once counting started (Don't Count
+    // after the quick check, or Leave Out after a failure).
     let left = page
         .reads
         .state
         .as_ref()
-        .filter(|_| page.reads.single_cell)
         .map_or(&[][..], |state| state.left_out.as_slice());
     if excluded.is_empty() && left.is_empty() {
         return None;
@@ -630,11 +633,16 @@ fn set_aside(page: &ReadsPage) -> Option<View> {
         );
     }
     for library in left {
+        let reason = if page.reads.single_cell {
+            library.reason.clone()
+        } else {
+            format!(" · {}", super::check::curly(&library.reason))
+        };
         list = list.child(
             row()
                 .child(icon("folder", look::icon_small, p.muted))
                 .child(t(library.sample.clone()))
-                .child(line(library.reason.clone(), p.muted)),
+                .child(line(reason, p.muted)),
         );
     }
     Some(list)
@@ -683,13 +691,39 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
             )
             .child(line(words::ORGANISM_LINE, p.muted))
     };
+    let state = page
+        .reads
+        .state
+        .as_ref()
+        .filter(|_| !page.reads.single_cell);
+    let files = super::check::files(samples);
+    let mut cards = view()
+        .gap(px(look::GAP_8))
+        .child(sheet_card(page, a, matching.as_ref()));
+    if !page.reads.single_cell {
+        let started = page.reads.started();
+        if let Some(said) =
+            state.and_then(|state| super::check::checksum_card(state, started, files))
+        {
+            cards = cards.child(
+                card("Checksums")
+                    .test_id("reads-checksums-card")
+                    .child(line(said, p.muted)),
+            );
+        }
+        cards = cards.child(
+            card("Quick check")
+                .test_id("reads-quick-card")
+                .child(line(super::check::quick_card(state), p.muted)),
+        );
+    }
     let lay = view()
         .flex_row()
         .flex_wrap()
         .items_start()
         .gap(px(look::GAP_8))
         .child(reads_table(page, a))
-        .child(sheet_card(page, a, matching.as_ref()));
+        .child(cards);
     let mut body = column()
         .test_id("reads-page")
         .child(title("Your reads"))
@@ -702,8 +736,16 @@ pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
     if page.fixed {
         body = body.child(muted("The samples are fixed after counting starts."));
     }
+    body = body.child(reads_checks(page, matching.as_ref()));
+    if let Some(state) = state {
+        body = body.child(super::check::reads_lines(
+            state,
+            files,
+            &a.fix,
+            !page.reads.sending && !page.reads.saving,
+        ));
+    }
     body = body
-        .child(reads_checks(page, matching.as_ref()))
         .child(
             bold(if page.reads.single_cell {
                 words::cell_summary(samples, &page.folder)
@@ -842,6 +884,9 @@ pub struct CountPage<'a> {
     pub pills: Option<Option<String>>,
     /// A second count beside the full pipeline's counts in use.
     pub second: bool,
+    /// The reference the record says counting uses, for its line when the
+    /// review hasn't been read (an analysis opened after a stop).
+    pub reference: Option<&'a sandhill_proto::ReadsReferenceUsed>,
 }
 
 /// What Count the reads' buttons do.
@@ -1350,8 +1395,14 @@ pub(crate) fn top(text_: String, sub: Option<String>) -> View {
         .children(sub.map(|s| line(s, p.muted)))
 }
 
-/// A row per sample: its state, its reads and the share counted.
-fn sample_rows(samples: &[ReadsSampleProgress], paired: bool, single_cell: bool) -> View {
+/// A row per sample: its state, its reads and the share counted; while
+/// the quick check reads (`check`), Checked and Checking.
+fn sample_rows(
+    samples: &[ReadsSampleProgress],
+    paired: bool,
+    single_cell: bool,
+    check: Option<&sandhill_proto::ReadsRunState>,
+) -> View {
     let p = gp();
     let row_h = look::row();
     let (name_w, state_w, reads_w, counted_w) =
@@ -1378,7 +1429,22 @@ fn sample_rows(samples: &[ReadsSampleProgress], paired: bool, single_cell: bool)
             })),
     );
     for (ix, s) in samples.iter().enumerate() {
+        let checked = check.and_then(|state| super::check::row_check(state, &s.name));
         let state: View = match s.stage {
+            ReadsSampleStage::Waiting if checked == Some(super::check::RowCheck::Checked) => view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(icon("step.done", look::icon_small, p.ok))
+                .child(cell_text("Checked")),
+            ReadsSampleStage::Waiting if checked == Some(super::check::RowCheck::Checking) => {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .child(view().size(px(7.0)).rounded_full().bg(p.busy))
+                    .child(cell_text("Checking"))
+            }
             ReadsSampleStage::Done => view()
                 .flex_row()
                 .items_center()
@@ -1447,9 +1513,9 @@ fn sample_rows(samples: &[ReadsSampleProgress], paired: bool, single_cell: bool)
 
 /// The reference's line once it is ready.
 fn reference_line(page: &CountPage) -> Option<View> {
-    let plan = page.reads.plan.as_ref()?;
+    let plan = page.reads.plan.as_ref();
     if page.reads.single_cell
-        && !plan.reference.ready
+        && !plan.is_some_and(|plan| plan.reference.ready)
         && page.reads.state.as_ref().is_some_and(|state| {
             state.failures.iter().any(|failure| {
                 matches!(
@@ -1464,8 +1530,11 @@ fn reference_line(page: &CountPage) -> Option<View> {
     {
         return None;
     }
+    let reference = plan
+        .map(|plan| &plan.reference.reference)
+        .or(page.reference)?;
     Some(ok_line(words::reference_ready(
-        &plan.reference.reference,
+        reference,
         page.reads.built_on.as_deref(),
         &page.today,
     )))
@@ -1550,9 +1619,10 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
                     words::top_line_cells(state, &page.device, page.organism),
                     None,
                 ))
-                .child(sample_rows(&state.samples, true, true));
+                .child(sample_rows(&state.samples, true, true, None));
         }
-        Phase::Running => body = running(page, body),
+        Phase::Running => body = running(page, a, body),
+        Phase::Stopped if !single_cell => body = stopped(page, a, body),
         Phase::Stopped => {
             let state = page.reads.state.as_ref().expect("a state when stopped");
             body = body
@@ -1569,13 +1639,13 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
                     ),
                 ))
                 .children(reference_line(page))
-                .child(sample_rows(&state.samples, page.paired, single_cell));
+                .child(sample_rows(&state.samples, page.paired, single_cell, None));
         }
         Phase::Done if single_cell => {
             if let Some(state) = &page.reads.state {
                 body = body
                     .child(top(cells::ready(state), None))
-                    .child(sample_rows(&state.samples, true, true));
+                    .child(sample_rows(&state.samples, true, true, None));
                 if state.can_continue {
                     body = body.child(small_button(
                         "Continue Counting",
@@ -1602,7 +1672,7 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
     body
 }
 
-fn running(page: &CountPage, mut body: View) -> View {
+fn running(page: &CountPage, a: &CountActions, mut body: View) -> View {
     let state = page.reads.state.as_ref().expect("a state while running");
     let plan = page.reads.plan.as_ref();
     let organism = page.organism.name();
@@ -1651,15 +1721,161 @@ fn running(page: &CountPage, mut body: View) -> View {
                 )
             )));
         }
+        // The quick check, the first part of counting.
+        _ if super::check::checking(state) => {
+            body = body
+                .child(super::check::checking_top(state))
+                .children(reference_line(page))
+                .child(sample_rows(&state.samples, page.paired, false, Some(state)));
+            body = sample_failures(page, a, body, state, Some(false));
+        }
         _ => {
             let sub = page.reads.continued_from.and_then(words::continued_line);
             body = body
                 .child(top(top_line, sub))
-                .children(reference_line(page))
-                .child(sample_rows(&state.samples, page.paired, false));
+                .children(reference_line(page));
+            if let Some((clean, said)) = super::check::quick_line(state) {
+                body = body.child(if clean { ok_line(said) } else { muted(said) });
+            }
+            body = body.child(sample_rows(&state.samples, page.paired, false, None));
+            body = sample_failures(page, a, body, state, Some(false));
         }
     }
     body
+}
+
+/// The samples that failed while the others went on, each with what to do;
+/// then, while counting runs or once it ended (`ended`), Leave Out a
+/// Sample… (only usable once it ended) and its question in its row.
+fn sample_failures(
+    page: &CountPage,
+    a: &CountActions,
+    mut body: View,
+    state: &sandhill_proto::ReadsRunState,
+    ended: Option<bool>,
+) -> View {
+    let on = !page.reads.sending;
+    let failed = super::failures::of_samples(state);
+    let alone = failed.len() == 1;
+    for f in &failed {
+        body = body.child(super::failures::sample_block(
+            f,
+            state,
+            ended == Some(true) && alone,
+            alone,
+        ));
+    }
+    let Some(ended) = ended else {
+        return body;
+    };
+    if !failed.is_empty() {
+        let mut buttons = row();
+        if ended && state.can_continue {
+            buttons = buttons.child(
+                small_button("Continue Counting", Kind::Plain, on, act(&a.resume))
+                    .test_id("reads-continue-failed"),
+            );
+        }
+        if failed
+            .iter()
+            .any(|f| f.actions.contains(&sandhill_proto::ReadsAction::LeaveOut))
+        {
+            let send = a.fix.clone();
+            buttons = buttons.child(
+                small_button(
+                    super::failures::Remedy::LeaveOut.label(),
+                    Kind::Plain,
+                    on && ended && state.partial && page.reads.leave_out_asked.is_none(),
+                    move || send(cells::Fix::PickLeaveOut),
+                )
+                .test_id("reads-leave-out"),
+            );
+        }
+        body = body.child(buttons);
+    }
+    if let Some(sample) = &page.reads.leave_out_asked {
+        let (q, detail) = super::failures::leave_out_question(sample, state.completed_samples);
+        let (cancel, confirm) = (a.fix.clone(), a.fix.clone());
+        let sample = sample.clone();
+        let cancel: Act = Rc::new(move || cancel(cells::Fix::CancelAsk));
+        let confirm: Act = Rc::new(move || confirm(cells::Fix::LeaveFailed(sample.clone())));
+        body = body.child(super::failures::ask_inline(
+            q,
+            detail,
+            "Leave Out",
+            false,
+            &cancel,
+            &confirm,
+            "reads-leave-out-ask",
+        ));
+    }
+    body
+}
+
+/// The quick count after a stop or a failure (bulk): the check's
+/// question, or what stopped it in the drawn words with its way forward;
+/// the review again when the way forward needs one (the smaller index, a
+/// new reference folder); what was left behind, with Clean Up; a row per
+/// sample.
+fn stopped(page: &CountPage, a: &CountActions, mut body: View) -> View {
+    let state = page.reads.state.as_ref().expect("a state when stopped");
+    let on = !page.reads.sending;
+    if super::check::paused(state) {
+        let organism = organism_name(page);
+        body = body.child(super::check::paused_body(
+            state,
+            page.organism,
+            &organism,
+            reference_line(page),
+            &a.fix,
+            on,
+        ));
+        return sample_failures(page, a, body, state, None);
+    }
+    let run = (!page.reads.stopped_by_you)
+        .then(|| super::failures::of_run(state))
+        .flatten()
+        .map(|f| super::failures::run_failure(f, state, &page.device));
+    match &run {
+        Some(failed) => body = body.children(failed.top.clone().map(|t| top(t, None))),
+        None => {
+            body = body.child(top(
+                words::stopped_line(state),
+                words::stopped_detail(
+                    state,
+                    page.reads.stopped_by_you,
+                    page.reads.stopped_at.as_deref(),
+                ),
+            ));
+        }
+    }
+    body = body.children(reference_line(page));
+    if let Some(failed) = &run {
+        body = body.child(super::failures::run_block(failed, &a.fix, on));
+    }
+    body = body.children(review(page, a));
+    body = sample_failures(page, a, body, state, None);
+    if state.temporary_bytes > 0 {
+        body = body.children(super::failures::leftovers(
+            page.reads.cleanup.as_ref(),
+            page.reads.cleanup_asked,
+            &a.fix,
+            on,
+        ));
+    }
+    body.child(sample_rows(&state.samples, page.paired, false, None))
+}
+
+/// The organism as the reference names it: "human", "mouse", "zebrafish",
+/// or a person's own reference's name.
+fn organism_name(page: &CountPage) -> String {
+    let named = page
+        .reads
+        .plan
+        .as_ref()
+        .map(|p| p.reference.reference.organism_name().to_string())
+        .or_else(|| page.reference.map(|r| r.organism_name().to_string()));
+    super::check::organism(page.organism, named.as_deref())
 }
 
 fn capital(s: &str) -> String {
@@ -1714,6 +1930,35 @@ fn done(page: &CountPage, a: &CountActions, body: View) -> View {
         .child(tiles)
         .child(table("Gene counts", "gene_counts"))
         .child(table("Gene TPM", "gene_tpm"));
+    // A sample with the background program's reason (a file cut short)
+    // says what to do in the drawn words; one without keeps the line.
+    let known = super::failures::of_samples(state);
+    let failed: Vec<&ReadsSampleProgress> = failed
+        .into_iter()
+        .filter(|s| !known.iter().any(|f| f.sample.as_deref() == Some(&s.name)))
+        .collect();
+    if !known.is_empty() {
+        if known.len() > 1 {
+            let names: Vec<String> = known.iter().filter_map(|f| f.sample.clone()).collect();
+            results = results.child(muted(format!(
+                "Continue Counting counts {} again; the other {} stay as they are.",
+                crate::quick::guided::listed(&names),
+                state.completed_samples
+            )));
+        }
+        results = sample_failures(page, a, results, state, Some(true));
+    }
+    if let Some(f) = super::failures::of_run(state)
+        && state.stage == ReadsStage::Failed
+        && !state.partial
+    {
+        let failed = super::failures::run_failure(f, state, &page.device);
+        results = results.child(super::failures::run_block(
+            &failed,
+            &a.fix,
+            !page.reads.sending,
+        ));
+    }
     for s in &failed {
         let why = s
             .message
@@ -1725,7 +1970,7 @@ fn done(page: &CountPage, a: &CountActions, body: View) -> View {
             true,
         ));
     }
-    if !failed.is_empty() {
+    if !failed.is_empty() && known.is_empty() {
         let names: Vec<String> = failed.iter().map(|s| s.name.clone()).collect();
         results = results.child(muted(format!(
             "Continue Counting counts {} again; the other {} stay as they are.",
@@ -1860,13 +2105,50 @@ pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
                 if page.reads.single_cell {
                     words::top_line_cells(state, &page.device, page.organism)
                 } else {
-                    words::footer_running(state, page.organism)
+                    super::failures::running_footer(
+                        state,
+                        words::footer_running(state, page.organism),
+                    )
                 },
                 vec![
                     log(),
                     small_button("Stop", Kind::Plain, !page.reads.sending, act(&a.stop_ask))
                         .test_id("reads-stop"),
                 ],
+            )
+        }
+        Phase::Stopped if !page.reads.single_cell => {
+            let state = state.expect("a state when stopped");
+            let mut buttons = vec![log()];
+            if super::check::paused(state) {
+                return footer_bar(
+                    Some(("warning", p.warn)),
+                    super::check::paused_footer(state, &organism_name(page)),
+                    buttons,
+                );
+            }
+            let run = (!page.reads.stopped_by_you)
+                .then(|| super::failures::of_run(state))
+                .flatten()
+                .map(|f| super::failures::run_failure(f, state, &page.device));
+            let resume = run
+                .as_ref()
+                .map_or(super::failures::Resume::Continue, |f| f.resume);
+            let label = match resume {
+                super::failures::Resume::Run => Some("Count the Reads"),
+                super::failures::Resume::Continue => Some("Continue Counting"),
+                super::failures::Resume::None => None,
+            };
+            if let Some(label) = label.filter(|_| state.can_continue) {
+                buttons.push(
+                    small_button(label, Kind::Primary, !page.reads.sending, act(&a.resume))
+                        .test_id("reads-continue"),
+                );
+            }
+            footer_bar(
+                Some(("warning", p.warn)),
+                run.map_or_else(|| words::stopped_footer(state), |f| f.footer),
+                buttons,
             )
         }
         Phase::Stopped => {
@@ -1982,7 +2264,11 @@ pub fn rail_summary(
 ) -> (String, String) {
     let reads = words::summary(&selection.samples, folder);
     let count = match state {
-        Some(state) if finished || state.counts.is_some() => words::done_sentence(state),
+        // A sample that failed is the step's warning, as the rail says
+        // every step's: "1 warning: KO_2_R2.fastq.gz ends …".
+        Some(state) if finished || state.counts.is_some() => {
+            super::failures::rail_warning(state).unwrap_or_else(|| words::done_sentence(state))
+        }
         Some(state) => words::rail_line(state).unwrap_or_else(|| words::COUNT_PURPOSE.into()),
         None => words::COUNT_PURPOSE.into(),
     };

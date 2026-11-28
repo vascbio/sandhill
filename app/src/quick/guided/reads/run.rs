@@ -110,6 +110,7 @@ impl Workbench {
                 }
                 Err(err) => r.state_error = Some(format!("{err:#}")),
             });
+            wb.reads_maybe_cleanup();
             // A new analysis opens on Your reads, where the organism and
             // the samples are checked before anything is counted.
             if not_started {
@@ -152,14 +153,24 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        let options = self.guide.reads.with_untracked(|r| r.options.clone());
+        let (options, smaller) = self
+            .guide
+            .reads
+            .with_untracked(|r| (r.options.clone(), r.smaller_index));
         self.reads_update(|r| {
             r.planning = true;
             r.plan_error = None;
         });
-        let plan = daemon.call::<ReadsPlan>(Call::PlanReads {
-            project: project.clone(),
-            options,
+        // Use the Smaller Index: the background program's own review for it.
+        let plan = daemon.call::<ReadsPlan>(if smaller {
+            Call::PlanReadsSmallerIndex {
+                project: project.clone(),
+            }
+        } else {
+            Call::PlanReads {
+                project: project.clone(),
+                options,
+            }
         });
         let references = daemon.call::<ReadsReferences>(Call::ListReadsReferences);
         let wb = self.clone();
@@ -199,11 +210,17 @@ impl Workbench {
     }
 
     pub fn reads_cancel_review(&self) {
+        let smaller = self.guide.reads.with_untracked(|r| r.smaller_index);
         self.reads_update(|r| {
             r.reviewing = false;
             r.show_script = false;
             r.action_error = None;
+            r.smaller_index = false;
         });
+        // The review with the full index again, for the page's lines.
+        if smaller {
+            self.reads_plan();
+        }
     }
 
     /// Change… opens the choices; Hide Choices and Cancel close them.
@@ -325,6 +342,9 @@ impl Workbench {
                         r.show_script = false;
                         r.stopped_by_you = false;
                         r.continued_from = None;
+                        r.smaller_index = false;
+                        r.cleanup = None;
+                        r.cleanup_asked = false;
                     }
                     Err(err) => r.action_error = Some(format!("{err:#}")),
                 }
@@ -372,6 +392,7 @@ impl Workbench {
                     Err(err) => r.action_error = Some(format!("{err:#}")),
                 }
             });
+            wb.reads_maybe_cleanup();
         });
     }
 
@@ -408,6 +429,9 @@ impl Workbench {
                         r.stopped_at = None;
                         r.continued_from = Some(before);
                         r.handed_over = false;
+                        r.cleanup = None;
+                        r.cleanup_asked = false;
+                        r.leave_out_asked = None;
                     }
                     Err(err) => r.action_error = Some(format!("{err:#}")),
                 }
@@ -462,6 +486,7 @@ impl Workbench {
                         r.following = false;
                         r.stop_asked = false;
                     });
+                    wb.reads_maybe_cleanup();
                     let single_cell = wb.guide.reads.with_untracked(|r| r.single_cell);
                     if counts && (single_cell || in_use) {
                         wb.reads_counts_ready();
@@ -558,6 +583,12 @@ impl Workbench {
             }
             match saved {
                 Ok(analysis) => {
+                    // A change while the quick check asked starts again from
+                    // the review (`run::reset_selection`): the count's state
+                    // and its review are read again.
+                    let reset = wb.guide.reads.with_untracked(|r| {
+                        !r.single_cell && r.state.as_ref().is_some_and(words::started_state)
+                    });
                     wb.reads_update(|r| {
                         r.saving = false;
                         r.renaming = None;
@@ -569,6 +600,9 @@ impl Workbench {
                         }
                     });
                     wb.sc_load_record(Ok(analysis));
+                    if reset {
+                        wb.reads_refresh_state();
+                    }
                 }
                 Err(err) => wb.reads_update(|r| {
                     r.saving = false;
@@ -688,9 +722,10 @@ impl Workbench {
                 });
             }
             Fix::LeaveFailed(sample) => {
+                self.reads_update(|r| r.leave_out_asked = None);
                 self.reads_fix_call(|project| Call::LeaveOutFailedRead { project, sample });
             }
-            Fix::PlanCleanup => self.reads_plan_cleanup(),
+            Fix::PlanCleanup => self.reads_plan_cleanup(false, false),
             Fix::Clean => {
                 if let Some(review) = self
                     .guide
@@ -703,7 +738,30 @@ impl Workbench {
                     });
                 }
             }
-            Fix::CancelCleanup => self.reads_update(|r| r.cleanup = None),
+            Fix::CancelCleanup => self.reads_update(|r| {
+                if r.single_cell {
+                    r.cleanup = None;
+                } else {
+                    r.cleanup_asked = false;
+                }
+            }),
+            Fix::OpenReads => self.guided_open(sandhill_proto::GuidedStepId::Reads),
+            Fix::GoOnAll(names) => self.reads_go_on_all(names),
+            Fix::SmallerIndex => {
+                self.reads_update(|r| r.smaller_index = true);
+                self.reads_review();
+            }
+            Fix::TryAgain => self.reads_continue(),
+            Fix::Send => self.reads_send_open(),
+            Fix::PickLeaveOut => self.reads_pick_leave_out(),
+            Fix::CancelAsk => self.reads_update(|r| r.leave_out_asked = None),
+            Fix::AskCleanup => {
+                if self.guide.reads.with_untracked(|r| r.cleanup.is_some()) {
+                    self.reads_update(|r| r.cleanup_asked = true);
+                } else {
+                    self.reads_plan_cleanup(false, true);
+                }
+            }
         }
     }
 
@@ -715,33 +773,188 @@ impl Workbench {
             r.sending = true;
             r.action_error = None;
         });
-        let answer = daemon.call::<ReadsRunState>(call(project.clone()));
+        let call = call(project.clone());
+        let left_out = matches!(call, Call::LeaveOutFailedRead { .. });
+        let answer = daemon.call::<ReadsRunState>(call);
         let wb = self.clone();
         self.task(async move {
             let answer = answer.await;
             if wb.project_path().as_deref() != Some(project.as_str()) {
                 return;
             }
-            let running = answer
-                .as_ref()
-                .is_ok_and(|state| words::running(state.stage));
-            wb.reads_update(|r| {
-                r.sending = false;
-                match answer {
-                    Ok(state) => {
-                        r.state = Some(state);
-                        r.cleanup = None;
-                    }
-                    Err(error) => r.action_error = Some(format!("{error:#}")),
-                }
-            });
-            if running {
-                wb.reads_follow();
+            let worked = answer.is_ok();
+            wb.reads_answered(answer);
+            // Leaving a failed sample out changes the record's count step.
+            if worked && left_out {
+                wb.reads_read_record();
             }
         });
     }
 
-    fn reads_plan_cleanup(&self) {
+    /// An answer that is the count's new state: shown, followed while it
+    /// runs, and what a stop left behind read for Clean Up.
+    fn reads_answered(&self, answer: anyhow::Result<ReadsRunState>) {
+        let running = answer
+            .as_ref()
+            .is_ok_and(|state| words::running(state.stage));
+        self.reads_update(|r| {
+            r.sending = false;
+            match answer {
+                Ok(state) => {
+                    r.state = Some(state);
+                    r.cleanup = None;
+                    r.cleanup_asked = false;
+                }
+                Err(error) => r.action_error = Some(format!("{error:#}")),
+            }
+        });
+        if running {
+            self.reads_follow();
+        } else {
+            self.reads_maybe_cleanup();
+        }
+    }
+
+    /// The count's state again; once it hasn't started (after a reset),
+    /// the review's plan for the page's lines.
+    fn reads_refresh_state(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let state = daemon.call::<ReadsRunState>(Call::ReadsState {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let state = state.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let not_started = state.as_ref().is_ok_and(|s| !words::started_state(s));
+            wb.reads_update(|r| match state {
+                Ok(state) => {
+                    r.state = Some(state);
+                    r.state_error = None;
+                    r.cleanup = None;
+                    r.cleanup_asked = false;
+                }
+                Err(err) => r.state_error = Some(format!("{err:#}")),
+            });
+            if not_started {
+                wb.reads_plan();
+            }
+        });
+    }
+
+    /// The record again (a sample left out, a selection reset), so the
+    /// rail and the steps after Count the reads follow it.
+    fn reads_read_record(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let read = daemon.call::<GuidedAnalysis>(Call::GuidedRead {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await;
+            if wb.project_path().as_deref() == Some(&project) {
+                wb.sc_load_record(read);
+            }
+        });
+    }
+
+    /// Go On for every sample the quick check asked about (the reads may
+    /// not be the organism chosen, and the person goes on anyway): one
+    /// answer each; the last starts the rest of the count.
+    fn reads_go_on_all(&self, names: Vec<String>) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.reads_update(|r| {
+            r.sending = true;
+            r.action_error = None;
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let mut last = None;
+            for sample in names {
+                let answer = daemon
+                    .call::<ReadsRunState>(Call::ResolveReadsCheck {
+                        project: project.clone(),
+                        sample,
+                        decision: sandhill_proto::ReadsCheckDecision::GoOn,
+                    })
+                    .await;
+                let failed = answer.is_err();
+                last = Some(answer);
+                if failed {
+                    break;
+                }
+            }
+            if wb.project_path().as_deref() != Some(project.as_str()) {
+                return;
+            }
+            match last {
+                Some(answer) => wb.reads_answered(answer),
+                None => wb.reads_update(|r| r.sending = false),
+            }
+        });
+    }
+
+    /// Leave Out a Sample…: the failed sample's question in its row; a
+    /// menu of them first when several failed.
+    fn reads_pick_leave_out(&self) {
+        use nsh_core::element::desktop::{MenuItem, popup_menu};
+        let names: Vec<String> = self.guide.reads.with_untracked(|r| {
+            r.state.as_ref().map_or_else(Vec::new, |state| {
+                super::failures::of_samples(state)
+                    .into_iter()
+                    .filter(|f| f.actions.contains(&sandhill_proto::ReadsAction::LeaveOut))
+                    .filter_map(|f| f.sample.clone())
+                    .collect()
+            })
+        });
+        match names.as_slice() {
+            [] => {}
+            [one] => {
+                let one = one.clone();
+                self.reads_update(|r| r.leave_out_asked = Some(one));
+            }
+            many => {
+                let items = many
+                    .iter()
+                    .map(|name| {
+                        let wb = self.clone();
+                        let name = name.clone();
+                        MenuItem::new(name.clone()).on_select(move || {
+                            wb.reads_update(|r| r.leave_out_asked = Some(name.clone()))
+                        })
+                    })
+                    .collect();
+                drop(popup_menu(items));
+            }
+        }
+    }
+
+    /// What a stop or failure left behind, read so the page can say it
+    /// (the quick count's Clean Up line); quiet if it can't be read.
+    pub fn reads_maybe_cleanup(&self) {
+        let wanted = self.guide.reads.with_untracked(|r| {
+            !r.single_cell
+                && r.cleanup.is_none()
+                && r.state
+                    .as_ref()
+                    .is_some_and(|s| !words::running(s.stage) && s.temporary_bytes > 0)
+        });
+        if wanted {
+            self.reads_plan_cleanup(true, false);
+        }
+    }
+
+    /// Clean Up's plan: what is deleted, by sample. `quiet`: read for the
+    /// line, an error isn't shown; `ask`: the question goes in its row.
+    fn reads_plan_cleanup(&self, quiet: bool, ask: bool) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -755,8 +968,12 @@ impl Workbench {
                 return;
             }
             wb.reads_update(|r| match result {
-                Ok(cleanup) => r.cleanup = Some(cleanup),
-                Err(error) => r.action_error = Some(format!("{error:#}")),
+                Ok(cleanup) => {
+                    r.cleanup = Some(cleanup);
+                    r.cleanup_asked |= ask;
+                }
+                Err(error) if !quiet => r.action_error = Some(format!("{error:#}")),
+                Err(_) => {}
             });
         });
     }

@@ -66,6 +66,7 @@ fn reads_actions() -> ReadsActions {
         sheet: Rc::new(|| {}),
         confirm: Rc::new(|_| {}),
         next: Rc::new(|| {}),
+        fix: Rc::new(|_| {}),
     }
 }
 
@@ -337,6 +338,7 @@ fn count_page<'a>(
         way_line: false,
         pills: None,
         second: false,
+        reference: None,
     }
 }
 
@@ -1055,3 +1057,6 @@ fn single_cell_memory_review_distinguishes_counting_from_building() {
         }
     }
 }
+
+/// FASTQ phase 2: the quick check, the failures and Clean Up.
+mod phase2;

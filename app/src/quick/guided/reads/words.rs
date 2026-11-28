@@ -942,6 +942,10 @@ pub fn rail_line(state: &ReadsRunState) -> Option<String> {
         ReadsStage::InstallingTools | ReadsStage::WaitingForReference => "Setting up".into(),
         ReadsStage::DownloadingReference => "Downloading the reference".into(),
         ReadsStage::BuildingIndex => "Building the index".into(),
+        ReadsStage::CountingSamples if super::check::checking(state) => "Checking the reads".into(),
+        ReadsStage::Stopped | ReadsStage::Failed if super::check::paused(state) => {
+            "Stopped after the quick check".into()
+        }
         ReadsStage::CountingSamples => match current(state) {
             Some((at, sample)) => format!("Sample {at} of {n} · {}", stage_word(sample.stage)),
             None => format!("Sample {} of {n}", (state.completed_samples + 1).min(n)),
@@ -998,6 +1002,9 @@ pub fn top_line(state: &ReadsRunState, device: &Device, organism: ReadsOrganism)
                 "this server"
             }
         ),
+        ReadsStage::CountingSamples if super::check::checking(state) => {
+            super::check::checking_line(state)
+        }
         ReadsStage::CountingSamples => {
             let mut line = match current(state) {
                 Some((at, sample)) => {
@@ -1036,6 +1043,9 @@ pub fn footer_running(state: &ReadsRunState, organism: ReadsOrganism) -> String 
             None => format!("Downloading the {} reference", organism.name()),
         },
         ReadsStage::BuildingIndex => "Building the index".into(),
+        ReadsStage::CountingSamples if super::check::checking(state) => {
+            super::check::checking_line(state)
+        }
         ReadsStage::CountingSamples => match current(state) {
             Some((at, _)) => format!("Counting the reads: sample {at} of {n}"),
             None => format!(
@@ -1105,7 +1115,7 @@ pub fn stop_question(state: &ReadsRunState) -> (&'static str, String) {
         Some((_, sample)) if state.stage == ReadsStage::CountingSamples => {
             format!("{kept}; {} is thrown away.", sample.name)
         }
-        _ if state.stage == ReadsStage::CountingSamples => format!("{kept}."),
+        _ if state.stage == ReadsStage::CountingSamples && k > 0 => format!("{kept}."),
         _ => "Nothing is counted yet; what was set up is kept.".into(),
     };
     ("Stop counting?", line)
@@ -1227,12 +1237,13 @@ pub fn done_sentence(state: &ReadsRunState) -> String {
     if k < n {
         let mut line = format!("Counted {k} of {n} samples in {took}.");
         if !failed.is_empty() {
-            line.push_str(&format!(
-                " {} failed.",
-                crate::quick::guided::listed(
-                    &failed.iter().map(|s| s.to_string()).collect::<Vec<_>>()
-                )
-            ));
+            let names = crate::quick::guided::listed(
+                &failed.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            );
+            match super::failures::short_reason(state).filter(|_| failed.len() == 1) {
+                Some(why) => line.push_str(&format!(" {names} failed: {why}.")),
+                None => line.push_str(&format!(" {names} failed.")),
+            }
         }
         return line;
     }

@@ -19,12 +19,15 @@
 
 pub mod banners;
 pub(super) mod cells;
+pub mod check;
 pub mod compare;
+pub mod failures;
 pub mod pipeline;
 pub mod quality;
 pub(super) mod reference_send;
 pub(super) mod references;
 pub mod run;
+pub mod send;
 pub mod view;
 pub mod words;
 
@@ -198,6 +201,13 @@ pub struct ReadsGuide {
     pub(crate) reference_picker: Option<references::Picker>,
     pub(crate) reference_transfer: Option<reference_send::Transfer>,
     pub cleanup: Option<ReadsCleanupPlan>,
+    /// The quick count's Clean Up, asked in its row (its plan read first,
+    /// so the line can say what was left behind).
+    pub cleanup_asked: bool,
+    /// Leave Out a Sample… asked in its row, for this failed sample.
+    pub leave_out_asked: Option<String>,
+    /// Use the Smaller Index: the next review asks for the smaller index.
+    pub smaller_index: bool,
     /// The analysis these are about.
     pub project: Option<String>,
     /// What the background program last said of the count.
