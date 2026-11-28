@@ -20,6 +20,7 @@ mod advanced;
 mod cards;
 mod environment;
 mod omicverse;
+mod reads_tools;
 mod reviews;
 mod terminal_here;
 
@@ -188,6 +189,8 @@ pub struct Ready {
     advanced: advanced::State,
     /// sandhill-omicverse and the guided analysis's Python, per device.
     omicverse: omicverse::State,
+    /// sandhill-rnaseq and sandhill-nextflow, per device.
+    reads_tools: reads_tools::State,
 }
 
 impl Default for Ready {
@@ -228,6 +231,7 @@ impl Ready {
             environment: environment::State::new(),
             advanced: advanced::State::new(),
             omicverse: omicverse::State::new(),
+            reads_tools: reads_tools::State::new(),
         }
     }
 
@@ -960,6 +964,8 @@ impl Welcome {
     }
 
     fn quick_refresh_after_job(&self) {
+        let host = self.ready.host.get_untracked();
+        self.ready.reads_tools.forget(&host);
         self.quick_check();
         self.quick_invalidate_cards();
     }
@@ -1221,6 +1227,7 @@ fn ready_card(w: &Welcome) -> AnyElement {
             None => progress.map(|row| boxed(vec![row]).into_element()),
         })
         .child(omicverse::offer(w, busy))
+        .child(reads_tools::rows(w, busy))
         .child(cards::environment_cards(
             w,
             &found,
