@@ -1385,3 +1385,34 @@ pub(in crate::quick::guided) fn top_line_cells(
         _ => top_line(state, device, organism),
     }
 }
+
+// ---- Your samples while the reads are counted ------------------------------
+
+/// The footer of Your samples while its checks wait for the counts.
+pub const SAMPLES_WAITING: &str = "Waiting for the counts.";
+
+/// Your samples' line while the reads are counted: "Its checks on the
+/// counts wait for the counts: Count the reads is on sample 5 of 12. You
+/// can name the groups now."
+pub fn samples_wait(state: Option<&ReadsRunState>) -> String {
+    let at = state
+        .filter(|s| s.stage == ReadsStage::CountingSamples && !super::check::checking(s))
+        .and_then(|s| current(s).map(|(at, _)| (at, s.samples.len())));
+    match at {
+        Some((at, n)) => format!(
+            "Its checks on the counts wait for the counts: Count the reads is on sample {at} of {n}. You can name the groups now."
+        ),
+        None => "Its checks on the counts wait for the counts. You can name the groups now.".into(),
+    }
+}
+
+/// The Gene symbols card before the counts: "They come with the counts,
+/// from GENCODE’s annotation: nothing to add."
+pub fn symbols_wait(selection: &ReadsSelection) -> String {
+    let whose = match &selection.reference {
+        None => "GENCODE’s annotation",
+        Some(sandhill_proto::ReadsReferenceInput::Ensembl { .. }) => "Ensembl’s annotation",
+        Some(sandhill_proto::ReadsReferenceInput::Files { .. }) => "your annotation",
+    };
+    format!("They come with the counts, from {whose}: nothing to add.")
+}

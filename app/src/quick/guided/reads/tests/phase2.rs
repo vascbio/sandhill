@@ -594,3 +594,30 @@ fn a_failed_sample_is_the_count_steps_warning_in_the_rail() {
         "1 warning: KO_2_S8_R2_001.fastq.gz ends in the middle of a read or is damaged. It may not have been copied completely"
     );
 }
+
+#[test]
+fn your_samples_names_the_groups_while_the_reads_are_counted() {
+    let running = counting(ReadsStage::CountingSamples);
+    assert_eq!(
+        words::samples_wait(Some(&running)),
+        "Its checks on the counts wait for the counts: Count the reads is on sample 5 of 12. You can name the groups now."
+    );
+    assert_eq!(
+        words::samples_wait(None),
+        "Its checks on the counts wait for the counts. You can name the groups now."
+    );
+    assert_eq!(
+        words::symbols_wait(&run42()),
+        "They come with the counts, from GENCODE’s annotation: nothing to add."
+    );
+    let mut fish = run42();
+    fish.organism = ReadsOrganism::Other;
+    fish.reference = Some(sandhill_proto::ReadsReferenceInput::Ensembl {
+        species: "danio_rerio".into(),
+    });
+    assert_eq!(
+        words::symbols_wait(&fish),
+        "They come with the counts, from Ensembl’s annotation: nothing to add."
+    );
+    assert_eq!(words::SAMPLES_WAITING, "Waiting for the counts.");
+}

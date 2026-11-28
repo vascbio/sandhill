@@ -658,6 +658,8 @@ fn frame(s: &Shown) -> View {
                 samples_summary(&s.q, &names)
             } else if let Some(names) = sample_names(&s.q) {
                 samples_summary(&s.q, &names)
+            } else if let Some(names) = reads_waiting_names(s) {
+                samples_summary(&s.q, &names)
             } else {
                 purpose(step.id, single_cell).into()
             }
@@ -902,6 +904,9 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
                     s.editor - 2.0 * look::PANE_PAD_X - rail,
                 ));
         }
+        GuidedStepId::Samples if reads::is_reads(&s.analysis) && !reads::counted(&s.analysis) => {
+            return bulk_samples_while_counting(s);
+        }
         id if reads::waits_for_counts(&s.analysis, id) => {
             return column()
                 .child(
@@ -1024,6 +1029,65 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
 
 /// Your samples of a bulk analysis: the checks, then the table of samples
 /// and their groups (Your samples' port draws the table).
+/// The samples of a bulk analysis from FASTQ files before its counts:
+/// the background program's names once counting starts, else Your reads'.
+fn reads_waiting_names(s: &Shown) -> Option<Vec<String>> {
+    if reads::is_cell_reads(&s.analysis) || reads::counted(&s.analysis) {
+        return None;
+    }
+    let selection = &s.analysis.reads.as_ref()?.selection;
+    let names = s.wb.guide.reads.with(|r| {
+        r.state
+            .as_ref()
+            .filter(|state| !state.assignment_samples.is_empty())
+            .map(|state| state.assignment_samples.clone())
+    });
+    Some(names.unwrap_or_else(|| {
+        selection
+            .samples
+            .iter()
+            .filter(|row| row.included)
+            .map(|row| row.name.clone())
+            .collect()
+    }))
+}
+
+/// Your samples while a bulk analysis's reads are counted (the drawings'
+/// screen 11): open for naming the groups; its checks wait for the counts,
+/// and the gene symbols come with them.
+fn bulk_samples_while_counting(s: &Shown) -> View {
+    let p = gp();
+    let state = s.wb.guide.reads.with(|r| r.state.clone());
+    let Some(selection) = s.analysis.reads.as_ref().map(|r| &r.selection) else {
+        return view();
+    };
+    let rows: Vec<_> = reads_waiting_names(s)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|name| (name, None))
+        .collect();
+    let busy = s.q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some();
+    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
+    column()
+        .child(reads::view::title("Your samples"))
+        .child(prose(explanation(GuidedStepId::Samples, false)))
+        .child(
+            line(reads::words::samples_wait(state.as_ref()), p.muted)
+                .max_w(px(GUIDE_PROSE + 80.0))
+                .test_id("samples-wait-for-counts"),
+        )
+        .child(crate::quick::samples::view::your_samples_with(
+            &s.wb,
+            &s.q,
+            &rows,
+            None,
+            Some(reads::words::symbols_wait(selection)),
+            false,
+            busy,
+            s.editor - 2.0 * look::PANE_PAD_X - rail,
+        ))
+}
+
 fn bulk_samples(s: &Shown) -> View {
     let checks =
         s.wb.with_quick_untracked(super::quick_sample_checks)
@@ -1801,6 +1865,10 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         .or_else(|| s.links.status.missing.first().map(|input| input.message()))
         .or(busy_line)
         .or_else(|| blocked.clone())
+        .or_else(|| {
+            (id == GuidedStepId::Samples && !single_cell && reads::waits_for_counts(analysis, id))
+                .then(|| reads::words::SAMPLES_WAITING.into())
+        })
         .or_else(|| (!ready_before).then(|| "Finish the earlier steps first.".into()))
         .or(sample_problem)
         .or_else(|| compare_problem.map(str::to_string))

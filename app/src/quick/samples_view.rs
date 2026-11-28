@@ -209,6 +209,22 @@ pub fn your_samples(
     busy: bool,
     step_width: f32,
 ) -> View {
+    your_samples_with(wb, q, rows, counts, None, single_cell, busy, step_width)
+}
+
+/// [`your_samples`], with the Gene symbols card's line before there is a
+/// count table: a FASTQ analysis's symbols come with its counts.
+#[allow(clippy::too_many_arguments)]
+pub fn your_samples_with(
+    wb: &Workbench,
+    q: &Quick,
+    rows: &[SampleRow],
+    counts: Option<&QuickCardTable>,
+    symbols: Option<String>,
+    single_cell: bool,
+    busy: bool,
+    step_width: f32,
+) -> View {
     let p = gp();
     let row_count = rows.len();
     let left = left_out(q);
@@ -239,9 +255,14 @@ pub fn your_samples(
         .self_start()
         .gap(px(look::GAP_8))
         .child(sample_sheet_card(wb, q, busy))
-        .child(counts.map(|table| {
-            sample_card("Gene symbols").child(crate::quick::view::symbols_line(wb, q, table, false))
-        }))
+        .child(
+            counts
+                .map(|table| {
+                    sample_card("Gene symbols")
+                        .child(crate::quick::view::symbols_line(wb, q, table, false))
+                })
+                .or_else(|| symbols.map(|s| sample_card("Gene symbols").child(note(s)))),
+        )
         .child(
             sample_card("View assignments")
                 .child(note("Open the sample data frame in the Data Explorer."))
