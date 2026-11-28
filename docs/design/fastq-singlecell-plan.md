@@ -574,7 +574,7 @@ the background program already reports):
 |---|---|---|
 | System | Intel/AMD Linux server, or an Apple-silicon Mac on macOS 14 | the same |
 | Cores | 4 | 8 to 16 |
-| Memory | 16 GB, the bulk line, kept until phase 1 measures (the tools' own figures are lower) | 32 GB |
+| Memory | 24 GB to build the single-cell index, 16 GB to count with one already built (see measurements) | 32 GB |
 | Free disk | about 6 GB once for the genome, annotation and index (more while building), plus the mapping files of one library and the results (section 7) | 100 GB |
 | Network | conda-forge, bioconda, GENCODE or Ensembl, and the barcode lists' home, once | the same |
 | Rights | an ordinary account; no administrator password | the same |
@@ -618,37 +618,16 @@ droplets and keeps those that differ from it. The second step rescues
 small cells, such as quiet T cells or neutrophils, that a plain cut would
 lose.
 
-*(Changed 2026-11-28: no STAR program. The two steps are Sandhill's own
-code, ported from STAR's MIT-licensed copy with its notice (the backup
-below is now the method), and checked against 10x's own filtered matrix.
-See "simpleaf only" at the end.)*
+**Sandhill runs the two steps itself.** The code follows the implementation
+in STAR 2.7.11b under its MIT licence and keeps its notice. The phase 1
+gate compared the calls with 10x's published filtered matrix.
 
-**Recommended: the same two steps, run by STAR's copy of them.** STAR
-re-finds cells in a counted table without mapping anything (`--runMode
-soloCellFiltering`, since STAR 2.7.8a), with the method its authors call
-"nearly identical to that of CellRanger 3 and 4" (**read**). It takes
-plain files only and copies the gene list unchanged (**read**, its code).
-Why this way:
-- simpleaf has no such step (**read**); its tutorial keeps every barcode.
-- DropletUtils, the R package with the same method ("an approximate
-  implementation" of STAR's, **read**), has no Apple-silicon build on
-  bioconda: version 1.30.0 is built for Intel/AMD Linux, ARM Linux and
-  Intel Macs only, and one of the packages it needs has no Apple-silicon
-  build either (**read**, bioconda's records). STAR is built for all four.
-- It reads only the counted table, so it needs little memory
-  (**estimate**).
-
-**How it runs, per library:** simpleaf counts every barcode on the list
-that was seen at least once (its usual cut is 10 reads; Cell Ranger's
-method learns what empty droplets look like from the barcodes ranked
-45,000 to 90,000, so the table must reach that far, which phase 1 checks);
-Sandhill writes that table as plain files in Cell Ranger's layout; STAR
-finds the cells; Sandhill writes the hand-over below.
-
-**If STAR's cell finding fails on Apple silicon** (it is the first thing
-phase 1 tries), Sandhill carries the same method itself, ported from
-STAR's MIT-licensed code with its notice, and checked against STAR's
-results on Linux.
+**How it runs per library.** Simpleaf counts with a threshold of one
+observed read for a listed barcode. Sandhill adds the spliced, unspliced
+and ambiguous counts by gene, applies ordmag, and tests borderline
+barcodes against the mix found in droplets ranked 45,000 to 90,000 when
+that range is available. Sandhill writes the raw and filtered matrices
+described below.
 
 **What the person sees:** nothing to choose. Count the reads' first page
 says "Finds the cells the way Cell Ranger does", and Read quality shows
@@ -704,47 +683,10 @@ nuclei (**read**); question 4 offers that instead.
 
 ### Ambient RNA
 
-*(Withdrawn 2026-11-28: no ambient RNA removal in single-cell FASTQ, and
-no SoupX. Juanjose: "User can do it after preprocessing in python or R."
-The text below is kept as history; see "After the phase 1 gate" at the
-end.)*
-
-Floating RNA from broken cells can land in droplets that hold a cell.
-It can make haemoglobin counts appear across unrelated cell types.
-
-**Juanjose's decision (2026-11-28) is to remove floating RNA by default.**
-Count the reads offers “Remove floating RNA”, ticked by default. Read
-quality says which choice was used. The PBMC gate uses the original
-counts so it can compare them with 10x's published table.
-
-**The proposed tool is SoupX 1.6.2, awaiting Juanjose's approval.** It
-estimates the mix of floating RNA from droplets and subtracts it from the called
-cells. The tool set's R can make temporary groups of similar cells with
-Seurat and pass them to SoupX. This happens inside Count the reads before
-the hand-over. SoupX can write whole numbers with reproducible rounding.
-Its automatic estimate can fail on a small or uniform library, in which
-case Count the reads offers the original counts. The CRAN release is
-GPL-2-only and has a native Apple-silicon build. The conda-forge package
-uses R 4.5 and can use native Apple-silicon Seurat (MIT). Both would be
-installed into the reviewed R tool set after approval. [SoupX package
-and licence](https://cran.r-project.org/web/packages/SoupX/index.html) ·
-[conda-forge's SoupX package](https://anaconda.org/conda-forge/r-soupx/files) ·
-[Apple-silicon Seurat builds](https://anaconda.org/conda-forge/r-seurat/files?channel=main&page=1&type=)
-
-A published comparison timed SoupX's correction at seconds per
-library. Reading the tables and making the temporary groups add time and
-memory. Budget roughly 1–3 minutes and 1–2 GiB for a library of about
-1,000 cells as a planning estimate. The Mac check after approval will
-measure both, and larger libraries can need more. The corrected table
-takes extra disk space and can change which genes the Guide detects.
-[Published timing comparison](https://doi.org/10.1186/s13059-023-02978-x)
-
-Save the unremoved counts for the cells found in
-`filtered_feature_bc_matrix_uncorrected/` beside the Guide's
-`filtered_feature_bc_matrix/`. Both use the same genes and barcodes.
-With removal turned off, the Guide gets the original counts. The
-`raw_feature_bc_matrix/` still holds all droplets and their original
-counts.
+Juanjose decided on 2026-11-28 to keep the counted molecules as they
+are. `raw_feature_bc_matrix/` retains every counted droplet beside the
+filtered cell table so people can estimate and remove floating RNA in
+R or Python after preprocessing.
 
 ## 7. While it runs, and when it ends
 
@@ -962,8 +904,7 @@ drawn) wherever a single-cell screen has a bulk twin.
    failed, done, and done with 7 of 8.
 5. **Read quality** (Guide step 3) for single-cell: the summary sentence,
    tiles, the per-library table, the knee plots, the checks with Leave Out
-   a Sample… beside a warning, What to look at, and the choice used for
-   floating RNA.
+   a Sample… beside a warning, and What to look at.
 6. **The kit question,** when the quick check can't tell: the library,
    what it found ("Read 1 is 28 letters; 2% of barcodes are on any 10x
    list"), the kits to pick from, and Leave Out.
@@ -990,15 +931,11 @@ drawn) wherever a single-cell screen has a bulk twin.
 
 ### How it is built
 
-- **The tools** *(changed 2026-11-28: no STAR; the cells are found by
-  Sandhill's own code, so the review says only "simpleaf to count
-  single-cell reads")*: an add-on to `sandhill-rnaseq` (question 2), pinned per
-  platform like the rest: simpleaf, alevin-fry and piscem, STAR (for
-  finding cells only), and R's Matrix package for the tool set's R, which
-  writes the matrices and draws the figures. Its review says what and why
-  ("simpleaf to count single-cell reads, STAR to find the cells"), the
-  packages, versions, sizes and commands, as every install does. The bulk
-  pins don't move; the solver check is part of writing the add-on's pins.
+- **The tools:** an approved add-on to `sandhill-rnaseq` with simpleaf,
+  alevin-fry, piscem and R's Matrix package. R draws the figures and
+  Sandhill writes the matrices and calls cells. The review gives the
+  pins, sizes and commands. Solving the add-on for Apple-silicon Mac and
+  Intel/AMD Linux preserved every bulk package pin.
 - **Daemon:** the bulk module grows a single-cell side rather than a copy
   of itself (`crates/daemon/src/quick/reads/`):
   - `find.rs`: section 4's rules (both reads, runs of one library joined,
@@ -1043,10 +980,8 @@ Each ends with something Juanjose opens on real data.
    languages.** First of all, the two checks the plan rests on, on 10x's
    public "1k PBMCs from a Healthy Donor (v3 chemistry)" set (FASTQ files
    5.55 GB, 66,601,887 reads, 1,222 cells by 10x's own count, CC BY 4.0;
-   **read** and **search**): **STAR's cell finding runs on Apple silicon,
-   and simpleaf's counts pass the gate below.** *(Changed 2026-11-28:
-   Sandhill's own cell finding matches 10x's cells, and simpleaf's counts
-   pass the gate below; no STAR.)* Then: Start an Analysis
+   **read** and **search**). Juanjose accepted the gate on 2026-11-28
+   after seeing the comparison with 10x's published counts. Then Start an Analysis
    from a FASTQ folder, Your reads with section 4's rules, the review, the
    add-on, the single-cell index, the barcode lists, the kit found from
    read 1's length and the lists, Count the reads with progress, Stop and
@@ -1153,8 +1088,37 @@ the shared cells. simpleaf counted zero for that family in those cells. The
 olfactory receptor family 8 showed two molecules in simpleaf and zero
 in 10x. Separately, 10x recorded 11,545 molecules across 16 genes in
 the pseudoautosomal region 1 group, which had zero in simpleaf's
-spliced-plus-ambiguous counts. The cause of these differences and the
+spliced-plus-ambiguous counts. The other gene-family differences and the
 Guide's cell types and marker genes remain unverified. [HGNC gene groups](https://hgnc.genenames.org/download/statistics-and-files/)
+
+**PAR1 follow-up (2026-11-28).** GENCODE 50 gives the X and Y copies
+different IDs. The Y copy of CD99 (`ENSG00000292348.3`) has no PAR tag,
+so the tag-based filter left both copies in the index. Reads shared by
+the two copies lost their gene assignment. The human reference filter
+now drops gene models overlapping either GRCh38 pseudoautosomal region
+on chrY and keeps the chrX models. The corrected index excluded the Y
+copy of CD99. One recount of both FASTQ lanes measured these molecules
+in the same 1,217 barcodes shared in the original gate. No cells were
+called again for this check. [GRCh38 pseudoautosomal coordinates](https://useast.ensembl.org/info/genome/genebuild/human_PARS.html)
+
+| Molecules in the shared barcodes | 10x published | Original spliced + ambiguous | Corrected spliced + ambiguous | Corrected with introns |
+|---|---:|---:|---:|---:|
+| All PAR1 genes | 11,545 | 0 | 12,667 | 21,817 |
+| CD99 | 2,538 | 0 | 2,796 | 3,409 |
+
+The corrected reference build on disk took 5m 38s and peaked at 17.08 GB
+across the builder's processes (16.77 GB for one process). The direct
+simpleaf recount took 1m 35s and peaked at 4.76 GB across its processes.
+The review asks for at least 24 GB of memory to build a fresh index and
+16 GB to count with an existing index. The index's scratch estimate in
+the review is 45 GB. The largest library reserves up to 2.5 times its
+compressed input size for temporary mapping files.
+
+The exact add-on solver preserved every base package build on both
+platforms. The Mac add-on fetched 31.27 MB of archives, added about
+186 MB of files, and installed in about 5 seconds after the base install.
+The Linux pins add 35.99 MB of archives. The installed tools reported simpleaf 0.31.0, alevin-fry 0.19.0,
+piscem 0.25.0 and Matrix 1.7-6 on the Mac.
 
 Preparing the spliced and unspliced reference took about 74 seconds
 after annotation filtering. An earlier combined run reached 14.18 GB of

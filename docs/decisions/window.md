@@ -409,6 +409,14 @@ differs, this wins.
   removed: people do that later in R or Python, from the kept
   `raw_feature_bc_matrix/` (Juanjose, 2026-11-28). The hand-over is the
   same filtered folders the Guide already opens.
+  The FASTQ route opens Your reads, Count the reads and Read quality
+  before the existing single-cell steps in either language. Human GENCODE
+  50 keeps the X models of pseudoautosomal genes and drops their duplicate
+  Y models. The corrected build peaked at 17.08 GB across its processes,
+  so a fresh index needs 24 GB of memory. Counting with an existing index
+  needs 16 GB. Start Again copies the counted matrices into the new
+  analysis. The recovery of the PAR1 counts and the screen wording are
+  recorded with the plan (2026-11-28).
   [Single-cell FASTQ plan and measurements](../design/fastq-singlecell-plan.md#phase-1-gate-measurements-2026-11-28)
   A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
