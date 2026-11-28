@@ -910,7 +910,8 @@ pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String
 
 impl Welcome {
     /// Recent's words for a project's full pipeline, read once, and again
-    /// every 20 seconds while its job runs.
+    /// every 20 seconds while its job runs; the row draws again when they
+    /// come (a tracked read).
     pub fn pipeline_line(&self, host: &str, path: &str, running: bool) -> Option<(String, bool)> {
         let key = format!("{host}\n{path}");
         let stale = self
@@ -942,7 +943,7 @@ impl Welcome {
                 }
             });
         }
-        self.pipeline_words.with_untracked(|w| w.get(&key).cloned())
+        self.pipeline_words.with(|w| w.get(&key).cloned())
     }
 }
 
