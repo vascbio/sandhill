@@ -1604,3 +1604,7 @@ Questions 280 to 283:
 - **The email to 10x Genomics support is approved as drafted** ([fastq-singlecell-barcode-email.md](fastq-singlecell-barcode-email.md)). Juanjose sends it himself, from his own email; no thread sends it.
 - **Lower the memory minimums.** Phase 1 measured 17.1 GB at the peak of the human index build (8 threads) and 4.8 GB counting one library, and set 24 GB to build and 16 GB to count. Phase 2 measures the index build with fewer threads and the tools' memory settings so it fits a 16 GB Mac, and lets an 8 GB Mac count once the index exists if counting stays near 5 GB; the review's minimums follow the measurements.
 - **Phase 2 starts now,** before Juanjose tries phase 1 on real data.
+
+### After phase 2 was built (Juanjose, 2026-11-28)
+
+Questions 285 and 286: **phase 2's new wording is fine** (the "Phase 2 wording for approval" section of [fastq-singlecell-words.md](fastq-singlecell-words.md)), and **phase 3 starts now.**
