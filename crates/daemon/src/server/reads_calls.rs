@@ -428,8 +428,15 @@ impl Daemon {
     pub(super) async fn check_reads_reference(
         &self,
         reference: ReadsReferenceInput,
+        single_cell: bool,
     ) -> Result<Value> {
-        blocking(move || Ok(serde_json::to_value(reference::inspect_files(&reference))?)).await
+        blocking(move || {
+            Ok(serde_json::to_value(reference::inspect_files(
+                &reference,
+                single_cell,
+            ))?)
+        })
+        .await
     }
 
     pub(super) async fn reads_reference_send(&self, project: String) -> Result<Value> {
@@ -442,12 +449,12 @@ impl Daemon {
 
     pub(super) async fn plan_reads_reference_fetch(
         &self,
-        reference: ReadsReferenceUsed,
+        download: transfer::Download,
     ) -> Result<Value> {
         let record = self.install_record();
         blocking(move || {
             Ok(serde_json::to_value(transfer::plan_fetch(
-                &record, &reference,
+                &record, &download,
             )?)?)
         })
         .await
@@ -455,21 +462,21 @@ impl Daemon {
 
     pub(super) async fn fetch_reads_reference(
         &self,
-        reference: ReadsReferenceUsed,
+        download: transfer::Download,
     ) -> Result<Value> {
         let executable = self.options.executable.clone();
         let record = self.install_record();
         self.quick_job(move |log| {
-            let review = transfer::plan_fetch(&record, &reference)?;
+            let review = transfer::plan_fetch(&record, &download)?;
             ensure!(
-                review.reference == reference,
+                review.reference == download.reference,
                 "The reference folder changed. Review the Mac download again."
             );
             ensure!(review.problems.is_empty(), "{}", review.problems.join(" "));
             crate::quick::install::launch(
                 &executable,
                 &record,
-                crate::quick::install::Job::ReadsReference(review.reference),
+                crate::quick::install::Job::ReadsReference(download),
                 log,
                 "Download the read reference",
             )

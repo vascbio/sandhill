@@ -1,4 +1,4 @@
-//! Prepare the GENCODE annotation for a gene-expression index.
+//! Select annotated genes and prepare their exons for a gene-expression index.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
@@ -7,11 +7,27 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use flate2::{Compression, write::GzEncoder};
-use sandhill_proto::ReadsOrganism;
+use sandhill_proto::{ReadsOrganism, ReadsReferenceOrigin, ReadsReferenceUsed};
 
-use super::annotation::{attribute, text};
+use super::annotation::{attribute, fasta, text};
 
-fn gene_type_kept(kind: &str) -> bool {
+fn gene_type_kept(kind: &str, gencode: bool) -> bool {
+    if !gencode {
+        // Ensembl describes these older categories under long noncoding RNA.
+        if matches!(
+            kind,
+            "lincRNA"
+                | "antisense"
+                | "antisense_RNA"
+                | "3prime_overlapping_ncRNA"
+                | "sense_intronic"
+                | "sense_overlapping"
+                | "macro_lncRNA"
+                | "bidirectional_promoter_lncRNA"
+        ) {
+            return true;
+        }
+    }
     matches!(
         kind,
         "protein_coding"
@@ -48,88 +64,216 @@ fn duplicate_y_par(contig: &str, start: &str, end: &str) -> bool {
         .any(|(first, last)| start <= last && end >= first)
 }
 
-pub(super) fn filter(
-    organism: ReadsOrganism,
+#[derive(Clone, Copy)]
+enum Selection {
+    HumanGencode,
+    MouseGencode,
+    Ensembl,
+    Files,
+}
+
+impl Selection {
+    fn for_reference(reference: &ReadsReferenceUsed) -> Self {
+        match reference.origin {
+            ReadsReferenceOrigin::Gencode if reference.organism == ReadsOrganism::Human => {
+                Self::HumanGencode
+            }
+            ReadsReferenceOrigin::Gencode => Self::MouseGencode,
+            ReadsReferenceOrigin::Ensembl { .. } => Self::Ensembl,
+            ReadsReferenceOrigin::Files { .. } => Self::Files,
+        }
+    }
+
+    fn keep(self, kind: Option<&str>) -> bool {
+        let gencode = matches!(self, Self::HumanGencode | Self::MouseGencode);
+        // Custom annotations can omit a type. Ensembl and GENCODE are typed.
+        kind.map_or(matches!(self, Self::Files), |kind| {
+            gene_type_kept(kind, gencode)
+        })
+    }
+}
+
+#[derive(Default)]
+struct Gene {
+    symbol: Option<String>,
+    kind: Option<String>,
+    duplicate: bool,
+}
+
+struct Transcript {
+    gene: String,
+    contig: String,
+    strand: String,
+    kind: Option<String>,
+    excluded: bool,
+    has_exons: bool,
+}
+
+fn choose(
+    policy: Selection,
+    genome: &Path,
+    gtf: &Path,
+    check: &dyn Fn() -> Result<()>,
+) -> Result<Selected> {
+    let mut contigs = HashMap::new();
+    fasta(genome, false, check, |name, length, _| {
+        contigs.insert(name.to_owned(), length);
+        Ok(())
+    })?;
+
+    let human_gencode = matches!(policy, Selection::HumanGencode);
+    let mut genes = HashMap::<String, Gene>::new();
+    let mut transcripts = HashMap::new();
+    visit(gtf, check, |_row, fields| {
+        let Some(
+            [
+                contig,
+                _,
+                feature @ ("gene" | "transcript" | "exon"),
+                start,
+                end,
+                _,
+                strand,
+                _,
+                attrs,
+            ],
+        ) = fields
+        else {
+            return Ok(());
+        };
+        let Some(&length) = contigs.get(contig) else {
+            return Ok(());
+        };
+        let id = attribute(attrs, "gene_id").context("A GTF feature has no gene ID.")?;
+        let gene = genes.entry(id.to_owned()).or_default();
+        if let Some(symbol) = attribute(attrs, "gene_name")
+            && (feature == "gene" || gene.symbol.is_none())
+        {
+            gene.symbol = Some(symbol.to_owned());
+        }
+        if let Some(kind) =
+            attribute(attrs, "gene_type").or_else(|| attribute(attrs, "gene_biotype"))
+            && (feature == "gene" || gene.kind.is_none())
+        {
+            gene.kind = Some(kind.to_owned());
+        }
+        if feature == "gene" {
+            gene.duplicate |= human_gencode && duplicate_y_par(contig, start, end);
+            return Ok(());
+        }
+        let tx_id =
+            attribute(attrs, "transcript_id").context("A GTF feature has no transcript ID.")?;
+        let transcript = transcripts
+            .entry(tx_id.to_owned())
+            .or_insert_with(|| Transcript {
+                gene: id.to_owned(),
+                contig: contig.to_owned(),
+                strand: strand.to_owned(),
+                kind: None,
+                excluded: false,
+                has_exons: false,
+            });
+        ensure!(
+            transcript.gene == id && transcript.contig == contig && transcript.strand == strand,
+            "Transcript {tx_id} has different genes, sequences or strands in the annotation."
+        );
+        if let Some(kind) =
+            attribute(attrs, "transcript_type").or_else(|| attribute(attrs, "transcript_biotype"))
+            && (feature == "transcript" || transcript.kind.is_none())
+        {
+            transcript.kind = Some(kind.to_owned());
+        }
+        transcript.excluded |= attrs.split(';').any(|attr| {
+            let attr = attr.trim();
+            attr == "tag \"readthrough_transcript\""
+                || (human_gencode && contig == "chrY" && attr == "tag \"PAR\"")
+        });
+        if feature == "exon" {
+            let coordinates = start.parse::<usize>().ok().zip(end.parse::<usize>().ok());
+            ensure!(
+                coordinates.is_some_and(|(start, end)| start > 0 && start <= end && end <= length)
+                    && matches!(strand, "+" | "-"),
+                "Transcript {tx_id} has an exon with invalid coordinates or strand on {contig}. Choose a genome and GTF from the same assembly."
+            );
+            transcript.has_exons = true;
+        }
+        Ok(())
+    })?;
+
+    let eligible: HashSet<_> = transcripts
+        .values()
+        .filter(|tx| {
+            let gene = &genes[&tx.gene];
+            let kind = tx.kind.as_deref().or(match policy {
+                Selection::HumanGencode | Selection::MouseGencode => None,
+                _ => gene.kind.as_deref(),
+            });
+            tx.has_exons
+                && !tx.excluded
+                && !gene.duplicate
+                && policy.keep(gene.kind.as_deref())
+                && policy.keep(kind)
+        })
+        .map(|tx| tx.gene.as_str())
+        .collect();
+    ensure!(
+        !eligible.is_empty(),
+        "No annotated genes with exons on the genome's sequences qualify for the single-cell index."
+    );
+    let transcripts = transcripts
+        .iter()
+        .filter(|(_, tx)| tx.has_exons && !tx.excluded && eligible.contains(tx.gene.as_str()))
+        .map(|(id, _)| id.clone())
+        .collect();
+    let symbols = eligible
+        .into_iter()
+        .map(|gene| {
+            (
+                gene.to_owned(),
+                genes[gene].symbol.as_deref().unwrap_or(gene).to_owned(),
+            )
+        })
+        .collect();
+    Ok(Selected {
+        contigs,
+        symbols,
+        transcripts,
+        on_assembly: genes.len(),
+    })
+}
+
+struct Selected {
+    contigs: HashMap<String, usize>,
+    symbols: HashMap<String, String>,
+    transcripts: HashSet<String>,
+    on_assembly: usize,
+}
+
+pub(super) fn inspect(genome: &Path, gtf: &Path) -> Result<super::annotation::Counts> {
+    let selected = choose(Selection::Files, genome, gtf, &|| Ok(()))?;
+    Ok(super::annotation::Counts {
+        transcripts: selected.transcripts.len(),
+        genes: selected.symbols.len(),
+    })
+}
+
+fn filter(
+    policy: Selection,
     genome: &Path,
     gtf: &Path,
     filtered: &Path,
     symbols: &Path,
     check: &dyn Fn() -> Result<()>,
 ) -> Result<(usize, usize)> {
-    let mut contigs = HashSet::new();
-    let mut fasta = text(genome)?;
-    let mut row = String::new();
-    let mut line = 0;
-    while fasta.read_line(&mut row)? != 0 {
-        if line % 8192 == 0 {
-            check()?;
-        }
-        if let Some(name) = row
-            .strip_prefix('>')
-            .and_then(|s| s.split_whitespace().next())
-        {
-            contigs.insert(name.to_owned());
-        }
-        row.clear();
-        line += 1;
-    }
-
-    let mut genes = HashMap::new();
-    let mut eligible = HashSet::new();
-    let mut readthrough = HashSet::new();
-    visit(gtf, check, |_row, fields| {
-        let Some([contig, _, kind, start, end, _, _, _, attrs]) = fields else {
-            return Ok(());
-        };
-        if !contigs.contains(contig) {
-            return Ok(());
-        }
-        match kind {
-            "gene" => {
-                if organism == ReadsOrganism::Human && duplicate_y_par(contig, start, end) {
-                    return Ok(());
-                }
-                let gene = attribute(attrs, "gene_id").context("A GTF gene has no ID.")?;
-                let symbol = attribute(attrs, "gene_name").unwrap_or(gene);
-                genes.insert(gene.to_owned(), symbol.to_owned());
-            }
-            "transcript" => {
-                if attrs.split(';').any(|attr| {
-                    let attr = attr.trim();
-                    attr == "tag \"readthrough_transcript\""
-                        || (organism == ReadsOrganism::Human
-                            && contig == "chrY"
-                            && attr == "tag \"PAR\"")
-                }) {
-                    let id =
-                        attribute(attrs, "transcript_id").context("A GTF transcript has no ID.")?;
-                    readthrough.insert(id.to_owned());
-                } else if ["gene_type", "transcript_type"]
-                    .into_iter()
-                    .all(|key| attribute(attrs, key).is_some_and(gene_type_kept))
-                {
-                    let gene =
-                        attribute(attrs, "gene_id").context("A GTF transcript has no gene ID.")?;
-                    eligible.insert(gene.to_owned());
-                }
-            }
-            _ => {}
-        }
-        Ok(())
-    })?;
-    let on_assembly = genes.len();
-    genes.retain(|gene, _| eligible.contains(gene));
-    ensure!(
-        !genes.is_empty(),
-        "No genes in the annotation qualify for the single-cell index."
-    );
-
+    let kept = choose(policy, genome, gtf, check)?;
     let mut selected = GzEncoder::new(BufWriter::new(File::create(filtered)?), Compression::fast());
     visit(gtf, check, |row, fields| {
-        if let Some([contig, _, _, _, _, _, _, _, attrs]) = fields
-            && (!contigs.contains(contig)
-                || attribute(attrs, "gene_id").is_none_or(|id| !genes.contains_key(id))
-                || attribute(attrs, "transcript_id").is_some_and(|id| readthrough.contains(id)))
+        if let Some([contig, _, feature, _, _, _, _, _, attrs]) = fields
+            && (!kept.contigs.contains_key(contig)
+                || attribute(attrs, "gene_id").is_none_or(|id| !kept.symbols.contains_key(id))
+                || (feature != "gene"
+                    && attribute(attrs, "transcript_id")
+                        .is_none_or(|id| !kept.transcripts.contains(id))))
         {
             return Ok(());
         }
@@ -139,13 +283,13 @@ pub(super) fn filter(
     selected.finish()?.flush()?;
 
     let mut names = BufWriter::new(File::create(symbols)?);
-    let mut ordered: Vec<_> = genes.iter().collect();
+    let mut ordered: Vec<_> = kept.symbols.iter().collect();
     ordered.sort_unstable();
     for (id, name) in ordered {
         writeln!(names, "{id}\t{name}")?;
     }
     names.flush()?;
-    Ok((genes.len(), on_assembly))
+    Ok((kept.symbols.len(), kept.on_assembly))
 }
 
 fn visit(
@@ -227,16 +371,31 @@ pub(super) fn build(
         .context("The single-cell index needs a genome FASTA.")?;
     let selected = build.join(super::annotation_name(reference.reference.index));
     let symbols = build.join("genes.tsv");
-    println!("Selecting genes from the GENCODE annotation.");
+    let origin = &reference.reference.origin;
+    if matches!(origin, ReadsReferenceOrigin::Files { .. }) {
+        println!("Selecting genes from your annotation.");
+    } else {
+        println!("Selecting genes from the {} annotation.", origin.provider());
+    }
     let (kept, on_assembly) = filter(
-        reference.reference.organism,
+        Selection::for_reference(&reference.reference),
         genome,
         &inputs.annotation,
         &selected,
         &symbols,
         check,
-    )?;
-    println!("Kept {kept} of {on_assembly} genes on the primary assembly.");
+    )
+    .map_err(|err| {
+        if matches!(
+            reference.reference.origin,
+            ReadsReferenceOrigin::Files { .. }
+        ) {
+            let failure = super::failure::reference_input(&format!("{err:#}"));
+            return err.context(super::failure::Reported(failure));
+        }
+        err
+    })?;
+    println!("Kept {kept} of {on_assembly} annotated genes on the genome's sequences.");
     let prefix = simpleaf
         .parent()
         .context("The simpleaf folder has moved.")?;
@@ -352,13 +511,14 @@ mod tests {
         let root = temp.path();
         let genome = root.join("genome.fa");
         let input = root.join("input.gtf");
-        std::fs::write(&genome, ">chrX\nATGC\n>chrY\nATGC\n").unwrap();
+        let sequence = "ATGC".repeat(6500);
+        std::fs::write(&genome, format!(">chrX\n{sequence}\n>chrY\n{sequence}\n")).unwrap();
+        assert!(duplicate_y_par("chrY", "56887901", "56887904"));
         let mut rows = String::new();
         for (chromosome, gene, start) in [
             ("chrX", "CopyX", 25_000),
             ("chrY", "CopyY", 25_000),
-            ("chrY", "CopyY2", 56_887_901),
-            ("chrY", "Outside", 10_000_001),
+            ("chrY", "Outside", 5000),
             ("patch", "Missing", 500),
         ] {
             for feature in ["gene", "transcript", "exon"] {
@@ -374,7 +534,7 @@ mod tests {
         std::fs::write(&input, rows).unwrap();
         let names = root.join("names.tsv");
         filter(
-            ReadsOrganism::Human,
+            Selection::HumanGencode,
             &genome,
             &input,
             &root.join("out.gtf.gz"),
@@ -384,5 +544,34 @@ mod tests {
         .unwrap();
         let selected = std::fs::read_to_string(names).unwrap();
         assert_eq!(selected, "CopyX\tCopyX\nOutside\tOutside\n");
+    }
+
+    #[test]
+    fn ensembl_and_custom_annotations_use_the_types_they_provide() {
+        let tmp = tempdir().unwrap();
+        let genome = tmp.path().join("genome.fa");
+        let gtf = tmp.path().join("genes.gtf");
+        std::fs::write(&genome, format!(">7\n{}\n", "ACGT".repeat(300))).unwrap();
+        let rows = [
+            ("7", "gene", r#"gene_id "long"; gene_name "named"; gene_biotype "lincRNA";"#),
+            ("7", "exon", r#"gene_id "long"; transcript_id "long1";"#),
+            ("7", "exon", r#"gene_id "receptor"; transcript_id "receptor1"; gene_biotype "IG_V_pseudogene"; transcript_biotype "IG_V_pseudogene";"#),
+            ("7", "exon", r#"gene_id "pseudogene"; transcript_id "pseudo1"; gene_type "processed_pseudogene";"#),
+            ("7", "exon", r#"gene_id "small"; transcript_id "small1"; gene_biotype "miRNA";"#),
+            ("7", "transcript", r#"gene_id "joined"; transcript_id "joined1"; gene_biotype "protein_coding"; tag "readthrough_transcript";"#),
+            ("7", "exon", r#"gene_id "joined"; transcript_id "joined1";"#),
+            ("7", "exon", r#"gene_id "untyped"; transcript_id "untyped1";"#),
+            ("patch", "exon", r#"gene_id "outside"; transcript_id "outside1";"#),
+        ].into_iter().map(|(seq, feature, attrs)| format!("{seq}\tfixture\t{feature}\t1\t100\t.\t+\t.\t{attrs}\n")).collect::<String>();
+        std::fs::write(&gtf, rows).unwrap();
+        let selected = choose(Selection::Ensembl, &genome, &gtf, &|| Ok(())).unwrap();
+        assert_eq!(selected.symbols.len(), 2);
+        assert_eq!(selected.symbols["long"], "named");
+        assert_eq!(selected.symbols["receptor"], "receptor");
+        let selected = choose(Selection::Files, &genome, &gtf, &|| Ok(())).unwrap();
+        assert_eq!(
+            selected.transcripts,
+            HashSet::from(["long1".into(), "receptor1".into(), "untyped1".into()])
+        );
     }
 }

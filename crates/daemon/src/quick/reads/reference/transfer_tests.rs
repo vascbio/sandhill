@@ -6,15 +6,11 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-fn save(
-    pins: &SourceReceipt,
-    name: &str,
-    chunk: ReadsReferenceChunk,
-) -> Result<ReadsReferenceSendFile> {
+fn save(pins: &Pins, name: &str, chunk: ReadsReferenceChunk) -> Result<ReadsReferenceSendFile> {
     receive_pinned(pins, name, chunk, |_, _, _| Ok(()))
 }
 
-fn fixture(root: &Path, data: &[u8]) -> SourceReceipt {
+fn fixture(root: &Path, data: &[u8]) -> Pins {
     let (reference, _) = super::super::specification(
         root,
         ReadsOrganism::Human,
@@ -22,19 +18,22 @@ fn fixture(root: &Path, data: &[u8]) -> SourceReceipt {
         &crate::quick::reads::tools::salmon_version(),
     )
     .unwrap();
-    SourceReceipt {
-        reference,
-        files: vec![ReadsReferenceFile {
-            name: "small.fa".into(),
-            url: String::new(),
-            md5: String::new(),
-            bytes: data.len() as u64,
-            ready: false,
-            sha256: Some(hex(&Sha256::digest(data))),
-            role: None,
-            input: None,
-        }],
-    }
+    Pins::new(
+        SourceReceipt {
+            reference,
+            files: vec![ReadsReferenceFile {
+                name: "small.fa".into(),
+                url: String::new(),
+                md5: String::new(),
+                bytes: data.len() as u64,
+                ready: false,
+                sha256: Some(hex(&Sha256::digest(data))),
+                role: None,
+                input: None,
+            }],
+        },
+        Vec::new(),
+    )
 }
 
 fn connection(
@@ -66,8 +65,8 @@ async fn send_over_attached_clients_resumes_and_publishes_only_verified_sources(
     let temp = tempdir().unwrap();
     let data = vec![b'N'; READS_SEND_CHUNK as usize + 18];
     let pins = fixture(&temp.path().canonicalize().unwrap(), &data);
-    let name = pins.files[0].name.clone();
-    let folder = source_folder(&pins).unwrap();
+    let name = pins.sources.files[0].name.clone();
+    let folder = pins.areas().unwrap()[0].folder();
     let first = read_chunk(std::io::Cursor::new(&data), data.len() as u64, 0).unwrap();
     let partial_size = READS_SEND_CHUNK;
     let stored = save(&pins, &name, first.clone()).unwrap();
@@ -92,18 +91,15 @@ async fn send_over_attached_clients_resumes_and_publishes_only_verified_sources(
         }
     });
     let (receiver, receiver_task) = connection({
-        let pins = pins.clone();
         move |call| match call {
-            Call::ReadsReferenceSend { .. } => {
-                Ok(serde_json::to_value(review_pinned(pins.clone())?)?)
-            }
+            Call::ReadsReferenceSend { .. } => Ok(serde_json::to_value(review_pinned(&pins)?)?),
             Call::ReceiveReadsReferenceChunk {
                 reference,
                 file,
                 chunk,
                 ..
             } => {
-                assert_eq!(reference, pins.reference);
+                assert_eq!(reference, pins.sources.reference);
                 Ok(serde_json::to_value(save(&pins, &file, chunk)?)?)
             }
             _ => panic!("unexpected receiver request"),
@@ -122,7 +118,11 @@ async fn send_over_attached_clients_resumes_and_publishes_only_verified_sources(
     assert_eq!(offsets, [partial_size, data.len() as u64]);
     assert!(done.files[0].ready);
     assert_eq!(fs::read(folder.join(name)).unwrap(), data);
-    assert!(!partial(&folder, &pins.files[0]).exists());
+    assert!(
+        !folder
+            .join(format!(".{}.send-part", done.files[0].name))
+            .exists()
+    );
     source_task.abort();
     receiver_task.abort();
     let _ = source_task.await;
@@ -134,7 +134,8 @@ fn the_receiver_rejects_bad_chunks_and_discards_a_bad_checksum() {
     let temp = tempdir().unwrap();
     let data = b"tiny reference";
     let pins = fixture(&temp.path().canonicalize().unwrap(), data);
-    let name = &pins.files[0].name;
+    let (area, file) = pins.file("small.fa").unwrap();
+    let name = &file.name;
     let chunk = |offset, data: &[u8]| ReadsReferenceChunk {
         offset,
         data: STANDARD.encode(data),
@@ -159,9 +160,9 @@ fn the_receiver_rejects_bad_chunks_and_discards_a_bad_checksum() {
         damage.to_string().contains("doesn't match its checksum"),
         "{damage:#}"
     );
-    let folder = source_folder(&pins).unwrap();
-    assert_eq!(state(&folder, &pins.files[0]).unwrap().received, 0);
-    assert!(!folder.join(name).exists() && !partial(&folder, &pins.files[0]).exists());
+    let folder = area.folder();
+    assert_eq!(state(area, &folder, file).unwrap().received, 0);
+    assert!(!folder.join(name).exists() && !partial(&folder, file).exists());
     assert!(save(&pins, name, chunk(0, data)).unwrap().ready);
 }
 
@@ -170,7 +171,7 @@ fn the_receiver_can_reuse_a_lock_after_its_owner_releases_it() {
     let temp = tempdir().unwrap();
     let data = b"tiny reference";
     let pins = fixture(&temp.path().canonicalize().unwrap(), data);
-    let (release, _) = super::super::parts(&pins.reference).unwrap();
+    let (release, _) = super::super::parts(&pins.sources.reference).unwrap();
     super::super::make_release(release).unwrap();
     let lock = super::super::release_lock(release, false).unwrap();
     // A fork can hold a copy of the open lock file until it executes the new program.
@@ -178,7 +179,7 @@ fn the_receiver_can_reuse_a_lock_after_its_owner_releases_it() {
     let receive = || {
         save(
             &pins,
-            &pins.files[0].name,
+            &pins.sources.files[0].name,
             ReadsReferenceChunk {
                 offset: 0,
                 data: STANDARD.encode(data),
@@ -200,11 +201,51 @@ fn a_restart_after_saving_the_last_chunk_finishes_the_checksum() {
     let temp = tempdir().unwrap();
     let data = b"tiny reference";
     let pins = fixture(&temp.path().canonicalize().unwrap(), data);
-    let file = &pins.files[0];
-    super::super::make_release(super::super::parts(&pins.reference).unwrap().0).unwrap();
-    let folder = source_folder(&pins).unwrap();
+    let file = &pins.sources.files[0];
+    super::super::make_release(super::super::parts(&pins.sources.reference).unwrap().0).unwrap();
+    let folder = pins.areas().unwrap()[0].folder();
     fs::write(partial(&folder, file), data).unwrap();
-    let reviewed = review_pinned(pins.clone()).unwrap();
+    let reviewed = review_pinned(&pins).unwrap();
     assert!(reviewed.files[0].ready);
     assert_eq!(fs::read(folder.join(&file.name)).unwrap(), data);
+}
+
+#[test]
+fn a_barcode_transfer_checks_its_pin_and_publishes_to_the_shared_list_folder() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let fixture = fixture(&root, b"tiny source");
+    let data = b"ACGTACGTACGTACGT\n";
+    let list = ReadsBarcodeList {
+        kit: ReadsKit::TenxV2,
+        name: "made-up-v2".into(),
+        url: String::new(),
+        sha256: hex(&Sha256::digest(data)),
+        bytes: data.len() as u64,
+        ready: false,
+    };
+    let pins = Pins::new(fixture.sources, vec![list.clone()]);
+    let (area, file) = pins.file("made-up-v2.txt").unwrap();
+    let folder = area.folder();
+    let chunk = |offset, data: &[u8]| ReadsReferenceChunk {
+        offset,
+        data: STANDARD.encode(data),
+    };
+    assert_eq!(
+        review_pinned(&pins).unwrap().barcode_kits,
+        [ReadsKit::TenxV2]
+    );
+    assert_eq!(
+        save(&pins, &file.name, chunk(0, &data[..4]))
+            .unwrap()
+            .received,
+        4
+    );
+    assert!(!barcodes::path(&root, &list).exists());
+    assert!(save(&pins, &file.name, chunk(4, &[b'A'; 13])).is_err());
+    assert!(!partial(&folder, file).exists());
+    assert!(save(&pins, &file.name, chunk(0, data)).unwrap().ready);
+    assert_eq!(fs::read(barcodes::path(&root, &list)).unwrap(), data);
+    assert_eq!(review_pinned(&pins).unwrap().files[1].received, list.bytes);
+    assert!(!pins.areas().unwrap()[0].folder().exists());
 }

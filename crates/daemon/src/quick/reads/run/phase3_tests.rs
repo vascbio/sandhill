@@ -2,9 +2,10 @@ use super::*;
 use crate::quick::reads::reference::tests::{FIXTURE, tool};
 use crate::quick::test_common::tempdir;
 use sandhill_proto::{
-    Call, QuickInstalling, ReadsIndex, ReadsOrganism, ReadsReferenceCheck, ReadsReferenceChunk,
-    ReadsReferenceFetchPlan, ReadsReferenceInput, ReadsReferenceOrigin, ReadsReferenceSend,
-    ReadsReferenceSendFile, ReadsReferenceSpecies, ReadsReferences, ReadsSelection, client::Client,
+    Call, GuidedLanguage, QuickInstalling, ReadsIndex, ReadsOrganism, ReadsReferenceCheck,
+    ReadsReferenceChunk, ReadsReferenceFetchPlan, ReadsReferenceInput, ReadsReferenceOrigin,
+    ReadsReferenceSend, ReadsReferenceSendFile, ReadsReferenceSpecies, ReadsReferences,
+    ReadsSelection, client::Client,
 };
 use std::os::unix::fs::symlink;
 
@@ -148,7 +149,10 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
         ),
     };
     let checked: ReadsReferenceCheck = client
-        .call(Call::CheckReadsReference { reference: own })
+        .call(Call::CheckReadsReference {
+            reference: own,
+            single_cell: false,
+        })
         .await
         .unwrap();
     assert!(checked.problems.is_empty());
@@ -248,6 +252,8 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     let source: ReadsReferenceFetchPlan = client
         .call(Call::PlanReadsReferenceFetch {
             reference: receiver.reference.clone(),
+            barcode_kits: Vec::new(),
+            source_files: None,
         })
         .await
         .unwrap();
@@ -264,6 +270,8 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     let error = client
         .call::<QuickInstalling>(Call::FetchReadsReference {
             reference: receiver.reference.clone(),
+            barcode_kits: Vec::new(),
+            source_files: None,
         })
         .await
         .unwrap_err();
@@ -317,6 +325,95 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
             .all(|entry| entry.reference != receiver.reference)
     );
     assert!(!partial.exists());
+
+    let fixture = Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/fixtures/cells"
+    ));
+    let mut samples = super::super::find::find(&fixture.join("fastq"), true)
+        .unwrap()
+        .samples;
+    samples.truncate(1);
+    samples[0].kit = Some(sandhill_proto::ReadsKit::TenxV25Prime);
+    let cell_study: String = client
+        .call(Call::CreateReads {
+            parent: root.to_string_lossy().into_owned(),
+            name: "Single-cell study".into(),
+            language: Some(GuidedLanguage::Python),
+            selection: ReadsSelection {
+                organism: ReadsOrganism::Other,
+                samples,
+                sample_sheet: None,
+                reference: Some(ReadsReferenceInput::Ensembl {
+                    species: zebrafish.species.clone(),
+                }),
+            },
+        })
+        .await
+        .unwrap();
+    let cell_plan: ReadsPlan = client
+        .call(Call::PlanReads {
+            project: cell_study.clone(),
+            options: Default::default(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(cell_plan.reference.reference.index, ReadsIndex::SingleCell);
+    assert_eq!(
+        cell_plan
+            .reference
+            .files
+            .iter()
+            .map(|pin| pin.role.unwrap())
+            .collect::<Vec<_>>(),
+        [
+            sandhill_proto::ReadsReferenceRole::Annotation,
+            sandhill_proto::ReadsReferenceRole::Genome
+        ]
+    );
+    let list = &cell_plan.barcode_lists[0];
+    assert_eq!(cell_plan.barcode_lists.len(), 1);
+    assert_eq!(list.kit, sandhill_proto::ReadsKit::TenxV2);
+    approve(Path::new(&cell_study), cell_plan.clone()).unwrap();
+    let receiving: ReadsReferenceSend = client
+        .call(Call::ReadsReferenceSend {
+            project: cell_study.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(receiving.files.len(), 3);
+    assert_eq!(receiving.barcode_kits, [list.kit]);
+    let download: ReadsReferenceFetchPlan = client
+        .call(Call::PlanReadsReferenceFetch {
+            reference: receiving.reference.clone(),
+            barcode_kits: receiving.barcode_kits,
+            source_files: Some(Vec::new()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(download.download_bytes, list.bytes);
+    assert_eq!(
+        download.files[0].sha256.as_deref(),
+        Some(list.sha256.as_str())
+    );
+    let error = client
+        .call::<ReadsReferenceSendFile>(Call::ReceiveReadsReferenceChunk {
+            project: cell_study,
+            reference: receiving.reference,
+            file: format!("{}.txt", sandhill_proto::ReadsKit::TenxV4.barcode_name()),
+            chunk: ReadsReferenceChunk {
+                offset: 0,
+                data: "dGlueQ==".into(),
+            },
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("isn't part of the approved reference or barcode lists")
+    );
+
     serving.abort();
     let _ = serving.await;
 }

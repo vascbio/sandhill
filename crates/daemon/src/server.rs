@@ -26,6 +26,7 @@ use crate::chats;
 use crate::journal::Journal;
 use crate::pages::Pages;
 use crate::paths::StateDir;
+use crate::quick::reads::reference::transfer;
 use crate::session::{self, SessionHandle};
 use crate::tunnels::Tunnels;
 use crate::windows::Windows;
@@ -525,15 +526,34 @@ impl Daemon {
             Call::ListReadsOrganisms => {
                 serde_json::to_value(crate::quick::reads::reference::organisms())?
             }
-            Call::CheckReadsReference { reference } => {
-                self.check_reads_reference(reference).await?
-            }
+            Call::CheckReadsReference {
+                reference,
+                single_cell,
+            } => self.check_reads_reference(reference, single_cell).await?,
             Call::ReadsReferenceSend { project } => self.reads_reference_send(project).await?,
-            Call::PlanReadsReferenceFetch { reference } => {
-                self.plan_reads_reference_fetch(reference).await?
+            Call::PlanReadsReferenceFetch {
+                reference,
+                barcode_kits,
+                source_files,
+            } => {
+                self.plan_reads_reference_fetch(transfer::Download {
+                    reference,
+                    barcode_kits,
+                    source_files,
+                })
+                .await?
             }
-            Call::FetchReadsReference { reference } => {
-                self.fetch_reads_reference(reference).await?
+            Call::FetchReadsReference {
+                reference,
+                barcode_kits,
+                source_files,
+            } => {
+                self.fetch_reads_reference(transfer::Download {
+                    reference,
+                    barcode_kits,
+                    source_files,
+                })
+                .await?
             }
             Call::ReadReadsReferenceChunk {
                 reference,

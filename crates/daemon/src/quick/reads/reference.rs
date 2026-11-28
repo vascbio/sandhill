@@ -350,15 +350,18 @@ pub(crate) fn organisms() -> Vec<ReadsReferenceSpecies> {
     .collect()
 }
 
-pub(super) fn selection_name(selection: &ReadsSelection) -> Result<String> {
+pub(super) fn selection_name(selection: &ReadsSelection, single_cell: bool) -> Result<String> {
     match (&selection.reference, selection.organism) {
         (None, ReadsOrganism::Human | ReadsOrganism::Mouse) => Ok(selection.organism.name().into()),
         (Some(ReadsReferenceInput::Ensembl { species }), ReadsOrganism::Other) => {
             Ok(catalog::find(species)?.summary().name)
         }
-        (Some(ReadsReferenceInput::Files { name, .. }), ReadsOrganism::Other)
+        (Some(input @ ReadsReferenceInput::Files { name, .. }), ReadsOrganism::Other)
             if !name.trim().is_empty() =>
         {
+            if single_cell {
+                custom::require_cell_inputs(input)?;
+            }
             Ok(name.trim().into())
         }
         _ => anyhow::bail!(
@@ -367,8 +370,11 @@ pub(super) fn selection_name(selection: &ReadsSelection) -> Result<String> {
     }
 }
 
-pub(crate) fn inspect_files(input: &ReadsReferenceInput) -> sandhill_proto::ReadsReferenceCheck {
-    custom::inspect(input)
+pub(crate) fn inspect_files(
+    input: &ReadsReferenceInput,
+    single_cell: bool,
+) -> sandhill_proto::ReadsReferenceCheck {
+    custom::inspect(input, single_cell)
 }
 
 pub(super) fn plan_selection(
@@ -377,11 +383,7 @@ pub(super) fn plan_selection(
     index: ReadsIndex,
     salmon: &str,
 ) -> Result<ReadsReferencePlan> {
-    selection_name(selection)?;
-    ensure!(
-        index != ReadsIndex::SingleCell || selection.reference.is_none(),
-        "Choose the published human or mouse reference for single-cell reads."
-    );
+    selection_name(selection, index == ReadsIndex::SingleCell)?;
     let (reference, files) = match &selection.reference {
         None => specification(root, selection.organism, index, salmon)?,
         Some(ReadsReferenceInput::Ensembl { species }) => ensembl(root, species, index, salmon)?,
@@ -426,7 +428,7 @@ pub(super) fn refresh(
         && receipt(at)
             .is_ok_and(|saved| saved.reference == reference && matches_receipt(at, &saved));
     let ready = index_ready && files.iter().all(|file| file.ready);
-    let (build_bytes, build_seconds) = build_cost(reference.organism, reference.index);
+    let (build_bytes, build_seconds) = build_cost(&reference);
     let note = match reference.index {
         ReadsIndex::Small
             if files.iter().any(|file| file.input.is_some())
@@ -451,7 +453,7 @@ pub(super) fn refresh(
             .map(|file| file.bytes)
             .sum()
     };
-    let build_bytes = if !reference.origin.is_gencode() && reference.index == ReadsIndex::Full {
+    let build_bytes = if !reference.origin.is_gencode() && reference.index != ReadsIndex::Small {
         build_bytes.max(
             files
                 .iter()
@@ -474,12 +476,19 @@ pub(super) fn refresh(
     }
 }
 
-fn build_cost(organism: ReadsOrganism, index: ReadsIndex) -> (u64, u64) {
-    match (organism, index) {
+fn build_cost(reference: &ReadsReferenceUsed) -> (u64, u64) {
+    match (reference.organism, reference.index) {
         (ReadsOrganism::Human, ReadsIndex::Small) => (4_700_000_000, 11),
         (ReadsOrganism::Mouse, ReadsIndex::Small) => (3_000_000_000, 8),
         (ReadsOrganism::Other, ReadsIndex::Small) => (5_000_000_000, 20),
         (_, ReadsIndex::Full) => (22_000_000_000, 186),
+        (_, ReadsIndex::SingleCell)
+            if matches!(&reference.origin,
+                ReadsReferenceOrigin::Ensembl { species, .. } if species == "danio_rerio") =>
+        {
+            // The four-thread Mac build used 6.12 GB in 2m 55s.
+            (12_000_000_000, 300)
+        }
         (_, ReadsIndex::SingleCell) => {
             let small = cells::small_builder(crate::system::memory().map(|memory| memory.total));
             (45_000_000_000, if small { 720 } else { 480 })
@@ -545,7 +554,11 @@ fn sources(reference: &ReadsReferencePlan) -> Result<annotation::Inputs> {
 }
 
 pub(super) fn analysis_annotation(reference: &ReadsReferencePlan) -> Result<PathBuf> {
-    if reference.reference.origin.is_gencode() {
+    if reference.reference.index == ReadsIndex::SingleCell {
+        Ok(parts(&reference.reference)?
+            .1
+            .join(annotation_name(ReadsIndex::SingleCell)))
+    } else if reference.reference.origin.is_gencode() {
         Ok(sources(reference)?.annotation)
     } else {
         Ok(parts(&reference.reference)?.1.join(annotation::ANNOTATION))
@@ -873,11 +886,19 @@ fn check_pins(
 ) -> Result<()> {
     let expected = if let ReadsReferenceOrigin::Files { name, fingerprint } = &choice.origin {
         custom::validate_pins(name, fingerprint, reviewed)?;
-        ensure!(
-            choice.index == ReadsIndex::Small
-                || reviewed.iter().any(|file| file.role == Some(Role::Genome)),
-            "A full index needs a genome FASTA."
-        );
+        if choice.index == ReadsIndex::SingleCell {
+            ensure!(
+                reviewed.len() == 2 && reviewed[1].role == Some(Role::Genome),
+                "{}",
+                custom::CELL_INPUTS
+            );
+        } else {
+            ensure!(
+                choice.index == ReadsIndex::Small
+                    || reviewed.iter().any(|file| file.role == Some(Role::Genome)),
+                "A full index needs a genome FASTA."
+            );
+        }
         from_files(
             root,
             choice.origin.clone(),
@@ -1081,6 +1102,7 @@ fn fill_sources(
 
 fn fetch_sources(
     pins: SourceReceipt,
+    names: Option<&[String]>,
     progress: &mut impl FnMut(Update) -> Result<()>,
 ) -> Result<()> {
     let (release, _) = parts(&pins.reference)?;
@@ -1092,7 +1114,11 @@ fn fetch_sources(
     // This job needs only the source files. The receiving device builds the index.
     let plan = ReadsReferencePlan {
         reference: pins.reference,
-        files: pins.files,
+        files: pins
+            .files
+            .into_iter()
+            .filter(|file| names.is_none_or(|names| names.contains(&file.name)))
+            .collect(),
         ready: false,
         download_bytes: 0,
         copy_bytes: 0,
@@ -1105,7 +1131,11 @@ fn fetch_sources(
 
 pub(super) fn purpose(reference: &ReadsReferenceUsed) -> &'static str {
     if reference.index == ReadsIndex::SingleCell {
-        return "Single-cell index and GENCODE reference";
+        return match reference.origin {
+            ReadsReferenceOrigin::Gencode => "Single-cell index and GENCODE reference",
+            ReadsReferenceOrigin::Ensembl { .. } => "Single-cell index and Ensembl reference",
+            ReadsReferenceOrigin::Files { .. } => "Single-cell index and reference files",
+        };
     }
     match reference.origin {
         ReadsReferenceOrigin::Gencode => "GENCODE reference",
@@ -1359,8 +1389,7 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
                     })
                     .map(|file| file.bytes)
                     .sum();
-                let build_seconds =
-                    Some(build_cost(saved.reference.organism, saved.reference.index).1);
+                let build_seconds = Some(build_cost(&saved.reference).1);
                 entries.push(ReadsReferenceEntry {
                     reference: saved.reference,
                     sources_only: false,

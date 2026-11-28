@@ -15,6 +15,18 @@ use sha2::{Digest, Sha256};
 use super::annotation::{self, Inputs};
 use crate::quick::guided;
 
+pub(super) const CELL_INPUTS: &str =
+    "Single-cell counting needs a genome FASTA and a GTF annotation so it can count introns.";
+
+pub(super) fn require_cell_inputs(input: &ReadsReferenceInput) -> Result<()> {
+    ensure!(
+        matches!(input, ReadsReferenceInput::Files { genome: Some(genome), annotation, transcripts: None, .. }
+            if !genome.trim().is_empty() && !annotation.trim().is_empty()),
+        "{CELL_INPUTS}"
+    );
+    Ok(())
+}
+
 fn name(role: Role) -> &'static str {
     match role {
         Role::Genome => "genome.fa",
@@ -142,8 +154,14 @@ pub(super) fn validate_pins(name: &str, digest: &str, files: &[ReadsReferenceFil
     Ok(())
 }
 
-pub(super) fn inspect(choice: &ReadsReferenceInput) -> ReadsReferenceCheck {
-    let files = match choose(choice) {
+pub(super) fn inspect(choice: &ReadsReferenceInput, single_cell: bool) -> ReadsReferenceCheck {
+    let checked = || {
+        if single_cell {
+            require_cell_inputs(choice)?;
+        }
+        choose(choice)
+    };
+    let files = match checked() {
         Ok((_, files)) => files,
         Err(error) => {
             return ReadsReferenceCheck {
@@ -160,15 +178,21 @@ pub(super) fn inspect(choice: &ReadsReferenceInput) -> ReadsReferenceCheck {
                 .and_then(|f| f.input.as_deref())
                 .map(PathBuf::from)
         };
-        annotation::prepare(
-            &Inputs {
-                annotation: at(Role::Annotation).expect("custom annotation"),
-                genome: at(Role::Genome),
-                transcripts: at(Role::Transcripts).into_iter().collect(),
-            },
-            None,
-            &|| Ok(()),
-        )
+        let annotation = at(Role::Annotation).expect("custom annotation");
+        let genome = at(Role::Genome);
+        if single_cell {
+            super::cells::inspect(genome.as_deref().expect("checked genome"), &annotation)
+        } else {
+            annotation::prepare(
+                &Inputs {
+                    annotation,
+                    genome,
+                    transcripts: at(Role::Transcripts).into_iter().collect(),
+                },
+                None,
+                &|| Ok(()),
+            )
+        }
     };
     match result {
         Ok(counts) => ReadsReferenceCheck {

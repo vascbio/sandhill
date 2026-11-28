@@ -226,7 +226,7 @@ fn complement(base: u8) -> u8 {
     }
 }
 
-fn fasta(
+pub(super) fn fasta(
     path: &Path,
     keep_bases: bool,
     check: &dyn Fn() -> Result<()>,

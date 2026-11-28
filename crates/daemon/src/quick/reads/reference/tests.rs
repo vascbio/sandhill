@@ -303,7 +303,7 @@ fn custom_genome_and_gtf_supply_spliced_transcripts_and_symbols() {
         annotation: annotation.to_string_lossy().into_owned(),
         transcripts: None,
     };
-    let checked = inspect_files(&choice);
+    let checked = inspect_files(&choice, false);
     assert!(checked.problems.is_empty(), "{checked:?}");
     assert_eq!((checked.transcripts, checked.genes), (Some(2), Some(2)));
     let inputs = annotation::Inputs {
@@ -376,12 +376,15 @@ fn custom_files_explain_missing_names_coordinates_and_versions() {
     let fasta = dir.path().join("reference.fa");
     fs::write(&gtf, synthetic_annotation()).unwrap();
     let check = |is_genome: bool| {
-        inspect_files(&ReadsReferenceInput::Files {
-            name: "A reference".into(),
-            annotation: gtf.to_string_lossy().into_owned(),
-            genome: is_genome.then(|| fasta.to_string_lossy().into_owned()),
-            transcripts: (!is_genome).then(|| fasta.to_string_lossy().into_owned()),
-        })
+        inspect_files(
+            &ReadsReferenceInput::Files {
+                name: "A reference".into(),
+                annotation: gtf.to_string_lossy().into_owned(),
+                genome: is_genome.then(|| fasta.to_string_lossy().into_owned()),
+                transcripts: (!is_genome).then(|| fasta.to_string_lossy().into_owned()),
+            },
+            false,
+        )
         .problems
         .join(" ")
     };

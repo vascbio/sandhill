@@ -3,11 +3,94 @@ use crate::quick::reads::reference::tests::tool;
 use crate::quick::reads::{create, find, samples};
 use crate::quick::test_common::tempdir;
 use sandhill_proto::{
-    GuidedInputRole, GuidedLanguage, ReadsKit, ReadsOptions, ReadsOrganism, ReadsReferenceRole,
-    ReadsSelection, ReadsToolsState,
+    GuidedInputRole, GuidedLanguage, ReadsKit, ReadsOptions, ReadsOrganism, ReadsReferenceInput,
+    ReadsReferenceRole, ReadsSelection, ReadsToolsState,
 };
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/cells");
+
+#[test]
+fn a_custom_cell_reference_builds_with_real_tools_in_the_chosen_folder() {
+    let Some((simpleaf, piscem, alevin)) = tool("simpleaf")
+        .zip(tool("piscem"))
+        .zip(tool("alevin-fry"))
+        .map(|((simpleaf, piscem), alevin)| (simpleaf, piscem, alevin))
+    else {
+        eprintln!(
+            "skipping the custom single-cell index: simpleaf, piscem and alevin-fry are needed"
+        );
+        return;
+    };
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let fixture = Path::new(FIXTURE);
+    let reference_input = ReadsReferenceInput::Files {
+        name: "Made-up species".into(),
+        genome: Some(fixture.join("genome.fa").to_string_lossy().into_owned()),
+        annotation: fixture.join("genes.gtf").to_string_lossy().into_owned(),
+        transcripts: None,
+    };
+    let checked = reference::inspect_files(&reference_input, true);
+    assert!(checked.problems.is_empty(), "{checked:?}");
+    assert_eq!(checked.genes, Some(12));
+    let mut found = find::find(&fixture.join("fastq"), true).unwrap();
+    found.samples.truncate(1);
+    let project = create(
+        root.to_str().unwrap(),
+        "A custom cell study",
+        ReadsSelection {
+            organism: ReadsOrganism::Other,
+            samples: found.samples,
+            sample_sheet: None,
+            reference: Some(reference_input),
+        },
+        Some(GuidedLanguage::Python),
+    )
+    .unwrap();
+    let analysis = guided::read(&project).unwrap();
+    let record = root.join("installs.tsv");
+    let folder = root.join("Selected reference folder");
+    reference::set_root(&record, folder.to_str()).unwrap();
+    let mut plan =
+        plan::prepare(&project, &analysis, &record, ReadsOptions::default(), false).unwrap();
+    assert_eq!(
+        plan.reference.reference.index,
+        sandhill_proto::ReadsIndex::SingleCell
+    );
+    assert_eq!(plan.reference.reference.organism_name(), "Made-up species");
+    assert_eq!(plan.reference.download_bytes, 0);
+    assert!(plan.reference.copy_bytes > 0);
+    // The synthetic genome needs only a fraction of the real-genome estimate.
+    plan.reference.build_bytes = 1_000_000;
+    let index = Path::new(&plan.reference.reference.folder);
+    assert!(index.starts_with(folder));
+    let tools = root.join("tools");
+    fs::create_dir(&tools).unwrap();
+    for (name, program) in [
+        ("simpleaf", simpleaf),
+        ("piscem", piscem),
+        ("alevin-fry", alevin),
+    ] {
+        std::os::unix::fs::symlink(program, tools.join(name)).unwrap();
+    }
+    let _lease = reference::prepare_approved(
+        &plan.reference,
+        &tools.join("simpleaf"),
+        4,
+        &|| Ok(()),
+        |_| Ok(()),
+    )
+    .unwrap();
+    assert!(index.join("index/piscem_idx.ctab").is_file());
+    assert_eq!(
+        fs::read_to_string(index.join("index/genes.tsv"))
+            .unwrap()
+            .lines()
+            .count(),
+        12
+    );
+    assert!(fixture.join("genes.gtf").is_file());
+}
 
 #[test]
 fn counts_synthetic_cells_and_keeps_raw_droplets_for_both_guides() {

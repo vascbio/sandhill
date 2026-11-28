@@ -58,7 +58,11 @@ impl Species {
     pub(super) fn files(&self, index: ReadsIndex) -> Vec<ReadsReferenceFile> {
         self.files
             .iter()
-            .filter(|file| index == ReadsIndex::Full || file.role != ReadsReferenceRole::Genome)
+            .filter(|file| match index {
+                ReadsIndex::Small => file.role != ReadsReferenceRole::Genome,
+                ReadsIndex::Full => true,
+                ReadsIndex::SingleCell => file.role != ReadsReferenceRole::Transcripts,
+            })
             .map(|file| ReadsReferenceFile {
                 name: Path::new(&file.path)
                     .file_name()

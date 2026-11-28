@@ -1429,6 +1429,8 @@ pub enum Call {
     /// Checks a person's own reference files on the counting device.
     CheckReadsReference {
         reference: ReadsReferenceInput,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        single_cell: bool,
     },
     /// Returns the approved reference and partial files on the receiver.
     ReadsReferenceSend {
@@ -1437,10 +1439,18 @@ pub enum Call {
     /// Reviews the space and downloads needed on the sending device.
     PlanReadsReferenceFetch {
         reference: ReadsReferenceUsed,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        barcode_kits: Vec<ReadsKit>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_files: Option<Vec<String>>,
     },
     /// After approval, starts a job that downloads the pinned sources here.
     FetchReadsReference {
         reference: ReadsReferenceUsed,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        barcode_kits: Vec<ReadsKit>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_files: Option<Vec<String>>,
     },
     /// Reads at most READS_SEND_CHUNK published bytes from the source device.
     ReadReadsReferenceChunk {

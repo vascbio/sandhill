@@ -15,6 +15,8 @@ pub enum SendError {
         "The server needs more free space at {0}. Change its reference folder or free some space."
     )]
     Space(String),
+    #[error("Sending stopped. You can pick up from the last part the server received.")]
+    Stopped,
 }
 
 /// Send the checked files after the source device has downloaded them. The
@@ -26,11 +28,27 @@ pub async fn send_reference(
     project: &str,
     mut progress: impl FnMut(&ReadsReferenceSendFile),
 ) -> Result<ReadsReferenceSend, SendError> {
-    let mut review = server
+    let review = server
         .call::<ReadsReferenceSend>(Call::ReadsReferenceSend {
             project: project.into(),
         })
         .await?;
+    send_reviewed_reference(local, server, project, review, |file| {
+        progress(file);
+        true
+    })
+    .await
+}
+
+/// A false progress reply stops between complete requests, leaving the
+/// connection and the receiver's saved offsets available for another try.
+pub async fn send_reviewed_reference(
+    local: &Client,
+    server: &Client,
+    project: &str,
+    mut review: ReadsReferenceSend,
+    mut progress: impl FnMut(&ReadsReferenceSendFile) -> bool,
+) -> Result<ReadsReferenceSend, SendError> {
     if !review.space.enough && review.files.iter().any(|f| !f.ready) {
         return Err(SendError::Space(review.space.path));
     }
@@ -38,7 +56,9 @@ pub async fn send_reference(
         if !valid(current) {
             return Err(SendError::Progress);
         }
-        progress(current);
+        if !progress(current) {
+            return Err(SendError::Stopped);
+        }
         while !current.ready {
             let chunk = local
                 .call::<ReadsReferenceChunk>(Call::ReadReadsReferenceChunk {
@@ -66,7 +86,9 @@ pub async fn send_reference(
                 return Err(SendError::Progress);
             }
             *current = next;
-            progress(current);
+            if !progress(current) {
+                return Err(SendError::Stopped);
+            }
         }
     }
     Ok(review)

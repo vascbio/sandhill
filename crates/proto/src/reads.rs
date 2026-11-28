@@ -371,6 +371,8 @@ pub struct ReadsReferenceCheck {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadsReferenceSend {
     pub reference: ReadsReferenceUsed,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub barcode_kits: Vec<ReadsKit>,
     pub files: Vec<ReadsReferenceSendFile>,
     pub space: ReadsSpace,
 }
@@ -378,6 +380,8 @@ pub struct ReadsReferenceSend {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadsReferenceFetchPlan {
     pub reference: ReadsReferenceUsed,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub barcode_kits: Vec<ReadsKit>,
     pub files: Vec<ReadsReferenceFile>,
     pub download_bytes: u64,
     pub space: ReadsSpace,

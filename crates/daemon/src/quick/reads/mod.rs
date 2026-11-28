@@ -50,13 +50,7 @@ pub(crate) fn create(
     } else {
         GuidedKind::BulkRnaseq
     };
-    ensure!(
-        !single_cell
-            || (selection.organism != sandhill_proto::ReadsOrganism::Other
-                && selection.reference.is_none()),
-        "Choose human or mouse for counting single-cell reads."
-    );
-    let organism = reference::selection_name(&selection)?;
+    let organism = reference::selection_name(&selection, single_cell)?;
     find::validate(&mut selection, single_cell)?;
     guided::create_prepared(
         kind,
@@ -94,12 +88,6 @@ pub(crate) fn save_selection(
     let _record = guided::record_lock(project)?;
     let mut analysis = guided::read(project)?;
     let single_cell = analysis.kind == GuidedKind::SingleCell;
-    ensure!(
-        !single_cell
-            || (selection.organism != sandhill_proto::ReadsOrganism::Other
-                && selection.reference.is_none()),
-        "Choose human or mouse for counting single-cell reads."
-    );
     let reads = analysis
         .reads
         .as_mut()
@@ -115,7 +103,7 @@ pub(crate) fn save_selection(
                 && !pipeline::has_work(project)),
         "The samples are fixed after counting starts."
     );
-    let organism = reference::selection_name(&selection)?;
+    let organism = reference::selection_name(&selection, single_cell)?;
     find::validate(&mut selection, single_cell)?;
     let data = project.join("data");
     ensure!(

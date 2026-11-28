@@ -353,7 +353,7 @@ pub(crate) enum Job {
     Packages(PackagePlan),
     Runtime(RuntimePlan),
     ReadsTools(sandhill_proto::ReadsToolsPlan),
-    ReadsReference(sandhill_proto::ReadsReferenceUsed),
+    ReadsReference(super::reads::reference::transfer::Download),
     ScsaDatabase(PathBuf),
     PathwayLibrary(PathBuf, ScPathwayLibrary),
     OwnSetup(super::own::Work),

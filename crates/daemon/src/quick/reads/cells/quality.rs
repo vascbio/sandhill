@@ -214,12 +214,39 @@ pub(in crate::quick::reads) fn methods(
         .map(|tool| format!("{} {}", tool.name, tool.version))
         .collect::<Vec<_>>()
         .join(", ");
+    use sandhill_proto::ReadsReferenceOrigin;
+    let source = match reference.origin {
+        ReadsReferenceOrigin::Gencode | ReadsReferenceOrigin::Ensembl { .. } => format!(
+            "{} {} release {} ({})",
+            reference.organism_name(),
+            reference.origin.provider(),
+            reference.release,
+            reference.genome
+        ),
+        ReadsReferenceOrigin::Files { .. } => format!(
+            "the user-supplied reference {} ({})",
+            reference.organism_name(),
+            reference.release
+        ),
+    };
     let mut text = format!(
-        "Single-cell reads were counted with {tools} using {} GENCODE release {} ({}). The annotation was restricted to the primary assembly and to the protein-coding, long noncoding and immune gene types used by 10x. Readthrough transcripts and duplicate human chrY pseudoautosomal gene models were excluded. Counts from exons, introns and ambiguous regions were added as whole molecules. Sandhill called cells with ordmag followed by EmptyDrops_CR when enough background barcodes were present. Raw droplet matrices were retained alongside filtered matrices.\n",
-        reference.organism_name(),
-        reference.release,
-        reference.genome
+        "Single-cell reads were counted with {tools} using {source}. Gene models were restricted to sequences in the genome FASTA. Sandhill applied 10x's protein-coding, long noncoding and immune gene selection and excluded tagged readthrough transcripts."
     );
+    match reference.origin {
+        ReadsReferenceOrigin::Gencode
+            if reference.organism == sandhill_proto::ReadsOrganism::Human =>
+        {
+            text.push_str(" Duplicate human chrY pseudoautosomal gene models were excluded.");
+        }
+        ReadsReferenceOrigin::Ensembl { .. } => {
+            text.push_str(" Ensembl's equivalent long noncoding RNA types were included.");
+        }
+        ReadsReferenceOrigin::Files { .. } => {
+            text.push_str(" The gene selection used types where provided. Untyped genes with matching exons were eligible.");
+        }
+        _ => {}
+    }
+    text.push_str(" Counts from exons, introns and ambiguous regions were added as whole molecules. Sandhill called cells with ordmag followed by EmptyDrops_CR when enough background barcodes were present. Raw droplet matrices were retained alongside filtered matrices.\n");
     for sample in &quality.samples {
         let Some(cells) = &sample.cells else { continue };
         let list = cells.kit.barcode_name();
