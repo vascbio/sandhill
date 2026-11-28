@@ -442,6 +442,13 @@ differs, this wins.
   and carries the missing published files and pinned barcode lists. The
   server checks each file and builds the index.
   [Phase 3 plan and zebrafish measurement](../design/fastq-singlecell-plan.md#phase-3-ensembl-index-measurement-2026-11-28)
+  **Human and mouse only** (Juanjose, 2026-11-28: "sandhill will only
+  support human and mouse, do not test it on other species, remove
+  existing files associated to other species"). This replaces the
+  zebrafish and rat lines above and in the FASTQ plans: counting reads
+  (the quick count, the full pipeline and single-cell) offers human
+  (GENCODE 50) and mouse (GENCODE M39) only, Ensembl's other species are
+  removed, and no check runs on another species.
   A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), links only the filtered matrix into
