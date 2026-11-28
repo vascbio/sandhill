@@ -114,6 +114,24 @@ impl FootprintPage {
 
 // ---- Words -------------------------------------------------------------------
 
+/// The release Sandhill pins, as the rows name it.
+const PINNED: &str = "nf-core/rnaseq 3.28.0";
+
+/// The tool images' note: "For nf-core/rnaseq 3.28.0, fetched as each tool
+/// first ran · used by KO vs WT and Time course".
+pub fn images_note(names: &[String]) -> String {
+    format!(
+        "For {PINNED}, fetched as each tool first ran · {}",
+        used_by(names)
+    )
+}
+
+/// Nextflow's pipelines' note: "nf-core/rnaseq 3.28.0 and its two plugins
+/// · used by KO vs WT and Time course".
+pub fn pipelines_note(names: &[String]) -> String {
+    format!("{PINNED} and its two plugins · {}", used_by(names))
+}
+
 /// "used by KO vs WT and Time course", or "used by no analysis".
 pub fn used_by(names: &[String]) -> String {
     if names.is_empty() {
@@ -466,10 +484,11 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
                 let q = remove_question(&item, images.bytes, &device, None);
                 out.references.push(ask_row(page, host, item, q, busy));
             } else {
+                let names: Vec<String> = images.analyses.iter().map(|a| a.name.clone()).collect();
                 out.references.push(row(
                     "The full pipeline’s tool images".into(),
                     &images.folder,
-                    "For nf-core/rnaseq, fetched as each tool first ran".into(),
+                    images_note(&names),
                     images.bytes,
                     Some(remove_button(
                         page,
@@ -492,10 +511,12 @@ pub(super) fn rows(page: &FootprintPage, host: &str, storage: &ReadsStorage) -> 
                 let q = remove_question(&item, pipelines.bytes, &device, None);
                 out.folder.push(ask_row(page, host, item, q, busy));
             } else {
+                let names: Vec<String> =
+                    pipelines.analyses.iter().map(|a| a.name.clone()).collect();
                 out.folder.push(row(
                     "Nextflow’s pipelines".into(),
                     &pipelines.folder,
-                    "nf-core/rnaseq and its two plugins".into(),
+                    pipelines_note(&names),
                     pipelines.bytes,
                     Some(remove_button(
                         page,
@@ -652,6 +673,15 @@ mod tests {
             "Full index (the genome as decoy), Salmon 2.12.0 · built 2026-12-03 · used by KO vs WT and Time course"
         );
         assert_eq!(used_by(&[]), "used by no analysis");
+        let names = ["KO vs WT".to_string(), "Time course".to_string()];
+        assert_eq!(
+            images_note(&names),
+            "For nf-core/rnaseq 3.28.0, fetched as each tool first ran · used by KO vs WT and Time course"
+        );
+        assert_eq!(
+            pipelines_note(&names),
+            "nf-core/rnaseq 3.28.0 and its two plugins · used by KO vs WT and Time course"
+        );
         let item = Item::Reference(human());
         assert_eq!(
             remove_question(&item, 19_400_000_000, "lab-server", Some(&entry)),
