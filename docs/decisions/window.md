@@ -282,8 +282,19 @@ differs, this wins.
   figures, checks, table, Open the Full Report and the "no alignments"
   line), R and Python has a sandhill-rnaseq row, Sandhill's Files lists
   the references, and a macOS notification says when counting ends,
-  stops or fails; the quick check's pages, the failure pages and Clean Up
-  are still left out.
+  stops or fails. Since 2026-11-28 (phase 2's remaining screens, built
+  as drawn), the quick check runs as counting's first part with Checked
+  and Checking rows; when a sample looks wrong it stops before the long
+  run with Don't Count, Go On, Choose the Files in Your Reads, or Change
+  the Organism… once when no sample matches, and Your reads keeps its
+  result (checksums, library type, the Checksums and Quick check cards,
+  the warning on its rail line). Each failure has its drawn top line, the
+  background program's sentence and one way forward; a sample cut short
+  fails while the others go on, and Leave Out a Sample… and Clean Up are
+  asked in their rows. Your samples opens while the quick count runs.
+  Phase 3's screens (other organisms, your own reference files, Download
+  on This Mac and Send) are built but not drawn, and wait for Juanjose's
+  approval.
   The full pipeline (Juanjose, 2026-11-27,
   [the nf-core plan](../design/fastq-nfcore-plan.md)): on a server, Count
   the reads offers nf-core/rnaseq with nf-core's default settings as a
