@@ -2410,7 +2410,12 @@ fn reads_page_parts(
             state.quick_check.stage == sandhill_proto::ReadsCheckStage::Paused
                 && state.completed_samples == 0
         });
-    let fixed = !can_edit && (r.reference.is_some() || guide.started());
+    // Either way's start fixes the samples.
+    let fixed = !can_edit
+        && (r.reference.is_some()
+            || r.pipeline.is_some()
+            || guide.started()
+            || guide.pipeline.started());
     Some((guide, r.selection.clone(), fixed))
 }
 

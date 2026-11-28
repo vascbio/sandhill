@@ -151,6 +151,23 @@ fn a_quick_count_after_the_pipeline_waits_beside_it_until_use_these_counts() {
 }
 
 #[test]
+fn the_full_pipelines_start_fixes_the_samples() {
+    let mut fixture = standin("success");
+    let stop = AtomicBool::new(false);
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
+    let analysis = guided::read(&fixture.project).unwrap();
+    let selection = analysis.reads.as_ref().unwrap().selection.clone();
+    let error = crate::quick::reads::save_selection(&fixture.project, selection).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("The samples are fixed after counting starts."),
+        "{error:#}"
+    );
+    // The counts input is still there.
+    let after = guided::read(&fixture.project).unwrap();
+    assert_eq!(after.inputs, analysis.inputs);
+}
+
+#[test]
 fn use_these_counts_refuses_a_count_that_isnt_made() {
     let mut fixture = standin("success");
     let stop = AtomicBool::new(false);

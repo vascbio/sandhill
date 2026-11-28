@@ -95,8 +95,14 @@ pub(crate) fn save_selection(
         .as_mut()
         .context("This analysis doesn't start from FASTQ.")?;
     let replace = run::has_work(project) && run::can_edit_selection(project)?;
+    // Either way's start fixes the samples: the full pipeline's too, so a
+    // second count reads the same samples and the counts input stays.
     ensure!(
-        replace || (reads.reference.is_none() && !run::has_work(project)),
+        replace
+            || (reads.reference.is_none()
+                && reads.pipeline.is_none()
+                && !run::has_work(project)
+                && !pipeline::has_work(project)),
         "The samples are fixed after counting starts."
     );
     let organism = reference::selection_name(&selection)?;
