@@ -1438,3 +1438,22 @@ Each with the choices, what each costs, and a recommendation.
       finds the cells, which its first line says.
     - "Find the cells" for the second step. Costs: two names for the same
       step in bulk and single-cell.
+
+## Juanjose's answers (2026-11-28)
+
+Approved, with every recommended answer except ambient RNA:
+
+1. **Counting tool:** simpleaf (alevin-fry) everywhere, with STAR's copy of Cell Ranger's cell finding, once it passes phase 1's check against 10x's own results.
+2. **Where the tools go:** an add-on to `sandhill-rnaseq`, asked first.
+3. **Kits:** 10x 3′ v2, v3, v3.1 and v4 in phase 1; 5′ in phase 2.
+4. **Introns:** always counted, as Cell Ranger 7 and later do.
+5. **Genes:** 10x's selection applied to GENCODE 50, to match Cell Ranger.
+6. **Two libraries from one sample:** each counted alone, then joined when given the same name in Your reads (phase 2).
+7. **Ambient RNA: removed by default, and a person can choose not to** (his note: "default to remove, but can choose not to."). This replaces the plan's recommendation to leave it in: phase 1 or 2 must pick the removal tool, say what it costs, and keep the unremoved table.
+8. **8 GB Macs:** refused until phase 1 measures memory.
+9. **Barcode lists:** downloaded from the copies simpleaf's makers host, checked against pinned fingerprints; ask 10x support once before phase 1 ships.
+10. **Cell Ranger and nf-core/scrnaseq:** never run Cell Ranger; nf-core/scrnaseq later, on servers.
+11. **Phase 1's real data:** 10x's public 1k PBMCs on this Mac beside 10x's own results, then one of the lab's studies on the lab server.
+12. **Step names:** the bulk names, "Your reads", "Count the reads", "Read quality".
+
+His note on who builds it: "Let codex TZ account to do this job."
