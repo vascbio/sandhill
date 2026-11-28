@@ -741,8 +741,10 @@ first run. What each drawing settles:
    then Nextflow (sandhill-nextflow), Pipeline (nf-core's default settings,
    the tools' images), Reference ("STAR index: built by this run, then
    kept"), Work folder with Change…, In all with a line that sizes and
-   times are estimates, and the four files behind Show the Files. Also
-   drawn: everything ready, a server under the line, too little disk, a
+   times are estimates, a line on where downloads come from (nothing
+   needs an administrator's password), and the four files behind Show the
+   Files. Also drawn: a server with no reference yet (the genome comes
+   first), everything ready, a server under the line, too little disk, a
    login node, and a run waiting for another run's STAR index.
 3. **Running** (screen 3): the top line ("4 of 12 samples done · 3
    aligning · 5h 20m so far", time left once samples finish), setting-up
@@ -754,7 +756,8 @@ first run. What each drawing settles:
    counts are in use ("· full pipeline"); a quick count alone keeps
    today's header.
 4. **Stopped and failed** (screen 4): each row of section 5's table with
-   its way forward, Show the Step's Log beside Show Log, and after any
+   its way forward, a failed sample's row with its reason ("Failed · out
+   of memory"), Show the Step's Log beside Show Log, and after any
    stop or failure the work folder's size and Delete, asked in its row
    with "The next start begins from the start."
 5. **Done** (screen 5): the hand-over, then "Files the run kept": the

@@ -357,6 +357,7 @@
     <gx-tabs>
       <section data-tab="First time on lab-server"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-first"></div></div><figcaption>Apptainer found; Nextflow, the pipeline, its images and the STAR index all new</figcaption></figure></section>
       <section data-tab="Show the Files"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-files"></div></div><figcaption>The four files written into the analysis. The script will name the release’s commit once the pin is written; here, its tag</figcaption></figure></section>
+      <section data-tab="No genome yet"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-genome"></div></div><figcaption>A server where nothing was counted before: the genome (845.6 MB, the plan’s measured size) and the annotation come first</figcaption></figure></section>
       <section data-tab="Everything ready"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-ready"></div></div><figcaption>The next analysis on lab-server: nothing to download, the STAR index kept</figcaption></figure></section>
       <section data-tab="Docker"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-docker"></div></div><figcaption>Docker that this account may already use: its images stay in Docker’s own store</figcaption></figure></section>
       <section data-tab="No container system"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-none"></div></div><figcaption>The plan’s administrator line and Use the Quick Count; Podman is noticed, not used</figcaption></figure></section>
@@ -1297,7 +1298,7 @@ var P = (function () {
     ['run-pipeline.sh', '#!/usr/bin/env bash\n# Runs nf-core/rnaseq 3.28.0 on the reads of KO vs WT. Written by Sandhill on 2026-12-14.\n# It runs without Sandhill too; add -resume to reuse the finished steps.\nset -euo pipefail\nenv=~/.sandhill/environment/envs/sandhill-nextflow\nexport PATH="$env/bin:$PATH" NXF_HOME=~/.sandhill/nextflow NXF_OPTS=\'-Xms1g -Xmx4g\'\nnice nextflow run nf-core/rnaseq -r 3.28.0 -profile apptainer -ansi-log false \\\n  -params-file params.yaml -c sandhill.config -work-dir "' + WORK + '" "$@"']];
   function review(v) {
     var dev = v === 'small' ? 'bench-server' : 'lab-server';
-    var ready = v === 'ready' || v === 'wait';
+    var ready = v === 'ready' || v === 'wait', fresh = v === 'genome';
     var L = ['<span class="med">Count 12 samples with the full pipeline on ' + dev + (ready ? '.' : ', after setting up what it needs.') + '</span>', '<span class="rsect">' + dev + '</span>'];
     var APPT = vl('ok', 'Apptainer 1.4.5 runs each tool in its container, as you.');
     if (v === 'small') {
@@ -1309,7 +1310,8 @@ var P = (function () {
       L.push(vl('ok', 'Intel/AMD Linux, 32 cores: uses 16, at low priority.'));
       L.push(vl('ok', '128 GB of memory: the pipeline may use 120 GB; STAR needs about 38 GB for the human genome.'));
       L.push(vl(v === 'disk' ? 'no' : 'ok', (v === 'disk' ? '310 GB' : '2.1 TB') + ' free on /data, where the analysis is: the work folder and the results need about 480 GB.'));
-      if (!ready) {
+      if (fresh) L.push(vl('ok', '212 GB free on /home: the reference, the STAR index, the tools’ images, Nextflow and the pipeline need about 42 GB.'));
+      else if (!ready) {
         L.push(vl('ok', '1.6 TB free on /scratch, the reference folder: the STAR index and the tools’ images need about 40 GB.'));
         L.push(vl('ok', '212 GB free on /home: Nextflow, Java and the pipeline need about 1 GB.'));
       }
@@ -1331,11 +1333,15 @@ var P = (function () {
     else {
       L.push('<span>nf-core/rnaseq 3.28.0, with nf-core’s default settings: from GitHub with its two plugins, kept in ~/.sandhill/nextflow.</span>');
       L.push('<span class="mu">' + (v === 'docker' ? 'The tools’ images, fetched by Docker the first time each tool runs: about 7 GB in Docker’s own store, which Sandhill leaves alone.'
-        : 'The tools’ images, one sealed bundle per tool, fetched by Nextflow the first time each tool runs: about 7 GB, kept in ' + REF + '/images.') + '</span>');
+        : 'The tools’ images, one sealed bundle per tool, fetched by Nextflow the first time each tool runs: about 7 GB, kept in ' + (fresh ? '~/.sandhill/references' : REF) + '/images.') + '</span>');
     }
     L.push('<span class="rsect">Reference</span>');
     if (v === 'ready') L.push(vl('ok', 'Human, GENCODE 50 (GRCh38.p14), with its STAR index (29.8 GB, built 2026-12-14): ready, in ' + REF + '.'));
-    else {
+    else if (fresh) {
+      L.push('<span>Human, GENCODE 50 (GRCh38.p14): the genome (845.6 MB) and the annotation, from GENCODE (ftp.ebi.ac.uk), checked against GENCODE’s checksums.</span>');
+      L.push('<span>STAR index: built by this run, then kept. About 30 GB, an hour and 38 GB of memory, once on lab-server.</span>');
+      L.push('<div class="brow nowrap"><span class="flex"><span class="mu">Folder: </span><span>~/.sandhill/references</span><span class="mu"> · 212 GB free</span></span>' + RB('Change…') + '</div>');
+    } else {
       L.push(vl('ok', 'Human, GENCODE 50 (GRCh38.p14): the genome and the annotation are ready, in ' + REF + '.'));
       L.push(v === 'wait' ? '<div class="setup"><div class="bz"><span class="dotb"></span><span>STAR index: Time course’s run is building it now. This run waits for it, then uses it.</span></div></div>'
         : '<span>STAR index: built by this run, then kept. About 30 GB, an hour and 38 GB of memory, once on lab-server.</span>');
@@ -1345,7 +1351,9 @@ var P = (function () {
     L.push('<span class="mu">Nextflow’s working files, about 20 to 40 GB a sample. They stay until you delete them, so Continue Counting can reuse finished steps.</span>');
     L.push('<span class="rsect">In all</span>');
     L.push('<span class="mu">' + (v === 'ready' ? 'Nothing to download · 2.1 TB free · about 11 to 23 hours' : v === 'wait' ? 'Nothing to download · 2.1 TB free · about 11 to 23 hours, once the STAR index is kept'
+      : fresh ? 'About 8.3 GB to download · 2.1 TB free · about 12 to 24 hours, the STAR index included'
       : 'About 7.3 GB to download · 2.1 TB free · about 12 to 24 hours, the STAR index included') + '</span>');
+    if (!ready) L.push('<span class="mu">Downloads come from GitHub, Nextflow’s plugin index, conda-forge, bioconda, the registries the pipeline names' + (fresh ? ' and GENCODE' : '') + '. Nothing here needs an administrator’s password.</span>');
     if (!ready) L.push('<span class="mu">Sizes and times are estimates until a run on lab-server measures them.</span>');
     L.push('<div class="brow nowrap"><span class="flex mu">The files: samplesheet.csv, params.yaml, sandhill.config and <span style="white-space:nowrap">run-pipeline.sh</span>, which runs the pipeline without Sandhill too.</span>' + RB(v === 'files' ? 'Hide the Files' : 'Show the Files') + '</div>');
     if (v === 'files') L.push(FILES.map(function (f) { return '<span class="fname">' + f[0] + '</span><div class="cmd">' + f[1] + '</div>' + (f[2] ? '<span class="mu">' + f[2] + '</span>' : ''); }).join(''));
@@ -1419,10 +1427,16 @@ var P = (function () {
   }
 
   /* ---------- 4 Stopped and failed: the plan's section 5 table, one card each ---------- */
+  function koRows(states) {
+    var all = withD4({ WT_5: 'Done', WT_6: 'Done' });
+    for (var k in states) all[k] = states[k];
+    return rowsP(all).replace(/<tr><td>WT_[0-9][\s\S]*?<\/tr>/g, '');
+  }
   function fail(k) {
     var L = '<span class="err" style="max-width:560px">', E = '</span>';
     var f = {
       mem: [top('The pipeline stopped. 7 of 12 samples are done.') + L + 'STAR ran out of memory aligning KO_2. The server has 64 GB; the pipeline could use 56 GB.' + E +
+        koRows({ KO_1: 'Done', KO_2: 'Failed · out of memory', KO_3: 'Stopped', KO_4: 'Stopped', KO_5: 'Stopped', KO_6: 'Stopped' }) +
         line('nf-core already tried again with all the memory there is. The quick count needs far less; or count on a server with more memory.') +
         '<div class="brow">' + RB('Use the Quick Count') + RB('Show the Step’s Log') + '</div>' + workRow('214 GB'),
         { msg: 'STAR ran out of memory aligning KO_2.', btns: B('Show Log') }],
@@ -1434,6 +1448,7 @@ var P = (function () {
         '<div class="brow">' + RB('Leave Out a Sample…') + RB('Show the Step’s Log') + '</div>' + workRow('142 GB'),
         { msg: 'KO_2_S8_R2_001.fastq.gz ends in the middle of a read.', btns: B('Show Log') + B('Continue Counting', 'pri') }],
       step: [top('The pipeline stopped. 9 of 12 samples are done.') + L + 'Qualimap failed on KO_3. The pipeline let the steps that were running finish, then stopped.' + E +
+        koRows({ KO_1: 'Done', KO_2: 'Done', KO_3: 'Failed · Qualimap stopped', KO_4: 'Done', KO_5: 'Stopped', KO_6: 'Stopped' }) +
         line('Leave KO_3 out, then Continue Counting: finished steps are reused. The step’s own log says what went wrong.') +
         '<div class="brow">' + RB('Leave Out a Sample…') + RB('Show the Step’s Log') + '</div>' + workRow('301 GB'),
         { msg: 'Qualimap failed on KO_3.', btns: B('Show Log') + B('Continue Counting', 'pri') }],
@@ -1709,8 +1724,8 @@ function wordsTable() {
   var rows = [
     ['Count the reads, the way', 'On the full pipeline’s page: “Counted with the full pipeline, which keeps the alignments. Only need the counts?” before Use the Quick Count. (The quick count’s line and both buttons are the plan’s.)'],
     ['The first page', 'Its explanation (“nf-core/rnaseq 3.28.0 with nf-core’s default settings: Trim Galore trims each sample’s reads, STAR aligns them to the human genome, and Salmon counts them from the alignments. It keeps the alignments and measures each library along the genome. Your FASTQ files are only read, never changed.”); the three lines on what will happen; What this step makes with Alignments and nf-core’s MultiQC report; under Where the work folder goes, “Nextflow’s working files: about 20 to 40 GB a sample, kept until you delete them. A folder on another disk, such as a scratch disk, is remembered for lab-server.”'],
-    ['The review', '“Count 12 samples with the full pipeline on lab-server, after setting up what it needs.”; the memory line (“128 GB of memory: the pipeline may use 120 GB; STAR needs about 38 GB for the human genome.”); a line per disk with what goes there; “Apptainer 1.4.5 runs each tool in its container, as you.”; “Docker 28.5, which this account may already use: the tools run under Docker’s service.”; “No Apptainer, Singularity or Docker for this account. Podman is here, but the full pipeline doesn’t use it.”; the sections Nextflow, Pipeline, Reference, Work folder and In all, and their lines; “The tools’ images, one sealed bundle per tool, fetched by Nextflow the first time each tool runs …”; “About 30 GB, an hour and 38 GB of memory, once on lab-server.”; “Sizes and times are estimates until a run on lab-server measures them.”; “The files: … which runs the pipeline without Sandhill too.” with Show the Files; the refusals for cores, memory and disk; “STAR index: Time course’s run is building it now. This run waits for it, then uses it.”'],
-    ['While it runs', 'The top lines (“0 of 12 samples done · 4 trimming · 38m 20s so far”, “12 of 12 samples done · adding up the counts”, “Waiting for the STAR index”); the setting-up lines (“sandhill-nextflow: made.”, “nf-core/rnaseq 3.28.0: fetched, with its two plugins.”, “Building the STAR index, once on lab-server”); “Human reference GENCODE 50: STAR index built today in 1h 04m, and kept for later runs.”; the row state Stopped; the study’s rows under “The study”; the footer and rail lines (“Full pipeline: 4 of 12 samples done”, “Full pipeline · 4 of 12 samples done”, “Stopped: 4 of 12 done”)'],
+    ['The review', '“Count 12 samples with the full pipeline on lab-server, after setting up what it needs.”; the memory line (“128 GB of memory: the pipeline may use 120 GB; STAR needs about 38 GB for the human genome.”); a line per disk with what goes there; “Apptainer 1.4.5 runs each tool in its container, as you.”; “Docker 28.5, which this account may already use: the tools run under Docker’s service.”; “No Apptainer, Singularity or Docker for this account. Podman is here, but the full pipeline doesn’t use it.”; the sections Nextflow, Pipeline, Reference, Work folder and In all, and their lines; “The tools’ images, one sealed bundle per tool, fetched by Nextflow the first time each tool runs …”; “About 30 GB, an hour and 38 GB of memory, once on lab-server.”; “Sizes and times are estimates until a run on lab-server measures them.”; “The files: … which runs the pipeline without Sandhill too.” with Show the Files; the refusals for cores, memory and disk; “STAR index: Time course’s run is building it now. This run waits for it, then uses it.”; “Downloads come from GitHub, Nextflow’s plugin index, conda-forge, bioconda, the registries the pipeline names. Nothing here needs an administrator’s password.”; on a server with no reference yet, the line for the genome and the annotation, with its folder and Change…'],
+    ['While it runs', 'The top lines (“0 of 12 samples done · 4 trimming · 38m 20s so far”, “12 of 12 samples done · adding up the counts”, “Waiting for the STAR index”); the setting-up lines (“sandhill-nextflow: made.”, “nf-core/rnaseq 3.28.0: fetched, with its two plugins.”, “Building the STAR index, once on lab-server”); “Human reference GENCODE 50: STAR index built today in 1h 04m, and kept for later runs.”; the row states Stopped and Failed with its reason (“Failed · out of memory”); the study’s rows under “The study”; the footer and rail lines (“Full pipeline: 4 of 12 samples done”, “Full pipeline · 4 of 12 samples done”, “Stopped: 4 of 12 done”)'],
     ['Stop and Continue', '“Stopped. 4 of 12 samples are done.” and “You stopped the pipeline. Finished steps are kept; Continue Counting reuses them.”; “The pipeline stopped: 4 of 12 samples are done.”; “Continued: 38 finished steps were reused.”; the work folder’s line “The work folder keeps the finished steps: 186 GB in …”, its button “Delete the Work Folder (186 GB)…” and its question “Delete the work folder? 186 GB in … are deleted. The next start begins from the start.”'],
     ['Failures', 'The plan’s sentences, with their top lines (“The pipeline stopped. 7 of 12 samples are done.”, “The pipeline stopped before its first step.”) and ways forward: “nf-core already tried again with all the memory there is …”, “Copy it again and check it against the facility’s checksum, then Continue Counting …”, “Qualimap failed on KO_3. The pipeline let the steps that were running finish, then stopped.”, “KO_2 isn’t in the count table: only 3% of its reads aligned to the human genome, and nf-core leaves out samples under 5%. Is KO_2 from another organism?”, “Apptainer couldn’t start the pipeline’s tools for this account.” with what to ask the administrator, “lab-server couldn’t fetch the image for Qualimap: the registry stopped answering.”, “Java isn’t where Sandhill installed it.”, “The pipeline stopped when the server restarted.”; the button “Show the Step’s Log”'],
     ['Done', 'The done sentence; the notes on the counts and the kept STAR index; “Files the run kept”; the alignments’ row and its question (“Delete the alignments? 52 GB in results/pipeline/star_salmon are deleted. Making them again means running the pipeline again.”); the work folder’s row, its question (“… Continue Counting won’t be possible after.”), “Deleting the work folder · 1m 40s so far” and “Work folder deleted: 412 GB freed on /data.”'],
@@ -1739,6 +1754,7 @@ var D = {
   'v-disk': function () { return P.before({ review: 'disk', h: 780 }); },
   'v-login': function () { return P.before({ review: 'login', h: 1100 }); },
   'v-wait': function () { return P.before({ review: 'wait', h: 860 }); },
+  'v-genome': function () { return P.before({ review: 'genome', h: 1100 }); },
   'window': function () { return G.window_(P.runPage('running', { h: 660 })); },
   'r-setup': function () { return P.runPage('setup'); },
   'r-images': function () { return P.runPage('images'); },
