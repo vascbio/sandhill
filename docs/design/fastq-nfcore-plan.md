@@ -905,3 +905,10 @@ Both counts are built, the background program and the screens
 - **Not tried:** a real second count on the lab server, real containers
   and registries, and the comparison on real tables of 60,000 genes
   (made-up tables only).
+
+## Juanjose's answers on phase 4b (2026-11-28)
+
+Questions 287 to 289, after phase 4b was built:
+- **The changed genes are compared by themselves,** as built: once Find changed genes has run, the comparison runs it on the other table with the same groups and settings; the "Compare the Changed Genes" button shows only if it didn't start.
+- **The comparison's choices are fine:** gene names from the table instead of "the HLA genes"; four genes that differ most in Read quality and twenty in `results/compare/`; "agree closely" at a correlation of 0.95 or more; "near the cut-off" as found one way only, the other way under twice the adjusted-p cut-off and above three quarters of the fold-change cut-off; genes that differ most need a mean of at least 100 counts; each sample's correlation kept in `results/compare/samples.tsv` only.
+- **4b's new wording is fine,** as listed in the 4b thread's report.
