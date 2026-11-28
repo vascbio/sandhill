@@ -296,7 +296,37 @@ pub(super) fn page(ask: &Ask) -> Page {
     });
     let newest = newest(kind, &models.models);
     let colours = colours(kind, &models.models);
-    for (i, model) in models.models.iter().enumerate() {
+    // Strongest family first, then each family's versions newest first;
+    // an unranked family keeps the agent's order.
+    let families: Vec<Option<Family>> = models
+        .models
+        .iter()
+        .map(|m| m.id.as_deref().and_then(|id| family_of(kind, id)))
+        .collect();
+    let mut order: Vec<usize> = (0..models.models.len()).collect();
+    let unranked = ranked(kind).len();
+    order.sort_by(|&a, &b| {
+        let (ra, rb) = (
+            rank(kind, families[a].as_ref()),
+            rank(kind, families[b].as_ref()),
+        );
+        ra.cmp(&rb)
+            .then_with(|| match (&families[a], &families[b]) {
+                (Some(f), Some(g)) if ra < unranked => {
+                    if f.newer_than(g) {
+                        std::cmp::Ordering::Less
+                    } else if g.newer_than(f) {
+                        std::cmp::Ordering::Greater
+                    } else {
+                        std::cmp::Ordering::Equal
+                    }
+                }
+                _ => std::cmp::Ordering::Equal,
+            })
+            .then(a.cmp(&b))
+    });
+    for i in order {
+        let model = &models.models[i];
         let chosen =
             kind == ask.chosen.0 && models.same_model(model.id.as_deref(), picked.as_deref());
         let level = chosen
@@ -333,6 +363,40 @@ pub(super) fn page(ask: &Ask) -> Page {
         out.effort = ask.chosen.2.map(str::to_owned);
     }
     out
+}
+
+/// The families each agent's page lists, strongest first (Juanjose,
+/// 2026-11-27: "put Astra above sol"): Claude Code's as Anthropic ranks
+/// them; Codex's as Codex describes them (Astra its most capable, Sol its
+/// go-to, Terra efficient, Luna fast and affordable).
+const STRONGEST_FIRST: [(&str, &[&str]); 2] = [
+    (
+        "claude",
+        &[
+            "claude-fable",
+            "claude-opus",
+            "claude-sonnet",
+            "claude-haiku",
+        ],
+    ),
+    ("codex", &["gpt-astra", "gpt-sol", "gpt-terra", "gpt-luna"]),
+];
+
+/// `kind`'s ranked families, strongest first.
+fn ranked(kind: &str) -> &'static [&'static str] {
+    STRONGEST_FIRST
+        .iter()
+        .find(|(k, _)| *k == kind)
+        .map_or(&[], |(_, families)| families)
+}
+
+/// A family's place on its page: its rank, or after every ranked family
+/// (a family Sandhill doesn't rank, or a model with none).
+pub(super) fn rank(kind: &str, family: Option<&Family>) -> usize {
+    let known = ranked(kind);
+    family
+        .and_then(|f| known.iter().position(|k| *k == f.key))
+        .unwrap_or(known.len())
 }
 
 /// The rising bars' heights, 5 points up to 11 (the pill's level where its
@@ -393,13 +457,17 @@ pub(super) enum Act {
 
 /// The ring's stops, top to bottom: the tabs (with more than one agent),
 /// the models that can be picked, Older models, the older ones shown and
-/// the account row. A page whose models can't be picked has the tabs only.
+/// the account row. A page whose models can't be picked has the tabs and
+/// its account row only.
 fn stops(page: &Page, tabs: bool, account: bool) -> Vec<Ring> {
     let mut out = Vec::new();
     if tabs {
         out.push(Ring::Tabs);
     }
     if page.note.is_some() {
+        if account {
+            out.push(Ring::Account);
+        }
         return out;
     }
     let stop = |row: &Row| {

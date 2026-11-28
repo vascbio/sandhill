@@ -142,12 +142,9 @@ pub(in crate::agents) fn now(a: &Agents) -> Now {
     }
 }
 
-/// The account row ("Codex account" and the account's name), on the page
-/// of the agent in use, when its models can be picked.
+/// The account row ("Codex account" and the account's name), on every
+/// agent's page that has accounts (Juanjose, 2026-11-27: "every").
 fn account_now(wb: &Workbench, page: &Page) -> Option<(String, String)> {
-    if page.kind != wb.agents.provider() || page.note.is_some() {
-        return None;
-    }
     let (name, rows) = accounts_of(wb, &page.kind);
     account_line(&name, &rows)
 }
@@ -208,7 +205,7 @@ pub(in crate::agents) fn popup(wb: &Workbench) -> AnyElement {
                 })),
         )
         .child(account_foot(wb, shown))
-        .child(accounts_menu(wb))
+        .child(accounts_menu(wb, shown))
         .into_element()
 }
 
@@ -829,13 +826,16 @@ fn accounts_of(wb: &Workbench, kind: &str) -> (String, Vec<AccountRow>) {
     let current = a.current();
     let options = a.options(current.as_ref());
     let for_new_chats = settings::agent_account(&wb.host, kind).unwrap_or_else(|| kind.to_owned());
-    // A conversation is on the account it started with (its agent's own
-    // login when it names none); a new one on the account picked, else
-    // the one for new chats.
-    let used = match (&options.account, &current) {
-        (Some(account), _) => account.clone(),
-        (None, Some(_)) => kind.to_owned(),
-        (None, None) => for_new_chats.clone(),
+    // The agent in use: a conversation is on the account it started with
+    // (its agent's own login when it names none), a new one on the account
+    // picked, else the one for new chats. Another agent: the account it
+    // uses next, for new conversations.
+    let in_use = kind == a.provider();
+    let used = match (in_use, &options.account, &current) {
+        (false, _, _) => for_new_chats.clone(),
+        (true, Some(account), _) => account.clone(),
+        (true, None, Some(_)) => kind.to_owned(),
+        (true, None, None) => for_new_chats.clone(),
     };
     let name = kind_of(kind).map_or_else(|| kind.to_owned(), |k| k.name.to_owned());
     let rows = a
@@ -850,6 +850,8 @@ fn account_foot(wb: &Workbench, shown: Memo<Now>) -> View {
     let picker = wb.agents.picker;
     let wb = wb.clone();
     view().child(dynamic(move || {
+        // Read again as the accounts' menu closes, with what was chosen.
+        picker.with(|s| s.accounts);
         let (words, account) = shown.with(|n| account_now(&wb, &n.page))?;
         let p = palette();
         Some(
@@ -934,7 +936,7 @@ fn lead(chosen: bool) -> View {
 /// the one for new chats named so, one signed out faint), what switching
 /// does inside a conversation, and Manage Accounts…. Choosing an account
 /// closes only this menu.
-fn accounts_menu(wb: &Workbench) -> View {
+fn accounts_menu(wb: &Workbench, shown: Memo<Now>) -> View {
     let picker = wb.agents.picker;
     let wb = wb.clone();
     look::float_surface()
@@ -950,13 +952,14 @@ fn accounts_menu(wb: &Workbench) -> View {
                 return None;
             }
             let a = &wb.agents;
-            let kind = a.provider();
+            let kind = shown.with_untracked(|n| n.page.kind.clone());
             let (_, rows) = accounts_of(&wb, &kind);
-            let in_conversation = a.current().is_some();
+            let in_use = kind == a.provider();
+            let in_conversation = in_use && a.current().is_some();
             let p = palette();
             let mut menu = view().gap(px(look::GAP_2));
             for row in rows {
-                menu = menu.child(account_option(&wb, row, in_conversation));
+                menu = menu.child(account_option(&wb, row, &kind, in_use, in_conversation));
             }
             if in_conversation {
                 menu = menu.child(
@@ -1000,9 +1003,16 @@ fn accounts_menu(wb: &Workbench) -> View {
 }
 
 /// An account's row: choosing one switches the conversation (it resumes on
-/// that account) or sets the new conversation's, and closes the menu; one
-/// signed out is faint and says where to sign in.
-fn account_option(wb: &Workbench, row: AccountRow, in_conversation: bool) -> View {
+/// that account) or sets the new conversation's, or, for an agent not in
+/// use, the account it uses next; it closes the menu. One signed out is
+/// faint and says where to sign in.
+fn account_option(
+    wb: &Workbench,
+    row: AccountRow,
+    kind: &str,
+    in_use: bool,
+    in_conversation: bool,
+) -> View {
     let p = palette();
     let colour = if row.usable { p.text } else { p.faint };
     let mut option = view()
@@ -1036,13 +1046,22 @@ fn account_option(wb: &Workbench, row: AccountRow, in_conversation: bool) -> Vie
         option = option.child(tag("Default for new chats"));
     }
     let wb = wb.clone();
+    let kind = kind.to_owned();
     option
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
         .on_press(move || {
             let a = &wb.agents;
             if !row.chosen {
-                if in_conversation {
+                if !in_use {
+                    // Another agent: the account it uses next, for new
+                    // conversations; never the conversation open (Juanjose,
+                    // 2026-11-27). Its own login is no setting at all.
+                    let id = (!row.account.default).then_some(row.account.id.as_str());
+                    if let Err(err) = settings::set_agent_account(&wb.host, &kind, id) {
+                        a.problem.set(Some(err));
+                    }
+                } else if in_conversation {
                     a.switch_account(&wb, row.account.clone());
                 } else {
                     a.new_options

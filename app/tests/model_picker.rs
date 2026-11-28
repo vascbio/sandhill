@@ -138,13 +138,18 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
     .unwrap();
-    // A second Codex account, and a third signed out.
+    // A second Codex account, and a third signed out; a second Claude
+    // Code account.
     let accounts = home.join(sandhill_proto::ACCOUNTS_PATH);
-    for (slug, name) in [("lab", "Lab"), ("teaching", "Teaching")] {
-        std::fs::create_dir_all(accounts.join("codex").join(slug)).unwrap();
+    for (kind, slug, name) in [
+        ("codex", "lab", "Lab"),
+        ("codex", "teaching", "Teaching"),
+        ("claude", "lab", "Lab"),
+    ] {
+        std::fs::create_dir_all(accounts.join(kind).join(slug)).unwrap();
         write_json(
-            &accounts.join("codex").join(slug).join("account.json"),
-            json!({"id": format!("codex:{slug}"), "kind": "codex", "name": name,
+            &accounts.join(kind).join(slug).join("account.json"),
+            json!({"id": format!("{kind}:{slug}"), "kind": kind, "name": name,
                 "method": "login", "default": false}),
         );
     }
@@ -225,6 +230,24 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
             "{words}"
         );
     }
+    // Strongest family first: Astra above Sol (Juanjose, 2026-11-27), Sol
+    // above Terra, Luna, then Mini, which Sandhill doesn't rank.
+    let top = |app: &Headless, words: &str| {
+        let selector = format!("id:agent-model-option >> text:{words}");
+        app.screen()
+            .layout(&selector)
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y
+            .0
+    };
+    let tops: Vec<f32> = ["Astra 6.2", "Sol 6.2", "Terra 6.1", "Luna 5.6", "Mini 5.6"]
+        .iter()
+        .map(|words| top(&app, words))
+        .collect();
+    assert!(tops.windows(2).all(|pair| pair[0] < pair[1]), "{tops:?}");
     for level in [
         "None",
         "Minimal",
@@ -344,6 +367,21 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     app.wait_for_within("label:Fable 5.2", wait).unwrap();
     assert!(app.screen().matches("label:Older models · 9").unwrap());
     assert!(!app.screen().matches("label:Fable 5.1").unwrap());
+    // Its own account row (Juanjose, 2026-11-27: "every"): choosing an
+    // account for Claude Code, not in use, sets the one it uses next; the
+    // new conversation stays with Codex.
+    app.wait_for_within("id:agent-account >> text:Claude Code account", wait)
+        .unwrap();
+    app.press("id:agent-account").unwrap();
+    app.wait_for_within("id:model-picker-accounts >> text:Lab", wait)
+        .unwrap();
+    assert!(!app.screen().shows("Teaching"));
+    app.press("id:model-picker-accounts >> label:Lab").unwrap();
+    app.wait_for_gone("id:model-picker-accounts", wait).unwrap();
+    app.wait_for_within("id:agent-account >> text:Lab", wait)
+        .unwrap();
+    // Still Codex's Sol 6.1, picked above.
+    assert!(pill(&app, "Sol 6.1"));
     app.press("label:Sonnet 5.5 High").unwrap();
     app.wait_until("Sonnet 5.5 High picked", wait, |s| {
         s.matches("id:agent-model >> text:Sonnet 5.5") == Ok(true)
@@ -364,9 +402,9 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     app.press_key("enter").unwrap();
     app.wait_for_gone("id:model-picker", wait).unwrap();
 
-    // "/model" opens the popup with the ring on the chosen model: ↓ goes
-    // to Astra 6.2 (Max is past its last level, so Extra high), ← to High,
-    // and Return picks it and closes.
+    // "/model" opens the popup with the ring on the chosen model: ↑ goes
+    // to Astra 6.2, above Sol (Max is past its last level, so Extra high),
+    // ← to High, and Return picks it and closes.
     app.type_text("id:agent-composer", "/mod").unwrap();
     app.wait_for_within("id:agent-mention-item", wait).unwrap();
     assert!(
@@ -377,7 +415,7 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     app.press_key("enter").unwrap();
     app.wait_for_within("id:model-picker", wait).unwrap();
     assert!(!app.screen().matches("id:agent-refs").unwrap());
-    app.press_key("down").unwrap();
+    app.press_key("up").unwrap();
     app.press_key("left").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_gone("id:model-picker", wait).unwrap();
@@ -386,7 +424,7 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     assert!(!app.screen().matches("id:agent-transcript").unwrap());
 
     // In a Codex conversation, Claude Code's page is faint and says why,
-    // with no account row; the accounts say what switching does.
+    // with its own account row; the accounts say what switching does.
     app.type_text("id:agent-composer", "Say hello").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
@@ -399,7 +437,8 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
         wait,
     )
     .unwrap();
-    assert!(!app.screen().matches("id:agent-account").unwrap());
+    app.wait_for_within("id:agent-account >> text:Claude Code account", wait)
+        .unwrap();
     app.press("id:model-picker-tab-codex").unwrap();
     app.wait_for_within("id:agent-account", wait).unwrap();
     app.press("id:agent-account").unwrap();

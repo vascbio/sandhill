@@ -107,7 +107,7 @@ fn names_are_family_and_version_as_claudes_are() {
     let page = page_of(&offer, ("codex", None, None), true);
     assert_eq!(
         names(&page.newest),
-        ["Sol 6.2", "Astra 6.2", "Terra 6.1", "Luna 6"]
+        ["Astra 6.2", "Sol 6.2", "Terra 6.1", "Luna 6"]
     );
 }
 
@@ -121,8 +121,8 @@ fn each_family_shows_its_newest_and_folds_the_rest() {
     assert_eq!(
         names(&open.older),
         [
-            "Sol 6.1",
             "Astra 6",
+            "Sol 6.1",
             "Sol 6",
             "Sol 5.6",
             "Terra 5.6",
@@ -154,6 +154,64 @@ fn each_family_shows_its_newest_and_folds_the_rest() {
 }
 
 #[test]
+fn families_go_strongest_first_and_keep_their_colours() {
+    // Codex: Astra above Sol (Juanjose, 2026-11-27), then Terra and Luna;
+    // a family Sandhill doesn't rank, and a model with none, follow in
+    // Codex's own order.
+    let listing = vec![
+        json!({"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "efforts": ["low"], "default": true}),
+        json!({"id": "gpt-6.2-nova", "label": "GPT-6.2-Nova", "efforts": ["low"]}),
+        json!({"id": "gpt-6.1-terra", "label": "GPT-6.1-Terra", "efforts": ["low"]}),
+        json!({"id": "codex-auto", "label": "Codex Auto", "efforts": ["low"]}),
+        json!({"id": "gpt-6.2-astra", "label": "GPT-6.2-Astra", "efforts": ["low"]}),
+        json!({"id": "gpt-6-astra", "label": "GPT-6-Astra", "efforts": ["low"]}),
+        json!({"id": "gpt-6.2-astra-old", "label": "GPT-6.2-Astra-Old", "efforts": ["low"]}),
+    ];
+    let offer = Offer {
+        kind: "codex".into(),
+        name: "Codex".into(),
+        models: listed_models("codex", &listing, None),
+    };
+    let page = page_of(&offer, ("codex", None, None), true);
+    assert_eq!(
+        names(&page.newest),
+        [
+            "Astra 6.2",
+            "Sol 6.2",
+            "Terra 6.1",
+            "Nova 6.2",
+            "Codex Auto",
+            "Astra Old 6.2"
+        ]
+    );
+    assert_eq!(names(&page.older), ["Astra 6"]);
+    // Colours keep the order Codex lists its families: Sol's first.
+    let colour = |name: &str| page.rows().find(|r| r.name == name).unwrap().colour;
+    assert_eq!(colour("Sol 6.2"), Some(0));
+    assert_eq!(colour("Astra 6.2"), Some(3));
+    assert_eq!(colour("Astra 6"), Some(3));
+    assert_eq!(colour("Codex Auto"), None);
+    // Claude Code's families as Anthropic ranks them, older ones newest
+    // first within each.
+    let claude = claude();
+    let page = page_of(&claude, ("claude", None, None), true);
+    assert_eq!(
+        names(&page.older),
+        [
+            "Fable 5.1",
+            "Fable 5",
+            "Opus 5",
+            "Opus 4.8",
+            "Opus 4.7",
+            "Opus 4.6",
+            "Sonnet 5",
+            "Sonnet 4.6",
+            "Haiku 4.5"
+        ]
+    );
+}
+
+#[test]
 fn a_chosen_older_model_keeps_its_row_while_folded() {
     let offer = codex(Some("gpt-5.6-sol"));
     let page = page_of(&offer, ("codex", Some("gpt-5.6-sol"), Some("high")), false);
@@ -163,8 +221,9 @@ fn a_chosen_older_model_keeps_its_row_while_folded() {
     assert!(row.chosen);
     assert_eq!(page.columns[row.level.unwrap()], "high");
     // Its family keeps the newest Sol's colour.
-    assert_eq!(row.colour, page.newest[0].colour);
-    assert!(!page.newest[0].chosen);
+    let sol = page.newest.iter().find(|r| r.name == "Sol 6.2").unwrap();
+    assert_eq!(row.colour, sol.colour);
+    assert!(!sol.chosen);
     // Kept as the popup opened, its row stays after another is chosen.
     let later = super::page(&Ask {
         offer: &offer,
@@ -215,10 +274,16 @@ fn the_levels_are_columns_every_model_shares() {
         page.columns,
         ["none", "minimal", "low", "medium", "high", "xhigh"]
     );
-    let counts: Vec<usize> = page.newest.iter().map(|r| r.levels.len()).collect();
-    assert_eq!(counts, [3, 6, 0]);
-    // Each model starts at its own level: Sol 7 at Medium.
-    let level = page.newest[0].level.map(|c| page.columns[c].as_str());
+    // Astra (six levels) above Sol (three); Mini (none) after them.
+    let counts: Vec<(&str, usize)> = page
+        .newest
+        .iter()
+        .map(|r| (r.name.as_str(), r.levels.len()))
+        .collect();
+    assert_eq!(counts, [("Astra 7", 6), ("Sol 7", 3), ("Mini 7", 0)]);
+    // Each model starts at its own level: Sol 7, Codex's default, at Medium.
+    let sol = page.newest.iter().find(|r| r.name == "Sol 7").unwrap();
+    let level = sol.level.map(|c| page.columns[c].as_str());
     assert_eq!(level, Some("medium"));
 }
 
@@ -260,8 +325,8 @@ fn the_keys_move_a_ring_and_return_picks() {
     let (ring, act) = key(None, Key::Down);
     assert_eq!(act, Act::Nothing);
     assert_eq!(ring, Some(dot("gpt-6.2-sol", col("high"))));
-    // ↓ keeps the column; → goes along the dots.
-    let (ring, _) = key(ring.as_ref(), Key::Down);
+    // ↑ to Astra, above Sol, keeps the column; → goes along the dots.
+    let (ring, _) = key(ring.as_ref(), Key::Up);
     assert_eq!(ring, Some(dot("gpt-6.2-astra", col("high"))));
     let (ring, _) = key(ring.as_ref(), Key::Right);
     assert_eq!(ring, Some(dot("gpt-6.2-astra", col("xhigh"))));
@@ -281,7 +346,7 @@ fn the_keys_move_a_ring_and_return_picks() {
     let terra_ultra = dot("gpt-6.1-terra", col("ultra"));
     assert_eq!(key(Some(&terra_ultra), Key::Down).0, Some(at_max.clone()));
     // ↑ from the first model reaches the tabs; ←→ there show a page.
-    let (ring, _) = key(Some(&dot("gpt-6.2-sol", col("high"))), Key::Up);
+    let (ring, _) = key(Some(&dot("gpt-6.2-astra", col("high"))), Key::Up);
     assert_eq!(ring, Some(Ring::Tabs));
     assert_eq!(key(ring.as_ref(), Key::Left).1, Act::Page("claude".into()));
     assert_eq!(key(ring.as_ref(), Key::Right).1, Act::Nothing);
@@ -337,6 +402,14 @@ fn another_agents_page_in_a_conversation_says_why_and_has_only_tabs() {
     assert!(page.rows().all(|r| !r.usable && !r.chosen));
     let (ring, _) = press(None, Key::Down, &page, &tabs(), false);
     assert_eq!(ring, Some(Ring::Tabs));
+    // Its account row is there too (Juanjose, 2026-11-27: "every"); the
+    // keyboard reaches it after the tabs.
+    let (ring, _) = press(Some(&Ring::Tabs), Key::Down, &page, &tabs(), true);
+    assert_eq!(ring, Some(Ring::Account));
+    assert_eq!(
+        press(ring.as_ref(), Key::Return, &page, &tabs(), true).1,
+        Act::Accounts
+    );
     let posit = Offer {
         kind: "posit".into(),
         name: "Posit Assistant".into(),

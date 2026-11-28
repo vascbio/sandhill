@@ -89,6 +89,15 @@ differs, this wins.
   version always shows; the older ones fold under "Older models · N"
   (new words, approved with Q-B), which opens in place in the same
   columns, and a chosen older model keeps its row under it while folded.
+  Each page lists its families strongest first (Juanjose, 2026-11-27:
+  "put Astra above sol"; they were in the agent's own order): Claude
+  Code's Fable, Opus, Sonnet, Haiku, as Anthropic ranks them; Codex's
+  Astra, Sol, Terra, Luna, as Codex describes them (Astra its most
+  capable, Sol its go-to, Terra efficient, Luna fast and affordable); a
+  family Sandhill doesn't rank, and a model with no family, follow them
+  in the agent's own order. The older models go the same way, each
+  family's versions newest first. The colours keep the order the agent
+  lists its families (Sol stays amber).
   Claude Code lists no models to Sandhill (it reports only the one in
   use), so its list is Sandhill's own: Fable 5.2, Opus 5.5, Sonnet 5.5,
   Haiku 5.5, and nine older (Anthropic's current models, Mythos left
@@ -100,17 +109,22 @@ differs, this wins.
   picks it at the level chosen now, or its own when it hasn't that one;
   dragging along a row picks where the pointer is. Inside a conversation
   another agent's page is faint under "… needs a new conversation; this
-  one is with …" and has no account row; Posit Assistant's page says
+  one is with …", with its own account row; Posit Assistant's page says
   "Posit Assistant chooses its model in its own settings." No stars and
   no "Default" mark on Codex's starting model (Q-A: the favourites are
-  gone). The account row at the foot of the page of the agent in use
-  (its account, its name, ›) opens the accounts in a small menu of its
-  own over the popup, which stays open behind it (Juanjose's note,
-  2026-11-27; they opened in place of the models): the one used checked,
-  "Default for new chats", one signed out faint with "Sign in on
-  Agents", inside a conversation "Switching keeps this conversation: it
-  resumes on the other account.", and Manage Accounts…; choosing an
-  account closes only that menu, and so does Escape. Keys, with the
+  gone). Every agent's page has its own account row at its foot
+  (Juanjose, 2026-11-27, Q235: "every"; it showed only on the page of the
+  agent in use): its account, its name and ›, opening that agent's
+  accounts in a small menu of its own over the popup, which stays open
+  behind it (Juanjose's note, 2026-11-27; they opened in place of the
+  models): the one used checked, "Default for new chats", one signed out
+  faint with "Sign in on Agents", inside a conversation with that agent
+  "Switching keeps this conversation: it resumes on the other account.",
+  and Manage Accounts…. For the agent in use, choosing an account
+  switches the conversation (it resumes on that account) or sets the new
+  conversation's; for an agent not in use it sets the account that agent
+  uses next, for new conversations, never the current conversation's.
+  Choosing an account closes only that menu, and so does Escape. Keys, with the
   caret staying in the message box as with the @ list: the first arrow
   rings the chosen model's dot; ↑↓ go between the models, Older models
   and the account row (↑ from the first model reaches the tabs, where
