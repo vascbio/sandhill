@@ -251,8 +251,8 @@ pub struct ReadsGuide {
     pub comparison_error: Option<String>,
     /// The comparison's last read: an answer to an earlier one is dropped.
     pub compare_asked: u64,
-    /// The changed genes were started from this window; after a failure
-    /// they start again only from Try Again.
+    /// The changed genes were started from this window and haven't
+    /// finished; after a failure they start again only from Try Again.
     pub compare_started: bool,
     /// The comparison is read again while its changed genes run.
     pub compare_following: bool,

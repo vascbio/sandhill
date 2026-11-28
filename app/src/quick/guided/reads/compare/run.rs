@@ -74,12 +74,23 @@ impl Workbench {
             .ok()
             .and_then(|c| c.as_ref())
             .map(|c| c.changed_state.clone());
-        self.guide.reads.update(|r| match read {
-            Ok(comparison) => {
-                r.comparison = comparison;
-                r.comparison_error = None;
+        self.guide.reads.update(|r| {
+            // Once they finished, or wait for Find changed genes, changed
+            // settings start them again on their own; after a failure only
+            // Try Again does.
+            if matches!(
+                state,
+                Some(ReadsCompareChangedState::Done | ReadsCompareChangedState::WaitingForSettings)
+            ) {
+                r.compare_started = false;
             }
-            Err(err) => r.comparison_error = Some(err),
+            match read {
+                Ok(comparison) => {
+                    r.comparison = comparison;
+                    r.comparison_error = None;
+                }
+                Err(err) => r.comparison_error = Some(err),
+            }
         });
         let (started, counting) = self.guide.reads.with_untracked(|r| {
             (
@@ -157,16 +168,22 @@ impl Workbench {
                 if wb.project_path().as_deref() != Some(&project) {
                     return;
                 }
-                let running = read.as_ref().is_ok_and(|c| {
-                    c.as_ref().is_some_and(|c| {
-                        matches!(c.changed_state, ReadsCompareChangedState::Running { .. })
-                    })
-                });
+                let state = read
+                    .as_ref()
+                    .ok()
+                    .and_then(|c| c.as_ref())
+                    .map(|c| c.changed_state.clone());
+                let running = matches!(state, Some(ReadsCompareChangedState::Running { .. }));
                 if let Ok(comparison) = read {
                     wb.guide.reads.update(|r| r.comparison = comparison);
                 }
                 if !running {
-                    wb.guide.reads.update(|r| r.compare_following = false);
+                    wb.guide.reads.update(|r| {
+                        r.compare_following = false;
+                        if state == Some(ReadsCompareChangedState::Done) {
+                            r.compare_started = false;
+                        }
+                    });
                     return;
                 }
             }
