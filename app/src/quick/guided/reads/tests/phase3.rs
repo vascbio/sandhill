@@ -426,7 +426,18 @@ fn the_header_and_lines_name_every_reference_as_single_cell_does() {
     assert_eq!(words::reference_title(&own), "Tiny reference · Your files");
     assert_eq!(
         words::reference_ready(&own, None, "2026-11-28"),
-        "Tiny reference reference SHA-256 0123456789ab: ready (smaller index)."
+        "Your reference Tiny reference: ready (smaller index)."
+    );
+    assert_eq!(
+        words::reference_fetched(&own),
+        "Your reference Tiny reference: copied and checked."
+    );
+    // Single-cell's own files read the same way.
+    let mut cells = own_reference();
+    cells.index = ReadsIndex::SingleCell;
+    assert_eq!(
+        words::reference_ready(&cells, None, "2026-11-28"),
+        "Your reference Tiny reference: ready (single-cell index)."
     );
     let mut analysis = GuidedAnalysis {
         version: 1,

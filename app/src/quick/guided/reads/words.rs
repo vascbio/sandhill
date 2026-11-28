@@ -72,14 +72,17 @@ pub fn organism_of(reference: &ReadsReferenceUsed) -> String {
 }
 
 /// "Human reference GENCODE 50", "Zebrafish reference Ensembl 116",
-/// "Tiny reference reference SHA-256 1a2b3c4d5e6f", as the single-cell
-/// pages name it too.
+/// "Your reference Tiny reference": the ready, downloaded and copied
+/// lines, for single-cell and the quick count alike.
 pub fn reference_label(reference: &ReadsReferenceUsed) -> String {
-    format!(
-        "{} reference {}",
-        reference_name(reference),
-        release_name(reference)
-    )
+    match &reference.origin {
+        ReadsReferenceOrigin::Files { name, .. } => format!("Your reference {name}"),
+        _ => format!(
+            "{} reference {}",
+            reference_name(reference),
+            release_name(reference)
+        ),
+    }
 }
 
 /// "the human reference (GENCODE 50)", "your reference (Tiny reference)".
