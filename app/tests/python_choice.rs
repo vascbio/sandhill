@@ -259,11 +259,8 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     }
     app.on_pick_paths(vec![fastqs]).unwrap();
     app.press("id:analysis-choose-reads").unwrap();
-    app.wait_for_within(
-        "id:analysis-reads-found >> text:/1 library, paired reads/",
-        wait,
-    )
-    .unwrap();
+    app.wait_for_within("text:/^1 library, paired reads/", wait)
+        .unwrap();
     app.press("id:analysis-reads-continue").unwrap();
     app.wait_for_within("text:Name and place", wait).unwrap();
     for heading in [
