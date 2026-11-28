@@ -199,6 +199,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .unwrap();
     app.wait_for_within("id:agent-code-target >> text:Console", wait)
         .unwrap();
+    // This conversation puts its code in the file in front (the notebook
+    // steps below), so it picks Code File.
+    app.press("id:agent-code-target").unwrap();
+    app.wait_for_within("id:agent-code-target >> text:Code File", wait)
+        .unwrap();
     app.type_text("id:agent-composer", "x").unwrap();
     app.wait_for_gone("id:agent-box-hint", wait).unwrap();
     assert!(app.screen().enabled("id:agent-send").unwrap());
