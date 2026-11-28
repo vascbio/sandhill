@@ -9,11 +9,11 @@ your Mac disconnects.
 > **Early preview.** Sandhill is at version 0.1.0. Expect rough edges.
 > [Report a problem](https://github.com/vascbio/sandhill/issues/new/choose)
 
-![An earlier Sandhill window in the light theme. The notebook shows UMAP plots and a marker table. An AnnData object is open in Variables, a dot plot is in the Console, and the AI pane describes the project.](docs/readme/screenshot-light.png)
+![A Sandhill window in the light theme. The notebook shows UMAP plots and a marker table. An AnnData object is open in Variables, a dot plot is in the Console, and the AI pane shows Claude Code's start page.](docs/readme/screenshot-light.png)
 
 ![The same window in the dark theme.](docs/readme/screenshot-dark.png)
 
-*A single-cell notebook in an earlier Sandhill window, in light and dark.*
+*A single-cell notebook in Sandhill, in light and dark.*
 
 ## Why Sandhill
 
