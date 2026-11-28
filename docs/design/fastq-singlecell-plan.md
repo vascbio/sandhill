@@ -1,8 +1,10 @@
 # Single-cell RNA-seq from FASTQ files
 
 Juanjose asked on 2026-11-28: "add support for single cell fastq files".
-Juanjose approved the plan on 2026-11-28. The phase 1 gate stopped the
-build on the gene-family check. See the measurements in section 10.
+Juanjose approved the plan on 2026-11-28. The phase 1 gate missed the
+gene-family check (measurements in section 10); Juanjose accepted the
+result the same day and building carries on, with no ambient RNA removal
+(see "After the phase 1 gate" at the end).
 This plan builds on the approved
 [Bulk RNA-seq from FASTQ files](fastq-bulk-plan.md) (phases 1 to
 3 built), which named single-cell reads "a plan of its own", and on the
@@ -136,9 +138,9 @@ step after it stay as they are.
 6. **The hand-over is each sample's `filtered_feature_bc_matrix` folder:**
    whole numbers, intronic reads counted as Cell Ranger 7 and later count
    them, so Your samples, the Quality check and everything after are
-   unchanged, in R and in Python. Floating RNA is removed by default
-   once Juanjose approves the removal tool. The original table is kept,
-   and a person can choose to use it.
+   unchanged, in R and in Python. Ambient RNA is left in, as Cell Ranger
+   leaves it; a person removes it later in R or Python if they want
+   (Juanjose, 2026-11-28).
 7. **Three steps in front, as in bulk:** Your reads, Count the reads, Read
    quality (cells found, reads per cell, genes per cell, the knee plot,
    saturation). The language is still asked at the start; counting is the
@@ -702,6 +704,11 @@ nuclei (**read**); question 4 offers that instead.
 
 ### Ambient RNA
 
+*(Withdrawn 2026-11-28: no ambient RNA removal in single-cell FASTQ, and
+no SoupX. Juanjose: "User can do it after preprocessing in python or R."
+The text below is kept as history; see "After the phase 1 gate" at the
+end.)*
+
 Floating RNA from broken cells can land in droplets that hold a cell.
 It can make haemoglobin counts appear across unrelated cell types.
 
@@ -1103,7 +1110,8 @@ simpleaf's own knee cut beside Sandhill's cell finding.)*
 
 ### Phase 1 gate measurements (2026-11-28)
 
-**Phase 1 stopped at the gene-family check.** The port passed the cell
+**Phase 1 stopped at the gene-family check** *(Juanjose accepted the
+result on 2026-11-28 and building carries on)*. The port passed the cell
 overlap, extra cells, count correlation and whole-number checks. The
 built-in knee cut also fell below the 95% cell overlap mark.
 
@@ -1551,7 +1559,7 @@ Approved, with every recommended answer except ambient RNA:
 4. **Introns:** always counted, as Cell Ranger 7 and later do.
 5. **Genes:** 10x's selection applied to GENCODE 50, to match Cell Ranger.
 6. **Two libraries from one sample:** each counted alone, then joined when given the same name in Your reads (phase 2).
-7. **Ambient RNA: removed by default, and a person can choose not to** (his note: "default to remove, but can choose not to."). This replaces the plan's recommendation to leave it in: phase 1 or 2 must pick the removal tool, say what it costs, and keep the unremoved table.
+7. **Ambient RNA: removed by default, and a person can choose not to** (his note: "default to remove, but can choose not to."). This replaces the plan's recommendation to leave it in: phase 1 or 2 must pick the removal tool, say what it costs, and keep the unremoved table. *Withdrawn the same day: no ambient RNA removal in single-cell FASTQ; people remove it later in R or Python (see "After the phase 1 gate" below).*
 8. **8 GB Macs:** refused until phase 1 measures memory.
 9. **Barcode lists:** downloaded from the copies simpleaf's makers host, checked against pinned fingerprints; ask 10x support once before phase 1 ships.
 10. **Cell Ranger and nf-core/scrnaseq:** never run Cell Ranger; nf-core/scrnaseq later, on servers.
@@ -1573,3 +1581,10 @@ His words: "only support simpleaf, no other tools like cellranger or star". This
 - **The nf-core bulk pipeline isn't affected:** nf-core/rnaseq's STAR stays.
 
 The sections above keep their wording as history where they name STAR; this section wins where they differ.
+
+### After the phase 1 gate (Juanjose, 2026-11-28)
+
+- **The gate is accepted; building carries on** (question 270: "Accept and carry on"). The port passed cells (99.59%, 0.81% extra), counts (median correlation 0.991) and whole numbers; it missed the gene-family line (25 of 2,226 families in one table only). Juanjose accepted that. Fixing a mistake in Sandhill's own reference preparation is still ordinary work: the PAR1 genes (CD99 and the others shared by X and Y), counted by 10x and absent from Sandhill's table, are checked and fixed if the annotation filter dropped them.
+- **No ambient RNA removal in single-cell FASTQ.** His words: "remove the ambient RNA removal plan for single cell FASTQ. User can do it after preprocessing in python or R." This replaces answer 7 and the SoupX proposal in section 6: Count the reads has no "Remove floating RNA" choice, installs no SoupX or Seurat, and writes no `filtered_feature_bc_matrix_uncorrected/`. The hand-over is the counted table as found, as Cell Ranger leaves it. `raw_feature_bc_matrix/` stays beside it, with every droplet, so a person can remove ambient RNA later in R or Python.
+
+This section wins where the sections above differ.
