@@ -74,6 +74,17 @@ impl GuidedAnalysis {
         self.steps = steps;
     }
 
+    /// The count table made from reads that the analysis uses, when it is
+    /// recorded as the `counts` input: the quick count's table or the full
+    /// pipeline's, as the record names.
+    pub fn reads_counts(&self) -> Option<&str> {
+        let file = self.reads.as_ref()?.counts_file();
+        self.inputs
+            .iter()
+            .any(|input| input.role.is_counts() && input.file == file)
+            .then_some(file)
+    }
+
     /// The ready or author count table downloaded for a GEO project.
     pub fn downloaded_counts(&self) -> Option<(&GuidedInput, &GuidedDownload)> {
         self.inputs.iter().find_map(|input| {

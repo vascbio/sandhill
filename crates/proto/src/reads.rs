@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{GuidedFigure, GuidedLeftOut, GuidedOutcome, PlannedPackage, SetupStep};
+use crate::{
+    GuidedFigure, GuidedLeftOut, GuidedOutcome, GuidedPipeline, PlannedPackage, SetupStep,
+};
 
 pub const READS_COUNTS: &str = "results/reads/gene_counts.tsv";
 pub const READS_SHEET: &str = "data/reads.csv";
@@ -133,6 +135,21 @@ pub struct GuidedReads {
     pub selection: ReadsSelection,
     pub reference: Option<ReadsReferenceUsed>,
     pub tools: Vec<ReadsToolVersion>,
+    /// The count table the analysis uses, project-relative: the quick
+    /// count's or the full pipeline's. Null in records made before the full
+    /// pipeline, where it is the quick count's table once that is an input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<String>,
+    /// The full pipeline's record, once it has run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pipeline: Option<GuidedPipeline>,
+}
+
+impl GuidedReads {
+    /// The count table in use, project-relative, before checking it is an input.
+    pub fn counts_file(&self) -> &str {
+        self.counts.as_deref().unwrap_or(READS_COUNTS)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -596,6 +613,10 @@ pub struct ReadsCleanupItem {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReadsQuality {
+    /// Which way counted these reads. The full pipeline's numbers come from
+    /// nf-core's files: the share aligned replaces the share counted.
+    #[serde(default)]
+    pub route: ReadsRoute,
     pub summary: String,
     pub samples: Vec<ReadsQualitySample>,
     pub median_reads: Option<f64>,
@@ -609,7 +630,7 @@ pub struct ReadsQuality {
     pub multiqc_report: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ReadsQualitySample {
     pub sample: String,
     pub paired: bool,
@@ -624,6 +645,35 @@ pub struct ReadsQualitySample {
     pub percent_duplicated: Option<f64>,
     pub percent_ribosomal: Option<f64>,
     pub percent_mitochondrial: Option<f64>,
+    /// The full pipeline only: STAR's uniquely aligned share of the kept reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent_aligned: Option<f64>,
+    /// The full pipeline only: STAR's share aligned to several places.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent_multimapped: Option<f64>,
+    /// The full pipeline only: RSeQC's check of nf-core's library type guess.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library_type_confirmed: Option<bool>,
+    /// The full pipeline only, from RSeQC: reads in exons, introns and
+    /// between genes, as shares of the reads it could place (0 to 100).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent_exonic: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent_intronic: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent_intergenic: Option<f64>,
+    /// The full pipeline only, from Qualimap: coverage along genes, 5' to 3'
+    /// (1 is even).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coverage_bias: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadsRoute {
+    #[default]
+    Quick,
+    Pipeline,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -633,6 +683,10 @@ pub enum ReadsQualityCheckKind {
     ReadDepth,
     LibraryType,
     Ribosomal,
+    /// The full pipeline: STAR's uniquely aligned share.
+    Aligned,
+    /// The full pipeline: reads landing between genes.
+    Intergenic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

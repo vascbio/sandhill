@@ -279,6 +279,12 @@ fn is_executable(path: &Path) -> bool {
         .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
 }
 
+/// The shell jobs run in: the user's login shell when it takes `sh`
+/// syntax, else bash.
+pub(crate) fn login_shell() -> PathBuf {
+    shell()
+}
+
 /// The user's shell, when it takes `sh` syntax; else bash.
 fn shell() -> PathBuf {
     let shell = crate::agents::shell();

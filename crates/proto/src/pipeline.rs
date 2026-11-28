@@ -1,0 +1,552 @@
+//! The full pipeline, nf-core/rnaseq, on one server (FASTQ phase 4a). The
+//! daemon owns the review and the record; a job runs Nextflow so the run
+//! outlives a connection or a daemon restart.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{GuidedLeftOut, READS_COUNTS, ReadsReferenceAnalysis, ReadsReferenceFile};
+use crate::{ReadsReferenceUsed, ReadsSpace, ReadsToolsPlan};
+
+/// The rounded gene counts handed over from nf-core's Salmon table.
+pub const PIPELINE_COUNTS: &str = "results/pipeline/gene_counts.tsv";
+/// nf-core's `outdir`.
+pub const PIPELINE_RESULTS: &str = "results/pipeline";
+/// The four files the person owns, and Nextflow's launch folder.
+pub const PIPELINE_FOLDER: &str = "pipeline";
+pub const PIPELINE_SHEET: &str = "pipeline/samplesheet.csv";
+pub const PIPELINE_PARAMS: &str = "pipeline/params.yaml";
+pub const PIPELINE_LIMITS: &str = "pipeline/sandhill.config";
+pub const PIPELINE_SCRIPT: &str = "pipeline/run-pipeline.sh";
+pub const PIPELINE_MULTIQC: &str = "results/pipeline/multiqc/star_salmon/multiqc_report.html";
+
+/// Whether a project-relative file is a count table Sandhill made from reads.
+pub fn generated_counts(file: &str) -> bool {
+    file == READS_COUNTS || file == PIPELINE_COUNTS
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineContainerKind {
+    Apptainer,
+    Singularity,
+    Docker,
+    /// Noticed but never used (it needs an administrator's setup).
+    Podman,
+}
+
+impl PipelineContainerKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Apptainer => "Apptainer",
+            Self::Singularity => "Singularity",
+            Self::Docker => "Docker",
+            Self::Podman => "Podman",
+        }
+    }
+
+    /// nf-core's `-profile` for this system.
+    pub fn profile(self) -> &'static str {
+        match self {
+            Self::Apptainer => "apptainer",
+            Self::Singularity => "singularity",
+            Self::Docker => "docker",
+            Self::Podman => "podman",
+        }
+    }
+}
+
+/// A container system seen in the login shell the run will use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineContainer {
+    pub kind: PipelineContainerKind,
+    pub version: Option<String>,
+    /// Where the login shell finds the program.
+    pub path: String,
+    /// Apptainer and Singularity run as the person. Docker only when this
+    /// account may already use it without `sudo`. Podman never.
+    pub usable: bool,
+    /// Why a system seen is not used, in plain words.
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineContainers {
+    /// The system the run uses: Apptainer, then Singularity, then Docker.
+    pub chosen: Option<PipelineContainer>,
+    /// Everything seen, usable or not, in the order checked.
+    pub found: Vec<PipelineContainer>,
+    /// The administrator line when nothing usable was found.
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineOptions {
+    /// Change…: Cores to use. Null keeps the rule (all but two, up to 16).
+    #[serde(default)]
+    pub cores: Option<u32>,
+}
+
+/// One tool image the pinned release uses, with its measured size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineImage {
+    /// nf-core's steps that use it, e.g. `STAR_ALIGN`.
+    pub steps: Vec<String>,
+    /// Packages inside, e.g. `star=2.7.11b`.
+    pub tools: Vec<String>,
+    pub bytes: u64,
+    /// Already in Sandhill's images folder (Apptainer and Singularity).
+    pub ready: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineRelease {
+    /// `nf-core/rnaseq`.
+    pub name: String,
+    /// `3.28.0`.
+    pub release: String,
+    /// The exact commit the run uses.
+    pub commit: String,
+    pub nextflow_minimum: String,
+    pub plugins: Vec<String>,
+    pub star_version: String,
+    pub salmon_version: String,
+    /// "nf-core's default settings".
+    pub settings: String,
+    pub images: Vec<PipelineImage>,
+    pub image_bytes: u64,
+    /// Bytes of images still to fetch (0 with Docker, whose store is its own).
+    pub image_download_bytes: u64,
+    /// Null with Docker: its images stay in Docker's own store.
+    pub images_folder: Option<String>,
+    /// Whether Nextflow already has this commit (no fetch needed).
+    pub fetched: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineStarIndexState {
+    /// Kept in the reference folder; this run passes `--star_index`.
+    Kept,
+    /// This run builds it with `--save_reference`, then Sandhill keeps it.
+    BuiltByThisRun,
+    /// Another analysis on this server is building it now: this run waits
+    /// for it, then uses it.
+    BuildingElsewhere,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineStarIndex {
+    pub state: PipelineStarIndexState,
+    /// `<release folder>/star-<STAR>-rnaseq-<release>`.
+    pub folder: String,
+    pub star_version: String,
+    pub bytes: Option<u64>,
+    pub built_on: Option<String>,
+    /// Estimates until a real run measures them.
+    pub build_bytes: u64,
+    pub build_seconds: u64,
+}
+
+/// The reference the run aligns to: the genome FASTA and GTF in the
+/// quick count's release folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineReference {
+    /// The release's reference choice (the full index's pins), for the
+    /// organism name, provider, release and genome.
+    pub reference: ReadsReferenceUsed,
+    /// The release folder.
+    pub folder: String,
+    /// The genome FASTA and the GTF, with `ready` for the checked ones.
+    pub files: Vec<ReadsReferenceFile>,
+    pub download_bytes: u64,
+    pub copy_bytes: u64,
+    /// GENCODE: the run passes `gencode: true`.
+    pub gencode: bool,
+    pub star_index: PipelineStarIndex,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineProblemKind {
+    /// Not Intel/AMD Linux.
+    System,
+    Cores,
+    Memory,
+    /// A disk lacks room: Free Up Space, or Change… where the work folder goes.
+    Disk,
+    /// No usable Apptainer, Singularity or Docker: the administrator line.
+    Containers,
+    /// sandhill-nextflow can't be made here.
+    Tools,
+    /// The reference can't be used (transcripts only, folder not writable).
+    Reference,
+    /// The samples or files don't suit nf-core (a name it refuses).
+    Samples,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineProblem {
+    pub kind: PipelineProblemKind,
+    pub text: String,
+}
+
+/// A file Sandhill writes into the analysis, shown behind Show the Files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineFile {
+    /// Project-relative.
+    pub path: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PipelinePlan {
+    /// An approval for this project on this daemon. Null when the server
+    /// can't run the pipeline; then `problems` says why.
+    pub review: Option<String>,
+    pub options: PipelineOptions,
+    pub device_cores: u32,
+    pub memory_bytes: Option<u64>,
+    pub minimum_cores: u32,
+    pub minimum_memory_bytes: u64,
+    /// About 500 GB for a typical study: shown with the server's line.
+    pub typical_free_bytes: u64,
+    pub cores_to_use: u32,
+    /// The server's memory less 8 GB, the most any step may use.
+    pub memory_to_use_bytes: u64,
+    pub scheduler: Option<String>,
+    pub containers: PipelineContainers,
+    /// sandhill-nextflow (Nextflow and Java), the same shape as sandhill-rnaseq's.
+    pub tools: ReadsToolsPlan,
+    pub pipeline: PipelineRelease,
+    pub reference: PipelineReference,
+    /// Where Nextflow's work folder goes for this analysis.
+    pub work_folder: String,
+    /// One row per disk with its purposes and the settled reserve.
+    pub space: Vec<ReadsSpace>,
+    /// Nextflow and Java, a missing genome, and images still to fetch.
+    pub download_bytes: u64,
+    pub estimated_seconds: Option<u64>,
+    pub problems: Vec<PipelineProblem>,
+    pub files: Vec<PipelineFile>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineStage {
+    #[default]
+    NotStarted,
+    InstallingNextflow,
+    DownloadingGenome,
+    WaitingForStarIndex,
+    /// Nextflow is starting: fetching the pipeline, its plugins, its images.
+    Starting,
+    Running,
+    /// Keeping the STAR index, rounding the counts, reading the quality files.
+    HandingOver,
+    Done,
+    Stopped,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineSampleStage {
+    #[default]
+    Waiting,
+    /// nf-core's file check, merging lanes, guessing the strandedness.
+    Checking,
+    Trimming,
+    Aligning,
+    Counting,
+    MeasuringQuality,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PipelineSampleProgress {
+    pub name: String,
+    pub stage: PipelineSampleStage,
+    /// A step ran out of memory and nf-core is trying it again with more.
+    pub retrying: bool,
+    pub paired: bool,
+    /// Read pairs (reads for single-end) after the file check, once known.
+    pub reads: Option<u64>,
+    /// STAR's uniquely aligned share, 0 to 100, once known.
+    pub percent_aligned: Option<f64>,
+    /// Steps reused from an earlier attempt by Continue Counting.
+    pub reused_steps: usize,
+    /// The failure for this sample, in plain words.
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineStepState {
+    #[default]
+    Waiting,
+    Running,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineStudyStep {
+    /// Adding up the counts (tximport).
+    AddingUpCounts,
+    /// Comparing the samples (DESeq2's sample plots).
+    ComparingSamples,
+    /// Making the report (MultiQC).
+    MakingReport,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineStudyRow {
+    pub step: PipelineStudyStep,
+    pub state: PipelineStepState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineSetupStep {
+    InstallingNextflow,
+    DownloadingGenome,
+    WaitingForStarIndex,
+    FetchingPipeline,
+    /// "Getting the tools' images: 3.1 GB of about 7 GB".
+    GettingImages,
+    PreparingReference,
+    /// Building the STAR index, once on this server.
+    BuildingStarIndex,
+    /// Moving the built index into the reference folder.
+    KeepingStarIndex,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineSetupLine {
+    pub step: PipelineSetupStep,
+    pub state: PipelineStepState,
+    pub bytes: Option<u64>,
+    pub total_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineFailureKind {
+    /// A step ran out of memory even after nf-core's retry.
+    Memory,
+    /// Sandhill stopped the run before the work folder's disk filled.
+    Disk,
+    /// nf-core's file check refused a sample's reads.
+    DamagedFastq,
+    /// Any other step failed; nf-core let running steps finish, then stopped.
+    StepFailed,
+    /// A sample aligned too little and nf-core left it out of the counts.
+    LowMapping,
+    /// The container system wouldn't start the tools for this account.
+    Containers,
+    /// The pipeline, a plugin or an image couldn't be fetched.
+    Network,
+    /// Nextflow or Java missing or changed.
+    Tools,
+    /// The server restarted or the session ended.
+    Restarted,
+    /// The reference couldn't be prepared (folder, download, checksum).
+    Reference,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineAction {
+    UseQuickCount,
+    OtherServer,
+    FreeSpace,
+    Continue,
+    ReplaceFastq,
+    LeaveOut,
+    ShowStepLog,
+    ChangeOrganism,
+    GoOn,
+    TryAgain,
+    RepairTools,
+    ShowLog,
+    AskAdministrator,
+    ChangeReferenceFolder,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineFailure {
+    pub kind: PipelineFailureKind,
+    pub sample: Option<String>,
+    /// nf-core's step, e.g. `STAR_ALIGN`.
+    pub step: Option<String>,
+    /// The tool's name, e.g. `STAR`.
+    pub tool: Option<String>,
+    pub message: String,
+    pub advice: String,
+    pub actions: Vec<PipelineAction>,
+    /// The failed step's own log in the work folder, for Show the Step's Log.
+    pub step_log: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineOutputKind {
+    /// `<sample>.markdup.sorted.bam`.
+    Alignment,
+    /// Its `.bai` index.
+    AlignmentIndex,
+    /// Coverage for a genome browser.
+    Coverage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineOutputFile {
+    /// Project-relative.
+    pub path: String,
+    pub sample: Option<String>,
+    pub kind: PipelineOutputKind,
+    pub bytes: u64,
+}
+
+/// The alignments nf-core keeps: one BAM per sample with its index, and
+/// the bigWig coverage files. They open in a genome browser such as IGV.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineAlignments {
+    /// Project-relative folder (`results/pipeline/star_salmon`).
+    pub folder: String,
+    pub files: Vec<PipelineOutputFile>,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineWorkFolder {
+    pub path: String,
+    /// Measured, or null while a delete or the run is going on.
+    pub bytes: Option<u64>,
+    pub inside_analysis: bool,
+    /// A delete job is removing it now.
+    pub deleting: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineDeleteKind {
+    WorkFolder,
+    Alignments,
+}
+
+/// What a Delete asked in its row removes. Pass `review` back to confirm.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineDeletePlan {
+    pub review: Option<String>,
+    pub kind: PipelineDeleteKind,
+    /// Absolute paths.
+    pub paths: Vec<String>,
+    pub bytes: u64,
+    /// The one line on what happens after, e.g. that Continue Counting
+    /// won't be possible.
+    pub consequence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct PipelineRunState {
+    pub stage: PipelineStage,
+    pub terminal: Option<String>,
+    pub started_at: Option<u64>,
+    pub elapsed_seconds: u64,
+    /// Only once samples have finished.
+    pub estimated_remaining_seconds: Option<u64>,
+    pub completed_samples: usize,
+    pub samples: Vec<PipelineSampleProgress>,
+    pub study: Vec<PipelineStudyRow>,
+    /// Setting-up lines, only those that apply.
+    pub setup: Vec<PipelineSetupLine>,
+    pub message: Option<String>,
+    pub failures: Vec<PipelineFailure>,
+    pub can_continue: bool,
+    /// Steps reused from an earlier attempt.
+    pub reused_steps: usize,
+    /// `results/pipeline/gene_counts.tsv` once handed over.
+    pub counts: Option<String>,
+    /// The analysis's count table is this one (else a second count, 4b).
+    pub counts_in_use: bool,
+    /// Samples missing from nf-core's table, named.
+    pub missing_samples: Vec<String>,
+    pub multiqc_report: Option<String>,
+    pub alignments: Option<PipelineAlignments>,
+    pub work_folder: Option<PipelineWorkFolder>,
+    pub left_out: Vec<GuidedLeftOut>,
+    /// The kept STAR index this analysis used or built.
+    pub star_index: Option<String>,
+}
+
+/// Change… where the work folder goes, remembered per server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineWorkFolders {
+    /// Null: inside each analysis (`pipeline/work`).
+    pub folder: Option<String>,
+    pub free_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineStarIndexEntry {
+    pub reference: ReadsReferenceUsed,
+    pub folder: String,
+    pub star_version: String,
+    /// `nf-core/rnaseq 3.28.0`.
+    pub pipeline: String,
+    pub bytes: u64,
+    pub built_on: String,
+    pub in_use: bool,
+    pub analyses: Vec<ReadsReferenceAnalysis>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineStorageFolder {
+    pub folder: String,
+    pub bytes: u64,
+    pub files: usize,
+    pub in_use: bool,
+}
+
+/// The pipeline's rows in Sandhill's Files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PipelineStorage {
+    pub star_indexes: Vec<PipelineStarIndexEntry>,
+    /// The tools' images (Apptainer, Singularity), beside the references.
+    pub images: Option<PipelineStorageFolder>,
+    /// Nextflow's copy of nf-core/rnaseq and its plugins.
+    pub pipelines: Option<PipelineStorageFolder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PipelineStorageItem {
+    StarIndex { folder: String },
+    Images { folder: String },
+    Pipelines { folder: String },
+}
+
+/// The pipeline's record in `analysis.json`, for the methods and Continue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedPipeline {
+    pub name: String,
+    pub release: String,
+    pub commit: String,
+    pub nextflow_version: String,
+    pub java_version: String,
+    pub container: Option<PipelineContainer>,
+    pub reference: ReadsReferenceUsed,
+    pub gencode: bool,
+    /// The kept STAR index folder this run used or built.
+    pub star_index: Option<String>,
+    pub star_built_here: bool,
+    /// `results/pipeline/gene_counts.tsv` once handed over.
+    pub counts: Option<String>,
+    /// Samples in the handed-over table.
+    pub samples: Vec<String>,
+}

@@ -17,6 +17,7 @@ mod guided;
 mod h5ad;
 mod install;
 mod packages;
+mod pipeline;
 mod projects;
 mod quick;
 mod reads;
@@ -35,6 +36,7 @@ pub use guided::*;
 pub use h5ad::*;
 pub use install::*;
 pub use packages::*;
+pub use pipeline::*;
 pub use projects::*;
 pub use quick::*;
 pub use reads::*;
@@ -1299,6 +1301,78 @@ pub enum Call {
     /// Starts the reviewed make or repair. Returns [QuickInstalling].
     RunReadsTools {
         review: String,
+    },
+    /// Reviews the full pipeline (nf-core/rnaseq) on this server before
+    /// anything installs or downloads. Returns [PipelinePlan].
+    PlanPipeline {
+        project: String,
+        #[serde(default)]
+        options: PipelineOptions,
+    },
+    /// Approves the review and starts the pipeline's job. Returns
+    /// [PipelineRunState].
+    StartPipeline {
+        project: String,
+        review: String,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    /// Continue Counting: runs the same line again with `-resume`. Returns
+    /// [PipelineRunState].
+    ContinuePipeline {
+        project: String,
+    },
+    /// Returns [PipelineRunState] from disk and the current job, if any.
+    PipelineState {
+        project: String,
+    },
+    /// Stops the pipeline; finished steps are kept. Returns [PipelineRunState].
+    StopPipeline {
+        project: String,
+    },
+    /// Leaves a sample out of the sheet after a failure, for Continue
+    /// Counting. Returns [PipelineRunState].
+    LeaveOutPipelineSample {
+        project: String,
+        sample: String,
+    },
+    /// Returns [PipelineDeletePlan] for the work folder or the alignments and
+    /// remembers it until confirmed.
+    PlanPipelineDelete {
+        project: String,
+        kind: PipelineDeleteKind,
+    },
+    /// Deletes what the plan named after confirmation. The work folder is
+    /// deleted by a job. Returns [PipelineRunState].
+    DeletePipelineFiles {
+        project: String,
+        review: String,
+    },
+    /// Returns [Option<ReadsQuality>] for the full pipeline's counts.
+    PipelineQuality {
+        project: String,
+    },
+    /// Where new work folders go on this server. Returns [PipelineWorkFolders].
+    PipelineWorkFolder,
+    /// Change… where new work folders go; null puts them inside each
+    /// analysis. Returns [PipelineWorkFolders].
+    SetPipelineWorkFolder {
+        folder: Option<String>,
+    },
+    /// Returns [ReadsToolsReview] for sandhill-nextflow, with an approval when
+    /// a make or repair is available.
+    PlanPipelineTools,
+    /// Starts the reviewed make or repair of sandhill-nextflow. Returns
+    /// [QuickInstalling].
+    RunPipelineTools {
+        review: String,
+    },
+    /// The pipeline's rows in Sandhill's Files. Returns [PipelineStorage].
+    PipelineStorage,
+    /// Removes an idle STAR index, the images or Nextflow's pipelines after
+    /// confirmation in the row. Returns [PipelineStorage].
+    RemovePipelineStorage {
+        item: PipelineStorageItem,
     },
     /// Lists the reference root and managed indexes. Returns [ReadsReferences].
     ListReadsReferences,

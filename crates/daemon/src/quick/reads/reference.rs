@@ -25,6 +25,7 @@ use crate::quick::{download, install, record};
 mod annotation;
 mod catalog;
 mod custom;
+pub(in crate::quick::reads) mod pipeline;
 pub(crate) mod transfer;
 
 const EBI: &str = "https://ftp.ebi.ac.uk/pub/databases/gencode";
@@ -1253,7 +1254,7 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
                 .collect();
             let any = indexes.first().map(|(_, saved)| saved);
             let source = release.join("sources");
-            if any.is_none()
+            if !pipeline::has_index(&release)
                 && let Some(pins) = noted_sources(&release)
             {
                 let shared = owned_sources(&release, &pins.reference, &pins.files)?;
@@ -1286,7 +1287,12 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
                 .and_then(|saved| owned_sources(&release, &saved.reference, &saved.files).ok())
                 .unwrap_or_default();
             let source_bytes = source_bytes(&source, &shared);
-            let last = indexes.len() == 1;
+            // The checked downloads stay while any index of the release
+            // exists, the full pipeline's STAR index included.
+            let star = fs::read_dir(&release)?
+                .flatten()
+                .any(|entry| pipeline::is_star(&entry.path()));
+            let last = indexes.len() == 1 && !star;
             for (path, saved) in indexes {
                 let in_use = usage_lock(&path, false).is_err();
                 let intact = matches_receipt(&path, &saved);
@@ -1407,10 +1413,10 @@ pub(crate) fn remove(record: &Path, reference: &ReadsReferenceUsed) -> Result<Re
     if !at.exists()
         && let Some(pins) = noted_sources(release)
         && pins.reference == *reference
-        && !fs::read_dir(release)?
-            .flatten()
-            .any(|entry| receipt(&entry.path()).is_ok())
+        && !pipeline::has_index(release)
     {
+        let _sources = pipeline::sources_lease(release, false)
+            .context("A full pipeline run is using this reference's files.")?;
         remove_sources(release, &pins.reference, &pins.files)?;
         return list(record);
     }
@@ -1423,12 +1429,22 @@ pub(crate) fn remove(record: &Path, reference: &ReadsReferenceUsed) -> Result<Re
         saved.reference == *reference && matches_receipt(at, &saved),
         "The reference has changed since Sandhill built it."
     );
+    // The checked downloads are shared by both index sizes and the full
+    // pipeline's STAR index; they go with the last of them.
+    let last = !fs::read_dir(release)?.flatten().any(|entry| {
+        let path = entry.path();
+        path != at && (receipt(&path).is_ok() || pipeline::is_star(&path))
+    });
+    let _sources = if last {
+        Some(
+            pipeline::sources_lease(release, false)
+                .context("A full pipeline run is using this reference's files.")?,
+        )
+    } else {
+        None
+    };
     fs::remove_dir_all(at)?;
-    // The checked downloads are shared by both index sizes.
-    if !fs::read_dir(release)?
-        .flatten()
-        .any(|entry| receipt(&entry.path()).is_ok())
-    {
+    if last {
         remove_sources(release, reference, &saved.files)?;
     }
     list(record)

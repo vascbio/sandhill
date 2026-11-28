@@ -41,6 +41,7 @@ mod help_calls;
 mod install_calls;
 mod package_calls;
 mod package_scan;
+mod pipeline_calls;
 mod project_package_calls;
 mod quick_calls;
 mod reads_calls;
@@ -102,6 +103,9 @@ pub struct Daemon {
     reads_cleanup_reviews: Mutex<HashMap<PathBuf, sandhill_proto::ReadsCleanupPlan>>,
     reads_tools_review: Mutex<Option<(String, sandhill_proto::ReadsToolsPlan)>>,
     reads_gate: tokio::sync::Mutex<()>,
+    pipeline_reviews: Mutex<HashMap<PathBuf, sandhill_proto::PipelinePlan>>,
+    pipeline_deletes: Mutex<HashMap<PathBuf, sandhill_proto::PipelineDeletePlan>>,
+    pipeline_tools_review: Mutex<Option<(String, sandhill_proto::ReadsToolsPlan)>>,
     pathway_download_reviews: Mutex<HashSet<(PathBuf, sandhill_proto::ScPathwayLibrary)>>,
     pub(crate) maintenance: AtomicBool,
     pub(crate) stopping: AtomicBool,
@@ -182,6 +186,9 @@ impl Daemon {
             reads_cleanup_reviews: Mutex::default(),
             reads_tools_review: Mutex::default(),
             reads_gate: tokio::sync::Mutex::new(()),
+            pipeline_reviews: Mutex::default(),
+            pipeline_deletes: Mutex::default(),
+            pipeline_tools_review: Mutex::default(),
             pathway_download_reviews: Mutex::default(),
             next_connection: AtomicU64::new(1),
             options,
@@ -454,6 +461,34 @@ impl Daemon {
             Call::CleanReads { project, review } => self.clean_reads(project, review).await?,
             Call::ReadQuality { project } => self.read_quality(project).await?,
             Call::ReadsNotices { after_ms } => self.reads_notices(after_ms).await?,
+            Call::PlanPipeline { project, options } => self.plan_pipeline(project, options).await?,
+            Call::StartPipeline {
+                project,
+                review,
+                allow_scheduler_node,
+            } => {
+                self.start_pipeline(project, review, allow_scheduler_node)
+                    .await?
+            }
+            Call::ContinuePipeline { project } => self.continue_pipeline(project).await?,
+            Call::PipelineState { project } => self.pipeline_state(project).await?,
+            Call::StopPipeline { project } => self.stop_pipeline(project).await?,
+            Call::LeaveOutPipelineSample { project, sample } => {
+                self.leave_out_pipeline_sample(project, sample).await?
+            }
+            Call::PlanPipelineDelete { project, kind } => {
+                self.plan_pipeline_delete(project, kind).await?
+            }
+            Call::DeletePipelineFiles { project, review } => {
+                self.delete_pipeline_files(project, review).await?
+            }
+            Call::PipelineQuality { project } => self.pipeline_quality(project).await?,
+            Call::PipelineWorkFolder => self.pipeline_work_folder().await?,
+            Call::SetPipelineWorkFolder { folder } => self.set_pipeline_work_folder(folder).await?,
+            Call::PlanPipelineTools => self.plan_pipeline_tools().await?,
+            Call::RunPipelineTools { review } => self.run_pipeline_tools(review).await?,
+            Call::PipelineStorage => self.pipeline_storage().await?,
+            Call::RemovePipelineStorage { item } => self.remove_pipeline_storage(item).await?,
             Call::PlanReadsTools => self.plan_reads_tools().await?,
             Call::RunReadsTools { review } => self.run_reads_tools(review).await?,
             Call::ListReadsReferences => self.list_reads_references().await?,

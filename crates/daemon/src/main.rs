@@ -123,6 +123,23 @@ enum Command {
         #[arg(long)]
         record: PathBuf,
     },
+    /// Run the full pipeline (nf-core/rnaseq) under the background job host.
+    #[command(hide = true)]
+    PipelineWorker {
+        #[arg(long)]
+        project: PathBuf,
+        #[arg(long)]
+        record: PathBuf,
+        /// Continue Counting: Nextflow's -resume.
+        #[arg(long)]
+        resume: bool,
+    },
+    /// Delete the full pipeline's reviewed work folder.
+    #[command(hide = true)]
+    PipelineDelete {
+        #[arg(long)]
+        project: PathBuf,
+    },
 }
 
 fn main() -> Result<()> {
@@ -172,6 +189,14 @@ async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::ReadsWorker { project, record } => {
             sandhill_daemon::quick::reads::run::worker(&project, &record)
+        }
+        Command::PipelineWorker {
+            project,
+            record,
+            resume,
+        } => sandhill_daemon::quick::reads::pipeline::run::worker(&project, &record, resume),
+        Command::PipelineDelete { project } => {
+            sandhill_daemon::quick::reads::pipeline::outputs::delete_job(&project)
         }
         Command::DescribeH5ad { path } => sandhill_daemon::h5ad::worker(&path),
         Command::InstallWorker { record, job } => {

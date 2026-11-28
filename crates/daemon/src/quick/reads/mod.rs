@@ -4,6 +4,7 @@
 mod check;
 mod failure;
 pub(crate) mod find;
+pub mod pipeline;
 pub(crate) mod plan;
 pub(crate) mod reference;
 pub mod run;
@@ -46,6 +47,8 @@ pub(crate) fn create(parent: &str, name: &str, mut selection: ReadsSelection) ->
                     selection,
                     reference: None,
                     tools: Vec::new(),
+                    counts: None,
+                    pipeline: None,
                 }),
             ))
         },

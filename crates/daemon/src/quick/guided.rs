@@ -287,7 +287,7 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
 /// A recorded input's link, not following symlinks in its parent path.
 /// Older analyses have regular files or folders here and need no Locate.
 pub(super) fn input_link(project: &Path, input: &GuidedInput) -> Result<Option<PathBuf>> {
-    if input.role == GuidedInputRole::Counts && input.file == sandhill_proto::READS_COUNTS {
+    if input.role == GuidedInputRole::Counts && sandhill_proto::generated_counts(&input.file) {
         return Ok(None);
     }
     let at = inside(project, &input.file)?;

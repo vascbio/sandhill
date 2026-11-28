@@ -13,7 +13,7 @@ use flate2::read::MultiGzDecoder;
 use sandhill_proto::{
     GuidedAnalysis, GuidedCheck, GuidedFigure, GuidedOutcome, GuidedStatus, GuidedStep,
     GuidedStepId, ReadsQuality, ReadsQualityCheck, ReadsQualityCheckKind as Kind,
-    ReadsQualitySample,
+    ReadsQualitySample, ReadsRoute,
 };
 use serde::Deserialize;
 
@@ -163,10 +163,11 @@ fn sample_quality(
             .then(|| 100. * duplicate_reads / duplicate_weight as f64),
         percent_ribosomal,
         percent_mitochondrial,
+        ..ReadsQualitySample::default()
     }
 }
 
-struct Markers(HashMap<String, (bool, bool)>);
+pub(super) struct Markers(HashMap<String, (bool, bool)>);
 
 fn attr<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
     attributes.split(';').find_map(|attr| {
@@ -176,7 +177,7 @@ fn attr<'a>(attributes: &'a str, name: &str) -> Option<&'a str> {
 }
 
 impl Markers {
-    fn read(path: &Path) -> Result<Self> {
+    pub(super) fn read(path: &Path) -> Result<Self> {
         let file = File::open(path)?;
         let mut raw: Box<dyn Read> = if path.extension().is_some_and(|ext| ext == "gz") {
             Box::new(MultiGzDecoder::new(file))
@@ -214,7 +215,7 @@ impl Markers {
         Ok(Markers(markers))
     }
 
-    fn shares(&self, quant: &Path) -> Result<(Option<f64>, Option<f64>)> {
+    pub(super) fn shares(&self, quant: &Path) -> Result<(Option<f64>, Option<f64>)> {
         let mut lines = BufReader::new(File::open(quant)?).lines();
         let header = lines.next().transpose()?.unwrap_or_default();
         ensure!(
@@ -456,6 +457,7 @@ fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>
         .filter(|check| check.outcome == GuidedOutcome::Warning)
         .count();
     ReadsQuality {
+        route: ReadsRoute::Quick,
         samples,
         summary,
         median_reads,
@@ -641,6 +643,9 @@ pub(super) fn record(analysis: &mut GuidedAnalysis, quality: &ReadsQuality) -> R
 }
 
 pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Option<String> {
+    if analysis.reads_counts() == Some(sandhill_proto::PIPELINE_COUNTS) {
+        return super::pipeline::quality::methods(analysis, done);
+    }
     let reads = analysis.reads.as_ref()?;
     let reference = reads.reference.as_ref()?;
     let quality = saved(analysis)?;
@@ -753,6 +758,7 @@ mod tests {
             percent_duplicated: Some(99.),
             percent_ribosomal: Some(rrna),
             percent_mitochondrial: Some(90.),
+            ..ReadsQualitySample::default()
         };
         let report = make_quality(
             vec![

@@ -285,22 +285,11 @@ pub(super) fn disk_space(path: &Path, purpose: &str, needed: u64) -> Result<Read
     Ok(disks.finish().pop().expect("one disk"))
 }
 
-pub(super) fn tool_space(path: &Path, plan: &sandhill_proto::ReadsToolsPlan) -> Result<ReadsSpace> {
-    let needed = if plan.state == ReadsToolsState::Ready {
-        0
-    } else {
-        plan.installed_bytes
-            .saturating_mul(2)
-            .saturating_add(plan.download_bytes)
-    };
-    disk_space(path, "Read-counting tools", needed)
-}
-
 #[derive(Default)]
-struct Disks(BTreeMap<u64, ReadsSpace>);
+pub(super) struct Disks(BTreeMap<u64, ReadsSpace>);
 
 impl Disks {
-    fn add(&mut self, path: &Path, purpose: &str, needed: u64) -> Result<u64> {
+    pub(super) fn add(&mut self, path: &Path, purpose: &str, needed: u64) -> Result<u64> {
         let (disk, device) = at(path)?;
         let reserve = reserve(&disk);
         let row = self.0.entry(device).or_insert(ReadsSpace {
@@ -317,7 +306,7 @@ impl Disks {
         Ok(reserve)
     }
 
-    fn finish(self) -> Vec<ReadsSpace> {
+    pub(super) fn finish(self) -> Vec<ReadsSpace> {
         self.0
             .into_values()
             .map(|mut row| {

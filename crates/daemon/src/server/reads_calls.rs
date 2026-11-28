@@ -327,7 +327,7 @@ impl Daemon {
             .terminals
             .list()
             .iter()
-            .filter(|job| reads_job(job))
+            .filter(|job| reads_job(job) || super::pipeline_calls::pipeline_job(job))
             .filter_map(|job| self.terminals.reads_notice(job, after_ms))
             .collect();
         notices.sort_by(|a, b| (a.ended_ms, &a.terminal).cmp(&(b.ended_ms, &b.terminal)));
@@ -572,7 +572,11 @@ impl Daemon {
         .await
     }
 
-    async fn reads_project(&self, project: &str, action: &'static str) -> Result<PathBuf> {
+    pub(super) async fn reads_project(
+        &self,
+        project: &str,
+        action: &'static str,
+    ) -> Result<PathBuf> {
         let path = PathBuf::from(projects::normalize(project)?);
         self.trusted(vec![path.clone()], action).await?;
         Ok(path)

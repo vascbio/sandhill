@@ -91,8 +91,9 @@ fn folder(path: &Path) -> Result<PathBuf> {
             || own_env::marked(&path)
             || fs::read_dir(&path)?.all(|entry| {
                 entry.is_ok_and(|entry| {
-                    entry.file_name() == super::reads::tools::DIRECTORY
-                        && super::reads::tools::owned_directory(&entry.path())
+                    super::reads::tools::ALL.iter().any(|spec| {
+                        entry.file_name() == spec.directory && spec.owned_directory(&entry.path())
+                    })
                 })
             }),
         "The folder already has files that aren't Sandhill's. Choose an empty folder."
@@ -743,15 +744,16 @@ pub(crate) fn removable(folder: &Path) -> Result<()> {
 /// Called only while the install worker holds the lock, after kernels stop.
 pub(crate) fn remove(record: &Path, folder: &Path) -> Result<()> {
     removable(folder)?;
-    let reads = folder.join(super::reads::tools::DIRECTORY);
-    let _reads = if super::reads::tools::owned_directory(&reads) {
-        Some(
-            super::reads::tools::lease(&reads, false, false)
-                .context("A reads job is using the tools in this folder.")?,
-        )
-    } else {
-        None
-    };
+    let mut _leases = Vec::new();
+    for spec in super::reads::tools::ALL {
+        let tools = folder.join(spec.directory);
+        if spec.owned_directory(&tools) {
+            _leases.push(
+                spec.lease(&tools, false, false)
+                    .context("A reads job is using the tools in this folder.")?,
+            );
+        }
+    }
     fs::remove_dir_all(folder).with_context(|| format!("Couldn't remove {}.", folder.display()))?;
     if let Some(home) = install::home().and_then(|home| home.canonicalize().ok())
         && let Some(parent) = folder
