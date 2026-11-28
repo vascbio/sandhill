@@ -1,0 +1,204 @@
+//! Two counts in one analysis (FASTQ phase 4b): a quick count made after
+//! the full pipeline waits beside it, and Use These Counts switches the
+//! table the later steps read.
+
+use std::sync::atomic::AtomicBool;
+
+use sandhill_proto::{
+    GuidedStatus, GuidedStepId, PIPELINE_COUNTS, PipelineStage, READS_COUNTS, ReadsQuality,
+    ReadsRoute,
+};
+
+use super::tests::{attempt, quiet, standin};
+use super::*;
+use crate::quick::reads::{counts, run as quick};
+
+pub(super) fn quick_quality() -> ReadsQuality {
+    ReadsQuality {
+        route: ReadsRoute::Quick,
+        summary: "3 samples; 85% to 94% counted.".into(),
+        samples: Vec::new(),
+        median_reads: Some(30_000_000.),
+        median_percent_counted: Some(93.),
+        warning_count: 0,
+        checks: Vec::new(),
+        table: "results/reads/read_quality.tsv".into(),
+        figures: Vec::new(),
+        figure_notes: Vec::new(),
+        multiqc_report: None,
+    }
+}
+
+pub(super) const QUICK_TABLE: &str =
+    "gene_id\tgene_name\tcontrol1\ttreated1\ttreated3\nENSG1.1\tA\t10\t20\t30\n";
+
+fn step(analysis: &GuidedAnalysis, id: GuidedStepId) -> &sandhill_proto::GuidedStep {
+    analysis.steps.iter().find(|step| step.id == id).unwrap()
+}
+
+fn counts_inputs(analysis: &GuidedAnalysis) -> Vec<String> {
+    analysis
+        .inputs
+        .iter()
+        .filter(|input| input.role.is_counts())
+        .map(|input| input.file.clone())
+        .collect()
+}
+
+#[test]
+fn a_quick_count_after_the_pipeline_waits_beside_it_until_use_these_counts() {
+    let mut fixture = standin("success");
+    let stop = AtomicBool::new(false);
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
+    let project = fixture.project.clone();
+    let first = guided::read(&project).unwrap();
+    assert_eq!(first.reads_counts(), Some(PIPELINE_COUNTS));
+    let pipeline_sentence = step(&first, GuidedStepId::CountReads).sentence.clone();
+    assert_eq!(
+        pipeline_sentence.as_deref(),
+        Some("3 of 3 samples counted with nf-core/rnaseq 3.28.0.")
+    );
+    // The later steps had run on the pipeline's table.
+    update_record(&project, |analysis| {
+        for step in analysis.steps.iter_mut().skip(3).take(2) {
+            step.status = GuidedStatus::Done;
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    // Also Count the Quick Way…: its hand-over leaves the record alone.
+    quick::finish_for_tests(&project, &KEPT_NAMES, QUICK_TABLE, &quick_quality());
+    quick::hand_over(&project).unwrap();
+    let beside = guided::read(&project).unwrap();
+    assert_eq!(beside.reads_counts(), Some(PIPELINE_COUNTS));
+    assert_eq!(counts_inputs(&beside), [PIPELINE_COUNTS]);
+    assert_eq!(
+        step(&beside, GuidedStepId::CountReads).sentence,
+        pipeline_sentence
+    );
+    assert_eq!(
+        step(&beside, GuidedStepId::Samples).status,
+        GuidedStatus::Done
+    );
+    let read_quality = step(&beside, GuidedStepId::ReadQuality);
+    let recorded: ReadsQuality = serde_json::from_value(read_quality.facts.clone()).unwrap();
+    assert_eq!(recorded.route, ReadsRoute::Pipeline);
+    let state = quick::state(&project, None).unwrap();
+    assert_eq!(state.counts.as_deref(), Some(READS_COUNTS));
+    assert!(!state.counts_in_use);
+    let measured = quick::read_quality(&project).unwrap().unwrap();
+    assert_eq!(measured.route, ReadsRoute::Quick);
+    assert!(
+        super::state::state(&project, None, false)
+            .unwrap()
+            .counts_in_use
+    );
+
+    // Use These Counts on the quick count's card.
+    let quick_way = quick::handed(&project).unwrap().unwrap();
+    assert_eq!(quick_way.sentence, "3 of 3 samples counted.");
+    quick::keep_quality(&project).unwrap();
+    let after = counts::use_counts(&project, &quick_way).unwrap();
+    assert_eq!(after.reads_counts(), Some(READS_COUNTS));
+    assert_eq!(counts_inputs(&after), [READS_COUNTS]);
+    assert_eq!(
+        step(&after, GuidedStepId::CountReads).sentence.as_deref(),
+        Some("3 of 3 samples counted.")
+    );
+    let shown: ReadsQuality =
+        serde_json::from_value(step(&after, GuidedStepId::ReadQuality).facts.clone()).unwrap();
+    assert_eq!(shown.route, ReadsRoute::Quick);
+    for id in [GuidedStepId::Samples, GuidedStepId::Quality] {
+        assert_eq!(step(&after, id).status, GuidedStatus::OutOfDate, "{id:?}");
+    }
+    assert_eq!(
+        step(&after, GuidedStepId::Changed).status,
+        GuidedStatus::NotRun
+    );
+    assert!(
+        project.join(PIPELINE_COUNTS).is_file(),
+        "the other table stays"
+    );
+    let pipeline_state = super::state::state(&project, None, false).unwrap();
+    assert_eq!(pipeline_state.stage, PipelineStage::Done);
+    assert_eq!(pipeline_state.counts.as_deref(), Some(PIPELINE_COUNTS));
+    assert!(!pipeline_state.counts_in_use);
+    assert!(quick::state(&project, None).unwrap().counts_in_use);
+    // The full pipeline's Read quality still reads beside it.
+    assert_eq!(
+        super::quality::saved(&project).unwrap().route,
+        ReadsRoute::Pipeline
+    );
+
+    // And back: the pipeline's step comes back as its hand-over left it.
+    let pipeline_way = handed(&project).unwrap().unwrap();
+    let back = counts::use_counts(&project, &pipeline_way).unwrap();
+    assert_eq!(back.reads_counts(), Some(PIPELINE_COUNTS));
+    assert_eq!(counts_inputs(&back), [PIPELINE_COUNTS]);
+    assert_eq!(
+        step(&back, GuidedStepId::CountReads).sentence,
+        pipeline_sentence
+    );
+    let shown: ReadsQuality =
+        serde_json::from_value(step(&back, GuidedStepId::ReadQuality).facts.clone()).unwrap();
+    assert_eq!(shown.route, ReadsRoute::Pipeline);
+    // The quick count's measurements were kept beside the record.
+    assert_eq!(
+        quick::read_quality(&project).unwrap().unwrap().route,
+        ReadsRoute::Quick
+    );
+}
+
+#[test]
+fn use_these_counts_refuses_a_count_that_isnt_made() {
+    let mut fixture = standin("success");
+    let stop = AtomicBool::new(false);
+    attempt(&mut fixture, false, &stop, &quiet()).unwrap();
+    assert!(quick::handed(&fixture.project).unwrap().is_none());
+    let analysis = guided::read(&fixture.project).unwrap();
+    // The way in use asks for nothing.
+    let pipeline_way = handed(&fixture.project).unwrap().unwrap();
+    let same = counts::use_counts(&fixture.project, &pipeline_way).unwrap();
+    assert_eq!(same.inputs, analysis.inputs);
+}
+
+const KEPT_NAMES: [&str; 3] = super::tests::KEPT;
+
+#[test]
+fn a_run_waiting_for_the_star_index_names_the_analysis_building_it() {
+    let fixture = standin("success");
+    let project = &fixture.project;
+    events::event(project, "begin", "", "").unwrap();
+    events::stage(project, PipelineStage::WaitingForStarIndex, "").unwrap();
+    events::event(project, "star_builder", "Time course", "").unwrap();
+    let state = super::state::state(project, None, false).unwrap();
+    // Without a job the run counts as stopped; the name is the waiting's.
+    assert_eq!(state.star_builder, None);
+    let release = std::path::PathBuf::from(&fixture.work.plan.reference.folder);
+    std::fs::create_dir_all(&release).unwrap();
+    let lock = index::build_lock(&release, false).unwrap();
+    index::claim(&lock, &release.join("Mouse liver"), "Mouse liver").unwrap();
+    // While the job waits, the name comes from the lock itself.
+    let terminal = waiting_job();
+    let waiting = super::state::state(project, Some(&terminal), false).unwrap();
+    assert_eq!(waiting.stage, PipelineStage::WaitingForStarIndex);
+    assert_eq!(waiting.star_builder.as_deref(), Some("Mouse liver"));
+    drop(lock);
+    let later = super::state::state(project, Some(&terminal), false).unwrap();
+    assert_eq!(later.star_builder.as_deref(), Some("Time course"));
+}
+
+fn waiting_job() -> sandhill_proto::TerminalInfo {
+    serde_json::from_value(serde_json::json!({
+        "id": "job-1",
+        "kind": "job",
+        "title": "Full pipeline",
+        "cwd": "/",
+        "created_ms": 0,
+        "started_ms": 0,
+        "running": true,
+        "end": 0,
+    }))
+    .unwrap()
+}

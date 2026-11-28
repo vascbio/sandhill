@@ -618,27 +618,40 @@ pub(super) fn record(analysis: &mut GuidedAnalysis, quality: &ReadsQuality) -> R
         .iter_mut()
         .find(|step| step.id == GuidedStepId::ReadQuality)
     {
-        step.status = if quality.warning_count == 0 {
-            GuidedStatus::Done
-        } else {
-            GuidedStatus::Warning
-        };
-        step.sentence = Some(quality.summary.clone());
-        step.checks = quality
-            .checks
-            .iter()
-            .map(|check| GuidedCheck {
-                outcome: check.outcome,
-                text: check.text.clone(),
-            })
-            .collect();
-        step.outputs = [TABLE.to_owned()]
-            .into_iter()
-            .chain(quality.multiqc_report.clone())
-            .collect();
-        step.set_figures(quality.figures.clone());
-        step.facts = serde_json::to_value(quality)?;
+        record_step(step, quality)?;
     }
+    Ok(())
+}
+
+/// Read quality's step from either way's measurements, its table and
+/// figures among its outputs.
+pub(super) fn record_step(step: &mut GuidedStep, quality: &ReadsQuality) -> Result<()> {
+    step.status = if quality.warning_count == 0 {
+        GuidedStatus::Done
+    } else {
+        GuidedStatus::Warning
+    };
+    step.sentence = Some(quality.summary.clone());
+    step.checks = quality
+        .checks
+        .iter()
+        .map(|check| GuidedCheck {
+            outcome: check.outcome,
+            text: check.text.clone(),
+        })
+        .collect();
+    let table = if quality.table.is_empty() {
+        TABLE.to_owned()
+    } else {
+        quality.table.clone()
+    };
+    step.figures.clear();
+    step.outputs = [table]
+        .into_iter()
+        .chain(quality.multiqc_report.clone())
+        .collect();
+    step.set_figures(quality.figures.clone());
+    step.facts = serde_json::to_value(quality)?;
     Ok(())
 }
 

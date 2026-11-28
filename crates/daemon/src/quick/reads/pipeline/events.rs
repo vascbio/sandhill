@@ -379,6 +379,8 @@ pub(crate) struct Task {
     pub retried: bool,
     pub submitted_at: u64,
     pub ended_at: Option<u64>,
+    /// The trace's run time, in milliseconds.
+    pub realtime_ms: Option<u64>,
 }
 
 /// The progress file, folded into what the page needs.
@@ -395,6 +397,8 @@ pub(crate) struct Progress {
     pub images_bytes: Option<u64>,
     pub failures: Vec<PipelineFailure>,
     pub star_kept: Option<String>,
+    /// The analysis whose run builds the STAR index this run waits for.
+    pub star_builder: Option<String>,
     pub handed_over: Option<String>,
     pub exit: Option<i32>,
     /// The work folder's size, measured when Nextflow ended.
@@ -491,6 +495,7 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
                         retried: false,
                         submitted_at: at,
                         ended_at: None,
+                        realtime_ms: None,
                     });
                     if kind == "cached" {
                         task.state = TaskState::Cached;
@@ -524,6 +529,7 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
                             retried: true,
                             submitted_at: at,
                             ended_at: Some(at),
+                            realtime_ms: None,
                         },
                     );
                 }
@@ -570,6 +576,7 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
                             retried,
                             submitted_at,
                             ended_at: Some(at),
+                            realtime_ms: row.realtime_ms,
                         },
                     );
                 }
@@ -583,6 +590,7 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
                 }
             }
             "star_kept" => state.star_kept = Some(first.to_owned()),
+            "star_builder" => state.star_builder = Some(first.to_owned()),
             "handed_over" => state.handed_over = Some(first.to_owned()),
             "nextflow_exit" => state.exit = second.parse().ok(),
             "work_bytes" => state.work_bytes = second.parse().ok(),

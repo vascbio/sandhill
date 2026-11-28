@@ -34,6 +34,7 @@ use crate::{
     tables, variables, windows,
 };
 
+mod compare_calls;
 mod connections;
 mod document_calls;
 mod file_history;
@@ -489,6 +490,9 @@ impl Daemon {
                 self.delete_pipeline_files(project, review).await?
             }
             Call::PipelineQuality { project } => self.pipeline_quality(project).await?,
+            Call::UseReadsCounts { project, route } => {
+                self.use_reads_counts(project, route).await?
+            }
             Call::PipelineWorkFolder => self.pipeline_work_folder().await?,
             Call::SetPipelineWorkFolder { folder } => self.set_pipeline_work_folder(folder).await?,
             Call::PlanPipelineTools => self.plan_pipeline_tools().await?,

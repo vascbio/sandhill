@@ -200,7 +200,7 @@ pub(super) fn approve(
     work(project).unwrap()
 }
 
-fn standin(scenario: &str) -> Fixture {
+pub(super) fn standin(scenario: &str) -> Fixture {
     let dir = tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (project, work) = standin_at(&root, scenario);
@@ -291,7 +291,7 @@ fn use_scenario(project: &Path, scenario: &str) {
     .unwrap();
 }
 
-fn attempt(
+pub(super) fn attempt(
     fixture: &mut Fixture,
     resume: bool,
     stop: &AtomicBool,
@@ -317,7 +317,7 @@ fn attempt(
 }
 
 /// No R for the figures unless a check asks for it.
-fn quiet() -> Watch {
+pub(super) fn quiet() -> Watch {
     Watch {
         rscript: run::Rscript::None,
         ..Watch::default()
@@ -694,12 +694,26 @@ fn the_star_index_is_kept_once_and_found_again() {
     let used = reference_used(&root);
     let check = || Ok(());
     assert!(
-        index::keep(&project, &release, &built, &used, &genome, &gtf, &check).is_err(),
+        index::keep(
+            &project, &release, &built, &used, &genome, &gtf, None, &check
+        )
+        .is_err(),
         "the saved copy must match the work folder's"
     );
     fs::write(saved.join("SA"), "index").unwrap();
-    let kept = index::keep(&project, &release, &built, &used, &genome, &gtf, &check).unwrap();
+    let kept = index::keep(
+        &project,
+        &release,
+        &built,
+        &used,
+        &genome,
+        &gtf,
+        Some(3840),
+        &check,
+    )
+    .unwrap();
     assert_eq!(kept, release.join("star-2.7.11b-rnaseq-3.28.0"));
+    assert_eq!(index::receipt(&kept).unwrap().build_seconds, Some(3840));
     assert!(!saved.exists(), "moved, not copied, on one disk");
     assert_eq!(fs::read_to_string(kept.join("index/SA")).unwrap(), "index");
     assert!(index::kept(&release, &genome, &gtf).is_some());
@@ -707,7 +721,10 @@ fn the_star_index_is_kept_once_and_found_again() {
     fs::create_dir_all(&saved).unwrap();
     fs::write(saved.join("SA"), "index").unwrap();
     assert_eq!(
-        index::keep(&project, &release, &built, &used, &genome, &gtf, &check).unwrap(),
+        index::keep(
+            &project, &release, &built, &used, &genome, &gtf, None, &check
+        )
+        .unwrap(),
         kept
     );
     assert!(!saved.exists());
@@ -722,14 +739,27 @@ fn the_star_index_is_kept_once_and_found_again() {
         index::kept(&release, &genome, &other).is_none(),
         "another GTF builds anew"
     );
-    // A run building the index holds its lock: another review says so.
+    // A run building the index holds its lock: another review says so,
+    // and names the analysis once the run has named itself.
     fs::remove_dir_all(&kept).unwrap();
     let building = index::build_lock(&release, false).unwrap();
+    let status = index::status(&release, &genome, &gtf);
+    assert_eq!(status.state, PipelineStarIndexState::BuildingElsewhere);
+    assert_eq!(status.builder, None);
+    index::claim(&building, &root.join("Time course"), "Time course").unwrap();
+    let status = index::status(&release, &genome, &gtf);
+    assert_eq!(status.builder.as_deref(), Some("Time course"));
     assert_eq!(
-        index::status(&release, &genome, &gtf).state,
-        PipelineStarIndexState::BuildingElsewhere
+        index::builder(&release).unwrap().project,
+        root.join("Time course").to_string_lossy()
     );
     drop(building);
+    // Free again: the name in the lock's file is no longer read.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while index::builder(&release).is_some() {
+        assert!(Instant::now() < deadline, "the released lock names no one");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     // A process another check starts at that moment can hold a copy of the
     // lock's file for a few milliseconds.
     let deadline = Instant::now() + Duration::from_secs(5);

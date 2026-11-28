@@ -37,6 +37,17 @@ pub(crate) struct Receipt {
     pub built_on: String,
     pub bytes: u64,
     pub index_identity: String,
+    /// How long STAR took to build it, from the run's trace.
+    #[serde(default)]
+    pub build_seconds: Option<u64>,
+}
+
+/// The analysis whose run holds the build lock, written into the lock file
+/// while it is held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Builder {
+    pub project: String,
+    pub name: String,
 }
 
 pub(crate) fn name() -> String {
@@ -62,6 +73,32 @@ fn usage_lock_path(folder: &Path) -> PathBuf {
 /// The lock a run holds while it builds the index, until it is kept.
 pub(crate) fn build_lock(release: &Path, wait: bool) -> io::Result<File> {
     sources::lock(&build_lock_path(release), wait, false)
+}
+
+/// Names the analysis building the index, inside the lock it holds.
+pub(crate) fn claim(lock: &File, project: &Path, name: &str) -> Result<()> {
+    use std::io::{Seek, Write};
+    let builder = Builder {
+        project: project.to_string_lossy().into_owned(),
+        name: name.to_owned(),
+    };
+    let mut file = lock;
+    file.set_len(0)?;
+    file.seek(io::SeekFrom::Start(0))?;
+    file.write_all(&serde_json::to_vec(&builder)?)?;
+    Ok(())
+}
+
+/// The analysis building the release's index now, when a run holds the
+/// lock and has named itself.
+pub(crate) fn builder(release: &Path) -> Option<Builder> {
+    let held = release.is_dir()
+        && build_lock(release, false)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock);
+    if !held {
+        return None;
+    }
+    serde_json::from_slice(&fs::read(build_lock_path(release)).ok()?).ok()
 }
 
 /// A run's shared lease on a kept index; removal takes it alone.
@@ -108,6 +145,7 @@ pub(crate) fn status(
     let held = release.is_dir()
         && build_lock(release, false)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock);
+    let builder = held.then(|| builder(release)).flatten();
     let state = if saved.is_some() {
         PipelineStarIndexState::Kept
     } else if held {
@@ -131,6 +169,9 @@ pub(crate) fn status(
         } else {
             BUILD_SECONDS
         },
+        builder: builder
+            .filter(|_| state == PipelineStarIndexState::BuildingElsewhere)
+            .map(|builder| builder.name),
     }
 }
 
@@ -161,6 +202,7 @@ pub(crate) fn saved_copy(project: &Path) -> PathBuf {
 
 /// Moves the saved index into the release folder once it matches the work
 /// folder's: renamed on the same disk, copied across disks.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn keep(
     project: &Path,
     release: &Path,
@@ -168,6 +210,7 @@ pub(crate) fn keep(
     reference: &ReadsReferenceUsed,
     genome: &ReadsReferenceFile,
     annotation: &ReadsReferenceFile,
+    build_seconds: Option<u64>,
     check: &dyn Fn() -> Result<()>,
 ) -> Result<PathBuf> {
     let saved = saved_copy(project);
@@ -215,6 +258,7 @@ pub(crate) fn keep(
                 bytes: reference::bytes(&index)?,
                 index_identity: record::directory_identity(&index)
                     .context("Couldn't identify the kept STAR index.")?,
+                build_seconds,
             };
             crate::files::write_atomic(
                 &temporary.join(sources::STAR_RECEIPT),

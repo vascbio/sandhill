@@ -372,6 +372,7 @@ pub(crate) fn prepare(
             built_on: None,
             build_bytes: index::BUILD_BYTES,
             build_seconds: index::BUILD_SECONDS,
+            builder: None,
         },
     });
     Ok(PipelinePlan {

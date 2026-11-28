@@ -60,6 +60,9 @@ pub(crate) const TITLE: &str = "Count the reads";
 const CONTROL: &str = ".sandhill/reads";
 const PROGRESS: &str = ".sandhill/reads/progress.tsv";
 const WORK: &str = ".sandhill/reads/approved.json";
+/// The quick count's Read quality, kept beside the record so it can wait
+/// beside the full pipeline's and come back with Use These Counts.
+const QUALITY: &str = ".sandhill/reads/quality.json";
 const SKIP: &str = ".sandhill/reads/skip-samples.txt";
 const OUT: &str = "results/reads";
 use summary::MULTIQC;
@@ -121,7 +124,7 @@ pub(super) fn plain_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn try_project_lock(project: &Path) -> Result<File> {
+pub(crate) fn try_project_lock(project: &Path) -> Result<File> {
     ensure!(
         project.join(".sandhill").symlink_metadata()?.is_dir(),
         "The analysis record folder has moved."
@@ -333,7 +336,11 @@ pub(crate) fn leave_out_failed(project: &Path, name: &str) -> Result<()> {
     work.leave_out
         .insert(name.to_owned(), failure.message.clone());
     save_work(project, &work)?;
-    record_left_out(project, &work, &progress)?;
+    if guided::read(project)?.kind == GuidedKind::SingleCell {
+        record_left_out(project, &work, &progress)?;
+    } else {
+        hand_over(project)?;
+    }
     if work
         .samples
         .iter()
@@ -677,10 +684,10 @@ fn run_prepared(project: &Path, work: &Work, salmon: &Path) -> Result<()> {
     sync_completed(project, &work.samples, &mut tracked, summed)?;
     check_stop()?;
     if summed {
-        if let Err(error) = record_read_quality(project, Some(work)) {
+        if let Err(error) = measure_quality(project, Some(work)) {
             eprintln!("Read quality could not be recorded: {error:#}");
         }
-        record_left_out(project, work, &progress)?;
+        hand_over(project)?;
     }
     check_stop()?;
     script_result(
@@ -799,6 +806,40 @@ fn worker_failure(work: &Work, progress: &Progress, error: &anyhow::Error) -> Re
 
 pub(super) fn destination(project: &Path, name: &str) -> PathBuf {
     project.join(OUT).join("samples").join(name)
+}
+
+/// A quick count that finished with these samples, its table and its Read
+/// quality, as its worker leaves them (for the full pipeline's checks).
+#[cfg(test)]
+pub(crate) fn finish_for_tests(
+    project: &Path,
+    names: &[&str],
+    table: &str,
+    quality: &ReadsQuality,
+) {
+    plain_dir(&project.join(CONTROL)).unwrap();
+    for name in names {
+        let at = destination(project, name);
+        fs::create_dir_all(at.join("salmon")).unwrap();
+        fs::write(
+            at.join("salmon/quant.sf"),
+            "Name\tLength\tEffectiveLength\tTPM\tNumReads\n",
+        )
+        .unwrap();
+        fs::write(at.join("hashes.tsv"), "").unwrap();
+        fs::write(at.join("complete"), "").unwrap();
+    }
+    fs::write(project.join(READS_COUNTS), table).unwrap();
+    crate::files::write_atomic(
+        &project.join(QUALITY),
+        &serde_json::to_vec(quality).unwrap(),
+    )
+    .unwrap();
+    event(project, "begin", "", "").unwrap();
+    event(project, "stage", "", "adding_up_counts").unwrap();
+    event(project, "stage", "", "making_report").unwrap();
+    event(project, "stage", "", "report_ready").unwrap();
+    stage(project, "done", "").unwrap();
 }
 
 pub(super) fn complete(project: &Path, sample: &str) -> bool {
@@ -1023,10 +1064,13 @@ fn classify_samples(project: &Path, progress: &mut Progress) -> Result<()> {
     Ok(())
 }
 
-fn record_left_out(project: &Path, work: &Work, progress: &Progress) -> Result<()> {
-    let _record = guided::record_lock(project)?;
-    let mut analysis = guided::read(project)?;
-    let mut left_out = work.leave_out.clone();
+/// Samples left out by the person or by a failure, with the reason.
+fn left_out(
+    project: &Path,
+    leave_out: &BTreeMap<String, String>,
+    progress: &Progress,
+) -> Vec<GuidedLeftOut> {
+    let mut left_out = leave_out.clone();
     for issue in &progress.failures {
         if let Some(sample) = &issue.sample
             && !complete(project, sample)
@@ -1036,15 +1080,23 @@ fn record_left_out(project: &Path, work: &Work, progress: &Progress) -> Result<(
                 .or_insert_with(|| issue.message.clone());
         }
     }
+    left_out
+        .into_iter()
+        .map(|(sample, reason)| GuidedLeftOut { sample, reason })
+        .collect()
+}
+
+/// Single-cell counting's left-out samples, on Count the reads. (A bulk
+/// count's go with its hand-over.)
+fn record_left_out(project: &Path, work: &Work, progress: &Progress) -> Result<()> {
+    let _record = guided::record_lock(project)?;
+    let mut analysis = guided::read(project)?;
     if let Some(step) = analysis
         .steps
         .iter_mut()
         .find(|step| step.id == GuidedStepId::CountReads)
     {
-        step.left_out = left_out
-            .into_iter()
-            .map(|(sample, reason)| GuidedLeftOut { sample, reason })
-            .collect();
+        step.left_out = left_out(project, &work.leave_out, progress);
         if !step.left_out.is_empty() {
             step.status = GuidedStatus::Warning;
         }
@@ -1052,7 +1104,126 @@ fn record_left_out(project: &Path, work: &Work, progress: &Progress) -> Result<(
     guided::save_record(project, &analysis)
 }
 
+/// Single-cell counting's Read quality, measured and recorded at once: it
+/// has one way of counting, so nothing waits beside it.
 fn record_read_quality(project: &Path, work: Option<&Work>) -> Result<ReadsQuality> {
+    let quality = measure_quality(project, work)?;
+    let _record = guided::record_lock(project)?;
+    let mut analysis = guided::read(project)?;
+    summary::record(&mut analysis, &quality)?;
+    guided::save_record(project, &analysis)?;
+    Ok(quality)
+}
+
+/// The quick count's table is made: its run added up the counts. Records
+/// made before the full pipeline have it as their `counts` input.
+fn counted(project: &Path, analysis: &GuidedAnalysis, progress: &Progress) -> bool {
+    project.join(READS_COUNTS).is_file()
+        && (analysis
+            .inputs
+            .iter()
+            .any(|input| input.role.is_counts() && input.file == READS_COUNTS)
+            || progress.summed)
+}
+
+/// The quick count's measurements, as last saved.
+fn saved_quality(project: &Path, analysis: &GuidedAnalysis) -> Option<ReadsQuality> {
+    fs::read(project.join(QUALITY))
+        .ok()
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        .or_else(|| {
+            // Made before the full pipeline, or single-cell: only the
+            // record has them.
+            (analysis.kind == GuidedKind::SingleCell
+                || analysis.reads_counts() == Some(READS_COUNTS))
+            .then(|| summary::saved(analysis))
+            .flatten()
+        })
+}
+
+/// Keeps the quick count's measurements beside the record before Use These
+/// Counts replaces Read quality's step with the other way's.
+pub(crate) fn keep_quality(project: &Path) -> Result<()> {
+    if project.join(QUALITY).is_file() {
+        return Ok(());
+    }
+    let analysis = guided::read(project)?;
+    if analysis.reads_counts() == Some(READS_COUNTS)
+        && let Some(quality) = summary::saved(&analysis)
+    {
+        crate::files::write_atomic(
+            &project.join(QUALITY),
+            &serde_json::to_vec_pretty(&quality)?,
+        )?;
+    }
+    Ok(())
+}
+
+/// What the quick count hands to the analysis, from its own files: its
+/// table, Count the reads' step and its Read quality.
+pub(crate) fn handed(project: &Path) -> Result<Option<super::counts::Handed>> {
+    let analysis = guided::read(project)?;
+    let progress = read_progress(project)?;
+    if !counted(project, &analysis, &progress) {
+        return Ok(None);
+    }
+    let work = has_work(project).then(|| work(project)).transpose()?;
+    let names: Vec<String> = match &work {
+        Some(work) => work.samples.iter().map(|s| s.name.clone()).collect(),
+        None => samples(project, &analysis)?
+            .into_iter()
+            .map(|s| s.name)
+            .collect(),
+    };
+    let done = names.iter().filter(|name| complete(project, name)).count();
+    let leave_out = work.map(|work| work.leave_out).unwrap_or_default();
+    let left_out = left_out(project, &leave_out, &progress);
+    let mut quality = saved_quality(project, &analysis);
+    if let Some(quality) = &mut quality {
+        quality.multiqc_report = quality
+            .multiqc_report
+            .take()
+            .filter(|file| project.join(file).is_file());
+    }
+    Ok(Some(super::counts::Handed {
+        route: sandhill_proto::ReadsRoute::Quick,
+        status: if done == names.len() && left_out.is_empty() {
+            GuidedStatus::Done
+        } else {
+            GuidedStatus::Warning
+        },
+        sentence: format!("{done} of {} samples counted.", names.len()),
+        outputs: [
+            READS_COUNTS,
+            "results/reads/gene_tpm.tsv",
+            "results/reads/gene_lengths.tsv",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+        left_out,
+        quality,
+        multiqc: project.join(MULTIQC).is_file().then(|| MULTIQC.into()),
+    }))
+}
+
+/// Hands the table to the analysis: the first count becomes its counts; a
+/// count made beside the full pipeline's waits for Use These Counts.
+pub(crate) fn hand_over(project: &Path) -> Result<()> {
+    let Some(handed) = handed(project)? else {
+        return Ok(());
+    };
+    let _record = guided::record_lock(project)?;
+    let mut analysis = guided::read(project)?;
+    if super::counts::waits_beside(&analysis, sandhill_proto::ReadsRoute::Quick) {
+        return Ok(());
+    }
+    super::counts::apply(project, &mut analysis, &handed)?;
+    guided::save_record(project, &analysis)
+}
+
+/// Measures Read quality and saves it beside the record.
+fn measure_quality(project: &Path, work: Option<&Work>) -> Result<ReadsQuality> {
     let analysis = guided::read(project)?;
     let samples = samples(project, &analysis)?;
     let annotation =
@@ -1065,31 +1236,29 @@ fn record_read_quality(project: &Path, work: Option<&Work>) -> Result<ReadsQuali
     } else {
         summary::measure(project, &samples, annotation.as_deref(), rscript.as_deref())?
     };
-    let _record = guided::record_lock(project)?;
-    let mut analysis = guided::read(project)?;
-    summary::record(&mut analysis, &quality)?;
-    guided::save_record(project, &analysis)?;
+    crate::files::write_atomic(
+        &project.join(QUALITY),
+        &serde_json::to_vec_pretty(&quality)?,
+    )?;
     Ok(quality)
 }
 
+/// The quick count's Read quality once its table is made, in use or
+/// waiting beside the full pipeline's.
 pub(crate) fn read_quality(project: &Path) -> Result<Option<ReadsQuality>> {
     let analysis = guided::read(project)?;
-    let counted = if analysis.kind == GuidedKind::SingleCell {
+    let made = if analysis.kind == GuidedKind::SingleCell {
         analysis.reads.is_some()
             && analysis.inputs.iter().any(|input| {
                 input.role == GuidedInputRole::CellRanger && project.join(&input.file).is_dir()
             })
     } else {
-        analysis
-            .inputs
-            .iter()
-            .any(|input| input.file == READS_COUNTS)
-            && project.join(READS_COUNTS).is_file()
+        counted(project, &analysis, &read_progress(project)?)
     };
-    if !counted {
+    if !made {
         return Ok(None);
     }
-    if let Some(mut quality) = summary::saved(&analysis) {
+    if let Some(mut quality) = saved_quality(project, &analysis) {
         quality.multiqc_report = quality
             .multiqc_report
             .filter(|file| project.join(file).is_file());
@@ -1101,11 +1270,21 @@ pub(crate) fn read_quality(project: &Path) -> Result<Option<ReadsQuality>> {
         return Ok(None);
     };
     let work = work(project).ok();
-    record_read_quality(project, work.as_ref()).map(Some)
+    let quality = measure_quality(project, work.as_ref())?;
+    let _record = guided::record_lock(project)?;
+    let mut analysis = guided::read(project)?;
+    if analysis.kind == GuidedKind::SingleCell || analysis.reads_counts() == Some(READS_COUNTS) {
+        summary::record(&mut analysis, &quality)?;
+        guided::save_record(project, &analysis)?;
+    }
+    Ok(Some(quality))
 }
 
 type RecordedReads = HashMap<String, Vec<(String, String, u64)>>;
 
+/// Records each finished sample's read checksums; a single-cell count also
+/// records its matrices (`summed` once counting has finished). A bulk
+/// count's table is handed over by [`hand_over`].
 fn sync_completed(
     project: &Path,
     samples: &[Sample],
@@ -1149,7 +1328,7 @@ fn sync_completed(
         tracked.insert(sample.name.clone(), digests);
         changed = true;
     }
-    if !changed && !summed {
+    if !changed {
         return Ok(());
     }
     let _lock = guided::record_lock(project)?;
@@ -1167,65 +1346,6 @@ fn sync_completed(
     }
     if analysis.kind == GuidedKind::SingleCell {
         sync_cells(project, samples, tracked, summed, &mut analysis)?;
-    } else if summed {
-        let path = project.join(READS_COUNTS);
-        let checksum = guided::file_sha256(&path)?;
-        let old = analysis
-            .inputs
-            .iter()
-            .find(|input| input.file == READS_COUNTS);
-        if old.is_some_and(|input| input.sha256 != checksum) {
-            for step in analysis.steps.iter_mut().skip(3) {
-                if step.status != GuidedStatus::NotRun {
-                    step.status = GuidedStatus::OutOfDate;
-                }
-            }
-        }
-        analysis.inputs.retain(|input| input.file != READS_COUNTS);
-        analysis.inputs.push(GuidedInput {
-            role: GuidedInputRole::Counts,
-            file: READS_COUNTS.into(),
-            source: READS_COUNTS.into(),
-            bytes: Some(fs::metadata(&path)?.len()),
-            sha256: checksum,
-            downloaded: None,
-            sample: None,
-        });
-        if let Some(step) = analysis
-            .steps
-            .iter_mut()
-            .find(|step| step.id == GuidedStepId::CountReads)
-        {
-            step.status = if tracked.len() == samples.len() {
-                GuidedStatus::Done
-            } else {
-                GuidedStatus::Warning
-            };
-            step.outputs = [
-                READS_COUNTS,
-                "results/reads/gene_tpm.tsv",
-                "results/reads/gene_lengths.tsv",
-            ]
-            .into_iter()
-            .map(str::to_owned)
-            .collect();
-            step.sentence = Some(format!(
-                "{} of {} samples counted.",
-                tracked.len(),
-                samples.len()
-            ));
-        }
-        if let Some(step) = analysis
-            .steps
-            .iter_mut()
-            .find(|step| step.id == GuidedStepId::ReadQuality)
-        {
-            step.outputs = if project.join(MULTIQC).is_file() {
-                vec![MULTIQC.into()]
-            } else {
-                Vec::new()
-            };
-        }
     }
     guided::save_record(project, &analysis)
 }
@@ -1519,6 +1639,7 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
     let analysis = guided::read(project)?;
     let single_cell = analysis.kind == GuidedKind::SingleCell;
     let mut progress = read_progress(project)?;
+    let counts = counted(project, &analysis, &progress);
     let running = terminal.is_some_and(|job| job.running);
     let work = has_work(project).then(|| work(project)).transpose()?;
     if let Some(job) = terminal.filter(|job| job.running)
@@ -1646,11 +1767,6 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         && remaining > 0
         && completed > 0)
         .then(|| elapsed_sum.saturating_mul(remaining as u64) / completed as u64);
-    let counts = analysis
-        .inputs
-        .iter()
-        .any(|input| input.file == READS_COUNTS)
-        && project.join(READS_COUNTS).is_file();
     let cells_ready = single_cell
         && analysis.steps.iter().any(|step| {
             step.id == GuidedStepId::CountReads
@@ -1711,6 +1827,7 @@ pub(crate) fn state(project: &Path, terminal: Option<&TerminalInfo>) -> Result<R
         transfer: progress.transfer,
         message: (!progress.message.is_empty()).then_some(progress.message),
         counts: counts.then(|| READS_COUNTS.into()),
+        counts_in_use: counts && analysis.reads_counts() == Some(READS_COUNTS),
         multiqc_report: (counts && project.join(MULTIQC).is_file()).then(|| MULTIQC.into()),
         can_continue,
         temporary_bytes: work

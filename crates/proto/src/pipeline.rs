@@ -145,6 +145,9 @@ pub struct PipelineStarIndex {
     /// Estimates until a real run measures them.
     pub build_bytes: u64,
     pub build_seconds: u64,
+    /// While another analysis's run builds it: that analysis's name.
+    #[serde(default)]
+    pub builder: Option<String>,
 }
 
 /// The reference the run aligns to: the genome FASTA and GTF in the
@@ -482,6 +485,15 @@ pub struct PipelineRunState {
     pub left_out: Vec<GuidedLeftOut>,
     /// The kept STAR index this analysis used or built.
     pub star_index: Option<String>,
+    /// While waiting for the STAR index: the analysis whose run builds it.
+    #[serde(default)]
+    pub star_builder: Option<String>,
+    /// When this analysis's run built the kept STAR index, and how long
+    /// STAR took (its trace's time).
+    #[serde(default)]
+    pub star_built_on: Option<String>,
+    #[serde(default)]
+    pub star_build_seconds: Option<u64>,
     /// As the quick count's: samples to name groups for in Your samples
     /// now; once counted, the columns of the handed-over table.
     #[serde(default)]

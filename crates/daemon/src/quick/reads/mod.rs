@@ -3,6 +3,7 @@
 
 mod cells;
 mod check;
+pub(crate) mod counts;
 mod failure;
 pub(crate) mod find;
 pub mod pipeline;
@@ -67,6 +68,7 @@ pub(crate) fn create(
                     tools: Vec::new(),
                     counts: None,
                     pipeline: None,
+                    compare_in_report: false,
                 }),
             ))
         },

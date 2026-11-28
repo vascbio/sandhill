@@ -445,6 +445,12 @@ pub(crate) fn state(
         Vec::new()
     };
     let setup = setup_lines(&progress, &work, running);
+    // The index this run built and kept, with its receipt's date and time.
+    let built = progress
+        .star_kept
+        .as_deref()
+        .filter(|_| work.star == StarUse::Build)
+        .and_then(|folder| super::index::receipt(Path::new(folder)));
     let deleting = deleting || outputs::deleting(project);
     // After a stop or failure; without the work folder (deleted, or never
     // made) the next start begins from the start.
@@ -501,6 +507,15 @@ pub(crate) fn state(
             StarUse::Use { folder } => Some(folder.clone()),
             StarUse::Build => None,
         }),
+        star_builder: (progress.stage == PipelineStage::WaitingForStarIndex)
+            .then(|| {
+                super::index::builder(Path::new(&work.plan.reference.folder))
+                    .map(|builder| builder.name)
+                    .or_else(|| progress.star_builder.clone())
+            })
+            .flatten(),
+        star_built_on: built.as_ref().map(|receipt| receipt.built_on.clone()),
+        star_build_seconds: built.and_then(|receipt| receipt.build_seconds),
         assignment_samples: if counts {
             handover_samples(project)
         } else {

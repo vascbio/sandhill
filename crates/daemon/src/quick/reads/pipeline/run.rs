@@ -15,9 +15,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    AgentOptions, GuidedLeftOut, PIPELINE_FOLDER, PIPELINE_RESULTS, PIPELINE_SHEET,
-    PipelineContainerKind, PipelineFailure, PipelinePlan, PipelineSetupStep as Setup,
-    PipelineStage, PipelineStarIndexState, PipelineStepState, ReadsToolsState, TERMINAL_JOB,
+    AgentOptions, PIPELINE_FOLDER, PIPELINE_RESULTS, PIPELINE_SHEET, PipelineContainerKind,
+    PipelineFailure, PipelinePlan, PipelineSetupStep as Setup, PipelineStage,
+    PipelineStarIndexState, PipelineStepState, ReadsToolsState, TERMINAL_JOB,
 };
 
 use super::events::{self, LogLine, TaskState, TraceReader, event, read_progress, setup, stage};
@@ -420,11 +420,23 @@ fn prepare_and_run(
                     Setup::WaitingForStarIndex,
                     PipelineStepState::Running,
                 )?;
-                println!("Another analysis is building the STAR index; waiting for it.");
+                let mut named = None;
                 let lock = loop {
                     check(stop)?;
                     if let Ok(lock) = index::build_lock(&found.release, false) {
                         break lock;
+                    }
+                    // Named so the page says whose run it waits for, also
+                    // after a reconnect.
+                    let builder = index::builder(&found.release).map(|b| b.name);
+                    if builder.is_some() && builder != named {
+                        let name = builder.clone().unwrap_or_default();
+                        println!("{name}'s run is building the STAR index; waiting for it.");
+                        event(project, "star_builder", &name, "")?;
+                        named = builder;
+                    } else if named.is_none() && builder.is_none() {
+                        named = Some(String::new());
+                        println!("Another analysis is building the STAR index; waiting for it.");
                     }
                     std::thread::sleep(Duration::from_millis(500));
                 };
@@ -432,6 +444,7 @@ fn prepare_and_run(
                 lock
             }
         };
+        index::claim(&lock, project, &analysis.name)?;
         if !resume && index::kept(&found.release, &found.genome, &found.annotation).is_some() {
             // Kept meanwhile: use it. A stopped first run keeps building
             // its own, since passing the kept one would redo every alignment.
@@ -766,6 +779,16 @@ fn keep_star_index(
     // Keeping finishes even after a stop: it only moves a finished index.
     let never = AtomicBool::new(false);
     let _ = stop;
+    // STAR's own time, from the trace; else from when it was handed out.
+    let build_seconds = built
+        .realtime_ms
+        .map(|ms| ms.div_ceil(1000))
+        .or_else(|| {
+            built
+                .ended_at
+                .map(|end| end.saturating_sub(built.submitted_at))
+        })
+        .filter(|seconds| *seconds > 0);
     match index::keep(
         project,
         &found.release,
@@ -773,6 +796,7 @@ fn keep_star_index(
         &work.plan.reference.reference,
         &found.genome,
         &found.annotation,
+        build_seconds,
         &|| check(&never),
     ) {
         Ok(folder) => {
@@ -817,14 +841,8 @@ fn hand_over(
             })?
     };
     let organism = work.plan.reference.reference.organism_name().to_owned();
-    let mut left_out: Vec<GuidedLeftOut> = work
-        .leave_out
-        .iter()
-        .map(|(sample, reason)| GuidedLeftOut {
-            sample: sample.clone(),
-            reason: reason.clone(),
-        })
-        .collect();
+    // A sample missing from nf-core's table is named, with its reason; the
+    // hand-over reads these back as the samples left out.
     for sample in work
         .samples
         .iter()
@@ -838,10 +856,6 @@ fn hand_over(
             _ => failure::step_failed("TXIMETA_TXIMPORT", Some(&sample.name), None),
         };
         event(project, "failure", "", &serde_json::to_string(&issue)?)?;
-        left_out.push(GuidedLeftOut {
-            sample: sample.name.clone(),
-            reason: issue.message.clone(),
-        });
     }
     let version = |name: &str| {
         work.plan
@@ -852,19 +866,12 @@ fn hand_over(
             .and_then(|package| package.version.clone())
             .unwrap_or_default()
     };
-    handover::hand_over(
-        project,
-        work,
-        &version("Nextflow"),
-        &version("Java"),
-        star,
-        &left_out,
-    )?;
+    handover::hand_over(project, work, &version("Nextflow"), &version("Java"), star)?;
     let annotation = found.map(|found| found.annotation_path());
-    match quality::measure(project, work, annotation.as_deref(), rscript) {
-        Ok(measured) => handover::record_quality(project, &measured)?,
-        Err(error) => eprintln!("Read quality couldn't be measured: {error:#}"),
+    if let Err(error) = quality::measure(project, work, annotation.as_deref(), rscript) {
+        eprintln!("Read quality couldn't be measured: {error:#}");
     }
+    handover::take_over(project, work)?;
     event(project, "handed_over", sandhill_proto::PIPELINE_COUNTS, "")?;
     stage(project, PipelineStage::Done, "")
 }

@@ -246,6 +246,10 @@ pub struct GuidedReads {
     /// The full pipeline's record, once it has run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<Box<GuidedPipeline>>,
+    /// With both counts: the report adds a paragraph on their comparison
+    /// (the tick at the end of Read quality's comparison).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compare_in_report: bool,
 }
 
 impl GuidedReads {
@@ -614,7 +618,12 @@ pub struct ReadsRunState {
     pub samples: Vec<ReadsSampleProgress>,
     pub transfer: Option<ReadsTransfer>,
     pub message: Option<String>,
+    /// `results/reads/gene_counts.tsv` once the count added it up.
     pub counts: Option<String>,
+    /// The analysis's count table is this one; else it waits beside the
+    /// full pipeline's for Use These Counts (FASTQ phase 4b).
+    #[serde(default)]
+    pub counts_in_use: bool,
     pub multiqc_report: Option<String>,
     pub can_continue: bool,
     pub temporary_bytes: u64,

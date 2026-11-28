@@ -21,6 +21,9 @@ pub(crate) mod storage;
 mod tests;
 
 #[cfg(test)]
+mod both_tests;
+
+#[cfg(test)]
 mod real_tests;
 
 use std::collections::BTreeMap;
@@ -285,6 +288,14 @@ pub(crate) fn names(work: &Work) -> Vec<String> {
 /// sandhill-nextflow's review for R and Python, with Check and Repair.
 pub(crate) fn tools_review(record: &Path) -> Result<sandhill_proto::ReadsToolsReview> {
     super::tools::NEXTFLOW.review(record)
+}
+
+/// What the full pipeline hands to the analysis, once its counts are made.
+pub(crate) fn handed(project: &Path) -> Result<Option<crate::quick::reads::counts::Handed>> {
+    if !has_work(project) {
+        return Ok(None);
+    }
+    handover::handed(project, &work(project)?)
 }
 
 /// The page's state: from the progress file, the folders and the job.

@@ -160,6 +160,7 @@ pub(crate) fn server_plan() -> PipelinePlan {
                 built_on: None,
                 build_bytes: 32_000_000_000,
                 build_seconds: 3600,
+                builder: None,
             },
         },
         work_folder: "/data/projects/KO vs WT/pipeline/work".into(),

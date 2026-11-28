@@ -2,10 +2,10 @@ use super::*;
 use crate::quick::reads::reference::tests::{FIXTURE, serve_fixture, tool};
 use crate::quick::test_common::tempdir;
 use sandhill_proto::{
-    Call, QuickComparison, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod,
-    QuickDeOutput, QuickDeSettings, QuickPlot, QuickRequest, QuickResult, QuickSettings,
-    QuickTableKind, QuickValues, ReadsOrganism, ReadsSelection, ReadsToolsState, SessionInfo,
-    client::Client,
+    Call, GuidedStepId, QuickComparison, QuickDeBatch, QuickDeContrast, QuickDeDesign,
+    QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickPlot, QuickRequest, QuickResult,
+    QuickSettings, QuickTableKind, QuickValues, ReadsOrganism, ReadsSelection, ReadsToolsState,
+    SessionInfo, client::Client,
 };
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
@@ -214,6 +214,7 @@ fn counts_real_reads_stops_continues_and_hands_counts_to_the_r_steps() {
     assert_eq!(fs::metadata(&first).unwrap().modified().unwrap(), modified);
     let mut digests = HashMap::new();
     sync_completed(&project, &samples, &mut digests, true).unwrap();
+    hand_over(&project).unwrap();
     stage(&project, "done", "").unwrap();
     let ended = state(&project, None).unwrap();
     assert_eq!(ended.stage, ReadsStage::Done);

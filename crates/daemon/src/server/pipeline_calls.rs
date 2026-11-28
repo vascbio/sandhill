@@ -164,7 +164,7 @@ impl Daemon {
         .await
     }
 
-    fn pipeline_terminal(&self, project: &Path) -> Option<TerminalInfo> {
+    pub(super) fn pipeline_terminal(&self, project: &Path) -> Option<TerminalInfo> {
         let path = project.to_str()?;
         self.terminals
             .list()

@@ -816,6 +816,7 @@ fn counted_analysis(counts: Option<&str>, input: &str) -> sandhill_proto::Guided
             tools: Vec::new(),
             counts: counts.map(str::to_owned),
             pipeline: None,
+            compare_in_report: false,
         }),
         geo_symbol_package: None,
         steps: Vec::new(),

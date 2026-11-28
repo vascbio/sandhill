@@ -11,12 +11,13 @@ use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    GuidedInput, GuidedInputRole, GuidedLeftOut, GuidedPipeline, GuidedStatus, GuidedStepId,
-    PIPELINE_COUNTS, PIPELINE_MULTIQC, PIPELINE_RESULTS, READS_COUNTS, ReadsQuality,
+    GuidedLeftOut, GuidedPipeline, GuidedStatus, PIPELINE_COUNTS, PIPELINE_MULTIQC,
+    PIPELINE_RESULTS, ReadsRoute,
 };
 
 use super::{PIN, Work, update_record};
 use crate::quick::guided;
+use crate::quick::reads::counts::{self, Handed};
 
 pub(crate) const NFCORE_COUNTS: &str = "star_salmon/salmon.merged.gene_counts_length_scaled.tsv";
 
@@ -70,31 +71,19 @@ pub(crate) fn round_counts(source: &Path, target: &Path) -> Result<Vec<String>> 
     Ok(samples)
 }
 
-/// Writes the rounded table and records it: the pipeline's record always,
-/// and the analysis's counts when no other table is in use.
+/// Writes the rounded table and the pipeline's record. Read quality is
+/// measured next, then [`take_over`] makes it the analysis's counts.
 pub(crate) fn hand_over(
     project: &Path,
     work: &Work,
     nextflow_version: &str,
     java_version: &str,
     star_index: Option<String>,
-    left_out: &[GuidedLeftOut],
 ) -> Result<Vec<String>> {
     let samples = round_counts(
         &project.join(PIPELINE_RESULTS).join(NFCORE_COUNTS),
         &project.join(PIPELINE_COUNTS),
     )?;
-    let checksum = guided::file_sha256(&project.join(PIPELINE_COUNTS))?;
-    let bytes = fs::metadata(project.join(PIPELINE_COUNTS))?.len();
-    let expected: BTreeSet<&str> = work
-        .samples
-        .iter()
-        .filter(|s| !work.leave_out.contains_key(&s.name))
-        .map(|s| s.name.as_str())
-        .collect();
-    let complete = expected
-        .iter()
-        .all(|name| samples.iter().any(|s| s == name));
     update_record(project, |analysis| {
         let reads = analysis
             .reads
@@ -114,88 +103,93 @@ pub(crate) fn hand_over(
             counts: Some(PIPELINE_COUNTS.into()),
             samples: samples.clone(),
         }));
-        let quick_in_use = reads
-            .counts
-            .as_deref()
-            .is_some_and(|file| file != PIPELINE_COUNTS)
-            || (reads.counts.is_none()
-                && analysis
-                    .inputs
-                    .iter()
-                    .any(|input| input.file == READS_COUNTS));
-        if quick_in_use {
-            // A second count: it waits beside the first for Use These Counts.
-            return Ok(());
-        }
-        reads.counts = Some(PIPELINE_COUNTS.into());
-        let old = analysis
-            .inputs
-            .iter()
-            .find(|input| input.file == PIPELINE_COUNTS)
-            .map(|input| input.sha256.clone());
-        if old.is_some_and(|sha| sha != checksum) {
-            // The counts changed: the steps after them go out of date.
-            for step in analysis.steps.iter_mut().skip(3) {
-                if step.status != GuidedStatus::NotRun {
-                    step.status = GuidedStatus::OutOfDate;
-                }
-            }
-        }
-        analysis
-            .inputs
-            .retain(|input| input.file != PIPELINE_COUNTS);
-        analysis.inputs.push(GuidedInput {
-            role: GuidedInputRole::Counts,
-            file: PIPELINE_COUNTS.into(),
-            source: PIPELINE_COUNTS.into(),
-            bytes: Some(bytes),
-            sha256: checksum.clone(),
-            downloaded: None,
-            sample: None,
-        });
-        if let Some(step) = analysis
-            .steps
-            .iter_mut()
-            .find(|step| step.id == GuidedStepId::CountReads)
-        {
-            step.status = if complete && left_out.is_empty() {
-                GuidedStatus::Done
-            } else {
-                GuidedStatus::Warning
-            };
-            step.outputs = vec![PIPELINE_COUNTS.into()];
-            step.sentence = Some(format!(
-                "{} of {} samples counted with {}.",
-                samples.len(),
-                expected.len(),
-                PIN.label()
-            ));
-            step.left_out = left_out.to_vec();
-        }
-        if let Some(step) = analysis
-            .steps
-            .iter_mut()
-            .find(|step| step.id == GuidedStepId::ReadQuality)
-        {
-            step.outputs = if project.join(PIPELINE_MULTIQC).is_file() {
-                vec![PIPELINE_MULTIQC.into()]
-            } else {
-                Vec::new()
-            };
-        }
         Ok(())
     })?;
     Ok(samples)
 }
 
-/// Records Read quality in its step when the pipeline's counts are the
-/// analysis's, so the page and the report read it as the quick count's.
-pub(crate) fn record_quality(project: &Path, quality: &ReadsQuality) -> Result<()> {
+/// What the full pipeline hands to the analysis, from its record and
+/// files: its table, Count the reads' step and its Read quality.
+pub(crate) fn handed(project: &Path, work: &Work) -> Result<Option<Handed>> {
+    let analysis = guided::read(project)?;
+    let recorded = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.pipeline.as_ref())
+        .is_some_and(|record| record.counts.is_some());
+    if !recorded || !project.join(PIPELINE_COUNTS).is_file() {
+        return Ok(None);
+    }
+    let present = super::state::handover_samples(project);
+    let expected: BTreeSet<&str> = work
+        .samples
+        .iter()
+        .filter(|s| !work.leave_out.contains_key(&s.name))
+        .map(|s| s.name.as_str())
+        .collect();
+    let progress = super::events::read_progress(project)?;
+    let mut left_out: Vec<GuidedLeftOut> = work
+        .leave_out
+        .iter()
+        .map(|(sample, reason)| GuidedLeftOut {
+            sample: sample.clone(),
+            reason: reason.clone(),
+        })
+        .collect();
+    for name in expected
+        .iter()
+        .filter(|name| !present.iter().any(|s| s == *name))
+    {
+        let reason = progress
+            .failures
+            .iter()
+            .find(|issue| issue.sample.as_deref() == Some(*name))
+            .map_or_else(
+                || "Missing from nf-core's counts.".to_owned(),
+                |issue| issue.message.clone(),
+            );
+        left_out.push(GuidedLeftOut {
+            sample: (*name).to_owned(),
+            reason,
+        });
+    }
+    let complete = expected
+        .iter()
+        .all(|name| present.iter().any(|s| s == name));
+    Ok(Some(Handed {
+        route: ReadsRoute::Pipeline,
+        status: if complete && left_out.is_empty() {
+            GuidedStatus::Done
+        } else {
+            GuidedStatus::Warning
+        },
+        sentence: format!(
+            "{} of {} samples counted with {}.",
+            present.len(),
+            expected.len(),
+            PIN.label()
+        ),
+        outputs: vec![PIPELINE_COUNTS.into()],
+        left_out,
+        quality: super::quality::saved(project),
+        multiqc: project
+            .join(PIPELINE_MULTIQC)
+            .is_file()
+            .then(|| PIPELINE_MULTIQC.into()),
+    }))
+}
+
+/// The first count becomes the analysis's counts; beside a quick count in
+/// use, the table waits for Use These Counts.
+pub(crate) fn take_over(project: &Path, work: &Work) -> Result<()> {
+    let Some(handed) = handed(project, work)? else {
+        return Ok(());
+    };
     update_record(project, |analysis| {
-        if analysis.reads_counts() == Some(PIPELINE_COUNTS) {
-            crate::quick::reads::summary::record(analysis, quality)?;
+        if counts::waits_beside(analysis, ReadsRoute::Pipeline) {
+            return Ok(());
         }
-        Ok(())
+        counts::apply(project, analysis, &handed)
     })
 }
 

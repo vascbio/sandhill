@@ -258,7 +258,7 @@ impl Daemon {
         blocking(move || run::state(&project, terminal.as_ref())).await
     }
 
-    fn reads_terminal(&self, project: &Path) -> Option<TerminalInfo> {
+    pub(super) fn reads_terminal(&self, project: &Path) -> Option<TerminalInfo> {
         let path = project.to_str()?;
         self.terminals
             .list()

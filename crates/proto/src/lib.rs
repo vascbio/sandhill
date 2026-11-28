@@ -1360,6 +1360,14 @@ pub enum Call {
     PipelineQuality {
         project: String,
     },
+    /// Use These Counts: the way's finished table becomes the analysis's
+    /// counts; the other stays beside it, and the steps after Read quality
+    /// go out of date. Refused while either way counts. Returns the
+    /// [GuidedAnalysis] as saved.
+    UseReadsCounts {
+        project: String,
+        route: ReadsRoute,
+    },
     /// Where new work folders go on this server. Returns [PipelineWorkFolders].
     PipelineWorkFolder,
     /// Change… where new work folders go; null puts them inside each
