@@ -17,19 +17,23 @@ and show me the mockup".
 
 The newest Xcode is 27.2 (27B52, released October 29, 2026); 27.3 is in
 beta (beta 2, November 16). Read from Apple's own pages (list at the end).
+Where a point says how Xcode has long looked, or how macOS 26 apps draw
+it, Apple's Xcode 27 pages don't say it; that part is my reading.
 
-- **Toolbar.** Run and Stop at the left. The project's name sits next to
-  them, with activity such as the build's progress under it ("Activity
-  information, like build progress, appears under the window title",
-  WWDC26 session 258). In the middle are a New Conversation button for
+- **Toolbar.** Run and Stop at the left, as always. Activity such as the
+  build's progress shows under the window's title ("Activity information,
+  like build progress, appears under the window title", WWDC26 session
+  258). Apple doesn't say where the title sits; the drawings put it next
+  to Run and Stop. In the middle are a New Conversation button for
   coding agents and the scheme-and-destination picker (what to run, and
   where). Editor buttons sit at the right. Back and forward, and the
   editor's own buttons, moved up from the jump bar. The toolbar is "fully
   customizable": items can be added, removed and reordered.
 - **Navigator (the left sidebar).** It floats as a pane of glass above the
   window's content ("sidebars appear as a pane of glass that floats above
-  the window's content", WWDC25 session 310). It runs full height, with
-  the window's red, yellow and green buttons on it. The Coding Assistant
+  the window's content", WWDC25 session 310). Full height, with the
+  window's red, yellow and green buttons on it, is how macOS 26 apps draw
+  it; Apple's pages don't say. The Coding Assistant
   button above it (⌘0) swaps in the list of conversations, with each
   one's state under its title.
 - **Editor.** Tabs (a start page and pinned tabs came in Xcode 26) and a
@@ -43,9 +47,10 @@ beta (beta 2, November 16). Read from Apple's own pages (list at the end).
 - **Inspector (the right sidebar).** It shows details about what is
   selected. "Inspectors use an edge-to-edge glass that sits alongside the
   content" (session 310).
-- **Debug area.** It sits under the editor: variables on the left and the
-  console on the right, folding to a thin bar. In 27 the Git branch picker
-  "has moved to the bottom bar".
+- **Debug area.** As Xcode has long looked (the 27 pages don't describe
+  it): under the editor, variables on the left and the console on the
+  right, folding to a thin bar. In 27 the Git branch picker "has moved to
+  the bottom bar"; reading that as the debug area's bar is mine.
 - **Human Interface Guidelines (macOS).** Put a show and hide button for
   the sidebar at the toolbar's leading end, and buttons for nearby
   inspectors at the trailing end. Don't hide the sidebar by default. Use
