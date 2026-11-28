@@ -1334,11 +1334,16 @@ fn sync_completed(
         tracked.insert(sample.name.clone(), digests);
         changed = true;
     }
-    if !changed {
+    if !changed && !summed {
         return Ok(());
     }
     let _lock = guided::record_lock(project)?;
     let mut analysis = guided::read(project)?;
+    // Single-cell libraries may already be recorded one by one. Their
+    // joined matrices are published only at the end of the count.
+    if !changed && analysis.kind != GuidedKind::SingleCell {
+        return Ok(());
+    }
     let by_file: HashMap<_, _> = tracked
         .values()
         .flatten()
