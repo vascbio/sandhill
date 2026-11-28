@@ -40,17 +40,15 @@ pub fn shown(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
 }
 
 /// The counts are there: Count the reads finished, fully or with some
-/// samples failed, and its table is an input.
+/// samples failed, and the table the record names (the quick count's or
+/// the full pipeline's) is the `counts` input.
 pub fn counted(analysis: &GuidedAnalysis) -> bool {
     analysis
         .steps
         .iter()
         .find(|s| s.id == GuidedStepId::CountReads)
         .is_some_and(|s| matches!(s.status, GuidedStatus::Done | GuidedStatus::Warning))
-        && analysis
-            .inputs
-            .iter()
-            .any(|i| i.role.is_counts() && i.file == sandhill_proto::READS_COUNTS)
+        && analysis.reads_counts().is_some()
 }
 
 /// Steps after Count the reads wait for the counts.

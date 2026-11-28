@@ -778,3 +778,59 @@ fn done_hands_the_count_table_on() {
     }
     assert!(has(&app, "id:eleven >> id:reads-continue-failed"));
 }
+
+/// A FASTQ analysis whose Count the reads finished, with `input` as its
+/// `counts` input and `counts` as the table the record names.
+fn counted_analysis(counts: Option<&str>, input: &str) -> sandhill_proto::GuidedAnalysis {
+    use sandhill_proto::{
+        GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedReads,
+        GuidedStatus, GuidedStepId,
+    };
+    let mut analysis = GuidedAnalysis {
+        version: 1,
+        kind: GuidedKind::BulkRnaseq,
+        language: GuidedLanguage::R,
+        name: "Reads".into(),
+        inputs: vec![GuidedInput {
+            role: GuidedInputRole::Counts,
+            file: input.into(),
+            source: input.into(),
+            bytes: Some(1),
+            sha256: String::new(),
+            downloaded: None,
+            sample: None,
+        }],
+        reads: Some(GuidedReads {
+            selection: run42(),
+            reference: None,
+            tools: Vec::new(),
+            counts: counts.map(str::to_owned),
+            pipeline: None,
+        }),
+        geo_symbol_package: None,
+        steps: Vec::new(),
+        report_file: None,
+        report_sha256: None,
+    };
+    analysis.add_missing_steps();
+    for step in &mut analysis.steps {
+        if step.id == GuidedStepId::CountReads {
+            step.status = GuidedStatus::Done;
+        }
+    }
+    analysis
+}
+
+#[test]
+fn a_full_pipeline_count_opens_the_steps_after_it() {
+    use sandhill_proto::{GuidedStepId, PIPELINE_COUNTS, READS_COUNTS};
+    let quick = counted_analysis(None, READS_COUNTS);
+    assert!(super::counted(&quick));
+    let pipeline = counted_analysis(Some(PIPELINE_COUNTS), PIPELINE_COUNTS);
+    assert!(super::counted(&pipeline));
+    assert!(!super::waits_for_counts(&pipeline, GuidedStepId::Samples));
+    // The record names the pipeline's table, which isn't an input yet.
+    let waiting = counted_analysis(Some(PIPELINE_COUNTS), READS_COUNTS);
+    assert!(!super::counted(&waiting));
+    assert!(super::waits_for_counts(&waiting, GuidedStepId::Samples));
+}
