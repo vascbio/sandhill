@@ -35,6 +35,9 @@ are in `look.md`.
   3.0, modified), and notes the Python logo under the PSF's trademark
   policy (recoloured file icons that refer to Python are allowed; a
   commercial use would need permission) and the Markdown mark (CC0).
+- Agent marks (Juanjose, 2026-11-27, [agent removal](agents.md#the-agents)):
+  the removed integrations' artwork and its notices were dropped.
+  The notices for Claude Code, Codex and the other icon sources still ship.
 - ComBat-ref (Juanjose, 2026-11-19): the Explore a Table R templates include
   Xiaoyu Zhang's MIT-licensed ComBat-ref code. Keep its copyright and
   permission notice with the code, including in the copy used by `steps.R`.

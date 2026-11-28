@@ -75,10 +75,8 @@ where an older plan differs, this wins.
   until then, or if the move fails, Sandhill keeps using the old place
   and says so on Resources and Storage. XDG folders are no longer used.
   Sandhill writes no login item (no LaunchAgents plist, no systemd
-  unit): the app starts the daemon when it connects. Outside the folder
-  remain only what the system decides: one Keychain entry, macOS's
-  folders for the app id, a temporary socket folder, and the Antigravity
-  entry when asked for.
+  unit): the app starts the daemon when it connects. macOS's folders for
+  the app id and a temporary socket folder live outside Sandhill's folder.
 - FASTQ reference storage (Juanjose, 2026-11-27,
   [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)):
   downloaded GENCODE files and built indexes are shared by analyses on
@@ -98,8 +96,8 @@ where an older plan differs, this wins.
   row On This Computer, whose title said This Computer on a server too).
   It shows the device chosen in Welcome, and lists, any time and per device,
   Sandhill's folder part by part with sizes, the places the system
-  decides (macOS's folders for `dev.sandhill.ide`, the Keychain entry,
-  the temporary socket folder), agent settings entries Sandhill added,
+  decides (macOS's folders for `dev.sandhill.ide` and the temporary socket
+  folder), shared folders Sandhill created for agent accounts,
   old places, what it installed into the user's R and Python, and the
   agents it installed. Uninstall Sandhill is a card at its foot: what
   it installed into the user's R and Python is ticked, the agents it
@@ -133,8 +131,8 @@ where an older plan differs, this wins.
   the folders inside. Untrusted is Restricted Mode: files, saved outputs and
   previews only; no kernels, Terminal, Jobs, Git, language servers or agents,
   enforced by the daemon. Projects opened before it existed are trusted. Tell
-  agents per run where they allow it (Codex, pi); never edit an agent's
-  configuration or answer its own trust question for the user.
+  Codex about folder trust per run. Claude Code's trust question is
+  answered by the user.
   The question is a card in the quit and close cards' style (Juanjose,
   2026-11-16): the project's icon and "Trust x?" on one row, under it the
   device and the folder it is in, one sentence, then full-width buttons

@@ -18,7 +18,7 @@
 | AI agents | Run the **official, unmodified `claude` and `codex` CLIs on the server**, under the daemon, each logged in with your own subscription **or an API key** (Anthropic or OpenAI format, with a custom base URL for compatible providers). Give both an **MCP server** exposed by the daemon ("run chunk", "read outputs", "list variables", "tail job log"). | This is the only clean way to use subscriptions without an API key. Running them server-side means agent work also survives the Mac closing. See §5. |
 | Language servers | Run on the server through the daemon: **basedpyright** or **ty**, plus **ruff** (Python); **Ark's built-in LSP** and **Air** (R formatter) | Analysis runs where the code and packages are. |
 
-**In short:** a native Rust app on the Mac (nsh), a Rust daemon under systemd on Ubuntu, Jupyter kernels (ipykernel and Ark) behind both `.ipynb` and Quarto, sidecar output caches for Quarto, and Claude Code, Codex, Antigravity, Posit Assistant, OpenScience, Oh My Pi and pi running unmodified on the server, with an MCP bridge into your live kernels.
+**In short:** a native Rust app on the Mac (nsh), a Rust daemon under systemd on Ubuntu, Jupyter kernels (ipykernel and Ark) behind both `.ipynb` and Quarto, sidecar output caches for Quarto, and Claude Code and Codex running unmodified on the daemon’s machine, with an MCP bridge into your live kernels.
 
 ---
 
@@ -154,15 +154,6 @@ CLIs. Use their actual window durations and reset times; show the 5-hour and
 7-day windows only when supplied. Missing, stale or expired readings stay
 unavailable rather than implying free quota. Never extract OAuth tokens to
 query provider endpoints or send a conversation prompt just to fetch limits.
-
-Antigravity 1.5.5 exposes `/usage` through the official read-only
-`agy --print /usage --output-format json` command. Keep its Gemini and
-Claude/GPT quota groups separate and convert remaining fractions to usage.
-The CLI result does not identify the account: display it as an anonymous full
-CLI snapshot, never merge it with an account feed. The same built-in handles
-`/usage` from Sandhill's chat; it must not be sent as a model prompt through
-stream-json or change the conversation. Command-line mode runs agy's native
-TUI, whose own `/usage` command handles terminal input.
 
 Quota rings show their window inside (`5h`, `7d`, or a compact duration).
 A provider's popup shows its larger, bold name and logo, then the windows
@@ -385,10 +376,8 @@ or leave its unused kernel alive. Notebook kernel selection keeps its
 existing run-on-demand behavior.
 
 The New conversation page has no agent-button row. The composer's
-provider/model menu remains the selection point for all existing agents.
-Posit Assistant stays selectable there, and its new-conversation composer
-keeps the provider picker so the user can switch back. PA's own model/mode
-controls are not duplicated. Resource details are anchored above the selected
+model menu remains the selection point for Claude Code and Codex.
+Resource details are anchored above the selected
 left-side status indicator and constrained to the window.
 
 Each of the four pane groups (left top, left bottom, editor, Console group)
@@ -731,13 +720,8 @@ IDs and file/folder association rules are unchanged. Interface icons follow
 text colour; Gruvbox artwork keeps its original colours without contrast
 adjustments. Developer logos retain their light backplates. Mac bundles include
 the upstream notices. Sandhill's crane, app icon and fonts remain unchanged.
-Agent marks have no background (Juanjose, 2026-11-12): OpenAI's logo for Codex and
-Synthetic Sciences' mark for OpenScience, both one colour and drawn in the text
-colour; Posit's blue and orange mark (as on Posit Assistant's site) without the
-wordmark; Oh My Pi's gradient π without its dark tile. Antigravity uses Juanjose's
-supplied full-colour SVG. The Antigravity, Synthetic Sciences and Posit marks
-have no redistribution licence; it must be established before a public release,
-as library licenses do not cover them.
+Agent marks have no background. Claude Code uses its own mark and Codex
+uses OpenAI's mark in the text colour. See the [look decisions](decisions/look.md).
 
 Kernel pickers, in the editor and the Console, show the language icon and
 version, the number only ("R 4.6.1", "Python 3.12", though Ark says "R version
@@ -824,18 +808,11 @@ OpenAI is more open:
 
 **What that means for your design:** a native chat panel for ChatGPT is fine. The daemon spawns `codex app-server` on the server, you log in once with `codex login` (device-code flow works on a headless server), and your UI speaks app-server's JSON-RPC. If you ever open-source the IDE, you can register it as a Sign in with ChatGPT client.
 
-### Google AI (Antigravity, 2026-10-25)
-Google is the least settled:
-- **The Antigravity CLI (`agy`)** provides headless input and output. Sandhill selects both with `--input-format stream-json --output-format stream-json`, writes one user NDJSON message and closes stdin; `--conversation` continues a conversation. The installed agy 1.5.2 also advertises a native `acp` command. Sandhill's current bridge remains headless NDJSON; this fix does not migrate it to ACP.
-- **Its terms are unclear for this.** Antigravity's terms forbid "using third party software, tools, or services to access the Service", and Google hasn't answered the forum questions about launching the official `agy` from another app with a personal Google AI plan. Community answers say running the unmodified CLI is fine and extracting its OAuth token isn't.
-- **What Sandhill does:** it runs the official, unmodified `agy` in headless mode, as a script would, and never reads its login. Unofficial ACP adapters exist, but some of them call Google's API with the CLI's token, so Sandhill doesn't use them. The safe path is an API key (`GEMINI_API_KEY`, with `modelProvider: "gemini"` in agy's settings), which takes the plan out of it.
-
 ### API keys (Anthropic and OpenAI formats)
 With an API key, the subscription restrictions above no longer apply, which opens up a native chat panel for Claude too.
 
 - **Same agents, different login.** `claude` accepts `ANTHROPIC_API_KEY` (and `ANTHROPIC_BASE_URL` for Anthropic-compatible endpoints). `codex` accepts `OPENAI_API_KEY` and custom model providers in its config. The daemon starts each agent with the credential you choose per agent in Settings: subscription or API key.
 - **One chat panel for everything.** Speak the **Agent Client Protocol (ACP)**, which Zed, JetBrains and marimo also use. Adapters exist for Claude Code (built on the Agent SDK, so use it with an API key) and Codex. Gemini CLI and OpenCode speak ACP natively. With a Claude subscription, the Claude agent stays in the terminal pane, as in the policy section above.
-- **Other ACP agents are cheap to add.** For example, [oh-my-pi](https://github.com/can1357/oh-my-pi) (`omp`, MIT) runs as `omp acp`, also has an NDJSON RPC mode (`omp --mode rpc`), and reads MCP servers from `.claude` config. Adding it means one agent entry, an install check on the server (Bun or its prebuilt binary), and pointing it at our MCP tools. Its role here is **open and local models**: Claude Code and Codex are used directly. Local models can run on the server (Ollama, vLLM, llama.cpp) or on the Mac (Ollama/MLX on Apple silicon). In the second case the ssh link adds a reverse tunnel (`ssh -R`) so `omp`, which runs on the server, can reach the model on the Mac.
 - **Two wire formats in settings:** "Anthropic Messages" and "OpenAI (Responses / Chat Completions)", each with an optional base URL. This also covers OpenRouter, local models through Ollama, and other providers that copy one of these formats.
 - **Optional later: a built-in lightweight agent in the daemon** that calls those two APIs directly (reqwest + SSE in Rust) with the same MCP tools. Good for quick inline actions ("explain this error", "fix this chunk") without starting a full agent. Build it only after the CLI agents work.
 - **Key storage.** Keep keys in the macOS Keychain. The agents run on the server and must keep working after the Mac disconnects, so the daemon receives the key at connect time and holds it in memory, passing it only to the agent process. To survive a daemon restart without the Mac connected, optionally store it with `systemd-creds` (encrypted) or in a `0600` file in `~/.config`. Never write it into project folders or logs.
@@ -853,25 +830,25 @@ With an API key, the subscription restrictions above no longer apply, which open
 
 ### What is built (2026-10-12)
 - **Terminals that outlive everything.** Each agent or shell runs under its own small holder process, `sandhilld terminal-host`, in its own process group, like kernels. The holder owns the pseudo-terminal, logs the output to disk (the last 4 MiB are kept) and serves it on a socket in the terminal's folder (`~/.sandhill/state/terminals/<id>/`). Closing the app or upgrading the daemon leaves the agent working; the app replays the recent output when it comes back. An agent keeps the tools it started with (its MCP server, hooks and instructions come from the build that started it), so after an update the app marks older agent sessions and offers to start a new one. The protocol is in `docs/protocol.md`.
-- **The CLIs stay unmodified.** Sandhill configures Claude Code and Codex only through command-line flags (`--mcp-config`, `--settings`, `--append-system-prompt`, `--model`, `--effort`, `--permission-mode`; Codex's `-c` overrides). It never edits their config files and never reads their credentials; each signs in with its own login flow (Claude Code in its terminal; Codex through app-server's login, which Codex completes and keeps). Flags an older CLI lacks are left out (the daemon checks `--help`). The one exception is Antigravity, whose `agy` reads MCP servers only from its own settings: the first Antigravity conversation adds Sandhill's with `agy mcp add sandhill` (`agy mcp remove sandhill` takes it out). agy starts it as `sandhilld mcp`, which finds the daemon and the project from the environment Sandhill gives agy (`SANDHILL_SOCKET`, `SANDHILL_PROJECT`).
+- **The CLIs stay unmodified.** Sandhill configures Claude Code and Codex only through command-line flags (`--mcp-config`, `--settings`, `--append-system-prompt`, `--model`, `--effort`, `--permission-mode`; Codex's `-c` overrides). It never edits their config files and never reads their credentials; each signs in with its own login flow (Claude Code in its terminal; Codex through app-server's login, which Codex completes and keeps). Flags an older CLI lacks are left out (the daemon checks `--help`).
 - **Agent state** comes from Claude Code's hooks (prompt, tool, stop, notification) and its status line, which run `sandhilld terminal-event`, and for Codex from what app-server tells Sandhill's bridge. That gives the busy and waiting dots, the "waiting for you" notice, the model, the permission mode (so a mode switched with ⇧Tab shows on the button), the context bar and the plan's 5-hour and weekly use. A status line the user set up themselves keeps working: Sandhill's status line runs it and prints its output.
 - **MCP tools, first set:** `list_sessions`, `list_variables` (a quiet, history-free execute with summaries of Seurat, SingleCellExperiment, AnnData and data frames), `run_code` (in the user's session, where results stay) and `get_outputs` (a document's saved outputs, with plots as images). The server is `sandhilld mcp`, which talks to the daemon over its socket. Jobs came later (`list_jobs`, `read_job_log`, 2026-10-29). Not yet: `inspect`, starting jobs, and variable snapshots for busy kernels (listing a busy session says so instead).
-- **Code goes into the document (2026-10-12).** Asked to compute or plot something, the agent writes the code into the document with `add_cell` rather than running it out of sight, as Posit Assistant does: below the user's current cell (else after the last cell) in the document the conversation is about (else the one in front), and it runs there, in the document's own session. The output, errors and plots go back to the agent. A failed cell is fixed in place with `edit_cell`. `run_code` stays for quick looks.
+- **Code goes into the document (2026-10-12).** Asked to compute or plot something, the agent writes the code into the document with `add_cell`: below the user's current cell (else after the last cell) in the document the conversation is about (else the one in front), and it runs there, in the document's own session. The output, errors and plots go back to the agent. A failed cell is fixed in place with `edit_cell`. `run_code` stays for quick looks.
 - **More MCP tools (2026-11-03):** `get_console` (recent runs in a session, with their code and output), `get_plots` (the session's latest plots as images), `view_table` (a data frame's first rows, also parts like `obj$x` or `adata.obs`), `get_help` (an R or Python help page as text), `list_packages`, and `delete_cell` (notebooks only; the window can bring the cell back). The read-only ones are marked so and need no approval.
 - **Built-in bioinformatics guides (2026-11-10 to 2026-11-27).**
   Sandhill removed the four embedded guides and their analysis tools and
   checker. The [original plan](design/bioinformatics-assistance-plan.md)
   records how they worked. See the [agent decisions](decisions/agents.md).
-- **Skills (2026-11-16).** Skills the user installs (Welcome → Skills) live in the daemon's state folder, `skills/<name>/` with `skills/index.json`, one set per device. Every agent reaches them through one read-only MCP tool, `get_skill`, and the "/" list, never through the agents' own skill folders, so one install works for all seven agents. Installing always goes through a preview the user confirms (source, licence, files, scripts); Sandhill's Suggested list is pinned commits of openly licensed skills, fetched only on Add. See [the plan](design/done/skills-plan.md) and `docs/protocol.md`.
+- **Skills (2026-11-16).** Skills the user installs (Welcome → Skills) live in the daemon's state folder, `skills/<name>/` with `skills/index.json`, one set per device. Every agent reaches them through one read-only MCP tool, `get_skill`, and the "/" list, never through the agents' own skill folders, so one install works for both agents. Installing always goes through a preview the user confirms (source, licence, files, scripts); Sandhill's Suggested list is pinned commits of openly licensed skills, fetched only on Add. See [the plan](design/done/skills-plan.md) and `docs/protocol.md`.
 - **Connectors (2026-11-16).** MCP servers the user adds (Welcome → Connectors) are held by the daemon, one set per device: web addresses it calls itself (Streamable HTTP, `ureq`) and programs it starts on first use, shared by every conversation and stopped when idle. Agents reach them through three tools on Sandhill's own tool server, `list_connectors`, `query_connector` (read-only, only for connectors from Sandhill's list) and `call_connector` (each agent's approval), not one tool per connector tool, which would put hundreds of kilobytes of tool descriptions into every conversation. Keys stay on the device (`connectors/secrets.json`, 0600). Sandhill's list: BioMCP, BioContextAI Knowledgebase, Open Targets. See [the plan](design/done/connectors-plan.md) and `docs/protocol.md`.
   - *Sign-in connectors (2026-11-16).* Services that answer 401 with MCP's OAuth description (Consensus, Synapse, Wiley Scholar Gateway, BioRender) are signed in with the Mac's browser: the device's daemon discovers the authorization server, registers Sandhill there and makes the PKCE pair; the Mac app catches the redirect on a loopback address and hands the code back; the daemon exchanges it, keeps the tokens with the other secrets and renews them. So it works for servers over ssh too. Their tools that the service marks read-only may be queried without asking. See [the plan](design/done/connector-sign-in-plan.md).
 - **Notebook AI (2026-11-03, batch 3 of the Positron-style notebook):** a cell that ends in an error has Fix and Explain buttons, which send a message to the AI pane naming the cell with #. A cell named with # brings its latest output text to the agent (and says how many plots it drew; `get_outputs` shows them). An agent's change to a cell shows as a diff under it (removed lines red, added green) with Keep and Undo; keeping is the default, so ignoring it keeps the change. A cell an agent deletes leaves a "Deleted by Claude" line with Undo (`.ipynb` only). The notebook scrolls to, and briefly lights up, cells the agent adds or changes; a switch in the AI pane's message box turns that off. The tools send `by` (the agent's name) with `add_cell`, `edit_cell` and `delete_cell`.
-  - *Ghost cells (2026-11-04).* With the notebook bar's "Suggest" switch on (off at first, as each suggestion runs the agent once), a cell the user ran that ends well gets a suggested next cell under it, faded, with Accept, Accept and Run, and ×. The daemon asks the AI pane's agent (Claude Code or Codex; Antigravity can't answer once from the command line, so Claude Code or Codex stands in) as its own CLI, run once with no tools and with Claude's quick model; it sees the last cells and what the cell showed. Run All asks only after the last cell, and a cell an agent ran gets none. `.ipynb` only, as it adds a cell.
+  - *Ghost cells (2026-11-04).* With the notebook bar's "Suggest" switch on (off at first, as each suggestion runs the agent once), a cell the user ran that ends well gets a suggested next cell under it, faded, with Accept, Accept and Run, and ×. The daemon asks the AI pane's agent (Claude Code or Codex) as its own CLI, run once with no tools and with Claude's quick model; it sees the last cells and what the cell showed. Run All asks only after the last cell, and a cell an agent ran gets none. `.ipynb` only, as it adds a cell.
   - *Where the user is.* Each window tells the daemon its document in front, current cell, line and selection, and which documents it has open (`set_focus`). The daemon keeps the latest place per project, also with the Mac closed. Agents read it with `get_focus` when the user says "this cell". Messages no longer carry it (Juanjose, 2026-11-12): only what the user adds with @ and # goes with a message.
   - *Who edits.* When a window has the document open, the daemon asks that window to make the edit (`add_cell` request, answered with `answer`): it brings the tab forward, inserts the cell as typing would (one ⌘Z undoes it), moves the cursor into it, saves, and runs it as the Run button does. Editing under an open editor would instead race the user's unsaved changes. When no window has it open, the daemon edits the file and the tool runs the cell in the session that last ran the document's cells, else one in the document's folder with the kernel the document asks for. The chunk ids are the app's (label, else `chunk-<n>`); the daemon finds chunks with the same rules (`crates/daemon/src/qmd.rs`, which the app uses too, with its cases in `tests/fixtures/chunks.json`).
   - *Order.* The project's place moves to each new cell, so a series of cells reads top to bottom.
 - **The app** has the Agents pane, a Terminal tab in the Console, and reloads open documents when their file changes on disk (checked every 1.5 s; unsaved changes are never replaced without asking).
-- **The chat pane (draft 18, 2026-10-12).** Claude Code shows as a chat, after Posit Assistant, while the unmodified `claude` still runs in its terminal underneath; nothing goes through the Agent SDK or Claude Code's credentials, so it stays on the allowed side of the policy above.
+- **The chat pane (draft 18, 2026-10-12).** Claude Code shows as a chat while the unmodified `claude` still runs in its terminal underneath; nothing goes through the Agent SDK or Claude Code's credentials, so it stays on the allowed side of the policy above.
   - *Reading.* Claude Code's hooks record the conversation (`chat.jsonl` next to the terminal's output): the user's messages with where they were, each tool call and its result, the reply text, and what Claude asks. The app draws it as messages, step rows that open into code, diffs and outputs (with plots), and a footer per turn. Like the terminal output, it is kept by the daemon and replayed when the app comes back.
   - *Answering.* Claude Code's `PermissionRequest` hook waits for the app's answer (`answer_terminal`), so approvals, questions (`AskUserQuestion`) and plans are cards in the chat: Allow once, for this chat, or for this project (Claude Code's own rule suggestions); question options; carry out a plan or keep planning.
   - *Trusting the folder (2026-11-04).* The first time Claude Code runs in a folder, its terminal asks whether the user trusts the files there, with "No, exit" picked. A message typed at it from the chat answered that with Enter, and the conversation ended. The app now reads the question off the terminal's screen and asks it as a card in the chat (Yes moves the pick to "Yes, I trust this folder" and presses Enter; No presses Esc), and holds messages until it is answered. Claude Code remembers the answer itself; Sandhill doesn't write its settings.
@@ -882,118 +859,25 @@ With an API key, the subscription restrictions above no longer apply, which open
   - *Approvals.* Codex's requests (a command, an edit, an MCP tool call, more access, a question) are cards; each names its step. The buttons are the ones Codex offers: once, for this chat (`acceptForSession`), or for this project (a command prefix rule Codex saves).
   - *Writing.* The app sends what the user does as commands (`tell_terminal`): a message (queued while a turn runs), stop, compact, and the model, effort and mode, which apply from the next turn. Modes (Codex's own names since 2026-11-16) map onto app-server's settings per turn: Read Only asks before leaving a read-only sandbox, Default (where it starts) writes in the project and asks for more, Approve for me lets Codex's reviewer decide, Full Access has no sandbox and never asks, Plan mode uses Codex's plan mode and then asks to carry the plan out (yes switches to Default). The model menu lists the models Codex offers, with each one's effort levels.
   - *Signing in.* When Codex needs a ChatGPT login and has none, the chat offers app-server's sign-in: in the browser (on this Mac), or with a code on any device (on a server).
-- **Native command-line mode (Juanjose, 2026-11-11).** Codex and Antigravity
-  pause and release their chat bridges before starting their native TUIs in
-  the same controlling PTY: `codex resume <thread>` and
-  `agy --conversation <id>`, with the same working directory, model,
-  approval/permission settings and Sandhill MCP configuration. Returning to
-  Chat cleanly quits the TUI (with bounded signal fallback), waits for exit,
-  resumes the bridge and imports new turns from the agent's own history API,
-  never by scraping its screen. A TUI exit also returns to Chat. The bridge
-  and TUI never drive the same conversation together. Switching has a short
-  status, and Terminal mode receives keyboard focus. Claude Code and Posit
-  Assistant keep their existing behavior.
-- **Antigravity in the chat (2026-10-25, corrected 2026-11-06).** Its bridge (`sandhilld agy-chat`) runs the official `agy` in headless mode for each message: one user NDJSON message on stdin, agy's NDJSON events turned into the same conversation entries as the other agents', and `--conversation` to go on (also after a restart). Both input and output formats must be selected; output formatting alone left agy trying to open its interactive TUI. It is unofficial in that Google hasn't said this use is fine; see "Google AI" above.
-  - *Steps.* Tool steps show as agy names them, except commands (`run_command`, shown as Bash), new files (`write_to_file`, shown as Write) and Sandhill's MCP tools. The reply streams from agy's text pieces.
-  - *Modes.* Headless agy can't stop to ask. Since 2026-11-16 the menu has agy's own five: Default (it edits files in the project, and turns down what it would have asked about, commands by default; the step shows as failed and the chat says to switch modes or allow it in agy's settings), Accept edits (`--mode accept-edits`), Auto (`--mode auto`), Plan (`--mode plan`, then the plan is put to the user as Claude Code's is; yes switches to Default and carries it out) and Skip permissions (`--dangerously-skip-permissions`).
-  - *Models (updated 2026-11-08).* The menu reads `agy models`, defaults new
-    conversations to its first returned actual ID, and groups returned sibling
-    effort variants into one row. A Gemini Flash Low/Medium/High slider selects
-    its exact `-low`/`-medium`/`-high` ID and sends no contradictory separate
-    `--effort`. Nonvariant models retain CLI effort behavior. Explicit selections,
-    raw favorite IDs and existing conversations survive background refresh;
-    browsing another provider is not a selection. Stop sends agy SIGINT, then
-    SIGKILL after 3 seconds.
-  - *Signing in.* agy signs in on its own: when it isn't, the chat shows its error and says to run `agy` once in a terminal on that machine. Plan usage isn't shown, as agy doesn't report it.
-  - *Verified 2026-11-06.* The integration test (`tests/antigravity.rs`) uses a strict CLI stand-in, Sandhill's real MCP server and Python kernel, including reply, stop, resume and failure paths. The repaired bridge was also checked against official agy 1.5.2: a single authorized no-tool prompt returned `OK` and ended idle; a locally invalid model produced a visible chat error without a model request.
-- **OpenScience in the chat (Juanjose, 2026-11-11).** Run the unmodified
-  `openscience acp` on the daemon's machine through the generic
-  `sandhilld acp-chat` bridge, kept alive by the existing terminal holder.
-  This integration is chat only, with no native command-line mode.
-  Process-local `OPENSCIENCE_CONFIG_CONTENT` denies its built-in `python`
-  and `r` tools and adds an absolute instructions-file path under that
-  terminal's own state directory, not a project or user configuration file.
-  The instructions direct analysis code to Sandhill's live kernels through
-  its MCP tools, retaining the existing document/Console routing.
-  OpenScience 2.0 ignores MCP servers passed through ACP and runs local MCP
-  servers in a sandbox without sockets, so the bridge serves Sandhill's
-  tools over loopback HTTP with a per-conversation bearer token and names
-  that endpoint in the injected configuration; leave the user's OpenScience
-  configuration and login files alone.
-  OpenScience governs its own tools and approval options. Sandhill's
-  Restricted/Ask/Plan guards independently govern Sandhill MCP operations;
-  these guards and the instructions do not sandbox OpenScience's shell.
-  Replies, thoughts, tool steps and plans use the shared chat journal, and
-  approval cards preserve exactly the option IDs and labels ACP supplies.
-  Resume with `session/load` and replay OpenScience's own history, without
-  scraping terminal output. Models and variants come from its configured
-  model list and live ACP session model state; model changes use ACP's
-  supported `session/set_model` extension. Map native modes only from the
-  advertised available modes, not assumed OpenCode names. Show no
-  subscription quota. A remote machine needs its own installed and signed-in
-  CLI. These protocol details were researched from
-  [OpenScience's ACP source](https://github.com/synthetic-sciences/openscience/blob/8e3341a5a4d14541623305bb8e602a4fc265ff49/backend/cli/src/acp/agent.ts),
-  [configuration merge](https://github.com/synthetic-sciences/openscience/blob/8e3341a5a4d14541623305bb8e602a4fc265ff49/backend/cli/src/config/config.ts)
-  and [instruction loading](https://github.com/synthetic-sciences/openscience/blob/8e3341a5a4d14541623305bb8e602a4fc265ff49/backend/cli/src/session/instruction.ts).
-  *Verified 2026-11-11* with openscience 2.0.153 and Juanjose's ChatGPT (Codex)
-  sign-in (`openai-codex/gpt-5.6-luna`): the agent listed sessions, asked
-  for `run_code` through a chat approval card, ran it in the live Python
-  session (Console "run by OpenScience", Variables updated) and answered 42.
-  OpenScience's "Ask always" project mode asks even for read-only tools.
-- **Oh My Pi in the chat and command line (Juanjose, 2026-11-12; plan in
-  [design/done/pi-omp-plan.md](design/done/pi-omp-plan.md)).** Run the unmodified
-  `omp acp` through the same `sandhilld acp-chat` bridge. Sandhill's tools
-  reach it from the bridge's loopback HTTP MCP server, named in the ACP
-  session request (omp 18 accepts `http` servers there), so no omp file is
-  edited. A per-run `PI_CONFIG_FILES` overlay in the terminal's state
-  directory sets `tools.approvalMode: always-ask`, so omp asks before steps
-  that write or run (its own default approves everything); Full access and
-  Edit mode answer those requests in the bridge, the rest become chat
-  approval cards. omp has no system prompt over ACP, so a new session's
-  first message carries Sandhill's instructions. Models and thinking effort
-  come from omp's `configOptions` (model and `thought_level` selects, set
-  with `session/set_config_option`; omp has no `session/set_model`); before
-  a conversation, `omp models --json` with its default model role
-  (`modelRoles.default`, which may carry `:effort`) and
-  `defaultThinkingLevel`. Same-named models from several providers are told
-  apart by provider. Resume uses `session/load`. Command-line mode quits
-  `omp acp` (one process owns a session) and runs `omp --resume ID` in the
-  terminal, with `--approval-mode` from Sandhill's mode, the instructions
-  and a per-run extension (`omp -e`) offering Sandhill's tools from the
-  same loopback server, since omp's TUI reads MCP servers only from its
-  `mcp.json` files; back in the chat the bridge loads the session again,
-  importing what was said there. Show no quota. Logo: the official mark
-  from the oh-my-pi repository (MIT). *Checked 2026-11-12* against omp
-  18.18.9 without a model turn: initialize, `session/new` with Sandhill's
-  HTTP MCP server (omp connected and listed tools), `session/load`,
-  config-option model/thinking changes, `set_mode`, the approval overlay,
-  and the TUI extension's tools reaching a local stand-in model endpoint.
-  `tests/omp.rs` repeats the protocol checks with the real `omp` in a
-  temporary HOME (skipped without it); `tests/omp_native.rs` drives a
-  stand-in through a chat turn, a Full-access approval and the handoff to
-  the command line and back. A real chat turn, approval card, Sandhill tool
-  call and the real TUI handoff still need checking natively.
-- **pi in the chat and command line (Juanjose, 2026-11-12, option A of the
-  plan).** pi has no ACP; `sandhilld pi-chat` drives `pi --mode rpc` and
-  turns its events into the same chat entries, with pi's model list
-  (`pi --list-models`) and thinking levels, resume by session, approvals and
-  Sandhill's tools through a per-run pi extension (no `~/.pi` file is
-  edited), and pi's own screen (`pi --session ID`) in command-line mode.
-  Show no quota. Logo: pi.dev's mark (MIT).
-- **Posit Assistant in its own screen (Juanjose, 2026-11-06).** Posit Assistant is the fourth agent: its terminal app, `pa` (install with `curl -fsSL https://assistant.posit.co/builds/install-tui.sh | bash`), runs in the AI pane as its own screen, not as a chat. What was looked at first: `pa` has no protocol for editors and no machine-readable output (its one-shot mode prints text), and no way to open its web interface on its own; the RStudio and Positron versions get theirs from Posit's own extension, which is under Posit's licence (an EULA), so Sandhill doesn't take it apart.
-  - *Sandhill's tools.* `pa` reads administrator defaults from `POSIT_ASSISTANT_SETTINGS_DEFAULT`, below the user's own settings, so Sandhill adds its MCP server there (`{"mcpServers": {"sandhill": {"type": "local", "command": [sandhilld, …, "mcp"]}}}`) and leaves `~/.posit/assistant/settings.json` alone. Defaults the daemon's environment already sets are kept. `pa` passes its environment to the server, so the server finds the conversation's terminal, and the Console marks its runs "Posit Assistant". Checked against `pa` 0.1.0: it connected and ran `list_sessions`.
-  - *The first message.* `pa` with a message answers once and quits, so the daemon starts it bare and the app types the message (with what was added with @ and #, written out as the daemon tells the other agents) once the screen shows its empty box ("Enter a prompt") and isn't asking whether to trust the folder: keys typed then would answer that question. It goes as one paste, then Enter 300 ms later (`pa` dropped an Enter that came 60 ms after the paste). Messages from Fix and Explain go the same way.
-  - *What the pane shows.* No chat and no chat/terminal switch; the message box shows only for a new conversation. Its provider picker remains available to switch agents (2026-11-08), but Sandhill's model, effort, mode, web and context controls stay hidden because `pa` has its own menus. An ended conversation offers "Start a new conversation", as `pa`'s screen has no way to resume one from the command line. Its icon is the black mark from Juanjose's Posit Assistant reference image.
-  - *Tested with a stand-in.* `tests/posit.rs` drives a stand-in that reads the defaults as `pa` does and adds a cell through Sandhill's real MCP server and a real Python kernel; the real `pa` needs a model provider's sign-in.
+- **Native command-line mode (Juanjose, 2026-11-11).** The Codex bridge
+  releases its thread before starting `codex resume <thread>` in the same
+  terminal. Returning to Chat waits for the native CLI to exit, resumes the
+  bridge and imports new turns from Codex's history. An exit from the native
+  CLI also returns to Chat.
+- **Agent removal (Juanjose, 2026-11-27).** Current support and what happens
+  to saved conversations are recorded in the [agent decisions](decisions/agents.md#the-agents).
 - **The message box (drafts 30–35, 2026-10-25).** What goes with each message is chosen in the box and reaches the agent the same way for both agents: the app writes the choices into the conversation's report (`agent.json`, through a `set` command), and the prompt hook (Claude Code) or the bridge (Codex) reads them when the message is sent and adds a few lines to it.
   - *@ picks.* Typing @ lists the project's files (`list_files`), the front document's chunks, the sessions' variables and the recent plots. A pick is a chip; pasted, dropped and attached files are saved in `.sandhill/attachments/` and become chips too, as do plots (saved as images there so the agent can read them). The chips go with the next message only.
   - *The file the agent works in.* Conversations are about the whole project, not one file (Juanjose's call, 2026-10-31; until then a chip by the model followed the front document or was pinned to one). Each message works in the first document it names with @, and `add_cell` writes there; a file counts for the message that names it only, and with none named `add_cell` runs the code in the Console (Juanjose's call, 2026-11-01). Once a notebook is named, # picks one of its cells by number. The message records which file it was, so a long turn keeps writing in the file it started in. The box shows no @ of its own: typing @ opens the menu.
-  - *Models before the first message.* A new conversation's model menu shows each driven agent's real list before anything is sent, never by spending a model turn: the daemon's `agent_models` asks a short-lived `codex app-server` (`model/list`), runs `agy models`, `openscience models --flat`, `omp models --json` (with `omp config get` for its default model and thinking level) or `pi --list-models`. Once a conversation runs, its own list replaces it.
+  - *Models before the first message.* Sandhill supplies Claude Code's
+    list and asks a short-lived `codex app-server` for Codex's via `model/list`.
+    A running Codex conversation's list replaces the initial list.
   - *Web.* No switch since 2026-11-16: each agent keeps its own web-search default (the globe only ever stopped Claude Code; the others were only asked). The eye that stopped the app sending where the user is went when messages stopped carrying it (2026-11-12).
-  - *"/" commands and skills (2026-11-16).* The daemon's `agent_commands {kind, cwd}` returns `{kind, name, description, path?, prompt?}` items ending with enabled skills installed through Sandhill. Claude Code's come from the project's and the user's `.claude/commands/**/*.md` and `.claude/skills/*/SKILL.md` (project names win) plus `init`, `review` and `security-review`; Antigravity's from the project's `.agents/skills` and `~/.gemini/config/skills` (the roots the installed `agy` names); scans skip symlinks and unreadable files and are bounded (eight levels, 2,048 entries per root, 64 KiB per file). Codex is asked with `skills/list`, pi with `get_commands` (no session saved); each probe stops within five seconds, and a failure still lists skills installed through Sandhill. OpenScience and Oh My Pi put their ACP commands in the conversation's report. A Codex skill chip goes as app-server's `{type: "skill", name, path}` input, never in the refs text.
+  - *"/" commands and skills (2026-11-16).* The daemon's `agent_commands {kind, cwd}` returns
+    metadata from Claude Code's project and user commands and skills or Codex's
+    `skills/list`, followed by the skills installed through Sandhill. A Codex skill chip
+    goes as app-server's `{type: "skill", name, path}` input.
   - *Models.* The model menu has a tab per agent and a favourites tab (starred models, kept per Mac), with ⌥1–9 to pick. Once a conversation has started, the other agents' tabs are dimmed: a conversation can't change agent.
-- **Next:** the context breakdown. OpenScience and Oh My Pi use the
-  generic ACP bridge; pi has its own RPC bridge.
 
 **gpui-ai assessment (2026-11-06, not adopted).**
 [`gpui-ai` 0.8.0](https://github.com/labcoder/gpui-ai/tree/8a2cbf8b639f207de5b4b1a84cd98299050c1a6a)
@@ -1001,8 +885,7 @@ is an MIT-licensed, controlled UI component library, not an agent runtime.
 It provides streamed Markdown, tool/approval cards, a virtualized chat and
 a prompt bar; the host owns requests, storage and long-lived state. It can
 therefore render Sandhill's existing daemon events without replacing its
-CLI bridges, remote protocol or journal. It does not turn `pa`'s terminal
-screen into a structured chat or expose Posit's embedded web interface.
+CLI bridges, remote protocol or journal.
 It is not a drop-in dependency: that revision targets `gpui-component` and
 `gpui-base` 0.6, while Sandhill now uses GPUI Kit 0.9.0 with `gpui-fast`.
 The supplied `ChatMessage` model has no custom element slot for Sandhill's
@@ -1130,7 +1013,7 @@ my-analysis/
 
 - `project.toml` holds only settings a collaborator should share: the R and Python interpreters (or "detect"), the working-directory rule, and env files to load.
 - Personal state (open tabs, pane layout, recent commands) is **not** written into the folder. The daemon keeps it in its own state directory, keyed by the project path. RStudio puts this in `.Rproj.user/`, which people then have to gitignore; we avoid that.
-- *Agent conversations are the exception (decided 2026-10-28).* Juanjose wants a project's chat history bound to the project, so a folder on a portable drive or a synced copy opened on another Mac shows its conversations and goes on with them. They are saved in `.sandhill/agents/`, which git ignores by default (repositories can be public, and chats hold pieces of data, paths and sometimes tokens). Project settings has "Chat history: Kept with the project" (default) or "Kept on this machine only"; switching moves them. Each agent keeps its own copy of a conversation in the home folder (`~/.claude/projects/<path>`, `~/.codex/sessions`), so the folder also carries that copy and Sandhill puts it back before the agent resumes; checked with Claude Code moved to a path with a space, which went on with what it was told. Where Antigravity keeps its conversations isn't known, so on another machine it starts afresh with the chat to read, as any agent does without its copy. Logins never move. Removing a conversation on one Mac removes it on the others too (2026-10-29): the folder keeps a small note that it was removed, without its title or chat, so a Mac that still has it removes it rather than copying it back; one still running elsewhere wins and comes back. Not done: Codex wasn't checked with a real login; the terminal's raw output stays on the machine; a window shows a conversation removed elsewhere until it reconnects. Protocol: docs/protocol.md, "Conversations kept with the project".
+- *Agent conversations are the exception (decided 2026-10-28).* Juanjose wants a project's chat history bound to the project, so a folder on a portable drive or a synced copy opened on another Mac shows its conversations and goes on with them. They are saved in `.sandhill/agents/`, which git ignores by default (repositories can be public, and chats hold pieces of data, paths and sometimes tokens). Project settings has "Chat history: Kept with the project" (default) or "Kept on this machine only"; switching moves them. Each agent keeps its own copy of a conversation in the home folder (`~/.claude/projects/<path>`, `~/.codex/sessions`), so the folder also carries that copy and Sandhill puts it back before the agent resumes; checked with Claude Code moved to a path with a space, which went on with what it was told. Logins never move. Removing a conversation on one Mac removes it on the others too (2026-10-29): the folder keeps a small note that it was removed, without its title or chat, so a Mac that still has it removes it rather than copying it back; one still running elsewhere wins and comes back. Not done: Codex wasn't checked with a real login; the terminal's raw output stays on the machine; a window shows a conversation removed elsewhere until it reconnects. Protocol: docs/protocol.md, "Conversations kept with the project".
 - Any folder can be opened as a project. `.sandhill/` is created only when you first change a project setting, so opening a colleague's repo leaves no trace.
 
 **What it does.**

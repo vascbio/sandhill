@@ -146,9 +146,9 @@ there, and the project window works as it does on the Mac.
 
 ## Removing Sandhill by hand
 
-The easy way is **Uninstall Sandhill** on Welcome's **On This Computer**
-page: it removes everything Sandhill put on your Mac, and on the servers
-you tick, and lets you tick what it installed into your own R and Python.
+Open **Uninstall Sandhill** on Welcome's **On This Computer** page to
+review what it can remove from your Mac and the servers you tick. You
+can choose whether to remove packages it installed into your own R and Python.
 
 If Sandhill was only dragged to the Trash, a few things stay behind. To
 remove them yourself:
@@ -168,9 +168,7 @@ remove them yourself:
    - `~/Library/WebKit/dev.sandhill.ide`
    - `~/Library/HTTPStorages/dev.sandhill.ide`, and any file next to it
      whose name starts the same way
-4. Open **Keychain Access**, search for `dev.sandhill.agent-account` and
-   delete that item.
-5. On each server you used, delete `~/.sandhill` (for example,
+4. On each server you used, delete `~/.sandhill` (for example,
    `ssh yourserver rm -rf ~/.sandhill`).
 
 Your projects, data and results are never inside these places, so they
@@ -232,8 +230,7 @@ version 3 or (at your option) any later version; see [LICENSE](LICENSE). You
 may use, change and share it, and a changed version you share must be under
 the same license, with its source code.
 
-Sandhill is not affiliated with Posit; Positron and Posit Assistant are
-Posit's products.
+Positron is a product of Posit. Sandhill is independent of Posit.
 
 The libraries Sandhill builds on keep their own licenses (MIT, Apache-2.0
 and similar).
@@ -242,6 +239,3 @@ Lucide and Developer Icons under their upstream MIT/ISC licenses; see the
 [icon attribution notices](docs/design/ui/icons/vendor/NOTICE.txt) and
 [source mapping](docs/design/ui/icons/MAPPING.md). Vendor trademarks remain
 their owners' property.
-The Posit Assistant and Antigravity marks in this repository come from
-user-supplied references; the app leaves them out until their owners allow
-them.

@@ -27,7 +27,7 @@ like PR and CI.
 - `docs/design/bioinfo-ide-framework.md`: the original design for the whole
   IDE: goals, server and kernels, Projects, panes.
 - `docs/design/agents-v2-plan.md`: the AI agents plan (chat pane, Claude
-  Code and Codex, @ and # mentions), modeled on Posit Assistant.
+  Code and Codex, @ and # mentions).
 - `docs/design/gpui-plan.md`: the plan for the move to GPUI.
 - `docs/design/done/nsh-rewrite-plan.md`: the rewrite of the Mac app on nsh,
   switched over on 2026-11-26.

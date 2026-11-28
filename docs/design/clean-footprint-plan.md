@@ -154,11 +154,8 @@ command shown before it runs:
 - Codex: `npm install -g @openai/codex`, or `brew install --cask codex`
   when Homebrew is there.
 
-Each install Sandhill makes is recorded. Sandhill never writes into an
-agent's own settings to connect to it; where an agent can only be
-connected through its settings file (Antigravity's
-`~/.gemini/config/mcp_config.json` today), Sandhill asks first, records
-the entry, and removes exactly that entry when uninstalled.
+Each install Sandhill makes is recorded. Both agents receive Sandhill's
+tools per run.
 
 ## 6. Sandhill's own files: one folder
 
@@ -175,8 +172,7 @@ The places the operating system forces stay few, fixed and listed:
   goes in `~/Library/LaunchAgents` or `~/.config/systemd/user` (Juanjose,
   2026-11-20, below);
 - the folders macOS makes for every app, named by Sandhill's app id
-  (WebKit data, HTTP storage, caches, saved window state, preferences);
-- one Keychain entry for Sandhill's own accounts' API key.
+  (WebKit data, HTTP storage, caches, saved window state, preferences).
 
 ### Step 6 in detail (approved by Juanjose 2026-11-20, without the login item)
 
@@ -193,13 +189,9 @@ What Sandhill writes today (from the code, 2026-11-20):
 | `~/Library/Caches/Sandhill/media` (Linux: `~/.cache/sandhill/media`) | Preview cache | `~/.sandhill/cache/media` |
 | `~/.sandhill/environment` | Sandhill's own R and Python (step 2) | stays |
 
-What stays outside, because the system decides: the Keychain item
-`dev.sandhill.agent-account` (an API key Sandhill keeps for its own
-accounts, so it isn't in a plain file), macOS's folders for the app id
-`dev.sandhill.ide` (WebKit, HTTP storage, saved window state,
-preferences), a socket folder in `/tmp` when the normal path is too long
-(the system empties it), and the Antigravity connection entry Sandhill
-writes only when asked. Step 7 lists and removes them.
+What stays outside: macOS's folders for the app id `dev.sandhill.ide`
+(WebKit, HTTP storage, saved window state, preferences), and a temporary
+socket folder when the normal path is too long.
 
 **No login item is needed.** The code shows Sandhill writes no file in
 `~/Library/LaunchAgents` and no systemd unit today: the app starts the
@@ -248,7 +240,8 @@ for the new server layout; the app's move of its settings.
   any time, not only when leaving.
 - **Manage → Uninstall Sandhill**, asked in its card:
   - always removed: the Sandhill folder (with its own R and Python), the
-    forced places of section 6, the agent settings entries Sandhill added;
+    places of section 6 and the empty shared folders Sandhill created
+    for agent accounts;
   - listed with ticks, all ticked: what Sandhill installed into the
     user's own R and Python (section 2) (Juanjose, 2026-11-20);
   - listed with ticks, none ticked: the agents Sandhill installed, removed

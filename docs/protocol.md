@@ -96,11 +96,11 @@ Responses can arrive out of order; match them by `id`.
 | `prepare_attach` | `build` | `{restart: bool}`; lifecycle-gated reuse/restart decision for `attach --start`, serialized against cleanup/uninstall |
 | `stat_files` | `paths` | `[{path, mtime_ms?, size?}]`; no `mtime_ms` when a file is missing; older daemons omit `size`, so use `read_bytes` metadata when enforcing a byte limit |
 | `list_agents` | | `[{kind, name, path?, version?, install}]` |
-| `agent_models` | `kind` | `[{id, label, default?, effort?, efforts?}]`: the models an agent offers before a message (`codex` uses `model/list`, `antigravity` uses `agy models`, `openscience` lists its configured models, `omp` uses `omp models --json` with its default model role and thinking level, `pi` uses `pi --list-models`); a live conversation's model list replaces this one; an error for an agent that isn't installed or lists its models itself |
+| `agent_models` | `kind` | `[{id, label, default?, effort?, efforts?}]`: Codex's model list before a message, from `model/list`. A live conversation's model list replaces it. Sandhill supplies Claude Code's list. |
 | `agent_accounts` | | Read-only CLI-reported account identity and timestamped quota windows; never starts a conversation or extracts authentication tokens |
 | `agent_accounts_query` | `kinds: [string]`, `force?` | Same account shape, only selected providers; empty selection queries none, force bypasses pre-request cached values while concurrent queries share work |
 | `list_agent_accounts` | `refresh?` | `[AgentAccount]`: device-local runnable accounts; cached unless `refresh: true` requests official CLI identity/quota queries |
-| `add_agent_account` | `kind`, `name`, `api_key?` | `AgentAccount`; Claude/Codex get an isolated login folder, Antigravity requires a Gemini API key |
+| `add_agent_account` | `kind`, `name` | `AgentAccount` with an isolated login folder |
 | `rename_agent_account` | `id`, `name` | `AgentAccount`; added accounts only, preserving the ID and login folder |
 | `remove_agent_account` | `id` | `null`; added accounts only, refused while a running terminal uses the account |
 | `sign_in_agent_account` | `id`, `cols?`, `rows?` | `TerminalInfo` of kind `login`, running the agent's own sign-in |
@@ -195,9 +195,8 @@ Trust is kept in the daemon's journal, never in the folder; it covers the
 folders inside, and paths outside every opened project are not held back.
 Projects recorded before folder trust existed are trusted. A daemon from
 before it sends no `trusted`, which clients read as true. An agent's run in
-a trusted folder gets `SANDHILL_TRUSTED_FOLDER`; the Codex and pi bridges
-pass it on for that run only (Codex's `projects` override, pi's
-`project_trust` event), so those agents do not ask again.
+a trusted folder gets `SANDHILL_TRUSTED_FOLDER`. The Codex bridge passes it
+on through Codex's `projects` override for that run only.
 
 A project's shared settings live in `.sandhill/project.toml`, which can be
 committed. `ProjectSettings` is `{r?, python?, documents, env_files,
@@ -707,11 +706,8 @@ the diagnostic bubble over a symbol hover at the same squiggle.
 ## Terminals and agents
 
 The daemon keeps terminals: a shell (`kind` `shell`, the user's login shell)
-or a coding agent (`claude` for Claude Code, `codex` for Codex,
-`antigravity` for Antigravity's `agy`, `posit` for Posit Assistant's `pa`,
-`openscience` for OpenScience, `omp` for Oh My Pi, `pi` for pi), each
-running unmodified under a terminal
-holder on the daemon's machine.
+or a coding agent (`claude` for Claude Code, `codex` for Codex).
+Each CLI runs unmodified under a terminal holder on the daemon's machine.
 `list_agents` says which agent CLIs are installed, and how to install the
 others.
 
@@ -742,10 +738,8 @@ without a thread produces a visible chat error.
 ending it first if it still runs (an exit with `ended_ms` before the new
 `started_ms` is the old program's). Its output and conversation go on where
 they were. An agent resumes its conversation: Claude Code the session its
-hooks last reported (`agent.session_id`), Codex its thread, OpenScience,
-Oh My Pi and pi their session (`agent.thread`); of the old `agent` report,
-only those stay (and the
-guard, below, of the mode it starts in). `options`
+hooks last reported (`agent.session_id`) and Codex its thread
+(`agent.thread`). `options`
 replace the ones it started with, so a Claude Code conversation can go on in
 a mode it can't switch to while running, such as `full`. `prompt` is a
 message to go on with.
@@ -755,16 +749,15 @@ the agent's default login. To switch accounts, wait for the current turn to
 finish or ask the user to stop it, then call `restart_terminal` with the
 replacement options and account ID. This is always a user action, never
 automatic quota rotation. The terminal ID, retained output and conversation
-stay the same. Claude resumes its session, Codex its thread, and Antigravity
-its conversation. An account change writes a journaled chat entry of kind
+stay the same. Claude Code resumes its session and Codex resumes its
+thread. An account change writes a journaled chat entry of kind
 `account`, displayed as "Switched to <account>", so reconnecting clients
 replay the same divider.
 
 The daemon stops a resumable agent after 30 minutes with no input, output
 or agent report, only while its reported state is `idle`. Busy agents and
-agents waiting for an answer are never stopped this way. Shells, jobs,
-Posit Assistant (which cannot resume), and agents without a reported
-`session_id` (Claude Code) or `thread` (other agents) are excluded.
+agents waiting for an answer are never stopped this way. This requires
+a reported `session_id` for Claude Code or a reported `thread` for Codex.
 The stop uses the same gentle hang-up as `stop_terminal`, keeps the
 conversation, and sends the usual terminal exit to followers with
 `exit.idle: true`. This flag is omitted when false, including manual stops.
@@ -828,7 +821,7 @@ for all of it), then each new entry, as terminal messages with `chat`:
 - `text {turn, message, index, text, final}`: part of a reply.
 - `step {turn, id, tool, input}`, then `step_done {turn, id, output, ms}` or
   `step_failed {turn, id, error, interrupted}`.
-- `ask {turn, id, tool, input, remember?, scopes?, step?, options?}`: the agent waits
+- `ask {turn, id, tool, input, remember?, scopes?, step?}`: the agent waits
   for permission, or for answers to `AskUserQuestion`, until an
   `answered {id, answer}` entry. `remember` is what allowing it for the chat
   or the project would also allow from then on (`Bash(npm test:*)`,
@@ -836,10 +829,6 @@ for all of it), then each new entry, as terminal messages with `chat`:
   allowed for, when not both. `step` is the id of the step it is about, when
   the agent says (Codex); otherwise it is the latest step of that tool with
   the same input.
-  `options`, when supplied, is the agent's explicit permission choices:
-  `[{optionId, name, kind}]`, with ACP kinds `allow_once`, `allow_always`,
-  `reject_once` or `reject_always`. Preserve the IDs, labels and order;
-  do not substitute Sandhill's usual once/chat/project buttons.
 - `stop {turn}`, and `session {source, model?}` when a session starts,
   resumes, is cleared or compacted.
 - `error {turn?, text}`: something went wrong, such as a turn Codex couldn't
@@ -853,8 +842,6 @@ for all of it), then each new entry, as terminal messages with `chat`:
 
 `answer_terminal` answers an `ask`: `answer` is `{behavior: "allow" |
 "deny", scope?: "once" | "chat" | "project", answers?: {question: answer}}`.
-For an `ask` with explicit `options`, send `{option_id: "<optionId>"}` instead;
-the selected ID must be one of the offered options.
 
 The Restricted and Ask modes (`permission` `restricted` and `ask`) are
 Sandhill's own: `agent.guard` says which is on. It is set from the mode an
@@ -903,181 +890,23 @@ Undo leaves usage to the next Codex token-usage notification rather than
 estimating a replacement.
 
 
-Antigravity runs the same way, with its own bridge, `sandhilld agy-chat`,
-which runs `agy` in its headless mode once per message and goes on with
-agy's conversation. It takes `say`, `interrupt` and `set` (permission
-`supervised`, `full` or `plan`), and reports `thread` (agy's conversation
-id, from the message's first `init` event on), `permission` and `models` as
-Codex's bridge does. Its steps take the shapes above for commands (`Bash`),
-new files (`Write`) and Sandhill's tools; agy's other tools keep agy's names
-and parameters. Headless `agy` runs in a
-session of its own, without the conversation's terminal as its controlling
-terminal (over SSH, Linux `agy` otherwise probes that terminal and, from a
-background process group, is stopped by `SIGTTOU`). A message whose `agy`
-prints no event within 30 seconds is stopped and fails with an `error`
-entry quoting what it printed on stderr.
+The Codex bridge accepts `{kind: "view", mode: "terminal" | "chat"}`.
+Terminal mode hands the existing terminal to the unmodified native CLI
+(`codex resume <thread>`) with the same working directory, model,
+permission settings and Sandhill MCP configuration. The bridge releases
+the thread first. Chat commands received during the handoff wait until
+Chat mode resumes. `terminal_input` reaches the native interface directly.
+Returning to Chat requests the native CLI's exit, waits for it to finish,
+then resumes the same thread and imports new turns from Codex's history
+API. A native CLI exit also returns to Chat.
 
-Both bridges also accept `{kind: "view", mode: "terminal" | "chat"}`.
-Terminal mode hands the existing controlling PTY to the unmodified native
-CLI (`codex resume <thread>` or `agy --conversation <thread>`), retaining
-the conversation's working directory, model, permission settings and Sandhill
-MCP configuration. The bridge releases the conversation before starting the
-native CLI; chat commands received during this handoff wait until Chat mode
-resumes. `terminal_input` then reaches the native interface directly.
-Returning to Chat requests the native CLI's exit, with signals as a bounded
-fallback, waits for it to finish, then resumes the same conversation and
-imports new turns from the agent's history API, never from terminal output.
-A native CLI exit also returns to Chat. Neither agent drives the conversation
-concurrently with its bridge. Claude Code and Posit Assistant are unchanged.
-Before any message has started an agy conversation, Terminal mode first
-starts one by running headless `agy` with no message, which names it in its
-`init` event without a model turn. A failed agy handoff is reported once,
-as `agent.view_error` in the report that returns `view_mode` to `chat`
-(every other agy report has `view_error: null`); clients show it as a
-dismissible notice rather than a conversation entry.
+The bridge reports `agent.view_mode`: `switching_terminal`, `terminal`,
+`switching_chat` or `chat`. Clients give the terminal keyboard focus in
+Terminal mode and withhold the composer until the bridge resumes.
+`agent.thread` stays the same across both modes.
 
-The bridges report `agent.view_mode`: `switching_terminal`, `terminal`,
-`switching_chat` or `chat`. Clients display the switching states briefly,
-give the terminal keyboard focus in Terminal mode and withhold the chat
-composer until the bridge has resumed. `agent.thread` remains the native
-conversation ID across both modes. No new wire call is required.
-
-OpenScience is chat only. `start_terminal` with kind `openscience` starts
-the generic bridge:
-
-```text
-sandhilld --socket SOCKET acp-chat --agent openscience --program PATH --project PROJECT --options JSON [--prompt TEXT] [--session ID]
-```
-
-The bridge runs `PATH acp` in the project's directory and speaks ACP v1
-JSON-RPC over newline-delimited JSON on stdio. It writes the same journaled
-chat events and agent reports as the other bridges. `agent.thread` is the
-ACP session ID, `models` uses Sandhill's normal `{id, label, ...}` entries,
-`status.model` and `status.model_id` report the selected model, and
-`permission` and `state` retain their existing meanings. `view_mode` is
-always `chat`; there is no chat/terminal switch for OpenScience.
-`tell_terminal` accepts `say`, `interrupt` and `set` for the model and
-permission choices. Interrupt sends ACP `session/cancel`.
-
-After `initialize`, create with `session/new` or resume with `session/load`,
-passing `cwd` and an empty `mcpServers`. OpenScience 2.0 offers MCP tools only
-from servers in its own configuration (servers added through ACP are filtered
-out), and it starts local MCP servers in a Seatbelt/bubblewrap sandbox that
-denies every socket, so a stdio `sandhilld mcp` could not reach the daemon.
-The bridge therefore serves Sandhill's tools itself, as MCP Streamable HTTP
-on `http://127.0.0.1:PORT/mcp` (JSON replies only; `GET` answers 405; every
-request needs the per-conversation bearer token, otherwise 401), with the
-terminal's guards (`DIR` is the terminal's state directory). Only the child
-process receives `OPENSCIENCE_CONFIG_CONTENT`:
-
-```json
-{"permission":{"python":"deny","r":"deny","mcp":{"sandhill_list_sessions":"allow","sandhill_run_code":"ask","…":"…"}},
- "instructions":["<absolute path under DIR>"],
- "mcp":{"sandhill":{"type":"remote","url":"http://127.0.0.1:PORT/mcp","headers":{"Authorization":"Bearer TOKEN"},"oauth":false,"enabled":true}},
- "model":"<selected model, when chosen>"}
-```
-
-`permission.mcp` lets read-only Sandhill tools run and makes the rest ask in
-a supervised conversation; other permissions allow them, because Sandhill's
-own guard refuses changes in Ask mode. OpenScience's per-project access mode
-can still ask for every MCP call ("Ask always"). The instructions file
-directs code execution to Sandhill's kernels. OpenScience merges these
-settings with its configuration; Sandhill does not replace the user's files
-or read credentials. The override is not a sandbox or a promise to
-supersede administrator policy.
-
-ACP `agent_message_chunk` becomes reply `text`; `agent_thought_chunk` and
-`plan` become thought and plan step rows. `tool_call` and `tool_call_update`
-become `step` and its completion/failure events, keyed by `toolCallId`.
-Tool input retains ACP's `title`, `kind`, `locations`, `rawInput` and
-`content`; output retains returned content and raw output. Updates may be
-partial and use `pending`, `in_progress`, `completed` or `failed`.
-`session/request_permission` becomes an `ask` linked to that tool step and
-carrying the exact ACP `options`. Answering `{option_id: ID}` returns
-`{"outcome":{"outcome":"selected","optionId":"ID"}}` to ACP; cancellation
-uses ACP's cancelled outcome, not an invented permission grant.
-
-Session responses provide `models: {currentModelId, availableModels:
-[{modelId, name}]}`. Preserve the full model ID, including a returned variant
-suffix. OpenScience supports the legacy/unstable `session/set_model`
-extension with `{sessionId, modelId}`; newer versions also expose a model
-`configOptions` selector through `session/set_config_option`. Native modes
-come from `modes: {currentModeId, availableModes: [{id, name, description?}]}`;
-switch only to an advertised ID with `session/set_mode` and honor
-`current_mode_update` notifications. These are agent modes, not Sandhill's
-MCP guard modes. Do not assume `build` or `plan` is advertised, or that
-`set_mode` returns a mode update. `session/load` replays history through
-`session/update` before returning, including `user_message_chunk`, replies,
-thoughts, tools and plans; replay must not duplicate retained chat entries.
-OpenScience keeps its native session history, and the report stores its
-session ID for subsequent loads. No subscription quota is reported.
-
-The OpenScience-specific wire details above come from its
-[ACP implementation](https://github.com/synthetic-sciences/openscience/blob/8e3341a5a4d14541623305bb8e602a4fc265ff49/backend/cli/src/acp/agent.ts)
-and [stdio command](https://github.com/synthetic-sciences/openscience/blob/8e3341a5a4d14541623305bb8e602a4fc265ff49/backend/cli/src/cli/cmd/acp.ts),
-not a real model-prompt verification.
-
-Oh My Pi uses the same bridge, with chat and command line:
-
-```text
-sandhilld --socket SOCKET acp-chat --agent omp --program PATH --project PROJECT --options JSON [--prompt TEXT] [--session ID]
-```
-
-The bridge runs `PATH acp` with `PI_CONFIG_FILES` naming a per-run overlay
-(`DIR/omp-config.yml`, `tools.approvalMode: always-ask`), so omp asks before
-steps that write or run; the user's own files are not edited. Sandhill's
-loopback MCP server goes in the session request instead of a configuration:
-`mcpServers: [{"type":"http","name":"sandhill","url":"http://127.0.0.1:PORT/mcp","headers":[{"name":"Authorization","value":"Bearer TOKEN"}]}]`.
-omp has no system prompt over ACP, so a new session's first `session/prompt`
-carries Sandhill's instructions as an extra text part. Models and thinking
-effort come from the session's `configOptions` (the `model` and
-`thought_level` selects); `set` with `model` or `effort` becomes
-`session/set_config_option` with `{sessionId, configId, value}`, and
-`config_option_update` notifications refresh them. The report adds
-`status.effort`, and each model lists the current model's levels as
-`efforts`. Permission requests in Full access are answered with the first
-`allow_once` (else `allow_always`) option, edit tools likewise in Edit mode;
-the rest become `ask` entries.
-
-`tell_terminal` `{kind: "view", mode: "terminal"}` hands the conversation to
-omp's own screen in the same terminal: the bridge reports
-`switching_terminal`, cancels a running turn, ends `omp acp` (one process
-owns an omp session), and runs
-`omp --resume ID --append-system-prompt TEXT --extension DIR/omp-sandhill.js
---approval-mode MODE [--allow-home] [--model M] [--thinking LEVEL]` in the
-foreground, reporting `terminal`. The extension offers Sandhill's tools from
-the bridge's MCP server (`SANDHILL_MCP_URL`, `SANDHILL_MCP_TOKEN` in its
-environment), since omp's command line reads MCP servers only from its
-`mcp.json` files. `MODE` is `yolo` in Full access, `write` in Edit mode and
-`always-ask` otherwise. `{kind: "view", mode: "chat"}` quits it (Ctrl-C,
-then `/exit`); the bridge reports `switching_chat`, starts `omp acp` again,
-`session/load`s the session (importing the turns taken on the command line)
-and reports `chat`. Commands sent meanwhile apply afterwards.
-
-pi has no ACP. `start_terminal` with kind `pi` starts its own bridge over
-`pi --mode rpc`:
-
-```text
-sandhilld --socket SOCKET pi-chat --program PATH --project PROJECT --options JSON [--prompt TEXT] [--session ID]
-```
-
-It writes the same chat events and reports as the other bridges, with
-`agent.thread` the pi session ID. Sandhill's tools and chat-mode approvals
-come through a per-run pi extension (`pi -e`) the bridge writes into `DIR`,
-so no pi configuration file is edited. `view` commands hand the session to
-pi's own screen (`pi --session ID`) and back, as for Oh My Pi. Neither Oh
-My Pi nor pi reports subscription quota.
-
-Posit Assistant runs as `pa`'s own screen, with no bridge, chat entries or
-reports. `start_terminal` and `restart_terminal` ignore `prompt` for it (a
-prompt makes `pa` answer once and quit): the app types the first message
-into the terminal.
-
-Each agent gets Sandhill's MCP server, `sandhilld mcp --project <folder>`,
-which it starts itself (Antigravity's from its settings, as `sandhilld mcp`
-with the project in `SANDHILL_PROJECT` and the socket in `SANDHILL_SOCKET`;
-Posit Assistant's from its administrator defaults,
-`POSIT_ASSISTANT_SETTINGS_DEFAULT`). Its tools reach the user's live sessions through this
+Each agent starts Sandhill's MCP server, `sandhilld mcp --project <folder>`.
+Its tools reach the user's live sessions through this
 same protocol: `list_sessions`, `list_variables`, `run_code` and
 `get_outputs`, `get_console`, `get_plots`, `view_table`, `get_viewer`, `get_help` and
 `list_packages`; and the user's documents (below): `get_focus`, `add_cell`,
@@ -1231,8 +1060,8 @@ error. No connector is written into an agent's own settings.
 Accounts belong to the device running the daemon, not to a project or to
 the app. `AgentAccount` is
 `{id, kind, name, method, default, signed_in?, identity?, usage?}`.
-`kind` is `claude`, `codex` or `antigravity`; `method` is `login` or
-`api_key`. `signed_in` is omitted when unknown, rather than reporting a
+`kind` is `claude` or `codex` and `method` is `login`. `signed_in` is
+omitted when unknown, rather than reporting a
 failed query as signed out. `identity` is the email or name the official CLI
 reports. `usage` holds the last reading as
 `{rate_limits: {<window>: {used_percentage, resets_at?}}, observed_at_ms}`.
@@ -1272,21 +1101,10 @@ Removing an added account deletes its Sandhill-owned folder and login,
 not the shared targets or the default login. Removal fails while a running
 conversation or sign-in terminal uses that account.
 
-Antigravity's added accounts require `api_key` in `add_agent_account`.
-On macOS Sandhill keeps these in its own Keychain service,
-`dev.sandhill.agent-account`, separate from Antigravity's Google login.
-The selected key reaches only that run as `GEMINI_API_KEY`; keys are never
-command-line arguments, returned account fields, or chat entries.
-Antigravity's key authentication setting is a per-run `--settings`
-override, not an edit of the user's settings.
-
 `sign_in_agent_account` opens a terminal of kind `login` running the
 agent's own interactive sign-in with that account's environment. Clients
 display and subscribe to it as a terminal; Sandhill does not fill in,
-read or copy login tokens. API-key accounts do not need interactive
-sign-in. Signing in to Antigravity's default account changes its Google
-login for the whole device, affecting every default-account Antigravity
-conversation; clients must warn the user before offering this action.
+read or copy login tokens.
 
 Codex accounts' `usage.reset_credits` is `{available, expires_at, next_id,
 observed_at_ms}`, read from Codex's `account/rateLimits/read`
@@ -1328,8 +1146,8 @@ opened since the daemon started. `restart_terminal` first puts
 `session.jsonl` back where the agent looks (Claude Code's
 `~/.claude/projects/<the path, every character but letters and digits made
 a dash>/<session>.jsonl`, or under Codex's `~/.codex/sessions/`) and resumes
-it. Without that copy (or for Antigravity, on another machine than it ran
-on) the agent starts afresh and its first message says to read
+it. Without that copy, the agent starts afresh and its first message says
+to read
 `.sandhill/agents/<id>/earlier.md`, the chat as text. It fails while
 `conversation.json` says another machine runs the conversation.
 `close_terminal` removes the folder's copy too, all but a
@@ -1339,6 +1157,10 @@ title or chat). The other machines then remove theirs at their next copy, and
 conversation was removed on ...". One still running on another machine stays
 there and goes back to the folder, so nothing in use is lost. Logins never
 move.
+
+Older records can contain other agent kinds. History can read the saved
+`prompt` and `text` entries from these records. `restart_terminal` supports
+the two current agent kinds.
 
 ### Jobs
 

@@ -262,11 +262,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   with lines capped at about 72 characters (32 times the size; code cells
   keep the full width), and the label size in the completion and hover
   popups. Help shows its page's title once, above the page.
-  Agent marks have no background (Juanjose, 2026-11-12): OpenAI's logo for Codex
-  and Synthetic Sciences' mark for OpenScience, in the text colour; Posit's
-  mark for Posit Assistant; Oh My Pi's gradient π; Antigravity uses his
-  supplied full-colour SVG. Brand marks without a redistribution licence need
-  permission documented separately from the icon-library licenses.
+  Agent marks have no background (Juanjose, 2026-11-12). Claude Code uses
+  its logo and Codex uses OpenAI's logo in the text colour. Saved
+  conversations from removed agents use a generic mark (Juanjose,
+  2026-11-27, [agent removal](agents.md#the-agents)).
 - Motion (Juanjose, 2026-11-26, question 5; `look::motion`, one helper):
   small and quick, about 0.2 s on one soft spring with no bounce. One
   raised pill behind a strip's tabs slides to the picked tab (the pane

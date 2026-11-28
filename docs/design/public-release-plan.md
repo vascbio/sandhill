@@ -12,24 +12,20 @@ GPL-3.0-or-later) and has no releases. The version stays 0.1.0 (Juanjose,
   cannot check the app.
 - Servers: Ubuntu 24.04 is tested; the daemon ships for x86_64 and aarch64
   Linux (static musl builds); Ark needs glibc.
-- Agents: Claude Code and Codex only (the others paused, 2026-11-18).
+- Agents: Claude Code and Codex (Juanjose, 2026-11-27).
 - Open bugs: kernel shutdown sometimes fails with "kernel did not stop
   gracefully" (cause unknown, the message now says more); conversation
   titles cut at the wrong place (`title_of` in `app/src/agents/chat.rs`
   doesn't stop at a colon); occasional dropped frame scrolling a very large
   notebook; start-up memory 105 → 137 MB, not looked into.
-- Rights: the README says the Posit Assistant and Antigravity marks have
-  no public-release permission; the font author question is still open.
+- Rights: the font author question is still open.
 
 ## Steps
 1. **Green and tried.** Push the waiting test fix; CI and the Mac app
    build green. Juanjose uses the latest build for a few days.
 2. **Bugs.** Fix the conversation title bug. Find the kernel shutdown
    cause from the next failure's message, or fix it from a reproduction.
-3. **Rights.** Per Juanjose's choice below: get permission for the Posit
-   Assistant and Antigravity marks, or leave them out of the shipped app
-   (their sources stay in the repository). Settle the font author
-   question.
+3. **Rights.** Settle the font author question.
 4. **Apple signing** (if Juanjose chooses it): Juanjose joins the Apple Developer
    Program and makes a Developer ID certificate; the certificate and an
    App Store Connect API key go into GitHub secrets. The release build
@@ -52,8 +48,6 @@ GPL-3.0-or-later) and has no releases. The version stays 0.1.0 (Juanjose,
 ## Juanjose's choices (2026-11-18)
 - Apple signing: none. The release is unsigned; the README explains how
   to open it (step 4 is dropped).
-- The Posit Assistant and Antigravity marks are left out of the shipped
-  app for now; their sources stay in the repository.
 - Apple-silicon Macs only.
 - Fixed before the release: the conversation title bug and the kernel
   shutdown failure. Start-up memory and the rare dropped frame wait.
