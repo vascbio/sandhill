@@ -9,12 +9,14 @@
 //!   each state is tested without a window;
 //! - `run`: the workbench's side: the review, Start, Stop, Continue
 //!   Counting, following the count, and handing its table to Your
-//!   samples.
-//!
-//! Read quality is phase 2: its step stays in the record (the background
-//! program owns the three steps) and is not drawn until it is built.
+//!   samples;
+//! - `pipeline`: Count the reads' second way, the full pipeline
+//!   (nf-core/rnaseq) on servers (FASTQ phase 4);
+//! - `quality`: Read quality, for either way, from the background
+//!   program's measurements.
 
 pub mod pipeline;
+pub mod quality;
 pub mod run;
 pub mod view;
 pub mod words;
@@ -27,17 +29,9 @@ use sandhill_proto::{
     ReadsSample, ReadsSheet, ReadsStage,
 };
 
-/// The step not drawn in phase 1.
-pub const HIDDEN: GuidedStepId = GuidedStepId::ReadQuality;
-
 /// The analysis starts from FASTQ files.
 pub fn is_reads(analysis: &GuidedAnalysis) -> bool {
     analysis.reads.is_some()
-}
-
-/// Whether the Guide draws a step: all but Read quality, for now.
-pub fn shown(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
-    !(is_reads(analysis) && id == HIDDEN)
 }
 
 /// The counts are there: Count the reads finished, fully or with some

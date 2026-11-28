@@ -257,8 +257,8 @@ fn start_from_fastq_files_and_review_the_count() {
     assert_eq!(record["reads"]["selection"]["organism"], "human");
     assert!(made.join("data/reads.csv").is_file());
 
-    // The Guide: Your reads, then Count the reads; Read quality waits for
-    // phase 2 and isn't drawn.
+    // The Guide: Your reads, Count the reads and Read quality, then the
+    // steps that need the counts.
     app.wait_for_within("text:Not now", long).unwrap();
     app.press("text:Not now").unwrap();
     app.wait_for_within("id:guide-header", long).unwrap();
@@ -268,8 +268,8 @@ fn start_from_fastq_files_and_review_the_count() {
         .unwrap();
     app.wait_for_within("text:1 Your reads", long).unwrap();
     app.wait_for_within("text:2 Count the reads", long).unwrap();
-    app.wait_for_within("text:3 Your samples", long).unwrap();
-    assert!(!app.screen().matches("text:Read quality").unwrap());
+    app.wait_for_within("text:3 Read quality", long).unwrap();
+    app.wait_for_within("text:4 Your samples", long).unwrap();
     // A new analysis opens on Your reads, where the organism is chosen.
     app.wait_for_within("id:reads-page", long).unwrap();
     app.wait_for_within(
@@ -318,8 +318,13 @@ fn start_from_fastq_files_and_review_the_count() {
         app.press("id:reads-review-cancel").unwrap();
         app.wait_for_gone("id:reads-review", long).unwrap();
     }
-    // Your samples waits for the counts.
+    // Read quality and Your samples wait for the counts.
     app.press("id:guided-step-3").unwrap();
+    app.wait_for_within("text:Read quality shows once the reads are counted.", long)
+        .unwrap();
+    app.wait_for_within("text:Finish the earlier steps first.", long)
+        .unwrap();
+    app.press("id:guided-step-4").unwrap();
     app.wait_for_within("text:Your samples opens once the reads are counted.", long)
         .unwrap();
     app.wait_for_within("text:Finish the earlier steps first.", long)

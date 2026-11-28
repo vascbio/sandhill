@@ -1,0 +1,288 @@
+//! Read quality in each drawn state, for either way: the quick count's
+//! (two figures) and the full pipeline's (four figures, the genome
+//! measures), drawn without a window from the background program's
+//! measurements.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use sandhill_proto::{
+    GuidedOutcome, ReadsQuality, ReadsQualityCheck, ReadsQualityCheckKind, ReadsQualitySample,
+    ReadsRoute,
+};
+
+use super::{QualityActions, QualityPage, body, footer};
+
+const LIMIT: Duration = Duration::from_secs(10);
+
+const NAMES: [&str; 12] = [
+    "WT_1", "WT_2", "WT_3", "WT_4", "WT_5", "WT_6", "KO_1", "KO_2", "KO_3", "KO_4", "KO_5", "KO_6",
+];
+
+fn actions() -> QualityActions {
+    QualityActions {
+        way: Rc::new(|_| {}),
+        open_report: Rc::new(|| {}),
+        also_run: Rc::new(|| {}),
+        leave_out: Rc::new(|_| {}),
+        next: Rc::new(|| {}),
+    }
+}
+
+fn check(kind: ReadsQualityCheckKind, sample: Option<&str>, text: &str) -> ReadsQualityCheck {
+    ReadsQualityCheck {
+        kind,
+        outcome: if sample.is_some() {
+            GuidedOutcome::Warning
+        } else {
+            GuidedOutcome::Pass
+        },
+        sample: sample.map(str::to_owned),
+        text: text.into(),
+    }
+}
+
+/// The drawings' study, measured by the full pipeline: KO_3 has 23.8% of
+/// its reads on ribosomal RNA genes.
+fn pipeline_quality() -> ReadsQuality {
+    let samples = NAMES
+        .iter()
+        .enumerate()
+        .map(|(ix, name)| ReadsQualitySample {
+            sample: (*name).into(),
+            paired: true,
+            reads: Some(30_800_000 + ix as u64 * 100_000),
+            percent_kept: Some(97.8),
+            percent_aligned: Some(if *name == "KO_3" { 84.0 } else { 92.0 }),
+            library_type: Some("ISR".into()),
+            library_type_label: Some("paired-end, stranded (reverse)".into()),
+            library_type_confirmed: Some(true),
+            percent_duplicated: Some(47.0),
+            percent_ribosomal: Some(if *name == "KO_3" { 23.8 } else { 2.0 }),
+            percent_mitochondrial: Some(4.1),
+            percent_exonic: Some(87.0),
+            percent_intronic: Some(9.0),
+            percent_intergenic: Some(4.0),
+            ..Default::default()
+        })
+        .collect();
+    ReadsQuality {
+        route: ReadsRoute::Pipeline,
+        summary: "30.8 to 31.9 million read pairs per sample; 84% to 92% uniquely aligned; all paired-end, stranded (reverse).".into(),
+        samples,
+        median_reads: Some(30_800_000.0),
+        median_percent_counted: Some(92.0),
+        warning_count: 1,
+        checks: vec![
+            check(
+                ReadsQualityCheckKind::Aligned,
+                None,
+                "Share uniquely aligned: 84% to 92%, at least 70% in every sample.",
+            ),
+            check(
+                ReadsQualityCheckKind::LibraryType,
+                None,
+                "Library type: paired-end, stranded (reverse), the same in every sample, confirmed by RSeQC.",
+            ),
+            check(
+                ReadsQualityCheckKind::Intergenic,
+                None,
+                "Reads between genes: under one in five in every sample.",
+            ),
+            check(
+                ReadsQualityCheckKind::Ribosomal,
+                Some("KO_3"),
+                "KO_3: 24% of its counted reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection may not have worked well.",
+            ),
+        ],
+        table: "results/pipeline/read_quality.tsv".into(),
+        figures: Vec::new(),
+        figure_notes: Vec::new(),
+        multiqc_report: Some(sandhill_proto::PIPELINE_MULTIQC.into()),
+    }
+}
+
+/// The same study counted the quick way.
+fn quick_quality() -> ReadsQuality {
+    let mut q = pipeline_quality();
+    q.route = ReadsRoute::Quick;
+    q.summary =
+        "12 samples, 28 to 34 million read pairs each; 85% to 94% counted; all paired-end, stranded (reverse).".into();
+    for s in &mut q.samples {
+        s.percent_counted = Some(93.0);
+        s.percent_aligned = None;
+        s.percent_exonic = None;
+        s.percent_intronic = None;
+        s.percent_intergenic = None;
+        s.library_type_confirmed = None;
+    }
+    q.median_percent_counted = Some(93.0);
+    q.checks = vec![check(
+        ReadsQualityCheckKind::Counted,
+        None,
+        "Share counted: 85% to 94%, above 70% in every sample.",
+    )];
+    q.warning_count = 0;
+    q.multiqc_report = Some("results/reads/multiqc_report.html".into());
+    q
+}
+
+fn drawn(id: &str, page: QualityPage, counted: bool) -> View {
+    view()
+        .w(px(1000.0))
+        .test_id(id)
+        .child(body(page, &actions()))
+        .child(footer(counted, &actions()))
+}
+
+fn page<'a>(route: ReadsRoute, quality: Option<&'a ReadsQuality>) -> QualityPage<'a> {
+    QualityPage {
+        route,
+        quality,
+        figures: Vec::new(),
+        pills: None,
+        also_run: false,
+        leave_out: None,
+        left_out: Vec::new(),
+        wide: false,
+    }
+}
+
+#[component]
+fn States() -> impl IntoElement {
+    let full = Box::leak(Box::new(pipeline_quality()));
+    let quick = Box::leak(Box::new(quick_quality()));
+    let mut also = page(ReadsRoute::Quick, Some(quick));
+    also.also_run = true;
+    let mut both = page(ReadsRoute::Pipeline, Some(full));
+    both.pills = Some(Some("The quick count’s table stays in use.".into()));
+    let mut left = page(ReadsRoute::Pipeline, Some(full));
+    left.left_out = vec!["KO_3".into()];
+    view()
+        .child(drawn("full", page(ReadsRoute::Pipeline, Some(full)), true))
+        .child(drawn("quick", page(ReadsRoute::Quick, Some(quick)), true))
+        .child(drawn("also", also, true))
+        .child(drawn("waiting", page(ReadsRoute::Pipeline, None), false))
+        .child(drawn("waiting-quick", page(ReadsRoute::Quick, None), false))
+        .child(drawn("both", both, true))
+        .child(drawn("left", left, true))
+}
+
+fn headless<C: Component>(height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1100.0), px(height));
+    Headless::start(config).unwrap()
+}
+
+fn has(app: &Headless, query: &str) -> bool {
+    app.screen().matches(query).unwrap()
+}
+
+fn all(app: &Headless, id: &str, lines: &[&str]) {
+    for words in lines {
+        assert!(
+            has(app, &format!("id:{id} >> text:{words}")),
+            "{id}: {words}"
+        );
+    }
+}
+
+#[test]
+fn read_quality_for_both_ways() {
+    let mut app = headless::<States>(9000.0);
+    app.wait_for_within("id:full >> text:Read quality", LIMIT)
+        .unwrap();
+    all(
+        &app,
+        "full",
+        &[
+            "How each sample’s reads were trimmed, aligned and counted, from the measurements nf-core’s tools made.",
+            "30.8 to 31.9 million read pairs per sample; 84% to 92% uniquely aligned; all paired-end, stranded (reverse).",
+            "Samples",
+            "Median read pairs",
+            "30.8 M",
+            "Median aligned",
+            "92%",
+            "Warning",
+            "Share uniquely aligned: 84% to 92%, at least 70% in every sample.",
+            "Reads between genes: under one in five in every sample.",
+            "KO_3: 24% of its counted reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection may not have worked well.",
+            "Leave Out a Sample…",
+            "What to look at",
+            "the share uniquely aligned, usually above 70% for a good library on the right organism (under 50% is a warning, and under 30% the step asks whether the organism is right); reads per sample, where under a third of the median is a warning; the library type, the same in every sample; ribosomal RNA, where above 20% means the depletion or poly-A selection didn’t work well; reads between genes, where more than one in five suggests DNA in the RNA; coverage along genes, even from one end to the other in a good library. A high duplicated share is normal in RNA-seq for highly expressed genes, and never a warning by itself.",
+            "Aligned",
+            "Exons",
+            "Introns",
+            "Between genes",
+            "23.8%",
+            "87%",
+            "Open the Full Report",
+            "nf-core’s MultiQC page, with every figure the pipeline’s tools made, in the Viewer.",
+            "Ready to continue",
+        ],
+    );
+    assert!(has(&app, "id:full >> id:quality-table"));
+    assert!(!has(&app, "id:full >> id:quality-also-run"));
+    assert!(!has(
+        &app,
+        "id:full >> text:This way counts without aligning the reads, so there are no alignments to open in a genome browser."
+    ));
+    all(
+        &app,
+        "quick",
+        &[
+            "How each sample’s reads were trimmed and counted, from fastp’s and Salmon’s own measurements.",
+            "Median counted",
+            "Counted",
+            "Library type",
+            "paired-end, stranded (reverse)",
+            "the share counted, usually above 70% for a good library on the right organism; reads per sample, where under a third of the median is a warning; the library type, the same in every sample; ribosomal RNA, where above 20% means the depletion or poly-A selection didn’t work well. A high duplicated share is normal in RNA-seq for highly expressed genes, and never a warning by itself.",
+            "MultiQC’s page, with every figure fastp and Salmon made, in the Viewer.",
+            "This way counts without aligning the reads, so there are no alignments to open in a genome browser.",
+        ],
+    );
+    assert!(!has(&app, "id:quick >> text:Exons"));
+    assert!(!has(&app, "id:quick >> id:quality-also-run"));
+    // After a quick count on a server: Also Run the Full Pipeline….
+    assert!(has(
+        &app,
+        "id:also >> id:quality-also-run >> text:Also Run the Full Pipeline…"
+    ));
+    all(
+        &app,
+        "waiting",
+        &[
+            "Read quality shows once the reads are counted.",
+            "What this step makes",
+            "Read pairs per sample",
+            "Compare the size of each library and how much of it aligned.",
+            "Reads on ribosomal RNA genes",
+            "Where the reads fall",
+            "Reads in exons, in introns and between genes: many between genes suggests DNA in the RNA.",
+            "Coverage along genes",
+            "See whether reads cover genes evenly from one end to the other.",
+            "Read each sample’s reads, trimming, alignment and where its reads fall.",
+            "Finish the earlier steps first.",
+        ],
+    );
+    all(
+        &app,
+        "waiting-quick",
+        &[
+            "Compare the size of each library and how much of it was counted.",
+            "Read each sample’s reads, trimming, counting and library type.",
+        ],
+    );
+    assert!(!has(&app, "id:waiting-quick >> text:Where the reads fall"));
+    assert!(has(&app, "id:both >> id:counts-pills"));
+    all(&app, "both", &["The quick count’s table stays in use."]);
+    // A sample already left out gets no Leave Out a Sample….
+    assert!(!has(&app, "id:left >> text:Leave Out a Sample…"));
+}

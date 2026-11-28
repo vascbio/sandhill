@@ -73,7 +73,8 @@ impl Shown {
 /// What a step is for, on its line before it runs.
 fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
-        GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::ReadQuality => "",
+        GuidedStepId::Reads | GuidedStepId::CountReads => "",
+        GuidedStepId::ReadQuality => reads::quality::PURPOSE,
         GuidedStepId::Samples if single_cell => "cells, genes and conditions",
         GuidedStepId::Quality if single_cell => "which cells to keep",
         GuidedStepId::Normalise => "which genes vary, and the main differences between cells",
@@ -597,13 +598,7 @@ fn frame(s: &Shown) -> View {
     let python = sc::python::is_python(&s.analysis);
     let mut rows = Vec::new();
     let reads_lines = reads_rail(s);
-    for (ix, step) in s
-        .analysis
-        .steps
-        .iter()
-        .filter(|step| reads::shown(&s.analysis, step.id))
-        .enumerate()
-    {
+    for (ix, step) in s.analysis.steps.iter().enumerate() {
         if let Some((reads, count)) = &reads_lines
             && matches!(step.id, GuidedStepId::Reads | GuidedStepId::CountReads)
         {
@@ -827,6 +822,9 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     match step.id {
         GuidedStepId::Reads => return reads_page_body(s),
         GuidedStepId::CountReads => return count_page_body(s, step),
+        GuidedStepId::ReadQuality if reads::is_reads(&s.analysis) => {
+            return quality_page_body(s, step);
+        }
         id if reads::waits_for_counts(&s.analysis, id) => {
             return column()
                 .child(
@@ -1788,6 +1786,9 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     match step.id {
         GuidedStepId::Reads => return reads_page_footer(s),
         GuidedStepId::CountReads => return count_page_footer(s, step),
+        GuidedStepId::ReadQuality if reads::is_reads(&s.analysis) => {
+            return quality_page_footer(s);
+        }
         _ => {}
     }
     let p = gp();
@@ -2613,4 +2614,120 @@ fn count_page_footer(s: &Shown, step: &GuidedStep) -> View {
         Some(page) => reads::view::count_footer(&page, &count_actions(&s.wb)),
         None => view(),
     }
+}
+
+/// Which way's Read quality shows: the picked pill's when both counts are
+/// there, else the one in use, else the way Count the reads shows.
+fn quality_route(s: &Shown, guide: &reads::ReadsGuide) -> (reads::pipeline::Way, bool) {
+    let (_, mac) = device(s);
+    let showing = reads::pipeline::showing(&s.analysis, guide, !mac);
+    let way = if showing.two {
+        showing.way
+    } else {
+        reads::pipeline::in_use(&s.analysis).unwrap_or(showing.way)
+    };
+    (way, showing.two)
+}
+
+fn quality_actions(wb: &Workbench, report: Option<String>) -> reads::quality::QualityActions {
+    let (way, open, also, leave, next) =
+        (wb.clone(), wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    reads::quality::QualityActions {
+        way: std::rc::Rc::new(move |w| way.reads_set_way(w)),
+        open_report: std::rc::Rc::new(move || {
+            if let (Some(report), Some(project)) = (report.clone(), open.project_path()) {
+                let name = reads::words::file_name(&report).to_string();
+                crate::panes::viewer::open_html(
+                    &open,
+                    format!("{}/{report}", project.trim_end_matches('/')),
+                    name,
+                );
+            }
+        }),
+        also_run: std::rc::Rc::new(move || {
+            also.reads_set_way(reads::pipeline::Way::Pipeline);
+            also.guided_open(GuidedStepId::CountReads);
+        }),
+        leave_out: std::rc::Rc::new(move |sample| {
+            leave.update_quick(|q| q.leaving_out = Some(sample))
+        }),
+        next: std::rc::Rc::new(move || next.guided_open_next(GuidedStepId::ReadQuality)),
+    }
+}
+
+/// The measurements Read quality shows, with the step their figures are
+/// read for: the record's for the count in use, else the full pipeline's
+/// as read beside it.
+fn quality_shown(
+    s: &Shown,
+    step: &GuidedStep,
+    guide: &reads::ReadsGuide,
+    way: reads::pipeline::Way,
+) -> Option<(sandhill_proto::ReadsQuality, GuidedStep)> {
+    use reads::pipeline::Way;
+    if !reads::counted(&s.analysis) {
+        return None;
+    }
+    if reads::pipeline::in_use(&s.analysis) == Some(way) {
+        let quality =
+            serde_json::from_value::<sandhill_proto::ReadsQuality>(step.facts.clone()).ok()?;
+        return Some((quality, step.clone()));
+    }
+    let quality = guide
+        .pipeline
+        .quality
+        .clone()
+        .filter(|_| way == Way::Pipeline)?;
+    let mut shown = step.clone();
+    shown.set_figures(quality.figures.clone());
+    Some((quality, shown))
+}
+
+fn quality_page_body(s: &Shown, step: &GuidedStep) -> View {
+    use reads::pipeline::Way;
+    let guide = s.wb.guide.reads.get();
+    let (_, mac) = device(s);
+    let (way, two) = quality_route(s, &guide);
+    let shown = quality_shown(s, step, &guide, way);
+    let quality_step = super::step(&s.analysis, GuidedStepId::Quality);
+    let left_out: Vec<String> = quality_step
+        .map(|q| q.left_out.iter().map(|l| l.sample.clone()).collect())
+        .unwrap_or_default();
+    let figures = match &shown {
+        Some((_, figure_step)) => {
+            s.wb.sync_guide_figures(figure_step);
+            figure_step
+                .figures
+                .iter()
+                .map(|f| thumbnail(&s.wb, figure_step.id, f))
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    let leave_out = quality_step
+        .filter(|q| !q.left_out.is_empty() || s.q.leaving_out.is_some())
+        .map(|q| leave_out_row(s, q, s.busy()));
+    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
+    let report = shown.as_ref().and_then(|(q, _)| q.multiqc_report.clone());
+    let page = reads::quality::QualityPage {
+        route: match way {
+            Way::Pipeline => sandhill_proto::ReadsRoute::Pipeline,
+            Way::Quick => sandhill_proto::ReadsRoute::Quick,
+        },
+        quality: shown.as_ref().map(|(q, _)| q),
+        figures,
+        pills: two.then(|| pills_note(&s.analysis, &guide, way)),
+        also_run: !mac
+            && way == Way::Quick
+            && reads::counted(&s.analysis)
+            && !reads::pipeline::pipeline_started(&s.analysis, &guide),
+        leave_out,
+        left_out,
+        wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+    };
+    reads::quality::body(page, &quality_actions(&s.wb, report))
+}
+
+fn quality_page_footer(s: &Shown) -> View {
+    reads::quality::footer(reads::counted(&s.analysis), &quality_actions(&s.wb, None))
 }

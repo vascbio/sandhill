@@ -1,0 +1,499 @@
+//! Read quality, for either way of counting: the quick count's
+//! (`docs/design/fastq-bulk-plan.md`, drawn in
+//! `docs/design/ui/fastq-bulk/screens-page.html`, screen 6) and the full
+//! pipeline's (`docs/design/fastq-nfcore-plan.md`, section 6; drawn in
+//! `docs/design/ui/fastq-nfcore/screens-page.html`, screen 6, with its four
+//! figures). The numbers and checks are the background program's
+//! (`ReadsQuality`); the page is drawn from plain values, so each state is
+//! tested without a window.
+
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    GuidedOutcome, ReadsQuality, ReadsQualityCheckKind, ReadsQualitySample, ReadsRoute,
+};
+
+use super::pipeline::Way;
+use super::pipeline::view::{line_button, pills};
+use super::view::{Act, act, cell, cell_text, footer_bar, mark_line, table_box, table_row, title};
+use crate::look;
+use crate::quick::guided::view::{
+    GUIDE_PROSE, bold, column, look_at_note, plot_grid, prose, row, t, text_tile,
+};
+use crate::quick::view::{gp, line, small_button};
+use crate::welcome::widgets::Kind;
+
+/// The rail's line before Read quality has run.
+pub const PURPOSE: &str = "how well each sample’s reads were counted";
+
+pub const EXPLANATION_QUICK: &str =
+    "How each sample’s reads were trimmed and counted, from fastp’s and Salmon’s own measurements.";
+pub const EXPLANATION_PIPELINE: &str = "How each sample’s reads were trimmed, aligned and counted, from the measurements nf-core’s tools made.";
+pub const WAITING: &str = "Read quality shows once the reads are counted.";
+pub const LOOK_QUICK: &str = "the share counted, usually above 70% for a good library on the right organism; reads per sample, where under a third of the median is a warning; the library type, the same in every sample; ribosomal RNA, where above 20% means the depletion or poly-A selection didn’t work well. A high duplicated share is normal in RNA-seq for highly expressed genes, and never a warning by itself.";
+pub const LOOK_PIPELINE: &str = "the share uniquely aligned, usually above 70% for a good library on the right organism (under 50% is a warning, and under 30% the step asks whether the organism is right); reads per sample, where under a third of the median is a warning; the library type, the same in every sample; ribosomal RNA, where above 20% means the depletion or poly-A selection didn’t work well; reads between genes, where more than one in five suggests DNA in the RNA; coverage along genes, even from one end to the other in a good library. A high duplicated share is normal in RNA-seq for highly expressed genes, and never a warning by itself.";
+pub const REPORT_QUICK: &str =
+    "MultiQC’s page, with every figure fastp and Salmon made, in the Viewer.";
+pub const REPORT_PIPELINE: &str =
+    "nf-core’s MultiQC page, with every figure the pipeline’s tools made, in the Viewer.";
+pub const NO_ALIGNMENTS: &str = "This way counts without aligning the reads, so there are no alignments to open in a genome browser.";
+pub const ALSO_RUN: &str = "Also Run the Full Pipeline…";
+
+/// What Read quality shows.
+pub struct QualityPage<'a> {
+    pub route: ReadsRoute,
+    /// The measurements, once the reads are counted.
+    pub quality: Option<&'a ReadsQuality>,
+    /// The figures' thumbnails, drawn by the caller.
+    pub figures: Vec<View>,
+    /// Both counts: the Counts pills, with the line beside them.
+    pub pills: Option<Option<String>>,
+    /// Also Run the Full Pipeline… is offered: a quick count on a server,
+    /// the full pipeline not started.
+    pub also_run: bool,
+    /// The Guide's own Leave Out question and the samples left out, drawn by
+    /// the caller.
+    pub leave_out: Option<View>,
+    /// Samples already left out, which get no Leave Out button.
+    pub left_out: Vec<String>,
+    /// Results beside their notes.
+    pub wide: bool,
+}
+
+/// What Read quality's buttons do.
+#[derive(Clone)]
+pub struct QualityActions {
+    pub way: Rc<dyn Fn(Way)>,
+    pub open_report: Act,
+    pub also_run: Act,
+    /// Leave Out a Sample…, with the sample a warning names.
+    pub leave_out: Rc<dyn Fn(String)>,
+    pub next: Act,
+}
+
+fn pipeline(route: ReadsRoute) -> bool {
+    route == ReadsRoute::Pipeline
+}
+
+/// "What this step makes": two figures for the quick count, four for the
+/// full pipeline, and the table.
+fn makes(route: ReadsRoute) -> View {
+    let p = gp();
+    let item = |name: &str, detail: &str| {
+        view()
+            .flex_row()
+            .gap(px(look::GAP_6))
+            .child(view().w(px(look::icon_small())).flex_none())
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .max_w(px(GUIDE_PROSE))
+                    .child(bold(name.to_string()))
+                    .child(line(detail.to_string(), p.muted)),
+            )
+    };
+    let full = pipeline(route);
+    let mut v = view()
+        .gap(px(look::GAP_8))
+        .mt(px(look::GAP_6))
+        .test_id("quality-makes")
+        .child(
+            text("What this step makes")
+                .text_size(move || px(look::label()))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(bold("Plots"))
+        .child(item(
+            "Read pairs per sample",
+            if full {
+                "Compare the size of each library and how much of it aligned."
+            } else {
+                "Compare the size of each library and how much of it was counted."
+            },
+        ))
+        .child(item(
+            "Reads on ribosomal RNA genes",
+            "See whether a sample kept too much ribosomal RNA.",
+        ));
+    if full {
+        v = v
+            .child(item(
+                "Where the reads fall",
+                "Reads in exons, in introns and between genes: many between genes suggests DNA in the RNA.",
+            ))
+            .child(item(
+                "Coverage along genes",
+                "See whether reads cover genes evenly from one end to the other.",
+            ));
+    }
+    v.child(bold("Tables")).child(item(
+        "Read quality",
+        if full {
+            "Read each sample’s reads, trimming, alignment and where its reads fall."
+        } else {
+            "Read each sample’s reads, trimming, counting and library type."
+        },
+    ))
+}
+
+fn percent0(v: Option<f64>) -> String {
+    v.map(|v| format!("{v:.0}%")).unwrap_or_default()
+}
+
+fn percent1(v: Option<f64>) -> String {
+    v.map(|v| format!("{v:.1}%")).unwrap_or_default()
+}
+
+/// A table's column: its title, its width in rows, whether it is a number,
+/// and each sample's cell with whether it is a warning.
+struct Column {
+    title: &'static str,
+    width: f32,
+    number: bool,
+    value: fn(&ReadsQualitySample) -> (String, bool),
+}
+
+fn columns(route: ReadsRoute, paired: bool) -> Vec<Column> {
+    let reads = Column {
+        title: if paired { "Read pairs" } else { "Reads" },
+        width: 3.0,
+        number: true,
+        value: |s| {
+            (
+                s.reads.map(super::words::reads_cell).unwrap_or_default(),
+                false,
+            )
+        },
+    };
+    let kept = Column {
+        title: "Kept",
+        width: 2.4,
+        number: true,
+        value: |s| (percent1(s.percent_kept), false),
+    };
+    let duplicated = Column {
+        title: "Duplicated",
+        width: 3.2,
+        number: true,
+        value: |s| (percent0(s.percent_duplicated), false),
+    };
+    let ribosomal = Column {
+        title: "Ribosomal RNA",
+        width: 4.0,
+        number: true,
+        value: |s| {
+            (
+                percent1(s.percent_ribosomal),
+                s.percent_ribosomal.is_some_and(|v| v > 20.0),
+            )
+        },
+    };
+    let mito = Column {
+        title: "Mitochondrial",
+        width: 3.8,
+        number: true,
+        value: |s| (percent1(s.percent_mitochondrial), false),
+    };
+    if pipeline(route) {
+        vec![
+            reads,
+            kept,
+            Column {
+                title: "Aligned",
+                width: 2.6,
+                number: true,
+                value: |s| {
+                    (
+                        percent0(s.percent_aligned),
+                        s.percent_aligned.is_some_and(|v| v < 50.0),
+                    )
+                },
+            },
+            duplicated,
+            ribosomal,
+            mito,
+            Column {
+                title: "Exons",
+                width: 2.4,
+                number: true,
+                value: |s| (percent0(s.percent_exonic), false),
+            },
+            Column {
+                title: "Introns",
+                width: 2.4,
+                number: true,
+                value: |s| (percent0(s.percent_intronic), false),
+            },
+            Column {
+                title: "Between genes",
+                width: 4.0,
+                number: true,
+                value: |s| {
+                    (
+                        percent0(s.percent_intergenic),
+                        s.percent_intergenic.is_some_and(|v| v > 20.0),
+                    )
+                },
+            },
+        ]
+    } else {
+        vec![
+            reads,
+            kept,
+            Column {
+                title: "Counted",
+                width: 2.8,
+                number: true,
+                value: |s| {
+                    (
+                        percent0(s.percent_counted),
+                        s.percent_counted.is_some_and(|v| v < 50.0),
+                    )
+                },
+            },
+            Column {
+                title: "Library type",
+                width: 7.5,
+                number: false,
+                value: |s| (s.library_type_label.clone().unwrap_or_default(), false),
+            },
+            duplicated,
+            ribosomal,
+            mito,
+        ]
+    }
+}
+
+/// The per-sample table, scrolled sideways when the pane is narrow.
+fn table(quality: &ReadsQuality, route: ReadsRoute) -> View {
+    let p = gp();
+    let row_h = look::row();
+    let paired = quality.samples.iter().all(|s| s.paired);
+    let cols = columns(route, paired);
+    let name_w = row_h * 4.0;
+    let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let mut header = table_row(true, false).child(cell(name_w).child(bold_cell("Sample")));
+    for c in &cols {
+        let mut x = cell(row_h * c.width);
+        if c.number {
+            x = x.items_end();
+        }
+        header = header.child(x.child(bold_cell(c.title)));
+    }
+    let mut boxed = table_box().test_id("quality-table").child(header);
+    for (ix, s) in quality.samples.iter().enumerate() {
+        let mut r = table_row(false, ix % 2 == 1)
+            .test_id(&format!("quality-row-{ix}"))
+            .child(cell(name_w).child(cell_text(s.sample.clone())));
+        for c in &cols {
+            let (value, warn) = (c.value)(s);
+            let mut x = cell(row_h * c.width);
+            if c.number {
+                x = x.items_end();
+            }
+            let text_ = cell_text(value).tabular_nums();
+            r = r.child(x.child(if warn {
+                text_.text_color(p.warn)
+            } else {
+                text_
+            }));
+        }
+        boxed = boxed.child(r);
+    }
+    view()
+        .max_w(relative(1.0))
+        .child(scroll().horizontal().child(boxed))
+}
+
+/// The tiles under the summary.
+fn tiles(quality: &ReadsQuality, route: ReadsRoute) -> View {
+    let p = gp();
+    let paired = quality.samples.iter().all(|s| s.paired);
+    let mut r = row().gap(px(look::GAP_6)).child(text_tile(
+        "Samples",
+        quality.samples.len().to_string(),
+        p.text,
+    ));
+    if let Some(median) = quality.median_reads {
+        r = r.child(text_tile(
+            if paired {
+                "Median read pairs"
+            } else {
+                "Median reads"
+            },
+            super::words::reads_cell(median.round() as u64),
+            p.text,
+        ));
+    }
+    if let Some(median) = quality.median_percent_counted {
+        r = r.child(text_tile(
+            if pipeline(route) {
+                "Median aligned"
+            } else {
+                "Median counted"
+            },
+            format!("{median:.0}%"),
+            p.text,
+        ));
+    }
+    if quality.warning_count > 0 {
+        r = r.child(text_tile(
+            if quality.warning_count == 1 {
+                "Warning"
+            } else {
+                "Warnings"
+            },
+            quality.warning_count.to_string(),
+            p.warn,
+        ));
+    }
+    r
+}
+
+/// The checks, each a warning's Leave Out a Sample… beside it.
+fn checks(left_out: &[String], quality: &ReadsQuality, a: &QualityActions) -> View {
+    let mut list = column().gap(px(look::GAP_6));
+    for (ix, c) in quality.checks.iter().enumerate() {
+        let warning = c.outcome != GuidedOutcome::Pass;
+        list = list.child(mark_line(c.outcome, c.text.clone(), warning));
+        if warning
+            && let Some(sample) = c.sample.clone()
+            && !left_out.contains(&sample)
+            && c.kind != ReadsQualityCheckKind::LibraryType
+        {
+            let leave = a.leave_out.clone();
+            list = list.child(
+                view().child(
+                    small_button("Leave Out a Sample…", Kind::Plain, true, move || {
+                        leave(sample.clone())
+                    })
+                    .test_id(&format!("quality-leave-out-{ix}")),
+                ),
+            );
+        }
+    }
+    list
+}
+
+/// Read quality's page.
+pub fn body(page: QualityPage, a: &QualityActions) -> View {
+    let p = gp();
+    let QualityPage {
+        route,
+        quality,
+        figures,
+        pills: note,
+        also_run,
+        leave_out,
+        left_out,
+        wide,
+    } = page;
+    let full = pipeline(route);
+    let mut body = column()
+        .test_id("quality-page")
+        .child(title("Read quality"));
+    if let Some(note) = note {
+        body = body.child(pills(
+            if full { Way::Pipeline } else { Way::Quick },
+            note,
+            &a.way,
+        ));
+    }
+    body = body.child(prose(if full {
+        EXPLANATION_PIPELINE
+    } else {
+        EXPLANATION_QUICK
+    }));
+    let Some(quality) = quality else {
+        return body
+            .child(view().child(line(WAITING, p.muted).max_w(px(GUIDE_PROSE + 80.0))))
+            .child(makes(route));
+    };
+    let mut results = column()
+        .child(
+            view()
+                .child(t(quality.summary.clone()).max_w(px(GUIDE_PROSE)))
+                .test_id("quality-summary"),
+        )
+        .child(tiles(quality, route));
+    if !figures.is_empty() {
+        results = results.child(plot_grid(figures));
+    }
+    for note in &quality.figure_notes {
+        results = results.child(view().child(line(note.clone(), p.muted).max_w(px(GUIDE_PROSE))));
+    }
+    let notes = column()
+        .gap(px(look::GAP_8))
+        .child(checks(&left_out, quality, a))
+        .children(leave_out)
+        .child(look_at_note(if full { LOOK_PIPELINE } else { LOOK_QUICK }));
+    body = if wide {
+        body.child(
+            view()
+                .flex_row()
+                .w_full()
+                .items_start()
+                .gap(px(look::GAP_12))
+                .child(results.flex_1().min_w(px(0.0)))
+                .child(notes.flex_shrink_0().w(percentage(0.4))),
+        )
+    } else {
+        body.child(results).child(notes)
+    };
+    body = body.child(table(quality, route));
+    if quality.multiqc_report.is_some() {
+        body = body.child(
+            row()
+                .child(
+                    small_button(
+                        "Open the Full Report",
+                        Kind::Plain,
+                        true,
+                        act(&a.open_report),
+                    )
+                    .test_id("quality-open-report"),
+                )
+                .child(line(
+                    if full { REPORT_PIPELINE } else { REPORT_QUICK },
+                    p.muted,
+                )),
+        );
+    }
+    if !full {
+        body = body.child(if also_run {
+            line_button(
+                NO_ALIGNMENTS.into(),
+                small_button(ALSO_RUN, Kind::Plain, true, act(&a.also_run))
+                    .test_id("quality-also-run"),
+            )
+        } else {
+            view().child(line(NO_ALIGNMENTS, p.muted).max_w(px(GUIDE_PROSE + 80.0)))
+        });
+    }
+    body
+}
+
+/// Read quality's footer: Continue once the reads are counted.
+pub fn footer(counted: bool, a: &QualityActions) -> View {
+    let p = gp();
+    let next =
+        small_button("Continue", Kind::Primary, counted, act(&a.next)).test_id("guided-continue");
+    if counted {
+        footer_bar(
+            Some(("step.done", p.ok)),
+            "Ready to continue".into(),
+            vec![next],
+        )
+    } else {
+        footer_bar(
+            Some(("warning", p.warn)),
+            "Finish the earlier steps first.".into(),
+            vec![next],
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;
