@@ -294,26 +294,17 @@ def write(path, text):
     path.write_text(text)
 
 
-def normalize(path, ident, monochrome, logo, filled=False, recolor=None, strip_style=False,
-              view_box=None):
+def normalize(path, ident, monochrome, logo, filled=False, recolor=None):
     """Fit original geometry into 16px; UI masks follow the surrounding ink.
 
     Logos can use a small light backplate for dark artwork. Source maps may
-    override individual paint colours without changing vendored originals,
-    drop a source's <style> (e.g. prefers-color-scheme rules the app's
-    SVG renderer cannot follow), and crop to the mark with their own
-    viewBox when the original keeps empty margins. Prefix SVG ids so
-    gradients remain local in the mockup.
+    override individual paint colours without changing vendored originals.
+    Prefix SVG ids so gradients remain local in the mockup.
     """
     source_text = path.read_text()
     root = ET.fromstring(source_text)
-    if strip_style:
-        for parent in list(root.iter()):
-            for child in list(parent):
-                if child.tag == f"{{{NS}}}style":
-                    parent.remove(child)
     paints = {color.lower(): replacement for color, replacement in (recolor or {}).items()}
-    view = view_box or root.get("viewBox")
+    view = root.get("viewBox")
     if view:
         x, y, width, height = map(float, re.split(r"[\s,]+", view.strip()))
     else:
@@ -510,8 +501,6 @@ def main():
             source.get("backplate", source["library"] == "developer"),
             source.get("filled", False),
             source.get("recolor"),
-            source.get("strip_style", False),
-            source.get("viewBox"),
         )
         # Files and folders, and a language mark Sandhill draws itself (the
         # shell's prompt), take their family's colour in each theme.

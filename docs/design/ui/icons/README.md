@@ -1,6 +1,6 @@
 # Sandhill icons
 
-Sandhill's 188 shared interface, file, folder, language and integration icons
+Sandhill's 183 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
@@ -13,24 +13,21 @@ with lines from Lucide, and draws the title bar's three layout toggles
 (each with an "on" version, its column filled) and a filled stop in
 Lucide's style; the 2026-11-14 pane-height drawings and the old sidebar
 toggles are retired, and `stop` is the filled square
-(`../../look-refresh-plan.md`, step 27). Posit Assistant and Antigravity use Juanjose's supplied brand
-references, and Oh My Pi and pi their official MIT-licensed marks, instead of
-generic symbols. This replaces Atom Material completely.
+(`../../look-refresh-plan.md`, step 27). This replaces Atom Material.
 The title bar uses Simple Icons' Tux for Linux and Lucide's monitor on a
 stand for macOS, without using Apple's logo.
 Sandhill's crane and macOS app icon remain separate in
 [`../brand/`](../brand/README.md). Code is in SF Mono and the interface in
 the system font (2026-11-18).
 
-Open [`preview.html`](preview.html) for every icon in light and dark themes;
-[`../icon-sheet.png`](../icon-sheet.png) is a browser capture of that page.
+Open [`preview.html`](preview.html) for every current icon in light and dark themes.
 
 | Output folder | Purpose | Count |
 |---|---|---|
 | `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 119 |
 | `bio/` | File types, including bioinformatics formats | 43 |
 | `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders: one quiet folder, the emblem in its family's colour | 14 |
-| `agents/` | Agent integrations | 8 |
+| `agents/` | Claude Code, Codex and saved conversation history | 3 |
 | `lang/` | R, Python, Nextflow and shell runtimes | 4 |
 
 ## Logos kept, and their owners' terms
@@ -66,12 +63,9 @@ package, icon font or network connection is needed to rebuild the assets.
 - `system-sources.json` and `content-sources.json`: the selected upstream SVG
   for each ID, including notes for generic substitutes. `backplate` controls
   the light logo backing; `recolor` maps source paint colours to replacements
-  in fill/stroke attributes and inline styles without changing vendor originals;
-  `viewBox` crops an original with empty margins to its mark.
-- `vendor/`: 190 selected SVGs: pinned library originals, Sandhill's own
-  drawings (`vendor/sandhill/`), the supplied Antigravity and Synthetic
-  Sciences SVGs, a trace of the supplied Posit Assistant mark, and the
-  official Oh My Pi and pi marks.
+  in fill/stroke attributes and inline styles.
+- `vendor/`: pinned library originals and Sandhill's own drawings
+  (`vendor/sandhill/`).
 - `vendor/libraries.json`: repository URLs, pinned revisions and provenance.
 - Generated output: the SVG folders (file and folder icons with a
   `*.light.svg` beside each), `registry.json`, `MAPPING.md`, `preview.html`,
@@ -173,14 +167,9 @@ Developer Icons supplies the R, Python, Claude and OpenAI integration
 and runtime logos; OpenAI's logo identifies Codex. The shell's language
 mark is Sandhill's own drawing, a prompt (>_) in its document style in the
 code family's blue, in place of Bash's logo (Juanjose, 2026-11-26); it has a
-`*.light.svg` like the file icons. Agent marks are drawn
-without a background (Juanjose). Codex's OpenAI logo and OpenScience's Synthetic
-Sciences mark are one colour, drawn in the text colour so they read on light
-and dark. Posit Assistant uses Posit's blue and orange mark from posit.co,
-without the wordmark. Antigravity uses the supplied full-colour SVG
-unchanged apart from normalization. Oh My Pi uses omp.sh's gradient π without
-its dark tile; pi uses pi.dev's mark. Both are cropped to the mark.
-Lucide supplies generic symbols for unknown agents and the Nextflow runtime.
+`*.light.svg` like the file icons. Agent marks are drawn without a
+background (Juanjose). The one-colour Codex mark takes the text colour.
+Lucide supplies generic symbols for saved conversation history and Nextflow.
 Every choice is listed in [`MAPPING.md`](MAPPING.md).
 
 ## Licenses and attribution
@@ -194,8 +183,6 @@ acknowledgements are kept:
 - [`vendor/gruvbox/LICENSE`](vendor/gruvbox/LICENSE)
 - [`vendor/lucide/LICENSE`](vendor/lucide/LICENSE)
 - [`vendor/developer/LICENSE`](vendor/developer/LICENSE)
-- [`vendor/brands/oh-my-pi.LICENSE`](vendor/brands/oh-my-pi.LICENSE)
-- [`vendor/brands/pi.LICENSE`](vendor/brands/pi.LICENSE)
 - [`vendor/simple-icons/LICENSE`](vendor/simple-icons/LICENSE) and
   [`vendor/simple-icons/NOTICE.txt`](vendor/simple-icons/NOTICE.txt)
 - [`vendor/NOTICE.txt`](vendor/NOTICE.txt)
@@ -204,7 +191,3 @@ The Mac packaging workflow includes these notices in
 `Contents/Resources/licenses/icons/`. Logos may be trademarks; the upstream
 licenses do not grant trademark rights or imply the vendors endorse Sandhill.
 The crane and app icon are Sandhill's own and are not replaced.
-
-The Antigravity, Synthetic Sciences and Posit marks are not covered by the library licenses.
-No redistribution license was supplied for them; record permission or applicable
-brand-use terms before a public release. Attribution alone is not permission.

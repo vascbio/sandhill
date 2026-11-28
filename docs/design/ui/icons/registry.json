@@ -2338,77 +2338,6 @@
     "note": "OpenAI's logo identifies the Codex integration (Juanjose), without a background; the app draws the one-colour mark in the surrounding text colour so it reads on light and dark."
    }
   },
-  "agent.antigravity": {
-   "file": "agents/antigravity.svg",
-   "kind": "agent",
-   "label": "Antigravity",
-   "brand": null,
-   "v31": [
-    "i-agy"
-   ],
-   "source": {
-    "library": "brands",
-    "path": "antigravity.svg",
-    "note": "Original full-colour SVG supplied by Juanjose; redistribution license not supplied."
-   }
-  },
-  "agent.posit": {
-   "file": "agents/posit.svg",
-   "kind": "agent",
-   "label": "Posit Assistant",
-   "brand": "Posit",
-   "source": {
-    "library": "brands",
-    "path": "posit.svg",
-    "viewBox": "0.9 2 45 45",
-    "recolor": {
-     "#fff": "none"
-    },
-    "note": "Posit's blue and orange mark, as on Posit Assistant's site, from the official logo at posit.co; cropped to the mark without the wordmark, white background removed (Juanjose). Redistribution license not supplied."
-   }
-  },
-  "agent.openscience": {
-   "file": "agents/openscience.svg",
-   "kind": "agent",
-   "label": "OpenScience",
-   "brand": "Synthetic Sciences",
-   "source": {
-    "library": "brands",
-    "path": "synthetic-sciences.svg",
-    "strip_style": true,
-    "note": "Synthetic Sciences mark supplied by Juanjose (from syntheticsciences.ai/img/logo.svg), without a background (Juanjose). Its site draws it dark on light and light on dark; the app draws it in the surrounding text colour to do the same. Redistribution license not supplied."
-   }
-  },
-  "agent.omp": {
-   "file": "agents/omp.svg",
-   "kind": "agent",
-   "label": "Oh My Pi (omp)",
-   "brand": "Oh My Pi",
-   "v31": [
-    "i-omp"
-   ],
-   "source": {
-    "library": "brands",
-    "path": "oh-my-pi.svg",
-    "viewBox": "12 16 40 40",
-    "recolor": {
-     "#0f0a14": "none"
-    },
-    "note": "Official Oh My Pi mark (omp.sh/favicon.svg, the same file as can1357/oh-my-pi packages/collab-web/public/favicon.svg at b16bfbe0f9cf953d9a37fc17284967ed18fae015, MIT): the gradient \u03c0 without its dark tile (Juanjose), cropped to the mark."
-   }
-  },
-  "agent.pi": {
-   "file": "agents/pi.svg",
-   "kind": "agent",
-   "label": "pi",
-   "brand": "pi",
-   "source": {
-    "library": "brands",
-    "path": "pi.svg",
-    "viewBox": "150 150 500 500",
-    "note": "Official pi mark (https://pi.dev/logo.svg, the same mark as earendil-works/pi apps/p2/public/icons/favicon.svg, MIT), cropped to the mark without the original's empty margin."
-   }
-  },
   "agent.generic": {
    "file": "agents/generic.svg",
    "kind": "agent",
@@ -2690,12 +2619,6 @@
    "license": "CC0-1.0; Tux permission requires attribution",
    "licenseFile": "simple-icons/LICENSE",
    "noticeFile": "simple-icons/NOTICE.txt"
-  },
-  "brands": {
-   "name": "Provider marks",
-   "source": "Google-Antigravity-Icon-Full-Color.svg and the Synthetic Sciences logo (supplied by Juanjose); Posit's logo from posit.co; the official Oh My Pi (omp.sh/favicon.svg) and pi (pi.dev/logo.svg) marks",
-   "license": "Antigravity, Synthetic Sciences and Posit marks: no redistribution license supplied; Oh My Pi and pi marks: MIT (oh-my-pi.LICENSE, pi.LICENSE)",
-   "noticeFile": "NOTICE.txt"
   },
   "sandhill": {
    "name": "Sandhill",

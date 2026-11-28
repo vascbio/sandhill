@@ -29,12 +29,6 @@
     "licenseFile": "simple-icons/LICENSE",
     "noticeFile": "simple-icons/NOTICE.txt"
   },
-  "brands": {
-    "name": "Provider marks",
-    "source": "Google-Antigravity-Icon-Full-Color.svg and the Synthetic Sciences logo (supplied by Juanjose); Posit's logo from posit.co; the official Oh My Pi (omp.sh/favicon.svg) and pi (pi.dev/logo.svg) marks",
-    "license": "Antigravity, Synthetic Sciences and Posit marks: no redistribution license supplied; Oh My Pi and pi marks: MIT (oh-my-pi.LICENSE, pi.LICENSE)",
-    "noticeFile": "NOTICE.txt"
-  },
   "sandhill": {
     "name": "Sandhill",
     "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for, and (2026-11-26) Jupyter notebooks, Quarto, Word, PowerPoint and Snakemake files and the notebooks folder without their owners' logos; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop; the 2026-11-14 pane height controls were replaced by Lucide's.",

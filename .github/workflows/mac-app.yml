@@ -131,8 +131,6 @@ jobs:
           cp docs/design/ui/icons/vendor/gruvbox/LICENSE "$app/Contents/Resources/licenses/icons/Gruvbox-Material-LICENSE"
           cp docs/design/ui/icons/vendor/lucide/LICENSE "$app/Contents/Resources/licenses/icons/Lucide-LICENSE"
           cp docs/design/ui/icons/vendor/developer/LICENSE "$app/Contents/Resources/licenses/icons/Developer-Icons-LICENSE"
-          cp docs/design/ui/icons/vendor/brands/oh-my-pi.LICENSE "$app/Contents/Resources/licenses/icons/Oh-My-Pi-LICENSE"
-          cp docs/design/ui/icons/vendor/brands/pi.LICENSE "$app/Contents/Resources/licenses/icons/pi-LICENSE"
           # Keep the notices for the terminal code and colouring queries
           # that Sandhill still uses.
           mkdir -p "$app/Contents/Resources/licenses/gpui-cn" "$app/Contents/Resources/licenses/editor-queries"

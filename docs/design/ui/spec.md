@@ -83,7 +83,6 @@ Draft 30 (2026-10-22) changed:
   it (or gear → Rename) to rename. The focus file moves back to the message box.
 - @ no longer leaves a stray "@" in the message box.
 - New conversation has no agent buttons: the model button lists every agent.
-- Antigravity (Google) is a fourth agent.
 
 Draft 31 (2026-10-22): the model menu is organised by provider tabs, with
 favourites, ⌥ shortcuts and stars; Claude Fable 5.1 is added. `icon-sheet.png`
@@ -106,7 +105,7 @@ Draft 33 (2026-10-22): the V32.2 icon set and a crane mark draft.
   colour per family (FASTA, FASTQ, BAM, VCF, GFF, BED, h5ad, mtx, Parquet,
   Snakemake, WDL, CWL and more). Folders gain project, notebooks, scripts and
   cache.
-- omp has its own π mark; Shell has a language chip.
+- Shell has a language chip.
 - `brand/` has a vector Sandhill crane (V1.1 draft): light, dark, transparent,
   one-colour, menu-bar template, small marks for 16–64px, and macOS app icon
   drafts.
@@ -115,8 +114,7 @@ Draft 34 (2026-10-24): Juanjose approved the crane mark, and the app now uses it
 its icon and draws the V32.2 file, folder, language and agent icons.
 
 Draft 35 (2026-10-24): the agent and language chips follow Juanjose's V32.2
-picture: Claude, Codex, Antigravity, Python and Nextflow marks on white tiles,
-and π> for omp. They stand in until the official files are added.
+picture for Claude, Codex, Python and Nextflow.
 
 The clickable mockup is [sandhill-layout.html](sandhill-layout.html), also
 published at https://claude.ai/artifact/GVLbkapTsw8FP55ie3RESs (draft 16 stays
@@ -495,12 +493,10 @@ and remote work are never shown together.
     in red if it failed. The status bar shows "2 jobs" with a spinner while
     jobs run; clicking it shows the tab.
 
-## Agents pane: a chat, after Posit Assistant (draft 18)
-Draft 18 replaces the terminal tabs with one chat pane laid out like Posit
-Assistant in Positron, in Sandhill's own fonts, colours and glass. The plan behind
-it is `agents-v2-plan.md` in the project's design folder. Claude Code and Codex
-both use it, still signed in with your own plans, and so do open models through
-omp.
+## Agents pane (draft 18)
+Draft 18 replaces the terminal tabs with one chat pane. Claude Code and
+Codex both use it with the user's own plans. See the
+[agent decisions](../../decisions/agents.md) for the current pane.
 
 - **Conversations belong to the project** on its machine. Start as many as you
   like; each has its own context, so unrelated tasks don't fill one context
@@ -609,18 +605,12 @@ omp.
 - **New conversation** (+): there are no agent buttons. The note says it works
   on the whole project (named) and sees your live sessions, that typing @ and
   picking a file has it work on that file, and that the agent, model and effort
-  come from the model button. Codex's and Antigravity's real model lists are
-  there before the first message, read from their CLIs.
-  Posit Assistant is selected through the same provider menu. Its new-message
-  box keeps that picker for switching back; PA's own model/mode controls
-  are not duplicated (Juanjose, 2026-11-08).
+  come from the model button. Codex reports its model list before the first
+  message and Sandhill supplies Claude Code's list.
 - **The model menu** (the model button in the message box):
-  - A fixed left provider rail, with Favorites first, then Antigravity, Claude
-    Code, Codex and Posit Assistant, alphabetically by display name. The 32px rail
-    shows only icons, with names in hover tooltips; active state uses the shared
-    selection tint.
-    Existing conversations open on their provider. New conversations initially
-    select Antigravity's first returned actual model, not a CLI default marker.
+  - A fixed left provider rail, with Favorites first, then Claude Code and
+    Codex. The 32px rail shows icons, with names in hover tooltips. Existing
+    conversations open on their agent's page.
   - A grey line naming the agent and its sign-in ("Claude Code · your Claude
     plan").
   - **The models**, one 30px row each: the name, its shortcut in a key cap (⌥1,
@@ -635,30 +625,14 @@ omp.
   - Thinking effort is the segmented bar described under the message box; its
     width is fixed, and a level name too long for its fill sits just after it.
   - In a new conversation every tab works. Picking another agent's model
-    switches the agent. Generic effort can carry over when supported; an
-    Antigravity variant uses the effort encoded by the actual selected ID.
+    switches the agent. The chosen effort can carry over when supported.
     Every agent's tab shows that agent's effort bar (Favourites: the box's
     agent); a level set there goes with a model then picked on that tab.
   - Once a conversation has started, the other agents' tabs and rows are dimmed
     ("start a new conversation to use it"), because the agent's own conversation
     can't move to another agent.
   - Claude Code's models: Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5.
-- **Antigravity** (Google's agent):
-  - It runs as the Antigravity CLI on the server and shows as a chat, through
-    its structured headless input/output mode (see docs/design.md).
-  - It uses your Google AI plan.
-  - Its icon uses Juanjose's supplied full-colour Antigravity SVG.
-  - Models come from the CLI. Returned sibling IDs such as Gemini Flash
-    `-low`, `-medium` and `-high` appear as one model row; the labelled effort
-    slider selects the matching real ID, never a fabricated base ID.
-  - Only levels actually returned for that family appear. The first model's
-    encoded effort is the initial level. Do not also send `--effort` for a family
-    variant; singleton or unrelated model IDs retain their normal effort behavior.
-  - Context: 1M tokens. **Cancel** (next to the "New
-  conversation" heading, or the x on its tab, or esc) goes back to the
-  conversation you were in.
-- **Provider icons** use available Developer Icons logos, Juanjose's Posit Assistant
-  and Antigravity marks, or generic Lucide symbols (see "Icons and licences").
+- **Provider icons** use Developer Icons artwork for Claude Code and Codex.
 - **Fix and Explain** (built 2026-10-27): small buttons (11px) under every
   error, in a cell's output and in the Console.
   - Fix asks the agent to change the code so it works and run it again;
@@ -792,19 +766,15 @@ omp.
   artwork; Lucide for interface controls; Developer Icons for available
   language and integration logos. Atom Material is removed. The Sandhill
   crane and app icon are not replaced.
-- **Coverage:** 95 interface, 35 file, 10 folder, 6 agent and 4 language icons,
-  using 132 selected SVGs. Existing identifiers and matching rules stay.
+- **Coverage:** See the [icon inventory](icons/README.md) for the current set. Existing identifiers and matching rules stay.
 - **Geometry and contrast:** original shapes fit proportionally in 16px.
   Interface art uses the control's text colour. Gruvbox retains its original
   colours without luminance adjustment; Developer logos retain source colours
   on small white rounded backplates. Generic Lucide content symbols use
   neutral grey ink. Fonts and interactions are unchanged.
-- **Integrations:** agent marks have no background. Claude uses the Claude
-  artwork, Codex OpenAI's logo and OpenScience the Synthetic Sciences mark
-  (both in the text colour), Posit Assistant Posit's blue and orange mark
-  without the wordmark, Oh My Pi its gradient π, pi its own mark, and
-  Antigravity Juanjose's supplied full-colour SVG. Other unrepresented agents
-  and the Nextflow runtime use generic Lucide symbols.
+- **Integrations:** agent marks have no background. Claude Code uses its
+  own mark and Codex uses OpenAI's logo in the text colour. Saved chat
+  history for removed agents uses a generic Lucide symbol.
 - **Generation:** `icons/catalog.json` stores IDs, labels and association
   rules; `system-sources.json` and `content-sources.json` select upstream SVGs.
   `icons/build.py` generates app SVGs, the registry, source mapping, preview,
@@ -813,8 +783,6 @@ omp.
   retained in `icons/vendor/`. Mac bundles include icon notices under
   `Contents/Resources/licenses/icons/`. These licenses do not grant trademark
   rights or imply endorsement. See [`icons/README.md`](icons/README.md).
-  The user-supplied Posit and Antigravity marks have no supplied redistribution
-  license; permission or applicable brand-use terms must be recorded before release.
 - **Preview:** `icons/preview.html` shows the set on light and dark panes,
   including control states; `icon-sheet.png` is its refreshed browser capture.
 - **Brand:** the Sandhill crane V1.1 and app icon remain unchanged, from
@@ -832,7 +800,5 @@ omp.
     - One set, Font Logos, has no licence.
 
 ## Open questions
-- Antigravity: whether its plan usage can be shown in the status bar like
-  Claude's and Codex's (headless agy doesn't report it).
 - Where banked plan-usage resets come from.
 - Whether more panes should be movable by dragging.

@@ -85,8 +85,6 @@ cp "$icons/NOTICE.txt" "$app/Contents/Resources/licenses/icons/"
 cp "$icons/gruvbox/LICENSE" "$app/Contents/Resources/licenses/icons/Gruvbox-Material-LICENSE"
 cp "$icons/lucide/LICENSE" "$app/Contents/Resources/licenses/icons/Lucide-LICENSE"
 cp "$icons/developer/LICENSE" "$app/Contents/Resources/licenses/icons/Developer-Icons-LICENSE"
-cp "$icons/brands/oh-my-pi.LICENSE" "$app/Contents/Resources/licenses/icons/Oh-My-Pi-LICENSE"
-cp "$icons/brands/pi.LICENSE" "$app/Contents/Resources/licenses/icons/pi-LICENSE"
 sh notices/make.sh "$app/Contents/Resources/licenses"
 
 # The editor's colouring queries taken from GPUI Component keep its licence.

@@ -59,43 +59,13 @@ notebook-cells.svg, qmd.svg, doc-lines.svg, slide.svg,
 workflow-rule.svg, folder-notebooks.svg); these are Sandhill's, under
 its GPL-3.0-or-later license.
 
-User-supplied provider marks (Juanjose, 2026-11-06)
-brands/antigravity.svg: copied unchanged from the supplied file
-Google-Antigravity-Icon-Full-Color.svg. The mark belongs to Google.
-brands/synthetic-sciences.svg: Synthetic Sciences' mark, supplied by Juanjose
-from https://syntheticsciences.ai/img/logo.svg. The mark belongs to
-Synthetic Sciences.
-
-Official provider mark without a redistribution license (2026-11-12)
-brands/posit.svg: Posit's logo, copied unchanged from the header of
-https://posit.co/ (the mark Posit Assistant's site shows); only its blue
-and orange mark is used, without the wordmark or white background. The
-mark belongs to Posit.
-No redistribution license was supplied or found for this mark or the two
-above. The MIT/ISC terms above do not cover them. Record permission or applicable
-brand-use terms before a public release; attribution does not itself grant
-permission.
-
-Official agent marks (MIT, vendored 2026-11-12)
-brands/oh-my-pi.svg: Oh My Pi's mark, copied unchanged from
-https://omp.sh/favicon.svg, the same file as
-https://github.com/can1357/oh-my-pi/blob/b16bfbe0f9cf953d9a37fc17284967ed18fae015/packages/collab-web/public/favicon.svg
-MIT License, Copyright (c) 2025 Mario Zechner, (c) 2025-2026 Can Bölük,
-(c) 2026 Stencil Labs, Inc. See brands/oh-my-pi.LICENSE.
-brands/pi.svg: pi's mark, copied unchanged from https://pi.dev/logo.svg;
-the same mark is in https://github.com/earendil-works/pi (revision
-3c9a86bb08398a425f95a81ba4339aa76151f5a1, apps/p2/public/icons/favicon.svg).
-MIT License, Copyright (c) 2025 Mario Zechner. See brands/pi.LICENSE.
-
 Adaptations by Sandhill: proportionally fit original SVG geometry into a
 16px viewBox, namespace SVG definition IDs, let interface icons follow the
 surrounding text color, fill the selected favourite star using the same
 Lucide geometry, and place Developer Icons logos on a light rounded
-backplate for contrast. Agent marks have no background (Juanjose): Oh My Pi's
-dark tile and the white behind Posit's logo are not drawn, and Oh My Pi,
-Posit and pi are cropped to the mark. The app draws the one-colour OpenAI
-(Codex) and Synthetic Sciences marks in the surrounding text colour, so
-they read on light and dark. File and folder icons are repainted in
+backplate for contrast. Agent marks have no background (Juanjose). The
+app draws the one-colour OpenAI mark for Codex in the surrounding text
+colour so it reads on light and dark. File and folder icons are repainted in
 their family's colour (Juanjose, 2026-11-26; the colours are in build.py,
 each icon's family in catalog.json). Original SVGs are retained without
 modification.

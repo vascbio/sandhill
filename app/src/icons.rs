@@ -10,15 +10,11 @@ use nsh_core::prelude::*;
 use rust_embed::RustEmbed;
 use serde_json::Value;
 
-/// Antigravity's and Posit Assistant's marks stay out of the app until
-/// their owners allow it (Juanjose, 2026-11-18).
 #[derive(RustEmbed)]
 #[folder = "../docs/design/ui/icons/"]
 #[include = "*/*.svg"]
 #[include = "registry.json"]
 #[exclude = "vendor/**"]
-#[exclude = "agents/antigravity.svg"]
-#[exclude = "agents/posit.svg"]
 struct Icons;
 
 fn markup(file: &str) -> Option<String> {
@@ -144,11 +140,10 @@ pub fn glyph_of(name: impl Fn() -> String + 'static, size: impl IconSize) -> Svg
         .flex_none()
 }
 
-/// An agent’s mark, using the generic artwork for paused agents whose
-/// logos are omitted from the app.
+/// The agent's mark, or a generic mark for saved conversations.
 pub fn agent(kind: &str, size: impl IconSize, ink: AdaptiveColor) -> Image {
     match kind {
-        "codex" | "openscience" => {
+        "codex" => {
             let path = format!("agents/{kind}.svg");
             let src = source(&path).unwrap_or_else(|| ImageSrc::from(""));
             image(src)
@@ -156,7 +151,7 @@ pub fn agent(kind: &str, size: impl IconSize, ink: AdaptiveColor) -> Image {
                 .flex_none()
                 .tint_color(ink)
         }
-        "claude" | "omp" | "pi" => picture(&format!("agents/{kind}"), size),
+        "claude" => picture("agents/claude", size),
         _ => picture("agents/generic", size),
     }
 }

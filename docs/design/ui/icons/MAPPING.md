@@ -183,11 +183,6 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `folder.tenx` |  | `sandhill/icons/folder-tenx.svg` | Drawn for Sandhill: barcoded droplets, for Cell Ranger and Space Ranger output; not 10x Genomics' mark. |
 | `agent.claude` | i-claude | `developer/icons/claude-ai.svg` |  |
 | `agent.codex` | i-openai | `developer/icons/openai.svg` | OpenAI's logo identifies the Codex integration (Juanjose), without a background; the app draws the one-colour mark in the surrounding text colour so it reads on light and dark. |
-| `agent.antigravity` | i-agy | `brands/antigravity.svg` | Original full-colour SVG supplied by Juanjose; redistribution license not supplied. |
-| `agent.posit` |  | `brands/posit.svg` | Posit's blue and orange mark, as on Posit Assistant's site, from the official logo at posit.co; cropped to the mark without the wordmark, white background removed (Juanjose). Redistribution license not supplied. |
-| `agent.openscience` |  | `brands/synthetic-sciences.svg` | Synthetic Sciences mark supplied by Juanjose (from syntheticsciences.ai/img/logo.svg), without a background (Juanjose). Its site draws it dark on light and light on dark; the app draws it in the surrounding text colour to do the same. Redistribution license not supplied. |
-| `agent.omp` | i-omp | `brands/oh-my-pi.svg` | Official Oh My Pi mark (omp.sh/favicon.svg, the same file as can1357/oh-my-pi packages/collab-web/public/favicon.svg at b16bfbe0f9cf953d9a37fc17284967ed18fae015, MIT): the gradient π without its dark tile (Juanjose), cropped to the mark. |
-| `agent.pi` |  | `brands/pi.svg` | Official pi mark (https://pi.dev/logo.svg, the same mark as earendil-works/pi apps/p2/public/icons/favicon.svg, MIT), cropped to the mark without the original's empty margin. |
 | `agent.generic` |  | `lucide/icons/bot-message-square.svg` | Generic conversational-bot artwork for unbranded agent integrations. |
 | `lang.r` |  | `developer/icons/r.svg` |  |
 | `lang.python` |  | `developer/icons/python.svg` |  |

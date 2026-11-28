@@ -1356,42 +1356,6 @@
         "i-openai"
       ]
     },
-    "agent.antigravity": {
-      "file": "agents/antigravity.svg",
-      "kind": "agent",
-      "label": "Antigravity",
-      "brand": null,
-      "v31": [
-        "i-agy"
-      ]
-    },
-    "agent.posit": {
-      "file": "agents/posit.svg",
-      "kind": "agent",
-      "label": "Posit Assistant",
-      "brand": "Posit"
-    },
-    "agent.openscience": {
-      "file": "agents/openscience.svg",
-      "kind": "agent",
-      "label": "OpenScience",
-      "brand": "Synthetic Sciences"
-    },
-    "agent.omp": {
-      "file": "agents/omp.svg",
-      "kind": "agent",
-      "label": "Oh My Pi (omp)",
-      "brand": "Oh My Pi",
-      "v31": [
-        "i-omp"
-      ]
-    },
-    "agent.pi": {
-      "file": "agents/pi.svg",
-      "kind": "agent",
-      "label": "pi",
-      "brand": "pi"
-    },
     "agent.generic": {
       "file": "agents/generic.svg",
       "kind": "agent",
