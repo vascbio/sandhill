@@ -487,3 +487,13 @@ Redrawn this way on 2026-11-28: directions A, B and C and the guided view on the
 ## Build it (Juanjose, 2026-11-28)
 
 Question 331: **"build it"**, with one change, his note: "leave some space between top capsule and panes below" (his picture: [juanjose-titlebar-gap.png](ui/xcode-layout/juanjose-titlebar-gap.png)). The title bar's capsules (This Mac, the project, the file tabs) get a clear gap above the panes' first row (the left and right icon tabs and the jump bar), instead of sitting right on top of them.
+
+## Juanjose's answers after stage 1 (2026-11-28)
+
+Questions 354 to 358:
+- **Pane tools** (Files, Git, Packages, Plots) stay in a row under the icon tabs that names the pane (Q354).
+- **Icons:** his picture's chip, box and eye stay on the Kernels, Packages and Viewer tabs; Manage Resources, R and Python, and "Share what I'm looking at" get new drawings (Q355).
+- **A finished plot switches the right column to Plots,** with a dot on the AI tab while an agent works or waits (Q356). His note: "do not show thumbnails. put new plot below the existing plots. you can scroll to view them." Plots is one scrolling list, newest at the bottom; no thumbnail strip.
+- **The window remembers its size and place** after it first opens (Q357). His note: "initial window use the 13in macbook screen size": the first window opens at a 13-inch MacBook Air's screen size in points (1470 × 956), centred and never larger than the screen, instead of two thirds of the screen.
+- **The builder's words and sizes are fine** (Q358): "Show or hide the right panes", View menu "Right Panel" ⌘I, "Right panes' width"; narrowest widths 180 / 360 / 240 points; the 8-point gap; the short model button below 400 points.
+- **Title bar:** his note: "move all elements on title bar down to keep up/down pading same hight": everything in the title bar (the window buttons, the sidebar button, the capsules, the right-hand buttons) moves down so the space above and below them is the same.
