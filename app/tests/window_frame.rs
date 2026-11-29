@@ -173,16 +173,16 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     assert_eq!(line_x(&app, "split-left"), 294.0);
     assert_eq!(line_x(&app, "split-right"), 1029.0);
 
-    // The title bar's capsules stand 8 points clear of the panes' top line
+    // The title bar's capsules stand 5 points clear of the panes' top line
     // (Juanjose, 2026-11-28: "leave some space between top capsule and
-    // panes below").
+    // panes below"; 2026-11-29: "reduce the 8-point gap to 5").
     let capsule = bounds(&app, "id:device-capsule");
     let capsule_foot = capsule.origin.y.0 + capsule.size.height.0;
     let line = left.origin.y.0 - 1.0;
-    assert_eq!(line - capsule_foot, 8.0, "{capsule:?} {left:?}");
+    assert_eq!(line - capsule_foot, 5.0, "{capsule:?} {left:?}");
     // As much room above them as below (after stage 1: "move all elements
     // on title bar down to keep up/down pading same hight").
-    assert_eq!(capsule.origin.y.0, 8.0, "{capsule:?}");
+    assert_eq!(capsule.origin.y.0, 5.0, "{capsule:?}");
     // The capsules a fifth taller than a control (after stage 2).
     assert_eq!(capsule.size.height.0, 30.0, "{capsule:?}");
     // The title bar's order (his design): the sidebar button after the

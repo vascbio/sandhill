@@ -530,3 +530,7 @@ Questions 392 to 396, all as recommended:
 - **The right column switches from Plots to the AI by itself when an agent signs in**, until he picks another tab or hides the column (Q394).
 - **An agent whose sign-in hasn't been checked counts as signed out** in a guided analysis until checked (Q395).
 - **Guided analyses saved under the old rule open once on Plots** instead of with the right column hidden; after that his own choice is kept (Q396).
+
+## Juanjose's note on the title bar gap (2026-11-29)
+
+His words: **"reduce the 8-point gap to 5"**. The room above and below the title bar's contents (the window buttons, the sidebar button, the This Mac and project capsules, the file tabs and the right-hand buttons) goes from 8 points to 5, still the same above and below. The title bar is 5 + 30 + 5 = 40 points at the default size instead of 46, and the window buttons stay centred on the capsules.

@@ -85,9 +85,10 @@ differs, this wins.
   of a group) (Juanjose, 2026-11-28, his design, replacing question 16's
   six buttons of 2026-11-26, which had no capsule). Everything in the
   title bar sits as far from its top as from the panes (Juanjose after
-  stage 1, 2026-11-28), 8 points each way, the space under the capsules
+  stage 1, 2026-11-28), 5 points each way, the space under the capsules
   being the clear gap he asked for above the panes ("build it", question
-  358), and the capsules are a fifth taller than a control, 30 points at
+  358; 8 points until Juanjose, 2026-11-29: "reduce the 8-point gap to
+  5", so the title bar is 40 points at the default size), and the capsules are a fifth taller than a control, 30 points at
   the default size, the bar growing with them (Juanjose after stage 2,
   2026-11-28). The theme is in the ☰ menu
   (Appearance: System, Light or Dark) and on General. Linux keeps its window controls at the far
