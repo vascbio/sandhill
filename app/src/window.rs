@@ -56,11 +56,12 @@ fn title_bar(wb: &Workbench) -> View {
     view()
         .flex_row()
         .items_center()
-        // The bar's capsules, then room under them before the panes
-        // (Juanjose, 2026-11-28); all of it moves the window.
+        // The bar's contents centred, as much room above as below them
+        // before the panes (Juanjose, 2026-11-28); all of it moves the
+        // window.
         .h(px(look::TITLE_AREA))
-        .pt(px(look::GAP_4))
-        .pb(px(look::TITLE_GAP))
+        .pt(px(look::TITLE_PAD))
+        .pb(px(look::TITLE_PAD))
         .pl(px(look::TITLE_BAR_LEFT))
         .pr(px(look::GAP_6))
         .gap(px(look::GAP_6))
@@ -785,7 +786,8 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                     look::menu()
                         .test_id("main-menu-list")
                         .absolute()
-                        .top(px(look::TITLE_BAR))
+                        // Under the menu button.
+                        .top(px(look::TITLE_AREA - look::TITLE_PAD + look::GAP_4))
                         .right(px(look::GAP_6))
                         .w(px(260.0))
                         .on_press(|| {})

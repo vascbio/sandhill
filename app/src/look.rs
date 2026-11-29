@@ -325,14 +325,17 @@ pub fn row() -> f32 {
 }
 
 pub const TITLE_BAR: f32 = 31.0;
-/// The room under the title bar, over the panes' top line. Its capsules
-/// end a point above the bar's foot, so they stand 8 points clear of the
-/// panes (Juanjose, 2026-11-28: "leave some space between top capsule and
-/// panes below"; his reference picture has about 8).
-pub const TITLE_GAP: f32 = 7.0;
-/// A project window's title bar with the room under it: where its panes
-/// start.
-pub const TITLE_AREA: f32 = TITLE_BAR + TITLE_GAP;
+/// The room above and below a project window's title bar contents, the
+/// same both ways: its capsules stand 8 points clear of the panes' top line
+/// (Juanjose, 2026-11-28: "leave some space between top capsule and panes
+/// below"; his reference picture has about 8), and as far from the window's
+/// top (after stage 1: "move all elements on title bar down to keep up/down
+/// pading same hight").
+pub const TITLE_PAD: f32 = 8.0;
+/// A project window's title bar, from the window's top to its panes' top
+/// line: the 25-point capsules (at the default size) with `TITLE_PAD` above
+/// and below. Larger interface sizes keep them centred in it.
+pub const TITLE_AREA: f32 = 2.0 * TITLE_PAD + 25.0;
 /// Where the title bar's content starts, clear of the traffic lights.
 pub const TITLE_BAR_LEFT: f32 = 78.0;
 /// The side columns' row of icon tabs: 34 at the default size (Juanjose's

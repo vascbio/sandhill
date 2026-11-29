@@ -4,9 +4,9 @@
 //! and Packages on the left; the AI, Plots, the Viewer and Help on the
 //! right), the title bar's capsules standing clear of the panes, and a
 //! hidden column's room going to the editor. On nsh's headless driver, with
-//! no window, whose screen is 1920 × 1080: the window opens at two thirds of
-//! it, 1280 × 720 (the plan's screens are `layout.rs`'s unit tests), with a
-//! test-owned sandhilld.
+//! no window, whose screen is 1920 × 1080: the window first opens at a
+//! 13-inch MacBook Air's screen size, 1470 × 956, centred (other screens are
+//! `layout.rs`'s unit tests), with a test-owned sandhilld.
 //!
 //! Skips (with a message) when sandhilld isn't built.
 
@@ -126,35 +126,35 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_gone("id:trust-folder", long).unwrap();
     app.wait_for_within("text:README.md", long).unwrap();
 
-    // The window opened at two thirds of its screen's width and height, in
-    // the screen's middle (question 326).
+    // The window first opened at a 13-inch MacBook Air's screen size, in the
+    // screen's middle (question 357).
     let main = app.window_state("main").unwrap().expect("the main window");
     let content = main.content_bounds;
     assert_eq!(
         (content.size.width.0, content.size.height.0),
-        (1280.0, 720.0),
+        (1470.0, 956.0),
         "{main:?}"
     );
     assert_eq!(
         (main.bounds.origin.x.0, main.bounds.origin.y.0),
-        (320.0, 180.0)
+        (225.0, 62.0)
     );
 
-    // Columns 2 : 5 : 3, edge to edge: 256, 640 and 384.
+    // Columns 2 : 5 : 3, edge to edge: 294, 735 and 441.
     let left = bounds(&app, "id:left-column");
     let right = bounds(&app, "id:right-column");
     assert_eq!(
         (left.origin.x.0, left.size.width.0),
-        (0.0, 256.0),
+        (0.0, 294.0),
         "{left:?}"
     );
     assert_eq!(
         (right.origin.x.0, right.size.width.0),
-        (896.0, 384.0),
+        (1029.0, 441.0),
         "{right:?}"
     );
-    assert_eq!(line_x(&app, "split-left"), 256.0);
-    assert_eq!(line_x(&app, "split-right"), 896.0);
+    assert_eq!(line_x(&app, "split-left"), 294.0);
+    assert_eq!(line_x(&app, "split-right"), 1029.0);
 
     // The title bar's capsules stand 8 points clear of the panes' top line
     // (Juanjose, 2026-11-28: "leave some space between top capsule and
@@ -163,6 +163,9 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     let capsule_foot = capsule.origin.y.0 + capsule.size.height.0;
     let line = left.origin.y.0 - 1.0;
     assert_eq!(line - capsule_foot, 8.0, "{capsule:?} {left:?}");
+    // As much room above them as below (after stage 1: "move all elements
+    // on title bar down to keep up/down pading same hight").
+    assert_eq!(capsule.origin.y.0, 8.0, "{capsule:?}");
 
     // The icon tabs: a row 34 high at the default size, the tabs 32 by 26,
     // in the drawn order, the AI first on the right.
@@ -214,11 +217,11 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // its room, and the right column keeps its width.
     app.press("id:toggle-files").unwrap();
     app.wait_for_gone("id:left-tabs", long).unwrap();
-    assert_eq!(line_x(&app, "split-right"), 896.0);
-    assert_eq!(bounds(&app, "id:right-column").size.width.0, 384.0);
+    assert_eq!(line_x(&app, "split-right"), 1029.0);
+    assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
     app.press("id:toggle-files").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
-    assert_eq!(bounds(&app, "id:left-column").size.width.0, 256.0);
+    assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
 
     // Dragged narrower than its five icon tabs, the left column stops at
     // them.
@@ -275,7 +278,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // under ⋯, Save to its icon.
     app.drag(
         "label:Left panes' width",
-        point(px(230.0), px(0.0)),
+        point(px(360.0), px(0.0)),
         nsh_testing::DragOptions::default(),
     )
     .unwrap();

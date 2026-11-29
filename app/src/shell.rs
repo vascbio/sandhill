@@ -406,29 +406,29 @@ pub fn open_project(host: &str, folder: &str) {
 /// whenever a project opens while it isn't open. `first` is the project it
 /// opens with (`main_window`). nsh 0.7 shows only windows the app opens
 /// itself, so the launch window is opened this way too, with the glass the
-/// app's options gave it before. It opens at two thirds of its screen's
-/// width and height, in the screen's middle (Juanjose, 2026-11-28, question
-/// 326; it opened maximized before).
+/// app's options gave it before. The first time, it opens at a 13-inch
+/// MacBook Air's screen size, centred and never larger than the screen;
+/// after that where it was left, as big as it was (Juanjose, 2026-11-28,
+/// question 357; it opened maximized before). nsh keeps the place in its
+/// storage, under the window's id.
 pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
     let mut attributes = WindowAttributes::default();
     attributes.transparent = Some(crate::look::glass_on());
     let (width, height) = crate::screens::preferred()
         .map(|d| {
-            crate::layout::opening_size(
-                (d.bounds.size.width.0, d.bounds.size.height.0),
-                (
-                    d.visible_bounds.size.width.0,
-                    d.visible_bounds.size.height.0,
-                ),
-            )
+            crate::layout::opening_size((
+                d.visible_bounds.size.width.0,
+                d.visible_bounds.size.height.0,
+            ))
         })
-        .unwrap_or((1200.0, 800.0));
+        .unwrap_or(crate::layout::FIRST_WINDOW);
     crate::screens::place(
         desktop::window()
             .id("main")
             .title("Sandhill")
             .default_size(size(px(width), px(height)))
             .default_position(WindowPosition::Center)
+            .restore_bounds(true)
             .attributes(attributes)
             .content(move || main_window(first.clone())),
     )
@@ -562,11 +562,12 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     crate::editor::find::bind_keys(move || front.front().map(|wb| wb.find.clone()));
 
     // The title bar is Sandhill's own: AppKit's is hidden, the traffic
-    // lights placed as today's (12 from the left, 10 from the top).
+    // lights 12 from the left and centred on the title bar's capsules, as
+    // much room above as below (Juanjose, 2026-11-28).
     let mut bar = TitleBarOptions::default();
     bar.style = TitleBarStyle::Hidden;
     bar.height = Some(px(look::TITLE_BAR));
-    bar.controls_offset = Some(point(px(12.0), px(10.0)));
+    bar.controls_offset = Some(point(px(12.0), px(look::TITLE_PAD + 5.0)));
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(size(px(720.0), px(480.0))));

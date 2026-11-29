@@ -211,12 +211,19 @@ pub fn column_widths(
     }
 }
 
-/// A new main window's size on a screen `screen` big: two thirds of its
-/// width and height, to the nearest point (Juanjose, 2026-11-28, question
-/// 326), within the part of the screen windows use (`visible`).
-pub fn opening_size(screen: (f32, f32), visible: (f32, f32)) -> (f32, f32) {
-    let third = |whole: f32, room: f32| (whole * 2. / 3.).round().min(room.max(0.));
-    (third(screen.0, visible.0), third(screen.1, visible.1))
+/// A 13-inch MacBook Air's screen in points: the main window's size the
+/// first time it opens (Juanjose, 2026-11-28, question 357: "initial window
+/// use the 13in macbook screen size"; two thirds of the screen before).
+pub const FIRST_WINDOW: (f32, f32) = (1470., 956.);
+
+/// The main window's size the first time it opens: [`FIRST_WINDOW`], never
+/// larger than the part of the screen windows use (`room`). After that it
+/// opens as it was left.
+pub fn opening_size(room: (f32, f32)) -> (f32, f32) {
+    (
+        FIRST_WINDOW.0.min(room.0.max(0.)),
+        FIRST_WINDOW.1.min(room.1.max(0.)),
+    )
 }
 
 /// One window's pane choices. Copy: every field is a signal handle.
@@ -487,16 +494,27 @@ mod tests {
     ];
 
     #[test]
-    fn a_new_window_opens_at_two_thirds_of_the_screen_in_columns_2_5_3() {
-        for (screen, window, columns) in SCREENS {
-            // The menu bar and the Dock leave less room than the screen.
-            let visible = (screen.0, screen.1 - 37.);
-            assert_eq!(opening_size(screen, visible), window, "{screen:?}");
+    fn the_columns_are_2_5_3_on_the_plans_screens() {
+        for (_, window, columns) in SCREENS {
             let widths = column_widths(window.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
             assert_eq!(widths, columns, "{window:?}");
         }
-        // Never larger than the room windows have.
-        assert_eq!(opening_size((1512., 982.), (900., 600.)), (900., 600.));
+        // The first window, a 13-inch MacBook Air's screen.
+        assert_eq!(
+            column_widths(1470., true, true, true, LEFT_SHARE, RIGHT_SHARE),
+            (294., 735., 441.)
+        );
+    }
+
+    #[test]
+    fn the_first_window_is_a_13_inch_screen_never_larger_than_the_screen() {
+        // A 27-inch display, less its menu bar.
+        assert_eq!(opening_size((2560., 1415.)), (1470., 956.));
+        // A 14-inch MacBook Pro: the menu bar and the Dock leave 945 high.
+        assert_eq!(opening_size((1512., 945.)), (1470., 945.));
+        // The 13-inch MacBook Air itself: all of the room it has.
+        assert_eq!(opening_size((1470., 919.)), (1470., 919.));
+        assert_eq!(opening_size((1280., 760.)), (1280., 760.));
     }
 
     #[test]
