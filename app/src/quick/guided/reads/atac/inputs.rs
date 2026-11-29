@@ -1,0 +1,485 @@
+//! Your reads, with group and replicate editable until Find the peaks starts.
+
+use std::collections::BTreeMap;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{GuidedOutcome, ReadsOrganism};
+
+use super::{CONFIRM_FIRST, Draft};
+use crate::look;
+use crate::quick::guided::reads::{
+    ReadsGuide,
+    pipeline::words::{listed, number_word},
+    view::{
+        Act, ReadsActions, act, card, cell, cell_text, footer_bar, mark_line, muted, ok_line,
+        table_box, table_row, tick, title,
+    },
+    words,
+};
+use crate::quick::guided::view::{bold, column, prose, row, t};
+use crate::quick::single_cell::python::download::decimal_size;
+use crate::quick::view::{field, gp, line, pill, small_button};
+use crate::welcome::widgets::{self, Kind};
+
+const EXPLANATION: &str = "Check that Sandhill found each sample’s files and its group. Pairs, lanes and names come from the file names; a row’s menu fixes a wrong guess. Groups and replicates are set here, before the peaks are found: nf-core merges each group’s replicates into one track and one set of peaks.";
+const GUESSED: &str =
+    "The groups and replicates are guesses from the names. Check them, then Confirm the Groups.";
+const NO_GUESS: &str = "The names end without a number, so each sample is its own group of one. Give replicates the same group, then Confirm the Groups.";
+const SHEET: &str = "An nf-core/atacseq sheet: its sample column is the group, and rows with the same group and replicate are one sample’s lanes or runs.";
+
+pub(crate) struct Page<'a> {
+    pub draft: &'a Draft,
+    pub guide: &'a ReadsGuide,
+    pub fixed: bool,
+    pub name: Signal<String>,
+}
+
+fn groups(draft: &Draft) -> BTreeMap<String, Vec<u32>> {
+    let mut groups = BTreeMap::<String, Vec<u32>>::new();
+    if let Ok(rows) = draft.assignments() {
+        for row in rows {
+            groups.entry(row.group).or_default().push(row.replicate);
+        }
+    }
+    for group in groups.values_mut() {
+        group.sort_unstable();
+    }
+    groups
+}
+
+fn no_guess(draft: &Draft) -> bool {
+    !draft.edited
+        && !draft.groups.is_empty()
+        && draft.selection.sample_sheet.is_none()
+        && draft.groups.iter().all(|row| {
+            row.sample == row.group.get_untracked() && row.replicate.get_untracked() == "1"
+        })
+}
+
+fn confirmed_line(groups: &BTreeMap<String, Vec<u32>>) -> String {
+    let names = listed(&groups.keys().cloned().collect::<Vec<_>>());
+    let sizes = groups.values().map(Vec::len).collect::<Vec<_>>();
+    match sizes.first() {
+        Some(&1) if sizes.iter().all(|n| *n == 1) => {
+            format!("Groups confirmed: {names}, one replicate each.")
+        }
+        Some(&size) if sizes.iter().all(|n| *n == size) => format!(
+            "Groups confirmed: {names}, {} replicates each.",
+            number_word(size)
+        ),
+        _ => format!("Groups confirmed: {names}."),
+    }
+}
+
+pub(crate) fn rail(draft: &Draft) -> Option<String> {
+    if draft.pending {
+        return None;
+    }
+    let samples: Vec<_> = draft
+        .selection
+        .samples
+        .iter()
+        .filter(|s| s.included)
+        .collect();
+    let n = samples.len();
+    let g = groups(draft).len();
+    let layout = match samples
+        .iter()
+        .filter(|s| s.lanes.first().is_some_and(|lane| lane.read2.is_some()))
+        .count()
+    {
+        0 => "single-end",
+        paired if paired == n => "paired-end",
+        _ => "mixed reads",
+    };
+    let size = samples.iter().map(|s| words::sample_bytes(s)).sum();
+    Some(format!(
+        "{n} {} in {g} {}, {layout}, {}",
+        if n == 1 { "sample" } else { "samples" },
+        if g == 1 { "group" } else { "groups" },
+        decimal_size(size)
+    ))
+}
+
+pub(crate) fn body(page: &Page, a: &ReadsActions, edited: &Act, confirm: &Act) -> View {
+    let palette = gp();
+    let draft = page.draft;
+    let selection = &draft.selection;
+    let editable = !page.fixed && !page.guide.saving;
+    let no_guess = no_guess(draft);
+    let groups = groups(draft);
+    let sheet = selection.sample_sheet.as_deref().map(words::file_name);
+    let assigned = if draft.pending {
+        let message = if no_guess {
+            NO_GUESS
+        } else if draft.edited || sheet.is_some() {
+            "Check the groups and replicates, then Confirm the Groups."
+        } else {
+            GUESSED
+        };
+        mark_line(GuidedOutcome::Warning, message, true)
+    } else if let Some(sheet) = sheet.filter(|_| draft.from_sheet) {
+        ok_line(format!(
+            "{sheet} names each sample’s files, group and replicate: used as written."
+        ))
+    } else {
+        ok_line(confirmed_line(&groups))
+    };
+    let samples = selection
+        .samples
+        .iter()
+        .filter(|sample| sample.included)
+        .collect::<Vec<_>>();
+    let pairs = if samples
+        .iter()
+        .all(|s| s.lanes.iter().all(|l| l.read2.is_some()))
+        && !samples.is_empty()
+        && samples.iter().all(|s| s.lanes.len() == 2)
+    {
+        "Every sample has a read 1 and a read 2, in two lanes."
+    } else {
+        words::pairs_check(&selection.samples)
+    };
+    let mut body = column()
+        .test_id("atac-reads")
+        .child(title("Your reads"))
+        .child(prose(EXPLANATION))
+        .child(muted(words::LINKED))
+        .child(mark_line(
+            if samples.is_empty() {
+                GuidedOutcome::Warning
+            } else {
+                GuidedOutcome::Pass
+            },
+            pairs,
+            samples.is_empty(),
+        ))
+        .child(assigned)
+        .child(bold(words::summary(
+            &selection.samples,
+            &words::common_folder(selection).unwrap_or_default(),
+        )))
+        .child(
+            row()
+                .child(t("Organism"))
+                .children(
+                    [
+                        (ReadsOrganism::Human, "Human"),
+                        (ReadsOrganism::Mouse, "Mouse"),
+                    ]
+                    .into_iter()
+                    .map(|(kind, label)| {
+                        let choose = a.organism.clone();
+                        widgets::enabled(
+                            pill(label, selection.organism == kind, move || choose(kind)),
+                            editable,
+                        )
+                    }),
+                )
+                .child(line(
+                    "It picks the reference: GENCODE 50 for human, M39 for mouse.",
+                    palette.muted,
+                )),
+        )
+        .child(table(page, a, edited, editable));
+    if page.fixed {
+        body = body.child(muted("The samples are fixed after finding peaks starts."));
+    }
+    let mut group_card = card(if draft.from_sheet {
+        "Sample sheet"
+    } else {
+        "Groups"
+    });
+    if let Some(sheet) = sheet.filter(|_| draft.from_sheet) {
+        group_card = group_card
+            .child(t(sheet.to_owned()))
+            .child(line(SHEET, palette.muted))
+            .child(
+                small_button("Choose Another…", Kind::Plain, editable, act(&a.sheet))
+                    .test_id("reads-choose-sheet"),
+            );
+    } else if no_guess {
+        group_card = group_card.child(line(
+            format!(
+                "{} groups of one. Find changed regions needs two or more replicates per group.",
+                super::super::pipeline::words::capital(&number_word(groups.len())),
+            ),
+            palette.muted,
+        ));
+    } else {
+        for (group, replicates) in &groups {
+            let numbers = listed(&replicates.iter().map(u32::to_string).collect::<Vec<_>>());
+            let kind = if replicates.len() == 1 {
+                "replicate"
+            } else {
+                "replicates"
+            };
+            group_card =
+                group_card.child(line(format!("{group}: {kind} {numbers}."), palette.muted));
+        }
+        if !page.fixed {
+            group_card = group_card.child(line(
+                if draft.pending {
+                    if draft.edited {
+                        "Check the groups and replicates."
+                    } else {
+                        "Guessed from the names. Type in a row to change it."
+                    }
+                } else {
+                    "Confirmed. Typing in a row asks again."
+                },
+                palette.muted,
+            ));
+        }
+    }
+    if draft.pending {
+        group_card = group_card.child(
+            small_button(
+                "Confirm the Groups",
+                Kind::Primary,
+                editable && !samples.is_empty(),
+                act(confirm),
+            )
+            .test_id("atac-confirm-groups"),
+        );
+    }
+    let checksums = checksum_line(page.guide);
+    body = body.child(view().flex_row().flex_wrap().gap(px(look::GAP_8))
+        .child(group_card)
+        .child(card("Checksums").child(line(checksums, palette.muted)))
+        .child(card("Before the pipeline").child(line(
+            "Sandhill reads the first pair of each lane for the read length; nf-core’s FastQC checks the rest.", palette.muted,
+        ))));
+    if let Some(error) = &page.guide.save_error {
+        body = body.child(mark_line(GuidedOutcome::Fail, error.clone(), true));
+    }
+    body
+}
+
+fn checksum_line(guide: &ReadsGuide) -> String {
+    let Some(state) = &guide.state else {
+        return "Looking for a facility’s MD5 list beside the reads…".into();
+    };
+    let lists = &state.quick_check.checksums;
+    if lists.is_empty() {
+        return "None found beside the reads. A facility’s MD5 list there would be compared before the pipeline starts.".into();
+    }
+    lists.iter().map(|list| {
+        let name = words::file_name(&list.file);
+        if list.selected_files > 0 {
+            format!("{name} is beside the reads: Sandhill compares {} files with it before the pipeline starts.", list.selected_files)
+        } else {
+            format!("{name} is beside the reads. Sandhill compares any matching files before the pipeline starts.")
+        }
+    }).collect::<Vec<_>>().join("\n")
+}
+
+pub(crate) fn footer(page: &Page, next: &Act) -> View {
+    let p = gp();
+    let ready = !page.draft.pending && !page.guide.saving;
+    let (mark, message) = if page.draft.pending {
+        (("warning", p.warn), CONFIRM_FIRST)
+    } else {
+        (("step.done", p.ok), "Ready to continue")
+    };
+    footer_bar(
+        Some(mark),
+        message.into(),
+        vec![small_button("Continue", Kind::Primary, ready, act(next)).test_id("guided-continue")],
+    )
+}
+
+fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
+    let p = gp();
+    let draft = page.draft;
+    let samples = &draft.selection.samples;
+    let h = look::dense_row();
+    let (use_w, sample_w, group_w, replicate_w, reads_w, size_w, menu_w) = (
+        h * 2.7,
+        h * 6.0,
+        h * 4.6,
+        h * 3.5,
+        h * 4.8,
+        h * 2.8,
+        h * 1.3,
+    );
+    let files_cell = || {
+        view()
+            .flex_1()
+            .min_w(px(h * 3.))
+            .pr(px(look::GAP_6))
+            .overflow_hidden()
+    };
+    let bold_cell = |s: &str| cell_text(s).font_weight(FontWeight::SEMIBOLD);
+    let n = samples.iter().filter(|s| s.included).count();
+    let all = if n == 0 {
+        Some(false)
+    } else if n == samples.len() {
+        Some(true)
+    } else {
+        None
+    };
+    let change_all = a.tick.clone();
+    let mut table = table_box().w_full().test_id("atac-reads-table").child(
+        table_row(true, false)
+            .child(
+                cell(use_w).child(
+                    row()
+                        .gap(px(look::GAP_4))
+                        .child(
+                            tick(all, editable, "Use all samples", move |on| {
+                                change_all(None, on)
+                            })
+                            .test_id("atac-use-all"),
+                        )
+                        .child(bold_cell("Use")),
+                ),
+            )
+            .child(cell(sample_w).child(bold_cell("Sample")))
+            .child(cell(group_w).child(bold_cell("Group")))
+            .child(cell(replicate_w).child(bold_cell("Replicate")))
+            .child(cell(reads_w).child(bold_cell("Reads")))
+            .child(files_cell().child(bold_cell("Files")))
+            .child(cell(size_w).items_end().child(bold_cell("Size")))
+            .child(cell(menu_w)),
+    );
+    for (ix, sample) in samples.iter().enumerate() {
+        let used =
+            sample.included
+                && !page.guide.pipeline.state.as_ref().is_some_and(|state| {
+                    state.left_out.iter().any(|row| row.sample == sample.name)
+                });
+        let colour = if used { p.text } else { p.muted };
+        let toggle = a.tick.clone();
+        let menu = a.menu.clone();
+        let choice = draft
+            .groups
+            .iter()
+            .find(|group| group.sample == sample.name);
+        let assignment = |label: &str, field_value: Option<Signal<String>>, width, id: &str| {
+            let mut column = cell(width);
+            if let Some(value) = field_value {
+                column = if editable && used {
+                    let edited = edited.clone();
+                    column.child(
+                        field(value, "")
+                            .label(format!("{label} for {}", sample.name))
+                            .on_change(move |new_value: &str| {
+                                value.set(new_value.to_owned());
+                                edited();
+                            })
+                            .test_id(&format!("atac-{id}-{ix}")),
+                    )
+                } else {
+                    column.child(cell_text(value.get_untracked()).text_color(colour))
+                };
+            }
+            column
+        };
+        let name = if page.guide.renaming == Some((ix, false)) {
+            let done = a.rename_done.clone();
+            let cancel = a.rename_cancel.clone();
+            cell(sample_w).child(widgets::on_escape(
+                field(page.name, "")
+                    .label(format!("New name for {}", sample.name))
+                    .test_id("reads-rename-field")
+                    .on_submit(move |_: &str| done()),
+                move || cancel(),
+            ))
+        } else {
+            cell(sample_w).child(
+                row()
+                    .gap(px(look::GAP_4))
+                    .child(
+                        cell_text(sample.name.clone())
+                            .number_of_lines(1)
+                            .text_color(colour),
+                    )
+                    .children(
+                        (draft.pending && !draft.edited && draft.selection.sample_sheet.is_none())
+                            .then(|| {
+                                cell_text("Guess")
+                                    .text_color(p.muted)
+                                    .px(px(look::GAP_4))
+                                    .rounded(px(look::CONTROL_RADIUS))
+                                    .bg(p.ink(look::ROW_HOVER))
+                            }),
+                    ),
+            )
+        };
+        let layout = if sample
+            .lanes
+            .first()
+            .is_some_and(|lane| lane.read2.is_some())
+        {
+            "Paired"
+        } else {
+            "Single"
+        };
+        let layout = if sample.lanes.len() > 1 {
+            format!("{layout} · {} lanes", sample.lanes.len())
+        } else {
+            layout.into()
+        };
+        let files = sample
+            .lanes
+            .iter()
+            .flat_map(|lane| lane.files())
+            .map(|file| words::file_name(&file.path))
+            .collect::<Vec<_>>()
+            .join(", ");
+        table = table.child(
+            table_row(false, ix % 2 == 1)
+                .test_id(&format!("atac-reads-row-{ix}"))
+                .child(cell(use_w).child(tick(
+                    Some(used),
+                    editable,
+                    &format!("Use {}", sample.name),
+                    move |on| toggle(Some(ix), on),
+                )))
+                .child(name)
+                .child(assignment(
+                    "Group",
+                    choice.map(|c| c.group),
+                    group_w,
+                    "group",
+                ))
+                .child(assignment(
+                    "Replicate",
+                    choice.map(|c| c.replicate),
+                    replicate_w,
+                    "replicate",
+                ))
+                .child(cell(reads_w).child(cell_text(layout).text_color(colour)))
+                .child(
+                    files_cell().child(
+                        cell_text(files)
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Tail)
+                            .text_color(p.muted),
+                    ),
+                )
+                .child(
+                    cell(size_w).items_end().child(
+                        cell_text(decimal_size(words::sample_bytes(sample)))
+                            .tabular_nums()
+                            .text_color(colour),
+                    ),
+                )
+                .child(cell(menu_w).children(editable.then(|| {
+                    widgets::icon_button("more", false)
+                        .label(format!("{}’s files and name", sample.name))
+                        .on_press(move || menu(ix))
+                }))),
+        );
+    }
+    view().child(scroll().horizontal().w_full().child(table.min_w(px(use_w
+        + sample_w
+        + group_w
+        + replicate_w
+        + reads_w
+        + size_w
+        + menu_w
+        + h * 4.
+        + look::GAP_12))))
+}

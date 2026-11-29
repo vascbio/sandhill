@@ -1244,7 +1244,7 @@ pub enum Call {
         selection: ReadsSelection,
     },
     /// Groups and replicate numbers guessed for the sample table. The
-    /// caller shows and confirms these before creating the analysis.
+    /// Guide shows and confirms these before starting the pipeline.
     SuggestAtacGroups {
         samples: Vec<ReadsSample>,
         sample_sheet: Option<String>,
@@ -1253,12 +1253,14 @@ pub enum Call {
     ReadAtacSheet {
         path: String,
     },
-    /// Makes and trusts an ATAC analysis with its confirmed read groups.
+    /// Makes and trusts an ATAC analysis with its suggested or confirmed groups.
     CreateAtacReads {
         parent: String,
         name: String,
         selection: ReadsSelection,
         assignments: Vec<AtacAssignment>,
+        #[serde(default)]
+        needs_confirmation: bool,
     },
     /// Saves the ATAC sample table and its confirmed groups before starting.
     SaveAtacReads {

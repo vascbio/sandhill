@@ -31,8 +31,13 @@ impl Workbench {
     }
 
     pub(super) fn reads_selection(&self) -> Option<ReadsSelection> {
-        self.reads_analysis()
-            .and_then(|a| a.reads.map(|r| r.selection))
+        self.guide
+            .reads
+            .with_untracked(|r| r.atac.draft.as_ref().map(|draft| draft.selection.clone()))
+            .or_else(|| {
+                self.reads_analysis()
+                    .and_then(|a| a.reads.map(|r| r.selection))
+            })
     }
 
     /// The record was read: where the count is, the reference's date, the
@@ -59,6 +64,10 @@ impl Workbench {
                 single_cell,
                 ..ReadsGuide::default()
             });
+        }
+        if analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq {
+            self.atac_open(&analysis);
+            return;
         }
         if !single_cell {
             self.pipeline_open(&analysis);
@@ -618,6 +627,10 @@ impl Workbench {
     }
 
     pub(super) fn reads_edit(&self, f: impl FnOnce(&mut ReadsSelection)) {
+        if self.is_atac() {
+            self.atac_edit_reads(f);
+            return;
+        }
         let Some(mut selection) = self.reads_selection() else {
             return;
         };
@@ -1223,6 +1236,10 @@ impl Workbench {
     }
 
     fn reads_take_sheet(&self, path: String) {
+        if self.is_atac() {
+            self.atac_take_sheet(path);
+            return;
+        }
         let Some(daemon) = self.daemon() else {
             return;
         };
@@ -1287,6 +1304,12 @@ impl Workbench {
     /// Your reads' Continue: the sheet's columns go to Your samples as
     /// factors, then Count the reads opens.
     pub fn reads_continue_from_reads(&self) {
+        if self.is_atac() {
+            if self.atac_groups_ready() {
+                self.guided_open(sandhill_proto::GuidedStepId::FindPeaks);
+            }
+            return;
+        }
         if let Some(factors) = self.reads_sheet_factors() {
             let told = self
                 .with_quick_untracked(|q| {

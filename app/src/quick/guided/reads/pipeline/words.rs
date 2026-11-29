@@ -37,6 +37,11 @@ pub const MULTIQC_MADE: &str =
 /// settings: Trim Galore trims each sample’s reads, STAR aligns them to the
 /// human genome, …".
 pub fn explanation(pipeline: &str, release: &str, organism: &str) -> String {
+    if pipeline == "nf-core/atacseq" {
+        return format!(
+            "{pipeline} {release} with nf-core’s defaults and narrow peaks: Trim Galore trims each sample’s reads, BWA aligns them to the {organism} genome, and MACS3 finds each sample’s peaks. Reads on mitochondrial DNA or in problem regions, duplicates and reads placed in several places are left out first. Your FASTQ files are only read, never changed."
+        );
+    }
     format!(
         "{pipeline} {release} with nf-core’s default settings: Trim Galore trims each sample’s reads, STAR aligns them to the {organism} genome, and Salmon counts them from the alignments. It keeps the alignments and measures each library along the genome. Your FASTQ files are only read, never changed."
     )
@@ -96,28 +101,49 @@ pub fn will_happen(
             organism_name(&plan.reference.reference)
         ));
     }
+    if let Some(atac) = &plan.atac
+        && atac.bwa_index.state == PipelineStarIndexState::BuiltByThisRun
+    {
+        first.push(format!(
+            "the BWA index for the {} genome",
+            organism_name(&plan.reference.reference)
+        ));
+    }
+    if first.is_empty() && plan.atac.is_some() && all_ready(plan) {
+        lines.push(("doc.download", format!("Everything it needs is already on {}: the pipeline, its tools’ images and the BWA index.", device.label)));
+    }
     if !first.is_empty() {
+        let what = if plan.atac.is_some() {
+            listed(&first)
+        } else {
+            first.join(", ")
+        };
         lines.push((
             "doc.download",
             format!(
                 "First, once on {}: {}, asked before anything installs or downloads.",
-                device.label,
-                first.join(", ")
+                device.label, what
             ),
         ));
     }
     if let Some(seconds) = plan.estimated_seconds {
-        let star = match plan.reference.star_index.state {
-            PipelineStarIndexState::BuiltByThisRun => format!(
-                ", {} of it building the STAR index, once on {}",
-                span(plan.reference.star_index.build_seconds),
-                device.label
-            ),
-            PipelineStarIndexState::BuildingElsewhere => match &plan.reference.star_index.builder {
-                Some(name) => format!(", once {name}’s run has built the STAR index"),
-                None => ", once another analysis has built the STAR index".to_string(),
-            },
-            PipelineStarIndexState::Kept => String::new(),
+        let star = if let Some(atac) = &plan.atac {
+            super::atac::index_time(&atac.bwa_index, device)
+        } else {
+            match plan.reference.star_index.state {
+                PipelineStarIndexState::BuiltByThisRun => format!(
+                    ", {} of it building the STAR index, once on {}",
+                    span(plan.reference.star_index.build_seconds),
+                    device.label
+                ),
+                PipelineStarIndexState::BuildingElsewhere => {
+                    match &plan.reference.star_index.builder {
+                        Some(name) => format!(", once {name}’s run has built the STAR index"),
+                        None => ", once another analysis has built the STAR index".to_string(),
+                    }
+                }
+                PipelineStarIndexState::Kept => String::new(),
+            }
         };
         lines.push((
             "history",
@@ -166,7 +192,9 @@ pub const IMAGES: &str = "Tools' images";
 pub const NEXTFLOW: &str = "Nextflow and Java";
 
 fn holds(disk: &ReadsSpace, purpose: &str) -> bool {
-    disk.purposes.iter().any(|p| p == purpose)
+    disk.purposes
+        .iter()
+        .any(|p| p == purpose || purpose == REFERENCE && p == "Reference and BWA index")
 }
 
 /// The disk a purpose is on.
@@ -181,12 +209,36 @@ pub fn all_ready(plan: &PipelinePlan) -> bool {
         && plan.pipeline.image_download_bytes == 0
         && plan.reference.download_bytes == 0
         && plan.reference.copy_bytes == 0
-        && plan.reference.star_index.state != PipelineStarIndexState::BuiltByThisRun
+        && plan.atac.as_ref().map_or(
+            plan.reference.star_index.state != PipelineStarIndexState::BuiltByThisRun,
+            |atac| atac.bwa_index.state == PipelineStarIndexState::Kept,
+        )
+        && (plan.atac.is_none()
+            || !plan
+                .containers
+                .chosen
+                .as_ref()
+                .is_some_and(|c| c.kind == PipelineContainerKind::Docker))
 }
 
 /// "Count 12 samples with the full pipeline on lab-server, after setting up
 /// what it needs."
 pub fn review_head(device: &Device, plan: &PipelinePlan, samples: usize) -> String {
+    if plan.atac.is_some() {
+        if plan.containers.chosen.is_none() {
+            return format!("nf-core/atacseq can’t run on {} yet.", device.label);
+        }
+        return format!(
+            "Find peaks in {samples} {} with nf-core/atacseq on {}{}",
+            if samples == 1 { "sample" } else { "samples" },
+            device.label,
+            if all_ready(plan) {
+                "."
+            } else {
+                ", after setting up what it needs."
+            }
+        );
+    }
     format!(
         "Count {samples} {} with the full pipeline on {}{}",
         if samples == 1 { "sample" } else { "samples" },
@@ -202,6 +254,7 @@ pub fn review_head(device: &Device, plan: &PipelinePlan, samples: usize) -> Stri
 /// STAR's memory for a human genome, from nf-core's pages (the plan's
 /// section 2); other organisms say none.
 const STAR_HUMAN_MEMORY: u64 = 38_000_000_000;
+const BWA_HUMAN_MEMORY: u64 = 6_000_000_000;
 
 fn check(ok: bool, text: impl Into<String>) -> Check {
     Check {
@@ -214,7 +267,7 @@ fn check(ok: bool, text: impl Into<String>) -> Check {
 /// with what goes on it.
 pub fn server_checks(plan: &PipelinePlan) -> Vec<Check> {
     let mut lines = Vec::new();
-    if plan.device_cores >= plan.minimum_cores {
+    if plan.atac.is_some() || plan.device_cores >= plan.minimum_cores {
         lines.push(check(
             true,
             format!(
@@ -230,13 +283,18 @@ pub fn server_checks(plan: &PipelinePlan) -> Vec<Check> {
     }
     lines.push(match plan.memory_bytes {
         None => check(false, "Memory couldn’t be checked."),
-        Some(bytes) if bytes < plan.minimum_memory_bytes => {
+        Some(bytes) if plan.atac.is_none() && bytes < plan.minimum_memory_bytes => {
             check(false, format!("{} of memory.", memory(bytes)))
         }
         Some(bytes) => {
             let human = plan.reference.reference.organism == ReadsOrganism::Human
                 && plan.reference.reference.origin == ReadsReferenceOrigin::Gencode;
-            let star = if human {
+            let star = if plan.atac.is_some() && human {
+                format!(
+                    "; BWA needs about {} for the human genome",
+                    threshold(BWA_HUMAN_MEMORY)
+                )
+            } else if human {
                 format!(
                     "; STAR needs about {} for the human genome",
                     threshold(STAR_HUMAN_MEMORY)
@@ -244,19 +302,27 @@ pub fn server_checks(plan: &PipelinePlan) -> Vec<Check> {
             } else {
                 String::new()
             };
+            let size = if plan.atac.is_some() {
+                threshold
+            } else {
+                memory
+            };
             check(
                 true,
                 format!(
                     "{} of memory: the pipeline may use {}{star}.",
-                    memory(bytes),
-                    memory(plan.memory_to_use_bytes)
+                    size(bytes),
+                    size(plan.memory_to_use_bytes)
                 ),
             )
         }
     });
     let several = plan.space.len() > 1;
     for disk in &plan.space {
-        if disk.needed_bytes == 0 && !holds(disk, RESULTS) {
+        if disk.needed_bytes == 0
+            && !holds(disk, RESULTS)
+            && !(plan.atac.is_some() && holds(disk, REFERENCE))
+        {
             continue;
         }
         lines.push(check(disk.enough, disk_line(disk, several, plan)));
@@ -280,7 +346,11 @@ pub fn disk_line(disk: &ReadsSpace, several: bool, plan: &PipelinePlan) -> Strin
         if reference_new {
             what.push("the reference".into());
         }
-        if plan.reference.star_index.state == PipelineStarIndexState::BuiltByThisRun {
+        if let Some(atac) = &plan.atac {
+            if atac.bwa_index.state == PipelineStarIndexState::BuiltByThisRun {
+                what.push("the BWA index".into());
+            }
+        } else if plan.reference.star_index.state == PipelineStarIndexState::BuiltByThisRun {
             what.push("the STAR index".into());
         }
     }
@@ -314,7 +384,9 @@ pub fn disk_line(disk: &ReadsSpace, several: bool, plan: &PipelinePlan) -> Strin
     } else {
         "need"
     };
-    let what = if what.is_empty() {
+    let what = if what.is_empty() && plan.atac.is_some() && disk.needed_bytes == 0 {
+        "nothing new goes there".into()
+    } else if what.is_empty() {
         format!("this needs about {needed}")
     } else {
         format!("{} {verb} about {needed}", listed(&what))
@@ -349,12 +421,19 @@ pub fn container_check(plan: &PipelinePlan) -> Check {
             ),
         ),
         None => {
-            let mut text = "No Apptainer, Singularity or Docker for this account.".to_string();
+            let mut text = if plan.atac.is_some() {
+                "No Apptainer, Singularity or Docker this account may use."
+            } else {
+                "No Apptainer, Singularity or Docker for this account."
+            }
+            .to_string();
             for seen in &plan.containers.found {
                 match seen.kind {
-                    PipelineContainerKind::Podman => {
-                        text.push_str(" Podman is here, but the full pipeline doesn’t use it.")
-                    }
+                    PipelineContainerKind::Podman => text.push_str(if plan.atac.is_some() {
+                        " Podman is installed, but nf-core’s settings here don’t use it."
+                    } else {
+                        " Podman is here, but the full pipeline doesn’t use it."
+                    }),
                     _ => {
                         if let Some(note) = &seen.note {
                             text.push(' ');
@@ -400,13 +479,14 @@ pub fn refusals(device: &Device, plan: &PipelinePlan) -> Vec<Refusal> {
         text,
         way: Way::Quick,
     };
-    if plan.device_cores < plan.minimum_cores {
+    if plan.atac.is_none() && plan.device_cores < plan.minimum_cores {
         out.push(quick(format!(
             "{} has {} cores; the full pipeline needs {}.",
             device.label, plan.device_cores, plan.minimum_cores
         )));
     }
-    if let Some(bytes) = plan.memory_bytes
+    if plan.atac.is_none()
+        && let Some(bytes) = plan.memory_bytes
         && bytes < plan.minimum_memory_bytes
     {
         out.push(quick(format!(
@@ -417,7 +497,14 @@ pub fn refusals(device: &Device, plan: &PipelinePlan) -> Vec<Refusal> {
         )));
     }
     if plan.containers.chosen.is_none() {
-        out.push(quick(NO_CONTAINERS.into()));
+        out.push(quick(if plan.atac.is_some() {
+            format!(
+                "Find the peaks needs a container system on {}.",
+                device.label
+            )
+        } else {
+            NO_CONTAINERS.into()
+        }));
     }
     for disk in plan.space.iter().filter(|d| !d.enough) {
         let mut text = format!(
@@ -512,6 +599,9 @@ pub fn tools_line(plan: &PipelinePlan) -> String {
 /// The pipeline's lines: the release with its settings (met when it is
 /// ready), then the tools' images when they still come.
 pub fn pipeline_lines(plan: &PipelinePlan) -> ((bool, String), Option<String>) {
+    if plan.atac.is_some() {
+        return super::atac::pipeline_lines(plan);
+    }
     let p = &plan.pipeline;
     let name = format!("{} {}, with nf-core’s default settings", p.name, p.release);
     let docker = plan
@@ -653,6 +743,9 @@ fn role(file: &ReadsReferenceFile) -> Option<ReadsReferenceRole> {
 
 /// The reference and its STAR index, as the review says them.
 pub fn reference_lines(device: &Device, plan: &PipelinePlan) -> Vec<RefLine> {
+    if let Some(atac) = &plan.atac {
+        return super::atac::reference_lines(device, plan, atac);
+    }
     let r = &plan.reference;
     let title = reference_title(&r.reference);
     let star = &r.star_index;
@@ -774,10 +867,18 @@ pub fn in_all(plan: &PipelinePlan) -> String {
         parts.push(format!(
             "{}{}",
             about(seconds),
-            match plan.reference.star_index.state {
-                PipelineStarIndexState::BuiltByThisRun => ", the STAR index included",
-                PipelineStarIndexState::BuildingElsewhere => ", once the STAR index is kept",
-                PipelineStarIndexState::Kept => "",
+            if let Some(atac) = &plan.atac {
+                match atac.bwa_index.state {
+                    PipelineStarIndexState::BuiltByThisRun => ", the BWA index included",
+                    PipelineStarIndexState::BuildingElsewhere => ", once the BWA index is kept",
+                    PipelineStarIndexState::Kept => "",
+                }
+            } else {
+                match plan.reference.star_index.state {
+                    PipelineStarIndexState::BuiltByThisRun => ", the STAR index included",
+                    PipelineStarIndexState::BuildingElsewhere => ", once the STAR index is kept",
+                    PipelineStarIndexState::Kept => "",
+                }
             }
         ));
     }
@@ -884,7 +985,8 @@ pub fn row_state(sample: &PipelineSampleProgress) -> &'static str {
         PipelineSampleStage::MeasuringQuality => "Measuring quality",
         PipelineSampleStage::Done => "Done",
         PipelineSampleStage::Failed => "Failed",
-        PipelineSampleStage::Filtering | PipelineSampleStage::FindingPeaks => "",
+        PipelineSampleStage::Filtering => "Filtering",
+        PipelineSampleStage::FindingPeaks => "Finding peaks",
     }
 }
 
@@ -899,7 +1001,8 @@ fn stage_word(stage: PipelineSampleStage) -> &'static str {
         PipelineSampleStage::Waiting => "waiting",
         PipelineSampleStage::Done => "done",
         PipelineSampleStage::Failed => "failed",
-        PipelineSampleStage::Filtering | PipelineSampleStage::FindingPeaks => "",
+        PipelineSampleStage::Filtering => "filtering",
+        PipelineSampleStage::FindingPeaks => "finding peaks",
     }
 }
 
@@ -949,7 +1052,8 @@ fn study_word(step: PipelineStudyStep) -> &'static str {
         PipelineStudyStep::AddingUpCounts => "adding up the counts",
         PipelineStudyStep::ComparingSamples => "comparing the samples",
         PipelineStudyStep::MakingReport => "making the report",
-        PipelineStudyStep::GroupTracks | PipelineStudyStep::ConsensusRegions => "",
+        PipelineStudyStep::GroupTracks => "one track per group",
+        PipelineStudyStep::ConsensusRegions => "consensus regions and counts",
     }
 }
 

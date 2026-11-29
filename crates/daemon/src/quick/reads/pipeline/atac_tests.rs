@@ -30,7 +30,7 @@ fn copy(path: &Path, data: &str) {
     fs::write(path, data).unwrap();
 }
 
-fn project(root: &Path) -> PathBuf {
+fn project(root: &Path, single_end: bool, pending: bool) -> PathBuf {
     let fastq = Path::new(crate::quick::reads::reference::tests::FIXTURE).join("fastq");
     let samples = reads::find::find(&fastq, false).unwrap().samples;
     let choice = [
@@ -38,13 +38,22 @@ fn project(root: &Path) -> PathBuf {
         ("control2", "Control arm", 2),
         ("treated1", "Test arm", 1),
     ];
+    let choice = if single_end { &choice[..1] } else { &choice };
     let samples = samples
         .into_iter()
         .filter(|row| choice.iter().any(|(sample, _, _)| row.name == *sample))
+        .map(|mut row| {
+            if single_end {
+                for lane in &mut row.lanes {
+                    lane.read2 = None;
+                }
+            }
+            row
+        })
         .collect();
     let assignments = choice
-        .into_iter()
-        .map(|(sample, group, replicate)| AtacAssignment {
+        .iter()
+        .map(|&(sample, group, replicate)| AtacAssignment {
             sample: sample.into(),
             group: group.into(),
             replicate,
@@ -60,14 +69,23 @@ fn project(root: &Path) -> PathBuf {
             reference: None,
         },
         assignments,
+        pending,
     )
     .unwrap()
 }
 
 fn fixture(nextflow: Option<&Path>, transform: impl FnOnce(String) -> String) -> Fixture {
+    fixture_for(nextflow, transform, false)
+}
+
+fn fixture_for(
+    nextflow: Option<&Path>,
+    transform: impl FnOnce(String) -> String,
+    single_end: bool,
+) -> Fixture {
     let folder = tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
-    let project = project(&root);
+    let project = project(&root, single_end, false);
     let analysis = guided::read(&project).unwrap();
     let samples = sheet_samples(&project, &analysis, &Default::default()).unwrap();
     let release = root.join("refs/human-50");
@@ -198,7 +216,7 @@ fn scenario(fixture: &Fixture, tail: &str, first: &str) {
         &templates.join(format!(
             "{library}/samtools_stats/SAMPLE.mLb.clN.sorted.bam.flagstat"
         )),
-        "30000000 + 0 read1\n",
+        "30000000 + 0 read1\n30000000 + 0 primary mapped\n",
     );
     copy(
         &templates.join(format!("{library}/SAMPLE.mLb.clN.sorted.bam")),
@@ -321,9 +339,37 @@ fn atac_imports_lanes_and_confirms_the_display_and_pipeline_names() {
     assert_eq!(samples[0].lanes.len(), 2);
     let suggestions = reads::atac_samples::suggest(&samples, Some(path)).unwrap();
     assert_eq!(suggestions, sheet.assignments);
-    let rows = reads::atac_samples::confirmed(&samples, &suggestions).unwrap();
+    let rows = reads::atac_samples::assign(&samples, &suggestions, true).unwrap();
     assert_eq!(rows[0].assignment.group, "Control arm");
     assert_eq!(rows[1].pipeline_sample(), "Control_arm_REP2");
+}
+
+#[test]
+fn suggested_atac_groups_survive_reopen_and_block_the_review_until_confirmed() {
+    let folder = tempdir().unwrap();
+    let project = project(folder.path(), false, true);
+    let record = guided::read(&project).unwrap();
+    assert_eq!(record.steps[0].status, sandhill_proto::GuidedStatus::NotRun);
+    assert!(
+        sheet_samples(&project, &record, &Default::default())
+            .unwrap_err()
+            .to_string()
+            .contains("Confirm the groups")
+    );
+    let reads = record.reads.unwrap();
+    let confirmed =
+        reads::save_atac_selection(&project, reads.selection, reads.atac.unwrap().assignments)
+            .unwrap();
+    assert_eq!(
+        confirmed.steps[0].status,
+        sandhill_proto::GuidedStatus::Done
+    );
+    assert_eq!(
+        sheet_samples(&project, &confirmed, &Default::default())
+            .unwrap()
+            .len(),
+        3
+    );
 }
 
 #[test]
@@ -414,6 +460,94 @@ fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder(
     outputs::delete_work_folder(project, &delete).unwrap();
     assert!(!fixture.work.work_folder.exists());
     assert!(project.join(ATAC_COUNTS).is_file() && kept.is_dir());
+
+    let regions = fs::read(project.join(ATAC_REGIONS)).unwrap();
+    let original_peaks = state.samples[0].atac.as_ref().unwrap().peaks;
+    let initial = guided::read(project)
+        .unwrap()
+        .inputs
+        .into_iter()
+        .find(|i| i.file == ATAC_COUNTS)
+        .unwrap();
+    run::leave_out(project, "control1").unwrap();
+    run::leave_out(project, "control1").unwrap();
+    assert!(run::leave_out(project, "control2").is_err());
+    assert_eq!(fs::read(project.join(ATAC_REGIONS)).unwrap(), regions);
+    assert_eq!(
+        fs::read_to_string(project.join(ATAC_COUNTS)).unwrap(),
+        "region_id\tcontrol2\nchr1:10001-10100\t200\nchr1:10301-10500\t190\n"
+    );
+    let record = guided::read(project).unwrap();
+    assert_ne!(
+        record
+            .inputs
+            .iter()
+            .find(|i| i.file == ATAC_COUNTS)
+            .unwrap()
+            .sha256,
+        initial.sha256
+    );
+    let state = run_state(project, None, false).unwrap();
+    assert_eq!(state.stage, PipelineStage::Done);
+    assert_eq!(state.assignment_samples, ["control2"]);
+    assert_eq!(state.missing_samples, ["treated1"]);
+    assert_eq!(state.left_out[0].sample, "control1");
+    assert_eq!(
+        state.samples[0].atac.as_ref().unwrap().peaks,
+        original_peaks
+    );
+}
+
+#[test]
+fn a_single_end_sample_finishes_with_its_peaks_and_the_available_ataqv_numbers() {
+    let mut fixture = fixture_for(None, |script| script, true);
+    let first = FIRST.lines().take(3).collect::<Vec<_>>().join("\n") + "\n";
+    let rows = RESULTS
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| *i == 0 || *i == 3)
+        .map(|(_, row)| row)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    scenario(&fixture, &rows, &first);
+    let templates = fixture.folder.path().join("templates");
+    for lane in [1, 2] {
+        let logs = templates.join(format!(
+            "TRIMGALORE@Control_arm_REP1_T{lane}/trimgalore/logs"
+        ));
+        fs::rename(
+            logs.join("SAMPLE_2.fastq.gz_trimming_report.txt"),
+            logs.join("SAMPLE.fastq.gz_trimming_report.txt"),
+        )
+        .unwrap();
+    }
+    attempt(&mut fixture, false, &AtomicBool::new(false)).unwrap();
+    let state = run_state(&fixture.project, None, false).unwrap();
+    assert_eq!(state.stage, PipelineStage::Done);
+    assert_eq!(state.completed_samples, 1);
+    assert!(state.counts.is_none());
+    assert_eq!(state.atac.unwrap().outputs.unwrap().peaks.len(), 1);
+    let analysis = guided::read(&fixture.project).unwrap();
+    assert_eq!(analysis.steps[1].status, sandhill_proto::GuidedStatus::Done);
+    let report = atac_quality::saved(&fixture.project).unwrap();
+    let sample = &report.samples[0];
+    assert_eq!(sample.duplicate_autosomal, Some(0.06));
+    assert_eq!(sample.tss_enrichment, Some(8.5));
+    assert_eq!(sample.mitochondrial, Some(0.15));
+    assert_eq!(sample.usable_fragments, Some(30_000_000));
+    assert_eq!(sample.frip, None);
+    assert_eq!(sample.high_quality_autosomal_share, None);
+    assert!(sample.fragment_sizes.is_empty());
+    assert!(report.sentence.contains("30.0 million usable reads"));
+    assert_eq!(
+        report
+            .checks
+            .iter()
+            .filter(|c| c.text.starts_with("Usable reads:"))
+            .count(),
+        1
+    );
 }
 
 #[test]

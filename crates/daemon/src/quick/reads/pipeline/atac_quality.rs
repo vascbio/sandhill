@@ -7,13 +7,12 @@ use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use sandhill_proto::{
-    ATAC_ATAQV, AtacQuality, AtacQualitySample, GuidedCheck, GuidedOutcome as Mark,
-    PIPELINE_RESULTS, ReadsOrganism,
-};
+use sandhill_proto::{ATAC_ATAQV, AtacQuality, AtacQualitySample, PIPELINE_RESULTS, ReadsOrganism};
 use serde::Deserialize;
 
 use super::{Assay, SheetSample, Work, atac_outputs, quality};
+
+mod words;
 
 const QUALITY: &str = ".sandhill/pipeline/atac-quality.json";
 const TABLE: &str = "results/peaks/read_quality.tsv";
@@ -169,6 +168,27 @@ struct AtaqvMetrics {
     fragment_length_counts: Vec<(u32, u64, Option<f64>)>,
 }
 
+fn ataqv(project: &Path, id: &str) -> Option<AtaqvMetrics> {
+    let json = project.join(PIPELINE_RESULTS).join(format!(
+        "bwa/merged_library/ataqv/narrow_peak/{id}.ataqv.json"
+    ));
+    let [report]: [AtaqvReport; 1] = serde_json::from_slice(&fs::read(json).ok()?).ok()?;
+    Some(report.metrics)
+}
+
+fn apply_ataqv(sample: &mut AtacQualitySample, metrics: &AtaqvMetrics) {
+    sample.mitochondrial =
+        fraction(metrics.total_mitochondrial_reads, metrics.total_reads).or(sample.mitochondrial);
+    sample.duplicate_autosomal = fraction(
+        metrics.duplicate_autosomal_reads,
+        metrics.total_autosomal_reads,
+    );
+    sample.tss_enrichment = metrics.tss_enrichment.filter(|n| n.is_finite() && *n >= 0.);
+    if sample.paired {
+        sample.high_quality_autosomal_share = fraction(metrics.hqaa, metrics.total_reads);
+    }
+}
+
 fn picard_sizes(text: &str) -> Vec<(u32, u64)> {
     let Some((_, histogram)) = text.split_once("## HISTOGRAM") else {
         return Vec::new();
@@ -289,22 +309,9 @@ fn measure_sample(
     let Some(row) = &sample.atac else { return out };
     let id = row.pipeline_sample();
     let bam = project.join(PIPELINE_RESULTS).join("bwa/merged_library");
-    let json = bam.join(format!("ataqv/narrow_peak/{id}.ataqv.json"));
-    let metrics = fs::read(json).ok().and_then(|data| {
-        let reports: Vec<AtaqvReport> = serde_json::from_slice(&data).ok()?;
-        let [report]: [AtaqvReport; 1] = reports.try_into().ok()?;
-        Some(report.metrics)
-    });
-    if let Some(metrics) = &metrics
-        && sample.paired
-    {
-        out.mitochondrial = fraction(metrics.total_mitochondrial_reads, metrics.total_reads);
-        out.duplicate_autosomal = fraction(
-            metrics.duplicate_autosomal_reads,
-            metrics.total_autosomal_reads,
-        );
-        out.high_quality_autosomal_share = fraction(metrics.hqaa, metrics.total_reads);
-        out.tss_enrichment = metrics.tss_enrichment.filter(|n| n.is_finite() && *n >= 0.);
+    let metrics = ataqv(project, &id);
+    if let Some(metrics) = &metrics {
+        apply_ataqv(&mut out, metrics);
     }
     if sample.paired {
         let insert = bam.join(format!("picard_metrics/{id}.mLb.clN.insert_size_metrics"));
@@ -363,115 +370,6 @@ fn fragment_pattern(bins: &[(u32, u64)]) -> Option<bool> {
     Some(bump(17, 100) && bump(147, 295))
 }
 
-fn checks(
-    sample: &AtacQualitySample,
-    organism: ReadsOrganism,
-    median_peaks: Option<u64>,
-) -> Vec<GuidedCheck> {
-    let mut checks = Vec::new();
-    let mut add = |outcome, text| checks.push(GuidedCheck { outcome, text });
-    let name = &sample.sample;
-    let band = |value, acceptable, ideal| {
-        if value > ideal {
-            Mark::Pass
-        } else if value >= acceptable {
-            Mark::Warning
-        } else {
-            Mark::Fail
-        }
-    };
-    if let Some(value) = sample.alignment {
-        add(
-            band(value, 0.80, 0.95),
-            format!(
-                "{name}: {:.1}% aligned. ENCODE says above 95% is ideal and above 80% may be acceptable.",
-                value * 100.
-            ),
-        );
-    }
-    if let Some(share) = sample
-        .high_quality_autosomal_share
-        .filter(|value| *value < 0.5)
-    {
-        add(
-            Mark::Warning,
-            format!(
-                "{name}: {:.1}% are high-quality autosomal alignments. Check the organism, duplicate and mitochondrial shares.",
-                share * 100.
-            ),
-        );
-    }
-    if let Some(value) = sample.usable_fragments {
-        let mark = if value >= 25_000_000 {
-            Mark::Pass
-        } else if value >= 10_000_000 {
-            Mark::Warning
-        } else {
-            Mark::Fail
-        };
-        add(
-            mark,
-            format!(
-                "{name}: {value} usable {}. ENCODE's target is 25 million per replicate. Sandhill flags fewer than 10 million.",
-                if sample.paired { "fragments" } else { "reads" }
-            ),
-        );
-    }
-    if let Some(value) = sample.duplicate_autosomal {
-        add(
-            band(1. - value, 0.70, 0.90),
-            format!(
-                "{name}: {:.1}% of autosomal reads are nonduplicates. The ENCODE library-complexity bands are above 90%, 70–90%, and below 70%. This is a stand-in for ENCODE's NRF.",
-                (1. - value) * 100.
-            ),
-        );
-    }
-    if let Some(ok) = fragment_pattern(&sample.fragment_sizes) {
-        add(
-            if ok { Mark::Pass } else { Mark::Warning },
-            format!(
-                "{name}: {} ENCODE expects both a peak under 100 bases and a bump from 147 to 294 bases.",
-                if ok {
-                    "Both fragment-size features are visible."
-                } else {
-                    "Sandhill's fragment-size check did not find both features."
-                }
-            ),
-        );
-    }
-    let tss_bands = match organism {
-        ReadsOrganism::Human => Some((5., 7., "ENCODE's GRCh38 bands")),
-        ReadsOrganism::Mouse => Some((10., 15., "ENCODE's mm10 bands, proposed for GRCm39")),
-        _ => None,
-    };
-    if let Some((value, (acceptable, ideal, source))) = sample.tss_enrichment.zip(tss_bands) {
-        add(
-            band(value, acceptable, ideal),
-            format!(
-                "{name}: TSS enrichment is {value:.1}. {source} are below {acceptable}, {acceptable}–{ideal}, and above {ideal}."
-            ),
-        );
-    }
-    if let Some(value) = sample.frip {
-        add(
-            band(value, 0.20, 0.30),
-            format!(
-                "{name}: {:.1}% of fragments counted were in consensus regions. ENCODE's peak benchmark is above 30%, with above 20% acceptable.",
-                value * 100.
-            ),
-        );
-    }
-    if let Some((value, median)) = sample.peaks.zip(median_peaks)
-        && value.saturating_mul(3) < median
-    {
-        add(
-            Mark::Warning,
-            format!("{name}: {value} peaks, fewer than a third of the study median ({median})."),
-        );
-    }
-    checks
-}
-
 pub(super) fn measure(
     project: &Path,
     work: &Work,
@@ -488,16 +386,7 @@ pub(super) fn measure(
         .iter()
         .map(|sample| measure_sample(project, sample, assignments.get(&sample.name).copied()))
         .collect();
-    let mut peaks: Vec<_> = samples.iter().filter_map(|sample| sample.peaks).collect();
-    peaks.sort_unstable();
-    let median = (!peaks.is_empty()).then(|| {
-        let a = peaks[(peaks.len() - 1) / 2];
-        let b = peaks[peaks.len() / 2];
-        a + (b - a) / 2
-    });
-    for sample in &mut samples {
-        sample.checks = checks(sample, organism, median);
-    }
+    let checks = words::assess(&mut samples, organism);
     let mut text = String::from(
         "sample\tpaired_end\treads_or_pairs\ttrimmed\talignment\thigh_quality_autosomal_share\tusable_fragments\tmitochondrial\tduplicate_autosomal\ttss_enrichment\tfrip\tfragments_assigned\tfragments_counted\tpeaks\n",
     );
@@ -525,14 +414,10 @@ pub(super) fn measure(
     }
     let has = |path: &str| project.join(path).is_file().then(|| path.into());
     let quality = AtacQuality {
-        sentence: format!("Read quality for {} samples.", samples.len()),
+        sentence: words::sentence(&samples),
         samples,
-        notes: vec![
-            "BWA places most reads somewhere. The high-quality share counts nonduplicate, properly paired autosomal alignments with mapping quality at least 30.".into(),
-            "Mitochondrial reads are shown before filtering, from ataqv for paired-end reads and the alignment index for single-end reads. Their cost is reflected in usable fragments.".into(),
-            "Sandhill's FRiP counts each assigned fragment once across the consensus regions. ENCODE's benchmark uses its own reproducible peaks.".into(),
-            "Single-end samples have no ataqv pair measurements or fragment-size check. Missing measurements are shown as unavailable.".into(),
-        ],
+        checks,
+        notes: words::NOTES.iter().map(|line| (*line).into()).collect(),
         table: TABLE.into(),
         multiqc_report: has(Assay::Atac.multiqc()),
         ataqv_report: has(ATAC_ATAQV),
@@ -547,4 +432,66 @@ pub(super) fn measure(
 
 pub(crate) fn saved(project: &Path) -> Option<AtacQuality> {
     serde_json::from_slice(&fs::read(project.join(QUALITY)).ok()?).ok()
+}
+
+/// Open results made before the screens as well. The old record left out
+/// ataqv's single-end numbers even when the source JSON had them.
+pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
+    let mut report = saved(project)?;
+    if !report.sentence.starts_with("Read quality for ") {
+        return Some(report);
+    }
+    let analysis = crate::quick::guided::read(project).ok();
+    let pipeline = analysis
+        .as_ref()
+        .and_then(|a| a.reads.as_ref()?.pipeline.as_ref());
+    let (reference, source_samples) = if let Some(pipeline) = pipeline {
+        (
+            &pipeline.reference,
+            pipeline
+                .atac
+                .as_ref()
+                .map(|atac| atac.samples.clone())
+                .unwrap_or_default(),
+        )
+    } else {
+        let Ok(work) = super::work(project) else {
+            return Some(report);
+        };
+        let samples: Vec<_> = work
+            .active_samples()
+            .into_iter()
+            .filter_map(|row| row.atac)
+            .collect();
+        let reference = work.plan.reference.reference;
+        update_words(project, &mut report, &reference, &samples);
+        return Some(report);
+    };
+    update_words(project, &mut report, reference, &source_samples);
+    Some(report)
+}
+
+fn update_words(
+    project: &Path,
+    report: &mut AtacQuality,
+    reference: &sandhill_proto::ReadsReferenceUsed,
+    source_samples: &[sandhill_proto::AtacSample],
+) {
+    let organism = if reference.origin.is_gencode() {
+        reference.organism
+    } else {
+        ReadsOrganism::Other
+    };
+    for sample in report.samples.iter_mut().filter(|sample| !sample.paired) {
+        if let Some(metrics) = source_samples
+            .iter()
+            .find(|row| row.assignment.sample == sample.sample)
+            .and_then(|row| ataqv(project, &row.pipeline_sample()))
+        {
+            apply_ataqv(sample, &metrics);
+        }
+    }
+    report.checks = words::assess(&mut report.samples, organism);
+    report.sentence = words::sentence(&report.samples);
+    report.notes = words::NOTES.iter().map(|line| (*line).into()).collect();
 }

@@ -1,0 +1,362 @@
+//! Your reads and Read quality in the approved states, without a window.
+
+use std::{rc::Rc, time::Duration};
+
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use sandhill_proto::{
+    ATAC_ATAQV, ATAC_COUNTS, ATAC_MULTIQC, AtacQualitySample, AtacSample, GuidedCheck,
+    GuidedOutcome, PipelineRunState, PipelineStage, ReadsFile, ReadsLane, ReadsOrganism,
+    ReadsRunState, ReadsSample,
+};
+
+use super::*;
+use crate::quick::guided::reads::{
+    ReadsGuide,
+    pipeline::{Asking, PipelineGuide},
+    view::Act,
+};
+
+const LIMIT: Duration = Duration::from_secs(10);
+const NAMES: [&str; 4] = ["GM12878_1", "GM12878_2", "K562_1", "K562_2"];
+
+fn app<C: Component>(height: f32) -> Headless
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(nsh_testing::windowed_root::<C>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1100.), px(height));
+    Headless::start(config).unwrap()
+}
+
+fn has(app: &Headless, id: &str, line: &str) {
+    let query = format!("id:{id} >> {}", super::super::tests::text_contains(line));
+    assert!(app.screen().matches(&query).unwrap(), "{query}");
+}
+
+fn sample(name: &str, lanes: usize) -> ReadsSample {
+    let lane = |n: usize| {
+        let file = |r| ReadsFile {
+            path: format!("/data/encode-atac/{name}_S1_L00{n}_R{r}_001.fastq.gz"),
+            bytes: 1_160_000_000,
+        };
+        ReadsLane {
+            run: None,
+            lane: n.to_string(),
+            read1: file(1),
+            read2: Some(file(2)),
+        }
+    };
+    ReadsSample {
+        name: name.into(),
+        included: true,
+        lanes: (1..=lanes).map(lane).collect(),
+        sample_name: None,
+        kit: None,
+        expected_cells: None,
+    }
+}
+
+fn groups(names: [&str; 4], no_guess: bool) -> Vec<AtacAssignment> {
+    names
+        .into_iter()
+        .enumerate()
+        .map(|(i, name)| AtacAssignment {
+            sample: name.into(),
+            group: if no_guess {
+                name
+            } else if i < 2 {
+                "GM12878"
+            } else {
+                "K562"
+            }
+            .into(),
+            replicate: if no_guess { 1 } else { (i % 2 + 1) as u32 },
+        })
+        .collect()
+}
+
+fn reads_page(id: &str, pending: bool, from_sheet: bool, no_guess: bool, fixed: bool) -> View {
+    let names = if no_guess {
+        ["GM12878a", "GM12878b", "K562a", "K562b"]
+    } else {
+        NAMES
+    };
+    let selection = ReadsSelection {
+        organism: ReadsOrganism::Human,
+        reference: None,
+        samples: names
+            .into_iter()
+            .map(|n| sample(n, if from_sheet { 1 } else { 2 }))
+            .collect(),
+        sample_sheet: from_sheet.then(|| "/data/encode-atac/encode-atac.csv".into()),
+    };
+    let mut draft = Draft::new(
+        selection,
+        AtacReadGroups {
+            assignments: groups(names, no_guess),
+            needs_confirmation: pending,
+        },
+    );
+    draft.from_sheet = from_sheet;
+    let guide = ReadsGuide {
+        state: Some(ReadsRunState::default()),
+        ..Default::default()
+    };
+    let page = inputs::Page {
+        draft: &draft,
+        guide: &guide,
+        fixed,
+        name: signal(String::new()),
+    };
+    let actions = crate::quick::guided::reads::tests::reads_actions();
+    let nothing: Act = Rc::new(|| {});
+    view()
+        .test_id(id)
+        .child(inputs::body(&page, &actions, &nothing, &nothing))
+        .child(inputs::footer(&page, &actions.next))
+}
+
+#[component]
+fn Reads() -> impl IntoElement {
+    view()
+        .child(reads_page("guess", true, false, false, false))
+        .child(reads_page("confirmed", false, false, false, false))
+        .child(reads_page("sheet", false, true, false, false))
+        .child(reads_page("no-guess", true, false, true, false))
+        .child(reads_page("fixed", false, false, false, true))
+}
+
+#[test]
+fn your_reads_draws_guessed_confirmed_sheet_and_names_without_numbers() {
+    let mut app = app::<Reads>(5000.);
+    app.wait_for_within("id:guess >> id:atac-reads-table", LIMIT)
+        .unwrap();
+    for label in [
+        "Group",
+        "Replicate",
+        "Paired · 2 lanes",
+        "Confirm the Groups",
+        "Confirm the groups to continue.",
+    ] {
+        has(&app, "guess", label);
+    }
+    assert!(app.press("id:guess >> id:guided-continue").is_err());
+    has(
+        &app,
+        "confirmed",
+        "Groups confirmed: GM12878 and K562, two replicates each.",
+    );
+    app.press("id:confirmed >> id:guided-continue").unwrap();
+    has(
+        &app,
+        "sheet",
+        "encode-atac.csv names each sample’s files, group and replicate: used as written.",
+    );
+    has(&app, "sheet", "Choose Another…");
+    has(&app, "no-guess", "The names end without a number");
+    has(&app, "no-guess", "Four groups of one");
+    assert!(!app.screen().matches("id:fixed >> id:atac-group-0").unwrap());
+    has(&app, "fixed", "The samples are fixed");
+}
+
+fn report(single_end: bool, one: bool) -> AtacQuality {
+    let samples = NAMES[..if one { 1 } else { 4 }].iter().enumerate().map(|(i, &name)| {
+        let paired = !(single_end && (i >= 2 || one));
+        let flagged = i == 1;
+        let checks = if flagged { vec![GuidedCheck {
+            text: "GM12878_2: 23.1 million usable fragments. ENCODE’s target is 25 million per replicate.".into(),
+            outcome: GuidedOutcome::Warning,
+        }] } else { Vec::new() };
+        AtacQualitySample {
+            sample: name.into(),
+            paired,
+            reads: Some((38_000_000 + (i * 200_000)) as u64),
+            usable_fragments: Some(if flagged { 23_100_000 } else { 26_600_000 }),
+            alignment: Some(0.986),
+            mitochondrial: Some(0.182),
+            duplicate_autosomal: (paired || i == 2).then_some(0.086),
+            tss_enrichment: paired.then_some(14.2),
+            frip: (!one).then_some(0.41),
+            peaks: Some(96_412),
+            fragment_sizes: if paired { vec![(50, 100), (180, 40), (390, 15)] } else { vec![] },
+            tss_profile: vec![(-1750, 0.5), (25, 8.), (1750, 0.7)],
+            checks,
+            ..Default::default()
+        }
+    }).collect::<Vec<_>>();
+    let mut checks = vec![GuidedCheck {
+        outcome: GuidedOutcome::Pass,
+        text: "Aligned: 98.6%, above ENCODE’s 95% in every sample.".into(),
+    }];
+    checks.extend(samples.iter().flat_map(|sample| sample.checks.clone()));
+    AtacQuality {
+        sentence: format!("{} samples, 38 million read pairs each.", samples.len()),
+        samples,
+        checks,
+        notes: vec!["Mitochondrial reads are counted before filtering.".into()],
+        table: "results/peaks/read_quality.tsv".into(),
+        multiqc_report: Some(ATAC_MULTIQC.into()),
+        ataqv_report: Some(ATAC_ATAQV.into()),
+    }
+}
+
+fn quality_page(
+    id: &str,
+    report: Option<AtacQuality>,
+    one: bool,
+    ask: bool,
+    opened: Signal<String>,
+) -> View {
+    let mut guide = PipelineGuide::default();
+    if report.is_some() {
+        guide.state = Some(PipelineRunState {
+            stage: PipelineStage::Done,
+            counts: (!one).then(|| ATAC_COUNTS.into()),
+            assignment_samples: NAMES.iter().map(|n| (*n).into()).collect(),
+            ..Default::default()
+        });
+    }
+    if ask {
+        guide.asking = Some(Asking::LeaveOut("GM12878_2".into()));
+    }
+    let samples = groups(NAMES, false)
+        .into_iter()
+        .map(|assignment| AtacSample {
+            pipeline_group: assignment.group.clone(),
+            pipeline_replicate: assignment.replicate,
+            assignment,
+        })
+        .collect::<Vec<_>>();
+    let page = quality::Page {
+        report: report.as_ref(),
+        pipeline: &guide,
+        samples: &samples,
+        organism: ReadsOrganism::Human,
+        wide: true,
+        error: None,
+    };
+    let multiqc: Act = Rc::new(move || opened.set(ATAC_MULTIQC.into()));
+    let ataqv: Act = Rc::new(move || opened.set(ATAC_ATAQV.into()));
+    view()
+        .test_id(id)
+        .child(quality::body(
+            &page,
+            &crate::quick::guided::reads::pipeline::tests::actions(),
+            &multiqc,
+            &ataqv,
+        ))
+        .child(quality::footer(&page))
+}
+
+#[component]
+fn Quality() -> impl IntoElement {
+    let opened = signal(String::new());
+    view()
+        .child(quality_page(
+            "quality-top",
+            Some(report(false, false)),
+            false,
+            false,
+            opened,
+        ))
+        .child(quality_page("quality-before", None, false, false, opened))
+        .child(quality_page(
+            "quality-single-end",
+            Some(report(true, false)),
+            false,
+            false,
+            opened,
+        ))
+        .child(quality_page(
+            "quality-one",
+            Some(report(true, true)),
+            true,
+            false,
+            opened,
+        ))
+        .child(quality_page(
+            "quality-leave-out",
+            Some(report(false, false)),
+            false,
+            true,
+            opened,
+        ))
+        .child(dynamic(move || text(opened.get()).test_id("report-opened")))
+}
+
+#[test]
+fn read_quality_draws_figures_dashes_report_buttons_and_the_finished_leave_out() {
+    let mut app = app::<Quality>(7500.);
+    app.wait_for_within("id:quality-top >> id:atac-quality-table", LIMIT)
+        .unwrap();
+    for label in [
+        "Fragment sizes",
+        "Signal around gene starts",
+        "Usable fragments per sample",
+        "FRiP per sample",
+        "Aligned: 98.6%",
+        "23.1 million usable fragments",
+        "What to look at",
+        "Open MultiQC’s Report",
+        "Open ataqv’s Report",
+        "Leave Out a Sample…",
+        "Mitochondrial",
+        "Nonduplicate",
+        "TSS enrichment",
+        "41%",
+        quality::LAST,
+    ] {
+        has(&app, "quality-top", label);
+    }
+    app.press("id:quality-top >> id:atac-open-multiqc").unwrap();
+    app.wait_for_within(&format!("text:{ATAC_MULTIQC}"), LIMIT)
+        .unwrap();
+    app.press("id:quality-top >> id:atac-open-ataqv").unwrap();
+    app.wait_for_within(&format!("text:{ATAC_ATAQV}"), LIMIT)
+        .unwrap();
+    has(
+        &app,
+        "quality-before",
+        "Read quality opens once the peaks are found.",
+    );
+    has(&app, "quality-before", "Waiting for Find the peaks.");
+    for label in [
+        "K562_1 and K562_2 are single-end",
+        "26.6 M reads",
+        "91.4%",
+        "—",
+        "Where ataqv has no measurement",
+    ] {
+        has(&app, "quality-single-end", label);
+    }
+    for label in [
+        "FRiP needs two or more samples with peaks",
+        "The steps after Read quality need two or more samples with peaks",
+        "96,412",
+    ] {
+        has(&app, "quality-one", label);
+    }
+    has(&app, "quality-leave-out", "Leave out GM12878_2?");
+    has(&app, "quality-leave-out", "The regions stay as found.");
+}
+
+#[component]
+fn Rail() -> impl IntoElement {
+    view().children(crate::quick::guided::view::atac_later_rows(
+        &crate::quick::view::gp(),
+        true,
+    ))
+}
+
+#[test]
+fn the_seven_later_steps_are_drawn_without_actions() {
+    let mut app = app::<Rail>(500.);
+    app.wait_for_within("id:guided-step-10", LIMIT).unwrap();
+    for (i, name) in LATER_STEPS.into_iter().enumerate() {
+        let id = format!("guided-step-{}", i + 4);
+        has(&app, &id, name);
+        assert!(app.press(&format!("id:{id}")).is_err(), "{name}");
+    }
+}

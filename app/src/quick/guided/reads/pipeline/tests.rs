@@ -24,7 +24,7 @@ use crate::quick::guided::reads::view::Act;
 
 const LIMIT: Duration = Duration::from_secs(10);
 
-fn actions() -> PipelineActions {
+pub(in crate::quick::guided::reads) fn actions() -> PipelineActions {
     let nothing: Act = Rc::new(|| {});
     PipelineActions {
         way: Rc::new(|_| {}),
@@ -42,6 +42,8 @@ fn actions() -> PipelineActions {
         stop_cancel: nothing.clone(),
         stop: nothing.clone(),
         resume: nothing.clone(),
+        resume_without_tracks: nothing.clone(),
+        start_again: nothing.clone(),
         log: nothing.clone(),
         step_log: Rc::new(|_| {}),
         ask_delete: Rc::new(|_| {}),
@@ -75,6 +77,8 @@ fn drawing(id: &str, guide: &PipelineGuide, shape: Shape) -> View {
         device: lab(),
         organism: "human".into(),
         samples: 12,
+        input_bytes: 0,
+        groups_ready: true,
         guide,
         finished: shape.finished,
         cores: signal("16".to_string()),
@@ -1131,3 +1135,5 @@ fn which_way_count_the_reads_shows() {
     assert_eq!(showing(&analysis, &guide, true).way, Way::Pipeline);
     assert_eq!(super::header_way(&analysis), None);
 }
+
+mod atac;

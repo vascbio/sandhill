@@ -22,6 +22,18 @@ use super::{Choices, ReadsGuide, match_sheet};
 const GIB: u64 = 1 << 30;
 const LIMIT: Duration = Duration::from_secs(10);
 
+pub(crate) fn text_contains(text: &str) -> String {
+    let mut selector = String::from("text:/");
+    for ch in text.chars() {
+        if r"\.+*?()|[]{}^$/".contains(ch) {
+            selector.push('\\');
+        }
+        selector.push(ch);
+    }
+    selector.push('/');
+    selector
+}
+
 fn sample(name: &str, paired: bool) -> ReadsSample {
     let file = |r: u8| ReadsFile {
         path: format!("/data/run42/{name}_S1_R{r}_001.fastq.gz"),
@@ -55,7 +67,7 @@ fn run42() -> ReadsSelection {
     }
 }
 
-fn reads_actions() -> ReadsActions {
+pub(super) fn reads_actions() -> ReadsActions {
     ReadsActions {
         organism: Rc::new(|_| {}),
         reference: Rc::new(|_| {}),

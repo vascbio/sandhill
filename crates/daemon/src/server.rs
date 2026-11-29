@@ -496,8 +496,9 @@ impl Daemon {
                 name,
                 selection,
                 assignments,
+                needs_confirmation,
             } => {
-                self.create_atac_reads(parent, name, selection, assignments)
+                self.create_atac_reads(parent, name, selection, assignments, needs_confirmation)
                     .await?
             }
             Call::SaveAtacReads {

@@ -75,10 +75,12 @@ impl Daemon {
         name: String,
         selection: ReadsSelection,
         assignments: Vec<AtacAssignment>,
+        needs_confirmation: bool,
     ) -> Result<Value> {
         let journal = self.journal.clone();
         blocking(move || {
-            let project = reads::create_atac(&parent, &name, selection, assignments)?;
+            let project =
+                reads::create_atac(&parent, &name, selection, assignments, needs_confirmation)?;
             let path = project.to_string_lossy().into_owned();
             projects::trust::trust(&journal, &path)?;
             Ok(Value::String(path))

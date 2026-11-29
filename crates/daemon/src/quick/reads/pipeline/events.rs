@@ -403,6 +403,7 @@ pub(crate) struct Progress {
     pub download: Option<(String, u64, u64)>,
     pub setup: BTreeMap<String, PipelineStepState>,
     pub images_bytes: Option<u64>,
+    pub images_count: Option<usize>,
     pub failures: Vec<PipelineFailure>,
     pub star_kept: Option<String>,
     /// The analysis whose run builds the STAR index this run waits for.
@@ -590,7 +591,10 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
                     );
                 }
             }
-            "images" => state.images_bytes = second.parse().ok(),
+            "images" => {
+                state.images_count = first.parse().ok();
+                state.images_bytes = second.parse().ok();
+            }
             "failure" => {
                 if let Ok(issue) = serde_json::from_str(second)
                     && !state.failures.contains(&issue)

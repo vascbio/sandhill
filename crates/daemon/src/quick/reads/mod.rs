@@ -53,8 +53,15 @@ pub(crate) fn create_atac(
     name: &str,
     selection: ReadsSelection,
     groups: Vec<AtacAssignment>,
+    needs_confirmation: bool,
 ) -> Result<PathBuf> {
-    create_with_groups(parent, name, selection, None, Some(groups))
+    create_with_groups(
+        parent,
+        name,
+        selection,
+        None,
+        Some((groups, needs_confirmation)),
+    )
 }
 
 fn create_with_groups(
@@ -62,7 +69,7 @@ fn create_with_groups(
     name: &str,
     mut selection: ReadsSelection,
     language: Option<GuidedLanguage>,
-    groups: Option<Vec<AtacAssignment>>,
+    groups: Option<(Vec<AtacAssignment>, bool)>,
 ) -> Result<PathBuf> {
     let single_cell = language.is_some();
     let kind = if single_cell {
@@ -75,8 +82,10 @@ fn create_with_groups(
     let organism = reference::selection_name(&selection, single_cell)?;
     find::validate(&mut selection, single_cell)?;
     let atac = groups
-        .as_deref()
-        .map(|groups| atac_samples::confirmed(&selection.samples, groups))
+        .as_ref()
+        .map(|(groups, needs_confirmation)| {
+            atac_samples::assign(&selection.samples, groups, !needs_confirmation)
+        })
         .transpose()?;
     guided::create_prepared(
         kind,
@@ -100,7 +109,9 @@ fn create_with_groups(
                     counts: None,
                     pipeline: None,
                     compare_in_report: false,
-                    atac: atac.map(record_groups),
+                    atac: atac.map(|rows| {
+                        record_groups(rows, groups.is_some_and(|(_, pending)| pending))
+                    }),
                 }),
             ))
         },
@@ -151,7 +162,7 @@ fn save_selection_with_groups(
     find::validate(&mut selection, single_cell)?;
     let atac = groups
         .as_deref()
-        .map(|groups| atac_samples::confirmed(&selection.samples, groups))
+        .map(|groups| atac_samples::assign(&selection.samples, groups, true))
         .transpose()?;
     let data = project.join("data");
     ensure!(
@@ -163,7 +174,15 @@ fn save_selection_with_groups(
     let linked = link(&data, &selection, single_cell, atac.as_deref())?;
     let old = std::mem::replace(&mut analysis.inputs, linked);
     reads.selection = selection;
-    reads.atac = atac.map(record_groups);
+    reads.atac = atac.map(|rows| record_groups(rows, false));
+    if groups.is_some()
+        && let Some(step) = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == sandhill_proto::GuidedStepId::Reads)
+    {
+        step.status = sandhill_proto::GuidedStatus::Done;
+    }
     if replace {
         reads.reference = None;
         reads.tools.clear();
@@ -196,9 +215,10 @@ fn save_selection_with_groups(
     Ok(analysis)
 }
 
-fn record_groups(rows: Vec<AtacSample>) -> Box<AtacReadGroups> {
+fn record_groups(rows: Vec<AtacSample>, needs_confirmation: bool) -> Box<AtacReadGroups> {
     Box::new(AtacReadGroups {
         assignments: rows.into_iter().map(|row| row.assignment).collect(),
+        needs_confirmation,
     })
 }
 

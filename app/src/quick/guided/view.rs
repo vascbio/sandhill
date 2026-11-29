@@ -12,7 +12,7 @@ use sandhill_proto::{
 };
 
 use super::links::Links;
-use super::reads;
+use super::reads::{self, atac};
 use super::run::results_of;
 use super::{
     DirectionalCounts, bulk_counts, comparison_label, comparisons_text, count, counts_table,
@@ -392,7 +392,7 @@ pub fn result_table(label: impl Into<String>, button: View) -> View {
         .child(button)
 }
 
-pub(crate) fn look_at_note(text: &'static str) -> View {
+pub(crate) fn look_at_note(text: impl Into<String>) -> View {
     view()
         .gap(px(look::GAP_2))
         .max_w(px(GUIDE_PROSE))
@@ -444,14 +444,17 @@ impl Workbench {
     /// Shows an HTML file of the project in the Viewer, its column opened
     /// in the guided layout too (Read quality's Open the Full Report).
     pub fn guide_show_html(&self, rel: &str) {
+        self.guide_show_html_named(rel, rel.rsplit('/').next().unwrap_or(rel));
+    }
+
+    pub fn guide_show_html_named(&self, rel: &str, name: &str) {
         let Some(project) = self.project_path() else {
             return;
         };
-        let name = rel.rsplit('/').next().unwrap_or(rel).to_string();
         crate::panes::viewer::open_html(
             self,
             format!("{}/{rel}", project.trim_end_matches('/')),
-            name,
+            name.to_string(),
         );
         self.layout.open(RightTab::Viewer);
     }
@@ -608,7 +611,9 @@ fn frame(s: &Shown) -> View {
     let single_cell = s.single_cell();
     let python = sc::python::is_python(&s.analysis);
     let mut rows = Vec::new();
-    let reads_lines = reads_rail(s);
+    let is_atac = s.analysis.kind == GuidedKind::BulkAtacseq;
+    let atac_reads = is_atac.then(|| s.wb.guide.reads.get());
+    let reads_lines = (!is_atac).then(|| reads_rail(s)).flatten();
     // The quick check asks about a sample: Your reads carries the warning
     // (the drawings' `r-checked`), though the record's step has none.
     let reads_warning = (!single_cell && reads::is_reads(&s.analysis))
@@ -619,6 +624,57 @@ fn frame(s: &Shown) -> View {
         })
         .flatten();
     for (ix, step) in s.analysis.steps.iter().enumerate() {
+        if let Some(guide) = &atac_reads {
+            let mut drawn = step.clone();
+            let summary = match step.id {
+                GuidedStepId::Reads => {
+                    if guide.atac.draft.as_ref().is_some_and(|draft| draft.pending) {
+                        drawn.status = GuidedStatus::NotRun;
+                    }
+                    guide
+                        .atac
+                        .draft
+                        .as_ref()
+                        .and_then(atac::inputs::rail)
+                        .unwrap_or_else(|| atac::READS_PURPOSE.into())
+                }
+                GuidedStepId::FindPeaks => guide
+                    .pipeline
+                    .state
+                    .as_ref()
+                    .and_then(|state| {
+                        if state.stage == sandhill_proto::PipelineStage::Done
+                            && state.counts.is_none()
+                        {
+                            drawn.status = GuidedStatus::Done;
+                        }
+                        reads::pipeline::atac::rail_line(state)
+                    })
+                    .unwrap_or_else(|| atac::PEAKS_PURPOSE.into()),
+                GuidedStepId::ReadQuality => {
+                    if let Some(report) = &guide.atac.quality {
+                        if let Some(summary) = atac::quality::rail(report) {
+                            drawn.status = GuidedStatus::Warning;
+                            summary
+                        } else {
+                            report.sentence.clone()
+                        }
+                    } else {
+                        atac::QUALITY_PURPOSE.into()
+                    }
+                }
+                _ => String::new(),
+            };
+            rows.push(step_row(
+                s,
+                ix,
+                &drawn,
+                open == Some(step.id),
+                narrow,
+                summary,
+            ));
+            continue;
+        }
         if let Some((reads, count)) = &reads_lines
             && matches!(step.id, GuidedStepId::Reads | GuidedStepId::CountReads)
         {
@@ -666,6 +722,14 @@ fn frame(s: &Shown) -> View {
             narrow,
             summary,
         ));
+    }
+    if let Some(guide) = atac_reads {
+        let one = guide
+            .pipeline
+            .state
+            .as_ref()
+            .is_some_and(atac::quality::later_needs_samples);
+        rows.extend(atac_later_rows(&p, one));
     }
     let nav = if narrow {
         let mut chips = view().flex_row().gap(px(look::GAP_4)).p(px(look::GAP_6));
@@ -729,6 +793,39 @@ fn frame(s: &Shown) -> View {
         .text_size(move || px(look::small()))
         .child(nav)
         .child(body)
+}
+
+pub(super) fn atac_later_rows(p: &Palette, one: bool) -> impl Iterator<Item = View> {
+    let faint = p.faint;
+    let muted = p.muted;
+    atac::LATER_STEPS
+        .into_iter()
+        .enumerate()
+        .map(move |(ix, name)| {
+            let n = ix + 4;
+            let r = view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .p(px(look::GAP_6))
+                .min_h(move || px(look::row()))
+                .test_id(&format!("guided-step-{n}"))
+                .child(
+                    view().w(move || px(look::icon())).items_center().child(
+                        view()
+                            .size(move || px(look::icon_small()))
+                            .rounded_full()
+                            .border_1()
+                            .border_color(faint),
+                    ),
+                )
+                .child(line(format!("{n} {name}"), muted).number_of_lines(1));
+            if one {
+                r.tooltip(look::tip("Needs two or more samples with peaks."))
+            } else {
+                r
+            }
+        })
 }
 
 /// A step's line: its mark, number and name, then what it found or is for.
@@ -846,6 +943,13 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     let single_cell = s.single_cell();
     let busy = s.busy();
     match step.id {
+        GuidedStepId::Reads if s.analysis.kind == GuidedKind::BulkAtacseq => {
+            return atac_inputs(s, false);
+        }
+        GuidedStepId::FindPeaks => return atac_peaks(s, false),
+        GuidedStepId::ReadQuality if s.analysis.kind == GuidedKind::BulkAtacseq => {
+            return atac_quality(s, false);
+        }
         GuidedStepId::Reads => return reads_page_body(s),
         GuidedStepId::CountReads => return count_page_body(s, step),
         GuidedStepId::ReadQuality if reads::is_reads(&s.analysis) => {
@@ -1970,6 +2074,13 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
 
 fn footer(s: &Shown, step: &GuidedStep) -> View {
     match step.id {
+        GuidedStepId::Reads if s.analysis.kind == GuidedKind::BulkAtacseq => {
+            return atac_inputs(s, true);
+        }
+        GuidedStepId::FindPeaks => return atac_peaks(s, true),
+        GuidedStepId::ReadQuality if s.analysis.kind == GuidedKind::BulkAtacseq => {
+            return atac_quality(s, true);
+        }
         GuidedStepId::Reads => return reads_page_footer(s),
         GuidedStepId::CountReads => return count_page_footer(s, step),
         GuidedStepId::ReadQuality if reads::is_reads(&s.analysis) => {
@@ -2573,6 +2684,115 @@ fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
     }
 }
 
+fn atac_inputs(s: &Shown, footer: bool) -> View {
+    let guide = s.wb.guide.reads.get();
+    let Some(draft) = &guide.atac.draft else {
+        return view();
+    };
+    let page = atac::inputs::Page {
+        draft,
+        guide: &guide,
+        fixed: s
+            .analysis
+            .reads
+            .as_ref()
+            .is_some_and(|reads| reads.pipeline.is_some())
+            || guide.pipeline.started()
+            || guide.pipeline.sending,
+        name: s.wb.guide.reads_text,
+    };
+    let actions = reads_actions(&s.wb);
+    if footer {
+        return atac::inputs::footer(&page, &actions.next);
+    }
+    let (edited, confirm) = (s.wb.clone(), s.wb.clone());
+    let edited: reads::view::Act = std::rc::Rc::new(move || edited.atac_group_edited());
+    let confirm: reads::view::Act = std::rc::Rc::new(move || confirm.atac_confirm());
+    atac::inputs::body(&page, &actions, &edited, &confirm)
+}
+
+fn atac_peaks(s: &Shown, footer: bool) -> View {
+    use reads::pipeline::{Showing, Way, view as page};
+    let guide = s.wb.guide.reads.get();
+    let (label, _) = device(s);
+    let showing = Showing {
+        way: Way::Pipeline,
+        two: false,
+    };
+    let Some(page) = pipeline_page(s, &guide, &label, showing) else {
+        return view();
+    };
+    let a = pipeline_actions(&s.wb);
+    if footer {
+        page::footer(&page, &a)
+    } else {
+        page::body(&page, &a)
+    }
+}
+
+fn atac_quality(s: &Shown, footer: bool) -> View {
+    let guide = s.wb.guide.reads.get();
+    let record = s
+        .analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.pipeline.as_ref())
+        .and_then(|pipeline| pipeline.atac.as_ref());
+    let samples = if let Some(record) = record {
+        record.samples.clone()
+    } else {
+        guide
+            .pipeline
+            .state
+            .as_ref()
+            .map(|state| {
+                state
+                    .samples
+                    .iter()
+                    .filter_map(|row| row.atac.as_ref().map(|a| a.sample.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let quality = &guide.atac.quality;
+    let organism = s
+        .analysis
+        .reads
+        .as_ref()
+        .map_or(sandhill_proto::ReadsOrganism::Human, |r| {
+            r.selection.organism
+        });
+    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
+    let page = atac::quality::Page {
+        report: quality.as_ref(),
+        pipeline: &guide.pipeline,
+        samples: &samples,
+        wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+        organism,
+        error: guide.atac.quality_error.as_deref(),
+    };
+    if footer {
+        return atac::quality::footer(&page);
+    }
+    let viewer = |path: Option<String>, name: &'static str| -> reads::view::Act {
+        let wb = s.wb.clone();
+        std::rc::Rc::new(move || {
+            if let Some(path) = &path {
+                wb.guide_show_html_named(path, name);
+            }
+        })
+    };
+    let multiqc = viewer(
+        quality.as_ref().and_then(|q| q.multiqc_report.clone()),
+        "multiqc_report.html",
+    );
+    let ataqv = viewer(
+        quality.as_ref().and_then(|q| q.ataqv_report.clone()),
+        "ataqv · index.html",
+    );
+    atac::quality::body(&page, &pipeline_actions(&s.wb), &multiqc, &ataqv)
+}
+
 fn reads_page_body(s: &Shown) -> View {
     let Some((guide, selection, fixed)) = reads_page_parts(s) else {
         return view();
@@ -2771,6 +2991,8 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
         stop_cancel: w(|wb| wb.guide.reads.update(|r| r.pipeline.stop_asked = false)),
         stop: w(Workbench::pipeline_stop),
         resume: w(Workbench::pipeline_continue),
+        resume_without_tracks: w(Workbench::pipeline_without_group_tracks),
+        start_again: std::rc::Rc::new(|| crate::welcome::show_page(crate::welcome::Page::Analysis)),
         log: w(Workbench::pipeline_show_log),
         step_log: std::rc::Rc::new(move |path| step_log.pipeline_step_log(path)),
         ask_delete: std::rc::Rc::new(move |kind| ask.pipeline_ask_delete(kind)),
@@ -2780,7 +3002,13 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
         leave_out: w(Workbench::pipeline_leave_out),
         repair: w(Workbench::pipeline_repair),
         organism: w(Workbench::pipeline_change_organism),
-        next: w(|wb| wb.guided_open_next(GuidedStepId::CountReads)),
+        next: w(|wb| {
+            if wb.is_atac() {
+                wb.guided_open(GuidedStepId::ReadQuality);
+            } else {
+                wb.guided_open_next(GuidedStepId::CountReads);
+            }
+        }),
         table: w(Workbench::pipeline_open_table),
     }
 }
@@ -2794,6 +3022,7 @@ fn pipeline_page<'a>(
     use reads::pipeline::{Way, words as pw};
     let r = s.analysis.reads.as_ref()?;
     let included = reads::view::included(&r.selection);
+    let is_atac = s.analysis.kind == GuidedKind::BulkAtacseq;
     let record = r.pipeline.as_deref();
     let plan = guide.pipeline.plan.as_ref();
     let reference = plan
@@ -2808,7 +3037,13 @@ fn pipeline_page<'a>(
     let release = plan
         .map(|p| (p.pipeline.name.clone(), p.pipeline.release.clone()))
         .or_else(|| record.map(|p| (p.name.clone(), p.release.clone())))
-        .unwrap_or_else(|| ("nf-core/rnaseq".into(), "3.28.0".into()));
+        .unwrap_or_else(|| {
+            if is_atac {
+                ("nf-core/atacseq".into(), "2.2.0dev".into())
+            } else {
+                ("nf-core/rnaseq".into(), "3.28.0".into())
+            }
+        });
     let container = plan
         .and_then(|p| p.containers.chosen.as_ref().map(|c| c.kind))
         .or_else(|| record.and_then(|p| p.container.as_ref().map(|c| c.kind)));
@@ -2841,16 +3076,27 @@ fn pipeline_page<'a>(
         device: reads::words::Device { label, mac: false },
         organism,
         samples: included.len(),
+        input_bytes: included
+            .iter()
+            .map(|row| reads::words::sample_bytes(row))
+            .sum(),
+        groups_ready: !is_atac
+            || !guide.saving
+                && guide
+                    .atac
+                    .draft
+                    .as_ref()
+                    .is_some_and(|draft| !draft.pending),
         guide: &guide.pipeline,
-        finished: record.is_some_and(|p| p.counts.is_some()),
+        finished: record.is_some_and(|p| p.counts.is_some() || is_atac && p.atac.is_some()),
         cores: s.wb.guide.reads_cores,
         genes,
         wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
         pills: showing
             .two
             .then(|| pills_note(&s.analysis, guide, Way::Pipeline, false)),
-        way_line: !showing.two && !guide.pipeline.started(),
-        second: in_use == Some(Way::Quick) && !guide.pipeline.started(),
+        way_line: !is_atac && !showing.two && !guide.pipeline.started(),
+        second: !is_atac && in_use == Some(Way::Quick) && !guide.pipeline.started(),
         now: reads::pipeline::run::now(),
         library: quality.as_ref().and_then(pw::library_line),
         release,

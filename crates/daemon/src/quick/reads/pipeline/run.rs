@@ -141,12 +141,14 @@ pub(crate) fn launch(
     })
 }
 
-/// Leaves a failed sample out of the sheet, for Continue Counting: the
-/// other samples' finished steps are reused.
+/// Leaves a sample out of the next attempt, or out of finished ATAC counts.
 pub(crate) fn leave_out(project: &Path, sample: &str) -> Result<()> {
     let _lock = try_lock(project)?;
     let mut work = work(project)?;
     let progress = read_progress(project)?;
+    if work.assay() == Assay::Atac && progress.stage == PipelineStage::Done {
+        return super::atac_outputs::leave_out(project, sample);
+    }
     ensure!(
         matches!(
             progress.stage,
@@ -883,8 +885,8 @@ fn run_with_reference(
             && last_images.elapsed() >= Duration::from_secs(10)
         {
             last_images = Instant::now();
-            let bytes = image_bytes(work, images);
-            event(project, "images", "", &bytes.to_string())?;
+            let (count, bytes) = images_ready(work, images);
+            event(project, "images", &count.to_string(), &bytes.to_string())?;
         }
         if disk_stop.is_none() && last_watch.elapsed() >= watch.every {
             last_watch = Instant::now();
@@ -994,7 +996,7 @@ fn run_with_reference(
 }
 
 /// Bytes of finished images in the images folder.
-fn image_bytes(work: &Work, folder: &Path) -> u64 {
+fn images_ready(work: &Work, folder: &Path) -> (usize, u64) {
     work.assay()
         .pin()
         .images
@@ -1008,7 +1010,7 @@ fn image_bytes(work: &Work, folder: &Path) -> u64 {
                 image.bytes
             })
         })
-        .sum()
+        .fold((0, 0), |(n, bytes), size| (n + 1, bytes + size))
 }
 
 fn index_task(assay: Assay, progress: &events::Progress) -> Option<&events::Task> {

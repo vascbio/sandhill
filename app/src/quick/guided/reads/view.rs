@@ -137,7 +137,12 @@ pub(crate) fn table_box() -> View {
 
 /// A tick with no words, named for the screen reader; a dash when some
 /// are ticked.
-fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
+pub(crate) fn tick(
+    on: Option<bool>,
+    usable: bool,
+    label: &str,
+    change: impl Fn(bool) + 'static,
+) -> View {
     let p = gp();
     let bx = view()
         .size(move || px(look::icon()))

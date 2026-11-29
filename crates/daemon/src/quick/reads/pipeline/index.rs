@@ -40,6 +40,8 @@ pub(crate) struct Receipt {
     pub genome: ReadsReferenceFile,
     pub annotation: ReadsReferenceFile,
     pub built_on: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub built_by: Option<String>,
     pub bytes: u64,
     pub index_identity: String,
     /// How long STAR took to build it, from the run's trace.
@@ -53,6 +55,8 @@ pub(crate) struct Receipt {
 pub(crate) struct Builder {
     pub project: String,
     pub name: String,
+    #[serde(default)]
+    pub started_at: Option<u64>,
 }
 
 impl Assay {
@@ -122,6 +126,7 @@ pub(crate) fn claim(lock: &File, project: &Path, name: &str) -> Result<()> {
     let builder = Builder {
         project: project.to_string_lossy().into_owned(),
         name: name.to_owned(),
+        started_at: Some(super::events::now()),
     };
     let mut file = lock;
     file.set_len(0)?;
@@ -216,12 +221,14 @@ pub(super) fn status_for(
     } else {
         PipelineStarIndexState::BuiltByThisRun
     };
+    let builder = builder.filter(|_| state == PipelineStarIndexState::BuildingElsewhere);
     sandhill_proto::PipelineBwaIndex {
         state,
         folder: at.to_string_lossy().into_owned(),
         version: assay.index_version().into(),
         bytes: saved.as_ref().map(|saved| saved.bytes),
-        built_on: saved.map(|saved| saved.built_on),
+        built_on: saved.as_ref().map(|saved| saved.built_on.clone()),
+        built_by: saved.and_then(|saved| saved.built_by),
         build_bytes: if state == PipelineStarIndexState::Kept {
             0
         } else if assay == Assay::Rna {
@@ -236,9 +243,8 @@ pub(super) fn status_for(
         } else {
             BWA_BUILD_SECONDS
         },
-        builder: builder
-            .filter(|_| state == PipelineStarIndexState::BuildingElsewhere)
-            .map(|builder| builder.name),
+        builder_started_at: builder.as_ref().and_then(|builder| builder.started_at),
+        builder: builder.map(|builder| builder.name),
     }
 }
 
@@ -349,6 +355,13 @@ pub(super) fn keep(
                 genome: genome.clone(),
                 annotation: annotation.clone(),
                 built_on: record::today(),
+                built_by: if assay == Assay::Atac {
+                    crate::quick::guided::read(project)
+                        .ok()
+                        .map(|record| record.name)
+                } else {
+                    None
+                },
                 bytes: reference::bytes(&index)?,
                 index_identity: record::directory_identity(&index)
                     .with_context(|| format!("Couldn't identify the kept {tool} index."))?,

@@ -343,7 +343,7 @@ impl Daemon {
             .reads_project(&project, "read the ATAC-seq quality measurements")
             .await?;
         blocking(move || {
-            Ok(serde_json::to_value(pipeline::atac_quality::saved(
+            Ok(serde_json::to_value(pipeline::atac_quality::for_view(
                 &project,
             ))?)
         })

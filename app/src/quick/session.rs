@@ -332,6 +332,9 @@ impl Workbench {
         }
         // A guided analysis's record says whether it runs in R or Python:
         // read for the first time, its kernel starts once it is.
+        let atac = self
+            .guided_analysis()
+            .is_some_and(|analysis| analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq);
         let python = self
             .with_quick_untracked(|q| {
                 q.analysis
@@ -341,7 +344,7 @@ impl Workbench {
             .flatten();
         let start_later = record == GuideRecord::Analysis && python.is_none();
         match python {
-            _ if start_later => {}
+            _ if start_later || atac => {}
             Some(true) => self.py_start(),
             _ => self.quick_start_r(),
         }
@@ -372,19 +375,15 @@ impl Workbench {
             });
             // A guided analysis's record, and where its linked inputs are.
             if let Some(analysis) = analysis {
-                // The background ATAC workflow has no Guide view yet.
-                if analysis
+                let atac = analysis
                     .as_ref()
-                    .is_ok_and(|record| record.kind == sandhill_proto::GuidedKind::BulkAtacseq)
-                {
-                    return;
-                }
+                    .is_ok_and(|record| record.kind == sandhill_proto::GuidedKind::BulkAtacseq);
                 let python = analysis
                     .as_ref()
                     .is_ok_and(super::single_cell::python::is_python);
                 wb.sc_load_record(analysis);
                 wb.guided_check_links();
-                if start_later {
+                if start_later && !atac {
                     if python {
                         wb.py_start();
                     } else {

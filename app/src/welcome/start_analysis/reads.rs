@@ -11,7 +11,10 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
-use sandhill_proto::{Call, ReadsFound, ReadsOrganism, ReadsSample, ReadsSelection, ReadsSheet};
+use sandhill_proto::{
+    AtacAssignment, AtacReadsSheet, Call, ReadsFound, ReadsOrganism, ReadsSample, ReadsSelection,
+    ReadsSheet,
+};
 
 use super::super::widgets::{self, Kind, wp};
 use super::super::{Welcome, host_label, parent_of};
@@ -24,6 +27,9 @@ pub const BULK_LINE: &str =
 pub const TABLE_LINE: &str = "One column of counts per sample, from your core facility or a pipeline: CSV, TSV, text or Excel.";
 pub const FASTQ_LINE: &str = "A folder of .fastq.gz files on this Mac or a connected server. Sandhill counts them first, with Salmon: a few hours, asked before anything installs or downloads.";
 pub const READS_LINE: &str = "The FASTQ files your sequencing facility gave you, in one folder on this Mac or a connected server; they are counted where they are. Sandhill looks in the folder and two folders down, and links to the files without copying them. A sample sheet says which group each sample is in; without one, you name the groups later.";
+pub const ATAC_LINE: &str = "Open chromatin across samples, from the sequencer’s FASTQ files: nf-core/atacseq finds the peaks on a server, and the steps after it are in R.";
+const ATAC_READS: &str = "The FASTQ files your sequencing facility gave you, in one folder on a connected server, where the peaks are found. Sandhill looks in the folder and two folders down, and links to the files without copying them. A sample sheet can name each sample’s group and replicate; without one, they are guessed from the names and you confirm them in the first step.";
+const ATAC_SERVER: &str = "nf-core/atacseq runs on an Intel or AMD Linux server with Apptainer, Singularity or Docker: the one that holds the reads. This Mac isn’t offered.";
 
 /// Your reads, as chosen in Start an Analysis.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +43,8 @@ pub struct ReadsStart {
     /// The sample sheet's path on that device.
     pub sheet: Option<String>,
     pub sheet_read: Option<Result<ReadsSheet, String>>,
+    pub atac_sheet_groups: Vec<AtacAssignment>,
+    pub atac_guesses: Vec<AtacAssignment>,
     /// Answers for an earlier folder or device are dropped.
     pub generation: u64,
 }
@@ -50,6 +58,8 @@ impl Default for ReadsStart {
             found: None,
             sheet: None,
             sheet_read: None,
+            atac_sheet_groups: Vec::new(),
+            atac_guesses: Vec::new(),
             generation: 0,
         }
     }
@@ -79,6 +89,18 @@ impl ReadsStart {
                 conditions || single_cell && self.sheet_read.as_ref().is_some_and(Result::is_ok)
             }),
         })
+    }
+
+    fn atac_selection(&self) -> Option<ReadsSelection> {
+        let mut selection = self.selection(false)?;
+        if self.sheet_read.as_ref().is_some_and(Result::is_ok) {
+            selection.sample_sheet.clone_from(&self.sheet);
+        }
+        Some(selection)
+    }
+
+    fn atac_sheet_ready(&self) -> bool {
+        self.sheet.is_none() || self.sheet_read.as_ref().is_some_and(Result::is_ok)
     }
 
     /// One line on what was found, and the line under it.
@@ -189,15 +211,26 @@ pub fn choose_from(fastq: bool) {
 
 /// "Count on:", built like GEO's "Download on:": This Mac first, then the
 /// servers; plain words when there is only this Mac.
-fn device_row(w: &Welcome, host: &str) -> View {
-    let hosts = w.hosts();
-    let mut picker = row().gap(px(look::GAP_6)).child(text("Count on:"));
+fn device_row(
+    host: &str,
+    hosts: Vec<String>,
+    atac: bool,
+    choose: impl Fn(String) + Clone + 'static,
+) -> View {
+    let mut picker = row().gap(px(look::GAP_6)).child(text(if atac {
+        "Find the peaks on:"
+    } else {
+        "Count on:"
+    }));
+    if hosts.is_empty() {
+        return picker.child(muted("no server connected."));
+    }
     if matches!(hosts.as_slice(), [only] if only == host) {
         return picker.child(text(host_label(host)));
     }
     for h in hosts {
         let picked = h == host;
-        let w = w.clone();
+        let choose = choose.clone();
         let id = format!("analysis-count-on-{h}");
         picker = picker.child(
             widgets::enabled(
@@ -210,10 +243,37 @@ fn device_row(w: &Welcome, host: &str) -> View {
                 .test_id(&id),
                 true,
             )
-            .on_press(move || choose_host(&w, h.clone())),
+            .on_press(move || choose(h.clone())),
         );
     }
     picker
+}
+
+fn connected_servers(w: &Welcome) -> Vec<String> {
+    w.hosts()
+        .into_iter()
+        .filter(|host| host != LOCAL && w.daemon(host).is_some())
+        .collect()
+}
+
+fn selected_server<'a>(hosts: &'a [String], chosen: &str) -> Option<&'a str> {
+    hosts
+        .iter()
+        .find(|host| host.as_str() == chosen)
+        .or(hosts.first())
+        .map(String::as_str)
+}
+
+fn choose_read_host(w: &Welcome) -> Option<String> {
+    let s = setup();
+    let current = s.reads.with_untracked(|r| r.host.clone());
+    if !untracked(|| s.atac()) {
+        return Some(current);
+    }
+    let hosts = untracked(|| connected_servers(w));
+    let host = selected_server(&hosts, &current)?.to_owned();
+    choose_host(w, host.clone());
+    Some(host)
 }
 
 /// Another device counts: the folder and sheet are chosen again there.
@@ -261,9 +321,29 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
     let s = setup();
     // Drawn again as devices connect or go.
     w.machines.with(|_| ());
-    let r = s.reads.get();
+    let atac = s.atac();
+    let hosts = if atac {
+        connected_servers(w)
+    } else {
+        w.hosts()
+    };
+    let mut r = s.reads.get();
+    if atac {
+        let host = selected_server(&hosts, &r.host).unwrap_or("");
+        if host != r.host {
+            r = ReadsStart {
+                host: host.into(),
+                ..ReadsStart::default()
+            };
+        }
+    }
     let connected = w.daemon(&r.host).is_some();
     let found = r.found_lines(s.single_cell()).map(|(ok, first, detail)| {
+        let detail = if atac && ok {
+            atac_found_detail(&r, detail)
+        } else {
+            detail
+        };
         let first: View = if ok {
             view().child(
                 text(first)
@@ -284,21 +364,23 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
             .child(first)
             .children(detail.map(|d| widgets::small(d, p.muted)))
     });
-    let ready = r.samples().is_some() && !r.looking;
+    let ready = r.samples().is_some() && !r.looking && (!atac || connected && r.atac_sheet_ready());
     let (folder_w, sheet_w) = (w.clone(), w.clone());
+    let (device_w, connect_w, continue_w) = (w.clone(), w.clone(), w.clone());
     let has_sheet = r.sheet.is_some();
     page.child(heading("Your reads"))
         .child(muted(if s.single_cell() {
             "Choose the folder holding read 1 and read 2 for each library. A sample sheet can supply the files or name the conditions."
-        } else { READS_LINE }))
-        .child(device_row(w, &r.host))
-        .children(connection(w, &r.host))
+        } else if atac { ATAC_READS } else { READS_LINE }))
+        .child(device_row(&r.host, hosts, atac, move |host| choose_host(&device_w, host)))
+        .children((atac && !connected).then(|| atac_connection(move || connect_w.ask_server())))
+        .children((!atac).then(|| connection(w, &r.host)).flatten())
         .child(file_line("Reads folder", r.folder.clone()))
         .child(file_line("Sample sheet", r.sheet.clone()))
         .children(found)
         .child(
             row()
-                .child(super::back(if s.single_cell() { Stage::Language } else { Stage::From }))
+                .child(super::back(if atac { Stage::Kind } else if s.single_cell() { Stage::Language } else { Stage::From }))
                 .child(button(
                     "Choose the Folder…",
                     "analysis-choose-reads",
@@ -320,7 +402,9 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
                             setup().reads.update(|r| {
                                 r.sheet = None;
                                 r.sheet_read = None;
+                                r.atac_sheet_groups.clear();
                             });
+                            setup().problem.set(None);
                         } else {
                             choose_sheet(&sheet_w);
                         }
@@ -331,15 +415,56 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
                     "analysis-reads-continue",
                     Kind::Primary,
                     ready,
-                    to_place,
+                    move || {
+                        if choose_read_host(&continue_w).is_some() { to_place(); }
+                    },
                 )),
         )
+}
+
+fn atac_connection(connect: impl Fn() + 'static) -> View {
+    row()
+        .child(
+            widgets::small(ATAC_SERVER, wp().muted)
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(button(
+            "Connect to Server…",
+            "analysis-atac-connect",
+            Kind::Plain,
+            true,
+            connect,
+        ))
+}
+
+fn atac_found_detail(r: &ReadsStart, detail: Option<String>) -> Option<String> {
+    if r.sheet.is_some() && r.sheet_read.as_ref().is_some_and(Result::is_ok) {
+        return detail;
+    }
+    let mut groups: Vec<_> = r
+        .atac_guesses
+        .iter()
+        .map(|sample| sample.group.clone())
+        .collect();
+    groups.sort();
+    groups.dedup();
+    if groups.is_empty() {
+        return detail;
+    }
+    let names = crate::quick::guided::reads::pipeline::words::listed(&groups);
+    Some(format!(
+        "{}Groups from the names: {names}, confirmed in the first step.",
+        detail.map_or_else(String::new, |line| format!("{line} "))
+    ))
 }
 
 /// Choose the Folder…: the Mac's own window on this Mac, Sandhill's
 /// chooser on a server.
 pub fn choose_folder(w: &Welcome) {
-    let host = setup().reads.with_untracked(|r| r.host.clone());
+    let Some(host) = choose_read_host(w) else {
+        return;
+    };
     if host == LOCAL {
         let picked = crate::checks::pick_paths(
             nsh_core::file_dialog::OpenDialog::folders().button_label("Choose"),
@@ -358,6 +483,7 @@ pub fn choose_folder(w: &Welcome) {
         return;
     };
     let chosen = w.clone();
+    let picked_host = host.clone();
     let dialog = super::super::folder_dialog::FolderDialog::new(
         daemon,
         format!("Choose the Reads Folder on {}", host_label(&host)),
@@ -366,7 +492,10 @@ pub fn choose_folder(w: &Welcome) {
         Vec::new(),
         Rc::new(move |picked: Option<String>| {
             chosen.folder.set(None);
-            if let Some(path) = picked {
+            if let Some(path) = picked
+                && setup().reads.with_untracked(|r| r.host == picked_host)
+                && chosen.daemon(&picked_host).is_some()
+            {
                 take_folder(&chosen, path);
             }
         }),
@@ -377,7 +506,9 @@ pub fn choose_folder(w: &Welcome) {
 /// Reads the folder and two folders down on the device that counts.
 pub fn take_folder(w: &Welcome, folder: String) {
     let s = setup();
-    let host = s.reads.with_untracked(|r| r.host.clone());
+    let Some(host) = choose_read_host(w) else {
+        return;
+    };
     let Some(daemon) = w.daemon(&host) else {
         return;
     };
@@ -398,12 +529,25 @@ pub fn take_folder(w: &Welcome, folder: String) {
         folder,
         single_cell: s.single_cell(),
     });
+    let atac = untracked(|| s.atac());
     w.task(async move {
         let found = found.await.map_err(|err| format!("{err:#}"));
+        let guesses = if atac && let Ok(found) = &found {
+            daemon
+                .call::<Vec<AtacAssignment>>(Call::SuggestAtacGroups {
+                    samples: found.samples.clone(),
+                    sample_sheet: None,
+                })
+                .await
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         setup().reads.update(|r| {
             if r.generation == generation {
                 r.looking = false;
                 r.found = Some(found);
+                r.atac_guesses = guesses;
             }
         });
     });
@@ -411,7 +555,9 @@ pub fn take_folder(w: &Welcome, folder: String) {
 
 /// Choose a Sample Sheet…: a table on the device that counts.
 pub fn choose_sheet(w: &Welcome) {
-    let host = setup().reads.with_untracked(|r| r.host.clone());
+    let Some(host) = choose_read_host(w) else {
+        return;
+    };
     if host == LOCAL {
         let picked = crate::checks::pick_paths(
             nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
@@ -430,6 +576,7 @@ pub fn choose_sheet(w: &Welcome) {
         return;
     };
     let chosen = w.clone();
+    let picked_host = host.clone();
     let start = setup().reads.with_untracked(|r| r.folder.clone());
     let dialog = super::super::folder_dialog::FolderDialog::new(
         daemon,
@@ -439,7 +586,10 @@ pub fn choose_sheet(w: &Welcome) {
         Vec::new(),
         Rc::new(move |picked: Option<String>| {
             chosen.folder.set(None);
-            if let Some(path) = picked {
+            if let Some(path) = picked
+                && setup().reads.with_untracked(|r| r.host == picked_host)
+                && chosen.daemon(&picked_host).is_some()
+            {
                 take_sheet(&chosen, path);
             }
         }),
@@ -458,28 +608,50 @@ pub fn take_sheet(w: &Welcome, path: String) {
         ));
         return;
     }
-    let host = s.reads.with_untracked(|r| r.host.clone());
+    let Some(host) = choose_read_host(w) else {
+        return;
+    };
     let Some(daemon) = w.daemon(&host) else {
         return;
     };
-    let mut generation = 0;
     s.reads.update(|r| {
-        generation = r.generation;
         r.sheet = Some(path.clone());
         r.sheet_read = None;
+        r.atac_sheet_groups.clear();
     });
     s.problem.set(None);
-    let read = daemon.call::<ReadsSheet>(Call::ReadReadsSheet {
-        path,
-        single_cell: s.single_cell(),
-    });
+    let single_cell = untracked(|| s.single_cell());
+    let atac = untracked(|| s.atac());
     w.task(async move {
-        let read = read.await.map_err(|err| format!("{err:#}"));
+        let read = if atac {
+            daemon
+                .call::<AtacReadsSheet>(Call::ReadAtacSheet { path: path.clone() })
+                .await
+        } else {
+            daemon
+                .call::<ReadsSheet>(Call::ReadReadsSheet {
+                    path: path.clone(),
+                    single_cell,
+                })
+                .await
+                .map(|sheet| AtacReadsSheet {
+                    sheet,
+                    assignments: Vec::new(),
+                })
+        }
+        .map_err(|err| format!("{err:#}"));
+        if !setup()
+            .reads
+            .with_untracked(|r| r.host == host && r.sheet.as_deref() == Some(&path))
+        {
+            return;
+        }
         let failed = read.as_ref().err().cloned();
         setup().reads.update(|r| {
-            if r.generation == generation {
-                r.sheet_read = Some(read);
-            }
+            r.sheet_read = Some(read.map(|read| {
+                r.atac_sheet_groups = read.assignments;
+                read.sheet
+            }));
         });
         if let Some(err) = failed {
             setup().problem.set(Some(err));
@@ -562,7 +734,14 @@ pub fn create(w: &Welcome) {
         )));
         return;
     };
-    let Some(selection) = s.reads.with_untracked(|r| r.selection(s.single_cell())) else {
+    let atac = untracked(|| s.atac());
+    let reads = s.reads.get_untracked();
+    let selection = if atac {
+        reads.atac_selection()
+    } else {
+        reads.selection(s.single_cell())
+    };
+    let Some(selection) = selection else {
         return;
     };
     let Some(parent) = s.parent.get_untracked() else {
@@ -580,15 +759,41 @@ pub fn create(w: &Welcome) {
     }
     s.creating.set(true);
     s.problem.set(None);
-    let created = daemon.call::<String>(Call::CreateReads {
-        parent,
-        name,
-        selection,
-        language: s.single_cell().then(|| s.language_made()),
-    });
+    let language = s.single_cell().then(|| s.language_made());
     let w2 = w.clone();
     w.task(async move {
-        let created = created.await;
+        let created = async {
+            let call = if atac {
+                let needs_confirmation =
+                    !matches!(reads.sheet_read, Some(Ok(ReadsSheet::NfCore { .. })));
+                let assignments = if needs_confirmation {
+                    daemon
+                        .call::<Vec<AtacAssignment>>(Call::SuggestAtacGroups {
+                            samples: selection.samples.clone(),
+                            sample_sheet: selection.sample_sheet.clone(),
+                        })
+                        .await?
+                } else {
+                    reads.atac_sheet_groups
+                };
+                Call::CreateAtacReads {
+                    parent,
+                    name,
+                    selection,
+                    assignments,
+                    needs_confirmation,
+                }
+            } else {
+                Call::CreateReads {
+                    parent,
+                    name,
+                    selection,
+                    language,
+                }
+            };
+            daemon.call::<String>(call).await
+        }
+        .await;
         setup().creating.set(false);
         match created {
             Ok(folder) => {
@@ -649,4 +854,93 @@ pub fn place_page(w: &Welcome, page: View) -> View {
                 move || create(&create_w),
             )),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[component]
+    fn AtacServers() -> impl IntoElement {
+        view()
+            .child(
+                view()
+                    .test_id("no-server")
+                    .child(device_row("", vec![], true, |_| {}))
+                    .child(atac_connection(|| {})),
+            )
+            .child(view().test_id("one-server").child(device_row(
+                "lab-server",
+                vec!["lab-server".into()],
+                true,
+                |_| {},
+            )))
+            .child(view().test_id("two-servers").child(device_row(
+                "lab-server",
+                vec!["lab-server".into(), "lab-2".into()],
+                true,
+                |_| {},
+            )))
+    }
+
+    #[test]
+    fn the_atac_picker_shows_the_connection_message_or_connected_servers() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacServers>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.), px(500.));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for_within(
+            "id:no-server >> id:analysis-atac-connect",
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+        for selector in [
+            "id:no-server >> text:no server connected.",
+            "id:no-server >> text:/Intel or AMD Linux server/",
+            "id:one-server >> text:lab-server",
+            "id:two-servers >> id:analysis-count-on-lab-2",
+        ] {
+            assert!(app.screen().matches(selector).unwrap(), "{selector}");
+        }
+        assert!(!app.screen().matches("id:analysis-count-on-local").unwrap());
+        assert!(selected_server(&[], LOCAL).is_none());
+        assert_eq!(
+            selected_server(&["lab-server".into()], LOCAL),
+            Some("lab-server")
+        );
+    }
+
+    #[component]
+    fn AtacPlace() -> impl IntoElement {
+        let s = setup();
+        s.choose_kind(sandhill_proto::GuidedKind::BulkAtacseq);
+        s.reads.set(ReadsStart {
+            host: "lab-server".into(),
+            folder: Some("/data/encode-atac".into()),
+            sheet: Some("/data/encode-atac/encode-atac.csv".into()),
+            sheet_read: Some(Ok(ReadsSheet::NfCore { samples: vec![] })),
+            ..ReadsStart::default()
+        });
+        to_place();
+        let r = s.reads.get_untracked();
+        view().child(text(format!(
+            "{:?} on {}, in {}",
+            s.stage.get_untracked(),
+            r.host,
+            s.parent.get_untracked().unwrap()
+        )))
+    }
+
+    #[test]
+    fn the_atac_analysis_is_named_and_placed_on_the_reads_server() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacPlace>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.), px(500.));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for_within(
+            "text:Place on lab-server, in /data",
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+    }
 }

@@ -308,14 +308,12 @@ pub(crate) fn sheet_samples(
             .reads
             .as_ref()
             .context("Choose FASTQ files in Your reads.")?;
-        super::atac_samples::confirmed(
-            &reads.selection.samples,
-            &reads
-                .atac
-                .as_deref()
-                .context("Confirm groups and replicates in Your reads.")?
-                .assignments,
-        )?
+        let groups = reads
+            .atac
+            .as_deref()
+            .filter(|groups| !groups.needs_confirmation)
+            .context("Confirm the groups to continue.")?;
+        super::atac_samples::assign(&reads.selection.samples, &groups.assignments, true)?
     } else {
         empty
     }

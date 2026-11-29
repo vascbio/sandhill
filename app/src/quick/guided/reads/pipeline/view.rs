@@ -10,11 +10,11 @@ use nsh_core::prelude::*;
 use sandhill_proto::{
     GuidedOutcome, PipelineContainerKind, PipelineDeleteKind, PipelineFailureKind,
     PipelineRunState, PipelineSampleProgress, PipelineSampleStage, PipelineStage,
-    PipelineStepState, ReadsReferenceUsed, ReadsToolsState,
+    PipelineStepState, PipelineStudyStep, ReadsReferenceUsed, ReadsToolsState,
 };
 
 use super::words::{self, Button, Mark, RefLine};
-use super::{Asking, PipelineGuide, Way};
+use super::{Asking, PipelineGuide, Way, atac};
 use crate::icons::{icon, picture};
 use crate::look;
 use crate::quick::guided::reads::view::{
@@ -37,6 +37,8 @@ pub struct PipelinePage<'a> {
     pub organism: String,
     /// The samples ticked in Your reads.
     pub samples: usize,
+    pub input_bytes: u64,
+    pub groups_ready: bool,
     pub guide: &'a PipelineGuide,
     /// The record holds the pipeline's counts.
     pub finished: bool,
@@ -66,6 +68,12 @@ pub struct PipelinePage<'a> {
     pub star_built_here: bool,
 }
 
+impl PipelinePage<'_> {
+    pub(super) fn is_atac(&self) -> bool {
+        self.release.0 == "nf-core/atacseq"
+    }
+}
+
 /// What the full pipeline's buttons do.
 #[derive(Clone)]
 pub struct PipelineActions {
@@ -91,6 +99,8 @@ pub struct PipelineActions {
     pub stop: Act,
     /// Continue Counting, and Try Again.
     pub resume: Act,
+    pub resume_without_tracks: Act,
+    pub start_again: Act,
     pub log: Act,
     /// Show the Step's Log, with the log's path.
     pub step_log: Rc<dyn Fn(String)>,
@@ -131,7 +141,10 @@ pub fn phase(page: &PipelinePage) -> Phase {
     };
     if words::running(state.stage) {
         Phase::Running
-    } else if state.counts.is_some() || page.finished {
+    } else if state.counts.is_some()
+        || page.finished
+        || page.is_atac() && state.stage == PipelineStage::Done
+    {
         Phase::Done
     } else if !words::started(state) {
         Phase::Before
@@ -225,7 +238,7 @@ fn error_line(s: impl Into<String>) -> View {
 }
 
 /// "What this step makes", as the quick count says it.
-fn makes() -> View {
+fn makes(is_atac: bool) -> View {
     let p = gp();
     let item = |name: &str, detail: &str| {
         view()
@@ -241,7 +254,7 @@ fn makes() -> View {
                     .child(line(detail.to_string(), p.muted)),
             )
     };
-    view()
+    let base = view()
         .gap(px(look::GAP_8))
         .mt(px(look::GAP_6))
         .test_id("pipeline-makes")
@@ -250,11 +263,21 @@ fn makes() -> View {
                 .text_size(move || px(look::label()))
                 .font_weight(FontWeight::SEMIBOLD),
         )
-        .child(bold("Tables"))
-        .child(item("Gene counts", words::GENE_COUNTS))
-        .child(bold("Files"))
-        .child(item("Alignments", words::ALIGNMENTS_MADE))
-        .child(item("MultiQC report", words::MULTIQC_MADE))
+        .child(bold("Tables"));
+    if is_atac {
+        base.child(item("Region counts", "One row per consensus region, named by its place (chr1:10001-10500), and a column of whole numbers per sample: the table Your samples opens."))
+            .child(item("Library sizes", "Each sample’s usable fragments, used to normalise."))
+            .child(bold("Files"))
+            .child(item("Peaks", "Each sample’s and each group’s narrow peaks, with their summits."))
+            .child(item("Tracks", "Coverage per sample and per group, scaled to 1 million mapped reads, for a genome browser."))
+            .child(item("Alignments", "A filtered BAM file per sample and per group, with its index."))
+            .child(item("Reports", "nf-core’s MultiQC page and ataqv’s ATAC-seq report."))
+    } else {
+        base.child(item("Gene counts", words::GENE_COUNTS))
+            .child(bold("Files"))
+            .child(item("Alignments", words::ALIGNMENTS_MADE))
+            .child(item("MultiQC report", words::MULTIQC_MADE))
+    }
 }
 
 /// What will happen, in up to three lines with their icons.
@@ -283,10 +306,14 @@ fn will_happen(page: &PipelinePage) -> View {
         }
         (None, Some(err)) => list = list.child(line(err.clone(), p.err)),
         (None, None) => {
-            list = list.child(line(
-                "Reading what the full pipeline needs on this server…",
-                p.muted,
-            ));
+            let message = if page.is_atac() && !page.groups_ready {
+                crate::quick::guided::reads::atac::CONFIRM_FIRST
+            } else if page.is_atac() {
+                "Reading what Find the peaks needs on this server…"
+            } else {
+                "Reading what the full pipeline needs on this server…"
+            };
+            list = list.child(line(message, p.muted));
         }
     }
     list
@@ -362,11 +389,14 @@ fn choices(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
 fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
     let p = gp();
     let guide = page.guide;
-    if !guide.reviewing {
+    let plan = guide.plan.as_ref()?;
+    if page.is_atac() && !page.groups_ready {
         return None;
     }
-    let plan = guide.plan.as_ref()?;
     let refusals = words::refusals(&page.device, plan);
+    if !guide.reviewing && !(page.is_atac() && !refusals.is_empty()) {
+        return None;
+    }
     let mut lines: Vec<View> = vec![
         view().child(
             t(words::review_head(&page.device, plan, page.samples))
@@ -384,6 +414,12 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
     };
     for c in words::server_checks(plan) {
         lines.push(mark_line(mark(c.ok), c.text, false));
+    }
+    if page.is_atac()
+        && let Some(warning) = atac::server_warning(&page.device, plan)
+    {
+        lines
+            .push(mark_line(GuidedOutcome::Warning, warning, true).test_id("atac-server-estimate"));
     }
     let container = words::container_check(plan);
     lines.push(mark_line(mark(container.ok), container.text, false));
@@ -429,24 +465,71 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                     .test_id("pipeline-reference-change"),
             );
         }
-        let quick = a.way.clone();
-        ways = ways
-            .child(
+        if !page.is_atac() {
+            let quick = a.way.clone();
+            ways = ways.child(
                 small_button(words::USE_QUICK, Kind::Plain, true, move || {
                     quick(Way::Quick)
                 })
                 .test_id("pipeline-use-quick"),
-            )
-            .child(
+            );
+        }
+        let missing_containers = page.is_atac() && plan.containers.chosen.is_none();
+        if missing_containers {
+            let label = if guide.show_files {
+                "Hide What Was Checked"
+            } else {
+                "Show What Was Checked"
+            };
+            ways = ways.child(
+                small_button(label, Kind::Plain, true, act(&a.files))
+                    .test_id("atac-container-check"),
+            );
+            lines.push(muted(format!("Ask {}’s administrator for Apptainer: it needs no administrator rights to run, and Sandhill installs no container system. Sandhill checks again each time you open this step.", page.device.label)));
+            if guide.show_files {
+                for kind in [
+                    PipelineContainerKind::Apptainer,
+                    PipelineContainerKind::Singularity,
+                    PipelineContainerKind::Docker,
+                    PipelineContainerKind::Podman,
+                ] {
+                    let found = plan.containers.found.iter().find(|c| c.kind == kind);
+                    let detail = found.map_or_else(
+                        || format!("{}: not found.", kind.name()),
+                        |found| {
+                            format!(
+                                "{}: {}.{}",
+                                kind.name(),
+                                found.path,
+                                found
+                                    .note
+                                    .as_ref()
+                                    .map(|n| format!(" {}", words::curly(n)))
+                                    .unwrap_or_default()
+                            )
+                        },
+                    );
+                    lines.push(muted(detail));
+                }
+            }
+        } else {
+            ways = ways.child(
                 small_button("Cancel", Kind::Plain, true, act(&a.cancel_review))
                     .test_id("pipeline-review-cancel"),
             );
+        }
         let mut b = review_box("pipeline-review");
         for l in lines {
             b = b.child(l);
         }
         for r in &refusals {
-            b = b.child(error_line(r.text.clone()));
+            if !missing_containers
+                || !r
+                    .text
+                    .starts_with("Find the peaks needs a container system")
+            {
+                b = b.child(error_line(r.text.clone()));
+            }
         }
         return Some(b.child(ways));
     }
@@ -534,7 +617,11 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                     .test_id("pipeline-work-folder-change"),
             ),
     );
-    lines.push(muted(words::WORK_FOLDER_REVIEW));
+    lines.push(muted(if page.is_atac() {
+        atac::work_review(page.input_bytes)
+    } else {
+        words::WORK_FOLDER_REVIEW.into()
+    }));
     lines.push(section("In all"));
     lines.push(muted(words::in_all(plan)));
     let all_ready = words::all_ready(plan);
@@ -542,7 +629,23 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         if let Some(downloads) = words::downloads_line(plan) {
             lines.push(muted(downloads));
         }
-        lines.push(muted(words::estimates_line(&page.device)));
+        if !page.is_atac() {
+            lines.push(muted(words::estimates_line(&page.device)));
+        }
+    }
+    if let Some(atac) = &plan.atac {
+        lines.push(muted(format!("Sizes, times and the server line (8 cores, 32 GB) are first estimates until a run on {} measures them.", page.device.label)));
+        for warning in atac
+            .warnings
+            .iter()
+            .filter(|w| !w.starts_with("The server is below the initial estimate"))
+        {
+            lines.push(mark_line(
+                GuidedOutcome::Warning,
+                words::curly(warning),
+                true,
+            ));
+        }
     }
     lines.push(
         view()
@@ -591,10 +694,11 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         }
         lines.push(files);
     }
-    let verb = if all_ready {
-        "Count"
-    } else {
-        "Set Up and Count"
+    let verb = match (page.is_atac(), all_ready) {
+        (true, true) => "Find Peaks",
+        (true, false) => atac::SETUP,
+        (false, true) => "Count",
+        (false, false) => "Set Up and Count",
     };
     let ready = plan.review.is_some()
         && (plan.scheduler.is_none() || guide.allow_login_node)
@@ -628,7 +732,11 @@ fn review(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
 pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
     let mut body = column()
         .test_id("pipeline-page")
-        .child(title("Count the reads"));
+        .child(title(if page.is_atac() {
+            "Find the peaks"
+        } else {
+            "Count the reads"
+        }));
     if let Some(note) = &page.pills {
         body = body.child(pills(Way::Pipeline, note.clone(), &a.way));
     }
@@ -656,7 +764,15 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
             body = body
                 .children(choices(page, a))
                 .children(review(page, a))
-                .child(makes());
+                .children(
+                    (!page.is_atac()
+                        || !page
+                            .guide
+                            .plan
+                            .as_ref()
+                            .is_some_and(|plan| plan.containers.chosen.is_none()))
+                    .then(|| makes(page.is_atac())),
+                );
         }
         Phase::Running => body = running(page, body),
         Phase::Stopped => body = stopped(page, a, body),
@@ -674,6 +790,9 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
 }
 
 fn reference_line(page: &PipelinePage, state: &PipelineRunState) -> Option<View> {
+    if page.is_atac() {
+        return atac::bwa_kept(page, state).map(ok_line);
+    }
     let reference = page.reference.as_ref()?;
     Some(ok_line(words::reference_ready(
         reference,
@@ -689,6 +808,17 @@ fn running(page: &PipelinePage, mut body: View) -> View {
         .iter()
         .any(|l| l.step == sandhill_proto::PipelineSetupStep::BuildingStarIndex);
     let sub = match state.stage {
+        PipelineStage::WaitingForBwaIndex => Some(
+            atac::resume_words(&words::waiting_detail(
+                &page.device,
+                state
+                    .atac
+                    .as_ref()
+                    .and_then(|atac| atac.bwa_builder.as_deref()),
+            ))
+            .replace("STAR", "BWA"),
+        ),
+        PipelineStage::InstallingNextflow if page.is_atac() => None,
         PipelineStage::InstallingNextflow | PipelineStage::NotStarted => {
             Some(words::then_line(&page.device, star_built_here))
         }
@@ -699,39 +829,59 @@ fn running(page: &PipelinePage, mut body: View) -> View {
         _ if page.guide.continued => words::continued_line(state.reused_steps),
         _ => None,
     };
-    body = body.child(top(words::top_line(state), sub));
-    if matches!(
-        state.stage,
-        PipelineStage::InstallingNextflow | PipelineStage::NotStarted
-    ) {
+    let head = if page.is_atac() {
+        atac::top_line(state, page.guide.continued)
+    } else {
+        words::top_line(state)
+    };
+    body = body.child(top(head, sub));
+    if !page.is_atac()
+        && matches!(
+            state.stage,
+            PipelineStage::InstallingNextflow | PipelineStage::NotStarted
+        )
+    {
         return body;
     }
     if state.stage != PipelineStage::WaitingForStarIndex && words::setup_matters(state) {
         let pipeline = format!("{} {}", page.release.0, page.release.1);
         let mut list = view().gap(px(look::GAP_4)).test_id("pipeline-setup");
         for l in &state.setup {
-            if let Some((mark, text_)) =
+            let line = if page.is_atac() {
+                atac::setup_line(l, page, state)
+            } else {
                 words::setup_line(l, &page.device, &pipeline, &page.organism)
-            {
+            };
+            if let Some((mark, text_)) = line {
                 list = list.child(match mark {
                     Mark::Done => ok_line(text_),
                     Mark::Busy => busy_line(text_),
                     Mark::Waiting => waiting_line(text_),
                 });
+                if page.is_atac()
+                    && l.step == sandhill_proto::PipelineSetupStep::BuildingBwaIndex
+                    && l.state == PipelineStepState::Running
+                {
+                    list = list.child(waiting_line("Then keeping it for later runs."));
+                }
             }
         }
         body = body.child(list);
     } else if state.stage != PipelineStage::WaitingForStarIndex {
         body = body.children(reference_line(page, state));
     }
-    body.child(rows(state, false))
+    body.child(rows(state, false, page.is_atac()))
 }
 
 /// A row per sample with its state, read pairs and share aligned, then the
 /// study's three rows.
-fn rows(state: &PipelineRunState, stopped: bool) -> View {
+fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
     let p = gp();
-    let row_h = look::row();
+    let row_h = if is_atac {
+        look::dense_row()
+    } else {
+        look::row()
+    };
     let (name_w, state_w, reads_w, aligned_w) =
         (row_h * 6.0, row_h * 9.0, row_h * 3.2, row_h * 2.6);
     let paired = state.samples.iter().all(|s| s.paired);
@@ -752,17 +902,39 @@ fn rows(state: &PipelineRunState, stopped: bool) -> View {
             .child(view().size(px(7.0)).rounded_full().bg(p.busy))
             .child(cell_text(words_))
     };
-    let mut table = table_box().test_id("pipeline-rows").child(
-        table_row(true, false)
-            .child(cell(name_w).child(bold_cell("Sample")))
-            .child(cell(state_w).child(bold_cell("State")))
-            .child(cell(reads_w).items_end().child(bold_cell(if paired {
-                "Read pairs"
-            } else {
-                "Reads"
-            })))
-            .child(cell(aligned_w).items_end().child(bold_cell("Aligned"))),
-    );
+    let group_w = row_h * 4.;
+    let fragments_w = row_h * 5.8;
+    let peaks_w = row_h * 3.;
+    let (name_w, state_w) = if is_atac {
+        (row_h * 5.2, row_h * 7.6)
+    } else {
+        (name_w, state_w)
+    };
+    let header = table_row(true, false)
+        .child(cell(name_w).child(bold_cell("Sample")))
+        .children(is_atac.then(|| cell(group_w).child(bold_cell("Group"))))
+        .child(cell(state_w).child(bold_cell("State")))
+        .child(
+            cell(reads_w)
+                .items_end()
+                .child(bold_cell(if paired || is_atac {
+                    "Read pairs"
+                } else {
+                    "Reads"
+                })),
+        );
+    let header = if is_atac {
+        header
+            .child(
+                cell(fragments_w)
+                    .items_end()
+                    .child(bold_cell("Usable fragments")),
+            )
+            .child(cell(peaks_w).items_end().child(bold_cell("Peaks")))
+    } else {
+        header.child(cell(aligned_w).items_end().child(bold_cell("Aligned")))
+    };
+    let mut table = table_box().test_id("pipeline-rows").child(header);
     for (ix, s) in state.samples.iter().enumerate() {
         let state_cell: View = match s.stage {
             PipelineSampleStage::Done => mark_cell("step.done", p.ok, "Done".into()),
@@ -780,17 +952,51 @@ fn rows(state: &PipelineRunState, stopped: bool) -> View {
             }
             _ => busy_cell(words::row_state(s).into()),
         };
-        table = table.child(sample_row(
-            ix,
-            s,
-            state_cell,
-            (name_w, state_w, reads_w, aligned_w),
-        ));
+        if is_atac {
+            let atac_data = s.atac.as_ref();
+            let numeric =
+                |w, value: String| cell(w).items_end().child(cell_text(value).tabular_nums());
+            table = table.child(
+                table_row(false, ix % 2 == 1)
+                    .test_id(&format!("pipeline-progress-{ix}"))
+                    .child(cell(name_w).child(cell_text(s.name.clone())))
+                    .child(
+                        cell(group_w).child(cell_text(
+                            atac_data
+                                .map(|a| a.sample.assignment.group.clone())
+                                .unwrap_or_default(),
+                        )),
+                    )
+                    .child(cell(state_w).child(state_cell))
+                    .child(numeric(reads_w, atac::run_number(s.reads, s.paired)))
+                    .child(numeric(
+                        fragments_w,
+                        atac::run_number(atac_data.and_then(|a| a.usable_fragments), s.paired),
+                    ))
+                    .child(numeric(
+                        peaks_w,
+                        atac_data
+                            .and_then(|a| a.peaks)
+                            .map(crate::quick::guided::count)
+                            .unwrap_or_default(),
+                    )),
+            );
+        } else {
+            table = table.child(sample_row(
+                ix,
+                s,
+                state_cell,
+                (name_w, state_w, reads_w, aligned_w),
+            ));
+        }
     }
     if !state.study.is_empty() {
         table = table.child(
             table_row(true, false)
-                .child(cell(name_w).child(bold_cell("The study")))
+                .child(
+                    cell(name_w + if is_atac { group_w } else { 0.0 })
+                        .child(bold_cell("The study")),
+                )
                 .child(cell(state_w).child(bold_cell("State")))
                 .child(cell(reads_w))
                 .child(cell(aligned_w)),
@@ -803,17 +1009,79 @@ fn rows(state: &PipelineRunState, stopped: bool) -> View {
                 _ if stopped => view().child(cell_text("Stopped").text_color(p.muted)),
                 _ => view().child(cell_text("Waiting").text_color(p.muted)),
             };
+            let state_cell = if is_atac && r.step == PipelineStudyStep::GroupTracks {
+                view().child(cell_text(group_states(state, r.state)).text_color(p.muted))
+            } else {
+                state_cell
+            };
+            let study_w = name_w + if is_atac { group_w } else { 0.0 };
             table = table.child(
                 table_row(false, ix % 2 == 1)
                     .test_id(&format!("pipeline-study-{ix}"))
-                    .child(cell(name_w).child(cell_text(words::study_row(r.step))))
-                    .child(cell(state_w).child(state_cell))
+                    .child(cell(study_w).child(cell_text(words::study_row(r.step))))
+                    .child(
+                        cell(if is_atac {
+                            state_w + reads_w + fragments_w + peaks_w
+                        } else {
+                            state_w
+                        })
+                        .child(state_cell),
+                    )
                     .child(cell(reads_w))
                     .child(cell(aligned_w)),
             );
         }
     }
-    table
+    if is_atac {
+        view()
+            .w_full()
+            .child(scroll().horizontal().child(table.min_w(px(name_w
+                + group_w
+                + state_w
+                + reads_w
+                + fragments_w
+                + peaks_w
+                + look::GAP_12))))
+    } else {
+        table
+    }
+}
+
+fn group_states(state: &PipelineRunState, fallback: PipelineStepState) -> String {
+    use PipelineStepState as S;
+    let labels = [
+        (S::Running, "Running"),
+        (S::Done, "Done"),
+        (S::Failed, "Failed"),
+        (S::Waiting, "Waiting"),
+    ];
+    let text = state
+        .atac
+        .as_ref()
+        .map(|atac| {
+            labels
+                .iter()
+                .filter_map(|(key, label)| {
+                    let names = atac
+                        .groups
+                        .iter()
+                        .filter(|g| g.state == *key)
+                        .map(|g| g.group.clone())
+                        .collect::<Vec<_>>();
+                    (!names.is_empty()).then(|| format!("{label}: {}", words::listed(&names)))
+                })
+                .collect::<Vec<_>>()
+                .join(" · ")
+        })
+        .unwrap_or_default();
+    if text.is_empty() || matches!(fallback, S::Done | S::Waiting) {
+        labels
+            .iter()
+            .find(|(key, _)| *key == fallback)
+            .map_or(text, |(_, word)| (*word).into())
+    } else {
+        text
+    }
 }
 
 fn sample_row(
@@ -855,7 +1123,7 @@ fn sample_row(
 
 /// A question asked in its row: bold words, one line, Cancel before the
 /// verb; Escape is Cancel.
-fn ask_row(
+pub(crate) fn ask_row(
     question: String,
     detail: String,
     verb: &str,
@@ -948,6 +1216,15 @@ fn work_after_stop(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
             &work.path,
             false,
         );
+        let detail = if page.is_atac() {
+            format!(
+                "{} in {} are deleted. Continue Finding Peaks won’t be possible after.",
+                decimal_size(delete_bytes(page, PipelineDeleteKind::WorkFolder, bytes)),
+                work.path
+            )
+        } else {
+            detail
+        };
         return Some(ask_row(q.into(), detail, "Delete", true, a, &a.delete));
     }
     let ask = a.ask_delete.clone();
@@ -988,8 +1265,14 @@ fn failure_buttons(buttons: &[Button], page: &PipelinePage, a: &PipelineActions)
                     .test_id("pipeline-free-space"),
                 Button::LeaveOut => small_button(label, Kind::Plain, on, act(&a.pick_leave_out))
                     .test_id("pipeline-leave-out"),
-                Button::TryAgain => small_button(label, Kind::Plain, on, act(&a.resume))
-                    .test_id("pipeline-try-again"),
+                Button::TryAgain => small_button(
+                    label,
+                    Kind::Plain,
+                    on && (!page.is_atac()
+                        || page.guide.state.as_ref().is_some_and(|s| s.can_continue)),
+                    act(&a.resume),
+                )
+                .test_id("pipeline-try-again"),
                 Button::Repair => small_button(label, Kind::Plain, true, act(&a.repair))
                     .test_id("pipeline-repair"),
                 Button::ChangeOrganism => small_button(label, Kind::Plain, true, act(&a.organism))
@@ -1014,7 +1297,13 @@ fn shown_failures(page: &PipelinePage) -> Vec<words::Failed> {
         .failures
         .iter()
         .filter(|f| f.kind != PipelineFailureKind::LowMapping)
-        .map(|f| words::failure(f, state, &page.device, page.container))
+        .map(|f| {
+            if page.is_atac() {
+                atac::failure(f, state, page)
+            } else {
+                words::failure(f, state, &page.device, page.container)
+            }
+        })
         .collect()
 }
 
@@ -1024,7 +1313,11 @@ fn stopped(page: &PipelinePage, a: &PipelineActions, mut body: View) -> View {
     let head = if page.guide.stopped_by_you {
         top(
             words::stopped_line(state),
-            Some(words::STOPPED_BY_YOU.into()),
+            Some(if page.is_atac() {
+                atac::resume_words(words::STOPPED_BY_YOU)
+            } else {
+                words::STOPPED_BY_YOU.into()
+            }),
         )
     } else if let Some((text_, sub)) = failures.iter().find_map(|f| f.top.clone()) {
         top(text_, sub)
@@ -1057,10 +1350,15 @@ fn stopped(page: &PipelinePage, a: &PipelineActions, mut body: View) -> View {
             .count()
             .saturating_sub(state.left_out.len());
         let (q, detail) = words::leave_out_question(sample, others);
+        let detail = if page.is_atac() {
+            atac::resume_words(&detail)
+        } else {
+            detail
+        };
         body = body.child(ask_row(q, detail, "Leave Out", false, a, &a.leave_out));
     }
     body.children(work_after_stop(page, a))
-        .child(rows(state, true))
+        .child(rows(state, true, page.is_atac()))
 }
 
 fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
@@ -1068,6 +1366,9 @@ fn done(page: &PipelinePage, a: &PipelineActions, body: View) -> View {
     let Some(state) = page.guide.state.as_ref() else {
         return body.child(muted("Reading the run…"));
     };
+    if page.is_atac() {
+        return atac::handover(page, state, a, body).children(kept(page, a));
+    }
     let missing = words::missing(state);
     let counted = state.samples.len().saturating_sub(missing.len());
     let mut tiles =
@@ -1214,6 +1515,11 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
     let asking = |k: K| page.guide.asking == Some(Asking::Delete(k));
     let ask_in_box = |k: K, bytes: u64, place: &str| {
         let (q, detail) = words::delete_question(k, delete_bytes(page, k, bytes), place, true);
+        let detail = if page.is_atac() {
+            atac::resume_words(&detail)
+        } else {
+            detail
+        };
         ask_row(q.into(), detail, "Delete", true, a, &a.delete)
             .max_w(relative(1.0))
             .rounded(px(0.0))
@@ -1238,7 +1544,9 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                 kept_row(
                     view().child(picture("bio/alignment", look::icon)),
                     "Alignments".into(),
-                    words::alignments_line(&al.folder),
+                    if page.is_atac() {
+                        format!("A filtered BAM file per sample and per group, with its index, in {}. The peaks, tracks and counts don’t need them.", al.folder)
+                    } else { words::alignments_line(&al.folder) },
                     Some(
                         small_button(
                             &words::delete_button(K::Alignments, al.bytes),
@@ -1253,8 +1561,50 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
             );
         }
     }
+    if let Some(outputs) = state.atac.as_ref().and_then(|a| a.outputs.as_ref()) {
+        if !outputs.tracks.is_empty() || !outputs.peaks.is_empty() {
+            let bytes = outputs
+                .tracks
+                .iter()
+                .chain(&outputs.peaks)
+                .map(|file| file.bytes)
+                .sum();
+            let detail = if state.atac.as_ref().is_some_and(|a| a.group_tracks_skipped) {
+                format!(
+                    "Each sample’s track and the narrow peaks, in results/pipeline/bwa: {}, for a genome browser.",
+                    decimal_size(bytes)
+                )
+            } else {
+                format!(
+                    "Each sample’s and each group’s track and narrow peaks, in results/pipeline/bwa: {}, for a genome browser.",
+                    decimal_size(bytes)
+                )
+            };
+            rows.push(kept_row(
+                view().child(picture("bio/signal", look::icon)),
+                "Tracks and peaks".into(),
+                detail,
+                None,
+            ));
+        }
+        if let Some(genome) = &outputs.genome {
+            rows.push(kept_row(view().child(picture("bio/fasta", look::icon)), "Genome copy".into(),
+                format!("nf-core’s copy of the genome, in results/pipeline/genome: {}. Motifs will read sequences from it.", decimal_size(genome.bytes)), None));
+        }
+    }
     if let Some(bytes) = freed(K::WorkFolder) {
         let (head, detail) = words::deleted(K::WorkFolder, bytes, page.guide.work_disk.as_deref());
+        let detail = if page.is_atac()
+            && let Some(work) = &state.work_folder
+        {
+            format!(
+                "{} {} and Nextflow’s record of it are deleted.",
+                detail.trim_end_matches('.').to_string() + ":",
+                work.path
+            )
+        } else {
+            detail
+        };
         rows.push(kept_row(
             view().child(done_mark()),
             head.into(),
@@ -1273,8 +1623,16 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                     .items_center()
                     .pt(px(3.0))
                     .child(view().size(px(7.0)).rounded_full().bg(p.busy)),
-                words::deleting_line(since),
-                words::deleting_detail(work.bytes, &work.path),
+                if page.is_atac() {
+                    "Work folder".into()
+                } else {
+                    words::deleting_line(since)
+                },
+                if page.is_atac() {
+                    format!("{}. You can go on meanwhile.", words::deleting_line(since))
+                } else {
+                    words::deleting_detail(work.bytes, &work.path)
+                },
                 None,
             ));
         } else if let Some(bytes) = work.bytes.filter(|b| *b > 0) {
@@ -1286,7 +1644,9 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
                     kept_row(
                         view().child(icon("folder", look::icon, p.muted)),
                         "Work folder".into(),
-                        words::work_line(&work.path),
+                        if page.is_atac() {
+                            format!("Nextflow’s working files, in {}. The peaks and counts don’t need them; only Continue Finding Peaks would.", work.path)
+                        } else { words::work_line(&work.path) },
                         Some(
                             small_button(
                                 &words::delete_button(K::WorkFolder, bytes),
@@ -1306,7 +1666,11 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
         return None;
     }
     let mut boxed = view()
-        .max_w(px(GUIDE_PROSE + 80.0))
+        .max_w(if page.is_atac() {
+            relative(1.0)
+        } else {
+            px(GUIDE_PROSE + 80.0).into()
+        })
         .rounded(px(look::RADIUS))
         .border_1()
         .border_color(p.line)
@@ -1348,7 +1712,9 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
             let refused = plan
                 .map(|plan| words::refusals(&page.device, plan))
                 .unwrap_or_default();
-            let verb = if plan.is_some_and(words::all_ready) {
+            let verb = if page.is_atac() {
+                atac::review_footer(plan)
+            } else if plan.is_some_and(words::all_ready) {
                 "Count the Reads"
             } else {
                 "Set Up and Count"
@@ -1367,10 +1733,17 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
             let go = small_button(
                 verb,
                 Kind::Primary,
-                plan.is_some() && refused.is_empty() && !guide.sending,
+                plan.is_some() && refused.is_empty() && !guide.sending && page.groups_ready,
                 act(&a.review),
             )
             .test_id("pipeline-set-up");
+            if page.is_atac() && !page.groups_ready {
+                return footer_bar(
+                    Some(("warning", p.warn)),
+                    crate::quick::guided::reads::atac::CONFIRM_FIRST.into(),
+                    vec![change, go],
+                );
+            }
             match refused.first() {
                 Some(r) => footer_bar(Some(("warning", p.warn)), r.text.clone(), vec![change, go]),
                 None => footer_bar(
@@ -1392,7 +1765,11 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
             let state = state.expect("a state while running");
             footer_bar(
                 Some(("warning", p.warn)),
-                words::footer_running(state),
+                if page.is_atac() {
+                    atac::footer_running(state)
+                } else {
+                    words::footer_running(state)
+                },
                 vec![
                     log(),
                     small_button("Stop", Kind::Plain, !guide.sending, act(&a.stop_ask))
@@ -1409,10 +1786,30 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
                 _ => words::stopped_footer(state),
             };
             let mut buttons = vec![log()];
-            if state.can_continue && resume {
+            if page.is_atac()
+                && state.can_continue
+                && state
+                    .failures
+                    .iter()
+                    .any(|f| f.kind == PipelineFailureKind::GroupTrackMemory)
+            {
                 buttons.push(
                     small_button(
-                        "Continue Counting",
+                        atac::WITHOUT_TRACKS,
+                        Kind::Primary,
+                        !guide.sending,
+                        act(&a.resume_without_tracks),
+                    )
+                    .test_id("atac-continue-without-group-tracks"),
+                );
+            } else if state.can_continue && resume {
+                buttons.push(
+                    small_button(
+                        if page.is_atac() {
+                            atac::CONTINUE
+                        } else {
+                            "Continue Counting"
+                        },
                         Kind::Primary,
                         !guide.sending,
                         act(&a.resume),
@@ -1425,6 +1822,25 @@ pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
         Phase::Done => {
             let next = small_button("Continue", Kind::Primary, true, act(&a.next))
                 .test_id("guided-continue");
+            if page.is_atac() {
+                let deleting = state
+                    .and_then(|s| s.work_folder.as_ref())
+                    .is_some_and(|w| w.deleting);
+                let since = guide.deleting_since.map(|s| page.now.saturating_sub(s));
+                return if deleting {
+                    footer_bar(
+                        Some(("warning", p.warn)),
+                        words::deleting_line(since),
+                        vec![log(), next],
+                    )
+                } else {
+                    footer_bar(
+                        Some(("step.done", p.ok)),
+                        "Ready to continue".into(),
+                        vec![log(), next],
+                    )
+                };
+            }
             match state.filter(|s| !words::missing(s).is_empty()) {
                 Some(state) => footer_bar(
                     Some(("warning", p.warn)),

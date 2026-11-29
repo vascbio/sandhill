@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, BufWriter, Write as IoWrite};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -14,9 +14,11 @@ use sandhill_proto::{
 };
 
 use super::{SheetSample, StarUse, Work, atac, atac_quality, events, update_record};
+use crate::quick::guided;
 use crate::quick::reads::counts;
 
 const CONSENSUS: &str = "bwa/merged_library/macs3/narrow_peak/consensus/consensus_peaks.mLb.clN";
+pub(super) const LEFT_OUT_AFTER_FINISH: &str = "Left out of the region counts after finding peaks.";
 
 pub(super) fn sample_peak(id: &str) -> String {
     format!("{PIPELINE_RESULTS}/bwa/merged_library/macs3/narrow_peak/{id}.mLb.clN_peaks.narrowPeak")
@@ -355,6 +357,103 @@ pub(super) fn alignments(project: &Path, work: &Work) -> Option<PipelineAlignmen
     })
 }
 
+/// Change the input table without rerunning peak calling or changing any of
+/// the published peak, region or quality measurements.
+pub(super) fn leave_out(project: &Path, sample: &str) -> Result<()> {
+    let _record = guided::record_lock(project)?;
+    let mut analysis = guided::read(project)?;
+    let step = analysis
+        .steps
+        .iter_mut()
+        .find(|step| step.id == GuidedStepId::FindPeaks)
+        .context("Find the peaks is missing from this analysis.")?;
+    if step.left_out.iter().any(|row| row.sample == sample) {
+        return Ok(());
+    }
+    let pipeline = analysis
+        .reads
+        .as_mut()
+        .and_then(|reads| reads.pipeline.as_mut())
+        .filter(|pipeline| pipeline.counts.as_deref() == Some(ATAC_COUNTS))
+        .context("There are no region counts to change.")?;
+    let column = pipeline
+        .samples
+        .iter()
+        .position(|name| name == sample)
+        .context("Choose a sample from the region counts.")?
+        + 1;
+    ensure!(
+        pipeline.samples.len() > 1,
+        "Keep at least one sample in the region counts."
+    );
+
+    let path = project.join(ATAC_COUNTS);
+    ensure!(
+        path.symlink_metadata()?.is_file(),
+        "The region counts have moved."
+    );
+    let mut lines = BufReader::new(fs::File::open(&path)?).lines();
+    let header = lines.next().context("The region counts are empty.")??;
+    let expected = format!("region_id\t{}", pipeline.samples.join("\t"));
+    let width = pipeline.samples.len() + 1;
+    pipeline.samples.remove(column - 1);
+    let without = format!("region_id\t{}", pipeline.samples.join("\t"));
+    let backup = if header == expected {
+        let folder = tempfile::tempdir_in(project.join("results/peaks"))?;
+        let replacement = folder.path().join("counts.tsv");
+        let mut output = BufWriter::new(fs::File::create(&replacement)?);
+        writeln!(output, "{without}")?;
+        for line in lines {
+            let line = line?;
+            let mut fields: Vec<_> = line.split('\t').collect();
+            ensure!(
+                fields.len() == width,
+                "A region counts row has the wrong number of columns."
+            );
+            fields.remove(column);
+            writeln!(output, "{}", fields.join("\t"))?;
+        }
+        output.flush()?;
+        output.get_ref().sync_all()?;
+        fs::set_permissions(&replacement, fs::metadata(&path)?.permissions())?;
+        let original = folder.path().join("original.tsv");
+        fs::hard_link(&path, &original)?;
+        fs::rename(&replacement, &path)?;
+        Some((folder, original))
+    } else {
+        // If the daemon stopped after replacing the file, the same action
+        // can finish updating the record on the next request.
+        ensure!(header == without, "The region counts columns have changed.");
+        for line in lines {
+            ensure!(
+                line?.split('\t').count() == width - 1,
+                "A region counts row has the wrong number of columns."
+            );
+        }
+        None
+    };
+
+    step.left_out.push(GuidedLeftOut {
+        sample: sample.into(),
+        reason: LEFT_OUT_AFTER_FINISH.into(),
+    });
+    let update = counts::set_input(project, &mut analysis, ATAC_COUNTS)
+        .and_then(|()| guided::save_record(project, &analysis));
+    if let Err(error) = update {
+        if let Some((folder, original)) = backup
+            && let Err(restore) = fs::rename(&original, &path)
+        {
+            let saved = folder.keep();
+            return Err(error.context(format!(
+                "Couldn't restore the original region counts: {restore}. They are in {}.",
+                saved.display()
+            )));
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) -> Result<()> {
     super::plain_dir(&project.join("results/peaks"))?;
     let active = work.active_samples();
@@ -531,7 +630,7 @@ pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) 
             .iter_mut()
             .find(|step| step.id == GuidedStepId::FindPeaks)
         {
-            step.status = if left_out.is_empty() && counts.is_some() {
+            step.status = if left_out.is_empty() {
                 GuidedStatus::Done
             } else {
                 GuidedStatus::Warning
@@ -558,11 +657,7 @@ pub(super) fn hand_over(project: &Path, work: &Work, bwa_index: Option<String>) 
             .find(|step| step.id == GuidedStepId::ReadQuality)
         {
             step.facts = serde_json::to_value(&quality)?;
-            step.checks = quality
-                .samples
-                .iter()
-                .flat_map(|sample| sample.checks.clone())
-                .collect();
+            step.checks = quality.checks.clone();
             step.status = if step
                 .checks
                 .iter()

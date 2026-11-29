@@ -22,6 +22,9 @@ pub struct AtacAssignment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtacReadGroups {
     pub assignments: Vec<AtacAssignment>,
+    /// Suggested names are saved so Your reads can ask for confirmation on reopen.
+    #[serde(default)]
+    pub needs_confirmation: bool,
 }
 
 /// Which names nf-core sees and which names the person chose.
@@ -63,9 +66,13 @@ pub struct PipelineBwaIndex {
     pub version: String,
     pub bytes: Option<u64>,
     pub built_on: Option<String>,
+    #[serde(default)]
+    pub built_by: Option<String>,
     pub build_bytes: u64,
     pub build_seconds: u64,
     pub builder: Option<String>,
+    #[serde(default)]
+    pub builder_started_at: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +123,8 @@ pub struct AtacGroupProgress {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtacProgress {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_counts: Option<(usize, usize)>,
     pub bwa_index: Option<String>,
     pub bwa_builder: Option<String>,
     pub bwa_built_on: Option<String>,
@@ -167,6 +176,9 @@ pub struct AtacQualitySample {
 pub struct AtacQuality {
     pub sentence: String,
     pub samples: Vec<AtacQualitySample>,
+    /// Passing measurements summarized across samples, followed by individual flags.
+    #[serde(default)]
+    pub checks: Vec<GuidedCheck>,
     pub notes: Vec<String>,
     pub table: String,
     pub multiqc_report: Option<String>,

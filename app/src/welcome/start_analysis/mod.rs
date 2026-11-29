@@ -168,10 +168,15 @@ impl Setup {
                 });
             }
             self.kind.set(kind);
-            if kind == GuidedKind::BulkRnaseq {
+            if kind != GuidedKind::SingleCell {
                 self.language.set(GuidedLanguage::R);
             }
-            self.stage.set(Stage::From);
+            let atac = kind == GuidedKind::BulkAtacseq;
+            if atac {
+                self.from_fastq.set(true);
+            }
+            self.stage
+                .set(if atac { Stage::Reads } else { Stage::From });
         });
     }
 
@@ -191,6 +196,10 @@ impl Setup {
 
     pub(super) fn single_cell(&self) -> bool {
         self.kind.get() == GuidedKind::SingleCell
+    }
+
+    pub(super) fn atac(&self) -> bool {
+        self.kind.get() == GuidedKind::BulkAtacseq
     }
 
     /// The language the analysis is made in: a single-cell analysis's
@@ -550,6 +559,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         "analysis-kind" => w.analysis_choose_kind(match arg {
             "bulk" => GuidedKind::BulkRnaseq,
             "single-cell" => GuidedKind::SingleCell,
+            "atac" => GuidedKind::BulkAtacseq,
             _ => return Err(format!("no kind {arg:?}")),
         }),
         "analysis-language" => s.choose_language(match arg {
@@ -586,6 +596,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         "analysis-reads-no-sheet" => s.reads.update(|r| {
             r.sheet = None;
             r.sheet_read = None;
+            r.atac_sheet_groups.clear();
         }),
         "analysis-reads-state" => {
             let r = s.reads.get_untracked();
@@ -721,7 +732,7 @@ pub fn page(w: &Welcome) -> AnyElement {
     // R and Python's check, for "This Mac needs a few things", hidden for
     // a study read on a server.
     untracked(|| super::ready::check(w));
-    if (!geo_shows || !geo::on_server()) && super::ready::not_ready(w) {
+    if (geo_shows && !geo::on_server() || !geo_shows && !s.atac()) && super::ready::not_ready(w) {
         page = page.child(
             view()
                 .flex_row()
@@ -752,21 +763,8 @@ pub fn page(w: &Welcome) -> AnyElement {
         match s.stage.get() {
             Stage::Question => question(w, page),
             Stage::Kind => {
-                let (bulk_w, single_w) = (w.clone(), w.clone());
-                page.child(heading("What did you sequence?"))
-                    .child(choice(
-                        "analysis-bulk",
-                        "Bulk RNA-seq",
-                        reads::BULK_LINE,
-                        move || bulk_w.analysis_choose_kind(GuidedKind::BulkRnaseq),
-                    ))
-                    .child(choice(
-                        "analysis-single-cell",
-                        "Single-cell RNA-seq",
-                        "Cells and their genes, starting from Cell Ranger output or FASTQ files.",
-                        move || single_w.analysis_choose_kind(GuidedKind::SingleCell),
-                    ))
-                    .child(row().child(back(Stage::Question)))
+                let w = w.clone();
+                kinds(page, move |kind| w.analysis_choose_kind(kind))
             }
             Stage::Language => language(w, page),
             Stage::From => reads::from_page(page),
@@ -782,6 +780,23 @@ pub fn page(w: &Welcome) -> AnyElement {
             .map(|problem| text(problem).text_color(p.err)),
     )
     .into_element()
+}
+
+fn kinds(mut page: View, choose: impl Fn(GuidedKind) + Clone + 'static) -> View {
+    page = page.child(heading("What did you sequence?"));
+    for (kind, id, description) in [
+        (GuidedKind::BulkRnaseq, "analysis-bulk", reads::BULK_LINE),
+        (
+            GuidedKind::SingleCell,
+            "analysis-single-cell",
+            "Cells and their genes, starting from Cell Ranger output or FASTQ files.",
+        ),
+        (GuidedKind::BulkAtacseq, "analysis-atac", reads::ATAC_LINE),
+    ] {
+        let choose = choose.clone();
+        page = page.child(choice(id, kind.label(), description, move || choose(kind)));
+    }
+    page.child(row().child(back(Stage::Question)))
 }
 
 fn question(w: &Welcome, page: View) -> View {
@@ -1264,6 +1279,39 @@ mod tests {
             std::time::Duration::from_secs(5),
         )
         .unwrap();
+    }
+
+    #[component]
+    fn AtacKind() -> impl IntoElement {
+        let s = setup();
+        view()
+            .child(kinds(view(), move |kind| s.choose_kind(kind)))
+            .child(dynamic(move || {
+                text(format!(
+                    "{:?} · {:?} · FASTQ {}",
+                    s.stage.get(),
+                    s.language_made(),
+                    s.from_fastq.get()
+                ))
+            }))
+    }
+
+    #[test]
+    fn atac_is_the_third_kind_and_goes_straight_to_your_reads_in_r() {
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<AtacKind>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.), px(500.));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        app.wait_for_within("id:analysis-atac", limit).unwrap();
+        let text = app.screen().texts();
+        let row = |name| text.iter().position(|s| *s == name).unwrap();
+        assert!(row("Bulk RNA-seq") < row("Single-cell RNA-seq"));
+        assert!(row("Single-cell RNA-seq") < row("Bulk ATAC-seq"));
+        assert!(text.contains(&reads::ATAC_LINE));
+        app.press("id:analysis-atac").unwrap();
+        app.wait_for_within("text:Reads · R · FASTQ true", limit)
+            .unwrap();
     }
 
     #[test]

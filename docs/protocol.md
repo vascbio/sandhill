@@ -1722,7 +1722,7 @@ pipeline is nf-core/atacseq 2.2.0dev at
 | `find_reads` | `folder` | `ReadsFound`, with lanes, pairs and files set aside |
 | `read_atac_sheet` | `path` | `{sheet, assignments}` |
 | `suggest_atac_groups` | `samples`, optional `sample_sheet` | List of `{sample, group, replicate}` to show and confirm |
-| `create_atac_reads` | `parent`, `name`, `selection`, confirmed `assignments` | Trusted project path |
+| `create_atac_reads` | `parent`, `name`, `selection`, `assignments`, optional `needs_confirmation` (default `false`) | Trusted project path |
 | `save_atac_reads` | `project`, `selection`, confirmed `assignments` | Updated `GuidedAnalysis` |
 | `plan_pipeline` | `project`, optional `options` with `cores` and `pipeline: "nf-core/atacseq"` | `PipelinePlan` with `atac` |
 | `start_pipeline` | `project`, `review`, optional `allow_scheduler_node` | `PipelineRunState` |
@@ -1738,6 +1738,8 @@ then bind Start and Continue to that pipeline.
 
 **Your reads.** One assignment per included library, saved in
 `reads.atac.assignments`. Use the entered group and replicate in Your reads.
+`reads.atac.needs_confirmation` keeps guesses across reopening. Save them
+with `save_atac_reads` before asking for a pipeline review.
 The daemon suggests numbers from names like `WT_1` and `WT_2`, or groups
 from the first condition in a Sandhill sample sheet. In an nf-core sheet,
 `sample` means the group and repeated rows with the same group and replicate
@@ -1760,7 +1762,9 @@ They pass the kept `bwa_index` when available. The effective size is selected fr
 length for GENCODE or filled in from the genome before Start for another
 reference. The BWA preview gives its state, folder, version, byte and time
 estimates, and the name of another analysis building it. Use `atac.bwa_index`
-for the index line. The 8-core, 32-GB, and 200-GB typical study figures are
+for the index line. New build records also carry `built_by` or the active
+builder's `builder_started_at` (Unix seconds). The 8-core, 32-GB, and
+200-GB typical study figures are
 provisional until the lab run. The review reserves disk for the actual
 input size, the work folder and the reference. See
 [the phase 1 plan](design/atacseq-plan.md#1-where-it-runs) for estimates.
@@ -1783,7 +1787,10 @@ peaks enabled. Leaving a sample out keeps the entered replicate numbers
 in the record. The remaining numbers sent to nf-core close up as
 required. Published files from the prior attempt move beside the results
 before the pipeline republishes them, so a reassigned filename cannot
-pick up a prior sample's result.
+pick up a prior sample's result. After a finished run, leaving out a sample
+removes just its column from the region counts and updates the analysis's
+counts input. The consensus regions, peaks, tracks and original quality
+measurements are kept.
 
 **Hand-over and Delete the Work Folder.** `reads.pipeline.atac` records
 the reference files and their checksums, the BWA index, effective genome
@@ -1806,17 +1813,20 @@ checks, study notes, the TSV path, and two report paths. Fractions are
 - Read pairs or reads, reads left after trimming, alignment rate, usable
   fragments, the ataqv high-quality autosomal share, mitochondrial share,
   autosomal duplicate share and TSS enrichment are separate fields. The
-  ataqv pair measurements and fragment-size bins are unavailable for
-  single-end reads. Their mitochondrial share comes from the unfiltered
-  alignment index when it names the mitochondrial chromosome.
+  ataqv paired high-quality share and fragment-size bins are unavailable
+  for single-end reads. Use ataqv's mitochondrial share, nonduplicates
+  and TSS enrichment when measured. The unfiltered alignment index can
+  supply the single-end mitochondrial share when it names the mitochondrial
+  chromosome.
 - `frip` uses featureCounts' assigned fragments divided by all reported
   fragments from the consensus count summary. A fragment touching several
   regions can contribute to several count-table rows. It contributes once
   to this fraction.
 - Each sample provides fragment-size bins and a signal series at gene
   starts for the figures. The checks carry plain text and a `pass`,
-  `warning` or `fail` outcome. The plan records the ENCODE bands and
-  Sandhill's proposed cutoffs.
+  `warning` or `fail` outcome. Study-level `checks` summarize passes by
+  measure and keep individual warnings and failures. The plan records
+  the ENCODE bands and Sandhill's proposed cutoffs.
 - MultiQC is at `results/pipeline/multiqc/narrow_peak/multiqc_report.html`.
   ataqv opens at
   `results/pipeline/bwa/merged_library/ataqv/narrow_peak/html/index.html`.

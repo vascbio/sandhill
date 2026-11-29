@@ -432,8 +432,14 @@ differs, this wins.
   reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)).
   Your reads confirms the groups and replicates before Find the peaks.
   The first phase then opens Read quality with MultiQC and ataqv for the
-  Viewer. The run resumes with Continue Finding Peaks. The screens get
-  their own design and approval after the background program.
+  Viewer. The run resumes with Continue Finding Peaks. The phase 1
+  screens (Juanjose, 2026-11-29, questions 382–387) show all ten step
+  names with the seven later ones faint. The provisional 8-core, 32-GB
+  estimate warns and lets the run start. When only one sample has
+  peaks, Find the peaks finishes and Read quality opens. Measurements
+  a single-end sample lacks show a dash with one explanatory line.
+  MultiQC and ataqv each have a button. Leaving a sample out of a
+  finished run removes its count column and keeps the consensus regions.
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the

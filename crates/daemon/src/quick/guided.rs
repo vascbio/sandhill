@@ -171,7 +171,14 @@ pub(super) fn create_prepared(
         };
         analysis.add_missing_steps();
         if analysis.reads.is_some() {
-            analysis.steps[0].status = GuidedStatus::Done;
+            if !analysis
+                .reads
+                .as_ref()
+                .and_then(|reads| reads.atac.as_ref())
+                .is_some_and(|groups| groups.needs_confirmation)
+            {
+                analysis.steps[0].status = GuidedStatus::Done;
+            }
             analysis.steps[0]
                 .outputs
                 .push(sandhill_proto::READS_SHEET.into());

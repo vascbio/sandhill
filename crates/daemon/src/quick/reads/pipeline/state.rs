@@ -309,7 +309,11 @@ fn setup_lines(progress: &Progress, work: &Work, running: bool) -> Vec<PipelineS
     };
     push(
         Setup::InstallingNextflow,
-        progress.setup_state(Setup::InstallingNextflow),
+        progress.setup_state(Setup::InstallingNextflow).or_else(|| {
+            (assay == Assay::Atac
+                && work.plan.tools.state == sandhill_proto::ReadsToolsState::Ready)
+                .then_some(PipelineStepState::Done)
+        }),
         None,
         None,
     );
@@ -413,6 +417,15 @@ pub(crate) fn state(
         .as_ref()
         .and_then(|reads| reads.pipeline.as_ref());
     let atac_record = pipeline_record.and_then(|record| record.atac.as_ref());
+    let left_out_at_finish = analysis
+        .steps
+        .iter()
+        .find(|step| step.id == sandhill_proto::GuidedStepId::FindPeaks)
+        .filter(|_| progress.stage == PipelineStage::Done)
+        .into_iter()
+        .flat_map(|step| &step.left_out)
+        .filter(|row| row.reason == super::atac_outputs::LEFT_OUT_AFTER_FINISH)
+        .collect::<Vec<_>>();
     for sample in &active {
         let view = sample_view_for(assay, &progress, running, |tag| {
             work.sample_for_tag(tag, &active, &all) == Some(sample.name.as_str())
@@ -439,7 +452,10 @@ pub(crate) fn state(
                 Assay::Rna => numbers.is_some_and(|n| n.counted),
                 Assay::Atac => {
                     pipeline_record.is_some_and(|record| record.samples.contains(&sample.name))
-                        || (progress.handed_over.is_none()
+                        || ((progress.handed_over.is_none()
+                            || left_out_at_finish
+                                .iter()
+                                .any(|row| row.sample == sample.name))
                             && atac_numbers
                                 .as_ref()
                                 .and_then(|n| n.peaks)
@@ -551,6 +567,7 @@ pub(crate) fn state(
             .filter(|s| !work.leave_out.contains_key(&s.name))
             .map(|s| s.name.clone())
             .filter(|name| !present.contains(name))
+            .filter(|name| !left_out_at_finish.iter().any(|row| &row.sample == name))
             .collect()
     } else {
         Vec::new()
@@ -593,6 +610,7 @@ pub(crate) fn state(
             sample: sample.clone(),
             reason: reason.clone(),
         })
+        .chain(left_out_at_finish.into_iter().cloned())
         .collect();
     Ok(PipelineRunState {
         stage: progress.stage,
@@ -650,6 +668,9 @@ pub(crate) fn state(
         },
         assignments_wait_for_counts: !counts,
         atac: (assay == Assay::Atac).then(|| AtacProgress {
+            image_counts: progress
+                .images_count
+                .map(|n| (n, work.plan.pipeline.images.len())),
             bwa_index: index,
             bwa_builder: builder,
             bwa_built_on: built.as_ref().map(|receipt| receipt.built_on.clone()),

@@ -71,6 +71,29 @@ impl Workbench {
             q.guide_choices = None;
             q.error = None;
         });
+        if self.is_atac() {
+            match id {
+                GuidedStepId::FindPeaks
+                    if self.atac_groups_ready()
+                        && self
+                            .guide
+                            .reads
+                            .with_untracked(|r| !r.pipeline.started() && !r.pipeline.planning)
+                        && self
+                            .guided_analysis()
+                            .is_some_and(|a| a.reads.is_some_and(|r| r.pipeline.is_none())) =>
+                {
+                    self.pipeline_review()
+                }
+                GuidedStepId::ReadQuality
+                    if !self.guide.reads.with_untracked(|r| r.pipeline.running()) =>
+                {
+                    self.atac_read_quality()
+                }
+                _ => {}
+            }
+            return;
+        }
         if id == GuidedStepId::Samples {
             self.sc_maybe_read();
         }

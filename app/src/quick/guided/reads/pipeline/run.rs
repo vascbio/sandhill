@@ -46,6 +46,11 @@ impl Workbench {
             project: project.clone(),
         });
         let counted_in_record = analysis.reads_counts() == Some(PIPELINE_COUNTS);
+        let atac = analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq;
+        let atac_finished = analysis
+            .reads
+            .as_ref()
+            .is_some_and(|reads| reads.pipeline.is_some());
         let wb = self.clone();
         self.task(async move {
             let state = state.await;
@@ -55,9 +60,13 @@ impl Workbench {
             let running = state
                 .as_ref()
                 .is_ok_and(|s| words::running(s.stage) || deleting(s));
-            let ready = state
-                .as_ref()
-                .is_ok_and(|s| s.counts.is_some() && s.counts_in_use && !counted_in_record);
+            let ready = state.as_ref().is_ok_and(|s| {
+                if atac {
+                    s.stage == sandhill_proto::PipelineStage::Done && !atac_finished
+                } else {
+                    s.counts.is_some() && s.counts_in_use && !counted_in_record
+                }
+            });
             let beside = state
                 .as_ref()
                 .is_ok_and(|s| s.counts.is_some() && !s.counts_in_use);
@@ -75,10 +84,14 @@ impl Workbench {
             if ready {
                 wb.pipeline_counts_ready();
             }
-            if beside {
+            if atac {
+                if !running {
+                    wb.atac_read_quality();
+                }
+            } else if beside {
                 wb.pipeline_read_quality();
             }
-            if made {
+            if made && !atac {
                 wb.reads_compare();
             }
         });
@@ -131,6 +144,9 @@ impl Workbench {
     /// Reads the review's plan with Change…'s options, and where work
     /// folders go on this server.
     pub fn pipeline_plan(&self) {
+        if self.is_atac() && !self.atac_groups_ready() {
+            return;
+        }
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -170,6 +186,9 @@ impl Workbench {
 
     /// Set Up and Count (or Count the Reads): the review, in place.
     pub fn pipeline_review(&self) {
+        if self.is_atac() && !self.atac_groups_ready() {
+            return;
+        }
         self.pipeline_update(|g| {
             g.reviewing = true;
             g.choices = false;
@@ -223,6 +242,9 @@ impl Workbench {
 
     /// The review's verb: Set Up and Count, or Count.
     pub fn pipeline_start(&self) {
+        if self.is_atac() && !self.atac_groups_ready() {
+            return;
+        }
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -273,7 +295,10 @@ impl Workbench {
                 }
             });
             if worked {
-                wb.guide.reads.update(|r| r.way = Some(Way::Pipeline));
+                wb.guide.reads.update(|r| {
+                    r.way = Some(Way::Pipeline);
+                    r.atac.quality = None;
+                });
                 wb.pipeline_follow();
             }
         });
@@ -315,6 +340,14 @@ impl Workbench {
     /// Continue Counting (and Try Again): the same line with `-resume`;
     /// finished steps are reused.
     pub fn pipeline_continue(&self) {
+        self.pipeline_resume(false);
+    }
+
+    pub fn pipeline_without_group_tracks(&self) {
+        self.pipeline_resume(true);
+    }
+
+    fn pipeline_resume(&self, skip_group_tracks: bool) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -323,8 +356,14 @@ impl Workbench {
             g.action_error = None;
             g.asking = None;
         });
-        let continued = daemon.call::<PipelineRunState>(Call::ContinuePipeline {
-            project: project.clone(),
+        let continued = daemon.call::<PipelineRunState>(if skip_group_tracks {
+            Call::ContinuePipelineWithoutGroupTracks {
+                project: project.clone(),
+            }
+        } else {
+            Call::ContinuePipeline {
+                project: project.clone(),
+            }
         });
         let wb = self.clone();
         self.task(async move {
@@ -347,6 +386,7 @@ impl Workbench {
                 }
             });
             if worked {
+                wb.guide.reads.update(|r| r.atac.quality = None);
                 wb.pipeline_follow();
             }
         });
@@ -377,6 +417,16 @@ impl Workbench {
                 if wb.project_path().as_deref() != Some(&project) {
                     return;
                 }
+                let finished_peaks = wb.is_atac()
+                    && state
+                        .as_ref()
+                        .is_ok_and(|s| s.stage == sandhill_proto::PipelineStage::Done);
+                let delete_finished = state.as_ref().is_ok_and(|s| {
+                    !deleting(s)
+                        && s.work_folder
+                            .as_ref()
+                            .is_some_and(|w| w.bytes.unwrap_or(0) == 0)
+                });
                 let (busy, counts, in_use, deleting_now) = match &state {
                     Ok(s) => (
                         words::running(s.stage) || deleting(s),
@@ -402,7 +452,7 @@ impl Workbench {
                             .as_ref()
                             .filter(|p| p.kind == PipelineDeleteKind::WorkFolder)
                             .map(|p| p.bytes);
-                        if let Some(bytes) = bytes {
+                        if let Some(bytes) = bytes.filter(|_| delete_finished) {
                             g.freed.push((PipelineDeleteKind::WorkFolder, bytes));
                             g.delete_plan = None;
                         }
@@ -414,12 +464,17 @@ impl Workbench {
                         g.following = false;
                         g.stop_asked = false;
                     });
-                    if counts && in_use {
+                    if wb.is_atac() {
+                        wb.atac_read_quality();
+                        if finished_peaks {
+                            wb.pipeline_counts_ready();
+                        }
+                    } else if counts && in_use {
                         wb.pipeline_counts_ready();
                     } else if counts {
                         wb.pipeline_read_quality();
                     }
-                    if counts {
+                    if counts && !wb.is_atac() {
                         wb.reads_compare();
                     }
                     return;
@@ -448,6 +503,9 @@ impl Workbench {
                 return;
             }
             wb.sc_load_record(read);
+            if wb.is_atac() {
+                return;
+            }
             let session = wb.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
             if let Some(session) = session {
                 // As at a project's start: the Guide stays in front with
@@ -601,6 +659,13 @@ impl Workbench {
             let Some(state) = g.state.as_ref() else {
                 return Vec::new();
             };
+            if self.is_atac() && state.stage == sandhill_proto::PipelineStage::Done {
+                return if state.counts.is_some() && state.assignment_samples.len() > 1 {
+                    state.assignment_samples.clone()
+                } else {
+                    Vec::new()
+                };
+            }
             let mut failed: Vec<String> = state
                 .failures
                 .iter()
@@ -657,13 +722,25 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            let finished = wb.is_atac()
+                && left
+                    .as_ref()
+                    .is_ok_and(|state| state.stage == sandhill_proto::PipelineStage::Done);
             wb.pipeline_update(|g| {
                 g.sending = false;
                 match left {
-                    Ok(state) => g.state = Some(state),
+                    Ok(state) => {
+                        g.state = Some(state);
+                        if finished {
+                            g.handed_over = false;
+                        }
+                    }
                     Err(err) => g.action_error = Some(format!("{err:#}")),
                 }
             });
+            if finished {
+                wb.pipeline_counts_ready();
+            }
         });
     }
 
@@ -741,6 +818,10 @@ impl Workbench {
     /// Open Table: the count table in the data explorer once it is read,
     /// else the file.
     pub fn pipeline_open_table(&self) {
+        if self.is_atac() {
+            self.open_file(sandhill_proto::ATAC_COUNTS.into());
+            return;
+        }
         if let Some(table) = self.guided_counts() {
             return self.guided_view_table(table.name);
         }

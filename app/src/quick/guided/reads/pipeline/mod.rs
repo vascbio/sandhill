@@ -11,12 +11,13 @@
 //! - `run`: the workbench's side: the review, Start, Stop, Continue
 //!   Counting, the deletes, following the run and handing its table on.
 
+pub(crate) mod atac;
 pub mod run;
 pub mod view;
 pub mod words;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 use sandhill_proto::{
     GuidedAnalysis, PIPELINE_COUNTS, PipelineDeleteKind, PipelineDeletePlan, PipelineOptions,

@@ -17,6 +17,7 @@
 //! - `compare`: both counts side by side at the end of Read quality, with
 //!   Use These Counts (FASTQ phase 4b).
 
+pub(crate) mod atac;
 pub mod banners;
 pub(crate) mod cells;
 pub mod check;
@@ -31,7 +32,7 @@ pub mod view;
 pub mod words;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use sandhill_proto::{
     GuidedAnalysis, GuidedInputRole, GuidedKind, GuidedStatus, GuidedStepId, ReadsCleanupPlan,
@@ -197,6 +198,7 @@ pub fn match_sheet(sheet: &[String], samples: &[ReadsSample]) -> Matching {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReadsGuide {
     pub single_cell: bool,
+    pub(crate) atac: atac::AtacGuide,
     pub(crate) reference_picker: Option<references::Picker>,
     pub(crate) reference_transfer: Option<reference_send::Transfer>,
     pub cleanup: Option<ReadsCleanupPlan>,

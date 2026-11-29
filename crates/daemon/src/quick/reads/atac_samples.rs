@@ -73,9 +73,10 @@ fn guess(name: &str) -> (String, Option<u32>) {
     (name.to_owned(), None)
 }
 
-pub(super) fn confirmed(
+pub(super) fn assign(
     samples: &[ReadsSample],
     assignments: &[AtacAssignment],
+    confirmed: bool,
 ) -> Result<Vec<AtacSample>> {
     let mut requested = HashMap::new();
     for row in assignments {
@@ -104,7 +105,7 @@ pub(super) fn confirmed(
             "Choose a group without tabs or line breaks."
         );
         ensure!(
-            !sample.name.eq_ignore_ascii_case("region_id"),
+            !confirmed || !sample.name.eq_ignore_ascii_case("region_id"),
             "Choose another name for {}. region_id names the regions in the count table.",
             sample.name
         );
@@ -122,7 +123,7 @@ pub(super) fn confirmed(
             pipeline_group.insert(0, 'X');
         }
         ensure!(
-            pipeline_group.bytes().any(|ch| ch.is_ascii_alphanumeric()),
+            !confirmed || pipeline_group.bytes().any(|ch| ch.is_ascii_alphanumeric()),
             "Use a letter or number in group {group}."
         );
         let paired = sample
@@ -133,12 +134,12 @@ pub(super) fn confirmed(
             .entry(pipeline_group.to_ascii_lowercase())
             .or_insert_with(|| (group, paired, Vec::new()));
         ensure!(
-            entry.0 == group,
+            !confirmed || entry.0 == group,
             "The groups {} and {group} look the same to nf-core. Give them distinct names.",
             entry.0
         );
         ensure!(
-            entry.1 == paired,
+            !confirmed || entry.1 == paired,
             "Use either paired-end or single-end reads throughout group {group}."
         );
         entry.2.push(assignment.replicate);
@@ -159,7 +160,7 @@ pub(super) fn confirmed(
     for (group, _, numbers) in groups.values_mut() {
         numbers.sort_unstable();
         ensure!(
-            numbers.iter().copied().eq(1..=numbers.len() as u32),
+            !confirmed || numbers.iter().copied().eq(1..=numbers.len() as u32),
             "Number replicates in group {group} from 1, with one sample per number. Add lanes or runs to that sample."
         );
     }

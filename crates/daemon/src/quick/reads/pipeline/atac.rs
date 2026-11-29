@@ -166,9 +166,11 @@ pub(super) fn review(
             version: Assay::Atac.index_version().into(),
             bytes: None,
             built_on: None,
+            built_by: None,
             build_bytes: index::BWA_BUILD_BYTES,
             build_seconds: index::BWA_BUILD_SECONDS,
             builder: None,
+            builder_started_at: None,
         },
         |sources| {
             index::status_for(

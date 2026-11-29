@@ -1,0 +1,382 @@
+//! ATAC Read quality: measurements, ENCODE marks and the two Viewer reports.
+
+use std::collections::BTreeMap;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    AtacQuality, AtacQualitySample, AtacSample, GuidedOutcome, PipelineRunState, PipelineStage,
+    ReadsOrganism,
+};
+
+use super::{ONE_SAMPLE, figures};
+use crate::look;
+use crate::quick::guided::count;
+use crate::quick::guided::reads::{
+    pipeline::{
+        Asking, PipelineGuide,
+        view::{PipelineActions, ask_row},
+        words::{curly, listed},
+    },
+    view::{Act, act, cell, cell_text, footer_bar, mark_line, muted, table_box, table_row, title},
+};
+use crate::quick::guided::view::{column, look_at_note, prose, row, t, text_tile};
+use crate::quick::view::{gp, line, small_button};
+use crate::welcome::widgets::Kind;
+
+pub(crate) const LAST: &str =
+    "Read quality is the last step for now: the steps after it aren’t built yet.";
+const WAITING: &str = "Read quality opens once the peaks are found.";
+const EXPLANATION: &str = "How good each sample’s library is, from the measurements nf-core’s tools made, against ENCODE’s marks for ATAC-seq.";
+
+pub(crate) struct Page<'a> {
+    pub report: Option<&'a AtacQuality>,
+    pub pipeline: &'a PipelineGuide,
+    pub samples: &'a [AtacSample],
+    pub wide: bool,
+    pub organism: ReadsOrganism,
+    pub error: Option<&'a str>,
+}
+
+fn finished_without_consensus(state: Option<&PipelineRunState>) -> bool {
+    state.is_some_and(|s| s.stage == PipelineStage::Done && s.counts.is_none())
+}
+
+pub(crate) fn later_needs_samples(state: &PipelineRunState) -> bool {
+    state.stage == PipelineStage::Done
+        && (state.counts.is_none() || state.assignment_samples.len() == 1)
+}
+
+fn median(mut values: Vec<f64>) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(f64::total_cmp);
+    Some((values[(values.len() - 1) / 2] + values[values.len() / 2]) / 2.)
+}
+
+pub(crate) fn rail(quality: &AtacQuality) -> Option<String> {
+    let names = quality
+        .samples
+        .iter()
+        .filter(|sample| {
+            sample
+                .checks
+                .iter()
+                .any(|check| check.outcome != GuidedOutcome::Pass)
+        })
+        .map(|sample| sample.sample.clone())
+        .collect::<Vec<_>>();
+    let count = quality
+        .checks
+        .iter()
+        .filter(|check| check.outcome != GuidedOutcome::Pass)
+        .count();
+    (count > 0 && !names.is_empty()).then(|| {
+        format!(
+            "{count} {}: {}",
+            if count == 1 { "warning" } else { "warnings" },
+            listed(&names)
+        )
+    })
+}
+
+pub(crate) fn body(page: &Page, pipeline: &PipelineActions, multiqc: &Act, ataqv: &Act) -> View {
+    let p = gp();
+    let mut body = column()
+        .test_id("atac-quality")
+        .child(title("Read quality"))
+        .child(prose(EXPLANATION));
+    let Some(report) = page.report else {
+        return body.child(muted(page.error.unwrap_or(WAITING)));
+    };
+    let state = page.pipeline.state.as_ref();
+    let one = finished_without_consensus(state);
+    let median_fragments = median(
+        report
+            .samples
+            .iter()
+            .filter_map(|sample| sample.usable_fragments)
+            .map(|n| n as f64 / 1_000_000.)
+            .collect(),
+    );
+    let median_tss = median(
+        report
+            .samples
+            .iter()
+            .filter_map(|sample| sample.tss_enrichment)
+            .collect(),
+    );
+    let warnings = report
+        .checks
+        .iter()
+        .filter(|check| check.outcome != GuidedOutcome::Pass)
+        .count();
+    let single_end = report.samples.iter().all(|sample| !sample.paired);
+    let tiles = row()
+        .gap(px(look::GAP_6))
+        .child(text_tile(
+            if single_end {
+                "Median usable reads"
+            } else {
+                "Median usable fragments"
+            },
+            median_fragments.map_or_else(|| "—".into(), |v| format!("{v:.1} M")),
+            p.text,
+        ))
+        .child(text_tile(
+            "Median TSS enrichment",
+            median_tss.map_or_else(|| "—".into(), |v| format!("{v:.1}")),
+            p.text,
+        ))
+        .child(text_tile(
+            if warnings == 1 { "Warning" } else { "Warnings" },
+            warnings.to_string(),
+            if warnings > 0 { p.warn } else { p.text },
+        ));
+    let groups = page
+        .samples
+        .iter()
+        .map(|sample| {
+            (
+                sample.assignment.sample.as_str(),
+                sample.assignment.group.as_str(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    let results = column()
+        .child(tiles)
+        .child(figures::grid(&report.samples, &groups, !one));
+    let mut notes = column().gap(px(look::GAP_6));
+    for check in &report.checks {
+        notes = notes.child(mark_line(check.outcome, check.text.clone(), true));
+    }
+    if let Some(state) =
+        state.filter(|state| state.stage == PipelineStage::Done && state.counts.is_some())
+    {
+        if let Some(Asking::LeaveOut(sample)) = &page.pipeline.asking {
+            notes = notes.child(ask_row(
+                format!("Leave out {sample}?"),
+                "Its column leaves the region counts. The regions stay as found.".into(),
+                "Leave Out",
+                true,
+                pipeline,
+                &pipeline.leave_out,
+            ));
+        } else if state.assignment_samples.len() > 1 {
+            notes = notes.child(
+                row().child(
+                    small_button(
+                        "Leave Out a Sample…",
+                        Kind::Plain,
+                        !page.pipeline.sending,
+                        act(&pipeline.pick_leave_out),
+                    )
+                    .test_id("atac-leave-out"),
+                ),
+            );
+        }
+        for left in &state.left_out {
+            notes = notes.child(muted(format!("{} · {}", left.sample, curly(&left.reason))));
+        }
+    }
+    if let Some(error) = &page.pipeline.action_error {
+        notes = notes.child(mark_line(GuidedOutcome::Fail, error.clone(), true));
+    }
+    let tss = match page.organism {
+        ReadsOrganism::Human => ", above 7 for human (under 5 is concerning)",
+        ReadsOrganism::Mouse => ", above 15 for mouse (under 10 is concerning)",
+        _ => "",
+    };
+    notes = notes.child(look_at_note(format!(
+        "usable fragments, ENCODE’s 25 million per replicate (fewer than 10 million is a warning); TSS enrichment, the signal at gene starts against their surroundings{tss}; FRiP, the share of fragments in the consensus regions, above 30% (under 20% is a warning); both fragment-size features, open DNA under 100 bases and one nucleosome around 200; nonduplicates above 90%. Mitochondrial reads are never a warning by themselves: their cost shows in usable fragments."
+    )));
+    body = body.child(t(report.sentence.clone()));
+    if one {
+        body = body.child(mark_line(GuidedOutcome::Warning, ONE_SAMPLE, true));
+    }
+    body = if page.wide {
+        body.child(
+            view()
+                .flex_row()
+                .w_full()
+                .items_start()
+                .gap(px(look::GAP_12))
+                .child(results.flex_1().min_w(px(0.0)))
+                .child(notes.flex_shrink_0().w(percentage(0.4))),
+        )
+    } else {
+        body.child(results).child(notes)
+    };
+    if let Some(detail) = single_end_note(&report.samples) {
+        body = body.child(line(detail, p.muted).test_id("atac-single-end-note"));
+    }
+    body = body.child(table(&report.samples));
+    for (title, detail, path, action, id) in [
+        (
+            "Open MultiQC’s Report",
+            "Every tool’s measurements and figures, in the Viewer.",
+            &report.multiqc_report,
+            multiqc,
+            "atac-open-multiqc",
+        ),
+        (
+            "Open ataqv’s Report",
+            "ATAC-seq’s own: fragment sizes, gene starts and chromosomes, sample by sample.",
+            &report.ataqv_report,
+            ataqv,
+            "atac-open-ataqv",
+        ),
+    ] {
+        body = body.child(
+            row()
+                .child(small_button(title, Kind::Plain, path.is_some(), act(action)).test_id(id))
+                .child(line(detail, p.muted)),
+        );
+    }
+    if let Some(first) = page
+        .samples
+        .iter()
+        .find(|s| s.pipeline_sample() != s.assignment.sample)
+    {
+        body = body.child(muted(format!(
+            "Both reports name the samples as nf-core does: {} is {}. MultiQC’s FRiP is nf-core’s own count, once per peak a read touches, so it can be higher than the table’s.",
+            first.pipeline_sample(), first.assignment.sample,
+        )));
+    }
+    for note in &report.notes {
+        body = body.child(muted(note.clone()));
+    }
+    body
+}
+
+pub(crate) fn footer(page: &Page) -> View {
+    let p = gp();
+    let state = page.pipeline.state.as_ref();
+    let (mark, message) = if state.is_some_and(later_needs_samples) {
+        (
+            Some(("warning", p.warn)),
+            "The steps after Read quality need two or more samples with peaks.",
+        )
+    } else if state.is_some_and(|s| s.stage == PipelineStage::Done) {
+        (Some(("step.done", p.ok)), LAST)
+    } else if page.report.is_some() {
+        (
+            Some(("warning", p.warn)),
+            "The pipeline stopped before finding peaks in every sample.",
+        )
+    } else {
+        (None, "Waiting for Find the peaks.")
+    };
+    footer_bar(mark, message.into(), vec![])
+}
+
+fn single_end_note(samples: &[AtacQualitySample]) -> Option<String> {
+    let single: Vec<_> = samples.iter().filter(|s| !s.paired).collect();
+    if single.is_empty() {
+        return None;
+    }
+    let all = single.len() == samples.len();
+    let lead = if all {
+        "Every sample is single-end".into()
+    } else {
+        let names = single.iter().map(|s| s.sample.clone()).collect::<Vec<_>>();
+        format!(
+            "{} {} single-end",
+            listed(&names),
+            if names.len() == 1 { "is" } else { "are" }
+        )
+    };
+    let mut missing = Vec::new();
+    if single.iter().any(|s| s.duplicate_autosomal.is_none()) {
+        missing.push("nonduplicates".into());
+    }
+    if single.iter().any(|s| s.tss_enrichment.is_none()) {
+        missing.push("TSS enrichment".into());
+    }
+    let ataqv = if missing.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " Where ataqv has no measurement for {}, the table shows —.",
+            listed(&missing)
+        )
+    };
+    let plot = if all {
+        ""
+    } else {
+        " The fragment-size figure draws paired-end samples only."
+    };
+    Some(format!(
+        "{lead}: with one end of each fragment there are no fragment sizes.{ataqv}{plot}"
+    ))
+}
+
+fn table(samples: &[AtacQualitySample]) -> View {
+    let p = gp();
+    let columns = [
+        ("Sample", 4.4),
+        ("Read pairs", 3.45),
+        ("Aligned", 2.7),
+        ("Usable fragments", 4.9),
+        ("Mitochondrial", 4.25),
+        ("Nonduplicate", 4.15),
+        ("TSS enrichment", 4.4),
+        ("FRiP", 2.1),
+        ("Peaks", 2.6),
+    ];
+    let width = |scale| look::dense_row() * scale;
+    let mut header = table_row(true, false);
+    for (i, (title, scale)) in columns.iter().enumerate() {
+        let c = cell(width(*scale));
+        let c = if i == 0 { c } else { c.items_end() };
+        header = header.child(c.child(cell_text(*title).font_weight(FontWeight::SEMIBOLD)));
+    }
+    let mut table = table_box().test_id("atac-quality-table").child(header);
+    for (i, sample) in samples.iter().enumerate() {
+        let paired = sample.paired;
+        let numeric = |n: u64| {
+            let suffix = if paired { "" } else { " reads" };
+            format!("{:.1} M{suffix}", n as f64 / 1_000_000.)
+        };
+        let percent = |n: f64| format!("{:.1}%", n * 100.);
+        let values = [
+            sample.reads.map(numeric),
+            sample.alignment.map(percent),
+            sample.usable_fragments.map(numeric),
+            sample.mitochondrial.map(percent),
+            sample.duplicate_autosomal.map(|n| percent(1. - n)),
+            sample.tss_enrichment.map(|n| format!("{n:.1}")),
+            sample.frip.map(|n| format!("{:.0}%", n * 100.)),
+            sample.peaks.map(count),
+        ];
+        let mut row = table_row(false, i % 2 == 1)
+            .test_id(&format!("atac-quality-row-{i}"))
+            .child(
+                cell(width(columns[0].1))
+                    .child(cell_text(sample.sample.clone()).number_of_lines(1)),
+            );
+        for (ix, (value, (_, scale))) in values.into_iter().zip(columns.iter().skip(1)).enumerate()
+        {
+            let color = if value.is_none() {
+                p.faint
+            } else if ix == 2 && sample.usable_fragments.is_some_and(|n| n < 10_000_000) {
+                p.err
+            } else if ix == 2 && sample.usable_fragments.is_some_and(|n| n < 25_000_000) {
+                p.warn
+            } else {
+                p.text
+            };
+            row = row.child(
+                cell(width(*scale)).items_end().child(
+                    cell_text(value.unwrap_or_else(|| "—".into()))
+                        .text_color(color)
+                        .tabular_nums(),
+                ),
+            );
+        }
+        table = table.child(row);
+    }
+    view().child(scroll().horizontal().w_full().child(table.min_w(px(
+        columns.iter().map(|(_, scale)| width(*scale)).sum::<f32>() + look::GAP_12,
+    ))))
+}
