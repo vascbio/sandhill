@@ -268,9 +268,10 @@ written with the pin, as for 3.28.0.
   (**read**). That plugin has been archived: "renamed to nf-schema… will
   not receive any future updates". Its last version, 1.1.4 of 2024-08-07,
   declares `Plugin-Requires: >=22.10.0` (**read**). Nextflow 26.10 fetches
-  plugins from `registry.nextflow.io` (**read**, its 26.10 notes). Whether
-  that registry still serves nf-validation 1.1.4, and whether it works on
-  26.10.7, isn't known.
+  plugins from `registry.nextflow.io` (**read**, its 26.10 notes), and that
+  registry still serves nf-validation, 1.1.4 being its newest of 13
+  releases (**read**, the registry's record). Whether it works on 26.10.7
+  isn't known.
 - **What 26.10 removed** (`-with-weblog`, the `echo` directive; **read**)
   and deprecated (a step's `when:`, which nf-core's modules use) is checked
   in the same run.
@@ -379,8 +380,11 @@ deepTools' first method (never tested, by the human-and-mouse rule).
   peaks with `intersectBed … -bed -c -f 0.20` and sums the last column, "so
   the sum counts read–peak pairs rather than reads… which can push FRiP
   above 1.0" (**read**, nf-core/atacseq's pull request 459, a proposed fix
-  not yet merged; 2.1.2's code has the same line, **read**). Sandhill takes
-  FRiP from ataqv instead (section 6).
+  not yet merged; 2.1.2's code has the same line, **read**). ataqv does the
+  same: its count of good reads in peaks grows once for every peak a read
+  overlaps (**read**, `Peaks.cpp`). So Sandhill uses neither, and takes
+  FRiP as DiffBind reports it: each sample's fragments in the consensus
+  regions, from featureCounts' summary (section 6).
 - **Consensus regions one base too long.** The BED start, counted from 0,
   is written as the SAF start, counted from 1, so a read ending exactly at
   a region's first base is counted (**read**, pull request 476, also
@@ -483,8 +487,11 @@ pipeline names ENCFF493CCB, the same genes with each start one base away
 was corrected. ataqv and deepTools use the passed list. For mouse, Sandhill
 makes the same kind of list from GENCODE M39, one start per protein-coding
 gene; 19,899 is about the number of protein-coding genes in GENCODE, which
-suggests how ENCODE made its list (an inference, not read; compared with
-ENCODE's file when building). The mouse cut-offs are proposals.
+suggests how ENCODE made its list (an inference, not read). The way of
+making it is checked on human only: Sandhill makes the human list the same
+way from GENCODE 50 and compares it with ENCODE's. The mouse list is made,
+never tested on mouse data (the human-and-mouse rule; Juanjose tests mouse
+himself), and the mouse cut-offs are proposals.
 
 **Shipped inside Sandhill, not downloaded.** The three small files, about
 330 KB together, ship with Sandhill, each with its source, checksum and
@@ -593,20 +600,21 @@ a third kind of table needs no new mechanism.
 | Measure | From | Pass mark | Where the mark comes from |
 |---|---|---|---|
 | Read pairs | Trim Galore's and FastQC's reports | shown | — |
-| Alignment rate | samtools flagstat of the library alignments | ideal above 95%, acceptable above 80%; a warning under 80%; under 50% the step asks whether the organism is right | ENCODE: "greater than 95%, though values >80% may be acceptable" (**read**); the 50% line proposed |
+| Alignment rate | samtools flagstat of the library alignments | ideal above 95%, acceptable above 80%; a warning under 80% | ENCODE: "greater than 95%, though values >80% may be acceptable" (**read**). ENCODE's pipeline aligns with Bowtie2; BWA places almost every read somewhere, so this mark is easy to pass and says little about the organism |
+| Uniquely placed share | ataqv: read pairs placed in proper pairs with mapping quality 30 or more (field names checked when building) | under 50% the step asks whether the organism is right | proposed, in place of the alignment rate for this question |
 | Usable fragments (after nf-core's filters) | flagstat of `*.mLb.clN` | 25 million per replicate; a note between 10 and 25 million, a warning under 10 million | ENCODE: "25 million non-duplicate, non-mitochondrial aligned reads for single-end sequencing and 50 million for paired-ended sequencing (i.e. 25 million fragments…)" (**read**); the 10 million line proposed |
 | Mitochondrial share | ataqv, on the alignments before filtering | shown, never a warning by itself; its cost shows in usable fragments | nf-core: some cell types and tissues give "typically 20–80%" (**read**) |
-| Duplicates (a stand-in for library complexity) | Picard's duplicate share | 1 minus the duplicate share, against ENCODE's ATAC bands for NRF: ideal above 0.9, acceptable 0.7 to 0.9, concerning under 0.7 | ENCODE's ATAC-seq library complexity table (**read**). Its real measures (NRF, PBC1, PBC2) need the read positions before duplicates are removed, which nf-core neither keeps nor computes; the step says this is a stand-in |
+| Duplicates (a stand-in for library complexity) | ataqv: duplicates among reads on the autosomes (`duplicate_autosomal_reads` of `total_autosomal_reads`, **read**, its source) | 1 minus that share, against ENCODE's ATAC bands for NRF: ideal above 0.9, acceptable 0.7 to 0.9, concerning under 0.7 | ENCODE's ATAC-seq library complexity table (**read**). Its real measures (NRF, PBC1, PBC2) need the read positions before duplicates are removed, which nf-core neither keeps nor computes; the step says this is a stand-in. Autosomes only, because mitochondrial DNA is small and heavily duplicated and would make a sample look worse than it is |
 | Fragment sizes | Picard's insert sizes, and ataqv's | a nucleosome-free peak under 100 bases and a mononucleosome bump between 147 and 294 bases | ENCODE: both "must be present" (**read**); Sandhill's rule for "present" (a local high in each range) proposed and tried on phase 1's data |
 | TSS enrichment | ataqv, "calculated according to the ENCODE data standards" (**read**), on ENCODE's gene starts | human: concerning under 5, acceptable 5 to 7, ideal above 7; mouse: ENCODE's mm10 row, acceptable 10 to 15, ideal above 15, as a proposal | ENCODE's table (**read**) |
-| FRiP | ataqv's share of good reads in the sample's own peaks | ideal above 0.3, acceptable above 0.2; a warning under 0.2 | ENCODE: "should be >0.3, though values greater than 0.2 are acceptable" (**read**); that ataqv counts each read once is checked when building |
+| FRiP | featureCounts' summary on the consensus regions: fragments assigned, out of all it read, as DiffBind reports FRiP | ideal above 0.3, acceptable above 0.2; a warning under 0.2 (proposed for this measure) | ENCODE: "should be >0.3, though values greater than 0.2 are acceptable" (**read**), but on its own reproducible peaks; that the summary counts each fragment once is checked when building |
 | Peaks per sample | MACS2 | shown; a warning under a third of the study's median, the Quality check's rule for library sizes | ENCODE's numbers (more than 150,000 replicated, 70,000 IDR peaks; **read**) describe its own pooled and reproducible sets made with a looser cut-off: shown as context, not used as a pass mark |
 | Replicates agreeing | the Quality check's PCA and correlation on the region counts | the Quality check's rules | ENCODE uses IDR, which nf-core doesn't compute |
 
 ataqv gets each sample's alignments with duplicates marked but nothing yet
 filtered, its own peaks, the gene starts and the mitochondrial name
 (**read**, 2.1.2's workflow), so one file per sample gives most of the
-numbers.
+numbers; FRiP is the exception, for the reason in section 2.
 
 **Figures:** fragment sizes per sample, signal around gene starts
 (deepTools' profile), usable fragments per sample and FRiP per sample.
@@ -926,18 +934,28 @@ folder, CUT&Tag, CUT&RUN and ChIP-seq, clusters, and public FASTQ.
 
 Written now, so the results can't move the line.
 
-**Phase 1, on GM12878 and K562** (proposals):
+**Phase 1, on GM12878 and K562** (proposals).
+
+*Like with like.* ENCODE aligns with Bowtie2 and calls peaks its own way,
+and its per-replicate FRiP is computed on its reproducible ("IDR
+thresholded") and pseudoreplicated peak sets (**read**, the quality records
+of ENCSR092SRS), not on one sample's peaks. So only numbers measured the
+same way get a pass line; the others are recorded beside ENCODE's and
+written into this plan, as single-cell's gate did, so a difference isn't
+taken for a fault.
 - the run finishes for all four replicates, and the hand-over has regions,
   counts and library sizes;
-- each replicate's FRiP falls in the same band as ENCODE's (ideal,
-  acceptable or concerning), and Sandhill's duplicate stand-in is within
-  0.1 of ENCODE's NRF;
-- each replicate's mitochondrial share is within 5 points of ENCODE's;
+- each replicate's mitochondrial share, measured before filtering on both
+  sides, is within 5 points of ENCODE's;
+- Sandhill's duplicate stand-in (autosomes only) is within 0.1 of ENCODE's
+  NRF, a margin rather than equality because the two count positions after
+  different aligners and filters;
 - at least 90% of ENCODE's reproducible (IDR) peaks for each cell line are
   overlapped by the peaks Sandhill found for that cell line (its group's
   merged peaks);
-- TSS enrichment can't be compared with ENCODE's numbers (not public); its
-  value is recorded beside ENCODE's bands.
+- recorded, with no pass line: FRiP beside ENCODE's, usable fragments
+  beside ENCODE's, and TSS enrichment beside ENCODE's bands (ENCODE's own
+  TSS values aren't public).
 
 If it fails, building stops and the numbers go to Juanjose.
 
@@ -974,8 +992,11 @@ downloads a genome, containers or public reads.
   regions. DESeq2 finds the planted regions, ChIPseeker names the nearest
   genes, and monaLisa finds the planted motif from a small motif list made
   for the test (the real JASPAR database is fetched only when asked).
-- **The problem-region and gene-start files:** their checksums, names and
-  sequence names against the shipped `NOTICE`.
+- **The human problem-region and gene-start files:** their checksums and
+  sequence names, against GENCODE 50's names and the shipped `NOTICE`. The
+  mouse list ships as the builder made it and isn't tested, by the
+  human-and-mouse rule; the unit test of the gene-start maker uses a
+  made-up GTF.
 - **App tests without a window:** Start an Analysis's new kind, the pages'
   states, the device verdicts, and the texts.
 - **Never in the checks:** a real genome, nf-core's containers, public
@@ -1024,8 +1045,9 @@ Written into the decision files, with the date, once approved.
   the stub check comes first, and question 2 holds the fallbacks. The older
   syntax checker "will be removed" in a later Nextflow (**read**), so
   Sandhill can't move Nextflow past that point while 2.1.2 is pinned.
-- **2.1.2's known faults:** FRiP (avoided by using ataqv's), the consensus
-  regions' one base (negligible), the merged groups' memory (section 5).
+- **2.1.2's known faults:** FRiP (avoided: Sandhill counts fragments in the
+  consensus regions), the consensus regions' one base (negligible), the
+  merged groups' memory (section 5).
 - **Moving to 2.2.0 renames files** (consensus counts become
   `*.featureCounts.tsv`, MACS2 becomes MACS3; **read**): the readers follow
   the pin, and the checks guard the move.
@@ -1087,17 +1109,19 @@ check them (ENCFF356LFX, ENCFF493CCB, ENCFF766FGL, together about 490 KB).
   development branch, the changelog, `nextflow.config` and `conf/base.config`;
   open pull requests 459 and 476, issue 344, the milestones.
 - **Nextflow:** the strict-syntax page and the 26.04 and 26.10 notes; the
-  nf-validation repository, its releases and manifest.
+  nf-validation repository, its releases and manifest; the plugin
+  registry's record for nf-validation.
 - **ENCODE:** the ATAC-seq standards page and the terms page (through the
   portal's JSON), the data use policy, the records of ENCFF356LFX,
   ENCSR636HFF, ENCFF493CCB, ENCFF766FGL, ENCSR294YNI and ENCSR064IDX, the
   ATAC-seq pipeline's `build_genome_data.sh`; for the studies, experiment,
-  file and quality records.
+  file and quality records (which peak sets FRiP is computed on).
 - **Problem regions:** the Boyle lab's Blacklist repository; excluderanges'
   README, DESCRIPTION, licence and metadata; its Zenodo record.
 - **Genome size and tools:** deepTools' effective genome size page; MACS3's
   callpeak page and releases; Bowtie2's manual and releases; ataqv's README,
-  releases and licence; bioconda's records for the tools in section 2.
+  releases, licence and source (`Metrics.cpp`, `Peaks.cpp`); bioconda's
+  records for the tools in section 2.
 - **The Guide's packages:** Bioconductor 3.24's pages, manuals, vignettes
   and licences for DiffBind, csaw, ChIPseeker, txdbmaker, chromVAR,
   monaLisa, motifmatchr, TFBSTools, universalmotif, rGREAT, JASPAR2024 and
@@ -1113,10 +1137,11 @@ check them (ENCFF356LFX, ENCFF493CCB, ENCFF766FGL, together about 490 KB).
 **Not read, or not settled:**
 - 2.1.2's commit, its image list and sizes, and the versions of every tool
   it runs (written with the pin);
-- whether `registry.nextflow.io` serves nf-validation 1.1.4, and whether
-  2.1.2 starts on 26.10.7 (the stub check);
-- whether ataqv counts a read once when it overlaps two peaks, and its
-  JSON's field names;
+- whether nf-validation 1.1.4 works on 26.10.7, and whether 2.1.2 starts
+  there (the stub check); the registry does serve it (**read**);
+- whether featureCounts' summary counts a fragment once when it overlaps
+  two consensus regions, and the names of ataqv's fields for uniquely
+  placed pairs (its duplicate and peak fields were read in its source);
 - how ENCODE made its TSS list (inferred from its size), and its TSS
   enrichment values for the studies (not public);
 - the GENCODE and IGV names for scaffolds (estimated);
@@ -1148,13 +1173,17 @@ Each with the choices, what each costs, and a recommendation.
    - **Recommended: 2.1.2, its newest release (2023-08-07), with Nextflow's
      older syntax checker switched on for its runs only, once the stub
      check passes; 2.2.0 when it is released and checked.** Costs: tools
-     of 2022–2023 (MACS2 2.2.7.1), the FRiP fault (Sandhill uses ataqv's),
-     the merged groups' memory; Nextflow can't move past the version that
-     removes the older checker while 2.1.2 is pinned.
+     of 2022–2023 (MACS2 2.2.7.1), the FRiP fault (Sandhill counts FRiP its
+     own way), the merged groups' memory; Nextflow can't move past the
+     version that removes the older checker while 2.1.2 is pinned.
    - The development version (2.2.0dev) pinned to a commit. Costs: not a
      release, and fixes are still landing (pull requests 459, 474, 476
      open). Gives: MACS3, newer tools, the fixes, code for Nextflow's new
      checker.
+   - Keep an older Nextflow (25.10) for this pipeline only. Costs: two
+     Nextflow versions in `sandhill-nextflow` to keep and repair. Gives:
+     2.1.2 on the Nextflow it was closer to, if the stub check fails on
+     26.10.7.
    - Wait for 2.2.0. Costs: no date; ATAC-seq waits.
 
 3. **Which settings?**
