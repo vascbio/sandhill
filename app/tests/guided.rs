@@ -6,8 +6,8 @@
 //! Close Guide and Show Guide hide and bring back the tab.
 //! Everything runs against a test-owned sandhilld and a temporary home.
 //!
-//! Skips (with a message) when sandhilld isn't built. A file of its own,
-//! so its `HOME` is its own process's.
+//! Skips when sandhilld or the test Python kernel is missing. A file of
+//! its own, so its `HOME` is its own process's.
 
 #![cfg(target_os = "macos")]
 
@@ -56,6 +56,9 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
+    if common::python_with_ipykernel().is_none() {
+        return;
+    }
     let dir = common::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let home = root.join("home");
@@ -78,7 +81,7 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
-        .envs(common::daemon_env(dir.path(), false))
+        .envs(common::daemon_env(dir.path(), true))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -87,7 +90,7 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&dir, &exe, false);
+        support::set_daemon(&dir, &exe, true);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
@@ -182,8 +185,9 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
 
     // It opens in a project window (trusted: Sandhill made it), which
     // asks once which R and Python to use; Not now.
-    app.wait_for_within("text:Not now", long).unwrap();
-    app.press("text:Not now").unwrap();
+    app.wait_for_within("text:Which R and Python should counts analysis use?", long)
+        .unwrap();
+    app.press("id:settings-cancel").unwrap();
     // The Guide is the first tab, in front, with the steps.
     app.wait_for_within("id:guide-tab", long).unwrap();
     app.wait_for_within("id:guide-header", long).unwrap();

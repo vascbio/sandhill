@@ -76,12 +76,21 @@ pub(crate) fn deliberate_python(path: &Path) -> bool {
     })
 }
 
-fn selected_python() -> Option<PathBuf> {
+/// Cargo runs each test from its package directory. Find the checkout at
+/// runtime so its absolute path never becomes a literal in sandhilld.
+fn checkout_python() -> Option<PathBuf> {
+    let cwd = std::env::current_dir().ok()?;
+    cwd.ancestors()
+        .find(|dir| {
+            dir.join("crates/daemon/Cargo.toml").is_file() && dir.join("app/Cargo.toml").is_file()
+        })
+        .map(|root| root.join("tests/.venv/bin/python"))
+}
+
+fn selected_python(fallback: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
     let path = std::env::var_os(TEST_PYTHON)
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/.venv/bin/python")
-        });
+        .or_else(fallback)?;
     if !deliberate_python(&path) {
         return None;
     }
@@ -89,7 +98,7 @@ fn selected_python() -> Option<PathBuf> {
 }
 
 pub fn python() -> Option<PathBuf> {
-    let selected = selected_python();
+    let selected = selected_python(checkout_python);
     if selected.is_none() {
         eprintln!(
             "skipping Python: set {TEST_PYTHON} to a dedicated test interpreter or use tests/.venv"
@@ -174,7 +183,9 @@ pub fn daemon_env(
         (TEST_DEFAULT, if default_kernel { "1" } else { "0" }.into()),
         (
             TEST_PYTHON,
-            selected_python().unwrap_or_default().into_os_string(),
+            selected_python(checkout_python)
+                .unwrap_or_default()
+                .into_os_string(),
         ),
         ("PYTHONDONTWRITEBYTECODE", "1".into()),
         ("PYTHONNOUSERSITE", "1".into()),
@@ -189,7 +200,8 @@ static IN_PROCESS: OnceLock<Scope> = OnceLock::new();
 
 /// Also used by daemon integration tests that open the daemon in-process.
 pub fn enable() {
-    IN_PROCESS.get_or_init(|| Scope::new(std::env::temp_dir(), true));
+    IN_PROCESS
+        .get_or_init(|| Scope::new(std::env::temp_dir(), true, selected_python(checkout_python)));
 }
 
 pub async fn find_kernel(
@@ -214,13 +226,13 @@ pub struct Scope {
 }
 
 impl Scope {
-    fn new(root: PathBuf, default_kernel: bool) -> Self {
+    fn new(root: PathBuf, default_kernel: bool, python: Option<PathBuf>) -> Self {
         Self {
             root: root
                 .canonicalize()
                 .ok()
                 .filter(|root| root.is_absolute() && !personal_environment(root)),
-            python: selected_python(),
+            python,
             pin: std::env::var_os(TEST_PIN)
                 .map(PathBuf::from)
                 .filter(|p| deliberate_python(p)),
@@ -232,12 +244,13 @@ impl Scope {
         IN_PROCESS.get().cloned().or_else(|| {
             let root = std::env::var_os(TEST_ROOT)?;
             let default = std::env::var_os(TEST_DEFAULT).as_deref() == Some(OsStr::new("1"));
-            Some(Self::new(root.into(), default))
+            // The test that started this daemon has already chosen Python.
+            Some(Self::new(root.into(), default, selected_python(|| None)))
         })
     }
 
     pub(crate) fn for_discovery() -> Option<Self> {
-        Self::current().or_else(|| cfg!(test).then(|| Self::new(std::env::temp_dir(), false)))
+        Self::current().or_else(|| cfg!(test).then(|| Self::new(std::env::temp_dir(), false, None)))
     }
 
     pub(crate) fn fixture(&self, path: &Path) -> bool {
