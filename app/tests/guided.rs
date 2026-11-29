@@ -77,15 +77,21 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     )
     .unwrap();
     // Claude Code installed and never signed in here, whatever this
-    // computer has: a stand-in that only says its version.
+    // computer has: a stand-in that only says its version. Folders on
+    // PATH with this computer's own Codex or Claude Code are left out, so
+    // Codex isn't installed unless the daemon finds it in Homebrew's
+    // folders.
     let bin = root.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let claude = bin.join("claude");
     std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
     std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
-    let search = std::env::join_paths([bin].into_iter().chain(std::env::split_paths(
-        &std::env::var_os("PATH").unwrap_or_default(),
-    )))
+    let search = std::env::join_paths(
+        [bin].into_iter().chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                .filter(|dir| !dir.join("codex").exists() && !dir.join("claude").exists()),
+        ),
+    )
     .unwrap();
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
@@ -212,14 +218,19 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("id:guided-footer", long).unwrap();
     // Claude Code is installed but not signed in: the right column opens
     // anyway, on Plots, and the AI tab says how to sign in (Juanjose,
-    // 2026-11-29, question 390), with Open Agents.
+    // 2026-11-29, question 390), with one Open Agents: the message box's
+    // when it says the chosen agent isn't installed, else the line's own.
     app.wait_for_within("id:right-tabs", long).unwrap();
     app.wait_for_within("id:plots-pane", long).unwrap();
     app.wait_for_gone("id:agents-pane", long).unwrap();
     app.press("id:tab-ai").unwrap();
     app.wait_for_within("id:agent-sign-in", long).unwrap();
-    app.wait_for_within("id:agent-sign-in >> text:Open Agents", long)
+    let screen = app.screen();
+    let in_box = screen.count("id:agent-missing").unwrap();
+    let in_line = screen
+        .count("id:agent-sign-in >> text:Open Agents")
         .unwrap();
+    assert_eq!(in_box + in_line, 1, "one Open Agents");
     // Who receives the messages waits until an agent is signed in.
     app.wait_for_gone("id:explore-without-ai", long).unwrap();
     app.press("id:tab-plots").unwrap();

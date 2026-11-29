@@ -724,7 +724,7 @@ fn start(wb: &Workbench) -> AnyElement {
                 .child(small(format!("{} · {account}", model.label)))
                 .child(text(works).text_color(p.muted).pt(px(look::GAP_4)));
             if guided.get() && a.needs_sign_in(&wb.host) {
-                center = center.child(sign_in_note(&wb.host));
+                center = center.child(sign_in_note(&wb.host, !box_offers_agents(a)));
             }
             // The project's live sessions, each with a dot: busy or ready.
             if !sessions.is_empty() {
@@ -827,10 +827,11 @@ fn start(wb: &Workbench) -> AnyElement {
 /// In a guided analysis with no agent signed in, how to sign in, and Open
 /// Agents on the window's device (Juanjose, 2026-11-29, question 390: the
 /// right column then opens on Plots, and this tab says it; the words
-/// approved, question 392).
-fn sign_in_note(host: &str) -> View {
+/// approved, question 392). Without its own Open Agents (`own_button`
+/// false) while the message box shows one (Juanjose, 2026-11-29).
+fn sign_in_note(host: &str, own_button: bool) -> View {
     let host = host.to_string();
-    view()
+    let note = view()
         .items_center()
         .gap(px(look::GAP_6))
         .pt(px(look::GAP_4))
@@ -838,10 +839,13 @@ fn sign_in_note(host: &str) -> View {
         .child(
             small("Sign in to Claude Code or Codex to start a conversation: Settings, then Agents in Welcome.")
                 .text_center(),
-        )
-        .child(button("Open Agents", move || {
-            welcome::show_page_on(welcome::Page::Accounts, &host)
-        }))
+        );
+    if !own_button {
+        return note;
+    }
+    note.child(button("Open Agents", move || {
+        welcome::show_page_on(welcome::Page::Accounts, &host)
+    }))
 }
 
 /// When a conversation was last active: its latest entry, else its start.
@@ -2373,7 +2377,7 @@ fn pills(wb: &Workbench) -> Pills {
         .as_ref()
         .and_then(|c| c.info.agent.as_ref())
         .and_then(|json| context_percent(&json["status"]));
-    let on = !turned_off(&kind) && !a.command_line.get();
+    let on = takes_messages(a, &kind);
     let active = c.as_ref().is_some_and(Conversation::active);
     let ready = on
         && !a.pending.get()
@@ -2381,11 +2385,7 @@ fn pills(wb: &Workbench) -> Pills {
             let draft = a.draft();
             !draft.text.trim().is_empty() || !draft.refs.is_empty()
         });
-    let missing = a.installed.with(|all| {
-        all.iter()
-            .find(|agent| agent.kind == kind && agent.path.is_none())
-            .map(|agent| agent.name.clone())
-    });
+    let missing = missing_agent(a, &kind);
     Pills {
         mode: composer::mode(&kind, options.permission.as_deref()).map(|mode| mode.label),
         console: options.code.as_deref() == Some("console"),
@@ -2407,6 +2407,28 @@ fn pills(wb: &Workbench) -> Pills {
         on,
         kind,
     }
+}
+
+/// The agent takes messages here: turned on, its command line not shown.
+/// Tracked.
+fn takes_messages(a: &Agents, kind: &str) -> bool {
+    !turned_off(kind) && !a.command_line.get()
+}
+
+/// The agent's name, when it isn't installed on this device. Tracked.
+fn missing_agent(a: &Agents, kind: &str) -> Option<String> {
+    a.installed.with(|all| {
+        all.iter()
+            .find(|agent| agent.kind == kind && agent.path.is_none())
+            .map(|agent| agent.name.clone())
+    })
+}
+
+/// The message box says the chosen agent isn't installed on this device,
+/// with its own Open Agents. Tracked.
+fn box_offers_agents(a: &Agents) -> bool {
+    let kind = a.provider();
+    takes_messages(a, &kind) && missing_agent(a, &kind).is_some()
 }
 
 fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View {
@@ -2630,6 +2652,7 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                 view()
                     .px(px(look::GAP_8))
                     .pb(px(look::GAP_4))
+                    .test_id("agent-missing")
                     .child(
                         text(move || {
                             SharedString::from(format!(

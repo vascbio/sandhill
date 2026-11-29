@@ -15,9 +15,11 @@ differs, this wins.
   with no agent signed in, the right column opens on Plots and the AI tab
   says how to sign in (Juanjose, 2026-11-29, question 390; `window.md`):
   "Sign in to Claude Code or Codex to start a conversation: Settings, then
-  Agents in Welcome.", above Open Agents (question 392). An agent whose
-  sign-in Sandhill hasn't checked yet counts as signed out there until
-  it is checked (question 395).
+  Agents in Welcome.", above Open Agents (question 392). While the message
+  box shows its own Open Agents (the chosen agent isn't installed), the
+  line goes without one, so the tab never shows two (Juanjose,
+  2026-11-29). An agent whose sign-in Sandhill hasn't checked yet counts
+  as signed out there until it is checked (question 395).
 - Python single-cell (Juanjose, 2026-11-27): the helper reads
   `.sandhill/analysis.json` first and continues from the completed
   Guide files. For requested work by hand it uses OmicVerse 2.4.3
