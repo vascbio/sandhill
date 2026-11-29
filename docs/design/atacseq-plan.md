@@ -1298,3 +1298,21 @@ Each with the choices, what each costs, and a recommendation.
       only in Python uses R for this Guide.
     - R and Python. Costs: Python counterparts to choose, pin and test for
       each step, roughly doubling phase 2.
+
+## Juanjose's answers (2026-11-29)
+
+Approved, with every recommended answer except the version:
+
+1. **Where the peaks come from:** nf-core/atacseq on servers, through Sandhill's runner; no Mac way in these phases.
+2. **Version: the development version (2.2.0dev), pinned to one commit** (not 2.1.2). It brings MACS3, newer tools, the fixes and code for Nextflow's new syntax checker; it isn't a release and fixes are still landing, so the pin is one tested commit, moved to 2.2.0 when that is released and checked.
+3. **Settings:** nf-core's defaults with narrow peaks, BWA as the aligner.
+4. **Groups and replicates** are named in Your reads before the run, guessed from the names and confirmed.
+5. **Mouse problem regions:** excluderanges' GRCm39 list, shipped as a BED with its credit.
+6. **Changed regions:** DESeq2 on nf-core's consensus counts, in Find changed genes made to work on regions, normalised by usable fragments, MA plot first.
+7. **Motifs:** monaLisa with JASPAR 2024.
+8. **Nearest genes:** ChIPseeker with a gene table from the same GENCODE annotation.
+9. **Pathways:** the existing Pathways step on the nearest genes, opened and closed regions apart.
+10. **Seeing the signal:** Sandhill's own IGV session, Open in IGV, Copy the Tracks to This Mac, the region figure; the person installs IGV.
+11. **Public studies:** both, ENCODE's GM12878 against K562 (phase 1) and LNCaP GSE247591 (phase 2).
+12. **Step names** as proposed, with "Continue Finding Peaks".
+13. **R only.**
