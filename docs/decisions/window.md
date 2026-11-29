@@ -239,7 +239,11 @@ differs, this wins.
   Console panel starts folded to its header. The right column opens on
   the AI when an agent is signed in, and anyway, on Plots, when none is,
   the AI tab saying how to sign in (Juanjose, 2026-11-29, question 390,
-  replacing the 2026-11-23 rule that kept the AI hidden without one). The
+  replacing the 2026-11-23 rule that kept the AI hidden without one; its
+  words in `agents.md`, question 392). A sign-in not yet checked counts as
+  signed out (question 395). The first time the project opens, the column
+  switches from Plots to the AI by itself when an agent signs in, until
+  the user picks another tab or hides the column (question 394). The
   columns are the usual 2 : 5 : 3 (Juanjose's design for the window,
   2026-11-28). The Guide's tab leads the project's file tabs in the title
   bar, and its header row takes the editor bar's place. Explored tables' Guide (What
@@ -281,9 +285,12 @@ differs, this wins.
   Which layout, the open panes and the column widths are this Mac's, per
   project; panes saved before Juanjose's design for the window are read
   once into its places, the widths starting again at 2 : 5 : 3
-  (2026-11-28). Ordinary projects have no Guide tab. Start an Analysis asks
-  "What do you have?" (data from my own experiment, a table someone gave
-  me, a study in GEO, a project folder); bulk RNA-seq from a count table, and single-cell
+  (2026-11-28). Guided analyses saved under the old rule, with the right
+  column hidden, open once on Plots; after that the user's own choice is
+  kept (Juanjose, 2026-11-29, question 396). Ordinary projects have no
+  Guide tab. Start an Analysis asks "What do you have?" (data from my
+  own experiment, a table someone gave me, a study in GEO, a project
+  folder); bulk RNA-seq from a count table, and single-cell
   RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21).
   Bulk RNA-seq also starts from FASTQ on the device that holds the reads
   (Juanjose, 2026-11-27, [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)).
@@ -827,10 +834,11 @@ differs, this wins.
   The AI pane (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`)
   showed, until the user hid or showed it, only with a signed-in Claude
   Code or Codex; since 2026-11-29 the right column shows anyway, on Plots
-  while none is signed in (question 390, in the guided layout above). The Guide points to Getting Ready when neither helper is
-  ready. Explore's own window, its 2:1:1 layout with movable panels and
-  its AI switch shared by Explore windows retired on 2026-11-21 for the
-  main window's guided layout.
+  while none is signed in (questions 390 to 396, in the guided layout
+  above). The Guide points to Getting Ready when neither helper is ready.
+  Explore's own window, its 2:1:1 layout with movable panels and its AI
+  switch shared by Explore windows retired on 2026-11-21 for the main
+  window's guided layout.
   Explore and guided analyses get their shared theme and colours from the pinned
   PubOmixR package. Each figure keeps its own labels, limits and layout.
   (Juanjose, 2026-11-26)

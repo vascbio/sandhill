@@ -13,7 +13,11 @@ differs, this wins.
   another tab (question 356). Its conversation row shows the
   conversation's name, then its buttons, as drawn. In a guided analysis
   with no agent signed in, the right column opens on Plots and the AI tab
-  says how to sign in (Juanjose, 2026-11-29, question 390; `window.md`).
+  says how to sign in (Juanjose, 2026-11-29, question 390; `window.md`):
+  "Sign in to Claude Code or Codex to start a conversation: Settings, then
+  Agents in Welcome.", above Open Agents (question 392). An agent whose
+  sign-in Sandhill hasn't checked yet counts as signed out there until
+  it is checked (question 395).
 - Python single-cell (Juanjose, 2026-11-27): the helper reads
   `.sandhill/analysis.json` first and continues from the completed
   Guide files. For requested work by hand it uses OmicVerse 2.4.3
@@ -66,8 +70,10 @@ differs, this wins.
   when the user clicks it in the Guide.
   Before the first message, the composer names Anthropic (Claude Code)
   or OpenAI (Codex) and says that the provider receives messages and any
-  parts of the tables the agent reads. Continue Without AI hides only
-  that session's pane (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`).
+  parts of the tables the agent reads. Continue Without AI puts Plots in
+  front and keeps the right column (Juanjose, 2026-11-29, question 393,
+  `docs/design/xcode-layout-plan.md`, replacing the 2026-11-19 rule,
+  `docs/design/explore-next-plan.md`, that hid that session's AI pane).
 - History (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`): a
   search field (names and messages), then Waiting for you, Today and
   Earlier; each row the name and when, then the agent's mark, the file
