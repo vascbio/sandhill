@@ -1364,3 +1364,13 @@ Approved, with every recommended answer except the version:
   per-step time and memory, sizes of the full BWA index and alignments,
   and disk space for the results and work folder. The review's 8 cores,
   32 GB and 200 GB for a typical study are provisional.
+
+## Juanjose's answers on the phase 1 screens (2026-11-29)
+
+Questions 382 to 387, on `docs/design/ui/atacseq/screens-page.html`; every recommended answer:
+- **The rail shows all ten step names** in phase 1, the seven later ones faint (Q382).
+- **The provisional server line** (8 cores, 32 GB) is a yellow warning; Set Up and Find Peaks stays allowed (Q383).
+- **One sample with peaks and no consensus counts** ends done, with its peaks; FRiP and the later steps say they need two or more samples (Q384).
+- **Single-end Read quality** shows a faint dash for measurements that don't exist, with one line saying which and why (Q385).
+- **MultiQC and ataqv** each get their own button, opening in the Viewer (Q386).
+- **Build the screens as drawn** (Q387), including the drawings' wording table, Leave Out a Sample… after a finished run, and ataqv's numbers read for single-end samples where ataqv has them.
