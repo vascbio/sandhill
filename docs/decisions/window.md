@@ -115,7 +115,12 @@ differs, this wins.
   the next, and follows it as the column is dragged. Short of room the
   device capsule cuts its name short rather than cross the divider; at
   the left column's narrowest (180 points) only its logo and connection
-  dot show, the tooltip still naming it. While the left column is the
+  dot show, the tooltip still naming it. Narrower still (a window at its
+  narrowest, 720 points, with both side columns shown: they give way
+  together and the left column is 154 points) even the logo and dot
+  don't fit, so the capsule steps aside rather than be cut off at the
+  divider, as with the left column hidden; it comes back from 159
+  points. While the left column is the
   only one on screen (it fills the window) there is no line, and the
   divider stays where it comes back. With the left column hidden (its
   button, a drag, another pane filling the window) the device capsule

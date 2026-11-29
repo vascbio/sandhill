@@ -375,6 +375,34 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         "{pill:?} {files:?}"
     );
 
+    // A window at its narrowest, 720 points, with both side columns: the
+    // sides give way together and the left column is 154 points, too
+    // narrow for This Mac's logo and dot before the divider, so the capsule
+    // steps aside rather than be cut off; the divider stays on the line.
+    app.set_viewport(size(px(720.0), px(956.0))).unwrap();
+    app.wait_until("the left column at 154", long, |s| {
+        s.layout("id:left-column")
+            .ok()
+            .flatten()
+            .is_some_and(|n| n.bounds.size.width.0 == 154.0)
+    })
+    .unwrap();
+    app.wait_for_gone("id:device-capsule", long).unwrap();
+    let narrow = bounds(&app, "id:left-column");
+    let divider = bounds(&app, "id:title-divider");
+    assert_eq!(divider.origin.x.0, right_of(narrow) - 1.0, "{divider:?}");
+    assert!(right_of(bounds(&app, "id:toggle-left")) < divider.origin.x.0);
+    assert_eq!(
+        bounds(&app, "id:title-projects").origin.x.0,
+        right_of(narrow)
+    );
+    // Wide again, it comes back with its name.
+    app.set_viewport(size(px(1470.0), px(956.0))).unwrap();
+    app.wait_for_within("id:device-capsule >> text:This Mac", long)
+        .unwrap();
+    assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
+    divider_on_the_line(&app);
+
     // One pane shows at a time in each column: Files and the AI at first.
     app.wait_for_within("id:agents-pane", long).unwrap();
     app.press("id:tab-variables").unwrap();

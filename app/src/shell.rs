@@ -643,30 +643,45 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
 // ---- The title bar's middle ---------------------------------------------
 
 /// The device capsule's fixed parts, besides its name: its padding, the
-/// logo, the gaps and the connection dot.
+/// logo, the connection dot and the gap between them.
 fn device_capsule_parts() -> f32 {
-    2.0 * look::GAP_8 + look::icon() + 2.0 * look::icon_gap() + DEVICE_DOT
+    2.0 * look::GAP_8 + look::icon() + look::icon_gap() + DEVICE_DOT
 }
 
 /// The connection dot's size.
 const DEVICE_DOT: f32 = 7.0;
 
-/// Whether the device's name fits in the title bar's part over a left
-/// column `over_left` wide: room for a few letters after its window
-/// buttons, the sidebar button, the capsule's other parts and the divider
-/// (`window::title_left_block`). Narrower, only the logo and the dot show;
-/// the tooltip still names the device.
+/// The room the device capsule has in the title bar's part over a left
+/// column `over_left` wide: what its window buttons, the sidebar button,
+/// the gaps and the divider leave (`window::title_left_block`).
+fn device_room(over_left: f32) -> f32 {
+    over_left - (look::TITLE_BAR_LEFT + look::control_card() + 2.0 * look::GAP_6 + 1.0)
+}
+
+/// Whether the device's name fits beside its logo and dot: room for a few
+/// letters. Narrower, only the logo and the dot show; the tooltip still
+/// names the device.
 pub fn device_name_fits(over_left: f32) -> bool {
-    let before = look::TITLE_BAR_LEFT + look::control_card() + 2.0 * look::GAP_6 + 1.0;
-    over_left - before - device_capsule_parts() >= 2.0 * look::small()
+    device_room(over_left) - device_capsule_parts() - look::icon_gap() >= 2.0 * look::small()
+}
+
+/// Whether the device capsule fits at all, its logo and dot whole, before
+/// the divider. Only a window at its narrowest with both side columns
+/// shown makes the left column narrower than that (154 points in a
+/// 720-point window, the sides giving way together): the capsule then
+/// steps aside rather than be cut off at the divider, as it does with the
+/// left column hidden.
+pub fn device_fits(over_left: f32) -> bool {
+    device_room(over_left) >= device_capsule_parts()
 }
 
 /// The device capsule: the device's logo, its name and the connection dot,
 /// with a dot when a project on another device needs attention; its menu
 /// switches devices and lists the device's kernels. It stands over the
 /// left column, `over_left` wide (`window::title_left`): short of room it
-/// cuts its name short, then leaves it out; hidden with the left column,
-/// its menu and a resource's details close.
+/// cuts its name short, then leaves it out, then steps aside when even its
+/// logo and dot don't fit ([`device_fits`]); hidden so, or with the left
+/// column, its menu and a resource's details close.
 pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElement {
     let p = palette();
     let Some(shell) = Shell::current_shell() else {
@@ -675,7 +690,7 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
     {
         let (shell, wb) = (shell.clone(), wb.clone());
         effect(move || {
-            if over_left.get().is_some() {
+            if over_left.get().is_some_and(device_fits) {
                 return;
             }
             untracked(|| {
@@ -692,6 +707,7 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
         });
     }
     let name_shown = move || over_left.get().is_some_and(device_name_fits);
+    let fits = move || over_left.get().is_some_and(device_fits);
     let link = wb.link;
     let host = wb.host.clone();
     let open = shell.device_menu;
@@ -711,6 +727,7 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
         .flex_row()
         .flex_shrink(1.0)
         .min_w(px(0.0))
+        .style_when(move || !fits(), |s| s.hidden())
         .child(
             look::capsule(look::title_capsule())
                 .element_ref(&anchor)
@@ -958,7 +975,29 @@ fn tab_close_circle() -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::{Entry, device_mark};
+    use super::{Entry, device_fits, device_mark, device_name_fits};
+    use crate::layout::{LEFT_MIN, LEFT_SHARE, RIGHT_SHARE, column_widths};
+
+    #[test]
+    fn the_device_capsule_fits_before_the_divider_or_steps_aside() {
+        // At the default size: its name shows once a few letters fit,
+        // about 189 points over the left column; at the left column's
+        // narrowest only its logo and dot.
+        assert!(device_name_fits(294.0));
+        assert!(device_name_fits(189.0));
+        assert!(!device_name_fits(188.0));
+        assert!(!device_name_fits(LEFT_MIN));
+        assert!(device_fits(LEFT_MIN));
+        // A window at its narrowest, 720 points, with both side columns:
+        // the sides give way together and the left column is 154 points,
+        // too narrow for even the logo and dot, so the capsule steps aside.
+        let (left, _, _) = column_widths(720.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
+        assert_eq!(left, 154.0);
+        assert!(!device_fits(left));
+        // It fits again from 159 points.
+        assert!(device_fits(159.0));
+        assert!(!device_fits(158.0));
+    }
 
     #[test]
     fn entries_compare_by_value() {
