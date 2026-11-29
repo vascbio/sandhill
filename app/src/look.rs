@@ -567,7 +567,20 @@ pub struct Palette {
     pub wall: AdaptiveColor,
     /// Kit's title bar colour: notes over a document, around a PDF.
     pub chrome: AdaptiveColor,
-    /// The side panes' translucent surface.
+    /// The middle column's surface (the editor, the Console and the bars
+    /// above them): Finder's file list, `NSColor.controlBackgroundColor`
+    /// as macOS 27 gives it in Light and Dark (white; #1E1E1E). Juanjose,
+    /// 2026-11-29: "the mid column has the same background settings as
+    /// right column of finder".
+    pub content: AdaptiveColor,
+    /// The side columns with Glass off, in a window in front: AppKit's
+    /// opaque sidebar, the one Finder shows with Reduce Transparency
+    /// (`Mica: Sidebar-Opaque`, Active, in macOS 27.2.1's
+    /// `SystemAppearance.bundle`, `Aqua.car` and `DarkAqua.car`).
+    pub sidebar: AdaptiveColor,
+    /// The same in a window behind others (its Inactive layer).
+    pub sidebar_behind: AdaptiveColor,
+    /// Welcome's sidebar: a translucent surface over the window's glass.
     pub glass: AdaptiveColor,
     pub glass_edge: AdaptiveColor,
     pub glass_hi: AdaptiveColor,
@@ -612,6 +625,9 @@ impl Palette {
             warn: both(0xEAB308, 0xFACC15),
             wall: both_a(0xF8F8F8, wall_a, 0x171717, wall_a),
             chrome: both(0xF8F8F8, 0x171717),
+            content: both(0xFFFFFF, 0x1E1E1E),
+            sidebar: both(0xF6F6F6, 0x383838),
+            sidebar_behind: both(0xECECEC, 0x141414),
             glass: both_a(0xFFFFFF, glass_a, 0x0A0A0A, glass_a),
             glass_edge: both_a(0xE5E5E5, 26.0 / 255.0, 0x262626, 140.0 / 255.0),
             glass_hi: both_a(0xFFFFFF, 0.749, 0xFAFAFA, 0.078),
@@ -645,7 +661,9 @@ pub fn wall() -> AdaptiveColor {
     Palette::new(glass_on()).wall
 }
 
-/// A translucent pane's surface (opaque with Glass off), live.
+/// Welcome's sidebar's translucent surface over the window's glass (opaque
+/// with Glass off), live. The project window's side columns use Finder's
+/// sidebar instead ([`side_pane`]).
 pub fn glass_surface() -> AdaptiveColor {
     Palette::new(glass_on()).glass
 }
@@ -659,19 +677,54 @@ pub fn palette() -> Palette {
 
 // ---- Surfaces ----------------------------------------------------------
 
-/// The window's solid surface, flat, as Welcome's page has it: the editor,
-/// the Console and the right column (Juanjose's design for the window,
-/// 2026-11-28, replacing the floating panes of 2026-11-05; after stage 2,
-/// Welcome's pane style). The panes meet edge to edge, split by thin
-/// lines, and nothing floats.
+/// The middle column's surface, flat and opaque: the editor, the Console
+/// and what takes the editor's place (the Guide, a Git diff). Finder's
+/// file list, `NSColor.controlBackgroundColor` (Juanjose, 2026-11-29,
+/// replacing Welcome's page of 2026-11-28). The columns meet edge to edge,
+/// split by thin lines, and nothing floats (Juanjose's design for the
+/// window, 2026-11-28).
 pub fn pane() -> View {
-    view().bg(palette().bg).overflow_hidden()
+    view().bg(palette().content).overflow_hidden()
 }
 
-/// The left column's translucent surface, flat, as Welcome's sidebar has
-/// it (opaque with Glass off).
-pub fn side_pane() -> View {
-    view().bg(glass_surface).overflow_hidden()
+/// Finder's sidebar: AppKit's own sidebar material, an `NSVisualEffectView`
+/// blurring what is behind the window, following Light and Dark, whether
+/// the window is in front, and Reduce Transparency and Increase Contrast
+/// (where AppKit makes it opaque by itself).
+fn sidebar_material() -> MacOsBackdrop {
+    let mut m = MacOsBackdrop::default();
+    m.material = MacOsBackdropMaterial::Sidebar;
+    m.blending = MacOsBackdropBlending::BehindWindow;
+    m.state = MacOsBackdropState::FollowsWindowActiveState;
+    m
+}
+
+/// No colour of its own: what is under it shows.
+pub fn clear() -> AdaptiveColor {
+    palette().glass.map(|c| c.alpha(0.0))
+}
+
+/// A side column's surface, flat, as Finder's sidebar (Juanjose,
+/// 2026-11-29: "left and right column of sandhill the same left background
+/// pane settings of finder", replacing Welcome's sidebar and page of
+/// 2026-11-28): the sidebar material while Glass is on, with no colour of
+/// its own over it; with Glass off, AppKit's opaque sidebar as Finder
+/// shows it with Reduce Transparency, lighter while the window is in
+/// front (`front`).
+pub fn side_pane(front: impl Fn() -> bool + 'static) -> View {
+    let p = palette();
+    view()
+        .macos_backdrop(move || glass_on().then(sidebar_material))
+        .bg(move || {
+            if glass_on() {
+                clear()
+            } else if front() {
+                p.sidebar
+            } else {
+                p.sidebar_behind
+            }
+        })
+        .overflow_hidden()
 }
 
 fn layer(color: Hsla, y: f32, blur: f32, spread: f32, inset: bool) -> BoxShadow {
@@ -1017,19 +1070,13 @@ pub fn primary_text() -> AdaptiveColor {
 }
 
 /// A pane bar's backdrop. Pane bars are solid (Juanjose after stage 3,
-/// question 380, replacing the see-through bars of 2026-11-11): on the
-/// window's solid surface (`solid`: the editor, the Console, the right
-/// column) the surface itself, so nothing scrolling under a bar shows
-/// through; on the left column's glass nothing of its own, the column's
-/// glass showing, since its bars stand above their content rather than
-/// over it.
+/// question 380, replacing the see-through bars of 2026-11-11): every bar
+/// stands above its content, never over it. In the middle column
+/// (`solid`: the editor, the Console) a bar is its surface; in the side
+/// columns it has nothing of its own, so the column's sidebar shows
+/// (Juanjose, 2026-11-29: the right column's bars as the left's).
 pub fn bar_bg(solid: bool) -> AdaptiveColor {
-    let p = palette();
-    if solid {
-        p.bg
-    } else {
-        p.glass.map(|c| c.alpha(0.0))
-    }
+    if solid { palette().content } else { clear() }
 }
 
 /// The wash behind an icon button that is on (a toggle on, its menu

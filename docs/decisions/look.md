@@ -19,17 +19,27 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `docs/design/xcode-layout-plan.md`; replacing the panes floating on the
   glass of 2026-11-05, kept on 2026-11-26, and question 321's floating
   sidebar) nothing floats: the project window's columns meet edge to edge,
-  split by thin lines, and take Welcome's look (Juanjose after stage 2,
-  2026-11-28): the left column is the window's glass with a line at its
-  right, as Welcome's sidebar; the middle (the editor and the Console) and
-  the right column are the window's solid surface, as Welcome's page.
+  split by thin lines. They take Finder's backgrounds (Juanjose,
+  2026-11-29: "I'd like to have left and right column of sandhill the same
+  left background pane settings of finder, and the mid column has the same
+  background settings as right column of finder", replacing his note after
+  stage 2 of 2026-11-28 that gave them Welcome's look): the left and right
+  columns are Finder's sidebar, AppKit's own sidebar material (it blurs
+  what is behind the window and follows Light and Dark, whether the window
+  is in front, Reduce Transparency and Increase Contrast); the middle (the
+  editor and the Console) is Finder's file list,
+  `NSColor.controlBackgroundColor` (white in Light, #1E1E1E in Dark). With
+  Glass off the side columns are AppKit's opaque sidebar, as Finder shows
+  it with Reduce Transparency (#F6F6F6 in Light, #383838 in Dark; #ECECEC
+  and #141414 while the window is behind others). Welcome keeps its look.
   Pane bars are solid (Juanjose, 2026-11-29, question 380, replacing the
   bars and tool rows floating over their content at 82% opacity of
-  2026-11-11): every bar stands above its content, never over it; on the
-  solid surface a bar is that surface, and the left column's bars keep its
-  glass, with their lists below them; the notebook's bar and Welcome's
-  title strip are solid too (question 389). Notebook cells hide line numbers;
-  scripts and Quarto Source view keep them.
+  2026-11-11): every bar stands above its content, never over it; in the
+  middle a bar is its surface, and the side columns' bars have no colour
+  of their own, so the sidebar shows, with their lists below them (the
+  right column's as the left's, 2026-11-29); the notebook's bar and
+  Welcome's title strip are solid too (question 389). Notebook cells hide
+  line numbers; scripts and Quarto Source view keep them.
   Sandhill's theme supplies neutral surfaces, semantic status, chart and
   terminal ANSI colours (the values of Kit's Default Light/Dark, kept
   when the app moved to nsh). Interactive accents use the crane icon's

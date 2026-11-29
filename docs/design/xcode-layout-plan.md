@@ -534,3 +534,13 @@ Questions 392 to 396, all as recommended:
 ## Juanjose's note on the title bar gap (2026-11-29)
 
 His words: **"reduce the 8-point gap to 5"**. The room above and below the title bar's contents (the window buttons, the sidebar button, the This Mac and project capsules, the file tabs and the right-hand buttons) goes from 8 points to 5, still the same above and below. The title bar is 5 + 30 + 5 = 40 points at the default size instead of 46, and the window buttons stay centred on the capsules.
+
+## Juanjose's note on the columns' backgrounds (2026-11-29)
+
+His words: **"I'd like to have left and right column of sandhill the same left background pane settings of finder, and the mid column has the same background settings as right column of finder"**. This replaces his pane style note after stage 2 (2026-11-28): "use the same pane style of welcome for main windown. mid and right columns in main window same as the righ pane in welcome."
+
+- **The left and right columns** are Finder's sidebar: AppKit's own sidebar material (`NSVisualEffectView`, the Sidebar material, blurring what is behind the window, following whether the window is in front). It follows Light and Dark, and AppKit makes it opaque by itself with Reduce Transparency. Their bars have no colour of their own, so the sidebar shows; Help's text now starts below its tool row, as Variables' does.
+- **The middle** (the editor bar, the editor and the Console) is Finder's file list, `NSColor.controlBackgroundColor`: white in Light, #1E1E1E in Dark (it was #0A0A0A).
+- **With Glass off** the side columns are AppKit's opaque sidebar, as Finder shows it with Reduce Transparency: #F6F6F6 in Light and #383838 in Dark, #ECECEC and #141414 while the window is behind others (read from macOS 27.2.1's own appearance files).
+- **Kept:** the columns' shapes, sizes and lines; the title bar; Welcome.
+- **Not as Finder:** Finder's sidebar on macOS 26 and later floats as a rounded pane inset from the window's edges and runs under the title bar; Sandhill's columns keep their flat shape below the title bar. In Dark, Finder's file list also takes a faint tint of the desktop, which a plain colour doesn't.

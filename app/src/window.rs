@@ -1018,10 +1018,22 @@ fn side_tab(
     picked
 }
 
-/// The left column as Welcome's sidebar, the window's glass with a line at
-/// its right: Files, Variables, Git, Kernels and Packages by icon tabs
-/// (Juanjose, 2026-11-28, question 322; after stage 2: "use the same pane
-/// style of welcome for main windown").
+/// Whether this project's window is in front (has the keyboard focus); in
+/// front until the window reports. The side columns' opaque sidebar
+/// follows it with Glass off, as AppKit's material does with Glass on.
+fn in_front(wb: &Workbench) -> Memo<bool> {
+    let this = wb.window.borrow().clone();
+    computed(move || {
+        this.as_ref()
+            .and_then(|w| w.state())
+            .is_none_or(|s| s.focused)
+    })
+}
+
+/// The left column as Finder's sidebar, a line at its right: Files,
+/// Variables, Git, Kernels and Packages by icon tabs (Juanjose,
+/// 2026-11-28, question 322; 2026-11-29: "left and right column of
+/// sandhill the same left background pane settings of finder").
 fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
     let l = wb.layout;
     let picked = side_tab(
@@ -1032,7 +1044,8 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
             }
         },
     );
-    look::side_pane()
+    let front = in_front(wb);
+    look::side_pane(move || front.get())
         .relative()
         .h_full()
         .border_r(px(1.0))
@@ -1058,14 +1071,13 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
                 ("package", "tab-packages", Tab::Left(LeftTab::Packages)),
             ],
             picked,
-            false,
         ))
 }
 
-/// The right column on Welcome's page surface (the window's solid surface),
-/// a line at its left: the AI, Plots, the Viewer and Help by icon tabs
-/// (question 324; Juanjose after stage 2: "mid and right columns in main
-/// window same as the righ pane in welcome").
+/// The right column as Finder's sidebar, like the left, a line at its
+/// left: the AI, Plots, the Viewer and Help by icon tabs (question 324;
+/// Juanjose, 2026-11-29, replacing his note after stage 2 that gave it
+/// Welcome's page).
 fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
     let l = wb.layout;
     let picked = side_tab(
@@ -1076,7 +1088,8 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
             }
         },
     );
-    look::pane()
+    let front = in_front(wb);
+    look::side_pane(move || front.get())
         .relative()
         .h_full()
         .border_l(px(1.0))
@@ -1102,7 +1115,6 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
                 ("help", "tab-help", Tab::Right(RightTab::Help)),
             ],
             picked,
-            true,
         ))
 }
 
@@ -1215,13 +1227,13 @@ fn tab_bodies(wb: &Workbench, tabs: &[Tab], picked: Signal<Tab>) -> View {
 /// A side column's frame (Juanjose's design, 2026-11-28): its icon tabs
 /// grouped at the top, one raised square sliding to the picked one; under
 /// them, for a pane with tools, a row naming it with its tools; then the
-/// picked pane. The bar is solid and stands above the pane's body
-/// (Juanjose after stage 3, question 380; [`panes::floats`]).
+/// picked pane. The bar stands above the pane's body (Juanjose after stage
+/// 3, question 380; [`panes::floats`]) and has no colour of its own, so the
+/// column's sidebar shows (2026-11-29).
 fn icon_frame(
     wb: &Workbench,
     tabs: Vec<(&'static str, &'static str, Tab)>,
     picked: Signal<Tab>,
-    solid: bool,
 ) -> View {
     let p = palette();
     let l = wb.layout;
@@ -1301,7 +1313,7 @@ fn icon_frame(
     let bar = view()
         .flex_none()
         .z_index(1)
-        .bg(look::bar_bg(solid))
+        .bg(look::bar_bg(false))
         .style_when(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
@@ -1489,9 +1501,10 @@ fn console_frame(
         .child(tab_bodies(wb, &all, picked).style_when(move || folded.get(), |s| s.hidden()))
 }
 
-/// A pane's strip: `strip()` high, its items 4 apart, a hairline under, on
-/// the bar's backdrop (the pane's surface, solid).
-pub fn strip_row(solid: bool) -> View {
+/// A pane's strip: `strip()` high, its items 4 apart, a hairline under. It
+/// stands above its content, with no colour of its own, so the surface it
+/// is on shows: the middle column's, or an explored table's own window's.
+pub fn strip_row() -> View {
     view()
         .flex_row()
         .items_center()
@@ -1502,7 +1515,7 @@ pub fn strip_row(solid: bool) -> View {
         .overflow_hidden()
         .border_b(px(0.5))
         .border_b_color(palette().glass_edge)
-        .bg(look::bar_bg(solid))
+        .bg(look::clear())
 }
 
 /// The row under a side column's icon tabs that names its pane and holds
@@ -1524,8 +1537,8 @@ pub fn pane_head_row() -> View {
 }
 
 /// A bar that takes the editor's bar's place (the Guide's header, a Git
-/// diff's): as high as the side columns' icon tabs, a line under it, on
-/// the editor's surface, solid.
+/// diff's): as high as the side columns' icon tabs, a line under it, the
+/// middle column's surface.
 pub fn editor_bar_row() -> View {
     view()
         .flex_row()

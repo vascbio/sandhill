@@ -464,8 +464,9 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
     let status = s.note;
     let can = s.can;
     let narrow = computed(move || bounds.get().2 < 720.0);
+    // The card's own surface, as the rest of the card.
     let strip = tool_row()
-        .bg(look::bar_bg(true))
+        .bg(p.bg)
         // Moved by its title, following the pointer (the touch responder,
         // as nsh's resize handles; once the pointer moves, so the title's
         // buttons keep their presses), with the regular arrow.

@@ -383,40 +383,47 @@ pub fn pane(wb: &Workbench) -> View {
     let page = help.page;
     let error = help.page_error;
     let loading = help.loading;
-    let text_content = scroll().flex_1().min_h(px(0.0)).child(
-        view()
-            .pt(px(bar_over() + look::control_card() + 3.0 * look::GAP_4))
-            .px(px(look::PANE_PAD_X))
-            .pb(px(look::PANE_PAD_Y))
-            .gap(px(look::GAP_6))
-            .child(dynamic(move || {
-                let wb = &body;
-                if kernel.with(Option::is_none) {
-                    return note("Choose a kernel in the Console to read Help.", p.muted)
-                        .into_element();
-                }
-                let mut results = view().gap(px(look::GAP_6)).child(topics(wb));
-                if let Some(error) = error.get() {
-                    results = results.child(note(error, p.err));
-                }
-                if loading.get() {
-                    return results
-                        .child(note("Opening the help page…", p.muted))
-                        .into_element();
-                }
-                if let Some(page) = page.get() {
-                    results = results.child(document(wb, &page));
-                } else if show_source.get()
-                    && let Some(source) = source.get()
-                {
-                    results = results.child(match source {
-                        Ok(code) => markdown(doc_text::r_code_markdown(&code)).into_element(),
-                        Err(err) => note(err, p.err).into_element(),
-                    });
-                }
-                results.into_element()
-            })),
-    );
+    // Below the tool row, not under it: the row has no colour of its own,
+    // so the right column's sidebar shows (Juanjose, 2026-11-29), and
+    // pane bars stand above their content (question 380).
+    let text_content = scroll()
+        .flex_1()
+        .min_h(px(0.0))
+        .mt(move || px(look::control_card() + 2.0 * look::GAP_4))
+        .child(
+            view()
+                .pt(px(bar_over() + look::GAP_4))
+                .px(px(look::PANE_PAD_X))
+                .pb(px(look::PANE_PAD_Y))
+                .gap(px(look::GAP_6))
+                .child(dynamic(move || {
+                    let wb = &body;
+                    if kernel.with(Option::is_none) {
+                        return note("Choose a kernel in the Console to read Help.", p.muted)
+                            .into_element();
+                    }
+                    let mut results = view().gap(px(look::GAP_6)).child(topics(wb));
+                    if let Some(error) = error.get() {
+                        results = results.child(note(error, p.err));
+                    }
+                    if loading.get() {
+                        return results
+                            .child(note("Opening the help page…", p.muted))
+                            .into_element();
+                    }
+                    if let Some(page) = page.get() {
+                        results = results.child(document(wb, &page));
+                    } else if show_source.get()
+                        && let Some(source) = source.get()
+                    {
+                        results = results.child(match source {
+                            Ok(code) => markdown(doc_text::r_code_markdown(&code)).into_element(),
+                            Err(err) => note(err, p.err).into_element(),
+                        });
+                    }
+                    results.into_element()
+                })),
+        );
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -439,7 +446,7 @@ pub fn pane(wb: &Workbench) -> View {
                     .left(px(0.0))
                     .right(px(0.0))
                     .top(move || px(bar_over()))
-                    .bg(look::bar_bg(true))
+                    .bg(look::bar_bg(false))
                     .child(
                         icon_action("previous", "Back")
                             .test_id("help-back")

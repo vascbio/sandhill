@@ -386,7 +386,7 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
     let settings = (wb.clone(), table.clone());
     let new_window = (wb.clone(), table.clone());
     // A pane strip like every pane's (it was a 34-point bar of its own).
-    crate::window::strip_row(true)
+    crate::window::strip_row()
         .px(px(look::GAP_6))
         .gap(px(look::GAP_6))
         .test_id("data-strip")

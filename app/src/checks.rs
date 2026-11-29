@@ -63,6 +63,9 @@
 //!   distinct and missing counts and the values it colours);
 //! - `front` / `back`: put the app's windows in front of every other app's
 //!   (without taking the keyboard), or behind them again;
+//! - `key` / `release`: make the app active with its front window the key
+//!   window (the active look of materials; send it twice, as the app
+//!   becomes active a moment later), or give the keyboard back;
 //! - `views`: log the views under each window's content view (the glass
 //!   is a `SandhillGlass`), with their layers' filters;
 //! - `bottom console|terminal|jobs`, `console-start KERNEL`, `console-run CODE`,
@@ -564,6 +567,10 @@ async fn run(dir: &std::path::Path, line: &str) {
             let front = cmd == "front";
             let _ = run_on_main_thread(move || order(front)).await;
         }
+        "key" | "release" => {
+            let key = cmd == "key";
+            let _ = run_on_main_thread(move || keyboard(key)).await;
+        }
         "frames" => {
             let listed = run_on_main_thread(frames).await;
             log(dir, &format!("frames: {}", listed.unwrap_or_default()));
@@ -740,6 +747,28 @@ fn order(front: bool) {
                 window.orderBack(None);
             }
         }
+    }
+}
+
+/// Makes the app active with its front visible window the key window, as a
+/// click in it would (`key`: materials that follow the window's active
+/// state show their active look), or gives the keyboard back to the app
+/// used before (`release`).
+fn keyboard(key: bool) {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::NSApplication;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    if !key {
+        app.deactivate();
+        return;
+    }
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    if let Some(window) = app.windows().iter().find(|w| w.isVisible()) {
+        window.makeKeyAndOrderFront(None);
     }
 }
 

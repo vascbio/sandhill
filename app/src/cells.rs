@@ -562,7 +562,8 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .rounded(px(look::CONTROL_RADIUS))
                 .border(px(0.5))
                 .border_color(p.line)
-                .bg(p.bg)
+                // The middle column's surface, which it straddles.
+                .bg(p.content)
                 .opacity(0.0)
                 .group_hover(|s| s.opacity(1.0))
                 .child(

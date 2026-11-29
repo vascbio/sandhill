@@ -10,7 +10,15 @@ differs, this wins.
   `docs/design/ui/xcode-layout/layout-page.html`; it replaces the three
   columns 1:2:1 and two pane groups of 2026-11-02): three flat columns,
   2 : 5 : 3 of the window's width (question 326), meeting edge to edge and
-  split by thin lines; nothing floats. Left: Files, Variables, Git, Kernels
+  split by thin lines; nothing floats. Their backgrounds are Finder's
+  (Juanjose, 2026-11-29: "I'd like to have left and right column of
+  sandhill the same left background pane settings of finder, and the mid
+  column has the same background settings as right column of finder"):
+  the left and right columns are Finder's sidebar, the middle Finder's
+  file list (how, in look.md's Glass, colours and tabs). This replaces his
+  note after stage 2 (2026-11-28): "use the same pane style of welcome for
+  main windown. mid and right columns in main window same as the righ pane
+  in welcome." Welcome keeps its own look. Left: Files, Variables, Git, Kernels
   and Packages as icon tabs at its top, one shown at a time (question
   322). Middle: the editor, with the Console panel under it, whose header
   holds Console, Terminal and Jobs as tabs (question 323). Right: the AI,
