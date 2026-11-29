@@ -2774,23 +2774,7 @@ fn atac_quality(s: &Shown, footer: bool) -> View {
     if footer {
         return atac::quality::footer(&page);
     }
-    let viewer = |path: Option<String>, name: &'static str| -> reads::view::Act {
-        let wb = s.wb.clone();
-        std::rc::Rc::new(move || {
-            if let Some(path) = &path {
-                wb.guide_show_html_named(path, name);
-            }
-        })
-    };
-    let multiqc = viewer(
-        quality.as_ref().and_then(|q| q.multiqc_report.clone()),
-        "multiqc_report.html",
-    );
-    let ataqv = viewer(
-        quality.as_ref().and_then(|q| q.ataqv_report.clone()),
-        "ataqv · index.html",
-    );
-    atac::quality::body(&page, &pipeline_actions(&s.wb), &multiqc, &ataqv)
+    atac::quality::body(&page, &pipeline_actions(&s.wb), &s.wb)
 }
 
 fn reads_page_body(s: &Shown) -> View {

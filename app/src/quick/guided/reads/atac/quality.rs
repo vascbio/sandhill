@@ -17,11 +17,12 @@ use crate::quick::guided::reads::{
         view::{PipelineActions, ask_row},
         words::{curly, listed},
     },
-    view::{Act, act, cell, cell_text, footer_bar, mark_line, muted, table_box, table_row, title},
+    view::{act, cell, cell_text, footer_bar, mark_line, muted, table_box, table_row, title},
 };
 use crate::quick::guided::view::{column, look_at_note, prose, row, t, text_tile};
 use crate::quick::view::{gp, line, small_button};
 use crate::welcome::widgets::Kind;
+use crate::workbench::Workbench;
 
 pub(crate) const LAST: &str =
     "Read quality is the last step for now: the steps after it aren’t built yet.";
@@ -80,7 +81,7 @@ pub(crate) fn rail(quality: &AtacQuality) -> Option<String> {
     })
 }
 
-pub(crate) fn body(page: &Page, pipeline: &PipelineActions, multiqc: &Act, ataqv: &Act) -> View {
+pub(crate) fn body(page: &Page, pipeline: &PipelineActions, wb: &Workbench) -> View {
     let p = gp();
     let mut body = column()
         .test_id("atac-quality")
@@ -211,27 +212,30 @@ pub(crate) fn body(page: &Page, pipeline: &PipelineActions, multiqc: &Act, ataqv
         body = body.child(line(detail, p.muted).test_id("atac-single-end-note"));
     }
     body = body.child(table(&report.samples));
-    for (title, detail, path, action, id) in [
+    for (title, detail, path, name, id) in [
         (
             "Open MultiQC’s Report",
             "Every tool’s measurements and figures, in the Viewer.",
             &report.multiqc_report,
-            multiqc,
+            "multiqc_report.html",
             "atac-open-multiqc",
         ),
         (
             "Open ataqv’s Report",
             "ATAC-seq’s own: fragment sizes, gene starts and chromosomes, sample by sample.",
             &report.ataqv_report,
-            ataqv,
+            "ataqv · index.html",
             "atac-open-ataqv",
         ),
     ] {
-        body = body.child(
-            row()
-                .child(small_button(title, Kind::Plain, path.is_some(), act(action)).test_id(id))
-                .child(line(detail, p.muted)),
-        );
+        let wb = wb.clone();
+        let path = path.clone();
+        let button = small_button(title, Kind::Plain, path.is_some(), move || {
+            if let Some(path) = &path {
+                wb.guide_show_html_named(path, name);
+            }
+        });
+        body = body.child(row().child(button.test_id(id)).child(line(detail, p.muted)));
     }
     if let Some(first) = page
         .samples
@@ -287,6 +291,9 @@ fn single_end_note(samples: &[AtacQualitySample]) -> Option<String> {
         )
     };
     let mut missing = Vec::new();
+    if single.iter().any(|s| s.mitochondrial.is_none()) {
+        missing.push("mitochondrial share".into());
+    }
     if single.iter().any(|s| s.duplicate_autosomal.is_none()) {
         missing.push("nonduplicates".into());
     }

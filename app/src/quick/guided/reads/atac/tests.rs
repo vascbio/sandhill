@@ -6,16 +6,18 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{
     ATAC_ATAQV, ATAC_COUNTS, ATAC_MULTIQC, AtacQualitySample, AtacSample, GuidedCheck,
-    GuidedOutcome, PipelineRunState, PipelineStage, ReadsFile, ReadsLane, ReadsOrganism,
-    ReadsRunState, ReadsSample,
+    GuidedOutcome, PipelineRunState, PipelineStage, ProjectInfo, ReadsFile, ReadsLane,
+    ReadsOrganism, ReadsRunState, ReadsSample,
 };
 
 use super::*;
+use crate::panes::viewer;
 use crate::quick::guided::reads::{
     ReadsGuide,
     pipeline::{Asking, PipelineGuide},
     view::Act,
 };
+use crate::workbench::{Picture, Workbench, page_key};
 
 const LIMIT: Duration = Duration::from_secs(10);
 const NAMES: [&str; 4] = ["GM12878_1", "GM12878_2", "K562_1", "K562_2"];
@@ -175,7 +177,7 @@ fn report(single_end: bool, one: bool) -> AtacQuality {
             reads: Some((38_000_000 + (i * 200_000)) as u64),
             usable_fragments: Some(if flagged { 23_100_000 } else { 26_600_000 }),
             alignment: Some(0.986),
-            mitochondrial: Some(0.182),
+            mitochondrial: (paired || i == 2).then_some(0.182),
             duplicate_autosomal: (paired || i == 2).then_some(0.086),
             tss_enrichment: paired.then_some(14.2),
             frip: (!one).then_some(0.41),
@@ -207,7 +209,7 @@ fn quality_page(
     report: Option<AtacQuality>,
     one: bool,
     ask: bool,
-    opened: Signal<String>,
+    wb: &Workbench,
 ) -> View {
     let mut guide = PipelineGuide::default();
     if report.is_some() {
@@ -237,53 +239,71 @@ fn quality_page(
         wide: true,
         error: None,
     };
-    let multiqc: Act = Rc::new(move || opened.set(ATAC_MULTIQC.into()));
-    let ataqv: Act = Rc::new(move || opened.set(ATAC_ATAQV.into()));
     view()
         .test_id(id)
         .child(quality::body(
             &page,
             &crate::quick::guided::reads::pipeline::tests::actions(),
-            &multiqc,
-            &ataqv,
+            wb,
         ))
         .child(quality::footer(&page))
 }
 
 #[component]
 fn Quality() -> impl IntoElement {
-    let opened = signal(String::new());
+    let wb = Workbench::new("lab-server".into());
+    let project = "/data/gm12878-k562";
+    wb.project.set(Some(ProjectInfo {
+        path: project.into(),
+        name: "gm12878-k562".into(),
+        opened_ms: 0,
+        exists: true,
+        state: serde_json::Value::Null,
+        trusted: true,
+    }));
+    // The report buttons use the real Viewer. Supply what the daemon would
+    // return for exactly these two files so no browser or server is needed.
+    wb.pages.set(
+        [ATAC_MULTIQC, ATAC_ATAQV]
+            .into_iter()
+            .map(|path| {
+                let page = crate::notebook::Page::File(format!("{project}/{path}"));
+                let html = Picture::Ready("data:text/html,ATAC%20test%20report".into(), None);
+                (page_key(&page), html)
+            })
+            .collect(),
+    );
     view()
         .child(quality_page(
             "quality-top",
             Some(report(false, false)),
             false,
             false,
-            opened,
+            &wb,
         ))
-        .child(quality_page("quality-before", None, false, false, opened))
+        .child(quality_page("quality-before", None, false, false, &wb))
         .child(quality_page(
             "quality-single-end",
             Some(report(true, false)),
             false,
             false,
-            opened,
+            &wb,
         ))
         .child(quality_page(
             "quality-one",
             Some(report(true, true)),
             true,
             false,
-            opened,
+            &wb,
         ))
         .child(quality_page(
             "quality-leave-out",
             Some(report(false, false)),
             false,
             true,
-            opened,
+            &wb,
         ))
-        .child(dynamic(move || text(opened.get()).test_id("report-opened")))
+        .child(view().h(px(240.)).child(viewer::pane(&wb)))
 }
 
 #[test]
@@ -311,10 +331,20 @@ fn read_quality_draws_figures_dashes_report_buttons_and_the_finished_leave_out()
         has(&app, "quality-top", label);
     }
     app.press("id:quality-top >> id:atac-open-multiqc").unwrap();
-    app.wait_for_within(&format!("text:{ATAC_MULTIQC}"), LIMIT)
+    app.wait_for_within("text:multiqc_report.html", LIMIT)
         .unwrap();
+    app.wait_for_within("id:viewer-page", LIMIT).unwrap();
     app.press("id:quality-top >> id:atac-open-ataqv").unwrap();
-    app.wait_for_within(&format!("text:{ATAC_ATAQV}"), LIMIT)
+    app.wait_for_within("text:ataqv · index.html", LIMIT)
+        .unwrap();
+    app.wait_for_within("text:2 of 2", LIMIT).unwrap();
+    app.wait_for_within("id:viewer-page", LIMIT).unwrap();
+    app.press("id:viewer-back").unwrap();
+    app.wait_for_within("text:multiqc_report.html", LIMIT)
+        .unwrap();
+    app.wait_for_within("text:1 of 2", LIMIT).unwrap();
+    app.press("id:viewer-next").unwrap();
+    app.wait_for_within("text:ataqv · index.html", LIMIT)
         .unwrap();
     has(
         &app,
@@ -327,7 +357,7 @@ fn read_quality_draws_figures_dashes_report_buttons_and_the_finished_leave_out()
         "26.6 M reads",
         "91.4%",
         "—",
-        "Where ataqv has no measurement",
+        "Where ataqv has no measurement for mitochondrial share",
     ] {
         has(&app, "quality-single-end", label);
     }
