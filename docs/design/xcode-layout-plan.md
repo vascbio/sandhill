@@ -1,13 +1,16 @@
 # The project window: Juanjose's design
 
-Juanjose, 2026-11-28. Status: design only. His own design, drawn from his
-reference picture, replaces the Xcode-style directions A, B and C (their
-questions 316 to 320 are withdrawn). Waiting for his answers to questions
-322 to 327. No app code is changed by this plan.
+Juanjose, 2026-11-28. Status: design only, drawn with his answers to
+questions 322 to 327; question 331 asks whether to build it. His own
+design, drawn from his reference picture, replaced the Xcode-style
+directions A, B and C (their questions 316 to 320 are withdrawn); both
+rounds of questions are kept at the end as history. No app code is
+changed by this plan.
 
 The drawings: [docs/design/ui/xcode-layout/layout-page.html](ui/xcode-layout/layout-page.html)
-(his picture, the design in three views, today's window, and the six
-questions, in light and dark). His picture:
+(his picture, the design in three views with his answers, today's
+window, the editor's bar with room and at 504 points, and question 331,
+in light and dark). His picture:
 [docs/design/ui/xcode-layout/juanjose-reference.png](ui/xcode-layout/juanjose-reference.png).
 
 ## Why
@@ -37,26 +40,40 @@ placeholders. What it shows:
   fill and pop-out buttons, and the earlier plots as thumbnails under it.
 - **Nothing floats:** the panes meet edge to edge, split by thin lines.
 
+## His answers (2026-11-28)
+
+Questions 322 to 327, on the page drawn from his picture:
+- **Variables** is the left column's list tab (Q322). The left icon tabs are Files, Variables, Git, Kernels and Packages.
+- **Terminal and Jobs** are tabs in the Console's header (Q323).
+- **The right column's tabs** are AI, Plots, Viewer and Help (Q324).
+- **Run, the kernel and Save sit in the jump bar** instead of a row of their own (Q325). His note: "Do not show project name": the jump bar's path starts below the project (for example "scripts › 02_markers.R").
+- **Column widths 2 : 5 : 3** (left : middle : right), and a new main window opens at two thirds of the screen's size (Q326, his own answer).
+- **Columns hide** with the sidebar button, the two capsule buttons at the title bar's right, the Console's fold button, and by dragging a column past its narrowest; the window doesn't hide them on its own (Q327).
+
 ## The design
 
 Drawn faithfully to the picture in Sandhill's look (`app/src/look.rs`, its
-icons), at 1512 × 945 points (a 14-inch MacBook Pro at its default size),
-in three views with real content:
+icons), with his answers, at the size a new window opens on a 14-inch
+MacBook Pro: two thirds of its 1512 × 982-point screen (its default size),
+so 1008 × 655 points, with columns of 202, 504 and 302 points (2 : 5 : 3).
+Three views with real content:
 
 - **R script and plot**, as in the picture: Seurat's `FindAllMarkers` and a
-  `DotPlot` of the usual PBMC markers in `scripts/02_markers.R`, the Console
-  under it, and the dot plot in Plots with the earlier plots as thumbnails.
-  The left column shows Files.
-- **Notebook with the AI:** the single-cell notebook, with a Claude Code
-  conversation in the right column's AI tab, and the AnnData object in
-  Variables (the left list tab). The Console is folded to its header, with
-  Console, Terminal and Jobs as tabs. These are my recommended answers to
-  questions 322 and 323.
-- **Guided analysis:** the left column starts hidden. The Guide is the
-  first tab in the title bar and its header row takes the jump bar's
-  place. The Console starts folded and the AI tab is open.
+  `DotPlot` of the usual PBMC markers in `scripts/02_markers.R`, wrapped by
+  hand for a 504-point editor, the Console under it, and the dot plot in
+  Plots, with its size and Export under the card and the earlier plots as
+  thumbnails. The left column shows Files; a dot on the AI tab says Claude
+  is waiting for him.
+- **Notebook with the AI:** the single-cell notebook (`01_pbmc3k.ipynb`),
+  with a Claude Code conversation in the right column's AI tab and the
+  AnnData object in Variables. The Console is folded to its header.
+- **Guided analysis:** the left column starts hidden and the editor takes
+  its room (706 points). The Guide is the first tab in the title bar and
+  its header row takes the bar's place. The Console starts folded and the
+  AI tab is open.
 
-Today's window stays on the page for comparison.
+Today's window stays on the page for comparison: it opens maximized,
+1512 × 945 points on the same screen.
 
 Parts, as drawn:
 
@@ -65,34 +82,121 @@ Parts, as drawn:
   project's capsule (the picked one raised, with its ×). At the right are
   Home, the Console's and the right column's buttons in one capsule,
   search and the menu.
-- **Left column (260 points):** icon tabs Files, Variables, Git, Kernels
-  and Packages, grouped tightly at the top, one shown at a time. Each pane
-  keeps today's tools.
-- **Middle (910 points):**
-  - One combined editor bar: the file's relative path on the left (without
-    repeating the project name from the title bar; its last part jumps to
-    any cell or heading) and Run (Run All for a notebook), the kernel
-    picker, Save, file history, outline and wrap on the right.
+- **Left column (2 of 10; 202 points here):** icon tabs Files, Variables,
+  Git, Kernels and Packages, grouped tightly at the top, one shown at a
+  time. Each pane keeps today's tools. At this width a Variables row shows
+  the name and type, and the summary takes what is left.
+- **Middle (5 of 10; 504 points here):**
+  - One combined editor bar: the file's path below the project (folders by
+    name, the file with its icon; the file's chevron lists its cells,
+    headings or functions), then Run (Run All for a notebook), the kernel
+    picker and Save, then file history, the outline and wrap.
+  - When the bar is short of room, in this order: file history, the
+    outline and wrap fold under ⋯; Save shows as its icon (faint while
+    there is nothing to save); the folders fold into "…", which shows the
+    whole path when clicked. At 504 points the R script needs the first
+    two, the notebook all three. With room (854 points, two thirds of a
+    27-inch display) everything shows.
   - The editor, with line numbers for scripts (notebook cells keep theirs
     hidden).
   - The Console panel, with Console, Terminal and Jobs tabs, the Console's
-    kernel picker and tools, and a fold button.
-- **Right column (340 points):** icon tabs AI (with a working/waiting dot
-  when hidden behind another tab), Plots, Viewer and Help. Plots shows the
-  current plot in a card (zoom, fill, pop-out, and a quiet size/Export
-  footer) and the earlier plots as softer thumbnails under it.
+    kernel picker and tools (restart, shut down, interrupt, ⋯), and a fold
+    button.
+- **Right column (3 of 10; 302 points here):** icon tabs AI (with a
+  working/waiting dot when hidden behind another tab), Plots, Viewer and
+  Help. Plots shows the current plot in a card (zoom, fill, pop-out, and a
+  quiet size/Export footer) and the earlier plots as softer thumbnails
+  under it. In the AI tab the message box's pills sit a little closer, so
+  the model keeps its family's name (agents.md, 2026-11-27).
+- **Size:** a new main window opens at two thirds of the screen's width
+  and height. On other common screens, at their default sizes, in points:
+
+  | Screen | Its size | New window | Columns |
+  | --- | --- | --- | --- |
+  | 13-inch MacBook Air | 1470 × 956 | 980 × 637 | 196 · 490 · 294 |
+  | 14-inch MacBook Pro (drawn) | 1512 × 982 | 1008 × 655 | 202 · 504 · 302 |
+  | 16-inch MacBook Pro | 1728 × 1117 | 1152 × 745 | 230 · 576 · 346 |
+  | 27-inch Studio Display | 2560 × 1440 | 1707 × 960 | 341 · 854 · 512 |
+
+- **Hiding:** the sidebar button hides the left column, the two capsule
+  buttons the Console and the right column, and the Console's fold button
+  folds it to its header; dragging a column past its narrowest hides it
+  too. The window never hides one by itself. A hidden column's room goes
+  to the editor.
 - **Surfaces:** the side columns are the window's glass. The editor and
   the Console are solid. Thin lines replace today's gaps and rounded
   corners.
 - **Icons:** Sandhill's own wherever one exists: folder, list, branch, chip,
-  box, chat, help. Plots has no icon yet: the chart is drawn in Lucide's
-  style, the family of Sandhill's controls, and would join the icon set.
-  Viewer's eye is today's "Share what I'm looking at" icon, so one of the
-  two would get a new drawing.
+  box, chat, eye, help. Plots has no icon yet: the chart is drawn in
+  Lucide's style, the family of Sandhill's controls, and would join the
+  icon set. The chip, the box and the eye already mean Manage Resources, R
+  and Python, and "Share what I'm looking at", so building this gives one
+  icon of each pair a new drawing (one icon, one meaning).
 - **Picked icon tabs:** raised and in the text colour (the picture's blue
   icon isn't followed), since the accent is never an icon's colour.
 
-## What the picture leaves open
+## Question 331: build it?
+
+The page ends with "Build this window in the app?": Build it
+(recommended: the drawings follow his picture and all six answers) or
+Change something first, saying what in the note. Building starts with a
+build plan for him to approve, as every big change does, and the settled
+decisions below are rewritten in `docs/decisions/` then.
+
+## Settled decisions this design changes
+
+| Settled decision | In this design |
+| --- | --- |
+| Three columns 1 : 2 : 1 and the pane groups (window.md, 2026-11-02) | Changes: columns 2 : 5 : 3; the left column holds Files, Variables, Git, Kernels and Packages as icon tabs; Help, Plots and Viewer move right |
+| Exactly one maximized main window (window.md, 2026-11-12) | Changes: still one main window, opening at two thirds of the screen's width and height |
+| The AI pane is the right column, shown by default (window.md, 2026-11-02, 2026-11-19) | Changes: the AI is the right column's first tab, beside Plots, Viewer and Help, with a dot when an agent works or waits behind another tab |
+| Floating panes on the glass, the editor solid (look.md, 2026-11-05; kept 2026-11-26) | Changes: flat columns, edge to edge; nothing floats |
+| Pane tabs are text pills in a track (look.md, 2026-11-14) | Changes: icon tabs in the side columns; the Console's header keeps text tabs |
+| Size buttons on every pane bar, always shown (window.md, 2026-11-13, 2026-11-26) | Changes: gone; the sidebar button, the capsule buttons, the Console's fold and dragging hide columns |
+| The title bar's buttons (window.md, 2026-11-26, question 16) | Changes: the sidebar button moves after the window's buttons, the middle column's button goes, the Console's and right column's buttons share a capsule |
+| Open files inside the active project's capsule (window.md, 2026-11-06) | Changes: the files are tabs of their own after the project's capsule |
+| Guided layout: left column hidden, Console folded, AI on the right, the usual 1 : 2 : 1 (window.md, 2026-11-23) | Changes: the AI tab is open and the columns are 2 : 5 : 3; the editor takes the hidden left column's room |
+| The editor's one bar (editor-and-kernels.md, The editor) | Kept: one bar, now with the file's path at its left |
+| Console, Terminal and Jobs under the editor (window.md, 2026-11-02) | Kept: as tabs in the Console's header, folded together |
+| One icon, one meaning (look.md, 2026-11-26) | Kept: a new drawing where the chip, the box or the eye would mean two things, and a new icon for Plots |
+| The accent is never an icon's colour (look.md, 2026-11-26) | Kept: a picked icon tab is raised, its icon in the text colour |
+| The device capsule and its menu; no status bar (window.md, 2026-11-23) | Kept |
+
+## How it would be built (once he says build)
+
+A build plan of its own, for his approval. The parts it would touch:
+
+- `app/src/window.rs`: the title bar's new order (the sidebar button, file
+  tabs of their own, the two-button capsule); the three flat columns and
+  their thin lines; a new main window at two thirds of the screen.
+- `app/src/layout.rs`: the panes' new places (icon tabs per side column),
+  the 2 : 5 : 3 widths and hiding (a hidden column's room to the editor),
+  the Console panel's fold, and saved layouts read once into the new
+  places.
+- `app/src/cells.rs`: the combined bar (the path below the project, Run,
+  the kernel and Save, then history, the outline and wrap, folding under ⋯
+  when short); line numbers in scripts.
+- `app/src/panes.rs`, `app/src/panes/*`: the icon-tab selectors; Plots'
+  card with its size and Export footer, and the thumbnails.
+- `app/src/agents/view.rs`: the AI as a tab, with its working or waiting
+  dot; the message box's pills in a 302-point column.
+- `app/src/guide/layout.rs`: the guided layout in the new frame.
+- `app/src/look.rs` and `docs/design/ui/icons/`: flat surfaces and lines,
+  the icon-tab look, and the new icons (Plots, and one of each clashing
+  pair).
+
+Risks:
+- The AI pane, a major feature, shares its column with Plots, Viewer and
+  Help, so the conversation isn't always on screen.
+- At the opening size on a 13- or 14-inch screen the editor is 490 to 504
+  points: about 50 characters of code in view, and the bar folds its
+  tools. Widening the window or hiding a column gives it more.
+- Every pane moves, so projects saved with today's choices need them read
+  once into the new places.
+- The flat look gives up the floating panes chosen on 2026-11-05.
+- Both themes and Glass off need checking.
+
+## History: questions 322 to 327, as asked (answered 2026-11-28)
 
 Asked on the page, one question per part; my recommendation first.
 
@@ -124,52 +228,6 @@ Asked on the page, one question per part; my recommendation first.
   - The Console's fold button. Recommended.
   - Dragging a column past its narrowest. Recommended.
   - A narrow window hiding them by itself. Not recommended.
-
-## Settled decisions this design changes
-
-| Settled decision | In this design |
-| --- | --- |
-| Three columns 1 : 2 : 1 and the pane groups (window.md, 2026-11-02) | Changes: the left column holds Files, Variables, Git, Kernels and Packages as icon tabs; Help, Plots and Viewer move right; widths per question 326 |
-| The AI pane is the right column, shown by default (window.md, 2026-11-02, 2026-11-19) | Changes: the AI is the right column's first tab, beside Plots, Viewer and Help |
-| Floating panes on the glass, the editor solid (look.md, 2026-11-05; kept 2026-11-26) | Changes: flat columns, edge to edge; nothing floats |
-| Pane tabs are text pills in a track (look.md, 2026-11-14) | Changes: icon tabs in the side columns; the Console's header keeps text tabs |
-| Size buttons on every pane bar, always shown (window.md, 2026-11-13, 2026-11-26) | Changes: none in the picture; question 327 |
-| The title bar's buttons (window.md, 2026-11-26, question 16) | Changes: the sidebar button moves after the window's buttons, the middle column's button goes, the Console's and right column's buttons share a capsule |
-| Open files inside the active project's capsule (window.md, 2026-11-06) | Changes: the files are tabs of their own after the project's capsule |
-| The editor's one bar (editor-and-kernels.md, The editor) | Changes: a jump bar above the Run row (question 325) |
-| Console, Terminal and Jobs under the editor (window.md, 2026-11-02) | Partly: the Console stays; Terminal and Jobs per question 323 |
-| Guided layout (window.md, 2026-11-21 to 2026-11-23) | Adapted: the left column hidden, the Console folded, the AI tab open |
-| One icon, one meaning (look.md, 2026-11-26) | Needs care: the chip means Manage Resources today, the box R and Python, the eye "Share what I'm looking at" |
-| The accent is never an icon's colour (look.md, 2026-11-26) | Kept: a picked icon tab is raised, its icon in the text colour |
-| The device capsule and its menu; no status bar (window.md, 2026-11-23) | Kept |
-
-## How it would be built (after his answers)
-
-A plan of its own, once the answers are in. The parts it would touch:
-
-- `app/src/window.rs`: the title bar's new order (the sidebar button, file
-  tabs of their own, the two-button capsule); the three flat columns and
-  their thin lines.
-- `app/src/layout.rs`: the panes' new places (icon tabs per side column),
-  the column widths and hiding, the Console panel's fold, and saved
-  layouts read once into the new places.
-- `app/src/cells.rs`: the jump bar and the Run row; line numbers in
-  scripts.
-- `app/src/panes.rs`, `app/src/panes/*`: the icon-tab selectors; Plots'
-  card and thumbnails.
-- `app/src/agents/view.rs`: the AI as a tab, with its working or waiting
-  dot.
-- `app/src/guide/layout.rs`: the guided layout in the new frame.
-- `app/src/look.rs` and `docs/design/ui/icons/`: flat surfaces and lines,
-  the icon-tab look, and the new icons (Plots, perhaps Viewer).
-
-Risks:
-- The AI pane, a major feature, shares its column with Plots, Viewer and
-  Help, so the conversation isn't always on screen.
-- Every pane moves, so projects saved with today's choices need them read
-  once into the new places.
-- The flat look gives up the floating panes chosen on 2026-11-05.
-- Both themes and Glass off need checking.
 
 ## History: the Xcode-style directions (replaced on 2026-11-28)
 
@@ -421,13 +479,3 @@ through Apple's own data copies of the same pages
 Question 321: **Xcode's way.** In the Xcode-style window only the left sidebar floats, as a glass pane; the right column runs edge to edge beside the content; the editor, the Console and Variables sit flat and solid. This replaces "Keep the floating panes for now" (look.md, 2026-11-26) for the new layout, once it is built. The mockups are redrawn this way before he answers the layout questions.
 
 Redrawn this way on 2026-11-28: directions A, B and C and the guided view on the page, in light and dark; today's window is unchanged.
-
-## Juanjose's answers on his design (2026-11-28)
-
-Questions 322 to 327, on the page drawn from his picture:
-- **Variables** is the left column's list tab (Q322). The left icon tabs are Files, Variables, Git, Kernels and Packages.
-- **Terminal and Jobs** are tabs in the Console's header (Q323).
-- **The right column's tabs** are AI, Plots, Viewer and Help (Q324).
-- **Run, the kernel and Save sit in the jump bar** instead of a row of their own (Q325). His note: "Do not show project name": the jump bar's path starts below the project (for example "scripts › 02_markers.R").
-- **Column widths 2 : 5 : 3** (left : middle : right), and a new main window opens at two thirds of the screen's size (Q326, his own answer).
-- **Columns hide** with the sidebar button, the two capsule buttons at the title bar's right, the Console's fold button, and by dragging a column past its narrowest; the window doesn't hide them on its own (Q327).

@@ -11,18 +11,12 @@
   .how b { color: var(--gx-fg); font-weight: 600; }
   .cl { margin: 6px 0 0; padding-left: 18px; }
   .cl li { margin: 4px 0; }
-  .settled { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--gx-muted); }
-  .settled b { color: var(--gx-fg); font-weight: 600; }
   .sizebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; font-size: 13px; color: var(--gx-muted); }
   .fitwrap { width: max-content; margin: 0 auto; }
   .gx-frame > [data-draw] { width: max-content; }
   .tbl td, .tbl th { vertical-align: top; overflow-wrap: anywhere; }
   .chg { color: var(--gx-bad); white-space: nowrap; }
   .kept { color: var(--gx-good); white-space: nowrap; }
-  .part { color: var(--gx-warn); white-space: nowrap; }
-  .src li { margin: 4px 0; overflow-wrap: anywhere; }
-  [data-pick] h4 { margin: 0 0 4px; }
-  [data-pick] p { margin: 0 0 8px; }
   .tblwrap { overflow-x: auto; }
   .tblwrap table { min-width: 620px; }
 
@@ -140,70 +134,25 @@
   .capx.proj .pn { font-weight: 600; padding: 0 3px 0 6px; }
   .capx.proj.off { padding-right: 9px; gap: 4px; }
   .capx.proj.off .pn { color: var(--mu); padding-right: 2px; }
-  .capx .sep { color: var(--fa); display: inline-flex; }
   .xc { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
   .cdiv { width: 1px; height: 14px; margin: 0 3px; background: var(--div); flex: none; display: inline-block; }
   .ttab { display: inline-flex; align-items: center; gap: 6px; height: 19px; padding: 0 8px; border-radius: 99px; font-size: 13px; color: var(--mu); white-space: nowrap; }
   .ttab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); padding-right: 2px; }
   .cb { width: 25px; height: 25px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
   .cb.on { color: var(--fg); } .cb.off { color: var(--fa); }
-  .cb.bad { position: relative; }
   .cb .bdot { position: absolute; right: 3px; top: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
   .cgrp { display: inline-flex; align-items: center; gap: 2px; flex: none; }
-  /* The Xcode-style toolbar, 46 points */
-  .tb46 { flex: none; height: 46px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 0 8px 0 10px; white-space: nowrap; position: relative; }
-  .tb46.wl { padding-left: 82px; }
-  .tb46 > .tl { display: flex; align-items: center; gap: 10px; min-width: 0; justify-self: start; overflow: hidden; max-width: 100%; }
-  .tb46 > .tc { display: flex; align-items: center; gap: 8px; justify-self: center; }
-  .tb46 > .tr { display: flex; align-items: center; gap: 10px; justify-self: end; }
-  .tb46.flow { display: flex; gap: 10px; }
-  .tb46.flow > .sp { flex: 1; min-width: 6px; }
-  .tb46.flow > .capx, .tb46.flow > .actv { flex: 0 1 auto; min-width: 0; overflow: hidden; }
-  .tb46.flow.tight { gap: 6px; padding-left: 8px; }
-  .tb46.flow > .capx.proj { flex: none; }
-  .tt { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 16px; overflow: hidden; }
-  .tt .pn, .tt .act { min-width: 0; }
   .capx > .ell, .actv > .ell { flex: 0 1 auto; }
   .capx.dest { min-width: 0; overflow: hidden; }
-  .tt .pn { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
-  .tt .act { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--mu); }
-  .act .spin { width: 10px; height: 10px; margin: 0; border-width: 1.5px; }
-  .actv { display: inline-flex; align-items: center; gap: 6px; height: 25px; padding: 0 12px; border-radius: 99px; background: var(--cap); font-size: 12px; color: var(--mu); white-space: nowrap; flex: none; }
-  .actv b { font-weight: 600; color: var(--fg); font-size: 13px; }
-  .actv .spin { width: 10px; height: 10px; margin: 0; }
 
   /* Columns and panes */
-  .nav { width: 262px; flex: none; margin: 7px 0 7px 7px; }
-  .navhead { height: 32px; flex: none; position: relative; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0 4px; }
-  .navhead .lights { left: 13px; top: 10px; }
-  .navfoot { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px; border-top: .5px solid var(--sline); }
-  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .area { flex: 1; min-height: 0; display: flex; gap: 3px; padding: 3px 7px 7px 3px; }
-  .area.full { padding-left: 7px; }
-  .ecol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .erow { display: flex; gap: 3px; min-height: 0; }
   .cols { flex: 1; min-height: 0; display: flex; gap: 3px; padding: 3px 7px 7px; }
   .col { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 0; }
   .pane { position: relative; background: var(--side); border: 1px solid var(--pedge); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--panesh); min-height: 0; min-width: 0; }
   .pane.ed { background: var(--ed); box-shadow: var(--panesh), var(--lift); }
-  /* Xcode's way (Juanjose, question 321): only the left sidebar floats, full height with the
-     window's buttons on it; the editor and the bottom area sit flat and solid, split by
-     hairlines; the right column runs edge to edge beside them. */
-  .mk { --solid: #111111; --hair: #262626; --navsh: 0 14px 32px -12px rgba(0,0,0,.7); }
-  [data-gx-theme=light] .mk { --solid: #fafafa; --hair: #e2e2e2; --navsh: 0 14px 32px -12px rgba(10,10,10,.24); }
-  .win.xw .nav { box-shadow: var(--panesh), var(--navsh); position: relative; z-index: 1; }
-  .nav.wide { width: 373px; }
-  .grp { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
-  .flatrow { flex: 1; min-height: 0; display: flex; margin-left: 7px; border-top: 1px solid var(--hair); }
-  .flatrow.edge { margin-left: 0; }
-  .fcol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .fpane { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
-  .fpane.ed { background: var(--ed); }
-  .fpane.bot { background: var(--solid); }
-  .fpane.rcol { background: var(--side); border-left: 1px solid var(--hair); flex: none; }
-  .fsplit { display: flex; min-height: 0; min-width: 0; }
-  .fsplit > .fpane + .fpane { border-left: 1px solid var(--hair); }
-  .fcol > .bot { border-top: 1px solid var(--hair); }
+  /* Flat surfaces for Juanjose's design: solid for the editor's neighbours, hairlines between columns. */
+  .mk { --solid: #111111; --hair: #262626; }
+  [data-gx-theme=light] .mk { --solid: #fafafa; --hair: #e2e2e2; }
 
   /* Pane bars */
   .strip { flex: none; height: 28px; display: flex; align-items: center; gap: 4px; padding: 0 4px; border-bottom: .5px solid var(--sline); white-space: nowrap; min-width: 0; }
@@ -214,23 +163,14 @@
   .tab { display: inline-flex; align-items: center; gap: 6px; height: 19px; padding: 0 8px; border-radius: 99px; font-size: 13px; color: var(--mu); white-space: nowrap; }
   .tab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
   .tab.x { padding-right: 2px; }
-  .tab .waitdot { margin: 0; }
   .ib { width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--mu); flex: none; }
   .ib.fa { color: var(--fa); }
   .pb { display: inline-flex; flex: none; }
   .kpick { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 6px 0 8px; border-radius: 99px; background: var(--cap); font-size: 13px; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
   .tl2 { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 6px; font-size: 13px; color: var(--mu); white-space: nowrap; flex: none; }
   .tl2.fa { color: var(--fa); }
-  .ptitle { font-size: 13px; padding-left: 6px; flex: none; }
   .ttl { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 2px; }
   .sp12 { width: 12px; flex: none; display: inline-block; }
-  /* The jump bar */
-  .jump { flex: none; height: 24px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 10px; font-size: 12px; color: var(--mu); border-bottom: .5px solid var(--sline); white-space: nowrap; min-width: 0; }
-  .jump .seg { display: inline-flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; }
-  .jump .seg > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .jump .seg.last { color: var(--fg); flex: none; }
-  .jump .chv { color: var(--fa); display: inline-flex; flex: none; }
-  .jump .tl2 { height: 20px; font-size: 12px; }
 
   /* Side panes */
   .filter { display: flex; align-items: center; gap: 4px; padding: 6px 6px 4px 10px; flex: none; }
@@ -239,13 +179,12 @@
   .vr { display: flex; align-items: center; gap: 6px; height: 21px; padding: 0 4px 0 10px; font-size: 13px; white-space: nowrap; min-width: 0; flex: none; }
   .vr.c { padding-left: 28px; }
   .vr b { font-weight: 500; font-size: 14px; flex: none; }
-  .vr .t { color: var(--fa); flex: none; }
+  .vr .t { color: var(--fa); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .vr .s { color: var(--mu); flex: 1; }
   .vr .ib { width: 20px; }
   .fr { display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 12px 0 10px; font-size: 14px; white-space: nowrap; min-width: 0; flex: none; }
   .fr.c { padding-left: 28px; }
   .fr .sz { margin-left: auto; padding-left: 8px; font-size: 12px; color: var(--fa); flex: none; }
-  .plotbox { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 10px; }
 
   /* The editor */
   .nb { flex: 1; min-height: 0; overflow: auto; padding: 10px 22px 0; display: flex; flex-direction: column; gap: 10px; }
@@ -266,7 +205,6 @@
   .con { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .cout { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 0; font: 14px/20px "SF Mono", ui-monospace, Menlo, monospace; display: flex; flex-direction: column; gap: 6px; }
   .cout .cl1 { white-space: pre; overflow: hidden; text-overflow: ellipsis; flex: none; }
-  .cplot { display: block; flex: none; }
   .cin { flex: none; margin: 6px 8px 8px; height: 36px; border: 1px solid var(--box); border-radius: 10px; padding: 0 10px; display: flex; align-items: center; font: 14px/20px "SF Mono", ui-monospace, Menlo, monospace; color: var(--mu); }
 
   /* The AI pane */
@@ -286,7 +224,6 @@
   .pl { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 99px; background: var(--cap); font-size: 12px; color: var(--mu); white-space: nowrap; flex: none; }
   .pl.fg { color: var(--fg); }
   .chips .pl { display: inline-block; line-height: 20px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-  .pl .lv { color: var(--mu); }
   .ring { width: 12px; height: 12px; border-radius: 50%; flex: none; background: conic-gradient(var(--mu) 0 var(--p, 18%), var(--hov) var(--p, 18%) 100%); -webkit-mask: radial-gradient(circle, transparent 3.4px, #000 3.6px); mask: radial-gradient(circle, transparent 3.4px, #000 3.6px); }
   .btn { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 6px; background: var(--cap); font-size: 12px; color: var(--fg); white-space: nowrap; flex: none; }
   .btn.card { height: 26px; padding: 0 11px; font-size: 13px; }
@@ -300,7 +237,6 @@
   .acts { display: flex; align-items: center; gap: 2px; font-size: 12px; color: var(--mu); margin: -2px 0 0 -4px; flex: none; }
   .acts .tm { padding-left: 4px; }
   .spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--hov); border-top-color: var(--mu); flex: none; display: inline-block; }
-  .waitdot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; display: inline-block; }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--fa)); flex: none; display: inline-block; }
   .cbox { flex: none; margin: 0 6px 6px; border: 1px solid var(--box); border-radius: 12px; }
   .ct { min-height: 44px; padding: 8px 8px 0; font-size: 14px; line-height: 19px; }
@@ -321,7 +257,7 @@
   .gdh { flex: none; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 14px; border-bottom: .5px solid var(--sline); font-size: 13px; white-space: nowrap; min-width: 0; }
   .gdh b { font-weight: 600; }
   .gdb { flex: 1; min-height: 0; display: flex; }
-  .rail { width: 252px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: .5px solid var(--sline); }
+  .rail { width: 252px; flex: none; padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; border-right: .5px solid var(--sline); overflow: auto; }
   .rs { display: flex; gap: 8px; padding: 6px 8px; border-radius: 8px; align-items: flex-start; flex: none; }
   .rs.on { background: var(--selr); box-shadow: var(--tabsh); }
   .rs > .i { margin-top: 3px; color: var(--fg); }
@@ -346,50 +282,22 @@
   .gtab td.g { font: 12.5px/22px "SF Mono", ui-monospace, Menlo, monospace; }
   .sfoot { flex: none; height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; border-top: .5px solid var(--sline); font-size: 14px; }
 
-  /* What floats (a menu) */
-  .surf { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); }
-  .menu { padding: 6px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; width: 336px; }
-  .mi { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; white-space: nowrap; }
-  .mi > .i { color: var(--mu); } .mi.hl { background: var(--hov); }
-  .mi > span:not(.ky):not(.sp14):not(.fi) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  .mi .ky { margin-left: auto; padding-left: 16px; color: var(--mu); flex: none; font-size: 12px; display: inline-flex; align-items: center; gap: 5px; }
-  .mi .sp14 { width: 14px; flex: none; }
-  .msep { height: 1px; background: var(--cline); margin: 3px 6px; }
-  .mh { padding: 5px 6px 1px; font-size: 12px; font-weight: 600; color: var(--mu); }
 
-  /* Pieces (part of a window on its glass, for the questions) */
+  /* Pieces: part of a window on its glass, for the bar figure */
   .piece { background: var(--wall); border-radius: 12px; box-shadow: var(--winsh); padding: 0 10px; width: max-content; position: relative; }
-  .piece.pad { padding: 10px; }
   .piece.slice { padding: 0; overflow: hidden; }
-  .piece.slice .band { height: 14px; background: var(--wall); }
-  .piece .row46 { height: 46px; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 
-  /* Maps: whole windows at a quarter size, schematic */
-  .map { position: relative; width: 356px; height: 222px; border-radius: 9px; background: var(--wall); box-shadow: var(--winsh); overflow: hidden; }
-  .map .lt { position: absolute; display: flex; gap: 3px; z-index: 2; }
-  .map .lt i { width: 5px; height: 5px; border-radius: 50%; background: #ff5f57; display: block; }
-  .map .lt i:nth-child(2) { background: #febc2e; } .map .lt i:nth-child(3) { background: #28c840; }
-  .map .tbk { position: absolute; height: 6px; border-radius: 99px; background: var(--cap); }
-  .map .a { position: absolute; background: var(--side); padding: 4px 6px; font-size: 10px; line-height: 13px; color: var(--mu); overflow: hidden; overflow-wrap: normal; word-break: normal; box-shadow: inset 0 0 0 .5px var(--hair); }
-  .map .a.under { padding-top: 13px; }
-  .map .a .lb { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .map .a.ed { background: var(--ed); }
-  .map .a.bt { background: var(--solid); }
-  .map .a.fl { border-radius: 4px; box-shadow: inset 0 0 0 1px var(--pedge), 0 3px 8px -3px rgba(0,0,0,.45); z-index: 1; }
-  .map .a.hl { color: var(--fg); font-weight: 600; box-shadow: inset 0 0 0 1.5px var(--mu); }
-  .map .a.fl.hl { box-shadow: inset 0 0 0 1.5px var(--mu), 0 3px 8px -3px rgba(0,0,0,.45); }
-  .map .a .lbsp { display: block; height: 6px; }
-  .map .a .ln { display: block; height: 4px; border-radius: 99px; background: var(--hov); margin-top: 5px; }
 
   /* The panes that scroll in the app scroll here too, without bars. */
-  .nb, .out, .tx, .cout, .sbody { scrollbar-width: none; }
-  .nb::-webkit-scrollbar, .out::-webkit-scrollbar, .tx::-webkit-scrollbar, .cout::-webkit-scrollbar, .sbody::-webkit-scrollbar { display: none; }
+  .nb, .out, .tx, .cout, .sbody, .rail { scrollbar-width: none; }
+  .nb::-webkit-scrollbar, .out::-webkit-scrollbar, .tx::-webkit-scrollbar, .cout::-webkit-scrollbar, .sbody::-webkit-scrollbar, .rail::-webkit-scrollbar { display: none; }
   @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
   /* ---- Juanjose's design (2026-11-28, his reference picture): three flat columns, icon
      tabs in the side columns, nothing floats. Sizes at Interface size 14, from look.rs. ---- */
-  .win.jd { flex-direction: column; }
+  .win.jd { flex-direction: column; width: 1008px; height: 655px; }
   .tbj .pn2 { font-weight: 600; }
-  .ftab { display: inline-flex; align-items: center; gap: 6px; height: 25px; padding: 0 10px; border-radius: 99px; font-size: 13px; color: var(--mu); white-space: nowrap; flex: none; }
+  .ftab { display: inline-flex; align-items: center; gap: 6px; height: 25px; padding: 0 10px; border-radius: 99px; font-size: 13px; color: var(--mu); white-space: nowrap; flex: 0 1 auto; min-width: 0; }
+  .ftab > span:not(.xc) { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .ftab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); padding-right: 5px; }
   .capgrp { display: inline-flex; align-items: center; gap: 1px; height: 25px; padding: 0 1px; border-radius: 99px; background: var(--cap); flex: none; }
   .capgrp .cb { width: 23px; height: 23px; }
@@ -399,21 +307,20 @@
   .jcol.side.l { border-right: 1px solid var(--hair); }
   .jcol.side.r { border-left: 1px solid var(--hair); }
   .jcol.mid { flex: 1; background: var(--ed); }
-  .itabs { flex: none; height: 34px; display: flex; align-items: center; justify-content: space-around; padding: 0 6px; border-bottom: 1px solid var(--hair); }
-  .itab { width: 38px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; position: relative; }
+  .itabs { flex: none; height: 34px; display: flex; align-items: center; justify-content: center; gap: 2px; padding: 0 6px; border-bottom: 1px solid var(--hair); }
+  .itab { width: 32px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; position: relative; }
   .itab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
-  .itab .bdot { position: absolute; right: 6px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
+  .itab .bdot { position: absolute; right: 4px; top: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
   .fr.sel { background: var(--selr); box-shadow: var(--tabsh); border-radius: 6px; margin: 0 6px; padding-left: 22px; padding-right: 6px; }
   .jump2 { flex: none; height: 34px; display: flex; align-items: center; gap: 5px; padding: 0 6px 0 12px; font-size: 13px; color: var(--mu); border-bottom: 1px solid var(--hair); white-space: nowrap; min-width: 0; }
   .jump2 .seg { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; }
   .jump2 .seg > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .jump2 .seg.last { color: var(--fg); flex: none; }
+  .jump2 .seg.fold { flex: none; }
+  .jump2 .seg.file { color: var(--fg); flex: 0 1 auto; gap: 5px; }
+  .jump2 .seg.file .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .jump2 .kpick { flex: none; }
   .jump2 .chv { color: var(--fa); display: inline-flex; flex: none; }
   .vd { width: 1px; height: 14px; background: var(--div); flex: none; margin: 0 3px; }
-  .runrow { flex: none; height: 30px; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 0 6px; border-bottom: 1px solid var(--hair); }
-  .runrow > .l { justify-self: start; display: flex; align-items: center; min-width: 0; }
-  .runrow > .c { justify-self: center; display: flex; align-items: center; min-width: 0; }
-  .runrow > .r { justify-self: end; display: flex; align-items: center; min-width: 0; }
   .code { flex: 1; min-height: 0; overflow: auto; padding: 8px 0; font: 14px/20px "SF Mono", ui-monospace, Menlo, monospace; scrollbar-width: none; }
   .code::-webkit-scrollbar { display: none; }
   .code .ln2 { display: flex; white-space: pre; }
@@ -423,18 +330,22 @@
   .cpanel { flex: none; display: flex; flex-direction: column; background: var(--solid); border-top: 1px solid var(--hair); min-height: 0; }
   .chead { flex: none; height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; font-size: 13px; white-space: nowrap; min-width: 0; }
   .cpanel:not(.folded) .chead { border-bottom: 1px solid var(--hair); }
-  .chead .ctitle { padding-left: 4px; font-size: 13px; }
   .cbody { flex: 1; min-height: 0; overflow: auto; padding: 6px 12px 0; font: 14px/20px "SF Mono", ui-monospace, Menlo, monospace; white-space: pre; scrollbar-width: none; }
   .cbody::-webkit-scrollbar { display: none; }
-  .caret { display: inline-block; width: 1px; height: 16px; background: var(--fg); vertical-align: -3px; }
   .rot { transform: rotate(180deg); }
   .pcard { margin: 10px 10px 8px; border: 1px solid var(--cline); border-radius: 12px; background: var(--code); display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .pcard .ptools { flex: none; display: flex; justify-content: flex-end; gap: 2px; padding: 6px 6px 0; }
   .pcard .pimg { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 4px 10px 12px; }
   .pcard .pimg .plot { border-radius: 4px; }
   .pthumbs { flex: none; display: flex; gap: 8px; justify-content: center; padding: 0 10px 12px; }
-  .pth { width: 92px; height: 70px; border-radius: 8px; background: #fff; overflow: hidden; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--cline); flex: none; }
-  .pth.on { box-shadow: 0 0 0 2px var(--mu); }
+  .pth { width: 80px; height: 60px; opacity: .55; border-radius: 8px; background: #fff; overflow: hidden; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px var(--cline); flex: none; }
+  .pth.on { box-shadow: 0 0 0 2px var(--mu); opacity: 1; }
+  /* The message box in a 302-point column: its pills a little closer, so the model keeps its family's name. */
+  .jcol.side .ca { gap: 3px; } .jcol.side .ca .pl { padding: 0 6px; }
+  .pcard .pfoot { flex: none; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px 2px 12px; font-size: 12px; color: var(--fa); }
+  .pcard .pfoot .tl2 { height: 22px; font-size: 12px; color: var(--mu); }
+  .nb.narrow { padding: 10px 14px 10px; }
+  .nb.end { justify-content: flex-end; }
   .subhead { flex: none; height: 30px; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--hair); font-size: 13px; min-width: 0; }
   .i-folder { -webkit-mask-image: url(../icons/system/folder.svg); mask-image: url(../icons/system/folder.svg); }
   .i-cpu { -webkit-mask-image: url(../icons/system/cpu.svg); mask-image: url(../icons/system/cpu.svg); }
@@ -453,9 +364,9 @@
 <gx-questions submit="Send to the coordinator">
   <header>
     <span class="gx-eyebrow">Sandhill · the project window</span>
-    <h1>Project window: your design, drawn in Sandhill's look</h1>
-    <p class="gx-lede">Your picture, then the window it describes at a 14-inch MacBook Pro's size, with real content and Sandhill's own colours, sizes and icons. Six questions cover what the picture leaves open, each with my recommendation.</p>
-    <div class="gx-chips"><span class="gx-chip"><b>1512 × 945</b> window</span><span class="gx-chip"><b>3</b> views, and today</span><span class="gx-chip"><b>6</b> questions</span></div>
+    <h1>Project window: your design, with your answers</h1>
+    <p class="gx-lede">Your picture, then the window drawn with your answers to questions 322 to 327: at two thirds of a 14-inch MacBook Pro's screen, in columns 2 : 5 : 3, with real content and Sandhill's own colours, sizes and icons. One question at the end: build it?</p>
+    <div class="gx-chips"><span class="gx-chip"><b>1008 × 655</b> window</span><span class="gx-chip"><b>2 : 5 : 3</b> columns</span><span class="gx-chip"><b>3</b> views, and today</span><span class="gx-chip"><b>1</b> question</span></div>
   </header>
 
   <h2>Your picture</h2>
@@ -463,220 +374,97 @@
   <p class="how">Made with an AI image tool, so its code, Console text and plot labels are placeholders. The drawings below use real content.</p>
 
   <h2>The window</h2>
-  <p class="how">Flip through the tabs. <b>Fit</b> shows the whole window on this page; <b>Real size</b> shows it point for point (scroll sideways). The light and dark switch beside the page's title flips the drawings too.</p>
-  <div class="sizebar"><span class="gx-seg" id="sizeseg"><button type="button" aria-pressed="true" data-z="fit">Fit</button><button type="button" aria-pressed="false" data-z="real">Real size</button></span><span>A 14-inch MacBook Pro at its default size: 1512 × 945 points under the menu bar.</span></div>
+  <p class="how">Flip through the tabs. <b>Fit</b> shrinks a window only when this page is narrower than it; <b>Real size</b> draws every window point for point, so today's maximized window shows larger than the new one. The light and dark switch beside the page's title flips the drawings too.</p>
+  <div class="sizebar"><span class="gx-seg" id="sizeseg"><button type="button" aria-pressed="true" data-z="fit">Fit</button><button type="button" aria-pressed="false" data-z="real">Real size</button></span><span>A 14-inch MacBook Pro's screen is 1512 × 982 points at its default size. Two thirds of its width and height: 1008 × 655, with columns of 202, 504 and 302 points.</span></div>
   <gx-wide size="full">
     <gx-tabs>
       <section data-tab="R script and plot">
-        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v1"></div></div><figcaption>As in your picture: Seurat's markers in an R script, the Console under it, and the dot plot it made in Plots, with the earlier plots as thumbnails. The left column shows Files.</figcaption></figure>
+        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v1"></div></div><figcaption>As in your picture: Seurat's markers in an R script, the Console under it, and the dot plot in Plots, with its size and Export under the card and the earlier plots as thumbnails. The bar's path starts below the project, and Run, the kernel and Save sit at its right; at 504 points, file history, the outline and wrap wait under ⋯. The dot on the AI tab says Claude is waiting for you.</figcaption></figure>
       </section>
       <section data-tab="Notebook with the AI">
-        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v2"></div></div><figcaption>The single-cell notebook with a conversation in the right column's AI tab, and the AnnData object in Variables. Drawn with my recommended answers: Variables as the left list tab (question 322), Terminal and Jobs as tabs in the Console's header (question 323). The Console is folded to its header.</figcaption></figure>
+        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v2"></div></div><figcaption>The single-cell notebook with a conversation in the AI tab, and the AnnData object in Variables, the left column's list tab. A notebook's bar needs more room, so its folder folds into …; a click shows the whole path. The Console is folded to its header, with Console, Terminal and Jobs as its tabs.</figcaption></figure>
       </section>
       <section data-tab="Guided analysis">
-        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v3"></div></div><figcaption>A guided analysis: the left column starts hidden, the Guide is the first tab in the title bar, its header row takes the jump bar's place, the Console starts folded, and the AI tab is open.</figcaption></figure>
+        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="v3"></div></div><figcaption>A guided analysis: the left column starts hidden and the editor takes its room (706 points), the Guide is the first tab in the title bar, its header row takes the bar's place, the Console starts folded, and the AI tab is open.</figcaption></figure>
       </section>
       <section data-tab="Today">
-        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="today"></div></div><figcaption>Today's window, for comparison: floating panes, three columns 1 : 2 : 1, text tabs and size buttons on every pane.</figcaption></figure>
+        <figure class="gx-figure"><div class="gx-frame"><div class="fitwrap" data-draw="today"></div></div><figcaption>Today's window, for comparison: it opens maximized, 1512 × 945 on the same screen, with floating panes, columns 1 : 2 : 1, and text tabs and size buttons on every pane.</figcaption></figure>
       </section>
     </gx-tabs>
   </gx-wide>
   <div class="gx-grid" style="--gx-grid-min:240px">
-    <div class="gx-card"><h4>Title bar</h4><p>As today, with the sidebar button after the window's red, yellow and green buttons, and the open files as tabs after the project. At the right: Home, the Console's and the right column's buttons together, search and the menu.</p></div>
-    <div class="gx-card"><h4>Left column</h4><p>Icon tabs, the way Xcode picks a navigator: Files, Variables, Git, Kernels and Packages. One shows at a time, full height.</p></div>
-    <div class="gx-card"><h4>Middle</h4><p>A jump bar (the file's path; its last part jumps to any cell or heading), the row with Run, the kernel and Save, the editor with line numbers, and the Console under it with a fold button.</p></div>
-    <div class="gx-card"><h4>Right column</h4><p>Icon tabs for AI, Plots, Viewer and Help. Plots shows the current plot in a card, with zoom, fill and pop-out, and the earlier plots as thumbnails.</p></div>
-    <div class="gx-card"><h4>Flat panes</h4><p>Nothing floats: the three columns meet edge to edge, split by thin lines. The editor and the Console are solid; the side columns are the window's glass.</p></div>
+    <div class="gx-card"><h4>Title bar</h4><p>As today, with the sidebar button after the window's red, yellow and green buttons, and the open files as tabs after the project. At the right: Home, the Console's and the right column's buttons in one capsule, search and the menu.</p></div>
+    <div class="gx-card"><h4>Left column</h4><p>Icon tabs grouped at the top: Files, Variables, Git, Kernels and Packages. One shows at a time, full height.</p></div>
+    <div class="gx-card"><h4>Middle</h4><p>One bar: the file's path below the project (the file's chevron lists its cells, headings or functions), then Run, the kernel and Save, then file history, the outline and wrap. The editor, then the Console with Console, Terminal and Jobs as tabs and a fold button.</p></div>
+    <div class="gx-card"><h4>Right column</h4><p>Icon tabs for AI, Plots, Viewer and Help. A dot on the AI tab says an agent works or waits while another tab shows. Plots shows the current plot in a card, with zoom, fill and pop-out, its size and Export, and the earlier plots as softer thumbnails.</p></div>
+    <div class="gx-card"><h4>Size and hiding</h4><p>A new window opens at two thirds of the screen's width and height, in columns 2 : 5 : 3. The sidebar button, the two capsule buttons, the Console's fold and dragging a column past its narrowest hide them. The window never hides one by itself.</p></div>
+    <div class="gx-card"><h4>Flat panes</h4><p>Nothing floats: the columns meet edge to edge, split by thin lines. The editor and the Console are solid; the side columns are the window's glass.</p></div>
   </div>
-  <div class="gx-callout">Drawn with Sandhill's own icons. Two have none yet: Plots' chart is drawn in Lucide's style, the family Sandhill's controls come from, and Viewer's eye is today's "Share what I'm looking at" icon, so one of them would get a new drawing. A picked icon tab is raised and keeps the text colour (your picture's blue icon isn't followed), because Sandhill never colours an icon with the accent.</div>
+  <div class="gx-callout">Drawn with Sandhill's own icons. Plots has none yet, so its chart is drawn in Lucide's style, the family Sandhill's controls come from. The chip, the box and the eye already mean Manage Resources, R and Python, and "Share what I'm looking at", so building this gives one icon of each pair a new drawing (one icon, one meaning). A picked icon tab is raised and keeps the text colour, since Sandhill never colours an icon with the accent.</div>
 
-  <h2>Where Variables goes</h2>
-  <p class="how">Your picture's left column has five icon tabs: a folder, a list, a branch, a chip and a box. I read them as Files, Variables, Git, Kernels and Packages. That gives every pane of today's left column a place, since Help, Plots and Viewer move right. Variables could also live elsewhere:</p>
-  <gx-wide><div class="gx-options" style="--gx-option-min:560px">
-    <section data-question="Q322" data-choice="left list tab">
-      <h3>a. The list tab on the left <span class="gx-ribbon">Recommended</span></h3>
-      <div class="gx-frame"><div data-draw="q22a"></div></div>
-      <p class="how">Files, Variables, Git, Kernels, Packages. Variables stays next to Files as today, full height for a big object.</p>
-    </section>
-    <section data-question="Q322" data-choice="right column tab">
-      <h3>b. A tab of the right column</h3>
-      <div class="gx-frame"><div data-draw="q22b"></div></div>
-      <p class="how">Beside AI, Plots, Viewer and Help. The left list icon then becomes the file's outline.</p>
-    </section>
-    <section data-question="Q322" data-choice="beside the console">
-      <h3>c. Beside the Console</h3>
-      <div class="gx-frame"><div data-draw="q22c"></div></div>
-      <p class="how">A tab of the Console panel, as Xcode shows variables beside its console. It hides while the Console is folded.</p>
-    </section>
-  </div></gx-wide>
-  <gx-question tag="Q322" title="What are the left column's icon tabs, and where does Variables go?">
-    <p>One place for Variables, so pick one. I recommend a: Variables stays next to Files, as it is today, and each of the five icons opens one pane.</p>
-    <gx-choice value="left list tab" recommended>a. The list tab on the left</gx-choice>
-    <gx-choice value="right column tab">b. A tab of the right column</gx-choice>
-    <gx-choice value="beside the console">c. Beside the Console</gx-choice>
-  </gx-question>
+  <h3>The bar, with room and at 504 points</h3>
+  <p class="how">With room, everything shows; this is 854 points, the editor at two thirds of a 27-inch display. At 504 points, file history, the outline and wrap wait under ⋯, and Save shows as its icon (faint while there is nothing to save).</p>
+  <gx-wide>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="barroom"></div></div><figcaption>With room: 854 points.</figcaption></figure>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="barshort"></div></div><figcaption>At 504 points, as in the R script view.</figcaption></figure>
+  </gx-wide>
 
-  <h2>Terminal and Jobs</h2>
-  <p class="how">Your picture's Console panel has only its name and a fold button. Today Terminal and Jobs are tabs beside the Console.</p>
-  <gx-wide><div class="gx-options" style="--gx-option-min:600px">
-    <section data-question="Q323" data-choice="console header tabs">
-      <h3>a. Tabs in the Console's header <span class="gx-ribbon">Recommended</span></h3>
-      <div class="gx-frame"><div data-draw="q23a"></div></div>
-      <p class="how">Console, Terminal and Jobs, as today. The Console's own kernel picker and tools sit at the header's right, and the fold button folds all three.</p>
-    </section>
-    <section data-question="Q323" data-choice="terminal tab and jobs left">
-      <h3>b. Terminal as a file tab, Jobs on the left</h3>
-      <div class="gx-frame"><div data-draw="q23b"></div></div>
-      <p class="how">A Terminal opens beside the files in the title bar; Jobs becomes a sixth icon tab on the left.</p>
-    </section>
-    <section data-question="Q323" data-choice="right column tabs">
-      <h3>c. Both in the right column</h3>
-      <div class="gx-frame"><div data-draw="q23c"></div></div>
-      <p class="how">Terminal and Jobs become right-column tabs, beside AI, Plots, Viewer and Help.</p>
-    </section>
-  </div></gx-wide>
-  <gx-question tag="Q323" title="Where should Terminal and Jobs go?">
-    <p>Pick one: the choices place both at once. I recommend a: nothing to relearn, and the panel's fold button keeps all three out of the way.</p>
-    <gx-choice value="console header tabs" recommended>a. Tabs in the Console's header</gx-choice>
-    <gx-choice value="terminal tab and jobs left">b. Terminal as a file tab, Jobs on the left</gx-choice>
-    <gx-choice value="right column tabs">c. Both in the right column</gx-choice>
-  </gx-question>
+  <h2>Your answers, as drawn</h2>
+  <ul class="cl">
+    <li><b>Variables (322):</b> the left column's list tab, so its icon tabs are Files, Variables, Git, Kernels and Packages. Picked in the notebook view.</li>
+    <li><b>Terminal and Jobs (323):</b> tabs in the Console's header, beside the Console, in every view.</li>
+    <li><b>The right column (324):</b> AI, Plots, Viewer and Help. Plots is picked in the first view, AI in the other two.</li>
+    <li><b>Run, the kernel and Save (325):</b> in the bar, whose path starts below the project ("scripts › 02_markers.R"). The Guide keeps its own header row there.</li>
+    <li><b>Sizes (326):</b> columns 2 : 5 : 3, and a new window opens at two thirds of the screen: 1008 × 655 here, so 202, 504 and 302 points.</li>
+    <li><b>Hiding (327):</b> the sidebar button, the two capsule buttons, the Console's fold, and dragging a column past its narrowest; never by itself. The guided view starts with the left column hidden and the Console folded.</li>
+  </ul>
 
-  <h2>The right column's tabs</h2>
-  <p class="how">Each row is one tab, drawn in its place in the right column's header. Pick the tabs the column should have, in the order listed.</p>
-  <div data-question="Q324">
-    <article data-pick="AI" data-recommended>
-      <h4>AI</h4>
-      <p>Conversations with Claude Code and Codex, as the first tab. The cost: while Plots or Help shows, the conversation is hidden, so a dot on the AI tab says when an agent is working or waiting for you.</p>
-      <div class="gx-frame"><div data-draw="q24ai"></div></div>
-    </article>
-    <article data-pick="Plots" data-recommended>
-      <h4>Plots</h4>
-      <p>The current plot in a card, with zoom, fill and pop-out, and the earlier plots as thumbnails under it.</p>
-      <div class="gx-frame"><div data-draw="q24plots"></div></div>
-    </article>
-    <article data-pick="Viewer" data-recommended>
-      <h4>Viewer</h4>
-      <p>Web pages, reports and widgets, such as an HTML report or a MultiQC page.</p>
-      <div class="gx-frame"><div data-draw="q24viewer"></div></div>
-    </article>
-    <article data-pick="Help" data-recommended>
-      <h4>Help</h4>
-      <p>R and Python documentation for the word under the cursor, or for a ? typed in the Console.</p>
-      <div class="gx-frame"><div data-draw="q24help"></div></div>
-    </article>
-    <article data-pick="Outline">
-      <h4>Outline</h4>
-      <p>The file in front's headings, cells and functions as a list. Not recommended: the jump bar's last part already opens the same list.</p>
-      <div class="gx-frame"><div data-draw="q24outline"></div></div>
-    </article>
-  </div>
-  <gx-question tag="Q324" multiple title="Which tabs should the right column have?">
-    <p>Pick any; a row left unpicked leaves that tab out.</p>
-  </gx-question>
-
-  <h2>The Run, kernel and Save row</h2>
-  <p class="how">Drawn at real size, 766 points wide.</p>
-  <gx-wide><div class="gx-options" style="--gx-option-min:820px">
-    <section data-question="Q325" data-choice="own row">
-      <h3>a. Its own row under the jump bar <span class="gx-ribbon">Recommended</span></h3>
-      <div class="gx-frame"><div data-draw="q25a"></div></div>
-      <p class="how">As in your picture, and like today's editor bar: Run on the left, the kernel in the middle, Save on the right.</p>
-    </section>
-    <section data-question="Q325" data-choice="in the jump bar">
-      <h3>b. Joined to the jump bar</h3>
-      <div class="gx-frame"><div data-draw="q25b"></div></div>
-      <p class="how">One row instead of two, so 30 more points for code; a long path and the kernel's name then share the row.</p>
-    </section>
-  </div></gx-wide>
-  <gx-question tag="Q325" title="Should Run, the kernel and Save keep their own row?">
-    <p>Pick one. I recommend a, as drawn: each control keeps its place whatever the path's length.</p>
-    <gx-choice value="own row" recommended>a. Its own row under the jump bar</gx-choice>
-    <gx-choice value="in the jump bar">b. Joined to the jump bar</gx-choice>
-  </gx-question>
-
-  <h2>Column widths</h2>
-  <p class="how">The whole window at a quarter of its size, with each column's width in points.</p>
-  <gx-wide><div class="gx-options" style="--gx-option-min:380px">
-    <section data-question="Q326" data-choice="one two one">
-      <h3>a. 1 : 2 : 1, as today <span class="gx-ribbon">Recommended</span></h3>
-      <div class="gx-frame"><div data-draw="q26a"></div></div>
-      <p class="how">As in your picture: 372, 766 and 372 points here.</p>
-    </section>
-    <section data-question="Q326" data-choice="one three one">
-      <h3>b. Narrower sides, 1 : 3 : 1</h3>
-      <div class="gx-frame"><div data-draw="q26b"></div></div>
-      <p class="how">302, 906 and 302 points: more room for code, less for the plot and the conversation.</p>
-    </section>
-    <section data-question="Q326" data-choice="fixed sides">
-      <h3>c. Fixed side widths</h3>
-      <div class="gx-frame"><div data-draw="q26c"></div></div>
-      <p class="how">The left 260 and the right 340 on every screen; the editor takes the rest (910 here).</p>
-    </section>
-  </div></gx-wide>
-  <gx-question tag="Q326" title="How wide should the columns be?">
-    <p>Pick one. Either way the edges drag, and the widths are remembered per project, as today. I recommend a: it is your picture's and today's proportion.</p>
-    <gx-choice value="one two one" recommended>a. 1 : 2 : 1, as today</gx-choice>
-    <gx-choice value="one three one">b. Narrower sides, 1 : 3 : 1</gx-choice>
-    <gx-choice value="fixed sides">c. Fixed side widths</gx-choice>
-  </gx-question>
-
-  <h2>How columns hide</h2>
-  <p class="how">Each row is one way; they can work together.</p>
-  <div data-question="Q327">
-    <article data-pick="sidebar button" data-recommended>
-      <h4>The sidebar button hides the left column</h4>
-      <p>Right after the window's red, yellow and green buttons, as in your picture and in Xcode.</p>
-      <div class="gx-frame"><div data-draw="q27a"></div></div>
-    </article>
-    <article data-pick="capsule buttons" data-recommended>
-      <h4>The two buttons at the right hide the Console and the right column</h4>
-      <p>Together in one capsule, as in your picture.</p>
-      <div class="gx-frame"><div data-draw="q27b"></div></div>
-    </article>
-    <article data-pick="console fold" data-recommended>
-      <h4>The Console's chevron folds it to its header</h4>
-      <p>The editor takes the room, and a click on the header brings the Console back.</p>
-    </article>
-    <article data-pick="drag to hide" data-recommended>
-      <h4>Dragging a column past its narrowest hides it</h4>
-      <p>Each edge drags; past the narrowest width, the column hides, as in Xcode.</p>
-    </article>
-    <article data-pick="narrow window">
-      <h4>A narrow window hides the side columns by itself</h4>
-      <p>The right column first, then the left, and they come back as the window widens. Not recommended: panes that move on their own can surprise.</p>
-    </article>
-  </div>
-  <gx-question tag="Q327" multiple title="How should columns hide?">
-    <p>Pick any. Today the title bar's three column buttons and each pane's size buttons do this; your picture has neither the size buttons nor a button for the middle column.</p>
-  </gx-question>
+  <h2>Two thirds on other screens</h2>
+  <p class="how">The new window and its columns on other common Macs, at each screen's default size, in points.</p>
+  <div class="tblwrap"><table class="tbl">
+    <thead><tr><th>Screen</th><th>Its size</th><th>New window</th><th>Columns</th></tr></thead>
+    <tbody>
+      <tr><td>13-inch MacBook Air</td><td class="num">1470 × 956</td><td class="num">980 × 637</td><td class="num">196 · 490 · 294</td></tr>
+      <tr><td>14-inch MacBook Pro (drawn)</td><td class="num">1512 × 982</td><td class="num">1008 × 655</td><td class="num">202 · 504 · 302</td></tr>
+      <tr><td>16-inch MacBook Pro</td><td class="num">1728 × 1117</td><td class="num">1152 × 745</td><td class="num">230 · 576 · 346</td></tr>
+      <tr><td>27-inch Studio Display</td><td class="num">2560 × 1440</td><td class="num">1707 × 960</td><td class="num">341 · 854 · 512</td></tr>
+    </tbody>
+  </table></div>
 
   <h2>Settled decisions this design changes</h2>
   <div class="tblwrap"><table class="tbl">
     <thead><tr><th>Settled decision</th><th>In this design</th></tr></thead>
     <tbody>
-      <tr><td>Three columns 1 : 2 : 1 and the pane groups (window.md, 2026-11-02)</td><td><span class="chg">Changes</span>: the left column holds Files, Variables, Git, Kernels and Packages as icon tabs; Help, Plots and Viewer move right; the widths are question 326</td></tr>
-      <tr><td>The AI pane is the right column, shown by default (window.md, 2026-11-02, 2026-11-19)</td><td><span class="chg">Changes</span>: the AI is the right column's first tab, beside Plots, Viewer and Help</td></tr>
+      <tr><td>Three columns 1 : 2 : 1 and the pane groups (window.md, 2026-11-02)</td><td><span class="chg">Changes</span>: columns 2 : 5 : 3; the left column holds Files, Variables, Git, Kernels and Packages as icon tabs; Help, Plots and Viewer move right</td></tr>
+      <tr><td>Exactly one maximized main window (window.md, 2026-11-12)</td><td><span class="chg">Changes</span>: still one main window, opening at two thirds of the screen's width and height</td></tr>
+      <tr><td>The AI pane is the right column, shown by default (window.md, 2026-11-02, 2026-11-19)</td><td><span class="chg">Changes</span>: the AI is the right column's first tab, beside Plots, Viewer and Help, with a dot when an agent works or waits behind another tab</td></tr>
       <tr><td>Floating panes on the glass, the editor solid (look.md, 2026-11-05; kept 2026-11-26)</td><td><span class="chg">Changes</span>: flat columns, edge to edge; nothing floats</td></tr>
       <tr><td>Pane tabs are text pills in a track (look.md, 2026-11-14)</td><td><span class="chg">Changes</span>: the side columns use icon tabs; the Console's header keeps text tabs</td></tr>
-      <tr><td>Size buttons on every pane bar, always shown (window.md, 2026-11-13, 2026-11-26)</td><td><span class="chg">Changes</span>: none in your picture; question 327</td></tr>
+      <tr><td>Size buttons on every pane bar, always shown (window.md, 2026-11-13, 2026-11-26)</td><td><span class="chg">Changes</span>: gone; the sidebar button, the capsule buttons, the Console's fold and dragging hide columns</td></tr>
       <tr><td>The title bar's buttons: Home, three column buttons, search, menu (window.md, 2026-11-26, question 16)</td><td><span class="chg">Changes</span>: the sidebar button moves after the window's buttons, the middle column's button goes, and the Console's and right column's buttons share a capsule</td></tr>
       <tr><td>Open files inside the active project's capsule (window.md, 2026-11-06)</td><td><span class="chg">Changes</span>: the files are tabs of their own, after the project's capsule</td></tr>
-      <tr><td>The editor's one bar for its actions (editor-and-kernels.md, The editor)</td><td><span class="chg">Changes</span>: a jump bar above the Run row (question 325)</td></tr>
-      <tr><td>Console, Terminal and Jobs under the editor (window.md, 2026-11-02)</td><td><span class="part">Partly</span>: the Console stays; Terminal and Jobs are question 323</td></tr>
-      <tr><td>Guided layout (window.md, 2026-11-21 to 2026-11-23)</td><td><span class="part">Adapted</span>: the left column hidden, the Console folded, the AI tab open</td></tr>
-      <tr><td>One icon, one meaning (look.md, 2026-11-26)</td><td><span class="part">Needs care</span>: the chip means Manage Resources today, the box R and Python, the eye "Share what I'm looking at"</td></tr>
+      <tr><td>Guided layout: left column hidden, Console folded, AI on the right, the usual 1 : 2 : 1 (window.md, 2026-11-23)</td><td><span class="chg">Changes</span>: the AI tab is open and the columns are 2 : 5 : 3; the editor takes the hidden left column's room</td></tr>
+      <tr><td>The editor's one bar for its actions (editor-and-kernels.md, The editor)</td><td><span class="kept">Kept</span>: one bar, now with the file's path at its left</td></tr>
+      <tr><td>Console, Terminal and Jobs under the editor (window.md, 2026-11-02)</td><td><span class="kept">Kept</span>: as tabs in the Console's header, folded together</td></tr>
+      <tr><td>One icon, one meaning (look.md, 2026-11-26)</td><td><span class="kept">Kept</span>: a new drawing where the chip, the box or the eye would mean two things, and a new icon for Plots</td></tr>
       <tr><td>The accent is never an icon's colour (look.md, 2026-11-26)</td><td><span class="kept">Kept</span>: a picked icon tab is raised, its icon in the text colour</td></tr>
       <tr><td>The device capsule and its menu; no status bar (window.md, 2026-11-23)</td><td><span class="kept">Kept</span></td></tr>
     </tbody>
   </table></div>
-  <p class="how">This design replaces the Xcode-style directions A, B and C and their questions 316 to 320; they stay in the plan beside this page (docs/design/xcode-layout-plan.md) as history. No app code was changed.</p>
+  <p class="how">The settled decisions are rewritten in docs/decisions once you say build. No app code was changed.</p>
+
+  <h2>Build it?</h2>
+  <p class="how">Building starts with a build plan for you to approve, as every big change does. It covers the title bar's new order, the flat columns and their icon tabs, the bar, the Console's tabs, Plots' card, the AI tab's dot, the guided layout, the new icons, opening at two thirds of the screen, and moving each project's saved layout once into the new places.</p>
+  <gx-question tag="Q331" title="Build this window in the app?">
+    <p>Pick one: build it as drawn, or change something first and say what in the note. I recommend building it: the drawings follow your picture and all six answers.</p>
+    <gx-choice value="build it" recommended>Build it</gx-choice>
+    <gx-choice value="change something first">Change something first</gx-choice>
+  </gx-question>
 </gx-questions>
 
 <script>
 (function () {
   'use strict';
-  var W = 1512;
 
   /* ---------- Plots: drawn once as symbols, used everywhere ---------- */
   function rng(seed) { return function () { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
@@ -719,16 +507,6 @@
     s += '<defs><linearGradient id="virg" x1="0" y1="1" x2="0" y2="0">' + VIR.map(function (c, i) { return '<stop offset="' + (i / 4) + '" stop-color="rgb(' + c.join(',') + ')"/>'; }).join('') + '</linearGradient></defs>';
     s += '<rect x="668" y="18" width="8" height="196" fill="url(#virg)"/>';
     for (var t = 0; t <= 6; t += 2) s += '<text x="680" y="' + (216 - t * 32.6).toFixed(0) + '" font-size="7" ' + FONT + '>' + t + '</text>';
-    return s + '</symbol>';
-  }
-  var NAMES = ['CD4 T', 'CD8 T', 'B', 'CD14 Mono', 'NK', 'FCGR3A Mono', 'Platelets'];
-  function umapOne() {
-    var s = '<symbol id="umapone" viewBox="0 0 380 240"><rect width="380" height="240" fill="#fff"/><g ' + FONT + ' fill="#000">';
-    s += '<text x="145" y="13" font-size="10" text-anchor="middle">cell_type</text><text x="145" y="232" font-size="7.5" text-anchor="middle">UMAP1</text>';
-    s += '<text transform="translate(16 116) rotate(-90)" font-size="7.5" text-anchor="middle">UMAP2</text></g>';
-    s += panel(30, 230, 196, function (p) { return TAB10[p[2]]; });
-    s += '<rect x="30" y="18" width="230" height="196" fill="none" stroke="#000" stroke-width=".8"/>';
-    for (var k = 0; k < 7; k++) s += '<circle cx="272" cy="' + (60 + k * 15) + '" r="3.2" fill="' + TAB10[k] + '"/><text x="280" y="' + (63 + k * 15) + '" font-size="8.5" ' + FONT + '>' + NAMES[k] + '</text>';
     return s + '</symbol>';
   }
   function umapClu() {
@@ -777,7 +555,7 @@
     s += '<rect x="492" y="174" width="106" height="11" fill="url(#redg)" stroke="#000" stroke-width=".5"/>';
     return s + '</symbol>';
   }
-  document.getElementById('plotdefs').innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><defs>' + umapFig() + umapOne() + umapClu() + dotFig('dotfig', 0) + dotFig('dotfig1', 1) + seuDot() + fScatter() + '</defs></svg>';
+  document.getElementById('plotdefs').innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0"><defs>' + umapFig() + umapClu() + dotFig('dotfig', 0) + dotFig('dotfig1', 1) + seuDot() + umapLeid() + fScatter() + '</defs></svg>';
   function useFig(id, vw, vh, style) { return '<svg class="plot" viewBox="0 0 ' + vw + ' ' + vh + '" style="' + style + '" aria-hidden="true"><use href="#' + id + '" width="' + vw + '" height="' + vh + '"/></svg>'; }
 
   /* ---------- Parts ---------- */
@@ -791,26 +569,6 @@
   function pb(kind) { return '<span class="pb">' + (kind === 'one' ? ib('pane.maximize') : ib('pane.fold') + ib('pane.fill') + ib('pane.maximize')) + '</span>'; }
   var KNAME = 'Python 3.12 (sandhill-omicverse)';
   var RIGHT3 = '<span class="cgrp">' + cb('search') + cb('menu') + '</span>';
-
-  /* ---------- The toolbar ---------- */
-  function titleBlock(o) {
-    return '<span class="tt"><span class="pn"><span class="ell">' + o.name + '</span>' + ic('chevron.down', 's12 mu') + (o.attn ? '<span class="waitdot" style="width:7px;height:7px"></span>' : '') + '</span><span class="act">' + (o.busy ? '<span class="spin"></span>' : '') + '<span class="ell">' + o.act + '</span></span></span>';
-  }
-  function newConv(waiting) {
-    return '<span class="capx">' + ic('edit.compose') + 'New Conversation</span>' + (waiting ? '<span class="capx"><span class="waitdot"></span>Codex waiting for you</span>' : '');
-  }
-  function dest(o) {
-    o = o || {};
-    return '<span class="capx dest">' + ic('device.mac') + '<span>This Mac</span>' + dot('ok') + '<span class="sep">' + ic('chevron.right', 's12') + '</span>' +
-      fi(o.kmark || 'py') + '<span class="ell">' + (o.kernel || KNAME) + '</span>' + dot(o.kdot || 'busy') + ic('chevron.down', 's12 mu') + '</span>';
-  }
-  function runStop(o) { return '<span class="cgrp">' + cb('run', o.runOff ? 'off' : '') + cb('stop', o.stopOff ? 'off' : '') + '</span>'; }
-  function tbX(o) {
-    var left = (o.navBtn ? cb(o.navBtn === 'on' ? 'layout.left.on' : 'layout.left', o.navBtn === 'on' ? 'on' : '') : '') + runStop(o) + titleBlock(o);
-    var right = cb('layout.right.on', 'on') + cb('welcome') + RIGHT3;
-    return '<div class="tb46' + (o.lights ? ' wl' : '') + '">' + (o.lights ? LIGHTS : '') + '<div class="tl">' + left + '</div><div class="tc">' + newConv(o.waiting) + dest(o) + '</div><div class="tr">' + right + '</div></div>';
-  }
-  var RUNNING = { name: 'sandhill-sample', act: 'Running cell 9 · 8s · 1 job', busy: true, waiting: true };
 
   /* ---------- Left panes ---------- */
   var VARS = [
@@ -828,7 +586,7 @@
   }
   function varsBody(tools) { return '<div class="filter"><span class="fld v">adata</span>' + (tools ? ib('data.import') + ib('refresh') : '') + '</div>' + VARS.map(vrow).join(''); }
   var FILES = [{ d: 1, i: 'sandhill', n: '.sandhill' }, { d: 1, i: 'data', n: 'data' }, { d: 1, open: 1, i: 'notebooks', n: 'notebooks' },
-    { c: 1, i: 'notebook', n: '01_pbmc3k_scanpy.ipynb', sz: '1.9 MB' }, { c: 1, i: 'notebook', n: '02_markers.ipynb', sz: '412 KB' },
+    { c: 1, i: 'notebook', n: '01_pbmc3k.ipynb', sz: '1.9 MB' }, { c: 1, i: 'notebook', n: '02_markers.ipynb', sz: '412 KB' },
     { d: 1, i: 'results', n: 'results' }, { d: 1, i: 'scripts', n: 'scripts' }, { i: 'git', n: '.gitignore', sz: '293 B' }, { i: 'readme', n: 'README.md', sz: '3.7 KB' }];
   function frow(f) {
     return '<div class="fr' + (f.c ? ' c' : '') + '">' + (f.d ? ic(f.open ? 'chevron.down' : 'chevron.right', 's12 fa') : '<span class="sp12"></span>') + fi(f.i) + '<span class="ell">' + f.n + '</span>' + (f.sz ? '<span class="sz num">' + f.sz + '</span>' : '') + '</div>';
@@ -854,22 +612,9 @@
       '<div class="cell">' + C8 + '</div><div class="out"><div class="runl">#8  Output [7]  12s</div>' + markerTable(cols) + '</div></div>';
   }
   function kpick() { return '<span class="kpick">' + fi('py') + '<span class="ell">' + KNAME + '</span>' + dot('busy') + ic('chevron.down', 's12 mu') + '</span>'; }
-  function docTabs(o) {
-    o = o || {};
-    if (o.guide) return '<span class="track"><span class="tab on">' + ic('skill', 's12') + 'Guide</span><span class="tab">' + fi('table', 's12') + 'samples.tsv</span></span>';
-    return '<span class="track"><span class="tab on x">' + fi('notebook', 's12') + '01_pbmc3k_scanpy.ipynb<span class="xc">' + ic('close', 's10') + '</span></span><span class="tab">' + fi('rscript', 's12') + 'qc_thresholds.R</span></span>';
-  }
-  function jump(narrow) {
-    return '<div class="jump">' + (narrow ? '' : '<span class="seg">' + fi('project', 's12') + '<span>sandhill-sample</span></span><span class="chv">' + ic('chevron.right', 's10') + '</span>') +
-      '<span class="seg">' + fi('notebooks', 's12') + '<span>notebooks</span></span><span class="chv">' + ic('chevron.right', 's10') + '</span>' +
-      '<span class="seg">' + fi('notebook', 's12') + '<span>01_pbmc3k_scanpy.ipynb</span></span><span class="chv">' + ic('chevron.right', 's10') + '</span>' +
-      '<span class="seg last"><span>Cell 8</span>' + ic('chevron.down', 's10 mu') + '</span><span class="flex"></span>' +
-      (narrow ? ib('sparkle') + ib('editor.wrap') + ib('doc.save', 'fa') : '<span class="tl2">' + ic('sparkle', 's12') + 'Suggest</span>' + ib('editor.wrap') + '<span class="tl2 fa">' + ic('doc.save', 's12') + 'Save</span>') + '</div>';
-  }
-
   /* ---------- The Console ---------- */
   function consolePane(o) {
-    var sess = '<span class="kpick" style="max-width:' + (o.sessW || 330) + 'px"><span class="ell">01_pbmc3k_scanpy.ipynb · ' + KNAME + '</span>' + dot('busy') + ic('chevron.down', 's12 mu') + '</span>';
+    var sess = '<span class="kpick" style="max-width:' + (o.sessW || 330) + 'px"><span class="ell">01_pbmc3k.ipynb · ' + KNAME + '</span>' + dot('busy') + ic('chevron.down', 's12 mu') + '</span>';
     var tools = ib('refresh') + ib('power') + ib('interrupt') + ib('more') + (o.narrow ? '' : ib('history') + ib('delete'));
     var end = o.today ? pb() : (o.branch ? '<span class="tl2">' + ic('git.branch', 's12') + 'main</span>' : '') + ib('pane.bottom');
     var strip = '<div class="strip">' + track(['Console', 'Terminal', 'Jobs'], 'Console') + '<span class="flex"></span>' + sess + tools + end + '</div>';
@@ -881,21 +626,21 @@
   /* ---------- The AI pane ---------- */
   var REPLY_ROWS = [['0', 'CD4 T cells', 'LDHB, RPS12'], ['1', 'CD8 T cells', 'CCL5, NKG7'], ['2', 'B cells', 'CD74, CD79A'], ['3', 'CD14 monocytes', 'LYZ, S100A9'], ['4', 'NK cells', 'GNLY, NKG7'], ['5', 'FCGR3A monocytes', 'LST1, FCER1G'], ['6', 'Platelets', 'GNG11, SDPR']];
   function conv(short) {
-    var ask = '<div class="me">Name the clusters from the marker table, then add a cell that labels the UMAP with them.</div><div class="refs">01_pbmc3k_scanpy.ipynb · cell 8</div>';
+    var ask = '<div class="me">Name the clusters from the marker table, then add a cell that labels the UMAP with them.</div><div class="refs">01_pbmc3k.ipynb · cell 8</div>';
     var worked = '<div class="wk">Worked for 1m 12s' + ic('chevron.right', 's12') + '</div>';
     var reply = short
       ? '<p>The markers in cell 8 point to CD4 T cells, CD8 T cells, B cells, CD14 monocytes, NK cells, FCGR3A monocytes and platelets (clusters 0 to 6).</p>'
       : '<p>The top markers in cell 8 point to seven cell types:</p><table class="rtab"><colgroup><col style="width:62px"><col><col style="width:40%"></colgroup><tr><th>Cluster</th><th>Cell type</th><th>Markers</th></tr>' +
         REPLY_ROWS.map(function (r) { return '<tr><td class="num">' + r[0] + '</td><td>' + r[1] + '</td><td class="mu">' + r[2] + '</td></tr>'; }).join('') + '</table>';
     reply += '<p>Cell 9 stores them in <span class="icode">adata.obs[\'cell_type\']</span> and draws the UMAP with the names.</p>';
-    var card = '<div class="made"><div class="mhead"><span>1 file changed</span><span class="btn">Review</span></div><div class="frow">' + fi('notebook') + '<b class="ell">01_pbmc3k_scanpy.ipynb</b><span class="add">+9</span></div></div>';
+    var card = '<div class="made"><div class="mhead"><span>1 file changed</span><span class="btn">Review</span></div><div class="frow">' + fi('notebook') + '<b class="ell">01_pbmc3k.ipynb</b><span class="add">+9</span></div></div>';
     var after = '<div class="acts">' + ib('edit.copy') + ib('edit.compose') + '<span class="tm num">14:22</span></div><div class="chips"><span class="pl">Check CD8 against NK markers</span><span class="pl">Save the names to results/</span></div>';
     return ask + worked + reply + card + after;
   }
-  function box(codex) {
+  function box(codex, dest) {
     var agent = codex ? ic('codex', 's12') : fi('claude', 's12');
     return '<div class="cbox"><div class="ct"><span class="ph">' + (codex ? 'Ask Codex…' : 'Ask Claude…') + '</span><span class="hint">@ files and variables · # cells · / commands</span></div>' +
-      '<div class="ca">' + ib('add') + '<span class="pl">' + (codex ? 'Default' : 'Manual') + '</span><span class="pl">Console</span><span class="pl"><span class="ring"' + (codex ? ' style="--p:9%"' : '') + '></span></span><span class="flex"></span>' +
+      '<div class="ca">' + ib('add') + '<span class="pl">' + (codex ? 'Default' : 'Manual') + '</span><span class="pl">' + (dest || 'Console') + '</span><span class="pl"><span class="ring"' + (codex ? ' style="--p:9%"' : '') + '></span></span><span class="flex"></span>' +
       '<span class="pl fg model">' + agent + '<span class="nm">' + (codex ? 'Sol' : 'Opus') + '</span>' + TICKS + ic('chevron.down', 's12 mu') + '</span><span class="sendr">' + ic('arrow.up', 's12') + '</span></div></div>';
   }
   var TICKS = '<span class="ticks"><i class="on" style="height:5px"></i><i class="on" style="height:7px"></i><i style="height:9px"></i><i style="height:11px"></i></span>';
@@ -911,7 +656,7 @@
     var tb = '<div class="tb31">' + '<span class="lights"><i></i><i></i><i></i></span>' +
       '<span class="capx">' + ic('device.mac') + '<span>This Mac</span>' + dot('ok') + '</span>' +
       '<span class="capx proj">' + fi('project') + '<span class="pn">sandhill-sample</span><span class="xc">' + ic('close', 's12') + '</span><span class="cdiv"></span>' +
-        '<span class="ttab on">' + fi('notebook') + '<span>01_pbmc3k_scanpy.ipynb</span><span class="xc">' + ic('close', 's12') + '</span></span>' +
+        '<span class="ttab on">' + fi('notebook') + '<span>01_pbmc3k.ipynb</span><span class="xc">' + ic('close', 's12') + '</span></span>' +
         '<span class="ttab">' + fi('rscript') + '<span>qc_thresholds.R</span></span></span>' +
       '<span class="capx proj off">' + fi('project') + '<span class="pn">pbmc-3-samples</span>' + ic('skill', 's12 mu') + fi('table', 's12') + '</span>' +
       cb('add') + '<span class="flex"></span>' +
@@ -940,7 +685,7 @@
     var body = '<div class="sbody"><div><div class="stitle">Marker genes</div><div class="lead">Each cluster against the rest, with Wilcoxon tests on every kept gene. Exploratory: markers describe clusters, not a condition\'s effect.</div></div>' +
       '<div class="tiles"><div class="tile"><b class="num">7</b><span>Clusters</span></div><div class="tile"><b class="num">1,884</b><span>Marker genes</span></div><div class="tile"><b class="num">7,402</b><span>Cells</span></div></div>' +
       '<div class="figs"><div class="fig">' + useFig('dotfig1', 660, 280, 'width:236px') + '<span>Dot plot' + ic('window.pop-out', 's12 mu') + '</span></div><div class="fig">' + useFig('umapclu', 330, 240, 'width:138px') + '<span>UMAP' + ic('window.pop-out', 's12 mu') + '</span></div></div>' +
-      '<div style="display:flex;align-items:flex-start;gap:14px;flex:none">' + table + '<span class="btn card">' + ic('table') + 'Open Table</span></div></div>';
+      '<div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:14px;flex:none">' + table + '<span class="btn card">' + ic('table') + 'Open Table</span></div></div>';
     var foot = '<div class="sfoot">' + ic('step.done') + '<span>Done in 1m 12s</span><span class="flex"></span><span class="btn card">Change…</span><span class="btn card pri">Continue</span></div>';
     return head + '<div class="gdb">' + rail + '<div class="sopen">' + body + foot + '</div></div>';
   }
@@ -950,36 +695,46 @@
       '<p>No cluster mixes T-cell and monocyte markers, so doublets look rare after the Quality check. Cluster 7 is small (63 cells) with <span class="icode">PPBP</span> and <span class="icode">PF4</span> on top: platelets, which are expected in blood.</p>' +
       '<div class="acts">' + ib('edit.copy') + ib('edit.compose') + '<span class="tm num">10:41</span></div><div class="chips"><span class="pl">Show each cluster\'s mitochondrial share</span><span class="pl">Suggest names for every cluster</span></div>';
   }
-  /* ---------- Seurat's plots for the R script (symbols, drawn once) ---------- */
+  /* ---------- Seurat's and scanpy's plots for the new views (symbols, drawn once) ---------- */
+  // Seurat's DotPlot of the usual PBMC markers (coord_flip), laid out for Plots' card at 256 × 384 points.
   function seuDot() {
     var G = ['PPBP', 'CST3', 'FCER1A', 'MS4A7', 'FCGR3A', 'LYZ', 'CD14', 'NKG7', 'GNLY', 'GZMK', 'CD8A', 'S100A4', 'IL7R', 'CCR7', 'CD79A', 'MS4A1'];
     var HI = { PPBP: { 8: [1, 1] }, CST3: { 1: [.98, .8], 5: [.95, .75], 7: [1, .9] }, FCER1A: { 7: [.9, 1] }, MS4A7: { 5: [.9, .9], 1: [.4, .3] },
       FCGR3A: { 5: [.97, 1], 6: [.5, .4] }, LYZ: { 1: [1, 1], 5: [.9, .6], 7: [.95, .7] }, CD14: { 1: [.8, .9] }, NKG7: { 6: [1, 1], 4: [.6, .5] }, GNLY: { 6: [.95, 1] },
       GZMK: { 4: [.6, .9] }, CD8A: { 4: [.7, .9] }, S100A4: { 2: [.95, .9], 4: [.8, .6], 6: [.85, .6], 1: [.7, .4], 5: [.75, .5] },
       IL7R: { 0: [.7, .7], 2: [.75, .8], 4: [.3, .3] }, CCR7: { 0: [.6, .9], 2: [.4, .5] }, CD79A: { 3: [.95, 1], 7: [.3, .3] }, MS4A1: { 3: [.9, 1] } };
-    var x0 = 58, y0 = 18, cw = 25, rh = 34, r = rng(11), GREY = [211, 211, 211], BLUE = [0, 0, 255];
-    var s = '<symbol id="seudot" viewBox="0 0 400 610"><rect width="400" height="610" fill="#fff"/><g ' + FONT + ' fill="#000">';
-    G.forEach(function (g, i) { s += '<text x="' + (x0 - 7) + '" y="' + (y0 + i * rh + rh / 2 + 3.5) + '" font-size="10" text-anchor="end">' + g + '</text>'; });
-    for (var c = 0; c < 9; c++) s += '<text x="' + (x0 + c * cw + cw / 2) + '" y="' + (y0 + 16 * rh + 15) + '" font-size="10" text-anchor="middle">' + c + '</text>';
-    s += '<text x="' + (x0 + 4.5 * cw) + '" y="' + (y0 + 16 * rh + 34) + '" font-size="11" text-anchor="middle">Cluster</text>';
-    var lx = x0 + 9 * cw + 20;
-    s += '<text x="' + lx + '" y="44" font-size="10">Average</text><text x="' + lx + '" y="56" font-size="10">Expression</text>';
-    s += '<text x="' + (lx + 18) + '" y="71" font-size="9">2</text><text x="' + (lx + 18) + '" y="101" font-size="9">1</text><text x="' + (lx + 18) + '" y="131" font-size="9">0</text><text x="' + (lx + 18) + '" y="161" font-size="9">-1</text>';
-    s += '<text x="' + lx + '" y="196" font-size="10">Percent</text><text x="' + lx + '" y="208" font-size="10">Expressed</text></g>';
+    var x0 = 44, y0 = 8, cw = 16, rh = 21, gw = 9 * cw, gh = 16 * rh, lx = x0 + gw + 14, r = rng(11), GREY = [211, 211, 211], BLUE = [0, 0, 255];
+    var s = '<symbol id="seudot" viewBox="0 0 256 384"><rect width="256" height="384" fill="#fff"/><g ' + FONT + ' fill="#000">';
+    G.forEach(function (g, i) { s += '<text x="' + (x0 - 5) + '" y="' + (y0 + i * rh + rh / 2 + 3) + '" font-size="8.5" text-anchor="end">' + g + '</text>'; });
+    for (var c = 0; c < 9; c++) s += '<text x="' + (x0 + c * cw + cw / 2) + '" y="' + (y0 + gh + 13) + '" font-size="8.5" text-anchor="middle">' + c + '</text>';
+    s += '<text x="' + (x0 + gw / 2) + '" y="' + (y0 + gh + 29) + '" font-size="9.5" text-anchor="middle">Cluster</text>';
+    s += '<text x="' + lx + '" y="34" font-size="8">Average</text><text x="' + lx + '" y="44" font-size="8">Expression</text>';
+    s += '<text x="' + (lx + 14) + '" y="56" font-size="7.5">2</text><text x="' + (lx + 14) + '" y="74" font-size="7.5">1</text><text x="' + (lx + 14) + '" y="92" font-size="7.5">0</text><text x="' + (lx + 14) + '" y="110" font-size="7.5">-1</text>';
+    s += '<text x="' + lx + '" y="136" font-size="8">Percent</text><text x="' + lx + '" y="146" font-size="8">Expressed</text></g>';
     G.forEach(function (g, i) {
       for (var c = 0; c < 9; c++) {
         var v = (HI[g] && HI[g][c]) || [0.02 + r() * 0.14, 0.04 + r() * 0.12];
         if (v[0] < 0.045) continue;
-        s += '<circle cx="' + (x0 + c * cw + cw / 2) + '" cy="' + (y0 + i * rh + rh / 2) + '" r="' + (0.6 + v[0] * 8.4).toFixed(1) + '" fill="' + lerp([GREY, BLUE], v[1]) + '"/>';
+        s += '<circle cx="' + (x0 + c * cw + cw / 2) + '" cy="' + (y0 + i * rh + rh / 2) + '" r="' + (0.5 + v[0] * 6.6).toFixed(1) + '" fill="' + lerp([GREY, BLUE], v[1]) + '"/>';
       }
     });
-    s += '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + 16 * rh) + 'H' + (x0 + 9 * cw) + '" fill="none" stroke="#000" stroke-width="1"/>';
+    s += '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + gh) + 'H' + (x0 + gw) + '" fill="none" stroke="#000" stroke-width="1"/>';
     s += '<defs><linearGradient id="seug" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="rgb(211,211,211)"/><stop offset="1" stop-color="rgb(0,0,255)"/></linearGradient></defs>';
-    s += '<rect x="' + lx + '" y="64" width="11" height="100" fill="url(#seug)"/>';
+    s += '<rect x="' + lx + '" y="50" width="9" height="64" fill="url(#seug)"/>';
     [25, 50, 75, 100].forEach(function (p, k) {
-      var cy = 226 + k * 22;
-      s += '<circle cx="' + (lx + 6) + '" cy="' + cy + '" r="' + (0.6 + p / 100 * 8.4).toFixed(1) + '" fill="#000"/><text x="' + (lx + 22) + '" y="' + (cy + 3.5) + '" font-size="9" ' + FONT + '>' + p + '</text>';
+      var cy = 160 + k * 17;
+      s += '<circle cx="' + (lx + 5) + '" cy="' + cy + '" r="' + (0.5 + p / 100 * 6.6).toFixed(1) + '" fill="#000"/><text x="' + (lx + 17) + '" y="' + (cy + 3) + '" font-size="7.5" ' + FONT + '>' + p + '</text>';
     });
+    return s + '</symbol>';
+  }
+  // Scanpy's UMAP coloured by Leiden cluster, one panel.
+  function umapLeid() {
+    var s = '<symbol id="umapleid" viewBox="0 0 330 240"><rect width="330" height="240" fill="#fff"/><g ' + FONT + ' fill="#000">';
+    s += '<text x="145" y="13" font-size="10" text-anchor="middle">leiden</text><text x="145" y="232" font-size="7.5" text-anchor="middle">UMAP1</text>';
+    s += '<text transform="translate(16 116) rotate(-90)" font-size="7.5" text-anchor="middle">UMAP2</text></g>';
+    s += panel(30, 230, 196, function (p) { return TAB10[p[2]]; });
+    s += '<rect x="30" y="18" width="230" height="196" fill="none" stroke="#000" stroke-width=".8"/>';
+    for (var k = 0; k < 7; k++) s += '<circle cx="274" cy="' + (66 + k * 15) + '" r="3.4" fill="' + TAB10[k] + '"/><text x="283" y="' + (69 + k * 15) + '" font-size="9" ' + FONT + '>' + k + '</text>';
     return s + '</symbol>';
   }
   function fScatter() {
@@ -992,10 +747,12 @@
     return s + '<path d="M34 24V192H290" fill="none" stroke="#000" stroke-width="1"/></symbol>';
   }
 
-  /* ---------- Juanjose's design (his picture, 2026-11-28) ---------- */
-  var LW = 372, RW = 372;
+  /* ---------- Juanjose's design, with his answers (2026-11-28) ----------
+     Two thirds of a 14-inch MacBook Pro's screen (1512 × 982 points): 1008 × 655, in columns 2 : 5 : 3. */
+  var LW = 202, RW = 302;
   var LTABS = [['folder', 'Files'], ['outline', 'Variables'], ['git.branch', 'Git'], ['cpu', 'Kernels'], ['package', 'Packages']];
   var RTABS = [['chat', 'AI'], ['chart', 'Plots'], ['eye', 'Viewer'], ['help', 'Help']];
+  // Icon tabs, grouped at the top of a side column; dots[i] marks a tab whose pane needs you while hidden.
   function itabs(list, on, dots) {
     return '<div class="itabs">' + list.map(function (t, i) {
       return '<span class="itab' + (i === on ? ' on' : '') + '" title="' + t[1] + '">' + ic(t[0], 's16') + (dots && dots[i] ? '<span class="bdot"></span>' : '') + '</span>';
@@ -1014,135 +771,133 @@
       '<span class="flex"></span>' + cb('welcome') + CAPGRP + '<span class="cgrp">' + cb('search') + cb('menu') + '</span></div>';
   }
   var JFILES = [{ d: 1, i: 'data', n: 'data' }, { d: 1, i: 'notebooks', n: 'notebooks' }, { d: 1, open: 1, i: 'results', n: 'results' }, { d: 1, c: 1, i: 'figures', n: 'figures' },
-    { d: 1, open: 1, i: 'scripts', n: 'scripts' }, { c: 1, i: 'rscript', n: '02_markers.R', sz: '1.1 KB', on: 1 }, { i: 'readme', n: 'README.md', sz: '3.7 KB' }];
+    { d: 1, open: 1, i: 'scripts', n: 'scripts' }, { c: 1, i: 'rscript', n: '02_markers.R', on: 1 }, { i: 'readme', n: 'README.md' }];
   function jfrow(f) {
-    return '<div class="fr' + (f.c ? ' c' : '') + (f.on ? ' sel' : '') + '">' + (f.d ? ic(f.open ? 'chevron.down' : 'chevron.right', 's12 fa') : '<span class="sp12"></span>') + fi(f.i) + '<span class="ell">' + f.n + '</span>' + (f.sz ? '<span class="sz num">' + f.sz + '</span>' : '') + '</div>';
+    return '<div class="fr' + (f.c ? ' c' : '') + (f.on ? ' sel' : '') + '">' + (f.d ? ic(f.open ? 'chevron.down' : 'chevron.right', 's12 fa') : '<span class="sp12"></span>') + fi(f.i) + '<span class="ell">' + f.n + '</span></div>';
   }
   var JFILEROWS = '<div style="padding-top:6px;flex:none">' + JFILES.map(jfrow).join('') + '</div>';
-  function jumpJ(segs, tools) {
-    return '<div class="jump2">' + segs.map(function (s, i) {
-      return (i ? '<span class="chv">' + ic('chevron.right', 's10') + '</span>' : '') + '<span class="seg' + (i === segs.length - 1 ? ' last' : '') + '">' + (s[0].charAt(0) === '!' ? ic(s[0].slice(1), 's12') : fi(s[0], 's12')) + '<span>' + s[1] + '</span>' + (i === segs.length - 1 && s[2] ? ic('chevron.down', 's10 mu') : '') + '</span>';
-    }).join('') + '<span class="flex"></span>' + (tools || '') + '</div>';
+  // Variables at 202 points: the name and type; the summary takes what is left.
+  var VARSN = [['adata', 'AnnData', '2,638 × 13,656', 'chevron.down'], ['X', 'csr_matrix', '2,638 × 13,656', '', 1], ['obs', 'DataFrame', '2,638 × 5', 'chevron.right', 1],
+    ['var', 'DataFrame', '13,656 × 11', 'chevron.right', 1], ['obsm', 'AxisArrays', 'X_pca, X_umap', 'chevron.right', 1], ['varm', 'AxisArrays', 'PCs', 'chevron.right', 1],
+    ['obsp', 'PairwiseArrays', 'distances, connectivities', 'chevron.right', 1], ['layers', 'Layers', 'counts', 'chevron.right', 1], ['uns', 'OrderedDict', '10 items', 'chevron.right', 1],
+    ['names', 'list', '7 items', '']];
+  function varsN() {
+    return '<div class="filter"><span class="fld">' + ic('filter', 's12') + 'Filter</span>' + ib('data.import') + ib('refresh') + '</div>' + VARSN.map(function (v) {
+      return '<div class="vr' + (v[4] ? ' c' : '') + '">' + (v[3] ? ic(v[3], 's12 fa') : '<span class="sp12"></span>') + '<b>' + v[0] + '</b><span class="t">' + v[1] + '</span><span class="s ell">' + v[2] + '</span></div>';
+    }).join('');
   }
-  var JTOOLS = ib('history') + ib('outline') + '<span class="vd"></span>' + ib('editor.wrap');
-  var JSEG_R = [['project', 'sandhill-sample'], ['scripts', 'scripts'], ['rscript', '02_markers.R']];
   function kp(mark, name, d) { return '<span class="kpick">' + fi(mark, 's12') + '<span class="ell">' + name + '</span>' + dot(d) + ic('chevron.down', 's12 mu') + '</span>'; }
-  function runRow(o) {
-    return '<div class="runrow"><span class="l"><span class="tl2">' + ic('run') + o.run + '</span></span><span class="c">' + kp(o.mark, o.kernel, o.dot) + '</span>' +
-      '<span class="r"><span class="tl2' + (o.saved ? ' fa' : '') + '">' + ic('doc.save') + 'Save</span></span></div>';
+  // The editor's one bar (question 325): the path below the project (folders by name, the file with its icon; the
+  // file's chevron lists its cells, headings or functions), then Run, the kernel and Save, then file history, the
+  // outline and wrap. With room, all of it shows; at 504 points the three wait under ⋯ and Save shows as its icon.
+  function bar(o) {
+    var path = o.folders.map(function (f) {
+      return '<span class="seg' + (f === '…' ? ' fold' : '') + '"><span>' + f + '</span></span><span class="chv">' + ic('chevron.right', 's10') + '</span>';
+    }).join('') + '<span class="seg file">' + fi(o.icon, 's12') + '<span class="nm">' + o.file + '</span>' + ic('chevron.down', 's10 mu') + '</span>';
+    var end = o.room ? '<span class="tl2' + (o.saved ? ' fa' : '') + '">' + ic('doc.save') + 'Save</span><span class="vd"></span>' + ib('history') + ib('outline') + ib('editor.wrap')
+      : ib('doc.save', o.saved ? 'fa' : '') + ib('more');
+    return '<div class="jump2">' + path + '<span class="flex"></span><span class="tl2">' + ic('run') + o.run + '</span>' + kp(o.mark, o.kernel, o.dot) + end + '</div>';
   }
-  var RUN_R = { run: 'Run', mark: 'rlang', kernel: 'R 4.6.2 · Ark', dot: 'ok', saved: true };
+  var BAR_R = { folders: ['scripts'], icon: 'rscript', file: '02_markers.R', run: 'Run', mark: 'rlang', kernel: 'R 4.6.2 · Ark', dot: 'ok', saved: true };
+  // Seurat's markers, wrapped for an editor 504 points wide (about 53 characters).
   var RCODE = [
     '<span class="fn">library</span>(Seurat)',
     '<span class="fn">library</span>(ggplot2)',
     '',
     'pbmc &lt;- <span class="fn">readRDS</span>(<span class="s">"results/pbmc3k_clustered.rds"</span>)',
     '',
-    '<span class="cm"># Markers for every cluster, against all other cells</span>',
+    '<span class="cm"># Markers for each cluster against the rest</span>',
     'markers &lt;- <span class="fn">FindAllMarkers</span>(pbmc, <span class="ar">only.pos</span> = <span class="k">TRUE</span>,',
-    '                          <span class="ar">min.pct</span> = <span class="n">0.25</span>, <span class="ar">logfc.threshold</span> = <span class="n">0.25</span>)',
-    '<span class="fn">write.csv</span>(markers, <span class="s">"results/markers.csv"</span>, <span class="ar">row.names</span> = <span class="k">FALSE</span>)',
+    '                          <span class="ar">min.pct</span> = <span class="n">0.25</span>,',
+    '                          <span class="ar">logfc.threshold</span> = <span class="n">0.25</span>)',
     '',
-    '<span class="cm"># The usual PBMC markers: one dot per gene and cluster</span>',
-    'features &lt;- <span class="fn">c</span>(<span class="s">"MS4A1"</span>, <span class="s">"CD79A"</span>, <span class="s">"CCR7"</span>, <span class="s">"IL7R"</span>, <span class="s">"S100A4"</span>, <span class="s">"CD8A"</span>,',
-    '              <span class="s">"GZMK"</span>, <span class="s">"GNLY"</span>, <span class="s">"NKG7"</span>, <span class="s">"CD14"</span>, <span class="s">"LYZ"</span>, <span class="s">"FCGR3A"</span>,',
+    '<span class="cm"># The usual PBMC markers, one dot per cluster</span>',
+    'features &lt;- <span class="fn">c</span>(<span class="s">"MS4A1"</span>, <span class="s">"CD79A"</span>, <span class="s">"CCR7"</span>, <span class="s">"IL7R"</span>,',
+    '              <span class="s">"S100A4"</span>, <span class="s">"CD8A"</span>, <span class="s">"GZMK"</span>, <span class="s">"GNLY"</span>,',
+    '              <span class="s">"NKG7"</span>, <span class="s">"CD14"</span>, <span class="s">"LYZ"</span>, <span class="s">"FCGR3A"</span>,',
     '              <span class="s">"MS4A7"</span>, <span class="s">"FCER1A"</span>, <span class="s">"CST3"</span>, <span class="s">"PPBP"</span>)',
     '<span class="fn">DotPlot</span>(pbmc, <span class="ar">features</span> = features) +',
     '  <span class="fn">coord_flip</span>()',
     '',
-    '<span class="fn">ggsave</span>(<span class="s">"results/figures/markers_dotplot.pdf"</span>, <span class="ar">width</span> = <span class="n">6</span>, <span class="ar">height</span> = <span class="n">7</span>)'];
+    '<span class="fn">ggsave</span>(<span class="s">"results/figures/markers_dotplot.pdf"</span>,',
+    '       <span class="ar">width</span> = <span class="n">6</span>, <span class="ar">height</span> = <span class="n">7</span>)'];
   function codeView(lines, total, cur) {
     var out = '';
     for (var i = 0; i < total; i++) out += '<div class="ln2' + (i === cur ? ' cur' : '') + '"><span class="no">' + (i + 1) + '</span><span class="tx2">' + (lines[i] || '') + '</span></div>';
     return '<div class="code">' + out + '</div>';
   }
   var PR = '<span class="mu">&gt;</span> ', PC = '<span class="mu">+</span> ';
-  var RCON = ['Calculating cluster 5', 'Calculating cluster 6', 'Calculating cluster 7', 'Calculating cluster 8',
-    PR + '<span class="fn">nrow</span>(markers)', '[1] 4826',
-    PR + '<span class="fn">DotPlot</span>(pbmc, <span class="ar">features</span> = features) +', PC + '  <span class="fn">coord_flip</span>()',
-    PR + '<span class="fn">ggsave</span>(<span class="s">"results/figures/markers_dotplot.pdf"</span>, <span class="ar">width</span> = <span class="n">6</span>, <span class="ar">height</span> = <span class="n">7</span>)'].join('\n');
-  // The Console panel: its header (the name, or tabs), the fold button, then the output and the input box.
+  var RCON = ['Calculating cluster 7', 'Calculating cluster 8', PR + '<span class="fn">nrow</span>(markers)', '[1] 4826',
+    PR + '<span class="fn">DotPlot</span>(pbmc, <span class="ar">features</span> = features) +', PC + '  <span class="fn">coord_flip</span>()'].join('\n');
+  // The Console panel (question 323): Console, Terminal and Jobs as tabs, the Console's kernel and tools, the fold button.
   function consolePanel(o) {
-    var head = '<div class="chead">' + (o.tabs ? track(o.tabs, o.tabs[0]) : '<span class="ctitle">Console</span>') + '<span class="flex"></span>' + (o.tools || '') +
-      '<span class="ib">' + ic('chevron.down', o.folded ? 's12 rot' : 's12') + '</span></div>';
+    var head = '<div class="chead">' + track(['Console', 'Terminal', 'Jobs'], 'Console') + '<span class="flex"></span>' + kp(o.mark, o.kernel, o.dot) +
+      ib('refresh') + ib('power') + ib('interrupt') + ib('more') + '<span class="ib">' + ic('chevron.down', o.folded ? 's12 rot' : 's12') + '</span></div>';
     if (o.folded) return '<div class="cpanel folded">' + head + '</div>';
-    return '<div class="cpanel" style="height:' + o.h + 'px">' + head + '<div class="cbody">' + o.body + '</div><div class="cin"><span class="mu">' + (o.prompt || '&gt;') + '</span></div></div>';
+    return '<div class="cpanel" style="height:' + o.h + 'px">' + head + '<div class="cbody">' + o.body + '</div><div class="cin"><span class="mu">&gt;</span></div></div>';
   }
-  function consoleTools(name, d) { return kp(name.indexOf('R ') === 0 ? 'rlang' : 'py', name, d) + ib('refresh') + ib('power') + ib('interrupt') + ib('more'); }
+  // Plots: the current plot in a card (zoom, fill, pop-out; its size and Export under it), the earlier plots as softer thumbnails.
   function plotsBody() {
-    var card = '<div class="pcard"><div class="ptools">' + ib('zoom') + ib('pane.maximize') + ib('window.pop-out') + '</div><div class="pimg">' + useFig('seudot', 400, 610, 'width:330px') + '</div></div>';
-    var thumbs = '<div class="pthumbs"><span class="pth on">' + useFig('seudot', 400, 610, 'height:66px') + '</span><span class="pth">' + useFig('fscatter', 300, 220, 'width:88px') + '</span><span class="pth">' + useFig('umapclu', 330, 240, 'width:88px') + '</span></div>';
+    var card = '<div class="pcard"><div class="ptools">' + ib('zoom') + ib('pane.maximize') + ib('window.pop-out') + '</div><div class="pimg">' + useFig('seudot', 256, 384, 'width:256px') + '</div>' +
+      '<div class="pfoot"><span class="num">6 × 7 in</span><span class="flex"></span><span class="tl2">' + ic('share', 's12') + 'Export</span></div></div>';
+    var thumbs = '<div class="pthumbs"><span class="pth on">' + useFig('seudot', 256, 384, 'height:56px') + '</span><span class="pth">' + useFig('fscatter', 300, 220, 'width:74px') + '</span><span class="pth">' + useFig('umapclu', 330, 240, 'width:74px') + '</span></div>';
     return card + thumbs;
+  }
+  // The notebook at 504 points, its code wrapped by hand, scrolled to the running cell.
+  var N7 = 'sc.pl.umap(adata, <span class="ar">color</span>=<span class="s">\'leiden\'</span>)';
+  var N8 = '<span class="k">import</span> pandas <span class="k">as</span> pd\n' +
+    'sc.tl.rank_genes_groups(adata, <span class="s">\'leiden\'</span>,\n' +
+    '                        <span class="ar">method</span>=<span class="s">\'wilcoxon\'</span>)\n' +
+    'top = adata.uns[<span class="s">\'rank_genes_groups\'</span>][<span class="s">\'names\'</span>]\n' +
+    'pd.<span class="fn">DataFrame</span>(top).head(<span class="n">5</span>)';
+  var N9 = 'names = [<span class="s">\'CD4 T\'</span>, <span class="s">\'CD8 T\'</span>, <span class="s">\'B\'</span>, <span class="s">\'CD14 Mono\'</span>,\n' +
+    '         <span class="s">\'NK\'</span>, <span class="s">\'FCGR3A Mono\'</span>, <span class="s">\'Platelets\'</span>]\n' +
+    'leiden = adata.obs[<span class="s">\'leiden\'</span>]\n' +
+    'adata.obs[<span class="s">\'cell_type\'</span>] = (\n' +
+    '    leiden.cat.rename_categories(names))\n' +
+    'sc.pl.umap(adata, <span class="ar">color</span>=<span class="s">\'cell_type\'</span>)';
+  function notebookN() {
+    return '<div class="nb end narrow"><div class="cell">' + N7 + '</div><div class="out"><div class="runl">#7  Output [6]  2s</div>' + useFig('umapleid', 330, 240, 'width:330px') + '</div>' +
+      '<div class="cell">' + N8 + '</div><div class="out"><div class="runl">#8  Output [7]  12s</div>' + markerTable(5) + '</div>' +
+      '<div class="cell">' + N9 + '</div><div class="out"><div class="runl"><span class="spin" style="vertical-align:-2px;margin-right:6px"></span>#9  Running  8s</div></div></div>';
+  }
+  function convN() {
+    return '<div class="me">Name the clusters from the marker table, then label the UMAP with them.</div><div class="refs">01_pbmc3k.ipynb · cell 8</div>' +
+      '<div class="wk">Worked for 1m 12s' + ic('chevron.right', 's12') + '</div>' +
+      '<p>The markers in cell 8 point to CD4 T cells, CD8 T cells, B cells, CD14 monocytes, NK cells, FCGR3A monocytes and platelets: clusters 0 to 6.</p>' +
+      '<p>Cell 9 stores them in <span class="icode">adata.obs[\'cell_type\']</span> and draws the UMAP with the names.</p>' +
+      '<div class="made"><div class="mhead"><span>1 file changed</span><span class="btn">Review</span></div><div class="frow">' + fi('notebook') + '<b class="ell">01_pbmc3k.ipynb</b><span class="add">+6</span></div></div>' +
+      '<div class="acts">' + ib('edit.copy') + ib('edit.compose') + '<span class="tm num">14:22</span></div><div class="chips"><span class="pl">Check CD8 against NK markers</span></div>';
   }
   function subhead(title) { return '<div class="subhead"><span class="ttl">' + title + '</span><span class="flex"></span>' + ib('add') + ib('history') + '</div>'; }
   function leftCol(on, body) { return '<div class="jcol side l" style="width:' + LW + 'px">' + itabs(LTABS, on) + body + '</div>'; }
   function rightCol(on, body, dots) { return '<div class="jcol side r" style="width:' + RW + 'px">' + itabs(RTABS, on, dots) + body + '</div>'; }
-  function winJ(tb, left, mid, right) { return '<div class="mk win jd" data-w="1512">' + tb + '<div class="jcols">' + left + '<div class="jcol mid">' + mid + '</div>' + right + '</div></div>'; }
+  function winJ(tb, left, mid, right) { return '<div class="mk win jd" data-w="1008">' + tb + '<div class="jcols">' + left + '<div class="jcol mid">' + mid + '</div>' + right + '</div></div>'; }
 
   function view1() {
-    var mid = jumpJ(JSEG_R, JTOOLS) + runRow(RUN_R) + codeView(RCODE, 26, 15) + consolePanel({ body: RCON, h: 315 });
-    return winJ(tbJ({ project: 'sandhill-sample', tabs: [['rscript', '02_markers.R', 1], ['notebook', '01_pbmc3k_scanpy.ipynb', 0]] }),
-      leftCol(0, JFILEROWS), mid, rightCol(1, plotsBody()));
+    var mid = bar(BAR_R) + codeView(RCODE, 20, 16) + consolePanel({ mark: 'rlang', kernel: 'R 4.6.2 · Ark', dot: 'ok', body: RCON, h: 207 });
+    return winJ(tbJ({ project: 'sandhill-sample', tabs: [['rscript', '02_markers.R', 1], ['notebook', '01_pbmc3k.ipynb', 0]] }),
+      leftCol(0, JFILEROWS), mid, rightCol(1, plotsBody(), [1]));
   }
-  var C9 = 'names = [<span class="s">\'CD4 T\'</span>, <span class="s">\'CD8 T\'</span>, <span class="s">\'B\'</span>, <span class="s">\'CD14 Mono\'</span>, <span class="s">\'NK\'</span>, <span class="s">\'FCGR3A Mono\'</span>, <span class="s">\'Platelets\'</span>]\n' +
-    'adata.obs[<span class="s">\'cell_type\'</span>] = adata.obs[<span class="s">\'leiden\'</span>].cat.rename_categories(names)\n' +
-    'sc.pl.umap(adata, <span class="ar">color</span>=<span class="s">\'cell_type\'</span>)';
-  var CELL9 = '<div class="cell">' + C9 + '</div><div class="out"><div class="runl"><span class="spin" style="vertical-align:-2px;margin-right:6px"></span>#9  Running  8s</div></div>';
   function view2() {
-    var mid = jumpJ([['project', 'sandhill-sample'], ['notebooks', 'notebooks'], ['notebook', '01_pbmc3k_scanpy.ipynb'], ['!outline', 'Cell 8', 1]], JTOOLS) +
-      runRow({ run: 'Run All', mark: 'py', kernel: KNAME, dot: 'busy' }) + notebook(766, 818).slice(0, -6) + CELL9 + '</div>' + consolePanel({ tabs: ['Console', 'Terminal', 'Jobs'], folded: true });
-    var ai = subhead('Name the PBMC clusters') + '<div class="ai"><div class="tx">' + conv() + '</div>' + box() + ALLOW + '</div>';
-    return winJ(tbJ({ project: 'sandhill-sample', tabs: [['rscript', '02_markers.R', 0], ['notebook', '01_pbmc3k_scanpy.ipynb', 1]] }),
-      leftCol(1, varsBody(true)), mid, rightCol(0, ai));
+    var mid = bar({ folders: ['…'], icon: 'notebook', file: '01_pbmc3k.ipynb', run: 'Run All', mark: 'py', kernel: 'Python 3.12', dot: 'busy' }) +
+      notebookN() + consolePanel({ mark: 'py', kernel: 'Python 3.12', dot: 'busy', folded: true });
+    var ai = subhead('Name the PBMC clusters') + '<div class="ai"><div class="tx end">' + convN() + '</div>' + box(false, 'File') + ALLOW + '</div>';
+    return winJ(tbJ({ project: 'sandhill-sample', tabs: [['rscript', '02_markers.R', 0], ['notebook', '01_pbmc3k.ipynb', 1]] }),
+      leftCol(1, varsN()), mid, rightCol(0, ai));
   }
   function view3() {
-    var mid = guide() + consolePanel({ tabs: ['Console', 'Terminal', 'Jobs'], folded: true });
-    var ai = subhead('Low-quality clusters') + '<div class="ai"><div class="tx">' + convGuided() + '</div>' + box(true) + ALLOW + '</div>';
+    var mid = guide() + consolePanel({ mark: 'rlang', kernel: 'R 4.6.2 · Ark', dot: 'ok', folded: true });
+    var ai = subhead('Low-quality clusters') + '<div class="ai"><div class="tx">' + convGuided() + '</div>' + box(true, 'File') + ALLOW + '</div>';
     return winJ(tbJ({ side: 'off', project: 'pbmc-3-samples', tabs: [['!skill', 'Guide', 1, 1], ['table', 'samples.tsv', 0]] }), '', mid, rightCol(0, ai));
   }
-
-  /* ---------- Pieces for the questions ---------- */
-  var VSHORT = VARS.slice(0, 5).map(vrow).join('');
-  var VFILTER = '<div class="filter"><span class="fld v">adata</span>' + ib('data.import') + ib('refresh') + '</div>';
-  function slice(inner, w) { return '<div class="mk piece slice"' + (w ? ' style="width:' + w + 'px"' : '') + '>' + inner + '</div>'; }
-  function q22a() { return slice('<div class="jcol side" style="width:372px">' + itabs(LTABS, 1) + VFILTER + VSHORT + '<div style="height:8px"></div></div>'); }
-  function q22b() { return slice('<div class="jcol side" style="width:372px">' + itabs([['chat', 'AI'], ['chart', 'Plots'], ['outline', 'Variables'], ['eye', 'Viewer'], ['help', 'Help']], 2) + VFILTER + VSHORT + '<div style="height:8px"></div></div>'); }
-  function q22c() { return slice('<div class="cpanel" style="width:520px;border-top:0"><div class="chead" style="border-bottom:1px solid var(--hair)">' + track(['Console', 'Variables'], 'Variables') + '<span class="flex"></span><span class="ib">' + ic('chevron.down', 's12') + '</span></div>' + VFILTER + VSHORT + '<div style="height:8px"></div></div>'); }
-  function q23a() {
-    return slice('<div class="cpanel" style="width:560px;border-top:0">' + '<div class="chead" style="border-bottom:1px solid var(--hair)">' + track(['Console', 'Terminal', 'Jobs'], 'Console') + '<span class="flex"></span>' + consoleTools('R 4.6.2 · Ark', 'ok') + '<span class="ib">' + ic('chevron.down', 's12') + '</span></div>' +
-      '<div class="cbody" style="flex:none;padding-bottom:8px">' + PR + '<span class="fn">nrow</span>(markers)\n[1] 4826</div></div>');
-  }
-  function q23b() {
-    return slice('<div class="tb31 tbj" style="padding-left:10px">' + ftab(['rscript', '02_markers.R', 1]) + ftab(['!terminal', 'Terminal', 0]) + cb('add') + '</div>' +
-      '<div class="jcol side" style="width:430px;border-top:1px solid var(--hair)">' + itabs(LTABS.concat([['doc.log', 'Jobs']]), 0) + '<div style="height:10px"></div></div>', 430);
-  }
-  function q23c() { return slice('<div class="jcol side" style="width:430px">' + itabs(RTABS.concat([['terminal', 'Terminal'], ['doc.log', 'Jobs']]), 0) + '<div style="height:10px"></div></div>'); }
-  function q24(i, list) { return slice('<div class="jcol side" style="width:372px">' + itabs(list || RTABS, i, i === 0 ? [1] : null) + '</div>'); }
-  function q25a() { return slice('<div class="jcol mid" style="width:766px">' + jumpJ(JSEG_R, JTOOLS) + runRow(RUN_R) + codeView(RCODE, 2) + '</div>'); }
-  function q25b() {
-    var tools = '<span class="tl2">' + ic('run') + 'Run</span>' + kp('rlang', 'R 4.6.2 · Ark', 'ok') + '<span class="tl2 fa">' + ic('doc.save') + 'Save</span><span class="vd"></span>' + JTOOLS;
-    return slice('<div class="jcol mid" style="width:766px">' + jumpJ(JSEG_R, tools) + codeView(RCODE, 2) + '</div>');
-  }
-  // The whole window at a quarter of its size: the title bar, the three columns and the Console.
-  function mapJ(lw, rw) {
-    var S2 = 356 / 1512, mw = 1512 - lw - rw - 2;
-    var px = function (v) { return (v * S2).toFixed(1) + 'px'; };
-    var col = function (x, w, cls, a, b) { return '<div class="a' + cls + '" style="left:' + px(x) + ';top:' + px(31) + ';width:' + px(w) + ';height:' + px(914) + '"><span class="lb">' + a + '</span><span class="lb">' + b + '</span></div>'; };
-    return '<div class="mk map"><span class="lt" style="left:4px;top:2px"><i></i><i></i><i></i></span><span class="tbk" style="left:24px;top:1px;width:64px"></span><span class="tbk" style="left:300px;top:1px;width:48px"></span>' +
-      col(0, lw, '', 'Files', lw + ' pt') + '<div class="a ed" style="left:' + px(lw + 1) + ';top:' + px(31) + ';width:' + px(mw) + ';height:' + px(599) + '"><span class="lb">Editor</span><span class="lb">' + mw + ' pt</span></div>' +
-      '<div class="a bt" style="left:' + px(lw + 1) + ';top:' + px(631) + ';width:' + px(mw) + ';height:' + px(314) + '"><span class="lb">Console</span></div>' +
-      col(lw + mw + 2, rw, '', 'AI · Plots', rw + ' pt') + '</div>';
-  }
-  function q27a() { return slice('<div class="tb31 tbj">' + LIGHTS31 + cb('layout.left.on', 'on') + '<span class="capx">' + ic('device.mac') + '<span>This Mac</span>' + dot('ok') + '</span></div>', 300); }
-  function q27b() { return slice('<div class="tb31 tbj" style="padding-left:10px">' + cb('welcome') + CAPGRP + '<span class="cgrp">' + cb('search') + cb('menu') + '</span></div>', 210); }
+  // The bar with room and at 504 points, as slices of the window.
+  function slice(inner) { return '<div class="mk piece slice">' + inner + '</div>'; }
+  function barRoom() { return slice('<div class="jcol mid" style="width:854px">' + bar(Object.assign({ room: 1 }, BAR_R)) + codeView(RCODE, 2) + '</div>'); }
+  function barShort() { return slice('<div class="jcol mid" style="width:504px">' + bar(BAR_R) + codeView(RCODE, 2) + '</div>'); }
 
   /* ---------- Fill the page ---------- */
-  var DRAW = { v1: view1, v2: view2, v3: view3, today: winToday,
-    q22a: q22a, q22b: q22b, q22c: q22c, q23a: q23a, q23b: q23b, q23c: q23c,
-    q24ai: function () { return q24(0); }, q24plots: function () { return q24(1); }, q24viewer: function () { return q24(2); }, q24help: function () { return q24(3); },
-    q24outline: function () { return q24(4, RTABS.concat([['outline', 'Outline']])); },
-    q25a: q25a, q25b: q25b, q26a: function () { return mapJ(372, 372); }, q26b: function () { return mapJ(302, 302); }, q26c: function () { return mapJ(260, 340); },
-    q27a: q27a, q27b: q27b };
+  var DRAW = { v1: view1, v2: view2, v3: view3, today: winToday, barroom: barRoom, barshort: barShort };
   document.querySelectorAll('[data-draw]').forEach(function (el) { var f = DRAW[el.getAttribute('data-draw')]; if (f) el.innerHTML = f(); });
 
   /* ---------- Fit or real size ---------- */
@@ -1153,7 +908,7 @@
       if (!band) return;
       var w = band.clientWidth;
       if (!w) return;
-      win.style.zoom = real ? '' : String(Math.min(1, (w - 8) / W));
+      win.style.zoom = real ? '' : String(Math.min(1, (w - 8) / +win.getAttribute('data-w')));
     });
   }
   var seg = document.getElementById('sizeseg');
