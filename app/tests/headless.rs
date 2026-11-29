@@ -421,28 +421,29 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_gone(console, long).unwrap();
     app.press("id:console-fold").unwrap();
     app.wait_for_within(console, long).unwrap();
-    // The title bar's right end: Home, the Console's and the right
-    // column's buttons in one capsule, then search and menu, three groups
-    // set apart by space (10 between groups, 2 within one), no theme
-    // button; the theme is in the menu (Juanjose, 2026-11-26, question 16;
-    // his design for the window, 2026-11-28).
+    // The title bar's right end: plain buttons, the Console's and the
+    // right column's, then search and menu, two groups set apart by space
+    // (10 between groups, 2 within one); no Home (the ☰ menu's Welcome)
+    // and no capsule (Juanjose, 2026-11-29), no theme button; the theme is
+    // in the menu (Juanjose, 2026-11-26, question 16).
     assert!(!app.screen().matches("id:theme").unwrap());
     assert!(!app.screen().matches("id:toggle-editor").unwrap());
+    assert!(!app.screen().matches("id:welcome").unwrap());
+    assert!(!app.screen().matches("id:layout-capsule").unwrap());
     let x = |screen: &nsh_testing::Screen, id: &str| {
         let b = screen.layout(&format!("id:{id}")).unwrap().unwrap().bounds;
         (b.origin.x.0, b.origin.x.0 + b.size.width.0)
     };
     let s = app.screen();
     let gaps: Vec<f32> = [
-        ("welcome", "layout-capsule"),
         ("toggle-console", "toggle-right"),
-        ("layout-capsule", "palette"),
+        ("toggle-right", "palette"),
         ("palette", "main-menu"),
     ]
     .iter()
     .map(|(a, b)| x(s, b).0 - x(s, a).1)
     .collect();
-    assert_eq!(gaps, [10.0, 2.0, 10.0, 2.0], "{gaps:?}");
+    assert_eq!(gaps, [2.0, 10.0, 2.0], "{gaps:?}");
     app.press("id:main-menu").unwrap();
     app.press("id:mm-appearance").unwrap();
     app.press("id:mm-appearance-dark").unwrap();
