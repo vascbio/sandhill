@@ -42,7 +42,7 @@ pub struct Guide {
     /// A guided project opened for the first time keeps the right column
     /// on Plots until an AI helper is ready, then on the AI, unless another
     /// tab is picked or the column hidden first (Juanjose, 2026-11-29,
-    /// question 390).
+    /// questions 390 and 394).
     pub agents_follow_ready: Signal<bool>,
     /// Whether the AI tab was last put in front while following (else
     /// Plots), so a change by hand can be told apart.

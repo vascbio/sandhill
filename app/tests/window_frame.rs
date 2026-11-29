@@ -514,7 +514,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_until("the panes saved", long, |_| {
         std::fs::read_to_string(home.join(".sandhill/app/gpui.json")).is_ok_and(|t| {
             t.contains("\"leftTab\":\"files\"")
-                && t.contains("\"version\":2")
+                && t.contains("\"version\":3")
                 && t.contains("\"middle\":\"top\"")
         })
     })

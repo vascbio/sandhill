@@ -826,7 +826,8 @@ fn start(wb: &Workbench) -> AnyElement {
 
 /// In a guided analysis with no agent signed in, how to sign in, and Open
 /// Agents on the window's device (Juanjose, 2026-11-29, question 390: the
-/// right column then opens on Plots, and this tab says it).
+/// right column then opens on Plots, and this tab says it; the words
+/// approved, question 392).
 fn sign_in_note(host: &str) -> View {
     let host = host.to_string();
     view()
@@ -853,10 +854,10 @@ fn last_active(c: &Conversation) -> i64 {
 }
 
 /// In Explore a Table and guided analyses, before the first message: who
-/// receives what, and Continue Without AI, which hides only this
-/// session's AI pane (docs/decisions/agents.md, Juanjose, 2026-11-19): the
-/// right column stays, on Plots, as with no agent signed in (question
-/// 390). Not while the tab says how to sign in.
+/// receives what, and Continue Without AI, which puts Plots in front and
+/// keeps the right column (Juanjose, 2026-11-29, question 393, replacing
+/// 2026-11-19's hidden AI pane; docs/decisions/agents.md). Not while the
+/// tab says how to sign in.
 fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
     wb.with_quick_untracked(|_| ())?;
     if wb.agents.needs_sign_in(&wb.host) {

@@ -541,7 +541,9 @@ fn accept(card: &mut QuickCard, pick: Option<(Option<&str>, &str)>) -> bool {
 impl super::Agents {
     /// A signed-in Codex or Claude helper is ready for an explored table or
     /// a guided analysis (`app/src/agents/quick.rs` `explore_ready`):
-    /// installed, not turned off, and its account signed in. Tracked.
+    /// installed, not turned off, and its account signed in. An account
+    /// never checked counts as signed out until checked (Juanjose,
+    /// 2026-11-29, question 395). Tracked.
     pub fn explore_ready(&self, host: &str) -> bool {
         let installed = self.installed.get();
         let accounts = self.accounts.get();
