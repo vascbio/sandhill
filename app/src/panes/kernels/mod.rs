@@ -1,14 +1,15 @@
 //! Kernels, as today's app has them:
 //!
-//! - **The Kernels tab** (`app/src/panes/machine.rs` `render_kernels`): the
-//!   project's running kernels, read every 5 s while the tab shows. Each
-//!   row names the kernel and what uses it ("· qc.ipynb, Console", or
+//! - **The running kernels** (`app/src/panes/machine.rs` `render_kernels`),
+//!   in the device capsule's menu since Juanjose moved the left column's
+//!   Kernels tab there (2026-11-29: "move the kernels tab in the left
+//!   column to the device capsule"): the device's running kernels, read
+//!   every 5 s while the menu shows. Each row names the kernel and what
+//!   uses it ("· qc.ipynb, Console", another open project by its name, or
 //!   "· unused"), a dot while it is busy, and a Shut down button that asks
 //!   in the row first. One that didn't stop asks Try again or Force stop.
-//!   "Shut down N unused sessions" ends the idle ones nothing uses, after
-//!   asking. A click on a row shows it in the Console. (Today's memory
-//!   column fills only while the device menu measures the machine, which
-//!   Sandhill's device menu doesn't do yet, so it isn't shown.)
+//!   "Shut down N unused sessions" ends the idle ones nothing open uses,
+//!   after asking. A click on a row shows it in its project's Console.
 //! - **The document's kernel list** (`app/src/panes/kernel_menu.rs`), under
 //!   the kernel capsule of a notebook or script: the installed kernels by
 //!   language (R, then Python), the chosen one ticked, each with why it is
@@ -29,14 +30,14 @@ use crate::icons::{icon, picture};
 use crate::look::{self, palette};
 use crate::panes::import::session_label;
 use crate::welcome::widgets::{Kind, Size, button};
-use crate::workbench::{Link, Session, Workbench};
+use crate::workbench::{Session, Workbench};
 
-/// How often the running kernels are read while the tab shows.
+/// How often the device's memory is looked at while the window is open.
 const POLL: Duration = Duration::from_secs(5);
 /// What `asking` holds while "Shut down the unused sessions" asks.
 const UNUSED: &str = "unused";
 
-/// The Kernels tab's and the kernel list's state, kept in the workbench.
+/// The running kernels' and the kernel list's state, kept in the workbench.
 #[derive(Clone)]
 pub struct Kernels {
     /// Every session the daemon knows, as last listed.
@@ -47,7 +48,6 @@ pub struct Kernels {
     pub failed: Signal<HashMap<String, String>>,
     /// The document's kernel list is open.
     pub menu: Signal<bool>,
-    watching: Signal<bool>,
     memory_watching: Signal<bool>,
 }
 
@@ -58,7 +58,6 @@ impl Kernels {
             asking: signal(None),
             failed: signal(HashMap::new()),
             menu: signal(false),
-            watching: signal(false),
             memory_watching: signal(false),
         }
     }
@@ -139,7 +138,7 @@ pub fn recommendation_reason(
     }
 }
 
-// ---- The Kernels tab ------------------------------------------------------
+// ---- The running kernels --------------------------------------------------
 
 /// Reads the daemon's sessions now.
 pub fn refresh(wb: &Workbench) {
@@ -160,26 +159,6 @@ pub fn refresh(wb: &Workbench) {
                 })
             });
             k.sessions.set(sessions);
-        }
-    });
-}
-
-/// Reads the sessions every few seconds while the Kernels tab shows.
-fn watch(wb: &Workbench) {
-    if wb.kernels_pane.watching.get_untracked() {
-        return;
-    }
-    wb.kernels_pane.watching.set(true);
-    let wb2 = wb.clone();
-    wb.task(async move {
-        loop {
-            let l = wb2.layout;
-            let shown = l.left_tab.get_untracked() == crate::layout::LeftTab::Kernels
-                && l.visible(crate::layout::Panel::Left);
-            if shown {
-                refresh(&wb2);
-            }
-            timer(POLL).await;
         }
     });
 }
@@ -281,8 +260,9 @@ fn project_sessions(wb: &Workbench) -> Vec<SessionInfo> {
     })
 }
 
-/// What uses a session: the open document, and the Console.
-fn used_by(wb: &Workbench, session: &str) -> Vec<String> {
+/// What in one project's window uses a session: its shown document, and
+/// its Console.
+fn used_in(wb: &Workbench, session: &str) -> Vec<String> {
     let mut names = Vec::new();
     if matches!(wb.session.get(), Session::Ready(ref s) if s == session)
         && let Some(nb) = wb.notebook.get()
@@ -298,6 +278,49 @@ fn used_by(wb: &Workbench, session: &str) -> Vec<String> {
         names.push("Console".into());
     }
     names
+}
+
+/// The other projects open on this window's device, in the order they
+/// opened.
+fn others_on_device(wb: &Workbench) -> Vec<(u64, Workbench)> {
+    let Some(shell) = crate::shell::Shell::current_shell() else {
+        return Vec::new();
+    };
+    let here = shell.id_of(wb);
+    shell
+        .entries
+        .get()
+        .into_iter()
+        .filter(|e| e.host == wb.host && Some(e.id) != here)
+        .filter_map(|e| shell.workbench(e.id).map(|w| (e.id, w)))
+        .collect()
+}
+
+/// What uses a session (the device menu lists the whole device's): this
+/// window's document and Console by name, another open project on the
+/// device by the project's name. Empty: nothing open uses it.
+pub(crate) fn used_by(wb: &Workbench, session: &str) -> Vec<String> {
+    let mut names = used_in(wb, session);
+    for (_, other) in others_on_device(wb) {
+        if !used_in(&other, session).is_empty()
+            && let Some(name) = other.project.with(|p| p.as_ref().map(|p| p.name.clone()))
+        {
+            names.push(name);
+        }
+    }
+    names
+}
+
+/// The open project a session belongs to, this window's first: where a
+/// press on its row shows it in the Console.
+fn owner(wb: &Workbench, s: &SessionInfo) -> Option<(Option<u64>, Workbench)> {
+    if s.project.is_some() && s.project == wb.project_path() {
+        return Some((None, wb.clone()));
+    }
+    others_on_device(wb)
+        .into_iter()
+        .find(|(_, w)| s.project.is_some() && s.project == w.project_path())
+        .map(|(id, w)| (Some(id), w))
 }
 
 /// Stops sessions for good; the document using one sees its kernel stop.
@@ -332,7 +355,7 @@ fn end_kernel(wb: &Workbench, id: String, force: bool) {
             wb2.notice.problem(if force {
                 format!("Force stop failed: {err:#}")
             } else {
-                "A kernel didn't stop when asked. It is still in Kernels: Try again, or Force stop."
+                "A kernel didn't stop when asked. It is still in the device menu: Try again, or Force stop."
                     .to_string()
             });
             k.failed.update(|f| {
@@ -391,12 +414,14 @@ fn ask_row(
         )
 }
 
-/// The Kernels tab's body.
-pub fn pane(wb: &Workbench) -> View {
-    watch(wb);
-    refresh(wb);
+/// The device's running kernels, in the device capsule's menu under its
+/// Kernels heading (everything the left column's Kernels tab had; Juanjose,
+/// 2026-11-29): this project's first, then the device's others, each a
+/// [`kernel_row`]; a long list scrolls, about six rows showing. "No kernels
+/// running" when there are none; after them, "Shut down N unused sessions"
+/// for the idle ones nothing open uses. `close` closes the menu.
+pub(crate) fn running(wb: &Workbench, close: Signal<bool>) -> View {
     let p = palette();
-    let wb = wb.clone();
     let note = move |s: &str| {
         view()
             .flex_row()
@@ -409,96 +434,114 @@ pub fn pane(wb: &Workbench) -> View {
                     .text_color(p.faint),
             )
     };
-    view().flex_1().child(
-        scroll().flex_1().child(
+    let wb = wb.clone();
+    let rows_wb = wb.clone();
+    let rows = dynamic(move || {
+        let wb = &rows_wb;
+        let sessions = device_sessions(wb);
+        let mut list = view().gap(px(look::GAP_2));
+        if sessions.is_empty() {
+            return list.child(note("No kernels running"));
+        }
+        let specs = wb.kernels.get();
+        let asking = wb.kernels_pane.asking.get();
+        let failed = wb.kernels_pane.failed.get();
+        for s in &sessions {
+            list = list.child(kernel_row(wb, s, &specs, &asking, &failed, close));
+        }
+        list
+    });
+    let unused = dynamic(move || {
+        // The idle sessions nothing open uses, shut down together.
+        let unused: Vec<String> = device_sessions(&wb)
+            .iter()
+            .filter(|s| s.pending_runs == 0 && used_by(&wb, &s.id).is_empty())
+            .map(|s| s.id.clone())
+            .collect();
+        if unused.is_empty() {
+            return None;
+        }
+        let n = unused.len();
+        let k = wb.kernels_pane.clone();
+        if k.asking.get().as_deref() == Some(UNUSED) {
+            let (wb2, ids) = (wb.clone(), unused.clone());
+            let escape = k.asking;
+            look::on_escape(move || escape.set(None));
+            return Some(ask_row(
+                if n == 1 {
+                    "Shut down 1 unused session?".into()
+                } else {
+                    format!("Shut down {n} unused sessions?")
+                },
+                None,
+                ("Cancel", "Shut down"),
+                ("ku-cancel", "ku-stop"),
+                None,
+                move || k.asking.set(None),
+                move || shut_down(&wb2, ids.clone()),
+            ));
+        }
+        Some(
             view()
-                .pt(px(bar_over() + look::PANE_PAD_Y))
-                .pb(px(look::PANE_PAD_Y))
-                .px(px(look::GAP_4))
-                .test_id("kernels")
-                .child(dynamic(move || {
-                    if !matches!(wb.link.get(), Link::Ready) {
-                        return view().child(note("Not connected"));
-                    }
-                    if wb.project.with(Option::is_none) {
-                        return view().child(note("Open a project to see its kernels"));
-                    }
-                    let sessions = project_sessions(&wb);
-                    let mut list = view();
-                    if sessions.is_empty() {
-                        list = list.child(note("No kernels running"));
-                    }
-                    let specs = wb.kernels.get();
-                    let asking = wb.kernels_pane.asking.get();
-                    let failed = wb.kernels_pane.failed.get();
-                    for s in &sessions {
-                        list = list.child(kernel_row(&wb, s, &specs, &asking, &failed));
-                    }
-                    // The idle sessions nothing uses, shut down together.
-                    let unused: Vec<String> = sessions
-                        .iter()
-                        .filter(|s| s.pending_runs == 0 && used_by(&wb, &s.id).is_empty())
-                        .map(|s| s.id.clone())
-                        .collect();
-                    if !unused.is_empty() {
-                        let n = unused.len();
-                        let k = wb.kernels_pane.clone();
-                        if asking.as_deref() == Some(UNUSED) {
-                            let (wb2, ids) = (wb.clone(), unused.clone());
-                            let escape = k.asking;
-                            look::on_escape(move || escape.set(None));
-                            list = list.child(ask_row(
-                                if n == 1 {
-                                    "Shut down 1 unused session?".into()
-                                } else {
-                                    format!("Shut down {n} unused sessions?")
-                                },
-                                None,
-                                ("Cancel", "Shut down"),
-                                ("ku-cancel", "ku-stop"),
-                                None,
-                                move || k.asking.set(None),
-                                move || shut_down(&wb2, ids.clone()),
-                            ));
-                        } else {
-                            list = list.child(
-                                view()
-                                    .flex_row()
-                                    .items_center()
-                                    .h(move || px(look::row()))
-                                    .px(px(look::GAP_8))
-                                    .gap(px(look::GAP_4))
-                                    .rounded(px(look::CONTROL_RADIUS))
-                                    .cursor_pointer()
-                                    .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-                                    .test_id("kernels-unused")
-                                    .on_press(move || k.asking.set(Some(UNUSED.into())))
-                                    .child(icon("power", look::icon, p.muted))
-                                    .child(
-                                        // An action row: the label size.
-                                        text(if n == 1 {
-                                            "Shut down the unused session".to_string()
-                                        } else {
-                                            format!("Shut down {n} unused sessions")
-                                        })
-                                        .text_size(move || px(look::label()))
-                                        .text_color(p.muted),
-                                    ),
-                            );
-                        }
-                    }
-                    list
-                })),
-        ),
-    )
+                .flex_row()
+                .items_center()
+                .h(move || px(look::row()))
+                .px(px(look::GAP_8))
+                .gap(px(look::GAP_4))
+                .rounded(px(look::CONTROL_RADIUS))
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                .test_id("kernels-unused")
+                .on_press(move || k.asking.set(Some(UNUSED.into())))
+                .child(icon("power", look::icon, p.muted))
+                .child(
+                    // An action row: the label size.
+                    text(if n == 1 {
+                        "Shut down the unused session".to_string()
+                    } else {
+                        format!("Shut down {n} unused sessions")
+                    })
+                    .text_size(move || px(look::label()))
+                    .text_color(p.muted),
+                ),
+        )
+    });
+    view()
+        .gap(px(look::GAP_2))
+        .test_id("kernels")
+        .child(
+            scroll()
+                .max_h(move || px(look::row() * 6.0 + look::GAP_2 * 5.0))
+                .child(rows),
+        )
+        .child(unused)
 }
 
+/// The device's sessions still running, this window's project's first.
+fn device_sessions(wb: &Workbench) -> Vec<SessionInfo> {
+    let project = wb.project_path();
+    let mut sessions: Vec<SessionInfo> = wb.kernels_pane.sessions.with(|all| {
+        all.iter()
+            .filter(|s| s.status != SessionStatus::Ended)
+            .cloned()
+            .collect()
+    });
+    sessions.sort_by_key(|s| project.is_none() || s.project != project);
+    sessions
+}
+
+/// One running kernel: its language, its name, a dot while it is busy,
+/// what uses it, and Shut down, which asks in the row. One that didn't
+/// stop asks Try again or Force stop. A press shows it in its project's
+/// Console (bringing that project to the front), closing the menu; a
+/// kernel of no open project has nowhere to show.
 fn kernel_row(
     wb: &Workbench,
     s: &SessionInfo,
     specs: &[KernelspecInfo],
     asking: &Option<String>,
     failed: &HashMap<String, String>,
+    close: Signal<bool>,
 ) -> View {
     let p = palette();
     let label = session_label(s, specs);
@@ -549,64 +592,71 @@ fn kernel_row(
     }
     let used = used_by(wb, &s.id);
     let busy = s.pending_runs > 0;
-    let (pick, id) = (wb.clone(), s.id.clone());
     let ask = (k.clone(), s.id.clone());
-    view()
+    let mut row = view()
         .flex_row()
         .items_center()
         .h(move || px(look::row()))
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
-        .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
-        .test_id(&format!("kernel-row-{}", s.kernel))
-        .on_press(move || {
-            pick.bottom.console.follow_document(&pick, id.clone());
-            pick.bottom
-                .choose(&pick, crate::layout::ConsoleTab::Console);
-        })
-        .child(
-            view()
-                .w(move || px(look::icon()))
-                .flex_none()
-                .child(lang.map(|l| picture(l, look::icon))),
-        )
-        // "Python 3.12 (omicverse) · qc.ipynb": the kernel, then what uses
-        // it; those give way first.
-        .child(
-            view()
-                .flex_row()
-                .items_center()
+        .test_id(&format!("kernel-row-{}", s.kernel));
+    if let Some((front, pick)) = owner(wb, s) {
+        let id = s.id.clone();
+        row = row
+            .cursor_pointer()
+            .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
+            .on_press(move || {
+                close.set(false);
+                if let (Some(front), Some(shell)) = (front, crate::shell::Shell::current_shell()) {
+                    shell.show(front);
+                }
+                pick.bottom.console.follow_document(&pick, id.clone());
+                pick.bottom
+                    .choose(&pick, crate::layout::ConsoleTab::Console);
+            });
+    }
+    row.child(
+        view()
+            .w(move || px(look::icon()))
+            .flex_none()
+            .child(lang.map(|l| picture(l, look::icon))),
+    )
+    // "Python 3.12 (omicverse) · qc.ipynb": the kernel, then what uses
+    // it; those give way first.
+    .child(
+        view()
+            .flex_row()
+            .items_center()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap(px(look::GAP_4))
+            .child(
+                text(label)
+                    .flex_none()
+                    .text_size(move || px(look::label()))
+                    .text_color(if used.is_empty() { p.muted } else { p.text }),
+            )
+            .child(busy.then(|| look::dot(p.busy).size(px(6.0))))
+            .child(
+                text(if used.is_empty() {
+                    "· unused".to_string()
+                } else {
+                    format!("· {}", used.join(", "))
+                })
                 .flex_1()
                 .min_w(px(0.0))
-                .gap(px(look::GAP_4))
-                .child(
-                    text(label)
-                        .flex_none()
-                        .text_size(move || px(look::label()))
-                        .text_color(if used.is_empty() { p.muted } else { p.text }),
-                )
-                .child(busy.then(|| look::dot(p.busy).size(px(6.0))))
-                .child(
-                    text(if used.is_empty() {
-                        "· unused".to_string()
-                    } else {
-                        format!("· {}", used.join(", "))
-                    })
-                    .flex_1()
-                    .min_w(px(0.0))
-                    .number_of_lines(1)
-                    .text_size(move || px(look::small()))
-                    .text_color(p.faint),
-                ),
-        )
-        .child(
-            look::icon_button("power", false, || false)
-                .test_id(&format!("kernel-stop-{}", s.kernel))
-                .tooltip(look::tip("Shut down this session"))
-                .on_press(move || ask.0.asking.set(Some(ask.1.clone()))),
-        )
+                .number_of_lines(1)
+                .text_size(move || px(look::small()))
+                .text_color(p.faint),
+            ),
+    )
+    .child(
+        look::icon_button("power", false, || false)
+            .test_id(&format!("kernel-stop-{}", s.kernel))
+            .tooltip(look::tip("Shut down this session"))
+            .on_press(move || ask.0.asking.set(Some(ask.1.clone()))),
+    )
 }
 
 // ---- The document's kernel list ------------------------------------------
@@ -810,12 +860,6 @@ pub(crate) fn checks(
         Ok(None)
     };
     (command.starts_with("kernels-") || command.starts_with("kernel-")).then(run)
-}
-
-/// What floats over this pane: its column's icon tabs (and the row naming
-/// it, when it has tools).
-fn bar_over() -> f32 {
-    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Kernels))
 }
 
 #[cfg(test)]

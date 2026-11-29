@@ -26,8 +26,8 @@
 //! - `fill left|editor|console|right|none`: that pane fills the window
 //!   below the title bar (`none`: the others come back), as a double-click
 //!   on its top row does;
-//! - `tab NAME`: a pane's tab (files, variables, git, kernels, packages on
-//!   the left; ai, plots, viewer, help on the right; console, terminal,
+//! - `tab NAME`: a pane's tab (files, variables, git, packages on the
+//!   left; ai, plots, viewer, help on the right; console, terminal,
 //!   jobs under the editor);
 //! - `menu`: the title bar's menu, opened or closed;
 //! - `device-menu`: the device capsule's menu, opened or closed;
@@ -449,7 +449,6 @@ async fn run(dir: &std::path::Path, line: &str) {
                 "files" => l.pick(LeftTab::Files),
                 "variables" => l.pick(LeftTab::Variables),
                 "git" => l.pick(LeftTab::Git),
-                "kernels" => l.pick(LeftTab::Kernels),
                 "packages" => l.pick(LeftTab::Packages),
                 "ai" => l.pick(RightTab::Ai),
                 "plots" => l.pick(RightTab::Plots),

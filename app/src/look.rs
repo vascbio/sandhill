@@ -357,15 +357,16 @@ pub const TITLE_BAR: f32 = 31.0;
 /// bar down to keep up/down pading same hight").
 pub const TITLE_PAD: f32 = 5.0;
 /// A project window's title bar, from the window's top to its panes' top
-/// line: the 30-point capsules (at the default size) with `TITLE_PAD` above
-/// and below. Larger interface sizes keep them centred in it.
-pub const TITLE_AREA: f32 = 2.0 * TITLE_PAD + 30.0;
-/// A project window's title-bar capsules (the device's and the projects'):
-/// a fifth taller than a control, 30 at the default size (Juanjose after
-/// stage 2: "Increase the hight of project capsules 20%, but keep up/down
-/// padding same height").
+/// line: the 28-point capsules (at the default size) with `TITLE_PAD` above
+/// and below, 38 in all. Larger interface sizes keep them centred in it.
+pub const TITLE_AREA: f32 = 2.0 * TITLE_PAD + 28.0;
+/// A project window's title-bar capsules (the device's and the projects')
+/// and file tabs: a fifth taller than a control, less 2 points, 28 at the
+/// default size (Juanjose after stage 2: "Increase the hight of project
+/// capsules 20%, but keep up/down padding same height"; 2026-11-29:
+/// "Reduce the capsule height by 2px").
 pub fn title_capsule() -> f32 {
-    (control_card() * 1.2).round()
+    (control_card() * 1.2).round() - 2.0
 }
 /// The title bar's file tabs, which stand on their own after the project's
 /// capsule: as high as the capsules, as drawn (Juanjose's design for the
@@ -380,16 +381,22 @@ pub const TITLE_BAR_LEFT: f32 = 78.0;
 pub fn side_bar() -> f32 {
     sized(35.0)
 }
-/// An icon tab: 26 high at the default size, and as wide as its icon with
-/// 8 on each side.
+/// A side column's tab track, as Xcode's (Juanjose, 2026-11-29: "use
+/// xcode's style of tabs in left and right columns"): one capsule across
+/// the column inside its side margins, 26 high at the default size, its
+/// icon tabs sharing its width evenly.
 pub fn icon_tab_h() -> f32 {
     sized(27.0)
 }
+/// How far the picked icon tab's inner capsule, and an icon tab's hover
+/// wash, stand inside the track: the track's own padding, so the inner
+/// capsule is as far from the track's ends as from its top and bottom.
+pub const ICON_TAB_INSET: f32 = 2.0;
+/// The narrowest an icon tab gets in its track: its icon with 8 on each
+/// side.
 pub fn icon_tab_w() -> f32 {
     icon_large() + 16.0
 }
-/// An icon tab's corners.
-pub const ICON_TAB_RADIUS: f32 = 7.0;
 /// The row under a side column's icon tabs that names its pane and holds
 /// the pane's tools, for the panes that have some: 30 at the default size,
 /// as the AI's conversation row in the drawings.
@@ -1040,15 +1047,19 @@ pub fn tab_pill(
     raised_behind(target, inset, view().rounded_full())
 }
 
-/// The picked icon tab's raised square, drawn once behind a side column's
-/// icon tabs: it slides to the next as the strips' pill does, `inset` from
-/// the row's top and bottom (Juanjose's design for the window, 2026-11-28:
-/// picked icon tabs are raised, their icon in the text colour).
-pub fn icon_tab_pill(
-    target: impl Fn() -> Option<ElementRef> + 'static,
-    inset: impl Fn() -> f32 + Copy + 'static,
-) -> View {
-    raised_behind(target, inset, view().rounded(px(ICON_TAB_RADIUS)))
+/// A side column's icon tabs, as Xcode's (Juanjose, 2026-11-29): one
+/// track across the column ([`capsule`], [`icon_tab_h`] high), the picked
+/// tab's inner capsule ([`tab_pill`], raised on `cap_on`, so lighter than
+/// the track in both appearances) [`ICON_TAB_INSET`] inside it and sliding
+/// to the next. `pill_target` is the picked tab's ref; the tabs follow.
+pub fn icon_tab_track(pill_target: impl Fn() -> Option<ElementRef> + 'static) -> View {
+    capsule(icon_tab_h())
+        .relative()
+        .flex_1()
+        .min_w(px(0.0))
+        .px(px(ICON_TAB_INSET))
+        .h(move || px(icon_tab_h()))
+        .child(tab_pill(pill_target, || ICON_TAB_INSET))
 }
 
 fn raised_behind(

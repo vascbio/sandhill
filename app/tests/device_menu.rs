@@ -3,8 +3,10 @@
 //! its rings (one opens its details in the menu's place), the device's
 //! header, Restart sandhilld (this Mac's running daemon offers it rather
 //! than Reconnect and Disconnect), the sandhilld log, and the KERNELS list
-//! once a kernel runs. Then Disconnect (through the check aid, as this
-//! Mac's menu offers it only while connecting), Connect, and Restart
+//! once a kernel runs, with the Kernels tab's rows (what uses it, Shut down
+//! asked in the row, Escape answering Cancel). Then Disconnect (through
+//! the check aid, as this Mac's menu offers it only while connecting),
+//! Connect, and Restart
 //! sandhilld, all on the test's own daemon: the project and its document
 //! come back each time. Its own file, so its own process (the test sets
 //! HOME and the daemon's variables). A daemon Restart starts is in the
@@ -264,12 +266,28 @@ fn the_device_menu_measures_and_lists_the_device() {
             .unwrap();
         app.wait_for_within("id:device-kernels >> text:/^Python/", long)
             .unwrap();
-        // The notebook using it (and the Console, which joins it).
+        // The notebook using it (and the Console, which joins it), in the
+        // row the left column's Kernels tab had (Juanjose, 2026-11-29:
+        // "move the kernels tab in the left column to the device
+        // capsule"); the tab itself is gone.
+        app.wait_for_within("id:device-kernels >> id:kernel-row-python3", long)
+            .unwrap();
         app.wait_for_within(
-            "id:device-kernels >> text:/^first\\.ipynb(, Console)?$/",
+            "id:kernel-row-python3 >> text:/^· first\\.ipynb(, Console)?$/",
             long,
         )
         .unwrap();
+        assert!(!app.screen().matches("id:tab-kernels").unwrap());
+        // Its Shut down asks in its row; Escape answers Cancel and keeps
+        // the menu.
+        app.press("id:kernel-stop-python3").unwrap();
+        app.wait_for_within("id:device-kernels >> text:/^Shut down .+\\?$/", long)
+            .unwrap();
+        app.wait_for_within("id:k-stop", long).unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("id:k-stop", long).unwrap();
+        app.wait_for_within("id:kernel-row-python3", long).unwrap();
+        assert!(app.screen().matches("id:device-menu").unwrap());
         app.press_key("escape").unwrap();
         app.wait_for_gone("id:device-menu", long).unwrap();
     } else {

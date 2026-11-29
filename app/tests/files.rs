@@ -8,8 +8,8 @@
 //! Viewer, and a CSV asking how to open it, answered
 //! View as text. With a Python kernel and pandas, Variables' Import reads
 //! the CSV through the one import card into a Console session. The
-//! Kernels tab shuts that session down after asking in its row. Move to
-//! Trash is left out: it would use this Mac's Trash.
+//! device menu's kernels shut that session down after asking in its row.
+//! Move to Trash is left out: it would use this Mac's Trash.
 //!
 //! Skips (with a message) when sandhilld isn't built.
 
@@ -332,16 +332,21 @@ fn files_actions_the_viewer_and_the_csv_question() {
         )
         .unwrap();
 
-        // The Kernels tab: the running kernel, what uses it, and Shut down
-        // asked in its row.
-        app.press("id:tab-kernels").unwrap();
-        app.wait_for_within("id:kernel-row-python3", long).unwrap();
-        app.wait_for_within("text:· Console", long).unwrap();
+        // The device menu's kernels (the left column's Kernels tab until
+        // Juanjose, 2026-11-29): the running kernel, what uses it, and Shut
+        // down asked in its row.
+        app.press("id:device-capsule").unwrap();
+        app.wait_for_within("id:device-kernels >> id:kernel-row-python3", long)
+            .unwrap();
+        app.wait_for_within("id:kernel-row-python3 >> text:· Console", long)
+            .unwrap();
         app.press("id:kernel-stop-python3").unwrap();
         app.wait_for_within("id:k-stop", long).unwrap();
         app.press("id:k-stop").unwrap();
-        app.wait_for_within("text:No kernels running", long)
+        app.wait_for_within("id:device-kernels >> text:No kernels running", long)
             .unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("id:device-menu", long).unwrap();
     } else {
         eprintln!("skipping the CSV import and kernel shutdown: python3 cannot import ipykernel");
     }

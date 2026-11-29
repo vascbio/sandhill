@@ -642,14 +642,56 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
 
 // ---- The title bar's middle ---------------------------------------------
 
+/// The device capsule's fixed parts, besides its name: its padding, the
+/// logo, the gaps and the connection dot.
+fn device_capsule_parts() -> f32 {
+    2.0 * look::GAP_8 + look::icon() + 2.0 * look::icon_gap() + DEVICE_DOT
+}
+
+/// The connection dot's size.
+const DEVICE_DOT: f32 = 7.0;
+
+/// Whether the device's name fits in the title bar's part over a left
+/// column `over_left` wide: room for a few letters after its window
+/// buttons, the sidebar button, the capsule's other parts and the divider
+/// (`window::title_left_block`). Narrower, only the logo and the dot show;
+/// the tooltip still names the device.
+pub fn device_name_fits(over_left: f32) -> bool {
+    let before = look::TITLE_BAR_LEFT + look::control_card() + 2.0 * look::GAP_6 + 1.0;
+    over_left - before - device_capsule_parts() >= 2.0 * look::small()
+}
+
 /// The device capsule: the device's logo, its name and the connection dot,
 /// with a dot when a project on another device needs attention; its menu
-/// switches devices.
-pub fn device_capsule(wb: &Workbench) -> AnyElement {
+/// switches devices and lists the device's kernels. It stands over the
+/// left column, `over_left` wide (`window::title_left`): short of room it
+/// cuts its name short, then leaves it out; hidden with the left column,
+/// its menu and a resource's details close.
+pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElement {
     let p = palette();
     let Some(shell) = Shell::current_shell() else {
         return view().into_element();
     };
+    {
+        let (shell, wb) = (shell.clone(), wb.clone());
+        effect(move || {
+            if over_left.get().is_some() {
+                return;
+            }
+            untracked(|| {
+                if shell.current.get() != shell.id_of(&wb) {
+                    return;
+                }
+                if shell.device_menu.get() {
+                    shell.device_menu.set(false);
+                }
+                if wb.device.resource.get().is_some() {
+                    wb.device.resource.set(None);
+                }
+            });
+        });
+    }
+    let name_shown = move || over_left.get().is_some_and(device_name_fits);
     let link = wb.link;
     let host = wb.host.clone();
     let open = shell.device_menu;
@@ -666,11 +708,16 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
     let menu_anchor = anchor;
     view()
         .relative()
-        .flex_shrink_0()
+        .flex_row()
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
         .child(
             look::capsule(look::title_capsule())
                 .element_ref(&anchor)
                 .max_w(px(180.0))
+                .min_w(px(0.0))
+                .flex_shrink(1.0)
+                .overflow_hidden()
                 .px(px(look::GAP_8))
                 .gap(move || px(look::icon_gap()))
                 .cursor_pointer()
@@ -678,15 +725,25 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
                 .test_id("device-capsule")
                 .tooltip(look::tip(&format!("{name}: {host}")))
                 .on_press(move || toggle.device_menu.update(|o| *o = !*o))
-                .child(dynamic(move || icon(mark(), look::icon, p.text)))
+                .child(
+                    view()
+                        .flex_none()
+                        .child(dynamic(move || icon(mark(), look::icon, p.text))),
+                )
                 .child(
                     text(name)
                         .text_size(move || px(look::small()))
-                        .number_of_lines(1),
+                        .number_of_lines(1)
+                        .flex_shrink(1.0)
+                        .min_w(px(0.0))
+                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        .test_id("device-name")
+                        .style_when(move || !name_shown(), |s| s.hidden()),
                 )
                 .child(
                     view()
-                        .size(px(7.0))
+                        .size(px(DEVICE_DOT))
+                        .flex_none()
                         .rounded_full()
                         .bg(move || match link.get() {
                             Link::Ready => p.ok,

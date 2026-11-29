@@ -1,9 +1,11 @@
 //! The project window's frame (Juanjose's design, 2026-11-28,
 //! `docs/design/xcode-layout-plan.md`): three flat columns at 2 : 5 : 3,
-//! icon tabs at the top of the side columns (Files, Variables, Git, Kernels
-//! and Packages on the left; the AI, Plots, the Viewer and Help on the
-//! right), the title bar's capsules standing clear of the panes, and a
-//! hidden column's room going to the editor. On nsh's headless driver, with
+//! icon tabs in one track across the top of each side column, as Xcode's
+//! (Files, Variables, Git and Packages on the left; the AI, Plots, the
+//! Viewer and Help on the right), the title bar's capsules standing clear
+//! of the panes with the divider after the device's over the left
+//! column's line, plain buttons at its right with Welcome in the ☰ menu,
+//! and a hidden column's room going to the editor. On nsh's headless driver, with
 //! no window, whose screen is 1920 × 1080: the window first opens at a
 //! 13-inch MacBook Air's screen size, 1470 × 956, centred (other screens are
 //! `layout.rs`'s unit tests), with a test-owned sandhilld.
@@ -85,6 +87,47 @@ fn title_follows_columns(app: &Headless) {
     let end = shown("right-column").map_or(width, |(x, _)| x);
     let middle = (end > start).then_some((start, end - start));
     assert_eq!(shown("title-middle"), middle, "over the middle");
+}
+
+/// The title bar's divider exactly over the line between the left column
+/// and the one after it: its 1-point line on the column's own last point
+/// (Juanjose, 2026-11-29: "align the splitter of device and project
+/// capsules to the splitter of left and mid column"); the device capsule
+/// before it, the projects after it.
+fn divider_on_the_line(app: &Headless) {
+    let left = bounds(app, "id:left-column");
+    let divider = bounds(app, "id:title-divider");
+    let edge = left.origin.x.0 + left.size.width.0;
+    assert_eq!(
+        (divider.origin.x.0, divider.size.width.0),
+        (edge - 1.0, 1.0),
+        "{divider:?} {left:?}"
+    );
+    assert_eq!(line_x(app, "split-left"), edge, "the line's handle");
+    let capsule = bounds(app, "id:device-capsule");
+    assert!(
+        capsule.origin.x.0 + capsule.size.width.0 <= divider.origin.x.0,
+        "{capsule:?} {divider:?}"
+    );
+    let projects = bounds(app, "id:title-projects");
+    assert_eq!(projects.origin.x.0, edge, "{projects:?}");
+}
+
+/// With the left column hidden, the device capsule and the divider hide
+/// too, and the projects follow the sidebar button.
+fn device_hidden_with_the_left_column(app: &mut Headless) {
+    let long = Duration::from_secs(60);
+    app.wait_for_gone("id:device-capsule", long).unwrap();
+    app.wait_for_gone("id:title-divider", long).unwrap();
+    let sidebar = bounds(app, "id:toggle-left");
+    let projects = bounds(app, "id:title-projects");
+    assert_eq!(
+        projects.origin.x.0,
+        sidebar.origin.x.0 + sidebar.size.width.0,
+        "{projects:?} {sidebar:?}"
+    );
+    let capsule = bounds(app, "id:project-capsule-pbmc");
+    assert_eq!(capsule.origin.x.0, projects.origin.x.0 + 6.0, "{capsule:?}");
 }
 
 /// The left edge of each of `ids`, in order.
@@ -215,54 +258,122 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     let line = left.origin.y.0 - 1.0;
     assert_eq!(line - capsule_foot, 5.0, "{capsule:?} {left:?}");
     // As much room above them as below (after stage 1: "move all elements
-    // on title bar down to keep up/down pading same hight").
+    // on title bar down to keep up/down pading same hight"), so the title
+    // bar is 5 + 28 + 5 = 38.
     assert_eq!(capsule.origin.y.0, 5.0, "{capsule:?}");
-    // The capsules a fifth taller than a control (after stage 2).
-    assert_eq!(capsule.size.height.0, 30.0, "{capsule:?}");
+    assert_eq!(line, 38.0, "{left:?}");
+    // The capsules a fifth taller than a control, less 2 points
+    // (2026-11-29: "Reduce the capsule height by 2px").
+    assert_eq!(capsule.size.height.0, 28.0, "{capsule:?}");
     // The title bar's order (his design): the sidebar button after the
-    // window's buttons, This Mac, a divider, then the project's capsule; at
-    // the right, Home and one capsule with the Console's and the right
-    // column's buttons, as high as the others.
+    // window's buttons, This Mac, then the divider exactly over the line
+    // between the left and middle columns (2026-11-29: "align the splitter
+    // of device and project capsules to the splitter of left and mid
+    // column"), then the project's capsule over the middle.
     let sidebar = bounds(&app, "id:toggle-left");
-    let divider = bounds(&app, "id:title-divider");
     let project_capsule = bounds(&app, "id:project-capsule-pbmc");
     let right_of = |b: Bounds<Points>| b.origin.x.0 + b.size.width.0;
     assert!(right_of(sidebar) <= capsule.origin.x.0, "{sidebar:?}");
+    divider_on_the_line(&app);
+    let divider = bounds(&app, "id:title-divider");
     assert!(right_of(capsule) <= divider.origin.x.0, "{divider:?}");
-    assert!(right_of(divider) <= project_capsule.origin.x.0);
-    let pair = bounds(&app, "id:layout-capsule");
-    assert_eq!(pair.size.height.0, 30.0, "{pair:?}");
-    assert!(bounds(&app, "id:welcome").origin.x.0 < pair.origin.x.0);
+    assert!(right_of(divider) < project_capsule.origin.x.0);
+    // The device's name shows in full at this width.
+    app.wait_for_within("id:device-capsule >> text:This Mac", long)
+        .unwrap();
+    // At the right, plain icon buttons: no Home (it is the ☰ menu's
+    // Welcome) and no capsule around the Console's and the right column's
+    // (2026-11-29).
+    assert!(!app.screen().matches("id:welcome").unwrap());
+    assert!(!app.screen().matches("id:layout-capsule").unwrap());
+    let buttons = lefts(
+        &app,
+        &["toggle-console", "toggle-right", "palette", "main-menu"],
+    );
+    assert!(buttons.windows(2).all(|w| w[0] < w[1]), "{buttons:?}");
+    // 2 apart in a group, 10 between the groups.
+    let gap = |a: &str, b: &str| {
+        bounds(&app, &format!("id:{b}")).origin.x.0 - right_of(bounds(&app, &format!("id:{a}")))
+    };
+    assert_eq!(gap("toggle-console", "toggle-right"), 2.0);
+    assert_eq!(gap("toggle-right", "palette"), 10.0);
+    assert_eq!(gap("palette", "main-menu"), 2.0);
+    let group = app
+        .screen()
+        .view_style("id:layout-buttons")
+        .unwrap()
+        .unwrap();
+    assert_eq!(group.background_color, None, "{group:?}");
     assert!(!app.screen().matches("id:toggle-editor").unwrap());
 
-    // The icon tabs: a row 34 high at the default size, the tabs 32 by 26,
-    // in the drawn order, the AI first on the right.
+    // The icon tabs, as Xcode's (2026-11-29: "use xcode's style of tabs in
+    // left and right columns"): a row 34 high at the default size, one
+    // track across each column inside its 6-point margins, the tabs
+    // sharing it evenly, in the drawn order, the AI first on the right.
+    // Kernels is no longer one: it is in the device menu.
     let row = bounds(&app, "id:left-tabs");
     assert_eq!(row.size.height.0, 34.0);
     assert_eq!(bounds(&app, "id:right-tabs").size.height.0, 34.0);
-    let tab = bounds(&app, "id:tab-files");
+    assert!(!app.screen().matches("id:tab-kernels").unwrap());
+    let track_id_is_right = |name: &str| name.starts_with("right");
+    for (column, track_name, tabs) in [
+        (
+            left,
+            "left-track",
+            &["tab-files", "tab-variables", "tab-git", "tab-packages"][..],
+        ),
+        (
+            right,
+            "right-track",
+            &["tab-ai", "tab-plots", "tab-viewer", "tab-help"][..],
+        ),
+    ] {
+        let track = bounds(&app, &format!("id:{track_name}"));
+        // Inside the line at the column's edge (the left's right, the
+        // right's left) and the 6-point margins.
+        let start = if track_id_is_right(track_name) {
+            7.0
+        } else {
+            6.0
+        };
+        assert_eq!(track.origin.x.0, column.origin.x.0 + start, "{track:?}");
+        assert_eq!(track.size.width.0, column.size.width.0 - 13.0, "{track:?}");
+        assert_eq!(track.size.height.0, 26.0, "{track:?}");
+        let order = lefts(&app, tabs);
+        assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
+        // Even shares, each on whole points.
+        let share = (track.size.width.0 - 4.0) / tabs.len() as f32;
+        for id in tabs {
+            let tab = bounds(&app, &format!("id:{id}"));
+            assert!((tab.size.width.0 - share).abs() <= 1.0, "{id} {tab:?}");
+            assert_eq!(tab.size.height.0, 22.0, "{id} {tab:?}");
+        }
+        // The first tab 2 inside the track's start, the last 2 inside its
+        // end.
+        let first = bounds(&app, &format!("id:{}", tabs[0]));
+        let last = bounds(&app, &format!("id:{}", tabs[tabs.len() - 1]));
+        assert!((first.origin.x.0 - track.origin.x.0 - 2.0).abs() <= 0.5);
+        assert!((right_of(track) - right_of(last) - 2.0).abs() <= 1.0);
+    }
+    // The picked tab's inner capsule is the picked tab's box.
+    let pill = app
+        .screen()
+        .layout_nodes()
+        .iter()
+        .filter(|n| n.test_id.as_deref() == Some("tab-pill"))
+        .map(|n| n.bounds)
+        .find(|b| {
+            b.origin.x.0 < left.size.width.0
+                && b.origin.y.0 > row.origin.y.0
+                && b.origin.y.0 < row.origin.y.0 + row.size.height.0
+        })
+        .expect("the left column's inner capsule");
+    let files = bounds(&app, "id:tab-files");
     assert_eq!(
-        (tab.size.width.0, tab.size.height.0),
-        (32.0, 26.0),
-        "{tab:?}"
+        (pill.origin.x.0, pill.size.width.0, pill.size.height.0),
+        (files.origin.x.0, files.size.width.0, 22.0),
+        "{pill:?} {files:?}"
     );
-    let left_order = lefts(
-        &app,
-        &[
-            "tab-files",
-            "tab-variables",
-            "tab-git",
-            "tab-kernels",
-            "tab-packages",
-        ],
-    );
-    assert!(left_order.windows(2).all(|w| w[0] < w[1]), "{left_order:?}");
-    let right_order = lefts(&app, &["tab-ai", "tab-plots", "tab-viewer", "tab-help"]);
-    assert!(
-        right_order.windows(2).all(|w| w[0] < w[1]),
-        "{right_order:?}"
-    );
-    assert!(right_order[0] > right.origin.x.0);
 
     // One pane shows at a time in each column: Files and the AI at first.
     app.wait_for_within("id:agents-pane", long).unwrap();
@@ -288,12 +399,13 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     assert_eq!(line_x(&app, "split-right"), 1029.0);
     assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
     title_follows_columns(&app);
+    device_hidden_with_the_left_column(&mut app);
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
+    divider_on_the_line(&app);
 
-    // Dragged narrower than its five icon tabs, the left column stops at
-    // them.
+    // Dragged narrower than its narrowest, the left column stops there.
     app.drag(
         "label:Left panes' width",
         point(px(-120.0), px(0.0)),
@@ -308,6 +420,10 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     })
     .unwrap();
     title_follows_columns(&app);
+    // The divider follows the line. The device's name is left out there,
+    // its logo and dot staying before the divider.
+    divider_on_the_line(&app);
+    app.wait_for_gone("id:device-name", long).unwrap();
     // Dragged on past half of that, it hides and the editor takes its
     // room; the sidebar button shows it again at the width it had
     // (question 327).
@@ -319,12 +435,14 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     .unwrap();
     app.wait_for_gone("id:left-tabs", long).unwrap();
     assert_eq!(line_x(&app, "split-right"), 1029.0);
+    device_hidden_with_the_left_column(&mut app);
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(
         bounds(&app, "id:left-column").size.width.0,
         sandhill::layout::LEFT_MIN
     );
+    divider_on_the_line(&app);
     // The right column too: past half its narrowest it hides, and comes
     // back as wide as it was.
     app.drag(
@@ -366,7 +484,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         file_tab.origin.x.0 >= right_of(bounds(&app, "id:project-capsule-pbmc")),
         "{file_tab:?}"
     );
-    assert_eq!(file_tab.size.height.0, 30.0, "{file_tab:?}");
+    assert_eq!(file_tab.size.height.0, 28.0, "{file_tab:?}");
     // No path: the file's own name starts the bar (Juanjose after stage 2:
     // "do not show file path.").
     assert!(!app.screen().matches("id:jump-bar >> text:scripts").unwrap());
@@ -448,11 +566,18 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_gone("id:jump-bar", long).unwrap();
     app.wait_for_gone("id:right-tabs", long).unwrap();
     title_follows_columns(&app);
+    // No line while the left column fills the window: the divider stays
+    // where the line comes back, the device capsule before it.
+    let divider = bounds(&app, "id:title-divider");
+    assert_eq!(divider.origin.x.0, left_before - 1.0, "{divider:?}");
+    let capsule = bounds(&app, "id:device-capsule");
+    assert!(capsule.origin.x.0 + capsule.size.width.0 <= divider.origin.x.0);
     apart();
     app.press_at("id:left-tabs", spot).unwrap();
     app.press_at("id:left-tabs", spot).unwrap();
     app.wait_for_within("id:right-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:left-column").size.width.0, left_before);
+    divider_on_the_line(&app);
     // An icon tab pressed twice is picked and fills the window; Escape
     // brings the others back.
     app.press("id:tab-plots").unwrap();
@@ -464,9 +589,13 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     )
     .unwrap();
     title_follows_columns(&app);
+    // The left column is off screen: the device capsule and the divider
+    // with it.
+    device_hidden_with_the_left_column(&mut app);
     app.press_key("escape").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
+    divider_on_the_line(&app);
     app.press("id:tab-ai").unwrap();
     // An ordinary project's AI tab doesn't say how to sign in, Claude Code
     // known by now as installed and not signed in: that is a guided
@@ -489,6 +618,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     .unwrap();
     app.wait_for_gone("id:console-head", long).unwrap();
     title_follows_columns(&app);
+    device_hidden_with_the_left_column(&mut app);
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:main-menu-list", long).unwrap();
     app.press_key("escape").unwrap();
@@ -603,6 +733,22 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         })
     })
     .unwrap();
+
+    // The ☰ menu's Welcome brings Welcome up, as the title bar's house
+    // button did (2026-11-29: "remove the home button in the title bar.
+    // User can open it from the three-line button").
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:main-menu-list", long).unwrap();
+    let open = bounds(&app, "id:mm-open");
+    let welcome = bounds(&app, "id:mm-welcome");
+    assert!(welcome.origin.y.0 > open.origin.y.0, "after Open project…");
+    app.wait_for_within("id:mm-welcome >> text:Welcome", long)
+        .unwrap();
+    app.press("id:mm-welcome").unwrap();
+    app.wait_for_gone("id:main-menu-list", long).unwrap();
+    app.wait_for_within("id:welcome-sidebar", long).unwrap();
+    let welcome = app.window_state("welcome").unwrap().expect("Welcome is open");
+    assert!(welcome.visible, "{welcome:?}");
 
     drop(app);
     let _ = serve.kill();

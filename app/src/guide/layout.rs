@@ -123,7 +123,8 @@ impl Panes {
     /// A record written before Juanjose's design for the window, read once
     /// into its places (`old` is the record as written). The left column
     /// keeps the files or Git when its lower pane showed them, else
-    /// Variables, Kernels or Packages from its upper pane, else the files;
+    /// Variables or Packages from its upper pane, else the files (Kernels
+    /// too, since they moved to the device menu on 2026-11-29);
     /// Help, Plots and the Viewer moved right, where the AI, always on
     /// screen before, keeps the tab. The widths start again at 2 : 5 : 3;
     /// the rest (what was hidden, the Console's height) is kept.
@@ -132,7 +133,6 @@ impl Panes {
         let left_tab = match (text("bottom"), text("top")) {
             ("git", _) => LeftTab::Git,
             ("files", _) => LeftTab::Files,
-            (_, "kernels") => LeftTab::Kernels,
             (_, "packages") => LeftTab::Packages,
             (_, "variables" | "guide") => LeftTab::Variables,
             _ => LeftTab::Files,
@@ -394,7 +394,7 @@ mod tests {
     fn a_guide_hidden_by_the_user_stays_hidden_in_the_guided_layout() {
         let panes = Panes {
             guide_hidden_by_user: true,
-            left_tab: LeftTab::Kernels,
+            left_tab: LeftTab::Packages,
             right_tab: RightTab::Help,
             ..Panes::default()
         }
@@ -423,7 +423,7 @@ mod tests {
         // Plots and the Viewer went right, where the AI keeps the tab.
         assert_eq!(old("kernels", "files").left_tab, LeftTab::Files);
         assert_eq!(old("packages", "git").left_tab, LeftTab::Git);
-        assert_eq!(old("kernels", "plots").left_tab, LeftTab::Kernels);
+        assert_eq!(old("kernels", "plots").left_tab, LeftTab::Files);
         assert_eq!(old("packages", "viewer").left_tab, LeftTab::Packages);
         assert_eq!(old("variables", "plots").left_tab, LeftTab::Variables);
         assert_eq!(old("help", "viewer").left_tab, LeftTab::Files);
@@ -455,6 +455,34 @@ mod tests {
                 left_share: 0.25,
                 ..panes
             }
+        );
+    }
+
+    #[test]
+    fn a_project_saved_on_the_kernels_tab_opens_on_files_keeping_the_rest() {
+        // Kernels moved to the device menu (Juanjose, 2026-11-29): a record
+        // written while it was the left column's tab still reads, on Files,
+        // its widths and the rest as they were.
+        let mut saved = serde_json::to_value(Panes {
+            left_share: 0.26,
+            right_share: 0.24,
+            console_share: 0.4,
+            right_tab: RightTab::Help,
+            ..Panes::default()
+        })
+        .unwrap();
+        saved["leftTab"] = serde_json::json!("kernels");
+        let panes = read(saved).unwrap();
+        assert_eq!(panes.left_tab, LeftTab::Files);
+        assert_eq!(panes.right_tab, RightTab::Help);
+        assert_eq!(
+            (panes.left_share, panes.right_share, panes.console_share),
+            (0.26, 0.24, 0.4)
+        );
+        // Written again, it says Files.
+        assert_eq!(
+            serde_json::to_value(panes).unwrap()["leftTab"],
+            serde_json::json!("files")
         );
     }
 

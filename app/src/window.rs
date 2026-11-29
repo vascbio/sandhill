@@ -1,7 +1,7 @@
 //! A project window: the title bar, and the three columns under it, flat
 //! and edge to edge (Juanjose's design, 2026-11-28,
-//! `docs/design/xcode-layout-plan.md`): Files, Variables, Git, Kernels and
-//! Packages by icon tabs on the left, the editor and the Console in the
+//! `docs/design/xcode-layout-plan.md`): Files, Variables, Git and Packages
+//! by icon tabs on the left, the editor and the Console in the
 //! middle, the AI, Plots, the Viewer and Help by icon tabs on the right.
 //!
 //! The frames, bars, sizes and pane buttons are here; what each pane shows
@@ -92,9 +92,9 @@ fn title_backdrop(wb: &Workbench) -> View {
 
 fn title_bar(wb: &Workbench) -> View {
     let l = wb.layout;
-    let welcome = wb.clone();
     let search = wb.clone();
     let menu = wb.main_menu;
+    let over_left = title_left(l, column_widths(l));
     view()
         .relative()
         .flex_row()
@@ -105,48 +105,47 @@ fn title_bar(wb: &Workbench) -> View {
         .h(px(look::TITLE_AREA))
         .pt(px(look::TITLE_PAD))
         .pb(px(look::TITLE_PAD))
-        .pl(px(look::TITLE_BAR_LEFT))
         .pr(px(look::GAP_6))
-        .gap(px(look::GAP_6))
         .window_drag(true)
         .child(title_backdrop(wb))
-        // The sidebar button follows the window's buttons (Juanjose's
-        // design for the window, 2026-11-28).
+        // Over the left column: the window's buttons, the sidebar button
+        // and the device's capsule, then the divider on the column's edge
+        // (Juanjose, 2026-11-29: "align the splitter of device and project
+        // capsules to the splitter of left and mid column").
+        .child(title_left_block(wb, over_left))
+        // Over the middle and right: the projects and the open files (and
+        // Restricted, about the project in front), then the buttons.
         .child(
-            layout_toggle("left", move || l.visible(Panel::Left))
-                .test_id("toggle-left")
-                .tooltip(look::tip("Show or hide the left panes"))
-                .on_press(move || l.toggle_column(Panel::Left)),
+            view()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .pl(px(look::GAP_6))
+                .gap(px(look::GAP_6))
+                .test_id("title-projects")
+                .child(restricted_chip(wb))
+                .child(crate::shell::project_capsules(wb))
+                .child(view().flex_1()),
         )
-        .child(crate::shell::device_capsule(wb))
-        .child(restricted_chip(wb))
-        // The device, a divider, then its projects and the open files.
-        .child(look::capsule_divider().test_id("title-divider"))
-        .child(crate::shell::project_capsules(wb))
-        .child(view().flex_1())
-        // Three groups set apart by space: Home; the Console's and the
-        // right column's buttons in one capsule; search and menu
-        // (Juanjose's design for the window, 2026-11-28; the middle
-        // column's button went with it).
+        // Plain icon buttons, no capsule around any (Juanjose, 2026-11-29:
+        // "Do not use the capsule style for the buttons above the right
+        // column"; Home went to the ☰ menu's Welcome): the Console's and
+        // the right column's, then search and the menu, two groups set
+        // apart by space as before.
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .flex_none()
                 .gap(px(TITLE_GROUP_GAP))
-                .px(px(look::GAP_2))
+                .pl(px(look::GAP_6))
+                .pr(px(look::GAP_2))
                 .test_id("title-buttons")
                 .child(
-                    look::icon_button("welcome", true, || false)
-                        .test_id("welcome")
-                        .tooltip(look::tip("Welcome"))
-                        .on_press(move || show_welcome(&welcome)),
-                )
-                .child(
-                    look::capsule(look::title_capsule())
-                        .flex_none()
-                        .gap(px(TITLE_BUTTON_GAP))
-                        .test_id("layout-capsule")
+                    title_group()
+                        .test_id("layout-buttons")
                         .child(
                             layout_toggle("bottom", move || l.visible(Panel::Console))
                                 .test_id("toggle-console")
@@ -179,6 +178,86 @@ fn title_bar(wb: &Workbench) -> View {
                                 .on_press(move || menu.update(|m| *m = !*m)),
                         ),
                 ),
+        )
+}
+
+/// How wide the title bar's part over the left column is (tracked): the
+/// left column's width, so its right edge, where the divider is, is the
+/// line between the left column and the one after it. `None` while the
+/// left column is hidden (by its button, a drag, or another pane filling
+/// the window): the device capsule and the divider hide with it. While the
+/// left column is the only one on screen (it fills the window, or the
+/// others are hidden) there is no line: the part keeps the width the
+/// column has beside the middle, where the line comes back.
+pub fn title_left(l: Layout, widths: Memo<(f32, f32, f32)>) -> Memo<Option<f32>> {
+    computed(move || {
+        if !l.visible(Panel::Left) {
+            return None;
+        }
+        if l.visible(Panel::Editor) || l.visible(Panel::Console) || l.visible(Panel::Right) {
+            return Some(widths.get().0);
+        }
+        let width = l.window.get().0;
+        Some(
+            crate::layout::column_widths_least(
+                width,
+                (true, true, l.show_right.get()),
+                l.left_share.get(),
+                l.right_share.get(),
+                crate::layout::left_min(),
+            )
+            .0,
+        )
+    })
+}
+
+/// The title bar's part over the left column (Juanjose, 2026-11-29): from
+/// the window's edge, the room for its buttons, the sidebar button and the
+/// device's capsule, which cuts its name short rather than cross the
+/// divider; the divider's line on the left column's own line. With the
+/// left column hidden only the sidebar button stays, and the projects
+/// follow it.
+fn title_left_block(wb: &Workbench, over_left: Memo<Option<f32>>) -> View {
+    let l = wb.layout;
+    let shown = move || over_left.get().is_some();
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h_full()
+        .pl(px(look::TITLE_BAR_LEFT))
+        .gap(px(look::GAP_6))
+        .overflow_hidden()
+        .test_id("title-left-block")
+        .style_with(move |s| match over_left.get() {
+            Some(w) => s.w(px(w)),
+            None => s,
+        })
+        // The sidebar button follows the window's buttons (Juanjose's
+        // design for the window, 2026-11-28).
+        .child(
+            layout_toggle("left", move || l.visible(Panel::Left))
+                .test_id("toggle-left")
+                .tooltip(look::tip("Show or hide the left panes"))
+                .on_press(move || l.toggle_column(Panel::Left)),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .style_when(move || !shown(), |s| s.hidden())
+                .child(crate::shell::device_capsule(wb, over_left)),
+        )
+        // On the column's line: its last point, as the left column's own
+        // line is.
+        .child(
+            look::capsule_divider()
+                .mx(px(0.0))
+                .flex_none()
+                .test_id("title-divider")
+                .style_when(move || !shown(), |s| s.hidden()),
         )
 }
 
@@ -273,8 +352,9 @@ fn choose_appearance(theme: Option<&str>) {
     });
 }
 
-/// The title bar's Welcome button: brings Welcome up beside the project
-/// windows (`docs/decisions/window.md`).
+/// The ☰ menu's Welcome: brings Welcome up beside the project windows
+/// (`docs/decisions/window.md`; the title bar's house button until
+/// Juanjose, 2026-11-29).
 pub fn show_welcome(_wb: &Workbench) {
     crate::welcome::show();
 }
@@ -834,6 +914,7 @@ fn main_menu(wb: &Workbench) -> AnyElement {
         move || {
             let l = wb.layout;
             let folder = wb.clone();
+            let welcome = wb.clone();
             let project_wb = wb.clone();
             on_key("escape", move |_| open.set(false));
             let row = |id: &str, symbol: Option<&str>, label: &str, keys: &str| {
@@ -863,6 +944,16 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                                 },
                             ),
                         )
+                        // Welcome, as the title bar's house button opened
+                        // it (Juanjose, 2026-11-29: "remove the home button
+                        // in the title bar. User can open it from the
+                        // three-line button").
+                        .child(row("mm-welcome", Some("welcome"), "Welcome", "").on_press(
+                            move || {
+                                open.set(false);
+                                show_welcome(&welcome);
+                            },
+                        ))
                         .child(look::menu_separator())
                         .child(dynamic(move || {
                             row("mm-middle", check(l.show_middle.get()), "Show editor", "")
@@ -1121,9 +1212,10 @@ fn in_front(wb: &Workbench) -> Memo<bool> {
 }
 
 /// The left column as Finder's sidebar, a line at its right: Files,
-/// Variables, Git, Kernels and Packages by icon tabs (Juanjose,
-/// 2026-11-28, question 322; 2026-11-29: "left and right column of
-/// sandhill the same left background pane settings of finder").
+/// Variables, Git and Packages by icon tabs (Juanjose, 2026-11-28,
+/// question 322; 2026-11-29: "left and right column of sandhill the same
+/// left background pane settings of finder"; Kernels moved to the device
+/// menu the same day).
 fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
     let l = wb.layout;
     let picked = side_tab(
@@ -1149,7 +1241,6 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
                 ("folder", "tab-files", Tab::Left(LeftTab::Files)),
                 ("outline", "tab-variables", Tab::Left(LeftTab::Variables)),
                 ("git.branch", "tab-git", Tab::Left(LeftTab::Git)),
-                ("cpu", "tab-kernels", Tab::Left(LeftTab::Kernels)),
                 ("package", "tab-packages", Tab::Left(LeftTab::Packages)),
             ],
             picked,
@@ -1294,11 +1385,13 @@ fn tab_bodies(wb: &Workbench, tabs: &[Tab], picked: Signal<Tab>) -> View {
     body
 }
 
-/// A side column's frame (Juanjose's design, 2026-11-28): its icon tabs
-/// grouped at the top, one raised square sliding to the picked one; under
-/// them, for a pane with tools, a row naming it with its tools; then the
-/// picked pane. The bar stands above the pane's body (Juanjose after stage
-/// 3, question 380; [`panes::floats`]) and has no colour of its own, so the
+/// A side column's frame: its icon tabs at the top in one track across the
+/// column, as Xcode's (Juanjose, 2026-11-29: "use xcode's style of tabs in
+/// left and right columns"; they were grouped tightly in the middle,
+/// 2026-11-28), the picked one's inner capsule sliding to it; under them,
+/// for a pane with tools, a row naming it with its tools; then the picked
+/// pane. The bar stands above the pane's body (Juanjose after stage 3,
+/// question 380; [`panes::floats`]) and has no colour of its own, so the
 /// column's sidebar shows (2026-11-29).
 fn icon_frame(
     wb: &Workbench,
@@ -1314,25 +1407,23 @@ fn icon_frame(
     let floating = computed(move || panes::floats(picked.get()));
     let refs: Vec<(Tab, ElementRef)> = tabs.iter().map(|t| (t.2, element_ref())).collect();
     let pill_refs = refs.clone();
-    let mut group = view()
-        .relative()
-        .flex_row()
-        .items_center()
-        .flex_none()
-        .h(move || px(look::icon_tab_h()))
-        .gap(px(look::GAP_2))
-        .child(look::icon_tab_pill(
-            move || {
-                let now = picked.get();
-                pill_refs.iter().find(|(t, _)| *t == now).map(|(_, r)| *r)
-            },
-            || 0.0,
-        ));
+    let mut track = look::icon_tab_track(move || {
+        let now = picked.get();
+        pill_refs.iter().find(|(t, _)| *t == now).map(|(_, r)| *r)
+    })
+    .test_id(match column {
+        Panel::Right => "right-track",
+        _ => "left-track",
+    });
     for ((symbol, id, tab), (_, r)) in tabs.iter().copied().zip(refs) {
         let name = panes::name(tab);
-        group = group.child(
+        let doing = (tab == Tab::Right(RightTab::Ai)).then(|| ai_doing(wb, picked));
+        // Each tab an even share of the track, its icon in the middle.
+        track = track.child(
             view()
                 .relative()
+                .flex_1()
+                .min_w(move || px(look::icon_tab_w()))
                 .test_id(id)
                 .element_ref(&r)
                 .cursor_pointer()
@@ -1343,8 +1434,10 @@ fn icon_frame(
                     picked.set(tab);
                     fills_on_double_click(l, column)(e);
                 })
-                .child(dynamic(move || icon_tab(symbol, picked.get() == tab)))
-                .child((tab == Tab::Right(RightTab::Ai)).then(|| ai_dot(wb, picked))),
+                .child(dynamic(move || {
+                    let badge = doing.map(ai_dot);
+                    icon_tab(symbol, picked.get() == tab, badge)
+                })),
         );
     }
     let row_id = match tabs.first().map(|t| t.2) {
@@ -1354,7 +1447,6 @@ fn icon_frame(
     let tabs_row = view()
         .flex_row()
         .items_center()
-        .justify_center()
         .flex_none()
         .test_id(row_id)
         .on_press(fills_on_double_click(l, column))
@@ -1363,7 +1455,7 @@ fn icon_frame(
         .overflow_hidden()
         .border_b(px(1.0))
         .border_b_color(p.line)
-        .child(group);
+        .child(track);
     let head = {
         let wb = wb.clone();
         dynamic(move || {
@@ -1409,10 +1501,9 @@ enum AgentDoing {
 /// The AI tab's dot while another tab of the right column shows: an agent
 /// waits for you (the warning colour) or works (the busy colour)
 /// (Juanjose's design for the window, 2026-11-28, question 324).
-fn ai_dot(wb: &Workbench, picked: Signal<Tab>) -> View {
-    let p = palette();
+fn ai_doing(wb: &Workbench, picked: Signal<Tab>) -> Memo<AgentDoing> {
     let agents = wb.agents.clone();
-    let doing = computed(move || {
+    computed(move || {
         if picked.get() == Tab::Right(RightTab::Ai) {
             AgentDoing::Nothing
         } else if agents.any_waiting() {
@@ -1422,11 +1513,16 @@ fn ai_dot(wb: &Workbench, picked: Signal<Tab>) -> View {
         } else {
             AgentDoing::Nothing
         }
-    });
+    })
+}
+
+fn ai_dot(doing: Memo<AgentDoing>) -> View {
+    let p = palette();
+    // At the icon's top right corner, a little outside it.
     view()
         .absolute()
-        .top(px(3.0))
-        .right(px(4.0))
+        .top(px(-2.0))
+        .right(px(-4.0))
         .size(px(6.0))
         .rounded_full()
         .test_id("ai-dot")
@@ -1437,36 +1533,43 @@ fn ai_dot(wb: &Workbench, picked: Signal<Tab>) -> View {
         .style_when(move || doing.get() == AgentDoing::Nothing, |s| s.hidden())
 }
 
-/// An icon tab: its icon at the title bar's size, muted, in the text colour
-/// while picked (the raised square behind it shows that) or pointed at, on
-/// the hover wash.
-fn icon_tab(symbol: &'static str, picked: bool) -> View {
+/// An icon tab: its share of the track, the inner capsule's height, its
+/// icon at the title bar's size in the middle, muted; in the text colour
+/// while picked (the inner capsule behind it shows that) or pointed at, on
+/// the hover wash, as round as the inner capsule (the shared rules).
+/// `badge` sits at the icon's corner (the AI tab's dot).
+fn icon_tab(symbol: &'static str, picked: bool, badge: Option<View>) -> View {
     let p = palette();
     let tab = view()
         .flex_row()
         .items_center()
         .justify_center()
-        .w(move || px(look::icon_tab_w()))
-        .h(move || px(look::icon_tab_h()))
-        .rounded(px(look::ICON_TAB_RADIUS))
+        .h(move || px(look::icon_tab_h() - 2.0 * look::ICON_TAB_INSET))
+        .rounded_full()
         .group();
-    if picked {
-        tab.child(icon(symbol, look::icon_large, p.text))
+    let mark = view().relative().items_center().justify_center();
+    let mark = if picked {
+        mark.child(icon(symbol, look::icon_large, p.text))
+    } else {
+        mark.child(view().group_hover(|s| s.opacity(0.0)).child(icon(
+            symbol,
+            look::icon_large,
+            p.muted,
+        )))
+        .child(
+            view()
+                .absolute()
+                .opacity(0.0)
+                .group_hover(|s| s.opacity(1.0))
+                .child(icon(symbol, look::icon_large, p.text)),
+        )
+    };
+    let tab = if picked {
+        tab
     } else {
         tab.hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-            .child(view().group_hover(|s| s.opacity(0.0)).child(icon(
-                symbol,
-                look::icon_large,
-                p.muted,
-            )))
-            .child(
-                view()
-                    .absolute()
-                    .opacity(0.0)
-                    .group_hover(|s| s.opacity(1.0))
-                    .child(icon(symbol, look::icon_large, p.text)),
-            )
-    }
+    };
+    tab.child(mark.child(badge))
 }
 
 /// The Console panel (Juanjose's design, 2026-11-28, question 323): its

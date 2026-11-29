@@ -68,7 +68,6 @@ pub fn name(tab: Tab) -> &'static str {
         Tab::Left(LeftTab::Files) => "Files",
         Tab::Left(LeftTab::Variables) => "Variables",
         Tab::Left(LeftTab::Git) => "Git",
-        Tab::Left(LeftTab::Kernels) => "Kernels",
         Tab::Left(LeftTab::Packages) => "Packages",
         Tab::Right(RightTab::Ai) => "AI",
         Tab::Right(RightTab::Plots) => "Plots",
@@ -91,12 +90,10 @@ pub fn left_body(wb: &Workbench, tab: LeftTab) -> AnyElement {
         _ => {
             let what = match tab {
                 LeftTab::Variables => "see variables",
-                LeftTab::Kernels => "use kernels",
                 _ => "see packages",
             };
             crate::window::restricted_or(wb, what, Tab::Left(tab), move || match tab {
                 LeftTab::Variables => side::variables::pane(&body).into_element(),
-                LeftTab::Kernels => kernels::pane(&body).into_element(),
                 _ => packages::pane(&body),
             })
         }

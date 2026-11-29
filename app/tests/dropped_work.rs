@@ -178,8 +178,10 @@ fn pressed_work_runs_to_its_end() {
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     app.press("text:Open in Restricted Mode").unwrap();
     app.wait_for_gone("text:Trust atac?", long).unwrap();
-    // The project window's Welcome button brings Welcome back.
-    app.press("id:welcome").unwrap();
+    // The project window's ☰ menu's Welcome brings Welcome back.
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-welcome", long).unwrap();
+    app.press("id:mm-welcome").unwrap();
 
     // ---- Recent reads the projects again when it is chosen ----
     app.press("id:page-general").unwrap();

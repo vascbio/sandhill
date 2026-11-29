@@ -28,12 +28,10 @@ use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
 use crate::shell::Shell;
 use crate::welcome::host_label;
-use crate::workbench::{Link, Session, Workbench};
+use crate::workbench::{Link, Workbench};
 
 /// How often usage is measured while the menu or details are open.
 const POLL: Duration = Duration::from_secs(5);
-/// How many kernels the menu lists before "and N more".
-const SHOWN_KERNELS: usize = 5;
 const MEMORY_WARNING: &str = "Kernels are using more than 80% of this device's memory. Shut down kernels you no longer need.";
 
 /// The sandhilld log dialog's state.
@@ -828,25 +826,6 @@ fn item(id: &str, icon_name: &str, label: &str, enabled: bool) -> View {
     }
 }
 
-/// The open document and the Console, when they use `session`.
-fn used_by(wb: &Workbench, session: &str) -> Vec<String> {
-    let mut names = Vec::new();
-    if matches!(wb.session.get(), Session::Ready(ref s) if s == session)
-        && let Some(nb) = wb.notebook.get()
-    {
-        names.push(crate::panes::files::names::base_name(&nb.path).to_string());
-    }
-    if wb
-        .bottom
-        .console
-        .kernel()
-        .is_some_and(|(id, _)| id == session)
-    {
-        names.push("Console".into());
-    }
-    names
-}
-
 // ---- The menu -----------------------------------------------------------------
 
 /// Under the device capsule: switch devices, then inspect and manage this
@@ -862,6 +841,14 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
         wb.device.resource.set(None);
         wb.main_menu.set(false);
         watch(wb);
+    });
+    // A kernel's Shut down question goes with the menu; one that didn't
+    // stop keeps its Try again and Force stop for next time.
+    let asking = wb.kernels_pane.asking;
+    cleanup(move || {
+        if asking.get_untracked().is_some() {
+            asking.set(None);
+        }
     });
     // The floating surface (Juanjose, 2026-11-26; the shared rules); its rows
     // at the label size, the details under them small.
@@ -879,7 +866,7 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
         .child(open_other(shell, wb))
         .child(separator())
         .child(header(wb))
-        .child(kernels(wb))
+        .child(kernels(shell, wb))
         .child(separator())
         .child(actions_view(shell, wb))
         .child(
@@ -1137,53 +1124,22 @@ fn header(wb: &Workbench) -> AnyElement {
     .into_element()
 }
 
-/// The device's running kernels, and this window's files using them.
-fn kernels(wb: &Workbench) -> AnyElement {
-    let p = palette();
+/// The device's running kernels under a Kernels heading, and what uses
+/// each, with Shut down and the rest the left column's Kernels tab had
+/// (Juanjose, 2026-11-29: "move the kernels tab in the left column to the
+/// device capsule"; `panes::kernels::running`). While connected.
+fn kernels(shell: &Shell, wb: &Workbench) -> AnyElement {
+    let close = shell.device_menu;
     let wb = wb.clone();
     dynamic(move || {
-        let ready = wb.link.get() == Link::Ready;
-        let sessions: Vec<SessionInfo> = wb.kernels_pane.sessions.with(|all| {
-            all.iter()
-                .filter(|s| s.status != SessionStatus::Ended)
-                .cloned()
-                .collect()
-        });
-        if !ready || sessions.is_empty() {
+        if wb.link.get() != Link::Ready {
             return view();
         }
-        let specs = wb.kernels.get();
-        let mut list = view()
+        view()
             .gap(px(look::GAP_2))
             .test_id("device-kernels")
-            .child(heading("Kernels"));
-        for s in sessions.iter().take(SHOWN_KERNELS) {
-            let files = used_by(&wb, &s.id).join(", ");
-            list = list.child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .h(move || px(look::dense_row()))
-                    .px(px(look::GAP_8))
-                    .gap(px(look::GAP_8))
-                    .child(text(crate::panes::import::session_label(s, &specs)).flex_none())
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .items_end()
-                            .child(text(files).number_of_lines(1).text_color(p.faint)),
-                    ),
-            );
-        }
-        if sessions.len() > SHOWN_KERNELS {
-            list = list.child(
-                text(format!("and {} more", sessions.len() - SHOWN_KERNELS))
-                    .px(px(look::GAP_8))
-                    .text_color(p.faint),
-            );
-        }
-        list
+            .child(heading("Kernels"))
+            .child(crate::panes::kernels::running(&wb, close))
     })
     .into_element()
 }

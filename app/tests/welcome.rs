@@ -140,9 +140,11 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     app.wait_for_within("text:Trust gbm?", long).unwrap();
     app.press("text:Open in Restricted Mode").unwrap();
     app.wait_for_within("text:analysis.R", long).unwrap();
-    // The title bar's Welcome button brings Welcome back; Recent lists the
-    // project as open.
-    app.press("id:welcome").unwrap();
+    // The ☰ menu's Welcome brings Welcome back; Recent lists the project
+    // as open.
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-welcome", long).unwrap();
+    app.press("id:mm-welcome").unwrap();
     app.wait_for_within("text:Recent", long).unwrap();
     app.press("text:Recent").unwrap();
     app.wait_for_within("text:1 open", long).unwrap();
@@ -195,7 +197,9 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     app.press("id:close-project-gbm").unwrap();
     app.wait_for_gone("id:project-capsule-gbm", long).unwrap();
     app.wait_for_within("text:peaks.bed", long).unwrap();
-    app.press("id:welcome").unwrap();
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-welcome", long).unwrap();
+    app.press("id:mm-welcome").unwrap();
     app.wait_for_within("text:Recent", long).unwrap();
     app.press("text:Recent").unwrap();
 

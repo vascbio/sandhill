@@ -2,8 +2,9 @@
 //! design, 2026-11-28, `docs/design/xcode-layout-plan.md`): three flat
 //! columns edge to edge, split by thin lines, nothing floating.
 //!
-//! The left column shows one of Files, Variables, Git, Kernels and Packages,
-//! picked by its icon tabs; the middle has the editor with the Console,
+//! The left column shows one of Files, Variables, Git and Packages, picked
+//! by its icon tabs (the kernels moved to the device menu, Juanjose,
+//! 2026-11-29); the middle has the editor with the Console,
 //! Terminal and Jobs under it; the right column shows one of the AI, Plots,
 //! the Viewer and Help. The columns share the window's width 2 : 5 : 3, and
 //! the Console starts at 0.35 of the middle's height. The Console's fold
@@ -94,17 +95,20 @@ pub enum Split {
 }
 
 /// The left column's icon tabs, in their order. Saved with each project's
-/// panes (`guide::layout`).
+/// panes (`guide::layout`). Kernels was one until Juanjose moved them to
+/// the device capsule's menu (2026-11-29: "move the kernels tab in the
+/// left column to the device capsule"): a project saved on it opens on
+/// Files.
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "lowercase")]
 pub enum LeftTab {
     #[default]
+    #[serde(alias = "kernels")]
     Files,
     Variables,
     Git,
-    Kernels,
     Packages,
 }
 
@@ -156,16 +160,19 @@ pub const LEFT_SHARE: f32 = 0.2;
 pub const RIGHT_SHARE: f32 = 0.3;
 /// The Console's share of the middle column's height.
 pub const CONSOLE_SHARE: f32 = 0.35;
-/// The narrowest the left column is dragged: its five icon tabs at the
-/// default interface size ([`left_min`] at others).
+/// The narrowest the left column is dragged (question 358): room for its
+/// four icon tabs, and above it in the title bar for the window's buttons,
+/// the sidebar button and the device capsule's logo and dot before the
+/// divider over its edge ([`left_min`] at other interface sizes).
 pub const LEFT_MIN: f32 = 180.0;
 
 /// The narrowest the left column is dragged at today's interface size: its
-/// five icon tabs with the gaps between them and the row's padding (180 up
-/// to size 14, 200 at size 18), so none is cut off.
+/// four icon tabs at their narrowest in their track, with the row's
+/// margins, so none is cut off, and never under [`LEFT_MIN`] (which holds
+/// them up to size 18).
 pub fn left_min() -> f32 {
     use crate::look;
-    (5. * look::icon_tab_w() + 4. * look::GAP_2 + 2. * look::GAP_6).max(LEFT_MIN)
+    (4. * look::icon_tab_w() + 2. * look::ICON_TAB_INSET + 2. * look::GAP_6).max(LEFT_MIN)
 }
 /// The narrowest the right column is dragged.
 pub const RIGHT_MIN: f32 = 240.0;
@@ -734,7 +741,7 @@ mod tests {
     #[test]
     fn drags_stop_at_each_columns_narrowest() {
         let shown = (true, true, true);
-        // Too narrow: the left at its five icon tabs, the right at its own.
+        // Too narrow: the left at its narrowest, the right at its own.
         assert_eq!(
             left_share_for(50., 1008., shown, 302., LEFT_MIN),
             LEFT_MIN / 1008.
@@ -752,7 +759,7 @@ mod tests {
             left_share_for(250.4, 1008., shown, 302., LEFT_MIN),
             250. / 1008.
         );
-        // At interface size 18 the five tabs need 200 points.
+        // A larger narrowest (as five tabs needed at interface size 18).
         assert_eq!(left_share_for(50., 1008., shown, 302., 200.), 200. / 1008.);
         let (l, _, _) = column_widths_least(1008., shown, 0.05, RIGHT_SHARE, 200.);
         assert_eq!(l, 200.);
