@@ -707,6 +707,12 @@
         "i-rt"
       ]
     },
+    "chart": {
+      "file": "system/chart.svg",
+      "kind": "system",
+      "group": "plots",
+      "label": "Plots"
+    },
     "zoom": {
       "file": "system/zoom.svg",
       "kind": "system",

@@ -91,6 +91,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `disk` | i-disk | `lucide/icons/hard-drive.svg` |  |
 | `previous` | i-left | `lucide/icons/arrow-left.svg` |  |
 | `next` | i-rt | `lucide/icons/arrow-right.svg` |  |
+| `chart` |  | `lucide/icons/chart-line.svg` |  |
 | `zoom` | i-zoom | `lucide/icons/zoom-in.svg` |  |
 | `help` | i-help | `lucide/icons/circle-question-mark.svg` |  |
 | `git` | i-git | `lucide/icons/git-graph.svg` | Generic commit graph represents Git controls, not the Git brand logo. |

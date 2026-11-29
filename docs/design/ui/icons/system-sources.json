@@ -80,6 +80,7 @@
   "disk": {"library": "lucide", "path": "icons/hard-drive.svg"},
   "previous": {"library": "lucide", "path": "icons/arrow-left.svg"},
   "next": {"library": "lucide", "path": "icons/arrow-right.svg"},
+  "chart": {"library": "lucide", "path": "icons/chart-line.svg"},
   "zoom": {"library": "lucide", "path": "icons/zoom-in.svg"},
   "help": {"library": "lucide", "path": "icons/circle-question-mark.svg"},
   "git": {"library": "lucide", "path": "icons/git-graph.svg", "note": "Generic commit graph represents Git controls, not the Git brand logo."},
