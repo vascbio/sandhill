@@ -507,3 +507,10 @@ Questions 360 to 363:
 - **A pane can fill the window again** (Q363): a way back such as double-clicking a pane's tab row, or a View menu item with a shortcut, until it is done again.
 - **Title bar** (his note): "Increase the hight of project capsules 20%, but keep up/down padding same height." The capsules grow by a fifth, and the title bar grows with them so the space above and below stays equal.
 - **Pane style** (his note): "use the same pane style of welcome for main windown. mid and right columns in main window same as the righ pane in welcome." The project window's panes take Welcome's look: the left column like Welcome's sidebar, the middle and right columns like Welcome's right-hand page.
+
+## Juanjose's answers after stage 3 (2026-11-29)
+
+Questions 379 to 381:
+- **Filling the window** as the builder proposed (Q379): double-click a pane's top row (a side column's icon tabs, the editor's bar, the Console's tabs), or View ▸ "Fill the Window" ⌃⌘↩; the same again, or Escape once popups are closed, brings the other panes back. "Fill the Window" is approved wording.
+- **Pane bars are solid** (Q380): the Console's tabs and the Plots and AI title rows no longer let output show through. This replaces his 2026-11-11 rule for see-through pane bars.
+- **The chip stays for both** the Kernels tab and CPU in the resource lists (Q381).
