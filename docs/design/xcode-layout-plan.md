@@ -521,3 +521,12 @@ Questions 388 to 390, all as recommended:
 - **The builder's stage 4 choices are fine** (Q388): the Console's button drawn like the other layout buttons with the tooltip "Show or hide the Console"; file tabs 30 points tall with a thin divider between This Mac and the project; dragging past half the narrowest width hides a column (the Console folds instead) and it comes back at its old width; ⌃⌘↩ fills the pane last clicked in, or the editor; while a pane fills the window, a column's button brings the panes back with that column shown, or hidden if it was the one filling.
 - **The solid bars' three extras are fine** (Q389): no bar sits over its content; the left column's bars keep its glass, with their lists below; Welcome's title strip is solid.
 - **In a guided analysis with no agent signed in, the right column opens anyway, on Plots** (Q390); the AI tab says how to sign in. This replaces the 2026-11-23 rule that kept it hidden.
+
+## Juanjose's answers after stage 5 (2026-11-29)
+
+Questions 392 to 396, all as recommended:
+- **The AI tab's sign-in line is fine** (Q392): "Sign in to Claude Code or Codex to start a conversation: Settings, then Agents in Welcome."
+- **Continue Without AI puts Plots in front and keeps the right column** (Q393), replacing agents.md's 2026-11-19 line that hid the AI pane.
+- **The right column switches from Plots to the AI by itself when an agent signs in**, until he picks another tab or hides the column (Q394).
+- **An agent whose sign-in hasn't been checked counts as signed out** in a guided analysis until checked (Q395).
+- **Guided analyses saved under the old rule open once on Plots** instead of with the right column hidden; after that his own choice is kept (Q396).
