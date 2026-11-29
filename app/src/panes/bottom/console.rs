@@ -608,6 +608,15 @@ impl Console {
         request_animation_frame(move |_| scroll.scroll_to_end(false));
     }
 
+    /// Code run from the minimized Console's input line opens the pane, so
+    /// its output and errors show (the line has no room for them); runs
+    /// from scripts and notebooks leave the Console as it is.
+    fn show_output(&self, wb: &Workbench) {
+        if untracked(|| wb.layout.console_folded()) {
+            wb.layout.reveal(crate::layout::Panel::Console);
+        }
+    }
+
     /// Submits typed code or the response to a kernel's outstanding question.
     pub fn submit(&self, wb: &Workbench, value: String) {
         if !require_trust(wb, "run R or Python") {
@@ -616,6 +625,7 @@ impl Console {
         let (Some(daemon), Some(session)) = (wb.daemon(), self.active_id()) else {
             self.error
                 .set(Some("Choose a kernel to run code in the Console.".into()));
+            self.show_output(wb);
             return;
         };
         let asking = self
@@ -638,6 +648,7 @@ impl Console {
         self.history_menu.set(false);
         self.walk.borrow_mut().take();
         self.write_draft(String::new());
+        self.show_output(wb);
         // The emptied input has no call left for a signature hint.
         wb.language.signature.hide();
         let error = self.error;
@@ -1142,12 +1153,21 @@ pub(super) fn pane(wb: &Workbench) -> View {
             && current.with(Option::is_none)
             && starting.with(Option::is_none)
     });
+    // Minimized, the input line shows alone (Juanjose, 2026-11-29); the
+    // kernel and history lists need the pane's room, so it opens for them.
+    let layout = wb.layout;
+    let minimized = computed(move || layout.console_folded());
+    effect(move || {
+        if (popup.get() || history.get()) && untracked(|| minimized.get()) {
+            layout.reveal(crate::layout::Panel::Console);
+        }
+    });
     view()
         .size_full()
         .relative()
         // No kernel: what is missing and the next step, centred in the
         // transcript's place above the input (Juanjose, 2026-11-26; idea D).
-        .child(when(move || empty.get(), {
+        .child(when(move || empty.get() && !minimized.get(), {
             let wb = wb.clone();
             move || {
                 view()
@@ -1173,7 +1193,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
             scroll()
                 .flex_1()
                 .test_id("console-transcript")
-                .style_when(move || empty.get(), |s| s.hidden())
+                .style_when(move || empty.get() || minimized.get(), |s| s.hidden())
                 .element_ref(&scroll_ref)
                 .child(
                     view()
@@ -1332,6 +1352,10 @@ fn prompt(wb: &Workbench) -> View {
     let question = computed(move || ask.active().and_then(|session| session.question.get()));
     let placeholder = wb.project;
     let input_height = c.input_height;
+    let layout = wb.layout;
+    // Minimized, the pane is its tab bar and this one line (Juanjose,
+    // 2026-11-29).
+    let minimized = computed(move || layout.console_folded());
     // Another session (a kernel picked, started or swapped): the hint and
     // the list described the last one's.
     let switched = wb.clone();
@@ -1344,13 +1368,17 @@ fn prompt(wb: &Workbench) -> View {
             untracked(|| switching.close_popups(&switched));
         }
     });
-    // The lines' height: their own (one to six), or taller when the box
-    // was dragged up by its top edge. The box's room above and below them
-    // is its padding, so the first line sits in the middle of an empty box.
+    // The lines' height: their own (one to six), or taller when the input
+    // was dragged up by its top edge; one line while minimized. The input's
+    // room above and below them is its padding, so the first line sits in
+    // the middle of an empty input.
     let text_height = computed({
         let c = c.clone();
         move || {
             let line = look::code_line();
+            if minimized.get() {
+                return px(line);
+            }
             let max = (window().height.0 * 0.6).max(line);
             let own = c.draft().lines().count().clamp(1, 6) as f32 * line;
             px(input_height.get().unwrap_or(own).max(own).min(max))
@@ -1367,6 +1395,8 @@ fn prompt(wb: &Workbench) -> View {
         .left(px(look::GAP_8))
         .right(px(look::GAP_8))
         .z_index(1)
+        // Minimized, its one line keeps its height.
+        .style_when(move || minimized.get(), |s| s.hidden())
         .child(
             nsh_base::resize_handle()
                 .axis(nsh_core::geometry::Axis::Vertical)
@@ -1404,24 +1434,21 @@ fn prompt(wb: &Workbench) -> View {
         );
     let mut parts = EditorClasses::default();
     parts.content = Some("bg-transparent".into());
-    // As drawn (`plan-page.html`'s `.cin`): the code 10 points in from
-    // the edge (6 here, 4 in the editor) and its line in the middle.
+    // No box (Juanjose, 2026-11-29: "do not use the round rectangle for the
+    // input box. Just use a line to split the output and bottom input
+    // areas."): the panes' hairline over a plain area, its code in line
+    // with the runs' above (the pane's padding and the editor's own 4), its
+    // line in the middle (7 points above and below). Minimized, the tab
+    // bar's own line is over it.
     view()
         .flex_shrink_0()
         .relative()
-        .m(px(look::GAP_6))
-        .px(px(look::GAP_6))
+        .px(px(look::PANE_PAD_X))
         .py(px(look::INPUT_PAD_Y))
         .test_id("console-input-box")
-        .rounded(px(look::RADIUS))
-        .border_1()
-        .border_color(move || {
-            if focused.get() {
-                p.accent_a(0.6)
-            } else {
-                p.ink(24.0)
-            }
-        })
+        .border_t(px(1.0))
+        .border_t_color(p.line)
+        .style_when(move || minimized.get(), |s| s.border_t(px(0.0)))
         .child(dynamic(move || {
             question.get().map(|q| note(q.prompt, p.text))
         }))

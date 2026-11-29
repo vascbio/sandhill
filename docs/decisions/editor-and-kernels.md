@@ -8,13 +8,17 @@ by sentence); where an older plan differs, this wins.
 ## The editor
 - One bar over the open file, not a second toolbar (Juanjose's design for
   the window, 2026-11-28, question 325, `docs/design/xcode-layout-plan.md`;
-  it replaces the 29px row of editor actions and pane height controls):
-  the file's own name and icon, with no path (Juanjose after stage 2,
-  question 360), whose chevron lists its cells, headings or functions;
-  then Run (Run All for a notebook), the kernel picker and Save; then
-  file history, the outline and wrap. Short of room, history, the outline
-  and wrap fold under ⋯ ("More"; question 362), Save shows as its icon,
-  faint while there is nothing to save, and then the name gives way.
+  it replaces the 29px row of editor actions and pane height controls).
+  It names no file (Juanjose, 2026-11-29: "do not show the file names in
+  the left corner of the editor."; the file's tab in the title bar names
+  it), for every kind of file and notebooks: its left is empty, where the
+  file's icon, its name (with no path; question 360) and a chevron listing
+  its cells, headings or functions stood. The outline button and ⋯ open
+  that list, under the bar's start. At its right, Run (Run All for a
+  notebook), the kernel picker and Save; then file history, the outline
+  and wrap. Short of room, history, the outline and wrap fold under ⋯
+  ("More"; question 362), then Save shows as its icon, faint while there
+  is nothing to save.
   What the drawings have no place for waits under ⋯ for now: a
   notebook's Explain and Improve this notebook and Suggest the next cell,
   a script's Run as job (question 360). The file's length always shows,
@@ -41,16 +45,21 @@ by sentence); where an older plan differs, this wins.
 ## Notebook cells and outputs
 - Clicking notebook code or output strengthens both frame borders without
   changing width or showing a left selection stripe. Text outputs use I-beam
-  and retain selection/copy. Console and AI inputs remain transparent with a
+  and retain selection/copy. The AI input remains transparent with a
   slightly stronger neutral inactive border and brand accent when focused.
+  The Console input has no box (Juanjose, 2026-11-29: "in the console, do
+  not use the round rectangle for the input box. Just use a line to split
+  the output and bottom input areas."): the panes' hairline splits the
+  output from a plain input area under it, its code in line with the runs
+  above (the pane's 12 points and the editor's 4), its line in the middle
+  (7 points above and below); it replaces the rounded box drawn in
+  `docs/design/ui/look-refresh/plan-page.html`.
   Both can be made taller by dragging their top edge (Juanjose, 2026-11-16),
   taking room from the pane above (at most 60% of the window); a double
-  click on the edge puts the box back. The height is kept on this Mac.
+  click on the edge puts the input back. The height is kept on this Mac.
   The edge draws nothing: the pointer's up-and-down arrow over it says it
   can be dragged (Juanjose, 2026-11-26; a coloured bar meant to show only
-  under the pointer stayed lit in his window). The Console input is drawn
-  as in `docs/design/ui/look-refresh/plan-page.html`: its code 10 points in
-  from the edge, its line in the middle (7 points above and below).
+  under the pointer stayed lit in his window).
   One caret wherever code is typed: the thin text caret (Juanjose,
   2026-11-26). Scripts, notebook cells, Quarto documents and the Console
   draw the message box's caret, 1.5 points wide and one em tall in the
@@ -81,10 +90,24 @@ by sentence); where an older plan differs, this wins.
 - The Console panel under the editor (Juanjose's design for the window,
   2026-11-28, question 323): its header holds Console, Terminal and Jobs
   as tabs, the Console's kernel picker and tools (restart, shut down,
-  interrupt, ⋯) and a fold button that folds the three to the header
-  ("Fold the Console", "Unfold the Console"; question 362); a tab picked
-  there opens them again. How it hides and fills the window is in
-  `window.md`.
+  interrupt, ⋯) and a fold button ("Fold the Console", "Unfold the
+  Console"; question 362). The fold button minimizes the panel (Juanjose,
+  2026-11-29, replacing the fold to the header: "when minized it, only the
+  tab bar and the single line input area are shown."): the tab bar with
+  its buttons and the Console's input, one line high; no output, and the
+  input can't be dragged taller. Minimized, the panel shows the Console
+  tab, whose input that line is: the Terminal and Jobs have no one-line
+  form, so minimizing from either picks the Console, and picking either
+  in the minimized bar opens the panel, as any tab picked there does.
+  Code run from the minimized input opens the panel, so its output and
+  errors show; so do the kernel and history lists, which need its room.
+  Runs from scripts and notebooks leave it as it is. Every project window
+  opens with the Console minimized (Juanjose, 2026-11-29: "Default to
+  minimize the console pane when starting sandhill."), whatever the
+  project's saved panes say; within the session a window keeps what the
+  user did. Minimized and hidden are two states: the title bar's Console
+  button hides and shows the panel as it was. How it hides and fills the
+  window is in `window.md`.
 - Variables is the left column's list tab (Juanjose, 2026-11-28, question
   322); in the column's width a row shows the name and type, and the
   summary takes what is left (the design, 2026-11-28).

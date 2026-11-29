@@ -1,8 +1,9 @@
 //! A guided project opens on the Guide in the editor, with the left column
-//! hidden, the Console collapsed to its title row and the right column on
-//! the AI, or on Plots while no agent is signed in. The full layout opens
-//! every pane. Switching never changes widths. Each project's panes are
-//! remembered on this Mac, in the app's settings file; records from before
+//! hidden, the Console minimized and the right column on the AI, or on
+//! Plots while no agent is signed in. The full layout opens every pane.
+//! Switching never changes widths. Each project's panes are remembered on
+//! this Mac, in the app's settings file, except that every window opens
+//! with the Console minimized (Juanjose, 2026-11-29); records from before
 //! the window's design are read once into its places, and guided ones the
 //! old rule left with the right column hidden open once on Plots.
 
@@ -256,7 +257,19 @@ impl Workbench {
         let saved = saved(&self.host, path);
         // Set with the session just now, as far as the agents are known.
         let agent = self.with_quick_untracked(|q| q.ai_ready).unwrap_or(false);
-        let panes = saved.unwrap_or_else(|| Panes::first(guided, agent));
+        let mut panes = saved.unwrap_or_else(|| Panes::first(guided, agent));
+        // Every project window opens with the Console minimized, whatever
+        // was saved (Juanjose, 2026-11-29: "Default to minimize the console
+        // pane when starting sandhill."); later in the session, as when the
+        // project turns guided, the window keeps what the user did.
+        panes.middle = if guide.panes_saved.get_untracked().is_none() {
+            Vertical::Top
+        } else {
+            self.layout.middle_vertical.get_untracked()
+        };
+        if panes.middle == Vertical::Top {
+            panes.console_tab = ConsoleTab::Console;
+        }
         let follow = guided && saved.is_none();
         guide.agents_expected.set(Some(agent));
         panes.apply(&self.layout, guide);

@@ -407,8 +407,8 @@ pub fn size_label(wb: &Workbench) -> View {
     )
 }
 
-/// Opens the outline, or closes it when open: the file's chevron in the
-/// editor's bar, its outline button and its ⋯ menu.
+/// Opens the outline, or closes it when open: the editor bar's outline
+/// button and its ⋯ menu.
 pub fn toggle(wb: &Workbench) {
     let outline = &wb.outline;
     let now = !outline.open.get_untracked();
@@ -429,8 +429,8 @@ pub fn button(wb: &Workbench) -> View {
         .on_press(move || toggle(&toggle_wb))
 }
 
-/// The outline's list under `anchor` (the file's name in the editor's bar),
-/// at its start.
+/// The outline's list under `anchor` (the editor's bar's contents), at its
+/// start.
 pub fn popup_under(wb: &Workbench, anchor: ElementRef) -> AnyElement {
     popup(wb, anchor)
 }

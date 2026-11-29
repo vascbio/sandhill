@@ -58,10 +58,12 @@ differs, this wins.
   below, starts with fewer). Columns hide (Juanjose, 2026-11-28,
   question 327) by the title bar's sidebar button (the left column), the
   two buttons at its right (the Console and the right column; in one
-  capsule until 2026-11-29), the Console's fold button, which folds Console, Terminal and
-  Jobs to their header ("Fold the Console", "Unfold the Console";
+  capsule until 2026-11-29), the Console's fold button, which minimizes
+  Console, Terminal and Jobs to their tab bar and the Console's input line
+  (Juanjose, 2026-11-29; `editor-and-kernels.md`; "Fold the Console",
+  "Unfold the Console";
   question 362; a tab picked there opens them again), and by dragging a
-  column's edge past half its narrowest; the Console folds instead, and a
+  column's edge past half its narrowest; the Console minimizes instead, and a
   column hidden so comes back at the width it had (Juanjose, 2026-11-29,
   question 388). The window never hides a column by itself. A hidden
   column's room goes to the editor. The narrowest widths are 180 points
@@ -301,7 +303,8 @@ differs, this wins.
   the project's menu. The left column starts hidden in the guided layout
   (Juanjose, 2026-11-23: the Guide shows the plots; the title bar's
   sidebar button shows it), with the editor taking its room, and the
-  Console panel starts folded to its header. The right column opens on
+  Console panel starts minimized, as in every project window (Juanjose,
+  2026-11-29). The right column opens on
   the AI when an agent is signed in, and anyway, on Plots, when none is,
   the AI tab saying how to sign in (Juanjose, 2026-11-29, question 390,
   replacing the 2026-11-23 rule that kept the AI hidden without one; its

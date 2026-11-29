@@ -254,11 +254,12 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .iter()
         .filter(|t| **t == "second.ipynb")
         .count();
-    // The tree's row, the title bar's tab, the editor bar's path and the
-    // AI pane's "Look over second.ipynb for problems" starter.
+    // The tree's row, the title bar's tab and the AI pane's "Look over
+    // second.ipynb for problems" starter; the editor's bar names no file
+    // (Juanjose, 2026-11-29).
     assert_eq!(
-        tabs, 4,
-        "the tree's row, the title bar's tab, the bar's path and the AI pane's starter"
+        tabs, 3,
+        "the tree's row, the title bar's tab and the AI pane's starter"
     );
 
     // Back to the first: its kernel is still its own, with `x`, and its
@@ -406,21 +407,46 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let console = "id:console-input";
     app.wait_for_within(console, long).unwrap();
     // No pane has size buttons (Juanjose's design for the window,
-    // 2026-11-28): the Console's fold button folds the Console, Terminal and
-    // Jobs to their header and opens them again, and a tab picked in the
-    // folded header opens it too.
+    // 2026-11-28). The window opened with the Console minimized, its tab
+    // bar and the Console's one input line (Juanjose, 2026-11-29); the fold
+    // button opens the Console, Terminal and Jobs and minimizes them again,
+    // and a tab picked in the minimized bar opens them too.
     assert!(!app.screen().matches("id:maximize-editor").unwrap());
     assert!(!app.screen().matches("id:panel-buttons-console").unwrap());
+    let minimized = |s: &nsh_testing::Screen| {
+        let h = |id: &str| {
+            s.layout(&format!("id:{id}"))
+                .ok()
+                .flatten()
+                .map(|n| n.bounds.size.height.0)
+        };
+        match (
+            h("console-panel"),
+            h("console-head"),
+            h("console-input-box"),
+        ) {
+            (Some(panel), Some(head), Some(input)) => (panel - (1.0 + head + input)).abs() < 0.5,
+            _ => false,
+        }
+    };
+    let open =
+        |s: &nsh_testing::Screen| s.matches("id:console-input").unwrap_or(false) && !minimized(s);
+    app.wait_until("the Console minimized", long, minimized)
+        .unwrap();
     app.press("id:console-fold").unwrap();
-    app.wait_for_gone(console, long).unwrap();
+    app.wait_until("the Console open", long, open).unwrap();
+    app.press("id:console-fold").unwrap();
+    app.wait_until("the Console minimized", long, minimized)
+        .unwrap();
     app.wait_for_within("id:console-head >> id:tab-console", long)
         .unwrap();
     app.press("id:tab-console").unwrap();
-    app.wait_for_within(console, long).unwrap();
+    app.wait_until("the Console open", long, open).unwrap();
     app.press("id:console-fold").unwrap();
-    app.wait_for_gone(console, long).unwrap();
+    app.wait_until("the Console minimized", long, minimized)
+        .unwrap();
     app.press("id:console-fold").unwrap();
-    app.wait_for_within(console, long).unwrap();
+    app.wait_until("the Console open", long, open).unwrap();
     // The title bar's right end: plain buttons, the Console's and the
     // right column's, then search and menu, two groups set apart by space
     // (10 between groups, 2 within one); no Home (the ☰ menu's Welcome)

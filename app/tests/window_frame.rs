@@ -491,12 +491,14 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_within("id:console-head", long).unwrap();
 
     // The editor's jump bar (question 325): as high as the icon tabs and in
-    // line with them; the path below the project, then Run, the kernel and
-    // Save, then file history, the outline and wrap, while there is room.
+    // line with them; Run, the kernel and Save, then file history, the
+    // outline and wrap, while there is room.
     app.press("text:scripts").unwrap();
     app.wait_for_within("text:02_markers.R", long).unwrap();
     app.press("text:02_markers.R").unwrap();
-    app.wait_for_within("id:jump-file >> text:02_markers.R", long)
+    app.wait_for_within("id:file-tab-scripts/02_markers.R", long)
+        .unwrap();
+    app.wait_for_within("id:jump-bar >> id:run-line", long)
         .unwrap();
     let jump = bounds(&app, "id:jump-bar");
     let tabs = bounds(&app, "id:left-tabs");
@@ -513,9 +515,16 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         "{file_tab:?}"
     );
     assert_eq!(file_tab.size.height.0, 28.0, "{file_tab:?}");
-    // No path: the file's own name starts the bar (Juanjose after stage 2:
-    // "do not show file path.").
+    // No path (Juanjose after stage 2: "do not show file path.") and no
+    // name: the title bar's tab names the file (Juanjose, 2026-11-29: "do
+    // not show the file names in the left corner of the editor.").
     assert!(!app.screen().matches("id:jump-bar >> text:scripts").unwrap());
+    assert!(
+        !app.screen()
+            .matches("id:jump-bar >> text:02_markers.R")
+            .unwrap()
+    );
+    assert!(!app.screen().matches("id:jump-file").unwrap());
     app.wait_for_within("id:run-line >> text:Run", long)
         .unwrap();
     app.wait_for_within("id:kernel-picker", long).unwrap();
@@ -526,15 +535,23 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // An R script can also run as a job, which waits under ⋯ even with
     // room.
     app.wait_for_within("id:jump-more", long).unwrap();
-    // The file's chevron opens its outline.
-    app.press("id:jump-file").unwrap();
+    // The outline button opens the outline, under the bar's start, and
+    // closes it again.
+    app.press("id:outline-button").unwrap();
     app.wait_for_within("id:outline-popup", long).unwrap();
+    let popup = bounds(&app, "id:outline-popup");
+    let jump = bounds(&app, "id:jump-bar");
+    assert!(
+        popup.origin.x.0 - jump.origin.x.0 < 20.0,
+        "{popup:?} {jump:?}"
+    );
     app.press_key("escape").unwrap();
-    app.press("id:jump-file").unwrap();
+    app.press("id:outline-button").unwrap();
     app.wait_for_gone("id:outline-popup", long).unwrap();
 
     // Short of room (the middle about 460 points) the bar folds: history,
-    // the outline and wrap under ⋯, Save to its icon.
+    // the outline and wrap under ⋯. Save keeps its word there now that the
+    // bar names no file (it showed as its icon while the name took room).
     app.drag(
         "label:Left panes' width",
         point(px(390.0), px(0.0)),
@@ -550,16 +567,18 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     .unwrap();
     app.wait_for_within("id:jump-more", long).unwrap();
     app.wait_for_gone("id:jump-history", long).unwrap();
-    app.wait_for_gone("id:save >> text:Save", long).unwrap();
-    app.wait_for_within("id:save", long).unwrap();
-    // A notebook's bar: its own name, Run All and its kernel, no folder.
+    app.wait_for_within("id:save >> text:Save", long).unwrap();
+    // A notebook's bar: Run All and its kernel, no name or folder.
     app.press("text:notebooks").unwrap();
     app.wait_for_within("text:01_pbmc3k.ipynb", long).unwrap();
     app.press("text:01_pbmc3k.ipynb").unwrap();
-    app.wait_for_within("id:jump-file >> text:01_pbmc3k.ipynb", long)
-        .unwrap();
     app.wait_for_within("id:run-all >> text:Run All", long)
         .unwrap();
+    assert!(
+        !app.screen()
+            .matches("id:jump-bar >> text:01_pbmc3k.ipynb")
+            .unwrap()
+    );
     assert!(
         !app.screen()
             .matches("id:jump-bar >> text:notebooks")
@@ -675,7 +694,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // View ▸ Fill the Window (⌃⌘↩) fills the pane in use, the editor here,
     // with the keyboard in it; Escape there brings the others back.
     app.press("id:file-tab-scripts/02_markers.R").unwrap();
-    app.wait_for_within("id:jump-file >> text:02_markers.R", long)
+    app.wait_for_within("id:jump-bar >> id:run-line", long)
         .unwrap();
     app.type_text("id:document", "").unwrap();
     app.press_key("ctrl+cmd+enter").unwrap();
@@ -740,16 +759,31 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.press("id:markdown-view").unwrap();
     app.wait_for_gone("id:markdown-page", long).unwrap();
 
-    // The Console's fold button folds it to its header, kept with the
-    // project's panes.
+    // The window opened with the Console minimized (Juanjose, 2026-11-29):
+    // the line over it, its 30-point tab bar and one 20-point input line
+    // with 7 above and below. Its fold button opens it and minimizes it
+    // again, kept with the project's panes.
+    let console_is = |h: f32| {
+        move |s: &nsh_testing::Screen| {
+            s.layout("id:console-panel")
+                .ok()
+                .flatten()
+                .is_some_and(|n| (n.bounds.size.height.0 - h).abs() < 0.5)
+        }
+    };
+    app.wait_until("the Console minimized", long, console_is(65.0))
+        .unwrap();
     app.press("id:console-fold").unwrap();
-    app.wait_until("the Console folded to its header", long, |s| {
+    app.wait_until("the Console open", long, |s| {
         s.layout("id:console-panel")
             .ok()
             .flatten()
-            .is_some_and(|n| (n.bounds.size.height.0 - 31.0).abs() < 1.5)
+            .is_some_and(|n| n.bounds.size.height.0 > 200.0)
     })
     .unwrap();
+    app.press("id:console-fold").unwrap();
+    app.wait_until("the Console minimized", long, console_is(65.0))
+        .unwrap();
 
     // The panes are saved for the project with their version and one tab
     // per side column.

@@ -7,8 +7,9 @@
 //! 2026-11-29); the middle has the editor with the Console,
 //! Terminal and Jobs under it; the right column shows one of the AI, Plots,
 //! the Viewer and Help. The columns share the window's width 2 : 5 : 3, and
-//! the Console starts at 0.35 of the middle's height. The Console's fold
-//! button folds it to its header.
+//! the Console opens at 0.35 of the middle's height. Its fold button
+//! minimizes it to its tab bar and one input line, as every project window
+//! starts (Juanjose, 2026-11-29).
 //!
 //! Columns hide by the title bar's buttons and by dragging their edge past
 //! their narrowest; the window never hides one by itself. A pane can fill
@@ -48,9 +49,10 @@ impl Panel {
 }
 
 /// How the middle's editor and Console share its height: split, or the
-/// Console folded to its header (`Top`: the editor fills the middle). The
-/// split's share is kept. `Bottom`, the editor folded, came from the old
-/// size buttons; saved layouts read it as the split.
+/// Console minimized to its tab bar and one input line (`Top`: the editor
+/// takes the rest; Juanjose, 2026-11-29). The split's share is kept.
+/// `Bottom`, the editor folded, came from the old size buttons; saved
+/// layouts read it as the split.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Vertical {
@@ -69,18 +71,33 @@ impl Vertical {
         self != Self::Split && !self.expanded(top)
     }
 
-    /// The upper and lower panes' heights in `available` points: a folded
-    /// pane keeps the Console's header.
+    /// The upper and lower panes' heights in `available` points: the
+    /// minimized Console keeps its tab bar and one input line
+    /// ([`console_minimized`]), the folded editor the Console's header.
     pub fn heights(self, available: f32, top_share: f32) -> (f32, f32) {
         let available = available.max(0.);
         let header = crate::look::pane_head().min(available / 2.);
         let top = match self {
             Self::Split => (available * top_share).clamp(header, available - header),
-            Self::Top => available - header,
+            Self::Top => available - console_minimized().min(available / 2.),
             Self::Bottom => header,
         };
         (top, available - top)
     }
+}
+
+/// The minimized Console's height (Juanjose, 2026-11-29: "when minized it,
+/// only the tab bar and the single line input area are shown"): the line
+/// over the Console, its tab bar `head` high with its line under it, and
+/// one input line of code `line` high with the input's room above and
+/// below it.
+pub fn minimized_height(head: f32, line: f32) -> f32 {
+    1. + head + 2. * crate::look::INPUT_PAD_Y + line
+}
+
+/// [`minimized_height`] at today's interface and code sizes (live).
+pub fn console_minimized() -> f32 {
+    minimized_height(crate::look::pane_head(), crate::look::code_line())
 }
 
 /// The lines between panes that can be dragged.
@@ -321,7 +338,10 @@ impl Layout {
             show_middle: signal(true),
             show_right: signal(true),
             show_console: signal(true),
-            middle_vertical: signal(Vertical::Split),
+            // Every project window opens with the Console minimized
+            // (Juanjose, 2026-11-29: "Default to minimize the console pane
+            // when starting sandhill."; `Workbench::open_panes`).
+            middle_vertical: signal(Vertical::Top),
             left_share: signal(LEFT_SHARE),
             right_share: signal(RIGHT_SHARE),
             console_share: signal(CONSOLE_SHARE),
@@ -337,8 +357,8 @@ impl Layout {
         }
     }
 
-    /// Whether `panel` shows only its bar (tracked): the Console folded to
-    /// its header.
+    /// Whether `panel` shows only its bar (tracked): the Console minimized
+    /// to its tab bar and input line.
     pub fn collapsed(&self, panel: Panel) -> bool {
         if !matches!(panel, Panel::Editor | Panel::Console) {
             return false;
@@ -352,10 +372,21 @@ impl Layout {
         self.middle_vertical.get().collapsed(panel.top())
     }
 
-    /// Whether the Console is folded to its header (tracked); never while
-    /// it fills the window.
+    /// Whether the Console is minimized to its tab bar and input line
+    /// (tracked); never while it fills the window.
     pub fn console_folded(&self) -> bool {
         self.middle_vertical.get() == Vertical::Top && self.filled.get() != Some(Panel::Console)
+    }
+
+    /// Minimizes the Console: its tab bar and the Console's input line. It
+    /// shows on the Console tab, whose input that line is: the Terminal and
+    /// Jobs have no one-line form (their AppKit views leave while
+    /// minimized), and picking either opens the pane again.
+    pub fn minimize_console(&self) {
+        batch(|| {
+            self.middle_vertical.set(Vertical::Top);
+            self.console_tab.set(ConsoleTab::Console);
+        });
     }
 
     /// Fills the window below the title bar with `panel`, or brings the
@@ -375,17 +406,18 @@ impl Layout {
         }
     }
 
-    /// The Console's fold button: folds the Console, Terminal and Jobs to
-    /// their header, or opens them again at the height they had.
+    /// The Console's fold button: minimizes the Console, Terminal and Jobs
+    /// to their tab bar and the Console's input line
+    /// ([`Self::minimize_console`]), or opens them again at the height they
+    /// had.
     pub fn fold_console(&self) {
         self.unfill();
         self.show_console.set(true);
-        let folded = self.middle_vertical.get_untracked() == Vertical::Top;
-        self.middle_vertical.set(if folded {
-            Vertical::Split
+        if self.middle_vertical.get_untracked() == Vertical::Top {
+            self.middle_vertical.set(Vertical::Split);
         } else {
-            Vertical::Top
-        });
+            self.minimize_console();
+        }
     }
 
     /// A folded Console (or editor) opens the middle's split again: a tab
@@ -591,7 +623,7 @@ impl Layout {
                 let want = from - by;
                 if drags_out(want, CONSOLE_MIN) {
                     self.console_share.set(kept);
-                    self.middle_vertical.set(Vertical::Top);
+                    self.minimize_console();
                 } else {
                     self.middle_vertical.set(Vertical::Split);
                     let most = (height - TITLE_AREA - 160.).max(CONSOLE_MIN);
@@ -729,9 +761,51 @@ mod tests {
     }
 
     #[test]
-    fn a_folded_console_keeps_its_header_and_the_editor_fills_the_middle() {
+    fn a_minimized_console_keeps_its_tab_bar_and_one_input_line() {
+        // At the default sizes (14): the line over it, the 30-point tab bar
+        // and one 20-point line of code with 7 above and below.
+        assert_eq!(crate::look::pane_head(), 30.);
+        assert_eq!(crate::look::code_line(), 20.);
+        assert_eq!(console_minimized(), 65.);
+        assert_eq!(minimized_height(30., 20.), 65.);
+        // Larger sizes give it room for their taller bar and line.
+        assert_eq!(minimized_height(34., 26.), 1. + 34. + 14. + 26.);
+        let minimized = console_minimized();
+        assert_eq!(
+            Vertical::Top.heights(600., 0.5),
+            (600. - minimized, minimized)
+        );
+        // In a middle too short for it, the editor keeps half.
+        assert_eq!(Vertical::Top.heights(100., 0.5), (50., 50.));
+    }
+
+    #[test]
+    fn the_console_starts_minimized_and_minimizes_on_its_own_tab() {
+        let runtime = nsh_core::element::Runtime::default();
+        let _entered = runtime.enter();
+        nsh_core::prelude::Owner::detached().run(|| {
+            let l = Layout::new();
+            assert_eq!(l.middle_vertical.get_untracked(), Vertical::Top);
+            assert!(l.show_console.get_untracked());
+            // The fold button opens it, at the height it had.
+            l.console_tab.set(ConsoleTab::Terminal);
+            l.fold_console();
+            assert_eq!(l.middle_vertical.get_untracked(), Vertical::Split);
+            assert_eq!(l.console_tab.get_untracked(), ConsoleTab::Terminal);
+            // Minimized again, it shows the Console's input line.
+            l.fold_console();
+            assert_eq!(l.middle_vertical.get_untracked(), Vertical::Top);
+            assert_eq!(l.console_tab.get_untracked(), ConsoleTab::Console);
+            // Hiding is another state: shown again, it is still minimized.
+            l.show_console.set(false);
+            l.show_console.set(true);
+            assert_eq!(l.middle_vertical.get_untracked(), Vertical::Top);
+        });
+    }
+
+    #[test]
+    fn a_folded_editor_keeps_the_consoles_header() {
         let head = crate::look::pane_head();
-        assert_eq!(Vertical::Top.heights(600., 0.5), (600. - head, head));
         assert_eq!(Vertical::Bottom.heights(600., 0.5), (head, 600. - head));
         assert_eq!(Vertical::Split.heights(600., 0.65), (390., 210.));
         assert!(Vertical::Top.collapsed(false) && Vertical::Top.expanded(true));

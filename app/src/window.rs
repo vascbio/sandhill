@@ -1575,8 +1575,10 @@ fn icon_tab(symbol: &'static str, picked: bool, badge: Option<View>) -> View {
 /// The Console panel (Juanjose's design, 2026-11-28, question 323): its
 /// header holds the Console, Terminal and Jobs as tabs, the picked one's
 /// tools (the Console's kernel picker, restart, shut down, interrupt, ⋯)
-/// and the fold button, which folds the three to the header. The header
-/// is solid and stands above its body (question 380; [`panes::floats`]).
+/// and the fold button, which minimizes the three to the header and the
+/// Console's input line (Juanjose, 2026-11-29; `Layout::minimize_console`).
+/// The header is solid and stands above its body (question 380;
+/// [`panes::floats`]).
 fn console_frame(
     wb: &Workbench,
     tabs: Vec<(&'static str, &'static str, Tab)>,
@@ -1641,7 +1643,6 @@ fn console_frame(
         .border_b_color(p.line)
         .test_id("console-head")
         .on_press(fills_on_double_click(l, Panel::Console))
-        .style_when(move || folded.get(), |s| s.border_b(px(0.0)))
         .style_when(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
@@ -1655,15 +1656,11 @@ fn console_frame(
                 .min_w(px(0.0))
                 .child(track),
         )
+        // Minimized too, the tab bar keeps its buttons (Juanjose,
+        // 2026-11-29).
         .child({
             let wb = wb.clone();
-            dynamic(move || {
-                if folded.get() {
-                    view().flex_1()
-                } else {
-                    panes::tools(&wb, picked.get())
-                }
-            })
+            dynamic(move || panes::tools(&wb, picked.get()))
         })
         .child(fold);
     let all: Vec<Tab> = tabs.iter().map(|t| t.2).collect();
@@ -1671,7 +1668,12 @@ fn console_frame(
         .flex_1()
         .min_h(px(0.0))
         .child(head)
-        .child(tab_bodies(wb, &all, picked).style_when(move || folded.get(), |s| s.hidden()))
+        // Minimized, the Console shows its input line alone
+        // (`console::pane`); the Terminal and Jobs have no such line.
+        .child(tab_bodies(wb, &all, picked).style_when(
+            move || folded.get() && picked.get() != Tab::Console(ConsoleTab::Console),
+            |s| s.hidden(),
+        ))
 }
 
 /// A pane's strip: `strip()` high, its items 4 apart, a hairline under. It

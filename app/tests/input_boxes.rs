@@ -174,6 +174,24 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
 
     let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
 
+    // The window opens with the Console minimized (Juanjose, 2026-11-29):
+    // its tab bar and one input line of code at size 18 (26 points), with
+    // 7 above and below it, under the line over the Console. Its fold
+    // button opens it for the checks below.
+    app.wait_for_within("id:console-input", wait).unwrap();
+    let panel = bounds(&app, "id:console-panel");
+    let head = bounds(&app, "id:console-head");
+    assert!(
+        near(
+            panel.size.height.0,
+            1.0 + head.size.height.0 + 7.0 + 26.0 + 7.0
+        ),
+        "{panel:?} {head:?}"
+    );
+    assert!(!app.screen().matches("id:console-empty").unwrap());
+    app.press("id:console-fold").unwrap();
+    app.wait_for_within("id:console-empty", wait).unwrap();
+
     // Interface text is spaced 1.35 (the Text design), in a pane and in a
     // tooltip, which floats over the window.
     let spacing = |app: &Headless, selector: &str| {
@@ -307,9 +325,17 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         []
     );
 
-    // The Console's input as drawn: its code 10 points in from the edge,
-    // its line in the middle, and a text field's caret, one em (General's
-    // code size, 18 here) tall in the middle of the line.
+    // The Console's input (Juanjose, 2026-11-29: no rounded box, a line
+    // over a plain area): the panes' hairline at its top and nothing round
+    // or painted around it, its code 16 points in from the pane's edge (the
+    // pane's 12 and the editor's 4, in line with the runs above), its line
+    // in the middle, and a text field's caret, one em (General's code size,
+    // 18 here) tall in the middle of the line.
+    assert_eq!(
+        painted_inside(&app, "id:console-input-box", &["console-input"]),
+        []
+    );
+    let pane = bounds(&app, "id:console-panel");
     app.type_text("id:agent-composer", "").unwrap();
     app.wait_for_within("id:rich-editor-caret", wait).unwrap();
     let box_caret = bounds(&app, "id:rich-editor-caret");
@@ -328,9 +354,19 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         near(input.origin.y.0, frame.origin.y.0 + 1.0 + 7.0)
             && near(
                 frame.origin.y.0 + frame.size.height.0,
-                input.origin.y.0 + line + 7.0 + 1.0
+                input.origin.y.0 + line + 7.0
             ),
         "{frame:?} {input:?}"
+    );
+    // Edge to edge, at the pane's foot.
+    assert!(
+        near(frame.origin.x.0, pane.origin.x.0)
+            && near(frame.size.width.0, pane.size.width.0)
+            && near(
+                frame.origin.y.0 + frame.size.height.0,
+                pane.origin.y.0 + pane.size.height.0
+            ),
+        "{frame:?} {pane:?}"
     );
     assert!(near(caret.size.height.0, 18.0), "{caret:?}");
     // As wide as the message box's (1.5 points on whole device pixels).
@@ -348,7 +384,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     assert!(
         near(
             caret.origin.x.0 + caret.size.width.0 / 2.0,
-            frame.origin.x.0 + 1.0 + 10.0
+            frame.origin.x.0 + 16.0
         ),
         "{caret:?} {frame:?}"
     );
