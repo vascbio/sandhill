@@ -5,10 +5,18 @@ Moved here unchanged from `CLAUDE.md` on 2026-11-15; where an older plan
 differs, this wins.
 
 ## Layout and pane sizes
-- Window layout (Juanjose, 2026-11-02): three columns, 1:2:1. Left: Variables,
-  Help, Packages, Kernels in one group; Files, Git, Plots, Viewer in the
-  other (the two groups split 1:1). Middle: the editor, with Console,
-  Terminal and Jobs under it. Right: the AI pane. There is no status bar
+- Window layout (Juanjose, 2026-11-28, his own design, drawn from his
+  picture: `docs/design/xcode-layout-plan.md`, drawings in
+  `docs/design/ui/xcode-layout/layout-page.html`; it replaces the three
+  columns 1:2:1 and two pane groups of 2026-11-02): three flat columns,
+  2 : 5 : 3 of the window's width (question 326), meeting edge to edge and
+  split by thin lines; nothing floats. Left: Files, Variables, Git, Kernels
+  and Packages as icon tabs at its top, one shown at a time (question
+  322). Middle: the editor, with the Console panel under it, whose header
+  holds Console, Terminal and Jobs as tabs (question 323). Right: the AI,
+  Plots, the Viewer and Help as icon tabs (question 324). A pane with
+  tools (Files, Git, Packages, Plots) keeps them in a row under the icon
+  tabs that names the pane (question 354). There is no status bar
   (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`): the panes reach
   the bottom of the window. A small popup stack over the bottom right
   shows problems until dismissed with ×, notices for a few seconds, and
@@ -20,37 +28,68 @@ differs, this wins.
   Below are the device and its connection, its running kernels and the
   files using them, and its existing connection actions. Resource usage
   is measured while the menu or its resource details are open.
-  The AI pane and the right side pane are shown by default. Each pane's tab
-  bar ends with its size buttons, always shown, muted. Pane size buttons
-  always show (Juanjose, 2026-11-26, after trying them hidden until reached:
-  the hidden buttons' room read as an empty gap). Its maximize button: the pane fills the space below the title
-  bar until clicked again or Escape. The middle-column toggle hides the
-  editor, Console, Terminal and Jobs; the AI pane takes its width, or the
-  left column when the AI pane is hidden; one column always stays, and
-  opening or running a document shows the middle again (Juanjose, 2026-11-13).
-  Pane height and size icons (Juanjose, 2026-11-13, redrawn 2026-11-14 after
-  his RStudio-like references, redrawn again 2026-11-26, the icon design):
-  an arrow up to a line collapses a pane to its title row, an up-and-down
-  arrow fills its column, and a box split in two restores the split, so
-  the two buttons never match; corners out and in maximize to and restore
-  from the window. They always show, muted at rest. The title bar's left
-  panes, middle column and AI pane toggles are one family, drawn for
-  Sandhill: a window in three columns, the column the button shows filled
-  while it shows (the shape says it is on, with no wash). The AI pane's header shows the conversation's name as
-  plain text, not a tab; AI replies colour code blocks in Python, R, shell,
-  JSON, YAML, TOML, Markdown, SQL, diff, HTML, CSS and JavaScript.
+  An ordinary project shows every column at first (the guided layout,
+  below, starts with fewer). Columns hide (Juanjose, 2026-11-28,
+  question 327) by the title bar's sidebar button (the left column), the
+  two buttons in one capsule at its right (the Console and the right
+  column), the Console's fold button, which folds Console, Terminal and
+  Jobs to their header ("Fold the Console", "Unfold the Console";
+  question 362; a tab picked there opens them again), and by dragging a
+  column's edge past half its narrowest; the Console folds instead, and a
+  column hidden so comes back at the width it had (Juanjose, 2026-11-29,
+  question 388). The window never hides a column by itself. A hidden
+  column's room goes to the editor. The narrowest widths are 180 points
+  for the left column, 360 for the middle and 240 for the right (question
+  358). View has Left
+  Panel ⌘B, Right Panel ⌘I (question 358) and Console ⌘J; the ☰ menu's Show
+  editor hides the middle, whose room goes to the right column, or the
+  left when the right is hidden; one column always stays, and opening or
+  running a document shows the middle again (Juanjose, 2026-11-13).
+  The panes' size buttons (2026-11-13 to 2026-11-26: fold to the title row,
+  fill the column, maximize) are gone with the design. A pane fills the
+  window below the title bar instead (Juanjose, 2026-11-28, question 363;
+  how, 2026-11-29, question 379): a double-click on its top row (a side
+  column's icon tabs, the editor's bar, the Console's tabs), or View ▸
+  "Fill the Window" ⌃⌘↩, which fills the pane last clicked in, or the
+  editor (question 388). The same again, or Escape once popups are
+  closed, brings the other panes back; while a pane fills the window, a
+  column's button brings the panes back with that column shown, or hidden
+  if it was the one filling (question 388). Filling the window is never
+  saved.
+  The title bar's layout buttons are one family, drawn for Sandhill
+  (2026-11-26): a window in three columns, the part the button shows
+  filled while it shows (the shape says it is on, with no wash). The left
+  column's is "Show or hide the left panes", the right column's "Show or
+  hide the right panes" (question 358), and the Console's, with the
+  Console's place under the middle, "Show or hide the Console" (question
+  388). The middle column's button went with the design (2026-11-28). The
+  AI tab's conversation row shows the conversation's name
+  as plain text, then its buttons, as drawn (2026-11-28); AI replies
+  colour code blocks in Python, R, shell, JSON, YAML, TOML, Markdown, SQL,
+  diff, HTML, CSS and JavaScript.
 
 ## Title bar, windows and Welcome
 - Title bar (Juanjose, 2026-11-06): one capsule per project, including multiple
   projects on the same device. The active capsule shows the project name,
-  a divider and open file tabs; inactive ones show the name and file icons.
-  File labels are not repeated in the editor pane. The title bar starts
-  after the Mac's traffic lights with the current device's capsule, then
-  Restricted when shown, then the project capsules and a round +. The
-  right end has Home; the left panes, middle column and AI pane toggles;
-  then search and menu: three groups set apart by space (10 points, 2
-  between the buttons of a group), with no capsule or divider (Juanjose,
-  2026-11-26, question 16: six buttons). The theme is in the ☰ menu
+  and its open files are tabs of their own after it, as high as the
+  capsules, the picked one raised with its × (Juanjose, 2026-11-28, his
+  design; question 388; they were inside the capsule after a divider);
+  inactive ones show the name and file icons. The editor's bar names the
+  file in front too (question 360; until 2026-11-28 file labels weren't
+  repeated in the editor pane). The title bar starts after the Mac's
+  traffic lights with the sidebar button, then the current device's
+  capsule, Restricted when shown, a thin divider (question 388), the
+  project capsules and a round +. The right end has Home; one capsule
+  holding the Console's and the right column's buttons; then search and
+  menu: three groups set apart by space (10 points, 2 between the buttons
+  of a group) (Juanjose, 2026-11-28, his design, replacing question 16's
+  six buttons of 2026-11-26, which had no capsule). Everything in the
+  title bar sits as far from its top as from the panes (Juanjose after
+  stage 1, 2026-11-28), 8 points each way, the space under the capsules
+  being the clear gap he asked for above the panes ("build it", question
+  358), and the capsules are a fifth taller than a control, 30 points at
+  the default size, the bar growing with them (Juanjose after stage 2,
+  2026-11-28). The theme is in the ☰ menu
   (Appearance: System, Light or Dark) and on General. Linux keeps its window controls at the far
   right (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`). One device
   at a time (Juanjose, 2026-11-23; `docs/design/device-switch-plan.md`): the
@@ -63,7 +102,11 @@ differs, this wins.
   attention), choosing one brings back its project used last, then Open on
   Another Device… (Welcome's Devices), then the connection. Each daemon
   reports its system. Windows (Juanjose, 2026-11-12):
-  exactly one maximized main window holds the projects as capsules; Welcome
+  exactly one main window holds the projects as capsules. It first opens
+  at a 13-inch MacBook Air's screen size, 1470 × 956 points, centred and
+  never larger than the screen, and after that where it was left, as big
+  as it was (Juanjose, 2026-11-28, question 357; it opened maximized, and
+  the design drew two thirds of the screen); Welcome
   is its own window, as wide as its sidebar and widest page (1036px; Juanjose,
   2026-11-13, after half the display left empty space beside the lists) and
   half the display's height, at least 800×600 and never resized smaller,
@@ -191,10 +234,15 @@ differs, this wins.
   Variables). The Guide tab has no × (Juanjose, 2026-11-23: closed by
   accident, it was hard to bring back); Close Guide and Show Guide stay in
   the project's menu. The left column starts hidden in the guided layout
-  (Juanjose, 2026-11-23: the Guide shows the plots; the title bar's toggle
-  shows it), the Console, Terminal and Jobs are collapsed
-  to their title row, the AI is on the right when an agent is signed in,
-  and the columns are the usual 1 : 2 : 1. Explored tables' Guide (What
+  (Juanjose, 2026-11-23: the Guide shows the plots; the title bar's
+  sidebar button shows it), with the editor taking its room, and the
+  Console panel starts folded to its header. The right column opens on
+  the AI when an agent is signed in, and anyway, on Plots, when none is,
+  the AI tab saying how to sign in (Juanjose, 2026-11-29, question 390,
+  replacing the 2026-11-23 rule that kept the AI hidden without one). The
+  columns are the usual 2 : 5 : 3 (Juanjose's design for the window,
+  2026-11-28). The Guide's tab leads the project's file tabs in the title
+  bar, and its header row takes the editor bar's place. Explored tables' Guide (What
   we know) is a tab there too. "Your samples" starts with a summary line,
   its sample rows scroll on their own after about 8, and Open as Table
   shows the sample sheet in the Data Explorer, also in Variables as
@@ -231,7 +279,9 @@ differs, this wins.
   settings that say it was closed are ignored, since Close Tab and the
   Guide's × could close it too (2026-11-23).
   Which layout, the open panes and the column widths are this Mac's, per
-  project. Ordinary projects have no Guide tab. Start an Analysis asks
+  project; panes saved before Juanjose's design for the window are read
+  once into its places, the widths starting again at 2 : 5 : 3
+  (2026-11-28). Ordinary projects have no Guide tab. Start an Analysis asks
   "What do you have?" (data from my own experiment, a table someone gave
   me, a study in GEO, a project folder); bulk RNA-seq from a count table, and single-cell
   RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21).
@@ -775,8 +825,11 @@ differs, this wins.
   start; after an R upgrade, the packages the old R had are offered for
   reinstall from their sources. The page works for servers too.
   The AI pane (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`)
-  shows, until the user hides or shows it, only with a signed-in Claude
-  Code or Codex. The Guide points to Getting Ready when neither helper is
+  showed, until the user hid or showed it, only with a signed-in Claude
+  Code or Codex. Since Juanjose's answer of 2026-11-29 (question 390) the
+  right column shows anyway: a guided project opened for the first time
+  keeps it on Plots while no helper is signed in and on the AI once one
+  is, until the user picks another tab or hides the column. The Guide points to Getting Ready when neither helper is
   ready. Explore's own window, its 2:1:1 layout with movable panels and
   its AI switch shared by Explore windows retired on 2026-11-21 for the
   main window's guided layout.

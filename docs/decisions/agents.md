@@ -5,6 +5,15 @@ Moved here unchanged from `CLAUDE.md` on 2026-11-15; where an older plan
 differs, this wins.
 
 ## Conversations
+- The AI is the right column's first tab (Juanjose's design for the
+  window, 2026-11-28, question 324, `docs/design/xcode-layout-plan.md`;
+  it was the right column itself), beside Plots, the Viewer and Help, so
+  the conversation hides while another tab shows: a working or waiting
+  dot on the AI tab says when an agent works or waits for you behind
+  another tab (question 356). Its conversation row shows the
+  conversation's name, then its buttons, as drawn. In a guided analysis
+  with no agent signed in, the right column opens on Plots and the AI tab
+  says how to sign in (Juanjose, 2026-11-29, question 390; `window.md`).
 - Python single-cell (Juanjose, 2026-11-27): the helper reads
   `.sandhill/analysis.json` first and continues from the completed
   Guide files. For requested work by hand it uses OmicVerse 2.4.3
@@ -175,7 +184,10 @@ differs, this wins.
   the model (the agent's mark, the model's name with its version, its level
   in grey words and a chevron that turns up while the popup is open;
   where the row is too narrow, the family and the level as small bars;
-  Juanjose, 2026-11-27, replacing the short name and the bars) and
+  Juanjose, 2026-11-27, replacing the short name and the bars; narrow is
+  under 400 points, and in the right column the pills sit a little closer,
+  so a laptop's column keeps the family's name: Juanjose's design for the
+  window, 2026-11-28, question 358) and
   a round send button (a round stop while the agent works). The empty box
   says what @, # and / do (Juanjose, 2026-11-26;
   `docs/design/look-refresh-plan.md`), in faint small text directly under
