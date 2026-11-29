@@ -184,6 +184,9 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
     app.wait_for_within("text:This Mac", wait).unwrap();
+    // With no recent projects, Welcome opens Start an Analysis once the
+    // local daemon answers. Wait for that redraw before pressing R and Python.
+    app.wait_for_within("text:What do you have?", wait).unwrap();
 
     // R and Python: sandhill-omicverse offered as its own row, with what
     // it is for and that the person's own Python stays as it is.
