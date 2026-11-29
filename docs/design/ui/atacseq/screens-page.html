@@ -13,6 +13,7 @@
   .sizebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; font-size: 13px; color: var(--gx-muted); }
   .gx-frame > [data-draw] { width: max-content; }
   [data-draw] { width: max-content; margin: 0 auto; }
+  [data-draw="words"] { width: auto; }
   .szs { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; }
   .szs > figure { margin: 0; min-width: 0; max-width: 100%; }
   .words td:first-child { color: var(--gx-muted); }
@@ -113,7 +114,7 @@
   .ncols { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--hair); }
   .ncol { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); overflow: hidden; flex: none; }
   .ncol.mid { width: 1029px; }
-  .ncol.right { width: 441px; border-left: 1px solid var(--hair); }
+  .ncol.right { width: 441px; box-shadow: inset 1px 0 0 var(--hair); }
   /* The Console, folded to its header (Console, Terminal and Jobs as tabs) */
   .ncon { height: 30px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 8px; border-top: 1px solid var(--hair); font-size: 13px; white-space: nowrap; }
   .track { display: inline-flex; align-items: center; gap: 1px; height: 23px; padding: 2px; border-radius: 99px; background: var(--capbg); flex: none; }
@@ -137,7 +138,9 @@
   .cbox .ct { min-height: 44px; padding: 8px 8px 0; line-height: 19px; }
   .cbox .ph { color: var(--mu); }
   .cbox .hint { display: block; font-size: 12px; line-height: 16px; color: var(--fa); margin-top: 2px; }
-  .cbox .ca { display: flex; align-items: center; gap: 3px; padding: 4px 4px 5px; }
+  .cbox .ca { display: flex; align-items: center; gap: 3px; padding: 4px 4px 5px; min-width: 0; }
+  .cbox .ca .pl.fg { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+  .cbox .ca .pl.fg .ell { flex: 0 1 auto; }
   .pl { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--capbg); font-size: 12px; color: var(--mu); white-space: nowrap; flex: none; }
   .pl.fg { color: var(--text); }
   .sendr { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--capbg); color: var(--fa); }
@@ -222,14 +225,16 @@
   .tbl td.files { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
   .cbx { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--ink40); display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--onac); vertical-align: middle; }
   .cbx.on { background: var(--ac); border-color: var(--ac); }
-  .nf { display: inline-flex; align-items: center; height: 19px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-variant-numeric: tabular-nums; }
-  .nf.w { width: 84px; } .nf.n { width: 34px; justify-content: center; }
+  .nf { display: inline-block; vertical-align: middle; height: 19px; line-height: 17px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font-variant-numeric: tabular-nums; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nf.w { width: 84px; } .nf.n { width: 34px; text-align: center; }
   .nf.focus { border-color: var(--ac); box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 35%, transparent); }
   .tagg { font-size: 10px; font-weight: 600; padding: 0 4px; border-radius: 4px; background: var(--ink8); color: var(--mu); margin-left: 4px; }
   /* At the Guide's 1029 points the side cards sit under the table, so the table keeps its columns */
   .lay { display: flex; flex-direction: column; gap: 8px; }
   .tbl.fixed table { table-layout: fixed; }
-  .tbl.fixed td { overflow: hidden; text-overflow: ellipsis; }
+  .tbl.fixed td, .tbl.fixed th { overflow: hidden; text-overflow: ellipsis; }
+  /* Natural widths; a cell wraps only when its text is enlarged and the row has no room */
+  .tbl.soft th, .tbl.soft td { white-space: normal; }
   .scard { width: 246px; flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; }
   .scard .h { font-weight: 600; }
   .scards { display: flex; gap: 6px; align-items: stretch; }
@@ -319,7 +324,7 @@
 
   <h2>2. The Guide in the new project window</h2>
   <p class="how">A guided analysis opens as the window’s guided layout says: the left column hidden, the Guide as the first tab, its header in the editor bar’s place, the Console folded and the AI tab open. The analysis lives on lab-server, so the title bar’s device capsule says lab-server. The rail has the ten approved names; phase 2’s seven are drawn only as names.</p>
-  <div class="sizebar"><span class="gx-seg" id="sizeseg"><button type="button" aria-pressed="true" data-z="fit">Fit</button><button type="button" aria-pressed="false" data-z="real">Real size</button></span><span>Fit shrinks a window drawing only when the page is narrower than it; Real size draws it point for point. The window opens at a 13-inch MacBook Air’s screen size, 1470 × 956: the Guide gets 1029 points and the AI tab 441.</span></div>
+  <div class="sizebar"><span class="gx-seg" id="sizeseg"><button type="button" aria-pressed="true" data-z="fit">Fit</button><button type="button" aria-pressed="false" data-z="real">Real size</button></span><span>Fit shrinks a window drawing to the page’s width, down to half its size; Real size draws it point for point. The window opens at a 13-inch MacBook Air’s screen size, 1470 × 956: the Guide gets 1029 points and the AI tab 441.</span></div>
   <gx-wide size="full">
     <figure class="gx-figure"><div class="gx-frame"><div data-draw="g-window"></div></div><figcaption>Your reads, just opened: four samples on lab-server, their groups guessed from the names</figcaption></figure>
   </gx-wide>
@@ -354,6 +359,7 @@
       <section data-tab="First time on lab-server"><figure class="gx-figure"><div class="gx-frame"><div data-draw="p-first"></div></div><figcaption>The reference is there from an RNA-seq analysis; the pipeline, its images and the BWA index are new</figcaption></figure></section>
       <section data-tab="Scrolled down"><figure class="gx-figure"><div class="gx-frame"><div data-draw="p-first-2"></div></div><figcaption>The rest of the review: the reference, the work folder, in all, and the four files</figcaption></figure></section>
       <section data-tab="Show the Files"><figure class="gx-figure"><div class="gx-frame"><div data-draw="p-files"></div></div><figcaption>The four files as the background program writes them, runnable without Sandhill</figcaption></figure></section>
+      <section data-tab="The script"><figure class="gx-figure"><div class="gx-frame"><div data-draw="p-script"></div></div><figcaption>run-pipeline.sh, scrolled to: the pinned commit, the newer syntax checker and the limits file</figcaption></figure></section>
       <section data-tab="Everything ready"><figure class="gx-figure"><div class="gx-frame"><div data-draw="p-ready"></div></div><figcaption>The next ATAC-seq analysis on lab-server: nothing to download, the BWA index kept</figcaption></figure></section>
       <section data-tab="No container system"><figure class="gx-figure"><div class="gx-frame"><div data-draw="p-none"></div></div><figcaption>The approved administrator line; no Quick Count to offer</figcaption></figure></section>
       <section data-tab="BWA index being built"><figure class="gx-figure"><div class="gx-frame"><div data-draw="p-wait"></div></div><figcaption>Another analysis’s first run is building the index: this run waits for it, and says so</figcaption></figure></section>
@@ -362,7 +368,7 @@
 
   <h3>The server line is a first estimate</h3>
   <p class="how">8 cores, 32 GB and about 200 GB for a typical study are the plan’s estimates until the lab run measures a real one. The background program warns below them and never refuses; the plan says minimums go into the review only once measured. How should the review say it, on a smaller server?</p>
-  <gx-wide><div class="gx-options" style="--gx-option-min:330px">
+  <gx-wide><div class="gx-options" style="--gx-option-min:400px">
     <section data-question="Q383" data-choice="a warning, still allowed"><span class="gx-ribbon">Recommended</span><h3>A. A warning, still allowed</h3><p class="how">The server’s numbers as checks, one yellow line when it is below the estimate, and Set Up and Find Peaks stays on. What the background program already does.</p><div class="gx-frame"><div data-draw="q383-a"></div></div></section>
     <section data-question="Q383" data-choice="refused below it"><h3>B. Refused below it</h3><p class="how">Like the full RNA-seq pipeline’s 16 cores and 64 GB: red, and the verb is off. Safer for a beginner, but it goes against the plan and the background program until a run has measured the line.</p><div class="gx-frame"><div data-draw="q383-b"></div></div></section>
     <section data-question="Q383" data-choice="no line until measured"><h3>C. No line until measured</h3><p class="how">Only the server’s own numbers and the disk check; nothing about cores or memory until phase 1 measures them. Quiet, but a 4-core server gets no word at all.</p><div class="gx-frame"><div data-draw="q383-c"></div></div></section>
@@ -566,7 +572,7 @@ var FIG = (function () {
   /* Fragment lengths: the nucleosome-free peak under 100 bases, one nucleosome around 200, two around 400 */
   function fragments(list) {
     list = list || S;
-    var sx = function (v) { return x0 + v / 600 * pw; }, sy = function (v) { return y0 + ph - v / 1.1 * ph; };
+    var sx = function (v) { return x0 + v / 600 * pw; }, sy = function (v) { return y0 + ph - v / 1.3 * ph; };
     var band = function (a, b, t) {
       return '<rect x="' + sx(a).toFixed(1) + '" y="' + y0 + '" width="' + (sx(b) - sx(a)).toFixed(1) + '" height="' + ph + '" fill="#f1f1f1"/>' +
         '<text x="' + ((sx(a) + sx(b)) / 2).toFixed(1) + '" y="' + (y0 + 12) + '" font-size="9.5" text-anchor="middle" fill="#555">' + t + '</text>';
@@ -684,7 +690,7 @@ var N = (function () {
       '<div class="aiempty"><div class="aicenter"><img src="' + IMG.claude + '" alt=""><span class="an">Claude</span><span class="sm mu">Claude’s default model · your Claude plan</span><span class="mu" style="padding-top:4px">Works on all of gm12878-k562.</span></div>' +
       '<div><div class="sth">Start with</div><div class="strow">Explain what this project does</div><div class="strow">Suggest what to do next in this analysis</div></div>' +
       '<div class="cbox"><div class="ct"><span class="ph">Ask Claude…</span><span class="hint">@ files and variables · # cells · / commands</span></div>' +
-      '<div class="ca"><span class="ib">' + I('add', 14) + '</span><span class="pl">Default</span><span class="pl">Console</span><span class="flex"></span><span class="pl fg"><img src="' + IMG.claude + '" alt="" style="width:12px;height:12px">Claude’s default model<span class="mu">Medium</span>' + I('chevron.down', 10) + '</span><span class="sendr">' + I('arrow.up', 14) + '</span></div></div>' +
+      '<div class="ca"><span class="ib">' + I('add', 14) + '</span><span class="pl">Default</span><span class="pl">Console</span><span class="flex"></span><span class="pl fg"><img src="' + IMG.claude + '" alt="" style="width:12px;height:12px;flex:none"><span class="ell">Claude’s default model</span><span class="mu" style="flex:none">Medium</span>' + I('chevron.down', 10) + '</span><span class="sendr">' + I('arrow.up', 14) + '</span></div></div>' +
       '<div class="allow"><span class="meter"><i></i></span>5-hour: 64% left · resets in 2h 10m</div></div>';
   }
   function viewer(v) {
@@ -797,13 +803,13 @@ var P = (function () {
     else if (v === 'confirmed') cards = scard('Groups', '<span class="mu">GM12878: replicates 1 and 2.<br>K562: replicates 1 and 2.</span><span class="mu">Confirmed. Typing in a row asks again.</span>');
     else if (none) cards = scard('Groups', '<span class="mu">Four groups of one. Find changed regions needs two or more replicates per group.</span>' + RB('Confirm the Groups'));
     else cards = scard('Groups', '<span class="mu">GM12878: replicates 1 and 2.<br>K562: replicates 1 and 2.</span><span class="mu">Guessed from the names. Type in a row to change it.</span>' + RB('Confirm the Groups', 'pri'));
-    cards += scard('Checksums', '<span class="mu">' + (sheet ? 'files.txt is beside the reads: Sandhill compares all 8 files with it before the pipeline starts.' : 'MD5.txt is beside the reads: Sandhill compares all 16 files with it before the pipeline starts.') + '</span>');
+    cards += scard('Checksums', '<span class="mu">' + (sheet ? 'None found beside the reads. A facility’s MD5 list there would be compared before the pipeline starts.' : 'MD5.txt is beside the reads: Sandhill compares all 16 files with it before the pipeline starts.') + '</span>');
     cards += scard('Before the pipeline', '<span class="mu">Sandhill reads the first pair of each lane for the read length; nf-core’s FastQC checks the rest.</span>');
     var page = g.title('Your reads') + g.prose(READS_EXPL) + g.line(LINKED, 'mu') + checks + summary + organism() +
       '<div class="lay">' + readsTable(rows, { guess: guess || none, focus: none ? 2 : null }) + '<div class="scards">' + cards + '</div></div>';
     var foot = (guess || none) ? g.foot('Confirm the groups to continue.', 'warn', RB('Continue', 'pri dis')) : g.foot('Ready to continue', 'ok', RB('Continue', 'pri'));
     var chips = sheet ? [['folder', 'encode-downloads · 8 FASTQ files'], ['table', 'encode-atac.csv']] : null;
-    return N.win(g.guide({ chips: chips, rail: rail('reads', 0), page: page, foot: foot }));
+    return N.win(g.guide({ chips: chips, rail: g.rail(['on'], 0, [(guess || none) ? null : '4 samples in 2 groups, paired-end, 18.6 GB', null, null]), page: page, foot: foot }));
   }
 
   /* -- 2 Find the peaks: before -- */
@@ -885,7 +891,8 @@ var P = (function () {
     var st = study ? '<tr class="subh"><td>The study</td><td></td><td>State</td><td></td><td></td><td></td></tr>' + [['One track per group', study[0]], ['Consensus regions and counts', study[1]], ['Comparing the samples', study[2]], ['Making the report', study[3]]].map(function (r) {
       return '<tr><td colspan="2">' + r[0] + '</td><td colspan="4">' + stateCell(r[1]) + '</td></tr>';
     }).join('') : '';
-    return '<div class="tbl" style="max-width:640px"><table><thead><tr><th>Sample</th><th>Group</th><th>State</th><th class="r">Read pairs</th><th class="r">Usable fragments</th><th class="r">Peaks</th></tr></thead><tbody>' + rows + st + '</tbody></table></div>';
+    return '<div class="tbl soft"><table>' +
+      '<thead><tr><th>Sample</th><th>Group</th><th>State</th><th class="r">Read pairs</th><th class="r">Usable fragments</th><th class="r">Peaks</th></tr></thead><tbody>' + rows + st + '</tbody></table></div>';
   }
   function top(t, sub) { return '<div class="top"><span class="b">' + t + '</span>' + (sub ? '<span class="mu">' + sub + '</span>' : '') + '</div>'; }
   var BWA_KEPT = g.chk('ok', 'Human reference GENCODE 50: BWA index built today in 1h 27m, and kept for later runs.');
@@ -1009,7 +1016,7 @@ var P = (function () {
       return '<tr><td>' + x.n + '</td><td class="r">' + (x.se ? x.pairs.replace(' M', ' M reads') : x.pairs) + '</td><td class="r">' + x.al + '</td><td class="r">' + useCell + '</td><td class="r">' + x.mito + '</td>' +
         (hideCols ? '' : '<td class="r">' + cell(x, x.nd) + '</td><td class="r">' + cell(x, x.tss.toFixed(1)) + '</td>') + '<td class="r">' + Math.round(x.frip) + '%</td><td class="r">' + x.peaks + '</td></tr>';
     }).join('');
-    return '<div class="tbl"><table><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
+    return '<div class="tbl soft"><table><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
   }
   var CHECKS = g.chk('ok', 'Aligned: 98.4% to 98.9%, above ENCODE’s 95% in every sample.') +
     g.chk('ok', 'Usable fragments: 26.5 to 30.6 million in the other three samples, above ENCODE’s 25 million per replicate.') +
@@ -1037,14 +1044,14 @@ var P = (function () {
     '<span class="mu">Sandhill’s FRiP counts each fragment once across the consensus regions. ENCODE’s benchmark uses its own reproducible peaks, so compare with care.</span></div>';
   var QSENT = '4 samples, 35 to 42 million read pairs each; 23.1 to 30.6 million usable fragments; TSS enrichment 9.6 to 14.2.';
   function quality(v) {
-    var page, foot = g.foot('Read quality is the last step for now: the steps after it come with phase 2.', 'ok', '');
+    var page, foot = g.foot('Read quality is the last step for now: the steps after it aren’t built yet.', 'ok', '');
     if (v === 'wait') {
       page = g.title('Read quality') + g.prose(QPROSE) + '<span class="mu">Read quality opens once the peaks are found.</span>';
       foot = g.foot('Waiting for Find the peaks.', 'ring', '');
       return N.win(g.guide({ rail: g.rail(['done', 'on', 'on'], 2, RAIL_SUMS.running), page: page, foot: foot }));
     }
     var topPart = g.title('Read quality') + g.prose(QPROSE) + '<span class="line">' + QSENT + '</span>' +
-      g.split(g.tiles([['4', 'Samples'], ['26.6 M', 'Median usable fragments'], ['11.6', 'Median TSS enrichment'], ['1', 'Warning', 'var(--warn)']]) + figures(), CHECKS + LOOK);
+      g.split(g.tiles([['26.6 M', 'Median usable fragments'], ['11.6', 'Median TSS enrichment'], ['1', 'Warning', 'var(--warn)']]) + figures(), CHECKS + LOOK);
     page = topPart + qTable() + reports() + NOTES;
     return N.win(g.guide({ rail: rail('quality', 2), page: page, foot: foot, scroll: v === 'bottom' ? 470 : 0 }));
   }
@@ -1083,9 +1090,9 @@ var P = (function () {
   }
   function qualityViewer(which) {
     var page = g.title('Read quality') + g.prose(QPROSE) + '<span class="line">' + QSENT + '</span>' +
-      g.split(g.tiles([['4', 'Samples'], ['26.6 M', 'Median usable fragments'], ['11.6', 'Median TSS enrichment'], ['1', 'Warning', 'var(--warn)']]) + figures(), CHECKS + LOOK) + qTable() + reports() + NOTES;
+      g.split(g.tiles([['26.6 M', 'Median usable fragments'], ['11.6', 'Median TSS enrichment'], ['1', 'Warning', 'var(--warn)']]) + figures(), CHECKS + LOOK) + qTable() + reports() + NOTES;
     var v = which === 'mqc' ? { n: 1, of: 2, title: 'multiqc_report.html', page: mqcPage() } : { n: 2, of: 2, title: 'ataqv · index.html', page: atqPage() };
-    return N.win(g.guide({ rail: rail('quality', 2), page: page, foot: g.foot('Read quality is the last step for now: the steps after it come with phase 2.', 'ok', ''), scroll: 470 }), N.viewer(v));
+    return N.win(g.guide({ rail: rail('quality', 2), page: page, foot: g.foot('Read quality is the last step for now: the steps after it aren’t built yet.', 'ok', ''), scroll: 470 }), N.viewer(v));
   }
 
   /* -- The questions' variants -- */
@@ -1115,13 +1122,24 @@ var P = (function () {
     return crop('<div class="gin">' + body + '</div>' + foot, 480);
   }
   var SE = S.map(function (x) { var y = {}; for (var k in x) y[k] = x[k]; if (x.g === 'K562') { y.se = true; y.use = x.n === 'K562_1' ? '31.2 M' : '27.0 M'; } return y; });
+  /* The table's columns that single-end reads change, for the variants side by side */
+  function seTable(rows, mode) {
+    var dash = '<span class="fa">—</span>', word = '<span class="mu">Unavailable</span>';
+    var hide = mode === 'hide';
+    var head = '<tr><th>Sample</th><th class="r">' + (hide ? 'Usable reads' : 'Usable fragments') + '</th>' + (hide ? '<th class="r">Mitochondrial</th>' : '<th class="r">Nonduplicate</th><th class="r">TSS enrichment</th>') + '<th class="r">FRiP</th></tr>';
+    var body = rows.map(function (x) {
+      var miss = x.se ? (mode === 'word' ? word : dash) : null;
+      return '<tr><td>' + x.n + '</td><td class="r">' + x.use + (x.se && !hide ? ' <span class="mu">reads</span>' : '') + '</td>' +
+        (hide ? '<td class="r">' + x.mito + '</td>' : '<td class="r">' + (miss || x.nd) + '</td><td class="r">' + (miss || x.tss.toFixed(1)) + '</td>') + '<td class="r">' + Math.round(x.frip) + '%</td></tr>';
+    }).join('');
+    return '<div class="tbl"><table><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div>';
+  }
   function q385(v) {
-    var lineTxt = '<span class="mu">K562 is single-end: with one end of each fragment there are no fragment sizes, nonduplicates or TSS enrichment from ataqv, shown as —.</span>';
     var t;
-    if (v === 'a') t = lineTxt + qTable(SE, 'dash');
-    else if (v === 'b') t = qTable(SE, 'word');
-    else t = '<span class="mu">Every sample is single-end, so fragment sizes, nonduplicates and TSS enrichment aren’t measured.</span>' +
-      qTable(SE.map(function (x) { var y = {}; for (var k in x) y[k] = x[k]; y.se = true; return y; }), 'hide');
+    if (v === 'a') t = '<span class="mu">K562 is single-end: with one end of each fragment there are no fragment sizes, and no nonduplicates or TSS enrichment from ataqv. They show as —; the fragment-size figure draws GM12878 only.</span>' + seTable(SE, 'dash');
+    else if (v === 'b') t = seTable(SE, 'word') + '<span class="mu">The fragment-size figure draws GM12878 only.</span>';
+    else t = '<span class="mu">Every sample is single-end, so fragment sizes, nonduplicates and TSS enrichment aren’t measured: their columns and the fragment-size figure are left out.</span>' +
+      seTable(S.map(function (x) { var y = {}; for (var k in x) y[k] = x[k]; y.se = true; y.use = { GM12878_1: '27.4 M', GM12878_2: '23.9 M', K562_1: '31.2 M', K562_2: '27.0 M' }[x.n]; return y; }), 'hide');
     return crop('<div class="gin">' + t + '</div>', 470);
   }
   function q386(v) { return crop('<div class="gin">' + reports(v) + '</div>', 470); }
@@ -1143,7 +1161,7 @@ function words() {
     ['While it runs', 'States “Filtering” and “Finding peaks” (the app shows nothing for them today) · setting-up lines “Building the BWA index for the human genome, once on lab-server: about 1h 30m.”, “Then keeping it for later runs.”, “Reference prepared: …” · the BWA line “BWA index built today in 1h 27m, and kept for later runs.” · the study’s rows One track per group (with each group’s state), Consensus regions and counts, Comparing the samples, Making the report · the stop question, stopped and continued lines as the full pipeline’s, with Continue Finding Peaks'],
     ['Failures', 'The background program’s messages as written; its advice for the memory failure (“Use a server with more memory. Show the Step’s Log has details.”) · “Continue Without Group Tracks” · the track failure adds “Each sample keeps its own track.”'],
     ['Done', '“Found peaks in 4 of 4 samples in 8h 12m: 88,960 to 104,233 peaks each, and 148,206 consensus regions, counted in every sample.” · the three marks · Files the run kept: Alignments, Tracks and peaks, Genome copy, Work folder, with their lines · “Delete the Alignments (16 GB)…”, “Delete the Work Folder (96 GB)…”'],
-    ['Read quality', 'The explanation · the sentence, in place of the background program’s “Read quality for 4 samples.” · tiles · the four figure names · the marks summarised per measure when every sample passes, and per sample for a warning or a failure · numbers in millions and percents (the background program’s checks write whole numbers such as 23112834 and fractions) · What to look at · the report buttons and their lines (Q386) · the three notes · footer “Read quality is the last step for now: the steps after it come with phase 2.” (Q382)'],
+    ['Read quality', 'The explanation · the sentence, in place of the background program’s “Read quality for 4 samples.” · tiles · the four figure names · the marks summarised per measure when every sample passes, and per sample for a warning or a failure · numbers in millions and percents (the background program’s checks write whole numbers such as 23112834 and fractions) · What to look at · the report buttons and their lines (Q386) · the three notes · footer “Read quality is the last step for now: the steps after it aren’t built yet.” (Q382)'],
     ['Single-end and one sample', 'The dash and its line (Q385) · “With one sample there are no consensus regions, so no region counts or FRiP: the steps after Read quality need two or more samples with peaks. Start a new analysis with more samples to go on.” (Q384)']
   ];
   return '<table class="words"><thead><tr><th>Where</th><th>Words</th></tr></thead><tbody>' + R.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table>';
@@ -1157,7 +1175,7 @@ var DRAW = {
   'r-guess': function () { return P.reads('guess'); }, 'r-confirmed': function () { return P.reads('confirmed'); },
   'r-sheet': function () { return P.reads('sheet'); }, 'r-noguess': function () { return P.reads('noguess'); },
   'p-first': function () { return P.before('first'); }, 'p-first-2': function () { return P.before('first', 420); },
-  'p-files': function () { return P.before('files', 980); }, 'p-ready': function () { return P.before('ready'); },
+  'p-files': function () { return P.before('files', 980); }, 'p-script': function () { return P.before('files', 1850); }, 'p-ready': function () { return P.before('ready'); },
   'p-none': function () { return P.before('none'); }, 'p-wait': function () { return P.before('wait', 160); },
   'q383-a': function () { return P.q383('a'); }, 'q383-b': function () { return P.q383('b'); }, 'q383-c': function () { return P.q383('c'); },
   'x-setup': function () { return P.running('setup'); }, 'x-running': function () { return P.running('running'); },
@@ -1187,7 +1205,7 @@ function fit() {
     if (!band) return;
     var w = band.clientWidth;
     if (!w) return;
-    win.style.zoom = real ? '' : String(Math.min(1, (w - 8) / +win.getAttribute('data-w')));
+    win.style.zoom = real ? '' : String(Math.max(0.5, Math.min(1, (w - 8) / +win.getAttribute('data-w'))));
   });
 }
 var seg = document.getElementById('sizeseg');
