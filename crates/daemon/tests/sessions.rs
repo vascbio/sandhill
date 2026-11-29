@@ -57,9 +57,7 @@ impl TestDaemon {
 }
 
 async fn have_kernel(name: &str) -> bool {
-    let found = sandhill_daemon::kernel::find_kernelspec(name, None)
-        .await
-        .is_ok();
+    let found = common::find_kernel(name, None).await.is_ok();
     if !found {
         eprintln!("skipping: Jupyter kernel {name:?} is not installed");
     }
@@ -123,7 +121,12 @@ async fn python_outputs_stream_back_in_order() {
     let mut client = daemon.client().await;
     let session = client.start_session("python3", None).await.unwrap().id;
 
-    let (events, finished) = run(&mut client, &session, "print('hello')\n1 + 1").await;
+    let (events, finished) = run(
+        &mut client,
+        &session,
+        "assert __import__('sys').dont_write_bytecode\nprint('hello')\n1 + 1",
+    )
+    .await;
     assert_eq!(finished.status, "ok");
     assert_eq!(finished.execution_count, Some(1));
     assert_eq!(events[0].msg_type, EVENT_RUN_STARTED);

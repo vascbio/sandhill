@@ -137,6 +137,7 @@ async fn idle_resumable_agents_stop_and_the_next_message_restarts_them() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .envs(common::daemon_env(home.parent().unwrap(), false))
         .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
         .env("CODEX_HOME", home.join(".codex"))
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))

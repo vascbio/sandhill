@@ -11,16 +11,13 @@ use std::path::{Path, PathBuf};
 
 #[tokio::test]
 async fn sccoda_tests_kang_shares_offline_and_repeats_with_the_same_seed() {
-    let Some(prefix) = std::env::var_os("SANDHILL_SCCODA_TEST_PREFIX").map(PathBuf::from) else {
-        eprintln!(
-            "skipping scCODA: set SANDHILL_SCCODA_TEST_PREFIX to a separate {PIN} with the add-on"
-        );
+    let Some(copy) = common::pinned_python("SANDHILL_SCCODA_TEST_PREFIX") else {
         return;
     };
+    let prefix = copy.parent().unwrap().parent().unwrap();
     let Some(python) = pinned_python() else {
         return;
     };
-    let copy = prefix.join("bin/python");
     assert_eq!(prefix.file_name().unwrap(), PIN);
     assert_ne!(copy.canonicalize().unwrap(), python.canonicalize().unwrap());
     let Some(filtered) = std::env::var_os("SANDHILL_KANG2018_FILTERED")

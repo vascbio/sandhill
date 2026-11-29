@@ -85,6 +85,7 @@ async fn project_renv_lock_is_readable_by_real_renv() {
         .arg("serve")
         .env_clear()
         .env("HOME", &home)
+        .envs(common::daemon_env(&root, false))
         .env("TMPDIR", &home)
         .env("PATH", &path)
         .env("SHELL", "/bin/bash")

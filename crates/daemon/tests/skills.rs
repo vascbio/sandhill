@@ -34,6 +34,7 @@ impl Machine {
             .args(["--state-dir", state.to_str().unwrap(), "serve"])
             .env_clear()
             .env("HOME", home)
+            .envs(common::daemon_env(dir.path(), false))
             .env("SHELL", "/bin/sh")
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .stdin(Stdio::null())

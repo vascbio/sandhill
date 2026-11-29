@@ -81,7 +81,7 @@ fn the_guide_starts_r_again_after_it_stops_mid_step() {
         .to_string(),
     )
     .unwrap();
-    let mut serve = recovery::serve(&exe, &home, &state, &[]);
+    let mut serve = recovery::serve(&exe, &home, &state, None);
     let socket = state.join("sandhilld.sock");
     let project: String = recovery::call(
         &socket,

@@ -327,10 +327,7 @@ async fn cache_cleanup_preserves_history_and_project_data_then_history_uses_live
 
 #[tokio::test]
 async fn real_kernel_explicit_stop_confirms_os_exit() {
-    if sandhill_daemon::kernel::find_kernelspec("python3", None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel("python3", None).await.is_err() {
         eprintln!("skipping: python3 kernel is not installed");
         return;
     }

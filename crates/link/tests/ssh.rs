@@ -3,7 +3,7 @@
 //! home. Everything else is real: the probe script, copying the build over
 //! ssh's stdin, and `sandhilld attach --start --confirm-exit` starting a daemon there.
 
-#[path = "../../daemon/tests/common/mod.rs"]
+#[path = "../../daemon/tests/common/processes.rs"]
 #[allow(dead_code)]
 mod common;
 

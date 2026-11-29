@@ -530,9 +530,11 @@ if (requireNamespace("Seurat", quietly=TRUE) && requireNamespace("SeuratObject",
     }
     let Some(python) = std::env::var_os("SANDHILL_TEST_CELL_PYTHON")
         .map(PathBuf::from)
-        .filter(|python| python.is_file())
+        .filter(|python| crate::test_runtime::deliberate_python(python))
     else {
-        eprintln!("skipping the Python single-cell reader: SANDHILL_TEST_CELL_PYTHON was not set");
+        eprintln!(
+            "skipping the Python single-cell reader: set SANDHILL_TEST_CELL_PYTHON to a dedicated test interpreter with scanpy"
+        );
         return;
     };
     let output = Command::new(python)

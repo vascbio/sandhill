@@ -41,22 +41,18 @@ fn sandhilld() -> Option<PathBuf> {
 
 /// A Python without OmicVerse, standing for a person's own Python.
 fn plain_python(home: &Path) -> Option<PathBuf> {
-    ["/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
-        .into_iter()
-        .map(PathBuf::from)
-        .filter(|python| python.is_file())
-        .find(|python| {
-            support::interpreter_probe(
-                python,
-                &[
-                    "-I",
-                    "-c",
-                    "import importlib.util, sys; sys.exit(importlib.util.find_spec('omicverse') is not None)",
-                ],
-                home,
-            )
-            .is_some_and(|output| output.status.success())
-        })
+    let python = common::python()?;
+    support::interpreter_probe(
+        &python,
+        &[
+            "-IB",
+            "-c",
+            "import importlib.util, sys; sys.exit(importlib.util.find_spec('omicverse') is not None)",
+        ],
+        home,
+    )
+    .is_some_and(|output| output.status.success())
+    .then_some(python)
 }
 
 /// One call to the test's daemon, on a connection of its own.
@@ -91,7 +87,7 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
     let lab = root.join("lab");
     std::fs::create_dir_all(&home).unwrap();
     let Some(python) = plain_python(&home) else {
-        eprintln!("skipping: no Python without OmicVerse in /opt/homebrew/bin or /usr/local/bin");
+        eprintln!("skipping: the test interpreter must be a Python without OmicVerse");
         return;
     };
 
@@ -138,6 +134,7 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
         .env("MPLCONFIGDIR", home.join("matplotlib"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONNOUSERSITE", "1")
+        .envs(common::daemon_env(dir.path(), false))
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()
@@ -184,7 +181,7 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

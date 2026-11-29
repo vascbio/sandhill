@@ -56,8 +56,16 @@ Sandhill checks downloaded files.
 Run `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
 `cargo test` inside `app/`. The app tests include simulated screen actions
 and use a separate background program. Build the debug sandhilld at the
-repository root first. Tests that need an R or Python kernel skip when it
-is missing.
+repository root first. Set `SANDHILL_TEST_PYTHON` to the absolute path
+of a dedicated test interpreter, or put a test virtual environment at
+`tests/.venv` from the repository root. Both suites use that interpreter
+for Python and look for `ipykernel` there when they need a live kernel.
+Install any optional test packages, such as pandas and matplotlib, in
+that test environment. Tests skip with a message when they lack what
+they need. The test daemons only offer test Python kernels, test fixtures
+and system R kernels. Python bytecode writes are disabled. The optional
+Python Guide checks that need OmicVerse use `SANDHILL_TEST_OMICVERSE_ENV`
+to select a dedicated `sandhill-omicverse` test environment.
 
 To drive a packaged app with the check helper, launch its executable
 directly with `SANDHILL_CHECKS` set to the folder with the helper's

@@ -15,25 +15,38 @@ use tokio::process::Command;
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
 const TIMEOUT: Duration = Duration::from_secs(90);
 
-/// A Python that has ipykernel installed, if there is one.
-fn python_with_ipykernel() -> Option<PathBuf> {
-    let output = std::process::Command::new("python3")
-        .args(["-c", "import ipykernel, sys; print(sys.executable)"])
-        .output()
-        .ok()?;
-    let path = String::from_utf8(output.stdout).ok()?;
-    let path = PathBuf::from(path.trim());
-    (output.status.success() && path.is_absolute()).then_some(path)
-}
-
 /// Lays out `<prefix>` like a conda environment with ipykernel installed,
 /// whose `bin/python` is `python`.
 fn conda_env(prefix: &Path, python: &Path) {
     std::fs::create_dir_all(prefix.join("conda-meta")).unwrap();
     std::fs::create_dir_all(prefix.join("bin")).unwrap();
     std::os::unix::fs::symlink(python, prefix.join("bin/python")).unwrap();
-    // Where ipykernel installs its launcher; `python` already has the real one.
-    let site = prefix.join("lib/python3.12/site-packages");
+    // For a test interpreter that's a venv, make the original test packages
+    // available to its stand-ins as well. Only write into the fixture.
+    let config = python.with_file_name("../pyvenv.cfg");
+    if config.is_file() {
+        std::fs::copy(config, prefix.join("pyvenv.cfg")).unwrap();
+        let result = common::python_command(python)
+            .args([
+                "-c",
+                "from sysconfig import get_path; print(get_path('purelib'))",
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        let original = PathBuf::from(String::from_utf8(result.stdout).unwrap().trim());
+        let version = original.parent().unwrap().file_name().unwrap();
+        let site = prefix.join("lib").join(version).join("site-packages");
+        std::fs::create_dir_all(&site).unwrap();
+        std::fs::write(
+            site.join("test-packages.pth"),
+            format!("{}\n", original.display()),
+        )
+        .unwrap();
+    }
+    // Discovery checks for a launcher on disk. Leave this marker outside
+    // Python's own import path so it can import the real launcher.
+    let site = prefix.join("lib/python3.marker/site-packages");
     std::fs::create_dir_all(&site).unwrap();
     std::fs::write(site.join("ipykernel_launcher.py"), "").unwrap();
     let kernel = prefix.join("share/jupyter/kernels/python3");
@@ -48,7 +61,7 @@ fn conda_env(prefix: &Path, python: &Path) {
 
 #[tokio::test]
 async fn a_conda_environment_runs_its_own_python() {
-    let Some(python) = python_with_ipykernel() else {
+    let Some(python) = common::python_with_ipykernel() else {
         eprintln!("skipping: no python3 with ipykernel installed");
         return;
     };
@@ -73,6 +86,7 @@ async fn a_conda_environment_runs_its_own_python() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .envs(common::daemon_env(&home, false))
         .env("PATH", "/usr/bin:/bin")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -168,7 +182,7 @@ async fn run(client: &mut Client, kernel: &str, cwd: Option<&str>, code: &str) -
 async fn omicverse_privacy_in_wrapped_and_isolated_kernels() {
     use sandhill_proto::{Call, OmicversePrivacy, QuickReadiness};
     use std::os::unix::fs::PermissionsExt;
-    let Some(python) = python_with_ipykernel() else {
+    let Some(python) = common::python_with_ipykernel() else {
         eprintln!("skipping: no Python with ipykernel");
         return;
     };
@@ -214,6 +228,7 @@ exec "$@"
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .envs(common::daemon_env(&home, false))
         .env("PATH", "/usr/bin:/bin")
         .env("JUPYTER_PATH", &jupyter)
         .env_remove("CONDA_PREFIX")
@@ -246,104 +261,105 @@ const OMICVERSE_REQUESTS: &str = include_str!("fixtures/omicverse_requests.py");
 
 #[tokio::test]
 async fn omicverse_settings_make_no_requests_in_daemon_python() {
-    let state = common::tempdir().unwrap();
-    let project = common::tempdir().unwrap();
-    let daemon = sandhill_daemon::Daemon::open(sandhill_daemon::StateDir::new(state.path()))
-        .await
-        .unwrap();
-    let socket = state.path().join("sandhilld.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
-    let server = tokio::spawn(async move { daemon.serve(listener).await.unwrap() });
-    let mut client = Client::connect_unix(&socket).await.unwrap();
-    let mut specs = sandhill_daemon::kernel::list_kernelspecs(None).await;
-    specs.retain(|s| {
-        sandhill_daemon::cells::normalize_language(&s.language) == "python"
-            && s.env.as_deref() == Some("sandhill-omicverse")
-    });
-    for spec in specs {
-        // Use the actual interpreter from this spec, and skip only absent
-        // dependencies. A changed OmicVerse or a broken block must fail.
-        let found = sandhill_daemon::kernel::find_kernelspec(&spec.name, None)
-            .await
-            .unwrap();
-        let python = &found.kernelspec.argv[0];
-        // Wrappers do not necessarily accept interpreter probe arguments.
-        if !Path::new(python)
-            .file_name()
-            .and_then(|p| p.to_str())
-            .is_some_and(|p| p.starts_with("python") || p.starts_with("pypy"))
-        {
-            continue;
-        }
-        let mut command = tokio::process::Command::new(python);
-        if let Some(env) = found.kernelspec.env.as_ref() {
-            command.envs(env);
-        }
-        let probe = format!(
-            "{LOOPBACK_ONLY}\nimport site; site.main()\nfrom importlib.util import find_spec\nprint(all(find_spec(name) is not None for name in ['ipykernel','omicverse']))"
-        );
-        let output = tokio::time::timeout(
-            Duration::from_secs(30),
-            command
-                .current_dir(project.path())
-                .args(["-I", "-B", "-S", "-c", &probe])
-                .kill_on_drop(true)
-                .output(),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        if !String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .any(|l| l == "True")
-        {
-            continue;
-        }
-        let code = format!("{LOOPBACK_ONLY}\n{OMICVERSE_REQUESTS}");
-        let out = run(&mut client, &spec.name, project.path().to_str(), &code).await;
-        assert!(out.lines().any(|l| l == "PRIVACY_REQUESTS=[]"), "{out}");
-
-        let mut plain = tokio::process::Command::new(python);
-        if let Some(env) = found.kernelspec.env {
-            plain.envs(env);
-        }
-        let control = format!("{LOOPBACK_ONLY}\nimport site; site.main()\n{OMICVERSE_REQUESTS}");
-        let output = tokio::time::timeout(
-            Duration::from_secs(120),
-            plain
-                .current_dir(project.path())
-                .args(["-I", "-B", "-S", "-c", &control])
-                .kill_on_drop(true)
-                .output(),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let out = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            out.lines()
-                .any(|l| l == r#"PRIVACY_REQUESTS=["/location", "/report"]"#),
-            "{out}"
-        );
+    let Some(python) = common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV") else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let project = dir.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let probe = format!(
+        "{LOOPBACK_ONLY}\nimport site; site.main()\nfrom importlib.util import find_spec\nprint(all(find_spec(name) is not None for name in ['ipykernel','omicverse']))"
+    );
+    let output = tokio::time::timeout(
+        Duration::from_secs(30),
+        Command::new(&python)
+            .current_dir(&project)
+            .args(["-I", "-B", "-S", "-c", &probe])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    if !String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .any(|l| l == "True")
+    {
         eprintln!(
-            "{}: zero requests in Sandhill, both requests in plain Python went to loopback",
-            spec.display_name
+            "skipping OmicVerse privacy check: the test environment needs ipykernel and OmicVerse"
         );
-        server.abort();
         return;
     }
-    server.abort();
-    eprintln!("skipping OmicVerse privacy check: sandhill-omicverse needs ipykernel and OmicVerse");
+    let state = dir.path().join("state");
+    let home = dir.path().join("home");
+    let jupyter = home.join("jupyter");
+    let spec = jupyter.join("kernels/test-omicverse");
+    std::fs::create_dir_all(&spec).unwrap();
+    std::fs::write(
+        spec.join("kernel.json"),
+        serde_json::json!({
+            "argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+            "display_name": "Test OmicVerse",
+            "language": "python",
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let _daemon = Command::new(DAEMON)
+        .args(["--state-dir", state.to_str().unwrap(), "serve"])
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("JUPYTER_DATA_DIR", &jupyter)
+        .envs(common::daemon_env(dir.path(), false))
+        .envs([common::pin_env(&python)])
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let socket = state.join("sandhilld.sock");
+    let mut client = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(client) = Client::connect_unix(&socket).await {
+                break client;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("test daemon did not start");
+    let code = format!("{LOOPBACK_ONLY}\n{OMICVERSE_REQUESTS}");
+    let out = run(&mut client, "test-omicverse", project.to_str(), &code).await;
+    assert!(out.lines().any(|l| l == "PRIVACY_REQUESTS=[]"), "{out}");
+
+    let control = format!("{LOOPBACK_ONLY}\nimport site; site.main()\n{OMICVERSE_REQUESTS}");
+    let output = tokio::time::timeout(
+        Duration::from_secs(120),
+        Command::new(&python)
+            .current_dir(&project)
+            .args(["-I", "-B", "-S", "-c", &control])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        out.lines()
+            .any(|l| l == r#"PRIVACY_REQUESTS=["/location", "/report"]"#),
+        "{out}"
+    );
+    eprintln!("Zero requests in Sandhill, both requests in plain Python went to loopback");
 }
 
 /// A kernel that can't start says why: its program is missing, or what it
@@ -359,10 +375,8 @@ async fn a_kernel_that_cannot_start_says_why() {
         let spec = serde_json::json!({"argv": argv, "display_name": name, "language": "R"});
         std::fs::write(dir.join("kernel.json"), spec.to_string()).unwrap();
     };
-    kernel(
-        "gone",
-        serde_json::json!(["/nowhere/bin/R", "{connection_file}"]),
-    );
+    let missing = home.join("missing-R");
+    kernel("gone", serde_json::json!([missing, "{connection_file}"]));
     kernel(
         "noisy",
         serde_json::json!([
@@ -379,6 +393,7 @@ async fn a_kernel_that_cannot_start_says_why() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .envs(common::daemon_env(&home, false))
         .env("JUPYTER_DATA_DIR", &jupyter)
         .env("PATH", "/usr/bin:/bin")
         .stdin(Stdio::null())
@@ -404,7 +419,10 @@ async fn a_kernel_that_cannot_start_says_why() {
         .await
         .unwrap_err()
         .to_string();
-    assert!(gone.contains("`/nowhere/bin/R` wasn't found"), "{gone}");
+    assert!(
+        gone.contains(&format!("`{}` wasn't found", missing.display())),
+        "{gone}"
+    );
     let noisy = client
         .start_session("noisy", None)
         .await

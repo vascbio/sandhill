@@ -79,6 +79,7 @@ fn start_a_repository_stage_commit_and_see_the_history() {
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
+        .envs(common::daemon_env(dir.path(), false))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -86,7 +87,7 @@ fn start_a_repository_stage_commit_and_see_the_history() {
     support::wait_for_daemon(&socket, &mut serve);
     // SAFETY: as above.
     unsafe {
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

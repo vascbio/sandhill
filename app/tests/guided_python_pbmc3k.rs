@@ -148,16 +148,10 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    let Some(prefix) = std::env::var_os("SANDHILL_TEST_OMICVERSE_ENV")
-        .map(PathBuf::from)
-        .filter(|prefix| prefix.file_name().is_some_and(|name| name == PIN))
-        .filter(|prefix| prefix.join("bin/python").is_file())
-    else {
-        eprintln!(
-            "skipping: SANDHILL_TEST_OMICVERSE_ENV doesn't name a conda environment called {PIN}"
-        );
+    let Some(python) = common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV") else {
         return;
     };
+    let prefix = python.parent().unwrap().parent().unwrap();
     let Some(matrix) = std::env::var_os("SANDHILL_PBMC3K_MATRIX")
         .map(PathBuf::from)
         .or_else(|| {
@@ -204,6 +198,8 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         .env("NUMBA_CACHE_DIR", home.join("numba"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONNOUSERSITE", "1")
+        .envs(common::daemon_env(dir.path(), false))
+        .envs([common::pin_env(&python)])
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()
@@ -266,7 +262,7 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

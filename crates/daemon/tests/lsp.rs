@@ -51,10 +51,7 @@ async fn python_language_relay_shares_servers_and_routes_replies_and_diagnostics
             return;
         }
     }
-    if sandhill_daemon::kernel::find_kernelspec("python3", None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel("python3", None).await.is_err() {
         eprintln!("skipping Python LSP relay: python3 ipykernel is not installed");
         return;
     }

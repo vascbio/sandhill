@@ -33,7 +33,7 @@ esac
 dir=$(mktemp -d)
 echo "<h1>$(basename "$file")</h1>" > "$dir/index.html"
 echo "Browse at http://localhost:$port/"
-exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$dir"
+exec "$test_python" -IB -m http.server "$port" --bind 127.0.0.1 --directory "$dir"
 "#;
 
 async fn start(state: &Path) -> (Arc<Daemon>, Client) {
@@ -77,13 +77,24 @@ async fn get(url: &str) -> Option<String> {
 
 #[tokio::test]
 async fn documents_are_previewed_with_quarto() {
+    let Some(python) = common::python() else {
+        return;
+    };
     let tmp = common::tempdir().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     // Looked for before QUARTO_PATH points to the stand-in.
     let real =
         sandhill_daemon::preview::find_quarto(&sandhill_daemon::kernelspecs::Search::from_env());
     let fake = root.join("fake-quarto");
-    std::fs::write(&fake, FAKE_QUARTO).unwrap();
+    let script = FAKE_QUARTO.replacen(
+        "#!/bin/sh",
+        &format!(
+            "#!/bin/sh\ntest_python={}",
+            sandhill_daemon::agents::shell_quote(&python.to_string_lossy())
+        ),
+        1,
+    );
+    std::fs::write(&fake, script).unwrap();
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();

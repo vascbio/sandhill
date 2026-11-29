@@ -53,6 +53,8 @@ pub mod startup;
 pub mod system;
 pub mod tables;
 pub mod terminal;
+#[doc(hidden)]
+pub mod test_runtime;
 pub mod tunnels;
 pub mod usage;
 pub mod variable_search;

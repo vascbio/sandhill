@@ -82,6 +82,7 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
         .arg("serve")
         .env("HOME", &home)
         .env("JUPYTER_PATH", home.join("jupyter"))
+        .envs(common::daemon_env(dir.path(), false))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -90,7 +91,7 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

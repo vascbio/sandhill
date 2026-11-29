@@ -3,7 +3,6 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -70,8 +69,7 @@ fn records(dir: &Path) -> Vec<Value> {
 
 #[tokio::test]
 async fn native_codex_exclusively_resumes_the_chat_thread_and_imports_new_turns() {
-    let Some(python) = sandhill_daemon::agents::find("python3") else {
-        eprintln!("skipping: python3 is needed for the fake Codex process");
+    let Some(python) = common::python() else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -203,8 +201,7 @@ else:
         native_owner.unlink(missing_ok=True)
         log('native_exit')
 "#;
-    std::fs::write(&fake, format!("#!{}\n{script}", python.display())).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::write_python_script(&fake, &python, script);
     std::fs::write(dir.path().join("history.json"), json!([{
         "id": "old-turn", "status": "completed", "items": [
             {"type": "userMessage", "id": "old-user", "content": [{"type": "text", "text": "old prompt"}]},
@@ -552,8 +549,7 @@ else:
 
 #[tokio::test]
 async fn codex_sends_initial_say_and_set_skills_as_native_turn_input() {
-    let Some(python) = sandhill_daemon::agents::find("python3") else {
-        eprintln!("skipping: python3 is needed for the fake Codex process");
+    let Some(python) = common::python() else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -588,8 +584,7 @@ for line in sys.stdin:
         time.sleep(0.05)
         send(dict(method='turn/completed', params=dict(turn=turn)))
 "#;
-    std::fs::write(&fake, format!("#!{}\n{script}", python.display())).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+    common::write_python_script(&fake, &python, script);
     let skill = |name: &str| json!({"kind": "skill", "name": name, "path": format!("/skills/{name}/SKILL.md")});
     let options = AgentOptions {
         refs: vec![skill("initial")],
@@ -704,8 +699,7 @@ for line in sys.stdin:
 /// actions. Each process owns its own durable thread, just as app-server does.
 #[tokio::test]
 async fn codex_context_undo_and_fork_preserve_report_and_chat_history() {
-    let Some(python) = sandhill_daemon::agents::find("python3") else {
-        eprintln!("skipping: python3 is needed for the fake Codex process");
+    let Some(python) = common::python() else {
         return;
     };
     let dir = common::tempdir().unwrap();
@@ -814,8 +808,7 @@ for line in sys.stdin:
     elif after == 'usage':
         usage()
 "#;
-    std::fs::write(&fake, format!("#!{}\n{script}", python.display())).unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+    common::write_python_script(&fake, &python, script);
     let terminals = Terminals::new(
         dir.path().join("terminals"),
         env!("CARGO_BIN_EXE_sandhilld").into(),

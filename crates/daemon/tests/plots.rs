@@ -45,9 +45,7 @@ impl TestDaemon {
 }
 
 async fn have_kernel(name: &str) -> bool {
-    let found = sandhill_daemon::kernel::find_kernelspec(name, None)
-        .await
-        .is_ok();
+    let found = common::find_kernel(name, None).await.is_ok();
     if !found {
         eprintln!("skipping: Jupyter kernel {name:?} is not installed");
     }
@@ -642,10 +640,12 @@ async fn retina_figures_show_and_can_be_drawn_again() {
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
-    let matplotlib = std::process::Command::new("python3")
-        .args(["-c", "import matplotlib"])
-        .status()
-        .is_ok_and(|s| s.success());
+    let matplotlib = common::python().is_some_and(|python| {
+        common::python_command(&python)
+            .args(["-c", "from importlib.util import find_spec; import sys; sys.exit(find_spec('matplotlib') is None)"])
+            .status()
+            .is_ok_and(|s| s.success())
+    });
     if !matplotlib {
         eprintln!("skipping: matplotlib is not installed");
         return;

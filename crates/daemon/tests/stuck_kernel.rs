@@ -69,7 +69,7 @@ else:
 
 #[tokio::test]
 async fn acknowledged_shutdown_can_finish_slowly_and_a_stuck_kernel_needs_force() {
-    let Ok(python) = sandhill_daemon::kernel::find_kernelspec("python3", None).await else {
+    let Ok(python) = common::find_kernel("python3", None).await else {
         eprintln!("skipping: Jupyter kernel \"python3\" is not installed");
         return;
     };

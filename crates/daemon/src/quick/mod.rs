@@ -64,5 +64,5 @@ fn hash_file(hash: &mut sha2::Sha256, path: &std::path::Path) -> std::io::Result
 }
 
 #[cfg(test)]
-#[path = "../../tests/common/mod.rs"]
+#[path = "../../tests/common/processes.rs"]
 pub(crate) mod test_common;

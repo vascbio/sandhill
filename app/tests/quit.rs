@@ -50,6 +50,7 @@ fn quit_from_the_card_with_clean_and_edited_tabs() {
         .arg("serve")
         .env("HOME", &home)
         .env("SANDHILL_SOCKET", &socket)
+        .envs(common::daemon_env(dir.path(), false))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -58,7 +59,7 @@ fn quit_from_the_card_with_clean_and_edited_tabs() {
     // SAFETY: This is the only test in this process.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

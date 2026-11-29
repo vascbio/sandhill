@@ -27,7 +27,7 @@ struct TestSession {
 
 impl TestSession {
     async fn start(name: &str) -> Option<Self> {
-        if kernel::find_kernelspec(name, None).await.is_err() {
+        if common::find_kernel(name, None).await.is_err() {
             eprintln!("skipping: Jupyter kernel {name:?} is not installed");
             return None;
         }
@@ -98,8 +98,8 @@ impl Drop for TestSession {
 }
 
 async fn ark_kernel() -> Option<String> {
-    for info in kernel::list_kernelspecs(None).await {
-        let Ok(spec) = kernel::find_kernelspec(&info.name, None).await else {
+    for info in common::list_kernels().await {
+        let Ok(spec) = common::find_kernel(&info.name, None).await else {
             continue;
         };
         if spec.kernelspec.language.eq_ignore_ascii_case("r")

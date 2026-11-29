@@ -32,17 +32,6 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-fn python() -> Option<PathBuf> {
-    let result = Command::new("python3")
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .ok()?;
-    result
-        .status
-        .success()
-        .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
-}
-
 fn config<C: nsh_core::element::Component>() -> EngineConfig
 where
     C::Props: Default,
@@ -72,7 +61,7 @@ fn send(app: &mut Headless, wait: Duration) {
 
 #[test]
 fn project_chat_and_welcome_use_an_isolated_daemon() {
-    let (Some(exe), Some(python)) = (sandhilld(), python()) else {
+    let (Some(exe), Some(python)) = (sandhilld(), common::python()) else {
         eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
@@ -87,16 +76,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     for folder in [&home, &project, &bin] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    std::fs::write(
-        &codex,
-        format!(
-            "#!{}\n{}",
-            python.display(),
-            include_str!("fixtures/fake-codex.py")
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    support::fake_codex(&codex, &python);
     let claude = bin.join("claude");
     std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -104,7 +84,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
     .unwrap();
-    let has_kernel = support::interpreter_probe(&python, &["-c", "import ipykernel"], &home)
+    let has_kernel = support::interpreter_probe(&python, &["-IB", "-c", "import ipykernel"], &home)
         .is_some_and(|output| output.status.success());
     let jupyter = root.join("jupyter");
     let kernel = jupyter.join("kernels/python3");
@@ -160,6 +140,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
+        .envs(common::daemon_env(temp.path(), false))
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()
@@ -168,7 +149,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", temp.app_daemon(&exe).unwrap());
+        support::set_daemon(&temp, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::set_var("SANDHILL_GLASS", "1");

@@ -39,6 +39,7 @@ impl Machine {
             .args(["--state-dir", state.to_str().unwrap(), "serve"])
             .env_clear()
             .env("HOME", &home)
+            .envs(common::daemon_env(home.parent().unwrap(), false))
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("SHELL", "/bin/sh")
             .env("SANDHILL_CODEX_FILE_AUTH", "1")

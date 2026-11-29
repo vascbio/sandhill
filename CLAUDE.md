@@ -110,7 +110,10 @@ its date.
 - Keep crates small and focused; prefer adding a module over growing `main.rs`.
 - Errors: `anyhow` in binaries, `thiserror` in libraries.
 - Every daemon feature gets an integration test that uses a real kernel.
-  Tests skip (with a message) when a kernel isn't installed.
+  Tests use Python from `SANDHILL_TEST_PYTHON` or `tests/.venv` and skip
+  with a message if the test interpreter or kernel is missing. They never
+  use personal environments or write Python bytecode. Never install into
+  or change Juanjose's R libraries or Python environments.
   Their temporary folders come from `tests/common` (`common::tempdir()`),
   which kills the kernels and test daemons started from a folder before
   deleting it: kernels outlive their daemon by design, and plain

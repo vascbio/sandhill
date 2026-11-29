@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context as _, Result, bail};
 use sandhill_proto::{AgentOptions, JobSpec, TERMINAL_JOB};
 
 use crate::agents::shell_quote;
@@ -63,6 +63,7 @@ pub(crate) fn launch_scoped(
     own: Option<&Path>,
 ) -> Result<Launch> {
     let root = project.map(Path::new);
+    let test_scope = crate::test_runtime::Scope::current();
     let args = job
         .command
         .as_deref()
@@ -96,6 +97,17 @@ pub(crate) fn launch_scoped(
                 _ => (None, None),
             };
             let mut words: Vec<String> = match (kind, program) {
+                (Kind::Python, program) if let Some(scope) = &test_scope => {
+                    let program = program
+                        .or_else(|| scope.default_python().map(Path::to_path_buf))
+                        .context("no Python was chosen for this test")?;
+                    vec![
+                        shell_quote(&program.to_string_lossy()),
+                        "-B".into(),
+                        "-E".into(),
+                        "-s".into(),
+                    ]
+                }
                 (_, Some(program)) => vec![shell_quote(&program.to_string_lossy())],
                 (Kind::R, None) => vec!["Rscript".into()],
                 (Kind::Python, None) => vec!["python3".into()],

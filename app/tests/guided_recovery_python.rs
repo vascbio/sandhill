@@ -13,8 +13,6 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::PathBuf;
-
 use sandhill_proto::{Call, GuidedKind, GuidedLanguage, GuidedPythonReadiness};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -31,16 +29,10 @@ fn the_guide_starts_python_again_after_it_stops_mid_step() {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    let Some(prefix) = std::env::var_os("SANDHILL_TEST_OMICVERSE_ENV")
-        .map(PathBuf::from)
-        .filter(|prefix| prefix.file_name().is_some_and(|name| name == PIN))
-        .filter(|prefix| prefix.join("bin/python").is_file())
-    else {
-        eprintln!(
-            "skipping: SANDHILL_TEST_OMICVERSE_ENV doesn't name a conda environment called {PIN}"
-        );
+    let Some(python) = common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV") else {
         return;
     };
+    let prefix = python.parent().unwrap().parent().unwrap();
     let Some(matrix) = recovery::pbmc3k() else {
         eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
         return;
@@ -56,7 +48,7 @@ fn the_guide_starts_python_again_after_it_stops_mid_step() {
         format!("{}\n", prefix.display()),
     )
     .unwrap();
-    let mut serve = recovery::serve(&exe, &home, &state, &[]);
+    let mut serve = recovery::serve(&exe, &home, &state, Some(&python));
     let socket = state.join("sandhilld.sock");
     let ready: GuidedPythonReadiness = recovery::call(
         &socket,

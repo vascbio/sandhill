@@ -98,7 +98,7 @@ pub(super) fn inspect_omicverse(
             .map(|(_, v)| v.map(std::ffi::OsStr::to_owned))
             .unwrap_or_else(|| std::env::var_os(key))
     };
-    if !options.ignores_env && value("PYTHONHOME").is_some() {
+    if !options.ignores_env && value("PYTHONHOME").is_some_and(|v| !v.is_empty()) {
         return None;
     }
     let paths: Vec<PathBuf> = if !options.ignores_env
@@ -142,7 +142,7 @@ pub(super) fn found(
     } else {
         let result = super::install::probe_in(
             program,
-            &["-I", "-c", "import sys; print(sys.prefix)"],
+            &["-I", "-B", "-c", "import sys; print(sys.prefix)"],
             search.own.as_deref(),
         )?;
         let prefix = PathBuf::from(result.trim());

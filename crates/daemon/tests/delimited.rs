@@ -100,10 +100,7 @@ async fn bounded_file_protocol_checks_actual_size_without_starting_a_kernel() {
 }
 
 async fn import_with_kernel(kernel: &str, language: &str) {
-    if sandhill_daemon::kernel::find_kernelspec(kernel, None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel(kernel, None).await.is_err() {
         eprintln!("skipping: {kernel} is not installed");
         return;
     }
@@ -173,10 +170,7 @@ async fn python_imports_real_quoted_csv_and_tsv_without_replacing_variables() {
 
 #[tokio::test]
 async fn r_imports_real_quoted_csv_and_tsv_without_replacing_variables() {
-    let kernel = if sandhill_daemon::kernel::find_kernelspec("ark", None)
-        .await
-        .is_ok()
-    {
+    let kernel = if common::find_kernel("ark", None).await.is_ok() {
         "ark"
     } else {
         "ir"

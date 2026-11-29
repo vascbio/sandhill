@@ -10,6 +10,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Output, Stdio};
 use std::time::{Duration, Instant};
 
+/// Gives the app's attach helper the same kernel scope as the test daemon.
+/// Called in the single-test setup blocks that set the other app variables.
+pub unsafe fn set_daemon(dir: &crate::common::TempDir, executable: &Path, default_kernel: bool) {
+    unsafe {
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(executable).unwrap());
+        for (name, value) in crate::common::daemon_env(dir.path(), default_kernel) {
+            std::env::set_var(name, value);
+        }
+    }
+}
+
 /// Runs an interpreter probe with the same home as the test daemon.
 pub fn interpreter_probe(program: impl AsRef<OsStr>, args: &[&str], home: &Path) -> Option<Output> {
     let mut command = tokio::process::Command::new(program);
@@ -34,16 +45,11 @@ pub fn interpreter_probe(program: impl AsRef<OsStr>, args: &[&str], home: &Path)
 /// Gives the daemon a `python3` kernel backed by the exact Python we probe.
 /// The daemon gets `home/jupyter` as JUPYTER_PATH, ahead of other registrations.
 pub fn python_kernel(home: &Path) -> Option<PathBuf> {
-    let output = interpreter_probe(
-        "python3",
-        &["-c", "import ipykernel, sys; print(sys.executable)"],
-        home,
-    )?;
+    let python = crate::common::python()?;
+    let output = interpreter_probe(&python, &["-IB", "-c", "import ipykernel"], home)?;
     if !output.status.success() {
         return None;
     }
-    let python = PathBuf::from(std::str::from_utf8(&output.stdout).unwrap().trim());
-    assert!(python.is_absolute());
     let kernel = home.join("jupyter/kernels/python3");
     std::fs::create_dir_all(&kernel).unwrap();
     std::fs::write(
@@ -60,8 +66,16 @@ pub fn python_kernel(home: &Path) -> Option<PathBuf> {
 }
 
 pub fn python_has_pandas(python: &Path, home: &Path) -> bool {
-    interpreter_probe(python, &["-c", "import pandas"], home)
+    interpreter_probe(python, &["-IB", "-c", "import pandas"], home)
         .is_some_and(|output| output.status.success())
+}
+
+pub fn fake_codex(executable: &Path, python: &Path) {
+    crate::common::write_python_script(
+        executable,
+        python,
+        include_str!("../fixtures/fake-codex.py"),
+    );
 }
 
 /// Waits until the test's own daemon (`serve`) accepts connections on

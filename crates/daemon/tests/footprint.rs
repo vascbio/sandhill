@@ -30,6 +30,7 @@ fn legacy(path: &str) -> &str {
 fn command(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sandhilld"));
     command
+        .envs(common::daemon_env(home, false))
         .env("HOME", home)
         .env("XDG_STATE_HOME", home.join("unused-xdg-state"))
         .env_remove("SANDHILL_STATE_DIR")
@@ -250,7 +251,7 @@ async fn uninstall_removes_selected_package_reports_and_exits_before_the_folder_
 
 #[tokio::test]
 async fn old_kernel_keeps_running_and_the_next_idle_start_moves_the_state() {
-    let Ok(kernel) = sandhill_daemon::kernel::find_kernelspec("python3", None).await else {
+    let Ok(kernel) = common::find_kernel("python3", None).await else {
         eprintln!("skipping: Jupyter kernel python3 is not installed");
         return;
     };

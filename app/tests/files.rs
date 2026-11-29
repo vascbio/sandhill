@@ -65,6 +65,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
         .arg("serve")
         .env("HOME", &home)
         .env("JUPYTER_PATH", home.join("jupyter"))
+        .envs(common::daemon_env(dir.path(), false))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -74,7 +75,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
     unsafe {
         // Settings (the tree's sort, questions asked) go to the test's home.
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

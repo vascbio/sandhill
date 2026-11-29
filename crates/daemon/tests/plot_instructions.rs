@@ -2,7 +2,6 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
 
@@ -12,22 +11,18 @@ use tokio::process::Command;
 
 #[tokio::test]
 async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats() {
+    let Some(python) = common::python() else {
+        return;
+    };
     let root = common::tempdir().unwrap();
     let bin = root.path().join("bin");
     fs::create_dir(&bin).unwrap();
-    let python = sandhill_daemon::agents::find("python3").expect("Python for the provider fixture");
     for agent in ["claude", "codex"] {
-        let path = bin.join(agent);
-        fs::write(
-            &path,
-            format!(
-                "#!{}\n{}",
-                python.display(),
-                include_str!("fixtures/plot_style_agent.py")
-            ),
-        )
-        .unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        common::write_python_script(
+            &bin.join(agent),
+            &python,
+            include_str!("fixtures/plot_style_agent.py"),
+        );
     }
     let state = root.path().join("state");
     let search = std::env::join_paths(
@@ -39,6 +34,7 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
         .arg(&state)
         .arg("serve")
         .env("HOME", root.path())
+        .envs(common::daemon_env(root.path(), false))
         .env("PATH", search)
         .kill_on_drop(true)
         .spawn()

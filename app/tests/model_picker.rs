@@ -35,17 +35,6 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-fn python() -> Option<PathBuf> {
-    let result = Command::new("python3")
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .ok()?;
-    result
-        .status
-        .success()
-        .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
-}
-
 /// Codex's model list (`model/list`'s `data`): GPT-6.2-Sol is its default
 /// and stops at Max, GPT-6.1 Terra comes with a space, GPT-6.1-Sol is an
 /// older Sol, one model has no levels and one is hidden.
@@ -106,7 +95,7 @@ where
 
 #[test]
 fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
-    let (Some(exe), Some(python)) = (sandhilld(), python()) else {
+    let (Some(exe), Some(python)) = (sandhilld(), common::python()) else {
         eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
@@ -121,16 +110,7 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
         std::fs::create_dir_all(folder).unwrap();
     }
     let codex = bin.join("codex");
-    std::fs::write(
-        &codex,
-        format!(
-            "#!{}\n{}",
-            python.display(),
-            include_str!("fixtures/fake-codex.py")
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    support::fake_codex(&codex, &python);
     let claude = bin.join("claude");
     std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
     std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -174,6 +154,7 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
         .env("FAKE_CODEX_MODELS", codex_models().to_string())
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
+        .envs(common::daemon_env(temp.path(), false))
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()
@@ -182,7 +163,7 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", temp.app_daemon(&exe).unwrap());
+        support::set_daemon(&temp, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::set_var("SANDHILL_GLASS", "1");

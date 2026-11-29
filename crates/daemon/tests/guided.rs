@@ -148,6 +148,7 @@ impl TestR {
             .arg("serve")
             .env("JUPYTER_DATA_DIR", &jupyter)
             .env("JUPYTER_PATH", &jupyter)
+            .envs(common::daemon_env(self.home.parent().unwrap(), false))
             .env("JUPYTER_CONFIG_DIR", self.home.join("jupyter-config"))
             .env("JUPYTER_RUNTIME_DIR", self.home.join("jupyter-runtime"))
             .stdin(Stdio::null())

@@ -37,18 +37,6 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-/// A Python with ipykernel.
-fn python() -> Option<PathBuf> {
-    let result = Command::new("python3")
-        .args(["-c", "import ipykernel, sys; print(sys.executable)"])
-        .output()
-        .ok()?;
-    result
-        .status
-        .success()
-        .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
-}
-
 /// R's path, when IRkernel is installed for it.
 fn irkernel() -> Option<PathBuf> {
     let found = Command::new("Rscript")
@@ -158,7 +146,7 @@ fn console_completes_with_python_and_ark() {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    let (python, ark, irkernel) = (python(), ark(), irkernel());
+    let (python, ark, irkernel) = (common::python_with_ipykernel(), ark(), irkernel());
     if python.is_none() && ark.is_none() && irkernel.is_none() {
         eprintln!("skipping: no Python with ipykernel, R with Ark or R with IRkernel");
         return;
@@ -216,6 +204,7 @@ fn console_completes_with_python_and_ark() {
         .arg("serve")
         .env("HOME", &home)
         .env("JUPYTER_PATH", &jupyter)
+        .envs(common::daemon_env(temp.path(), false))
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()
@@ -224,7 +213,7 @@ fn console_completes_with_python_and_ark() {
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", temp.app_daemon(&exe).unwrap());
+        support::set_daemon(&temp, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::set_var("SANDHILL_GLASS", "1");

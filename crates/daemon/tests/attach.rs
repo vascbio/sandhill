@@ -30,6 +30,85 @@ async fn daemon_pid(socket: &Path) -> i32 {
 }
 
 #[tokio::test]
+async fn test_daemon_ignores_python_on_path_and_in_an_outside_conda_environment() {
+    use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+    let test = common::tempdir().unwrap();
+    let outside = common::tempdir().unwrap();
+    let prefix = outside.path().join("miniforge3/envs/omicverse");
+    let bin = prefix.join("bin");
+    let python = bin.join("python3");
+    let ran = outside.path().join("python-started");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(prefix.join("conda-meta")).unwrap();
+    std::fs::write(
+        &python,
+        format!(
+            "#!/bin/sh\ntouch {}\n",
+            sandhill_daemon::agents::shell_quote(&ran.to_string_lossy())
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let jupyter = prefix.join("share/jupyter");
+    let home = test.path().join("home");
+    let alias = test.path().join("python3");
+    symlink(&python, &alias).unwrap();
+    for (folder, name, program) in [
+        (&jupyter, "python3", &python),
+        (&home.join("jupyter"), "outside-python", &alias),
+    ] {
+        let spec = folder.join("kernels").join(name);
+        std::fs::create_dir_all(&spec).unwrap();
+        std::fs::write(
+            spec.join("kernel.json"),
+            serde_json::json!({
+                "argv": [program, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+                "language": "python",
+                "display_name": "Outside Python",
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let state = test.path().join("state");
+    let mut daemon = Command::new(DAEMON)
+        .args(["--state-dir", state.to_str().unwrap(), "serve"])
+        .envs(common::daemon_env(test.path(), true))
+        .env("SANDHILL_TEST_PYTHON", "python3")
+        .env("HOME", &home)
+        .env(
+            "PATH",
+            std::env::join_paths([bin.as_path(), Path::new("/usr/bin")]).unwrap(),
+        )
+        .env("CONDA_PREFIX", &prefix)
+        .env("JUPYTER_DATA_DIR", home.join("jupyter"))
+        .env("JUPYTER_PATH", &jupyter)
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let socket = state.join("sandhilld.sock");
+    wait_for_socket(&socket).await;
+    let client = Client::connect_unix(&socket).await.unwrap();
+    let specs = client.list_kernelspecs().await.unwrap();
+    assert!(
+        !specs
+            .iter()
+            .any(|spec| spec.language.eq_ignore_ascii_case("python")),
+        "{specs:?}"
+    );
+    assert!(
+        client
+            .start_session("python3", test.path().to_str())
+            .await
+            .is_err()
+    );
+    assert!(!ran.exists());
+    client.call::<()>(Call::StopDaemon).await.unwrap();
+    assert!(daemon.wait().await.unwrap().success());
+}
+
+#[tokio::test]
 async fn stop_does_not_wait_for_a_blocked_kernel_scan() {
     use std::os::unix::fs::OpenOptionsExt;
 
@@ -45,6 +124,7 @@ async fn stop_does_not_wait_for_a_blocked_kernel_scan() {
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let mut daemon = Command::new(DAEMON)
+        .envs(common::daemon_env(dir.path(), false))
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
@@ -106,6 +186,8 @@ async fn stop_does_not_wait_for_a_blocked_kernel_scan() {
 #[cfg(target_os = "macos")]
 #[tokio::test]
 async fn kernel_discovery_skips_guarded_path_prefixes_but_allows_chosen_projects() {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let dir = common::tempdir().unwrap();
     let home = dir.path().join("home");
     let downloads = home.join("Downloads");
@@ -122,7 +204,9 @@ async fn kernel_discovery_skips_guarded_path_prefixes_but_allows_chosen_projects
         let spec = prefix.join("share/jupyter/kernels").join(name);
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(&spec).unwrap();
-        std::os::unix::fs::symlink("/usr/bin/true", bin.join("python3")).unwrap();
+        let program = bin.join("python3");
+        std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         if prefix == &guarded {
             // If discovery opens this entry via PATH or JUPYTER_PATH, the
             // request blocks instead of merely returning an extra kernel.
@@ -147,6 +231,7 @@ async fn kernel_discovery_skips_guarded_path_prefixes_but_allows_chosen_projects
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let mut daemon = Command::new(DAEMON)
+        .envs(common::daemon_env(dir.path(), false))
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
@@ -155,7 +240,11 @@ async fn kernel_discovery_skips_guarded_path_prefixes_but_allows_chosen_projects
             "PATH",
             std::env::join_paths([guarded.join("bin"), open.join("bin")]).unwrap(),
         )
-        .env("JUPYTER_PATH", guarded.join("share/jupyter"))
+        .env(
+            "JUPYTER_PATH",
+            std::env::join_paths([guarded.join("share/jupyter"), open.join("share/jupyter")])
+                .unwrap(),
+        )
         .env_remove("JUPYTER_DATA_DIR")
         .env_remove("PYENV_ROOT")
         .env_remove("CONDA_PREFIX")
@@ -196,6 +285,7 @@ async fn kernel_discovery_skips_guarded_path_prefixes_but_allows_chosen_projects
 async fn attach_ends_when_the_daemon_stops() {
     let state = common::tempdir().unwrap();
     let mut serve = Command::new(DAEMON)
+        .envs(common::daemon_env(state.path(), false))
         .arg("--state-dir")
         .arg(state.path())
         .arg("serve")
@@ -207,7 +297,11 @@ async fn attach_ends_when_the_daemon_stops() {
     wait_for_socket(&state.path().join("sandhilld.sock")).await;
 
     let mut attach = Command::new(DAEMON);
-    attach.arg("--state-dir").arg(state.path()).arg("attach");
+    attach
+        .envs(common::daemon_env(state.path(), false))
+        .arg("--state-dir")
+        .arg(state.path())
+        .arg("attach");
     let (mut client, mut child) = Client::connect_command(attach).await.unwrap();
     client.ping().await.unwrap();
 
@@ -240,6 +334,7 @@ async fn attach_start_replaces_a_daemon_of_another_build() {
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let mut old = Command::new(&other)
+        .envs(common::daemon_env(dir.path(), false))
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
@@ -263,6 +358,7 @@ async fn attach_start_replaces_a_daemon_of_another_build() {
     let attach = || {
         let mut attach = Command::new(DAEMON);
         attach
+            .envs(common::daemon_env(dir.path(), false))
             .arg("--state-dir")
             .arg(&state)
             .args(["attach", "--start", "--confirm-exit"]);
@@ -300,6 +396,7 @@ async fn a_daemon_says_how_it_runs_shows_its_log_and_stops_when_asked() {
     let attach = || {
         let mut attach = Command::new(DAEMON);
         attach
+            .envs(common::daemon_env(state.path(), true))
             .arg("--state-dir")
             .arg(state.path())
             .args(["attach", "--start", "--confirm-exit"]);
@@ -318,9 +415,7 @@ async fn a_daemon_says_how_it_runs_shows_its_log_and_stops_when_asked() {
     assert!(log.text.contains("sandhilld listening on"), "{log:?}");
 
     // A kernel keeps running while the daemon restarts.
-    let kernel = sandhill_daemon::kernel::find_kernelspec("python3", None)
-        .await
-        .is_ok();
+    let kernel = common::find_kernel("python3", None).await.is_ok();
     let session = if kernel {
         let info: SessionInfo = client
             .call(Call::StartSession {
@@ -367,6 +462,7 @@ async fn stop_resources_then_concurrent_attach_recovers_same_build() {
     let state = common::tempdir().unwrap();
     let socket = state.path().join("sandhilld.sock");
     let mut old = Command::new(DAEMON)
+        .envs(common::daemon_env(state.path(), true))
         .arg("--state-dir")
         .arg(state.path())
         .args(["serve", "--started-by", "systemd"])
@@ -381,10 +477,7 @@ async fn stop_resources_then_concurrent_attach_recovers_same_build() {
     let client = Client::connect_unix(&socket).await.unwrap();
     let before = client.ping().await.unwrap();
     assert_eq!(before.started_by, "systemd");
-    let session = if sandhill_daemon::kernel::find_kernelspec("python3", None)
-        .await
-        .is_ok()
-    {
+    let session = if common::find_kernel("python3", None).await.is_ok() {
         Some(
             client
                 .start_session("python3", Some(state.path().to_str().unwrap()))
@@ -412,6 +505,7 @@ async fn stop_resources_then_concurrent_attach_recovers_same_build() {
     let attach = || {
         let mut command = Command::new(DAEMON);
         command
+            .envs(common::daemon_env(state.path(), true))
             .arg("--state-dir")
             .arg(state.path())
             .args(["attach", "--start", "--confirm-exit"]);
@@ -658,6 +752,7 @@ async fn explicit_reopen_recovers_a_legacy_maintenance_daemon_cooperatively() {
     assert!(state.path().join("maintenance-active").exists());
     let mut command = Command::new(DAEMON);
     command
+        .envs(common::daemon_env(state.path(), false))
         .arg("--state-dir")
         .arg(state.path())
         .args(["attach", "--start", "--confirm-exit"]);
@@ -732,6 +827,7 @@ async fn explicit_reopen_replaces_a_daemon_that_refused_after_incomplete_stop() 
     let identity = sandhill_daemon::lifecycle::ProcessIdentity::read(old.id().unwrap()).unwrap();
     let mut command = Command::new(DAEMON);
     command
+        .envs(common::daemon_env(state.path(), false))
         .arg("--state-dir")
         .arg(state.path())
         .args(["attach", "--start", "--confirm-exit"]);
@@ -768,6 +864,7 @@ async fn stop_reply_and_socket_eof_are_not_proof_of_daemon_exit() {
     let identity = sandhill_daemon::lifecycle::ProcessIdentity::read(fake.id().unwrap()).unwrap();
     let mut command = Command::new(DAEMON);
     command
+        .envs(common::daemon_env(state.path(), false))
         .arg("--state-dir")
         .arg(state.path())
         .args(["attach", "--start", "--confirm-exit"]);

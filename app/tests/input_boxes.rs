@@ -8,7 +8,6 @@
 #![cfg(target_os = "macos")]
 
 use std::{
-    os::unix::fs::PermissionsExt as _,
     path::PathBuf,
     process::{Command, Stdio},
     time::Duration,
@@ -34,17 +33,6 @@ fn sandhilld() -> Option<PathBuf> {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
         });
     path.exists().then_some(path)
-}
-
-fn python() -> Option<PathBuf> {
-    let result = Command::new("python3")
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .ok()?;
-    result
-        .status
-        .success()
-        .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
 }
 
 fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
@@ -94,7 +82,7 @@ fn painted_inside(
 
 #[test]
 fn the_boxes_are_compact_and_their_edges_draw_nothing() {
-    let (Some(exe), Some(python)) = (sandhilld(), python()) else {
+    let (Some(exe), Some(python)) = (sandhilld(), common::python()) else {
         eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
@@ -109,16 +97,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     for folder in [&home, &project, &bin] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    std::fs::write(
-        &codex,
-        format!(
-            "#!{}\n{}",
-            python.display(),
-            include_str!("fixtures/fake-codex.py")
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    support::fake_codex(&codex, &python);
     let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
@@ -154,6 +133,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         .env("PATH", search)
         .env("CODEX_HOME", home.join("codex"))
         .env_remove("OPENAI_API_KEY")
+        .envs(common::daemon_env(temp.path(), false))
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()
@@ -162,7 +142,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", temp.app_daemon(&exe).unwrap());
+        support::set_daemon(&temp, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::set_var("SANDHILL_GLASS", "1");

@@ -78,6 +78,7 @@ async fn start_r_daemon(r: &Path, root: &Path, home: &Path, library: &Path) -> (
         .arg(&state)
         .arg("serve")
         .env("HOME", home)
+        .envs(common::daemon_env(home.parent().unwrap(), false))
         .env("PATH", r_path(r))
         .env("SHELL", "/bin/bash")
         .env("JUPYTER_DATA_DIR", root.join("jupyter"))

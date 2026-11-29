@@ -153,9 +153,13 @@ mod tests {
 
     #[tokio::test]
     async fn hook_without_installed_omicverse() {
+        let Some(python) = crate::test_runtime::python() else {
+            return;
+        };
         let scratch = tempfile::tempdir().unwrap();
         let mut argv = vec![
-            "python3".into(),
+            python.to_string_lossy().into_owned(),
+            "-B".into(),
             "-I".into(),
             "-S".into(),
             "-c".into(),
@@ -172,12 +176,6 @@ mod tests {
         )
         .await
         .unwrap();
-        if let Err(err) = &result
-            && err.kind() == std::io::ErrorKind::NotFound
-        {
-            eprintln!("skipping OmicVerse privacy hook unit test: python3 not installed");
-            return;
-        }
         let output = result.unwrap();
         assert!(
             output.status.success(),

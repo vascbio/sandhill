@@ -7,7 +7,7 @@
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,29 +15,6 @@ use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{EVENT_RUN_FINISHED, EnvMode, InstallPrefs};
 use tokio::net::UnixListener;
-
-/// A Python with ipykernel, found without the daemon's code, which keeps
-/// the first `PATH` it sees.
-fn python_with_ipykernel() -> Option<PathBuf> {
-    [
-        "python3",
-        "/opt/homebrew/bin/python3",
-        "/usr/local/bin/python3",
-    ]
-    .into_iter()
-    .find_map(|python| {
-        let out = std::process::Command::new(python)
-            .args(["-c", "import ipykernel, sys; print(sys.executable)"])
-            .stderr(std::process::Stdio::null())
-            .output()
-            .ok()?;
-        let path = String::from_utf8(out.stdout).ok()?;
-        out.status
-            .success()
-            .then(|| PathBuf::from(path.trim()))
-            .filter(|p| p.is_absolute())
-    })
-}
 
 fn executable(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -51,7 +28,7 @@ async fn a_kernel_cant_write_into_a_locked_library_but_can_into_the_project() {
         eprintln!("skipping: the lock's test needs a Mac with Apple's sandbox");
         return;
     }
-    let Some(python) = python_with_ipykernel() else {
+    let Some(python) = common::python_with_ipykernel() else {
         eprintln!("skipping: no Python with ipykernel is installed");
         return;
     };

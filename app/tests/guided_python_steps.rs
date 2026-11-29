@@ -253,6 +253,7 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
         .env("PATH", "/usr/bin:/bin")
         .env("JUPYTER_DATA_DIR", home.join("jupyter"))
         .env("IPYTHONDIR", home.join("ipython"))
+        .envs(common::daemon_env(dir.path(), false))
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()
@@ -282,7 +283,7 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::set_var("SANDHILL_CHECKS", &checks);

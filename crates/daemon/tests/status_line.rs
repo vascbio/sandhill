@@ -42,6 +42,7 @@ fn a_status_line_with_limits_asks_the_agent_nothing() {
         .args(["terminal-event", "status"])
         .env_clear()
         .env("HOME", &home)
+        .envs(common::daemon_env(home.parent().unwrap(), false))
         .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

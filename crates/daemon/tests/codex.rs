@@ -237,10 +237,7 @@ async fn codex_works_through_the_chat() {
         eprintln!("skipping: codex is not installed");
         return;
     }
-    if sandhill_daemon::kernel::find_kernelspec("python3", None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel("python3", None).await.is_err() {
         eprintln!("skipping: Jupyter kernel \"python3\" is not installed");
         return;
     }
@@ -562,6 +559,7 @@ async fn codex_lists_its_models_before_a_conversation() {
         .env("CODEX_HOME", &home)
         // Agents' usage notes go under the home folder: the test's own.
         .env("HOME", dir.path())
+        .envs(common::daemon_env(dir.path(), false))
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .kill_on_drop(true)

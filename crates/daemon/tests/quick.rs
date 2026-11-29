@@ -66,10 +66,7 @@ fn deseq2_csv() -> String {
 
 #[tokio::test]
 async fn a_dropped_results_table_becomes_a_volcano_plot() {
-    if sandhill_daemon::kernel::find_kernelspec("ir", None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel("ir", None).await.is_err() {
         eprintln!("skipping: Jupyter kernel \"ir\" is not installed");
         return;
     }
@@ -617,10 +614,7 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
     );
 
     // The window can run R on its connection before sending the answer.
-    if sandhill_daemon::kernel::find_kernelspec("ir", None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel("ir", None).await.is_err() {
         eprintln!("skipping the quick_make R run: Jupyter kernel \"ir\" is not installed");
         return;
     }
@@ -729,10 +723,7 @@ async fn gzipped_tables_and_counts_archives_open_in_explore() {
     use std::io::Write as _;
     use zip::write::SimpleFileOptions;
 
-    if sandhill_daemon::kernel::find_kernelspec("ir", None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel("ir", None).await.is_err() {
         eprintln!("skipping compressed Explore tables: Jupyter kernel \"ir\" is not installed");
         return;
     }

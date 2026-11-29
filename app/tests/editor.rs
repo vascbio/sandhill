@@ -83,20 +83,19 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
+        .envs(common::daemon_env(dir.path(), true))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
     support::wait_for_daemon(&socket, &mut serve);
     // SAFETY: this test is the only one in its process that reads them.
-    // The app's settings (questions asked, choices) go to a home of the
-    // test's own, never this Mac's user's; the daemon, already started,
-    // keeps the real one, so it finds the installed kernels.
+    // The app's settings (questions asked, choices) go to the test's home.
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, true);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

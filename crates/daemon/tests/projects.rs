@@ -81,37 +81,28 @@ async fn document_kernel_history_does_not_launch_sessions() {
 }
 
 async fn have_kernel(name: &str) -> bool {
-    let found = sandhill_daemon::kernel::find_kernelspec(name, None)
-        .await
-        .is_ok();
+    let found = common::find_kernel(name, None).await.is_ok();
     if !found {
         eprintln!("skipping: Jupyter kernel {name:?} is not installed");
     }
     found
 }
 
-fn python(args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new("python3")
-        .args(args)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
-}
-
 /// Makes `<prefix>` a venv that inherits the system's ipykernel, without
 /// installing or linking the launcher into the venv itself.
 fn venv_with_ipykernel(prefix: &Path) -> bool {
-    if python(&["-c", "import ipykernel_launcher"]).is_none() {
+    let Some(python) = common::python_with_ipykernel() else {
         return false;
-    }
-    std::process::Command::new("python3")
+    };
+    common::python_command(&python)
         .args(["-m", "venv", "--without-pip", "--system-site-packages"])
         .arg(prefix)
         .status()
         .is_ok_and(|s| s.success())
+        && common::python_command(&prefix.join("bin/python"))
+            .args(["-c", "import ipykernel_launcher"])
+            .status()
+            .is_ok_and(|s| s.success())
 }
 
 async fn setup(client: &Client, project: &Path) -> ProjectSetup {
@@ -169,7 +160,7 @@ async fn a_project_finds_ipykernel_in_system_site_packages() {
         eprintln!("skipping: can't make a venv with system ipykernel (python3 -m venv)");
         return;
     }
-    let imported = std::process::Command::new(venv.join("bin/python"))
+    let imported = common::python_command(&venv.join("bin/python"))
         .args(["-c", "import ipykernel_launcher as l; print(l.__file__)"])
         .output()
         .unwrap();
@@ -359,10 +350,7 @@ async fn a_project_runs_python_in_its_own_venv_with_its_env_file() {
 async fn r_starts_in_the_project_folder_then_moves_to_the_documents() {
     let mut kernel = None;
     for name in ["ir", "ark"] {
-        if sandhill_daemon::kernel::find_kernelspec(name, None)
-            .await
-            .is_ok()
-        {
+        if common::find_kernel(name, None).await.is_ok() {
             kernel = Some(name);
             break;
         }

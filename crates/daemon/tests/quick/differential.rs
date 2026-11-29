@@ -11,10 +11,7 @@ use super::{Client, common, start};
 
 #[tokio::test]
 async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
-    if sandhill_daemon::kernel::find_kernelspec("ir", None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel("ir", None).await.is_err() {
         eprintln!("skipping differential expression: the IRkernel kernel is not installed");
         return;
     }

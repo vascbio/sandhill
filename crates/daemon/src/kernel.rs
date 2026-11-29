@@ -183,6 +183,13 @@ pub(crate) async fn launch_scoped(
     }
     if language == "python" {
         crate::python_privacy::environment(command.as_std_mut(), kernels_dir)?;
+        if crate::test_runtime::Scope::current().is_some() {
+            command
+                .env("PYTHONDONTWRITEBYTECODE", "1")
+                .env("IPYTHONDIR", kernels_dir.join("ipython"))
+                .env("MPLCONFIGDIR", kernels_dir.join("matplotlib"))
+                .env("NUMBA_CACHE_DIR", kernels_dir.join("numba"));
+        }
     }
     if r {
         crate::own_env::apply_renv(command.as_std_mut(), cwd, own);

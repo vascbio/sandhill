@@ -17,10 +17,7 @@ const TIMEOUT: Duration = Duration::from_secs(90);
 
 #[tokio::test]
 async fn an_agent_suggests_the_cell_after_a_run() {
-    if sandhill_daemon::kernel::find_kernelspec("python3", None)
-        .await
-        .is_err()
-    {
+    if common::find_kernel("python3", None).await.is_err() {
         eprintln!("skipping: Jupyter kernel \"python3\" is not installed");
         return;
     }

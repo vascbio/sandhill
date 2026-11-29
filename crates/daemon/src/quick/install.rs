@@ -204,7 +204,7 @@ fn probe_command(command: Command, args: &[&str]) -> Option<String> {
     probe_command_with(command, args, Duration::from_secs(25), false)
 }
 
-pub(super) fn probe_command_with(
+pub(crate) fn probe_command_with(
     mut command: Command,
     args: &[&str],
     timeout: Duration,

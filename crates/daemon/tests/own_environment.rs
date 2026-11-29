@@ -105,6 +105,7 @@ async fn own_python_never_installs_into_home_and_is_removed_with_its_kernel() {
         .arg("serve")
         .env_clear()
         .env("HOME", &home)
+        .envs(common::daemon_env(home.parent().unwrap(), false))
         .env("PATH", "/usr/bin:/bin")
         .env("SHELL", "/bin/bash")
         .env("TMPDIR", &root)

@@ -58,9 +58,9 @@ pub fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
         .unwrap()
 }
 
-/// The test daemon, seeing only the test's home (`extra` adds to it); its
+/// The test daemon, seeing only the test's home and optional pinned Python. Its
 /// kernels keep their caches there and write no bytecode.
-pub fn serve(exe: &Path, home: &Path, state: &Path, extra: &[(&str, &str)]) -> Child {
+pub fn serve(exe: &Path, home: &Path, state: &Path, python: Option<&Path>) -> Child {
     let log = std::fs::File::create(state.with_extension("log")).unwrap();
     let mut command = std::process::Command::new(exe);
     command
@@ -75,10 +75,9 @@ pub fn serve(exe: &Path, home: &Path, state: &Path, extra: &[(&str, &str)]) -> C
         .env("IPYTHONDIR", home.join("ipython"))
         .env("MPLCONFIGDIR", home.join("matplotlib"))
         .env("NUMBA_CACHE_DIR", home.join("numba"))
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env("PYTHONNOUSERSITE", "1");
-    for (name, value) in extra {
-        command.env(name, value);
+        .envs(crate::common::daemon_env(home.parent().unwrap(), false));
+    if let Some(python) = python {
+        command.envs([crate::common::pin_env(python)]);
     }
     let mut serve = command.stdin(Stdio::null()).stderr(log).spawn().unwrap();
     super::wait_for_daemon(&state.join("sandhilld.sock"), &mut serve);
@@ -92,6 +91,9 @@ pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
     unsafe {
         std::env::set_var("HOME", home);
         std::env::set_var("SANDHILL_DAEMON", exe);
+        for (name, value) in crate::common::daemon_env(home.parent().unwrap(), false) {
+            std::env::set_var(name, value);
+        }
         std::env::set_var("SANDHILL_SOCKET", state.join("sandhilld.sock"));
         std::env::set_var("SANDHILL_STATE_DIR", state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");

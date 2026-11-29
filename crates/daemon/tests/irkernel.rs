@@ -80,6 +80,7 @@ async fn r_without_irkernel_is_offered_until_one_runs_it() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .envs(common::daemon_env(tmp.path(), false))
         .env("JUPYTER_DATA_DIR", &jupyter)
         .env("PATH", &path)
         .stdin(Stdio::null())

@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use sandhill_daemon::kernelspecs::{Search, conda_envs};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, GUIDED_RECORD, GuidedAnalysis, GuidedKind, GuidedLanguage,
@@ -43,19 +42,7 @@ const WAIT: Duration = Duration::from_secs(90);
 const OFFLINE: &str = include_str!("fixtures/guided_python_offline.py");
 
 fn pinned_python() -> Option<PathBuf> {
-    let selected = conda_envs(&Search::from_env())
-        .into_iter()
-        .find(|env| env.file_name().is_some_and(|name| name == PIN));
-    let Some(prefix) = selected else {
-        eprintln!("skipping Python Guide: no conda environment named {PIN}");
-        return None;
-    };
-    let python = prefix.join("bin/python");
-    if !python.is_file() {
-        eprintln!("skipping Python Guide: {PIN} has no Python");
-        return None;
-    }
-    Some(python)
+    common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV")
 }
 
 struct TestDaemon {
@@ -95,8 +82,8 @@ impl TestDaemon {
             .env("IPYTHONDIR", home.join("ipython"))
             .env("MPLCONFIGDIR", home.join("matplotlib"))
             .env("NUMBA_CACHE_DIR", home.join("numba"))
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .env("PYTHONNOUSERSITE", "1")
+            .envs(common::daemon_env(root, false))
+            .envs(python.map(common::pin_env))
             .stdin(Stdio::null())
             .stderr(Stdio::from(log))
             .kill_on_drop(true)

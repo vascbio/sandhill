@@ -922,9 +922,23 @@ impl TestPlace {
         mock: Option<&MockGeo>,
         user_libs: Option<&std::ffi::OsStr>,
     ) -> (Child, Client) {
+        self.start_with_python(mock, user_libs, None).await
+    }
+
+    async fn start_with_python(
+        &self,
+        mock: Option<&MockGeo>,
+        user_libs: Option<&std::ffi::OsStr>,
+        python: Option<&Path>,
+    ) -> (Child, Client) {
         let state = self.root.path().join("s");
         let mut command = home_command(env!("CARGO_BIN_EXE_sandhilld"), &self.home);
-        command.arg("--state-dir").arg(&state).arg("serve");
+        command
+            .arg("--state-dir")
+            .arg(&state)
+            .arg("serve")
+            .envs(common::daemon_env(self.root.path(), false))
+            .envs(python.map(common::pin_env));
         if let Some(mock) = mock {
             command
                 .env("SANDHILL_GEO_WEB", &mock.origin)

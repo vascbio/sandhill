@@ -1,7 +1,7 @@
 //! A filtered GEO study through the Python Guide and its Quarto report.
 
 use super::*;
-use sandhill_daemon::kernelspecs::{Search, conda_envs};
+use sandhill_daemon::kernelspecs::Search;
 use sandhill_proto::{
     EVENT_RUN_FINISHED, GuidedPythonPinState, GuidedPythonReadiness, GuidedStatus, GuidedStepId,
     SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED, SC_PYTHON_NAMED, SC_PYTHON_NORMALISED, ScClusterName,
@@ -142,18 +142,10 @@ async fn step(
 #[tokio::test]
 async fn geo_tenx_python_runs_through_report_and_keeps_the_edited_report() {
     use GuidedStepId::*;
-    let Some(prefix) = conda_envs(&Search::from_env())
-        .into_iter()
-        .find(|env| env.file_name().is_some_and(|name| name == PIN))
-    else {
-        eprintln!("skipping Python GEO Guide: no conda environment named {PIN}");
+    let Some(python) = common::pinned_python("SANDHILL_TEST_OMICVERSE_ENV") else {
         return;
     };
-    let python = prefix.join("bin/python");
-    if !python.is_file() {
-        eprintln!("skipping Python GEO Guide: {PIN} has no Python");
-        return;
-    }
+    let prefix = python.parent().unwrap().parent().unwrap();
     let place = TestPlace::new();
     fs::create_dir(place.home.join(".conda")).unwrap();
     fs::write(
@@ -164,7 +156,9 @@ async fn geo_tenx_python_runs_through_report_and_keeps_the_edited_report() {
     let Some(mock) = study(&place, &python).await else {
         return;
     };
-    let (_daemon, mut client) = place.start(Some(&mock), None).await;
+    let (_daemon, mut client) = place
+        .start_with_python(Some(&mock), None, Some(&python))
+        .await;
     let ready: GuidedPythonReadiness = client
         .call(Call::GuidedPythonReadiness {
             kernel: None,

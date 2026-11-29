@@ -93,9 +93,7 @@ async fn an_untrusted_project_starts_nothing_until_it_is_trusted() {
         .current_dir(&project)
         .status()
         .is_ok_and(|s| s.success());
-    let kernel = sandhill_daemon::kernel::find_kernelspec("python3", None)
-        .await
-        .is_ok();
+    let kernel = common::find_kernel("python3", None).await.is_ok();
     if !kernel {
         eprintln!("skipping the kernel part: Jupyter kernel \"python3\" is not installed");
     }

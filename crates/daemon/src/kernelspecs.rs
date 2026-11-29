@@ -67,6 +67,8 @@ pub struct Search {
     pub project: Option<PathBuf>,
     /// When set, only kernels running programs inside this folder are offered.
     pub own: Option<PathBuf>,
+    #[doc(hidden)]
+    pub test_scope: Option<crate::test_runtime::Scope>,
 }
 
 impl Search {
@@ -130,21 +132,35 @@ impl Search {
         let pyenv = var("PYENV_ROOT")
             .map(PathBuf::from)
             .or_else(|| in_home(".pyenv"));
+        let test_scope = crate::test_runtime::Scope::for_discovery();
+        let mut path = crate::paths::program_path();
+        if let Some(scope) = &test_scope {
+            path = path.as_deref().and_then(|path| scope.clean_path(path));
+            conda_roots.retain(|p| scope.fixture(p));
+        }
         Search {
             jupyter_path: var("JUPYTER_PATH")
                 .map(|p| std::env::split_paths(&p).collect())
                 .unwrap_or_default(),
             user_dir,
             system_dirs,
-            path: crate::paths::program_path(),
-            conda_lists: in_home(".conda/environments.txt").into_iter().collect(),
+            path,
+            conda_lists: in_home(".conda/environments.txt")
+                .filter(|p| test_scope.as_ref().is_none_or(|scope| scope.fixture(p)))
+                .into_iter()
+                .collect(),
             conda_roots,
-            version_dirs: pyenv.map(|p| p.join("versions")).into_iter().collect(),
+            version_dirs: pyenv
+                .map(|p| p.join("versions"))
+                .filter(|p| test_scope.as_ref().is_none_or(|scope| scope.fixture(p)))
+                .into_iter()
+                .collect(),
             ark: var("HOME")
                 .map(PathBuf::from)
                 .and_then(|home| crate::paths::discoverable_installed_program(&home, "ark")),
             project: None,
             own: None,
+            test_scope,
         }
     }
 
@@ -365,6 +381,15 @@ pub fn discover(search: &Search) -> Vec<Found> {
         }
         for (dir_name, path, spec) in kernels_of(&source, search) {
             let (mut kernelspec, env) = resolve(spec, source.env.as_ref(), search);
+            if let Some(scope) = &search.test_scope
+                && !scope.permit_spec(
+                    source.env.as_ref().map_or(&path, |env| &env.prefix),
+                    &mut kernelspec,
+                    search,
+                )
+            {
+                continue;
+            }
             if let Some(folder) = &search.own {
                 let Some(program) = program(&kernelspec, search)
                     .filter(|program| crate::own_env::inside(folder, program))
@@ -409,7 +434,11 @@ pub fn discover(search: &Search) -> Vec<Found> {
             });
         }
     }
-    if let Some(ark) = ark_kernel(search)
+    if let Some(mut ark) = ark_kernel(search)
+        && search
+            .test_scope
+            .as_ref()
+            .is_none_or(|scope| scope.permit_spec(&ark.path, &mut ark.kernelspec, search))
         && search.own.as_ref().is_none_or(|folder| {
             program(&ark.kernelspec, search)
                 .is_some_and(|program| crate::own_env::inside(folder, &program))
@@ -421,6 +450,24 @@ pub fn discover(search: &Search) -> Vec<Found> {
             dir: ark,
             env: None,
             duplicate: false,
+        });
+    }
+    if search.own.is_none()
+        && !names.contains("python3")
+        && let Some(scope) = &search.test_scope
+        && let Some(python) = scope.default_python()
+        && let Some(path) = scope.default_spec_path()
+    {
+        let mut kernelspec = ipykernel_spec(python.to_string_lossy().into_owned());
+        scope.prepare_spec(&mut kernelspec, search);
+        found.push(Found {
+            duplicate: commands.contains(&command_key(&kernelspec.argv, search)),
+            dir: KernelspecDir {
+                kernel_name: "python3".into(),
+                path,
+                kernelspec,
+            },
+            env: None,
         });
     }
     found
@@ -517,7 +564,9 @@ fn sources(search: &Search) -> Vec<Source> {
     sources.extend(search.user_dir.as_deref().map(plain));
     // Jupyter also reads the folder of the environment it runs from; the
     // closest thing here is the environment the user's shell activates.
-    if let Some(prefix) = default_prefix(search) {
+    if search.test_scope.is_none()
+        && let Some(prefix) = default_prefix(search)
+    {
         let env = classify(&prefix, search).unwrap_or(Env {
             prefix: prefix.clone(),
             name: String::new(),
@@ -581,27 +630,30 @@ fn kernels_of(source: &Source, search: &Search) -> Vec<(String, PathBuf, Jupyter
             .any(|(_, _, spec)| spec.language.to_lowercase().starts_with("python"))
         && let Some(python) = ipykernel_python(&env.prefix, search)
     {
-        let argv = [
-            &python,
-            "-m",
-            "ipykernel_launcher",
-            "-f",
-            "{connection_file}",
-        ];
         kernels.push((
             "python3".into(),
             source.data_dir.join("kernels/python3"),
-            JupyterKernelspec {
-                argv: argv.map(String::from).to_vec(),
-                display_name: "Python 3 (ipykernel)".into(),
-                language: "python".into(),
-                metadata: None,
-                interrupt_mode: None,
-                env: None,
-            },
+            ipykernel_spec(python),
         ));
     }
     kernels
+}
+
+fn ipykernel_spec(python: String) -> JupyterKernelspec {
+    JupyterKernelspec {
+        argv: vec![
+            python,
+            "-m".into(),
+            "ipykernel_launcher".into(),
+            "-f".into(),
+            "{connection_file}".into(),
+        ],
+        display_name: "Python 3 (ipykernel)".into(),
+        language: "python".into(),
+        metadata: None,
+        interrupt_mode: None,
+        env: None,
+    }
 }
 
 /// The environment's Python, if ipykernel is installed in it.
@@ -839,6 +891,12 @@ pub fn conda_envs(search: &Search) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     candidates
         .into_iter()
+        .filter(|prefix| {
+            search
+                .test_scope
+                .as_ref()
+                .is_none_or(|scope| scope.prefix(prefix))
+        })
         .filter(|prefix| {
             search.is_dir(&prefix.join("conda-meta")) && seen.insert(canonical(prefix))
         })

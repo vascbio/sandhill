@@ -9,7 +9,6 @@
 #![cfg(target_os = "macos")]
 
 use std::{
-    os::unix::fs::PermissionsExt as _,
     path::PathBuf,
     process::{Command, Stdio},
     time::Duration,
@@ -36,17 +35,6 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-fn python() -> Option<PathBuf> {
-    let result = Command::new("python3")
-        .args(["-c", "import sys; print(sys.executable)"])
-        .output()
-        .ok()?;
-    result
-        .status
-        .success()
-        .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
-}
-
 fn config<C: nsh_core::element::Component>() -> EngineConfig
 where
     C::Props: Default,
@@ -59,7 +47,7 @@ where
 
 #[test]
 fn presses_land_while_reports_stream_in() {
-    let (Some(exe), Some(python)) = (sandhilld(), python()) else {
+    let (Some(exe), Some(python)) = (sandhilld(), common::python()) else {
         eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
@@ -74,16 +62,7 @@ fn presses_land_while_reports_stream_in() {
         std::fs::create_dir_all(folder).unwrap();
     }
     let codex = bin.join("codex");
-    std::fs::write(
-        &codex,
-        format!(
-            "#!{}\n{}",
-            python.display(),
-            include_str!("fixtures/fake-codex.py")
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    support::fake_codex(&codex, &python);
     let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
@@ -104,6 +83,7 @@ fn presses_land_while_reports_stream_in() {
         .env("CLAUDE_CONFIG_DIR", home.join("claude"))
         .env_remove("OPENAI_API_KEY")
         .env_remove("ANTHROPIC_API_KEY")
+        .envs(common::daemon_env(temp.path(), false))
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()
@@ -112,7 +92,7 @@ fn presses_land_while_reports_stream_in() {
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", temp.app_daemon(&exe).unwrap());
+        support::set_daemon(&temp, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::set_var("SANDHILL_GLASS", "1");

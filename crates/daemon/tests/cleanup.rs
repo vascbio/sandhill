@@ -5,7 +5,7 @@ mod common;
 use std::path::Path;
 use std::time::Duration;
 
-use sandhill_daemon::{kernel, lifecycle::ProcessIdentity};
+use sandhill_daemon::lifecycle::ProcessIdentity;
 use sandhill_proto::client::Client;
 use tokio::{net::UnixStream, process::Command};
 
@@ -18,6 +18,7 @@ async fn a_panicking_test_stops_its_daemon_and_kernel() {
     let mut attach = Command::new(exe);
     // A state folder passed as a whole argument used to escape the scan.
     attach
+        .envs(common::daemon_env(dir.path(), true))
         .arg("--state-dir")
         .arg(&state)
         .args(["attach", "--start", "--confirm-exit"]);
@@ -33,7 +34,7 @@ async fn a_panicking_test_stops_its_daemon_and_kernel() {
         .unwrap();
     let daemon_id = ProcessIdentity::read(peer.peer_cred().unwrap().pid().unwrap() as u32).unwrap();
     assert!(daemon_id.alive());
-    let kernel_id = if kernel::find_kernelspec("python3", None).await.is_ok() {
+    let kernel_id = if common::find_kernel("python3", None).await.is_ok() {
         let session = client
             .start_session("python3", state.to_str())
             .await

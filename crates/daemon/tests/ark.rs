@@ -45,6 +45,7 @@ async fn the_installed_ark_runs_r() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .envs(common::daemon_env(&home, false))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .kill_on_drop(true);
