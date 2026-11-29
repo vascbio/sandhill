@@ -748,6 +748,15 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         assert!(!s.matches("id:plot-history").unwrap(), "no thumbnails");
         assert!(s.matches("id:plot-card-1 >> id:plot-export").unwrap());
     }
+    // The list scrolls to the newest plot: all of its card shows.
+    app.wait_until("the newest plot in view", long, |s| {
+        let list = s.layout("id:plot-list").ok().flatten().map(|n| n.bounds);
+        let card = s.layout("id:plot-card-1").ok().flatten().map(|n| n.bounds);
+        matches!((list, card), (Some(l), Some(c))
+            if c.origin.y.0 >= l.origin.y.0 - 1.0
+                && c.origin.y.0 + c.size.height.0 <= l.origin.y.0 + l.size.height.0 + 1.0)
+    })
+    .unwrap();
 
     app.press("id:tab-terminal").unwrap();
     app.wait_for_within("id:terminal-grid", long).unwrap();

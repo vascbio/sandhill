@@ -168,13 +168,22 @@ pub fn pane(wb: &Workbench) -> View {
     });
     // The list's height, which the newest plot fills.
     let shown = signal(0.0_f32);
-    // A new plot comes into view, at the list's foot.
+    // A new plot comes into view, at the list's foot, once the cards are
+    // laid out; and again when Plots shows, if one came while it was hidden.
     let foot = element_ref();
     let newest = computed(move || history.with(|items| items.last().map(Item::key)));
+    let showing_wb = wb.clone();
+    let showing = computed(move || showing_wb.layout.showing(crate::layout::RightTab::Plots));
     effect(move || {
-        if newest.get().is_some() {
-            foot.reveal(RevealOptions::default());
+        if newest.get().is_none() || !showing.get() {
+            return;
         }
+        spawn(async move {
+            for wait in [150_u64, 300] {
+                timer(std::time::Duration::from_millis(wait)).await;
+                foot.reveal(RevealOptions::default());
+            }
+        });
     });
     let cards_wb = wb.clone();
     view()
@@ -262,7 +271,9 @@ fn card(
         let key = key.clone();
         computed(move || newest.with(|n| n.as_deref() == Some(key.as_str())))
     };
-    let stage_h = move || (shown.get() - 2.0 * CARD_MARGIN - CARD_CHROME).max(160.0);
+    // All of the newest card shows with the list at its foot: its rows and
+    // edges, the room above it and the room, mark and padding under it.
+    let stage_h = move || (shown.get() - CARD_CHROME - 2.0 - 3.0 * CARD_MARGIN - 1.0).max(160.0);
     let (zoom, copy, export, double) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
     let (zoom_item, copy_item, export_item, double_item) =
         (item.clone(), item.clone(), item.clone(), item.clone());
