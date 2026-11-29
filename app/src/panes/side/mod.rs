@@ -148,7 +148,11 @@ fn field() -> Input {
 }
 
 fn action(label: impl Into<String>) -> ButtonElement {
+    // nsh's button lays nothing out itself: without these its label sits
+    // at the top, a few points above the row's other words.
     button()
+        .flex_row()
+        .items_center()
         .h(move || px(look::control_card()))
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
