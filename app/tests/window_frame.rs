@@ -93,6 +93,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .envs(common::daemon_env(dir.path(), false))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -101,7 +102,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
