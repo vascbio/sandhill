@@ -43,7 +43,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
         .child(crate::window::restricted_or(
             wb,
             "start a conversation",
-            false,
+            AI_TAB,
             move || {
                 let wb = body.clone();
                 let composer = box_wb.clone();
@@ -57,7 +57,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                         if wb.project.with(Option::is_none) {
                             return crate::panes::empty_note(
                                 "Open a project to start a conversation.",
-                                false,
+                                AI_TAB,
                             );
                         }
                         transcript(&wb)
@@ -100,6 +100,9 @@ pub fn pane(wb: &Workbench) -> AnyElement {
         .into_element()
 }
 
+/// The AI's tab of the right column: its own header stacks over its body.
+const AI_TAB: crate::panes::Tab = crate::panes::Tab::Right(crate::layout::RightTab::Ai);
+
 fn header(wb: &Workbench) -> AnyElement {
     let this = wb.agents.clone();
     let workbench = wb.clone();
@@ -115,14 +118,10 @@ fn header(wb: &Workbench) -> AnyElement {
         };
         let terminal = this.command_line.get();
         let busy = this.switching_view.get();
-        let mut strip = crate::window::strip_row(false)
-            .child(if history_open {
-                icon("history", look::icon, palette().muted).into_element()
-            } else if let Some(c) = &c {
-                agent_mark(&c.info.kind, look::icon, palette().text).into_element()
-            } else {
-                icon("chat", look::icon, palette().muted).into_element()
-            })
+        // The conversation's row under the AI tab, as drawn: its name, then
+        // its buttons (Juanjose's design for the window, 2026-11-28).
+        let mut strip = crate::window::pane_head_row()
+            .bg(look::bar_bg(true))
             .child(
                 widgets::line(title)
                     .text_size(move || px(look::label()))
@@ -172,19 +171,13 @@ fn header(wb: &Workbench) -> AnyElement {
                 toggle(&this, Menu::Actions),
             ));
         }
-        view()
-            .relative()
-            .flex_none()
-            .z_index(2)
-            .child(strip.child(crate::window::panel_buttons(
-                &workbench,
-                crate::layout::Panel::Agents,
-            )))
-            .child((open == Some(Menu::Actions)).then(|| {
+        view().relative().flex_none().z_index(2).child(strip).child(
+            (open == Some(Menu::Actions)).then(|| {
                 // Its own scope: Remove… asking in it doesn't open it again.
                 let (workbench, c) = (workbench.clone(), c.clone());
                 header_popup(dynamic(move || chat_actions(&workbench, c.clone())).into_element())
-            }))
+            }),
+        )
     })
     .into_element()
 }
@@ -192,7 +185,7 @@ fn header(wb: &Workbench) -> AnyElement {
 fn header_popup(content: AnyElement) -> View {
     view()
         .absolute()
-        .top(move || px(look::strip()))
+        .top(move || px(look::pane_head()))
         .left(px(look::GAP_6))
         .right(px(look::GAP_6))
         .z_index(12)
@@ -467,14 +460,14 @@ fn transcript(wb: &Workbench) -> AnyElement {
             .into_element();
     }
     if state.switching_view.get() {
-        return crate::panes::empty_note("Switching conversation view…", false);
+        return crate::panes::empty_note("Switching conversation view…", AI_TAB);
     }
     let selected = state.selected.get();
     let terminal = state.command_line.get();
     if let Some(id) = selected {
         if terminal {
             return state.current().and_then(|c| c.screen).map_or_else(
-                || crate::panes::empty_note("No terminal output.", false),
+                || crate::panes::empty_note("No terminal output.", AI_TAB),
                 |screen| screen.view("agent-terminal").into_element(),
             );
         }
@@ -660,6 +653,12 @@ fn time_label(ms: i64) -> String {
 
 fn start(wb: &Workbench) -> AnyElement {
     let wb = wb.clone();
+    // Whether the project has a Guide, alone, so the Guide's progress
+    // doesn't draw this view again.
+    let guided = {
+        let wb = wb.clone();
+        computed(move || wb.quick.with(Option::is_some))
+    };
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -724,6 +723,9 @@ fn start(wb: &Workbench) -> AnyElement {
                 )
                 .child(small(format!("{} · {account}", model.label)))
                 .child(text(works).text_color(p.muted).pt(px(look::GAP_4)));
+            if guided.get() && a.needs_sign_in(&wb.host) {
+                center = center.child(sign_in_note(&wb.host, !box_offers_agents(a)));
+            }
             // The project's live sessions, each with a dot: busy or ready.
             if !sessions.is_empty() {
                 let specs = wb.kernels.get();
@@ -822,6 +824,30 @@ fn start(wb: &Workbench) -> AnyElement {
         .into_element()
 }
 
+/// In a guided analysis with no agent signed in, how to sign in, and Open
+/// Agents on the window's device (Juanjose, 2026-11-29, question 390: the
+/// right column then opens on Plots, and this tab says it; the words
+/// approved, question 392). Without its own Open Agents (`own_button`
+/// false) while the message box shows one (Juanjose, 2026-11-29).
+fn sign_in_note(host: &str, own_button: bool) -> View {
+    let host = host.to_string();
+    let note = view()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .pt(px(look::GAP_4))
+        .test_id("agent-sign-in")
+        .child(
+            small("Sign in to Claude Code or Codex to start a conversation: Settings, then Agents in Welcome.")
+                .text_center(),
+        );
+    if !own_button {
+        return note;
+    }
+    note.child(button("Open Agents", move || {
+        welcome::show_page_on(welcome::Page::Accounts, &host)
+    }))
+}
+
 /// When a conversation was last active: its latest entry, else its start.
 fn last_active(c: &Conversation) -> i64 {
     c.entries
@@ -832,10 +858,15 @@ fn last_active(c: &Conversation) -> i64 {
 }
 
 /// In Explore a Table and guided analyses, before the first message: who
-/// receives what, and Continue Without AI, which hides only this
-/// session's AI pane (docs/decisions/agents.md, Juanjose, 2026-11-19).
+/// receives what, and Continue Without AI, which puts Plots in front and
+/// keeps the right column (Juanjose, 2026-11-29, question 393, replacing
+/// 2026-11-19's hidden AI pane; docs/decisions/agents.md). Not while the
+/// tab says how to sign in.
 fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
     wb.with_quick_untracked(|_| ())?;
+    if wb.agents.needs_sign_in(&wb.host) {
+        return None;
+    }
     let provider = match kind {
         "claude" => "Anthropic (Claude Code)",
         "codex" => "OpenAI (Codex)",
@@ -855,7 +886,7 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
                     .test_id("explore-without-ai")
                     .on_press(move || {
                         guide.agents_follow_ready.set(false);
-                        layout.show_agents.set(false);
+                        layout.right_tab.set(crate::layout::RightTab::Plots);
                     }),
             ),
     )
@@ -2346,7 +2377,7 @@ fn pills(wb: &Workbench) -> Pills {
         .as_ref()
         .and_then(|c| c.info.agent.as_ref())
         .and_then(|json| context_percent(&json["status"]));
-    let on = !turned_off(&kind) && !a.command_line.get();
+    let on = takes_messages(a, &kind);
     let active = c.as_ref().is_some_and(Conversation::active);
     let ready = on
         && !a.pending.get()
@@ -2354,11 +2385,7 @@ fn pills(wb: &Workbench) -> Pills {
             let draft = a.draft();
             !draft.text.trim().is_empty() || !draft.refs.is_empty()
         });
-    let missing = a.installed.with(|all| {
-        all.iter()
-            .find(|agent| agent.kind == kind && agent.path.is_none())
-            .map(|agent| agent.name.clone())
-    });
+    let missing = missing_agent(a, &kind);
     Pills {
         mode: composer::mode(&kind, options.permission.as_deref()).map(|mode| mode.label),
         console: options.code.as_deref() == Some("console"),
@@ -2382,6 +2409,28 @@ fn pills(wb: &Workbench) -> Pills {
     }
 }
 
+/// The agent takes messages here: turned on, its command line not shown.
+/// Tracked.
+fn takes_messages(a: &Agents, kind: &str) -> bool {
+    !turned_off(kind) && !a.command_line.get()
+}
+
+/// The agent's name, when it isn't installed on this device. Tracked.
+fn missing_agent(a: &Agents, kind: &str) -> Option<String> {
+    a.installed.with(|all| {
+        all.iter()
+            .find(|agent| agent.kind == kind && agent.path.is_none())
+            .map(|agent| agent.name.clone())
+    })
+}
+
+/// The message box says the chosen agent isn't installed on this device,
+/// with its own Open Agents. Tracked.
+fn box_offers_agents(a: &Agents) -> bool {
+    let kind = a.provider();
+    takes_messages(a, &kind) && missing_agent(a, &kind).is_some()
+}
+
 fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View {
     let shown = {
         let wb = wb.clone();
@@ -2396,14 +2445,16 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     // Where the row is narrow (the narrowest AI pane), the model pill
     // shows its family and the level as bars (Juanjose, 2026-11-27).
     let narrow = signal(false);
-    let mut actions = row()
-        .p(px(look::GAP_4))
-        .on_layout(move |frame: &Bounds<Points>| {
-            let now = frame.size.width.0 < NARROW_ROW;
-            if narrow.get_untracked() != now {
-                narrow.set(now);
-            }
-        });
+    let mut actions =
+        row()
+            .gap(px(PILLS_GAP))
+            .p(px(look::GAP_4))
+            .on_layout(move |frame: &Bounds<Points>| {
+                let now = frame.size.width.0 < NARROW_ROW;
+                if narrow.get_untracked() != now {
+                    narrow.set(now);
+                }
+            });
     let mention_wb = wb.clone();
     let add = icon_button("add", "Add context", "agent-add", move || {
         let a = &mention_wb.agents;
@@ -2601,6 +2652,7 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                 view()
                     .px(px(look::GAP_8))
                     .pb(px(look::GAP_4))
+                    .test_id("agent-missing")
                     .child(
                         text(move || {
                             SharedString::from(format!(
@@ -2620,8 +2672,16 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         ))
 }
 
-/// The row of pills is narrow below this: the narrowest AI pane's.
-const NARROW_ROW: f32 = 330.0;
+/// The message box's pills sit a little closer in the AI's column, so the
+/// model keeps its family's name (Juanjose's design for the window,
+/// 2026-11-28).
+const PILLS_GAP: f32 = 3.0;
+
+/// The row of pills is narrow below this: the AI tab of a right column at
+/// a laptop's opening sizes (294 to 346 points, Juanjose's design for the
+/// window, 2026-11-28), where the full model pill would push Send out of
+/// the row.
+const NARROW_ROW: f32 = 400.0;
 
 /// The round send button (Juanjose, 2026-11-26; idea B): filled with the
 /// accent once there is something to send, faint while the box is empty,

@@ -321,6 +321,13 @@ impl Agents {
         })
     }
 
+    /// An agent works on a turn (tracked): its conversation runs and says
+    /// it is busy. The AI tab's dot marks it while another tab shows.
+    pub fn any_working(&self) -> bool {
+        self.conversations
+            .with(|all| all.iter().any(Conversation::active))
+    }
+
     pub fn opened(&self, wb: &Workbench) {
         let Some(daemon) = wb.daemon() else { return };
         let Some(project) = wb.project_path() else {

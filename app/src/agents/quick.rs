@@ -541,7 +541,9 @@ fn accept(card: &mut QuickCard, pick: Option<(Option<&str>, &str)>) -> bool {
 impl super::Agents {
     /// A signed-in Codex or Claude helper is ready for an explored table or
     /// a guided analysis (`app/src/agents/quick.rs` `explore_ready`):
-    /// installed, not turned off, and its account signed in. Tracked.
+    /// installed, not turned off, and its account signed in. An account
+    /// never checked counts as signed out until checked (Juanjose,
+    /// 2026-11-29, question 395). Tracked.
     pub fn explore_ready(&self, host: &str) -> bool {
         let installed = self.installed.get();
         let accounts = self.accounts.get();
@@ -558,6 +560,20 @@ impl super::Agents {
                 .iter()
                 .any(|account| account.id == id && account.signed_in == Some(true))
         })
+    }
+
+    /// A guided analysis's AI tab says how to sign in (Juanjose,
+    /// 2026-11-29, question 390): Codex or Claude Code is installed and on,
+    /// and none is ready as [`Self::explore_ready`] says. With none
+    /// installed, the message box says so instead. Tracked.
+    pub fn needs_sign_in(&self, host: &str) -> bool {
+        let installed = self.installed.get();
+        ["codex", "claude"].into_iter().any(|kind| {
+            !super::turned_off(kind)
+                && installed
+                    .iter()
+                    .any(|agent| agent.kind == kind && agent.path.is_some())
+        }) && !self.explore_ready(host)
     }
 }
 

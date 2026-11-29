@@ -134,13 +134,21 @@ fn set_menus(wb: &Workbench) {
             vec![
                 MenuItem::new("Left Panel")
                     .shortcut("mod+b")
-                    .on_select(move || l.toggle_column(Panel::LeftTop)),
-                MenuItem::new("AI Panel")
+                    .on_select(move || l.toggle_column(Panel::Left)),
+                // The right column holds the AI, Plots, the Viewer and Help
+                // since Juanjose's design for the window (2026-11-28).
+                MenuItem::new("Right Panel")
                     .shortcut("mod+i")
-                    .on_select(move || l.toggle_column(Panel::Agents)),
+                    .on_select(move || l.toggle_column(Panel::Right)),
                 MenuItem::new("Console")
                     .shortcut("mod+j")
                     .on_select(move || crate::window::toggle_console(l)),
+                // The pane last clicked in fills the window below the title
+                // bar, or the others come back (Juanjose after stage 2,
+                // question 363; ⌘↩ runs and ⇧⌘↩ adds a line above).
+                MenuItem::new("Fill the Window")
+                    .shortcut("ctrl+cmd+enter")
+                    .on_select(move || crate::window::fill_in_use(l)),
                 // A guided project's two layouts (Juanjose, 2026-11-23), as
                 // today's View menu has them; an ordinary project ignores
                 // them.

@@ -1,18 +1,18 @@
-//! A project window: the title bar, and the three columns under it (the
-//! side panes and the file tree on the left, the editor and the Console in
-//! the middle, the AI pane on the right). A straight port of
-//! `app/src/view.rs`, `view/top_bar.rs`, `view/layout.rs`,
-//! `shell/pane_sizes.rs` and `welcome/trust.rs`.
+//! A project window: the title bar, and the three columns under it, flat
+//! and edge to edge (Juanjose's design, 2026-11-28,
+//! `docs/design/xcode-layout-plan.md`): Files, Variables, Git, Kernels and
+//! Packages by icon tabs on the left, the editor and the Console in the
+//! middle, the AI, Plots, the Viewer and Help by icon tabs on the right.
 //!
-//! The frames, strips, sizes and pane buttons are here; what each side
-//! pane shows is `panes.rs`'s, and the editor's `cells.rs`'s.
+//! The frames, bars, sizes and pane buttons are here; what each pane shows
+//! is `panes.rs`'s, and the editor's `cells.rs`'s.
 
 use nsh_core::element::desktop;
 use nsh_core::geometry::{Axis, Points};
 use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
-use crate::layout::{BottomTab, ConsoleTab, Layout, Panel, Split, TopTab};
+use crate::layout::{ConsoleTab, Layout, LeftTab, Panel, RightTab, Split};
 use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
 use crate::panes::{self, Tab};
@@ -31,6 +31,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .line_height(look::interface_line())
         .child(title_bar(wb))
         .child(columns(wb))
+        .child(fill_keys(wb.layout))
         .child(panes::side::plots::zoom(wb))
         .child(main_menu(wb))
         .child(crate::editor::popups::hover_box(wb))
@@ -56,20 +57,34 @@ fn title_bar(wb: &Workbench) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(px(look::TITLE_BAR))
-        .pt(px(look::GAP_4))
+        // The bar's contents centred, as much room above as below them
+        // before the panes (Juanjose, 2026-11-28); all of it moves the
+        // window.
+        .h(px(look::TITLE_AREA))
+        .pt(px(look::TITLE_PAD))
+        .pb(px(look::TITLE_PAD))
         .pl(px(look::TITLE_BAR_LEFT))
         .pr(px(look::GAP_6))
         .gap(px(look::GAP_6))
         .window_drag(true)
+        // The sidebar button follows the window's buttons (Juanjose's
+        // design for the window, 2026-11-28).
+        .child(
+            layout_toggle("left", move || l.visible(Panel::Left))
+                .test_id("toggle-left")
+                .tooltip(look::tip("Show or hide the left panes"))
+                .on_press(move || l.toggle_column(Panel::Left)),
+        )
         .child(crate::shell::device_capsule(wb))
         .child(restricted_chip(wb))
+        // The device, a divider, then its projects and the open files.
+        .child(look::capsule_divider().test_id("title-divider"))
         .child(crate::shell::project_capsules(wb))
         .child(view().flex_1())
-        // Three groups set apart by space, with no capsule or divider:
-        // Home; the left panes, middle column and AI pane, drawn as one
-        // family; search and menu (Juanjose, 2026-11-26, question 16: six
-        // buttons, the theme in the menu).
+        // Three groups set apart by space: Home; the Console's and the
+        // right column's buttons in one capsule; search and menu
+        // (Juanjose's design for the window, 2026-11-28; the middle
+        // column's button went with it).
         .child(
             view()
                 .flex_row()
@@ -85,24 +100,21 @@ fn title_bar(wb: &Workbench) -> View {
                         .on_press(move || show_welcome(&welcome)),
                 )
                 .child(
-                    title_group()
+                    look::capsule(look::title_capsule())
+                        .flex_none()
+                        .gap(px(TITLE_BUTTON_GAP))
+                        .test_id("layout-capsule")
                         .child(
-                            layout_toggle("left", move || l.show_files.get())
-                                .test_id("toggle-files")
-                                .tooltip(look::tip("Show or hide the left panes"))
-                                .on_press(move || l.toggle_column(Panel::LeftTop)),
+                            layout_toggle("bottom", move || l.visible(Panel::Console))
+                                .test_id("toggle-console")
+                                .tooltip(look::tip("Show or hide the Console"))
+                                .on_press(move || toggle_console(l)),
                         )
                         .child(
-                            layout_toggle("middle", move || l.show_middle.get())
-                                .test_id("toggle-editor")
-                                .tooltip(look::tip("Show or hide the editor"))
-                                .on_press(move || l.toggle_column(Panel::Editor)),
-                        )
-                        .child(
-                            layout_toggle("right", move || l.show_agents.get())
-                                .test_id("toggle-agents")
-                                .tooltip(look::tip("Show or hide the AI pane"))
-                                .on_press(move || l.toggle_column(Panel::Agents)),
+                            layout_toggle("right", move || l.visible(Panel::Right))
+                                .test_id("toggle-right")
+                                .tooltip(look::tip("Show or hide the right panes"))
+                                .on_press(move || l.toggle_column(Panel::Right)),
                         ),
                 )
                 .child(
@@ -264,6 +276,9 @@ pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
     view()
         .flex_row()
         .items_center()
+        .gap(px(if picked { look::GAP_2 } else { 0.0 }))
+        .flex_shrink(if picked { 1.0 } else { 0.0 })
+        .test_id(if picked { "file-tabs" } else { "capsule-files" })
         // The Guide leads them, in a guided project (`guide`).
         .child(crate::guide::tab(wb, picked))
         .child(document_tab(wb, picked))
@@ -317,10 +332,17 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                 parked_dirty.with(|d| d.contains(rel))
             }
         };
+        // Inside another project's capsule, its file icons follow a
+        // divider; the project in front's tabs stand on their own after its
+        // capsule (Juanjose's design for the window, 2026-11-28).
         let mut row = view()
             .flex_row()
             .items_center()
-            .child(look::capsule_divider());
+            .gap(px(if picked { look::GAP_2 } else { 0.0 }))
+            // Crowded, the tabs give way and cut their names short, so the
+            // title bar's buttons keep their room (as drawn).
+            .flex_shrink(if picked { 1.0 } else { 0.0 })
+            .child((!picked).then(look::capsule_divider));
         if picked {
             for rel in list {
                 let label = rel.rsplit('/').next().unwrap_or(&rel).to_string();
@@ -363,6 +385,8 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .into_element()
                 };
                 let mut tab = look::pill_tab_with_icon(&label, front, Some(lead))
+                    .h(move || px(look::title_tab_h()))
+                    .flex_shrink(1.0)
                     .group()
                     .element_ref(&ref_of(&rel))
                     .test_id(&format!("file-tab-{rel}"))
@@ -416,6 +440,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
         .relative()
         .flex_row()
         .items_center()
+        .flex_shrink(1.0)
         .child(look::tab_pill(
             move || front.get().map(|rel| pill_ref(&rel)),
             || 0.0,
@@ -782,7 +807,8 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                     look::menu()
                         .test_id("main-menu-list")
                         .absolute()
-                        .top(px(look::TITLE_BAR))
+                        // Under the menu button.
+                        .top(px(look::TITLE_AREA - look::TITLE_PAD + look::GAP_4))
                         .right(px(look::GAP_6))
                         .w(px(260.0))
                         .on_press(|| {})
@@ -860,14 +886,21 @@ fn main_menu(wb: &Workbench) -> AnyElement {
 }
 
 /// View → Console (⌘J): the pane under the editor, shown or hidden.
+/// The capsule's Console button, ⌘J and the ☰ menu's Show console: the
+/// Console, Terminal and Jobs hidden, or shown again (with the middle). As
+/// the column buttons, it follows what is on screen while a pane fills the
+/// window.
 pub fn toggle_console(l: Layout) {
-    if !l.show_middle.get_untracked() {
-        l.show_middle.set(true);
-        l.show_console.set(true);
-    } else {
-        l.show_console.update(|s| *s = !*s);
-    }
-    l.maximized.set(None);
+    let on = untracked(|| l.visible(Panel::Console));
+    batch(|| {
+        l.unfill();
+        if on {
+            l.show_console.set(false);
+        } else {
+            l.show_middle.set(true);
+            l.show_console.set(true);
+        }
+    });
 }
 
 // ---- Columns -----------------------------------------------------------
@@ -895,119 +928,182 @@ fn columns(wb: &Workbench) -> View {
         .flex_1()
         .flex_row()
         .min_h(px(0.0))
-        .pt(px(look::GAP))
-        .px(px(look::EDGE))
-        .pb(px(look::EDGE))
-        // Escape gives a maximized pane back (today's `view.rs`), bound
-        // only while one is: the newest binding wins in nsh, so a menu,
-        // card or popup opened over it still takes Escape first.
-        .child(when(
-            move || l.maximized.get().is_some(),
-            move || {
-                on_key("escape", move |_| l.maximized.set(None));
-                view().absolute()
-            },
-        ))
+        // The panes' top line, under the title bar's room.
+        .border_t(px(1.0))
+        .border_t_color(palette().line)
         .child(left_column(wb, widths))
-        .child(splitter(l, Split::Files, move || {
-            l.maximized.get().is_none()
-                && l.show_files.get()
-                && (l.show_middle.get() || l.show_agents.get())
+        // A line stays while it is dragged, even after the drag has hidden
+        // its column, so dragging back shows the column again.
+        .child(splitter(l, Split::Left, move || {
+            (l.visible(Panel::Left) || l.dragging.get() == Some(Split::Left))
+                && (l.visible(Panel::Editor) || l.visible(Panel::Right))
         }))
         .child(middle_column(wb))
-        .child(splitter(l, Split::Agents, move || {
-            l.maximized.get().is_none() && l.show_agents.get() && l.show_middle.get()
+        .child(splitter(l, Split::Right, move || {
+            (l.visible(Panel::Right) || l.dragging.get() == Some(Split::Right))
+                && l.visible(Panel::Editor)
         }))
-        .child(
-            look::side_pane()
-                .relative()
-                .h_full()
-                .style_with(move |s| {
-                    if !l.visible(Panel::Agents) {
-                        s.hidden()
-                    } else if l.maximized.get().is_some() {
-                        s.flex_1()
-                    } else {
-                        s.w(px(widths.get().2)).flex_none()
-                    }
-                })
-                .child(panes::agents_body(wb)),
-        )
+        .child(right_column(wb, widths))
 }
 
+/// Remembers `panel` as the one in use when a click inside it ends: View ▸
+/// Fill the Window fills it.
+fn in_use(l: Layout, panel: Panel) -> impl Fn(&MouseEvent) + 'static {
+    move |_: &MouseEvent| {
+        if l.in_use.get_untracked() != panel {
+            l.in_use.set(panel);
+        }
+    }
+}
+
+/// A double-click on a pane's top row (where nothing else answers it)
+/// fills the window with the pane, or brings the others back (Juanjose
+/// after stage 2, question 363).
+pub fn fills_on_double_click(l: Layout, panel: Panel) -> impl Fn(&PressEvent) + 'static {
+    move |e: &PressEvent| {
+        // A third click doesn't undo it.
+        if e.clicks == 2 {
+            l.fill(panel);
+        }
+    }
+}
+
+/// The pane View ▸ Fill the Window fills: the one last clicked in while it
+/// shows, else the editor; while a pane fills the window, the others come
+/// back.
+pub fn fill_in_use(l: Layout) {
+    if l.filled.get_untracked().is_some() {
+        l.unfill();
+        return;
+    }
+    let panel = l.in_use.get_untracked();
+    let panel = if untracked(|| l.visible(panel)) {
+        panel
+    } else {
+        Panel::Editor
+    };
+    l.fill(panel);
+}
+
+/// Escape brings the other panes back around a pane filling the window,
+/// once nothing opened after it (a popup, a menu, a question) or a field
+/// with a use for the key (a completion list, a selection) takes it first.
+fn fill_keys(l: Layout) -> AnyElement {
+    when(
+        move || l.filled.get().is_some(),
+        move || {
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    ..Default::default()
+                },
+                move |_| l.unfill(),
+            );
+            view().absolute()
+        },
+    )
+    .into_element()
+}
+
+/// A side column's tab, mirrored both ways with the layout's (others pick
+/// tabs through the layout).
+fn side_tab(
+    get: impl Fn() -> Tab + Copy + 'static,
+    set: impl Fn(Tab) + Copy + 'static,
+) -> Signal<Tab> {
+    let picked = signal(untracked(get));
+    effect(move || set(picked.get()));
+    effect(move || picked.set(get()));
+    picked
+}
+
+/// The left column as Welcome's sidebar, the window's glass with a line at
+/// its right: Files, Variables, Git, Kernels and Packages by icon tabs
+/// (Juanjose, 2026-11-28, question 322; after stage 2: "use the same pane
+/// style of welcome for main windown").
 fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
     let l = wb.layout;
-    let top = signal(Tab::Top(TopTab::default()));
-    let bottom = signal(Tab::Bottom(BottomTab::default()));
-    // The layout's tabs follow the frames' (others pick tabs through them).
-    effect(move || {
-        if let Tab::Top(t) = top.get() {
-            l.top_tab.set(t);
-        }
-    });
-    effect(move || top.set(Tab::Top(l.top_tab.get())));
-    effect(move || {
-        if let Tab::Bottom(t) = bottom.get() {
-            l.bottom_tab.set(t);
-        }
-    });
-    effect(move || bottom.set(Tab::Bottom(l.bottom_tab.get())));
-    view()
+    let picked = side_tab(
+        move || Tab::Left(l.left_tab.get()),
+        move |tab| {
+            if let Tab::Left(t) = tab {
+                l.left_tab.set(t);
+            }
+        },
+    );
+    look::side_pane()
+        .relative()
         .h_full()
+        .border_r(px(1.0))
+        .border_r_color(palette().line)
+        .test_id("left-column")
+        .on_mouse_up(in_use(l, Panel::Left))
         .style_with(move |s| {
-            if !l.visible(Panel::LeftTop) && !l.visible(Panel::LeftBottom) {
+            if !l.visible(Panel::Left) {
                 s.hidden()
-            } else if l.maximized.get().is_some() {
+            } else if !l.visible(Panel::Editor) && !l.visible(Panel::Right) {
                 s.flex_1()
             } else {
                 s.w(px(widths.get().0)).flex_none()
             }
         })
-        .child(
-            look::side_pane()
-                .relative()
-                .style_with(move |s| {
-                    if !l.visible(Panel::LeftTop) {
-                        s.hidden()
-                    } else if l.maximized.get() == Some(Panel::LeftTop) {
-                        s.flex_1()
-                    } else {
-                        s.h(px(l.variables_height(l.window.get().1))).flex_none()
-                    }
-                })
-                .child(side_frame(
-                    wb,
-                    Panel::LeftTop,
-                    vec![
-                        ("Variables", "tab-variables", Tab::Top(TopTab::Variables)),
-                        ("Kernels", "tab-kernels", Tab::Top(TopTab::Kernels)),
-                        ("Help", "tab-help", Tab::Top(TopTab::Help)),
-                        ("Packages", "tab-packages", Tab::Top(TopTab::Packages)),
-                    ],
-                    top,
-                )),
-        )
-        .child(splitter(l, Split::Variables, move || {
-            l.maximized.get().is_none()
-        }))
-        .child(
-            look::side_pane()
-                .relative()
-                .flex_1()
-                .min_h(move || px(look::strip()))
-                .style_when(move || !l.visible(Panel::LeftBottom), |s| s.hidden())
-                .child(side_frame(
-                    wb,
-                    Panel::LeftBottom,
-                    vec![
-                        ("Files", "tab-files", Tab::Bottom(BottomTab::Files)),
-                        ("Git", "tab-git", Tab::Bottom(BottomTab::Git)),
-                        ("Plots", "tab-plots", Tab::Bottom(BottomTab::Plots)),
-                        ("Viewer", "tab-viewer", Tab::Bottom(BottomTab::Viewer)),
-                    ],
-                    bottom,
-                )),
-        )
+        .child(icon_frame(
+            wb,
+            vec![
+                ("folder", "tab-files", Tab::Left(LeftTab::Files)),
+                ("outline", "tab-variables", Tab::Left(LeftTab::Variables)),
+                ("git.branch", "tab-git", Tab::Left(LeftTab::Git)),
+                ("cpu", "tab-kernels", Tab::Left(LeftTab::Kernels)),
+                ("package", "tab-packages", Tab::Left(LeftTab::Packages)),
+            ],
+            picked,
+            false,
+        ))
+}
+
+/// The right column on Welcome's page surface (the window's solid surface),
+/// a line at its left: the AI, Plots, the Viewer and Help by icon tabs
+/// (question 324; Juanjose after stage 2: "mid and right columns in main
+/// window same as the righ pane in welcome").
+fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
+    let l = wb.layout;
+    let picked = side_tab(
+        move || Tab::Right(l.right_tab.get()),
+        move |tab| {
+            if let Tab::Right(t) = tab {
+                l.right_tab.set(t);
+            }
+        },
+    );
+    look::pane()
+        .relative()
+        .h_full()
+        .border_l(px(1.0))
+        .border_l_color(palette().line)
+        .test_id("right-column")
+        .on_mouse_up(in_use(l, Panel::Right))
+        .style_with(move |s| {
+            if !l.visible(Panel::Right) {
+                s.hidden()
+            } else if !l.visible(Panel::Editor) {
+                // The middle's room, when it is hidden.
+                s.flex_1()
+            } else {
+                s.w(px(widths.get().2)).flex_none()
+            }
+        })
+        .child(icon_frame(
+            wb,
+            vec![
+                ("chat", "tab-ai", Tab::Right(RightTab::Ai)),
+                ("chart", "tab-plots", Tab::Right(RightTab::Plots)),
+                ("viewer", "tab-viewer", Tab::Right(RightTab::Viewer)),
+                ("help", "tab-help", Tab::Right(RightTab::Help)),
+            ],
+            picked,
+            true,
+        ))
 }
 
 fn middle_column(wb: &Workbench) -> View {
@@ -1033,7 +1129,8 @@ fn middle_column(wb: &Workbench) -> View {
         .child(
             look::pane()
                 .flex_1()
-                .min_h(move || px(look::strip()))
+                .min_h(move || px(look::side_bar()))
+                .on_mouse_up(in_use(l, Panel::Editor))
                 .style_when(
                     move || !l.visible(Panel::Editor) || diff_shown.get() || guide_shown.get(),
                     |s| s.hidden(),
@@ -1041,30 +1138,35 @@ fn middle_column(wb: &Workbench) -> View {
                 .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb))),
         )
         // The Guide takes the document's place while it is active.
-        .child(crate::guide::view_in_editor(wb))
+        .child(crate::guide::view_in_editor(wb).on_mouse_up(in_use(l, Panel::Editor)))
         // A Git diff takes the document's place while its tab is picked.
         .child(
             crate::panes::git::diff::view_in_editor(wb)
+                .on_mouse_up(in_use(l, Panel::Editor))
                 .style_when(move || !l.visible(Panel::Editor), |s| s.hidden()),
         )
+        // Folded, the Console's line stays: dragged up, it opens again.
         .child(splitter(l, Split::Console, move || {
-            l.maximized.get().is_none() && l.show_console.get()
+            l.visible(Panel::Editor) && l.visible(Panel::Console)
         }))
         .child(
-            look::side_pane()
+            look::pane()
                 .relative()
+                .border_t(px(1.0))
+                .border_t_color(palette().line)
+                .test_id("console-panel")
+                .on_mouse_up(in_use(l, Panel::Console))
                 .style_with(move |s| {
                     if !l.visible(Panel::Console) {
                         s.hidden()
-                    } else if l.maximized.get() == Some(Panel::Console) {
+                    } else if !l.visible(Panel::Editor) {
                         s.flex_1()
                     } else {
                         s.h(px(l.console_height(l.window.get().1))).flex_none()
                     }
                 })
-                .child(side_frame(
+                .child(console_frame(
                     wb,
-                    Panel::Console,
                     vec![
                         ("Console", "tab-console", Tab::Console(ConsoleTab::Console)),
                         (
@@ -1079,20 +1181,226 @@ fn middle_column(wb: &Workbench) -> View {
         )
 }
 
-/// A side pane's strip and body. Each tab's body is made the first time
-/// its tab is picked and kept while another is shown, so a pane keeps its
-/// state (a terminal, a scroll position) across tabs. A collapsed pane
-/// shows only its strip; a strip floats over its body or stacks above it
-/// as the tab's kind says ([`panes::floats`]).
-fn side_frame(
+/// A tab's body, made the first time its tab is picked and kept while
+/// another shows, so a pane keeps its state (a terminal, a scroll position)
+/// across tabs.
+fn tab_bodies(wb: &Workbench, tabs: &[Tab], picked: Signal<Tab>) -> View {
+    let mut body = view().flex_1().min_h(px(0.0));
+    for &tab in tabs {
+        let shown = computed(move || picked.get() == tab);
+        let made = signal(false);
+        effect(move || {
+            if shown.get() {
+                made.set(true);
+            }
+        });
+        let wb = wb.clone();
+        body = body.child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .style_when(move || !shown.get(), |s| s.hidden())
+                .child(dynamic(move || {
+                    made.get().then(|| match tab {
+                        Tab::Left(t) => panes::left_body(&wb, t),
+                        Tab::Right(t) => panes::right_body(&wb, t),
+                        Tab::Console(t) => panes::console_body(&wb, t),
+                    })
+                })),
+        );
+    }
+    body
+}
+
+/// A side column's frame (Juanjose's design, 2026-11-28): its icon tabs
+/// grouped at the top, one raised square sliding to the picked one; under
+/// them, for a pane with tools, a row naming it with its tools; then the
+/// picked pane. The bar is solid and stands above the pane's body
+/// (Juanjose after stage 3, question 380; [`panes::floats`]).
+fn icon_frame(
     wb: &Workbench,
-    panel: Panel,
+    tabs: Vec<(&'static str, &'static str, Tab)>,
+    picked: Signal<Tab>,
+    solid: bool,
+) -> View {
+    let p = palette();
+    let l = wb.layout;
+    let column = match tabs.first().map(|t| t.2) {
+        Some(Tab::Right(_)) => Panel::Right,
+        _ => Panel::Left,
+    };
+    let floating = computed(move || panes::floats(picked.get()));
+    let refs: Vec<(Tab, ElementRef)> = tabs.iter().map(|t| (t.2, element_ref())).collect();
+    let pill_refs = refs.clone();
+    let mut group = view()
+        .relative()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(move || px(look::icon_tab_h()))
+        .gap(px(look::GAP_2))
+        .child(look::icon_tab_pill(
+            move || {
+                let now = picked.get();
+                pill_refs.iter().find(|(t, _)| *t == now).map(|(_, r)| *r)
+            },
+            || 0.0,
+        ));
+    for ((symbol, id, tab), (_, r)) in tabs.iter().copied().zip(refs) {
+        let name = panes::name(tab);
+        group = group.child(
+            view()
+                .relative()
+                .test_id(id)
+                .element_ref(&r)
+                .cursor_pointer()
+                .role(AccessibilityRole::Tab)
+                .label(name.to_string())
+                .tooltip(look::tip(name))
+                .on_press(move |e: &PressEvent| {
+                    picked.set(tab);
+                    fills_on_double_click(l, column)(e);
+                })
+                .child(dynamic(move || icon_tab(symbol, picked.get() == tab)))
+                .child((tab == Tab::Right(RightTab::Ai)).then(|| ai_dot(wb, picked))),
+        );
+    }
+    let row_id = match tabs.first().map(|t| t.2) {
+        Some(Tab::Right(_)) => "right-tabs",
+        _ => "left-tabs",
+    };
+    let tabs_row = view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .test_id(row_id)
+        .on_press(fills_on_double_click(l, column))
+        .h(move || px(look::side_bar()))
+        .px(px(look::GAP_6))
+        .overflow_hidden()
+        .border_b(px(1.0))
+        .border_b_color(p.line)
+        .child(group);
+    let head = {
+        let wb = wb.clone();
+        dynamic(move || {
+            let tab = picked.get();
+            panes::has_head(tab).then(|| {
+                pane_head_row()
+                    .test_id("pane-head")
+                    .child(
+                        text(panes::name(tab))
+                            .text_size(move || px(look::label()))
+                            .number_of_lines(1),
+                    )
+                    .child(panes::tools(&wb, tab))
+            })
+        })
+    };
+    let bar = view()
+        .flex_none()
+        .z_index(1)
+        .bg(look::bar_bg(solid))
+        .style_when(
+            move || floating.get(),
+            |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
+        )
+        .child(tabs_row)
+        .child(head);
+    let all: Vec<Tab> = tabs.iter().map(|t| t.2).collect();
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(bar)
+        .child(tab_bodies(wb, &all, picked))
+}
+
+/// What an agent is doing, for the AI tab's dot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AgentDoing {
+    Nothing,
+    Working,
+    Waiting,
+}
+
+/// The AI tab's dot while another tab of the right column shows: an agent
+/// waits for you (the warning colour) or works (the busy colour)
+/// (Juanjose's design for the window, 2026-11-28, question 324).
+fn ai_dot(wb: &Workbench, picked: Signal<Tab>) -> View {
+    let p = palette();
+    let agents = wb.agents.clone();
+    let doing = computed(move || {
+        if picked.get() == Tab::Right(RightTab::Ai) {
+            AgentDoing::Nothing
+        } else if agents.any_waiting() {
+            AgentDoing::Waiting
+        } else if agents.any_working() {
+            AgentDoing::Working
+        } else {
+            AgentDoing::Nothing
+        }
+    });
+    view()
+        .absolute()
+        .top(px(3.0))
+        .right(px(4.0))
+        .size(px(6.0))
+        .rounded_full()
+        .test_id("ai-dot")
+        .bg(move || match doing.get() {
+            AgentDoing::Working => p.busy,
+            _ => p.warn,
+        })
+        .style_when(move || doing.get() == AgentDoing::Nothing, |s| s.hidden())
+}
+
+/// An icon tab: its icon at the title bar's size, muted, in the text colour
+/// while picked (the raised square behind it shows that) or pointed at, on
+/// the hover wash.
+fn icon_tab(symbol: &'static str, picked: bool) -> View {
+    let p = palette();
+    let tab = view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .w(move || px(look::icon_tab_w()))
+        .h(move || px(look::icon_tab_h()))
+        .rounded(px(look::ICON_TAB_RADIUS))
+        .group();
+    if picked {
+        tab.child(icon(symbol, look::icon_large, p.text))
+    } else {
+        tab.hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+            .child(view().group_hover(|s| s.opacity(0.0)).child(icon(
+                symbol,
+                look::icon_large,
+                p.muted,
+            )))
+            .child(
+                view()
+                    .absolute()
+                    .opacity(0.0)
+                    .group_hover(|s| s.opacity(1.0))
+                    .child(icon(symbol, look::icon_large, p.text)),
+            )
+    }
+}
+
+/// The Console panel (Juanjose's design, 2026-11-28, question 323): its
+/// header holds the Console, Terminal and Jobs as tabs, the picked one's
+/// tools (the Console's kernel picker, restart, shut down, interrupt, ⋯)
+/// and the fold button, which folds the three to the header. The header
+/// is solid and stands above its body (question 380; [`panes::floats`]).
+fn console_frame(
+    wb: &Workbench,
     tabs: Vec<(&'static str, &'static str, Tab)>,
     picked: Signal<Tab>,
 ) -> View {
     let l = wb.layout;
-    let collapsed = computed(move || l.collapsed(panel));
-    let floating = computed(move || panes::floats(picked.get()) && !collapsed.get());
+    let p = palette();
+    let folded = computed(move || l.console_folded());
+    let floating = computed(move || panes::floats(picked.get()) && !folded.get());
     // One raised pill behind the tabs slides to the picked one (Juanjose,
     // 2026-11-26; the tabs themselves only change their text colour).
     let refs: Vec<(Tab, ElementRef)> = tabs.iter().map(|t| (t.2, element_ref())).collect();
@@ -1113,15 +1421,42 @@ fn side_frame(
             view()
                 .test_id(id)
                 .element_ref(&r)
-                .on_press(move || {
+                .on_press(move |e: &PressEvent| {
                     picked.set(tab);
-                    l.reveal(panel);
+                    l.reveal(Panel::Console);
+                    fills_on_double_click(l, Panel::Console)(e);
                 })
                 .child(dynamic(move || look::pill_tab(label, picked.get() == tab))),
         );
     }
-    let strip = strip_row(false)
+    let fold = look::icon_button("chevron.down", false, || false)
+        .test_id("console-fold")
+        .tooltip(dynamic(move || {
+            look::tip(if folded.get() {
+                "Unfold the Console"
+            } else {
+                "Fold the Console"
+            })
+        }))
+        // Its chevron points up while folded: where the Console comes back.
+        .scale_y(move || if folded.get() { -1.0_f32 } else { 1.0 })
+        .on_press(move || l.fold_console());
+    let head = view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(move || px(look::pane_head()))
+        .pl(px(look::GAP_8))
+        .pr(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .overflow_hidden()
         .z_index(1)
+        .bg(look::bar_bg(true))
+        .border_b(px(1.0))
+        .border_b_color(p.line)
+        .test_id("console-head")
+        .on_press(fills_on_double_click(l, Panel::Console))
+        .style_when(move || folded.get(), |s| s.border_b(px(0.0)))
         .style_when(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
@@ -1138,47 +1473,24 @@ fn side_frame(
         .child({
             let wb = wb.clone();
             dynamic(move || {
-                if collapsed.get() {
+                if folded.get() {
                     view().flex_1()
                 } else {
-                    panes::strip_tools(&wb, picked.get())
+                    panes::tools(&wb, picked.get())
                 }
             })
         })
-        .child(panel_buttons(wb, panel));
-    let mut body = view()
+        .child(fold);
+    let all: Vec<Tab> = tabs.iter().map(|t| t.2).collect();
+    view()
         .flex_1()
         .min_h(px(0.0))
-        .style_when(move || collapsed.get(), |s| s.hidden());
-    for (_, _, tab) in tabs {
-        let shown = computed(move || picked.get() == tab);
-        let made = signal(false);
-        effect(move || {
-            if shown.get() {
-                made.set(true);
-            }
-        });
-        let wb = wb.clone();
-        body = body.child(
-            view()
-                .flex_1()
-                .min_h(px(0.0))
-                .style_when(move || !shown.get(), |s| s.hidden())
-                .child(dynamic(move || {
-                    made.get().then(|| match tab {
-                        Tab::Top(t) => panes::top_body(&wb, t),
-                        Tab::Bottom(t) => panes::bottom_body(&wb, t),
-                        Tab::Console(t) => panes::console_body(&wb, t),
-                        Tab::Agents => panes::agents_body(&wb),
-                    })
-                })),
-        );
-    }
-    view().flex_1().min_h(px(0.0)).child(strip).child(body)
+        .child(head)
+        .child(tab_bodies(wb, &all, picked).style_when(move || folded.get(), |s| s.hidden()))
 }
 
 /// A pane's strip: `strip()` high, its items 4 apart, a hairline under, on
-/// the bar's backdrop (the pane's surface at 82%).
+/// the bar's backdrop (the pane's surface, solid).
 pub fn strip_row(solid: bool) -> View {
     view()
         .flex_row()
@@ -1193,67 +1505,48 @@ pub fn strip_row(solid: bool) -> View {
         .bg(look::bar_bg(solid))
 }
 
-/// A pane strip's buttons at its right: collapse to the strip, fill the
-/// column (each showing what a click does, or the split to go back to),
-/// and fill the window. The AI pane has only the last. They always show,
-/// muted (Juanjose, 2026-11-26, after trying them hidden until reached: the
-/// hidden buttons' room read as an empty gap).
-pub fn panel_buttons(wb: &Workbench, panel: Panel) -> AnyElement {
-    let l = wb.layout;
-    dynamic(move || {
-        let maximized = l.maximized.get();
-        let mut row = view()
-            .test_id(&format!("panel-buttons-{}", panel.id()))
-            .flex_row()
-            .items_center()
-            .flex_none();
-        if maximized.is_none() && panel != Panel::Agents {
-            let collapsed = l.collapsed(panel);
-            let expanded = l.expanded(panel);
-            let button = |fill: bool, restore: bool| {
-                // Each a different gesture (Juanjose, 2026-11-26, the icon
-                // design): an arrow up to a line collapses, an up-and-down
-                // arrow fills, a box split in two restores the split.
-                let (symbol, tip) = if restore {
-                    ("pane.split", "Restore pane heights")
-                } else if fill {
-                    ("pane.fill", "Fill the column")
-                } else {
-                    ("pane.fold", "Collapse to title row")
-                };
-                look::icon_button(symbol, false, || false)
-                    .test_id(&format!("panel-{}-{fill}", panel.id()))
-                    .tooltip(look::tip(tip))
-                    .on_press(move || l.toggle(panel, fill))
-            };
-            row = row
-                .child(button(false, collapsed))
-                .child(button(true, expanded));
-        }
-        let max = maximized == Some(panel);
-        row.child(
-            look::icon_button(
-                if max { "pane.restore" } else { "pane.maximize" },
-                false,
-                || false,
-            )
-            .test_id(&format!("maximize-{}", panel.id()))
-            .tooltip(look::tip(if max {
-                "Restore"
-            } else {
-                "Maximize to the window"
-            }))
-            .on_press(move || l.maximize(panel)),
-        )
-    })
-    .into_element()
+/// The row under a side column's icon tabs that names its pane and holds
+/// its tools (Files, Git, Packages, Plots), and the AI's conversation row
+/// (Juanjose's design for the window, 2026-11-28): 30 high at the default
+/// size, a line under it.
+pub fn pane_head_row() -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(move || px(look::pane_head()))
+        .pl(px(look::PANE_PAD_X))
+        .pr(px(look::GAP_4))
+        .gap(px(look::GAP_4))
+        .overflow_hidden()
+        .border_b(px(1.0))
+        .border_b_color(palette().line)
 }
 
-/// A gap between panes that can be dragged: an accent line shows under the
-/// pointer and while it is dragged.
+/// A bar that takes the editor's bar's place (the Guide's header, a Git
+/// diff's): as high as the side columns' icon tabs, a line under it, on
+/// the editor's surface, solid.
+pub fn editor_bar_row() -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(move || px(look::side_bar()))
+        .pl(px(look::PANE_PAD_X))
+        .pr(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .overflow_hidden()
+        .border_b(px(1.0))
+        .border_b_color(palette().line)
+        .bg(look::bar_bg(true))
+}
+
+/// A line between panes that can be dragged: a handle straddling it, with
+/// an accent line under the pointer and while it is dragged. It takes no
+/// room: the line itself is the side column's edge or the Console's top.
 fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View {
     let p = palette();
-    let across = matches!(split, Split::Variables | Split::Console);
+    let across = split == Split::Console;
     let line = view()
         .rounded(px(1.0))
         .bg(p.accent)
@@ -1272,38 +1565,28 @@ fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View
             Axis::Horizontal
         })
         .accessibility_label(match split {
-            Split::Files => "Left panes' width",
-            Split::Agents => "AI pane's width",
-            Split::Variables => "Variables' height",
+            Split::Left => "Left panes' width",
+            Split::Right => "Right panes' width",
             Split::Console => "Console's height",
         })
         .on_drag_start(move || l.drag_start(split))
         .on_drag_move(move |by: &Points| l.drag_move(split, by.0))
         .on_drag_end(move |_: &Points| l.drag_end())
         .child(line);
-    // The handle straddles its holder's leading edge: the holder sits in
-    // the middle of the gap.
+    // The handle straddles its holder's leading edge, which is the line.
     let holder = view().absolute().child(handle);
     let holder = if across {
-        holder
-            .left(px(0.0))
-            .right(px(0.0))
-            .top(px(look::GAP / 2.0))
-            .h(px(0.0))
+        holder.left(px(0.0)).right(px(0.0)).top(px(0.0)).h(px(0.0))
     } else {
-        holder
-            .top(px(0.0))
-            .bottom(px(0.0))
-            .left(px(look::GAP / 2.0))
-            .w(px(0.0))
+        holder.top(px(0.0)).bottom(px(0.0)).left(px(0.0)).w(px(0.0))
     };
-    let gap = view().relative().flex_none().z_index(2);
-    let gap = if across {
-        gap.h(px(look::GAP)).w_full()
+    let mark = view().relative().flex_none().z_index(2);
+    let mark = if across {
+        mark.h(px(0.0)).w_full()
     } else {
-        gap.w(px(look::GAP)).h_full()
+        mark.w(px(0.0)).h_full()
     };
-    gap.test_id(&format!("split-{split:?}").to_lowercase())
+    mark.test_id(&format!("split-{split:?}").to_lowercase())
         .style_when(move || !shown(), |s| s.hidden())
         .child(holder)
 }
@@ -1312,11 +1595,11 @@ fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View
 
 /// What a pane shows in place of its content in Restricted Mode, with the
 /// way back (`app/src/welcome/trust.rs` `restricted_note`); `content`
-/// otherwise. Panes whose strip floats over their content start below it.
+/// otherwise. It starts below the bar floating over its tab's pane.
 pub fn restricted_or(
     wb: &Workbench,
     what: &'static str,
-    floating: bool,
+    tab: Tab,
     content: impl Fn() -> AnyElement + 'static,
 ) -> AnyElement {
     let p = palette();
@@ -1329,11 +1612,7 @@ pub fn restricted_or(
         view()
             .flex_1()
             .px(px(look::PANE_PAD_X))
-            .pt(px(if floating {
-                look::strip() + look::PANE_PAD_Y
-            } else {
-                look::PANE_PAD_Y
-            }))
+            .pt(px(panes::bar_over(tab) + look::PANE_PAD_Y))
             .pb(px(look::PANE_PAD_Y))
             .gap(px(look::GAP_8))
             .child(

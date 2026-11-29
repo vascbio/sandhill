@@ -62,7 +62,8 @@ pub fn editor_pane(wb: &Workbench) -> View {
         matches!(shows.get(), Shows::Cells(_, _) | Shows::Document(_))
             && crate::missing_packages::bar_shown(&bar_wb)
     });
-    // Notebooks' strip floats over their cells at 82%, as today's does;
+    // Notebooks' strip floats over their cells, solid (Juanjose after
+    // stage 3, question 380), as today's does;
     // code editors and previews keep a stacked one (look.md), and so does a
     // notebook while the bar shows, as today's.
     let floating = computed(move || {
@@ -87,7 +88,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     move || floating.get(),
                     |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
                 )
-                .child(action_bar(wb))
+                .child(crate::editor::jump::bar(wb))
                 .child(crate::editor::find::find_bar(&wb.find))
                 .child(when(
                     move || barred.get(),
@@ -140,8 +141,8 @@ fn opening(wb: &Workbench) -> View {
         .flex_1()
         .child(
             view()
-                // Under the action row, which floats over this pane.
-                .mt(move || px(look::strip()))
+                // Under the editor's bar, which floats over this pane.
+                .mt(move || px(look::side_bar()))
                 .h(px(2.0))
                 .w_full()
                 .relative()
@@ -189,7 +190,7 @@ fn welcome_note(wb: &Workbench) -> View {
                 .test_id(id)
                 .on_press(move || {
                     // Files shows the name field for it, as its + menu does.
-                    wb.layout.show_files.set(true);
+                    wb.layout.open(crate::layout::LeftTab::Files);
                     crate::panes::files::start_new(&wb, kind, None);
                 })
                 .into_element()
@@ -219,124 +220,20 @@ fn welcome_note(wb: &Workbench) -> View {
     }))
 }
 
-/// The editor strip: a preview's toolbar, a text document's actions, or
-/// a notebook's (Run All, the kernel, Save); then the pane's buttons.
-fn action_bar(wb: &Workbench) -> View {
-    let p = palette();
-    let nb = wb.notebook;
-    let media = wb.media;
-    let session = wb.session;
-    let wb2 = wb.clone();
-    #[derive(Clone, Copy, PartialEq)]
-    enum Bar {
-        None,
-        Preview,
-        H5ad,
-        Document,
-        Notebook,
-    }
-    let h5ad = wb.h5ad;
-    let bar = computed(move || {
-        if media.with(Option::is_some) {
-            return Bar::Preview;
-        }
-        if h5ad.with(Option::is_some) {
-            return Bar::H5ad;
-        }
-        match nb.with(|n| n.as_ref().map(|n| n.single_editor())) {
-            Some(true) => Bar::Document,
-            Some(false) => Bar::Notebook,
-            None => Bar::None,
-        }
-    });
-    view()
-        .flex_row()
-        .items_center()
-        .h(move || px(look::strip()))
-        .px(px(4.0))
-        .gap(px(4.0))
-        .border_b(px(0.5))
-        .border_b_color(p.glass_edge)
-        .child(
-            view()
-                .flex_1()
-                .flex_row()
-                .items_center()
-                .child(dynamic(move || {
-                    let wb = wb2.clone();
-                    match bar.get() {
-                        Bar::None => None,
-                        Bar::Preview => Some(crate::viewers::media_bar(&wb).into_element()),
-                        Bar::H5ad => Some(crate::h5ad::toolbar(&wb).into_element()),
-                        Bar::Document => Some(crate::viewers::document_bar(&wb).into_element()),
-                        Bar::Notebook => {
-                            let run_all = wb.clone();
-                            let save = wb.clone();
-                            Some(
-                                view()
-                                    .flex_1()
-                                    .flex_row()
-                                    .items_center()
-                                    .gap(px(4.0))
-                                    .child(
-                                        bar_button("run", "Run All")
-                                            .on_press(move || run_all.run_all()),
-                                    )
-                                    .child(kernel_capsule(&wb, nb, session))
-                                    .child(crate::agents::cell_ai::notebook_button(&wb))
-                                    .child(crate::agents::cell_ai::suggest_button(&wb))
-                                    .child(view().flex_1())
-                                    // Wrap for the notebook's code cells.
-                                    .child({
-                                        let first_code = nb.with_untracked(|n| {
-                                            n.as_ref().and_then(|n| {
-                                                n.cells
-                                                    .iter()
-                                                    .position(|c| c.kind == CellKind::Code)
-                                            })
-                                        });
-                                        first_code
-                                            .and_then(|ix| crate::viewers::wrap_button(&wb, ix))
-                                    })
-                                    .child(crate::viewers::save_button(wb.dirty, move || {
-                                        save.save()
-                                    }))
-                                    .into_element(),
-                            )
-                        }
-                    }
-                })),
-        )
-        // A document's size and the outline button.
-        .child(crate::editor::outline::bar_items(wb))
-        .child(crate::window::panel_buttons(
-            wb,
-            crate::layout::Panel::Editor,
-        ))
-}
-
-/// A bar button: 20 high, `px 8`, round 6, 14 px muted text.
-fn bar_button(symbol: &str, label: &str) -> View {
-    let p = palette();
-    view()
-        .flex_row()
-        .items_center()
-        .h(move || px(look::control_row()))
-        .px(px(look::TAB_PAD))
-        .gap(px(look::GAP_4))
-        .rounded(px(look::CONTROL_RADIUS))
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(icon(symbol, look::icon, p.muted))
-        .child(
-            text(label.to_string())
-                .text_size(move || px(look::label()))
-                .text_color(p.muted),
-        )
-}
-
 /// The kernel picker's capsule: language icon, name, state dot; a press
 /// opens the document's kernel list under it (`panes::kernels`).
-fn kernel_capsule(
+/// The document kernel's name as the picker shows it.
+pub(crate) fn kernel_label(wb: &Workbench) -> String {
+    let name = wb.document_kernel();
+    let display = wb.kernels.with(|k| {
+        k.iter()
+            .find(|k| Some(&k.name) == name.as_ref())
+            .map(|k| k.display_name.clone())
+    });
+    display.or(name).unwrap_or_else(|| "Choose a kernel".into())
+}
+
+pub(crate) fn kernel_capsule(
     wb: &Workbench,
     nb: Signal<Option<notebook::Notebook>>,
     session: Signal<Session>,
@@ -378,18 +275,10 @@ fn kernel_capsule(
                         .and_then(crate::panes::kernels::language_icon)
                         .map(|l| picture(l, look::icon))
                 }))
-                .child(
-                    text(move || {
-                        let name = kernel.get();
-                        let display = kernels.with(|k| {
-                            k.iter()
-                                .find(|k| Some(&k.name) == name.as_ref())
-                                .map(|k| k.display_name.clone())
-                        });
-                        display.or(name).unwrap_or_else(|| "Choose a kernel".into())
-                    })
-                    .text_size(move || px(look::label())),
-                )
+                .child({
+                    let label_wb = wb.clone();
+                    text(move || kernel_label(&label_wb)).text_size(move || px(look::label()))
+                })
                 .child(
                     view()
                         .size(px(7.0))
@@ -455,7 +344,7 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
             if crate::missing_packages::bar_shown(&bar_wb) {
                 px(10.0)
             } else {
-                px(look::strip() + 10.0 + find.height())
+                px(look::side_bar() + 10.0 + find.height())
             }
         })
         .pb(px(200.0))

@@ -174,7 +174,6 @@ fn start_from_fastq_files_and_review_the_count() {
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::remove_var("SANDHILL_APPEARANCE");
         std::env::set_var("SANDHILL_GLASS", "1");
-        std::env::set_var("SANDHILL_MAIN_NORMAL", "1");
         std::env::set_var("SANDHILL_SSH", &ssh);
     }
     sandhill::init().unwrap();

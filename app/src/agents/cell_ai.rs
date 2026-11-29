@@ -449,7 +449,7 @@ fn ask_about_cell(wb: &Workbench, id: &str, fix: bool) {
     } else {
         format!("Explain the error in {cell} of {file}. Don't change any code yet.")
     };
-    wb.layout.show_agents.set(true);
+    wb.layout.open(crate::layout::RightTab::Ai);
     wb.agents.say(wb, text, vec![item]);
 }
 
@@ -788,7 +788,7 @@ pub fn ask_about_notebook(wb: &Workbench, action: NotebookAction) {
     {
         return;
     }
-    wb.layout.show_agents.set(true);
+    wb.layout.open(crate::layout::RightTab::Ai);
     wb.agents.start_about_notebook(wb, action, rel);
 }
 

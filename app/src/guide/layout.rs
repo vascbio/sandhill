@@ -1,82 +1,108 @@
 //! A guided project opens on the Guide in the editor, with the left column
-//! hidden and the Console collapsed to its title row. The full layout opens
+//! hidden, the Console collapsed to its title row and the right column on
+//! the AI, or on Plots while no agent is signed in. The full layout opens
 //! every pane. Switching never changes widths. Each project's panes are
-//! remembered on this Mac, in the settings file today's app shares
-//! (`app/src/shell/guided_layout.rs`).
+//! remembered on this Mac, in the app's settings file; records from before
+//! the window's design are read once into its places, and guided ones the
+//! old rule left with the right column hidden open once on Plots.
 
 use nsh_core::prelude::*;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use crate::layout::{BottomTab, ConsoleTab, Layout, TopTab, Vertical};
+use crate::layout::{
+    CONSOLE_SHARE, ConsoleTab, LEFT_SHARE, Layout, LeftTab, RIGHT_SHARE, RightTab, Vertical,
+};
 use crate::quick::GuideRecord;
 use crate::workbench::Workbench;
+
+/// The panes' record since Juanjose's design for the window (2026-11-28):
+/// one tab per side column. Records without it are read once into the new
+/// places ([`Panes::read_once`]).
+const DESIGN_VERSION: u32 = 2;
+
+/// The panes' record since a guided analysis's right column opens with no
+/// agent signed in (Juanjose, 2026-11-29, question 390). Guided records
+/// from before it with the column hidden open once on Plots
+/// ([`Panes::plots_once`]).
+pub const PANES_VERSION: u32 = 3;
 
 /// A project's panes as remembered: the layout, what is open and how wide.
 /// Maximizing a pane and hiding the middle column stay session-only.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Panes {
+    /// Missing in records written before the design: those are read once.
+    #[serde(default = "older_record")]
+    pub version: u32,
     pub guided: bool,
     /// Legacy `guideClosed` could come from Close Tab or the Guide's ×, so
     /// it is not read into this menu-only preference.
     pub guide_hidden_by_user: bool,
-    pub files: bool,
-    pub agents: bool,
+    /// The left column shows (written as before, when it held the files).
+    #[serde(rename = "files")]
+    pub show_left: bool,
+    /// The right column shows (written as before, when it was the AI pane).
+    #[serde(rename = "agents")]
+    pub show_right: bool,
     pub console: bool,
-    pub left: Vertical,
     pub middle: Vertical,
-    pub top: TopTab,
-    pub bottom: BottomTab,
+    pub left_tab: LeftTab,
+    pub right_tab: RightTab,
     pub console_tab: ConsoleTab,
     pub left_share: f32,
-    pub agents_share: f32,
-    pub variables_share: f32,
+    pub right_share: f32,
     pub console_share: f32,
+}
+
+fn older_record() -> u32 {
+    1
 }
 
 /// A project's panes before anything is changed: the window's own.
 impl Default for Panes {
     fn default() -> Self {
         Self {
+            version: PANES_VERSION,
             guided: false,
             guide_hidden_by_user: false,
-            files: true,
-            agents: true,
+            show_left: true,
+            show_right: true,
             console: true,
-            left: Vertical::Split,
             middle: Vertical::Split,
-            top: TopTab::Variables,
-            bottom: BottomTab::Files,
+            left_tab: LeftTab::Files,
+            right_tab: RightTab::Ai,
             console_tab: ConsoleTab::Console,
-            left_share: 0.25,
-            agents_share: 0.25,
-            variables_share: 0.5,
-            console_share: 0.35,
+            left_share: LEFT_SHARE,
+            right_share: RIGHT_SHARE,
+            console_share: CONSOLE_SHARE,
         }
     }
 }
 
 impl Panes {
-    /// What a project opens with the first time on this Mac.
-    pub fn first(guided: bool) -> Self {
+    /// What a project opens with the first time on this Mac; `agent`: an
+    /// agent is signed in.
+    pub fn first(guided: bool, agent: bool) -> Self {
         if guided {
-            Self::default().guided()
+            Self::default().guided(agent)
         } else {
             Self::default()
         }
     }
 
-    /// The guided layout hides the left column with Variables and Plots
-    /// ready when shown, and collapses the Console to its title row.
-    pub fn guided(self) -> Self {
+    /// The guided layout hides the left column with Variables ready when
+    /// shown, collapses the Console to its title row and opens the right
+    /// column on [`guided_tab`].
+    pub fn guided(self, agent: bool) -> Self {
         Self {
             guided: true,
-            files: false,
+            show_left: false,
+            show_right: true,
             console: true,
-            left: Vertical::Split,
             middle: Vertical::Top,
-            top: TopTab::Variables,
-            bottom: BottomTab::Plots,
+            left_tab: LeftTab::Variables,
+            right_tab: guided_tab(agent),
             console_tab: ConsoleTab::Console,
             ..self
         }
@@ -86,31 +112,78 @@ impl Panes {
     pub fn full(self) -> Self {
         Self {
             guided: false,
-            files: true,
-            agents: true,
+            show_left: true,
+            show_right: true,
             console: true,
-            left: Vertical::Split,
             middle: Vertical::Split,
             ..self
+        }
+    }
+
+    /// A record written before Juanjose's design for the window, read once
+    /// into its places (`old` is the record as written). The left column
+    /// keeps the files or Git when its lower pane showed them, else
+    /// Variables, Kernels or Packages from its upper pane, else the files;
+    /// Help, Plots and the Viewer moved right, where the AI, always on
+    /// screen before, keeps the tab. The widths start again at 2 : 5 : 3;
+    /// the rest (what was hidden, the Console's height) is kept.
+    pub fn read_once(self, old: &Value) -> Self {
+        let text = |key: &str| old.get(key).and_then(Value::as_str).unwrap_or_default();
+        let left_tab = match (text("bottom"), text("top")) {
+            ("git", _) => LeftTab::Git,
+            ("files", _) => LeftTab::Files,
+            (_, "kernels") => LeftTab::Kernels,
+            (_, "packages") => LeftTab::Packages,
+            (_, "variables" | "guide") => LeftTab::Variables,
+            _ => LeftTab::Files,
+        };
+        Self {
+            version: DESIGN_VERSION,
+            left_tab,
+            right_tab: RightTab::Ai,
+            left_share: LEFT_SHARE,
+            right_share: RIGHT_SHARE,
+            ..self
+        }
+    }
+
+    /// A guided record from before question 390 with the right column
+    /// hidden opens once on Plots (Juanjose, 2026-11-29, question 396): the
+    /// 2026-11-23 rule hid it with no agent signed in, as Continue Without
+    /// AI did before question 393, and the record can't tell those from the
+    /// user hiding it. Written again, the user's choice is kept. The rest
+    /// stays as it was.
+    pub fn plots_once(self) -> Self {
+        let panes = Self {
+            version: PANES_VERSION,
+            ..self
+        };
+        if self.guided && !self.show_right {
+            Self {
+                show_right: true,
+                right_tab: RightTab::Plots,
+                ..panes
+            }
+        } else {
+            panes
         }
     }
 
     /// The panes as the window has them now (tracked).
     pub fn of(l: &Layout, guide: &super::Guide) -> Self {
         Panes {
+            version: PANES_VERSION,
             guided: guide.guided.get(),
             guide_hidden_by_user: guide.hidden_by_user.get(),
-            files: l.show_files.get(),
-            agents: l.show_agents.get(),
+            show_left: l.show_left.get(),
+            show_right: l.show_right.get(),
             console: l.show_console.get(),
-            left: l.left_vertical.get(),
             middle: l.middle_vertical.get(),
-            top: l.top_tab.get(),
-            bottom: l.bottom_tab.get(),
+            left_tab: l.left_tab.get(),
+            right_tab: l.right_tab.get(),
             console_tab: l.console_tab.get(),
             left_share: l.left_share.get(),
-            agents_share: l.agents_share.get(),
-            variables_share: l.variables_share.get(),
+            right_share: l.right_share.get(),
             console_share: l.console_share.get(),
         }
     }
@@ -120,26 +193,49 @@ impl Panes {
         batch(|| {
             guide.guided.set(self.guided);
             guide.hidden_by_user.set(self.guide_hidden_by_user);
-            l.show_files.set(self.files);
-            l.show_agents.set(self.agents);
+            l.show_left.set(self.show_left);
+            l.show_right.set(self.show_right);
             l.show_console.set(self.console);
-            l.left_vertical.set(self.left);
             l.middle_vertical.set(self.middle);
-            l.top_tab.set(self.top);
-            l.bottom_tab.set(self.bottom);
+            l.left_tab.set(self.left_tab);
+            l.right_tab.set(self.right_tab);
             l.console_tab.set(self.console_tab);
             l.left_share.set(self.left_share);
-            l.agents_share.set(self.agents_share);
-            l.variables_share.set(self.variables_share);
+            l.right_share.set(self.right_share);
             l.console_share.set(self.console_share);
-            l.maximized.set(None);
         });
     }
 }
 
+/// The right column's tab in the guided layout: the AI when an agent is
+/// signed in, else Plots, the AI tab saying how to sign in (Juanjose,
+/// 2026-11-29, question 390, replacing 2026-11-23's hidden column).
+pub fn guided_tab(agent: bool) -> RightTab {
+    if agent { RightTab::Ai } else { RightTab::Plots }
+}
+
+/// A record as saved, read into today's panes: as it is, or once into the
+/// new places when it was written before them, and a guided one hidden by
+/// the old rule once on Plots.
+fn read(saved: Value) -> Option<Panes> {
+    let mut panes: Panes = serde_json::from_value(saved.clone()).ok()?;
+    if panes.version < DESIGN_VERSION {
+        panes = panes.read_once(&saved);
+    }
+    if panes.version < PANES_VERSION {
+        panes = panes.plots_once();
+    }
+    // The editor folded came from the old size buttons, which went with
+    // the design: the split, with the Console's fold button to fold it.
+    if panes.middle == Vertical::Bottom {
+        panes.middle = Vertical::Split;
+    }
+    Some(panes)
+}
+
 /// A project's saved panes, if this Mac has them.
 fn saved(host: &str, path: &str) -> Option<Panes> {
-    serde_json::from_value(crate::settings::project_panes(host, path)).ok()
+    read(crate::settings::project_panes(host, path))
 }
 
 impl Workbench {
@@ -158,12 +254,11 @@ impl Workbench {
             return;
         }
         let saved = saved(&self.host, path);
-        let mut panes = saved.unwrap_or_else(|| Panes::first(guided));
+        // Set with the session just now, as far as the agents are known.
+        let agent = self.with_quick_untracked(|q| q.ai_ready).unwrap_or(false);
+        let panes = saved.unwrap_or_else(|| Panes::first(guided, agent));
         let follow = guided && saved.is_none();
-        if follow {
-            panes.agents = false;
-        }
-        guide.agents_expected.set(Some(panes.agents));
+        guide.agents_expected.set(Some(agent));
         panes.apply(&self.layout, guide);
         guide.agents_follow_ready.set(follow);
         guide.panes_saved.set(Some(panes));
@@ -180,7 +275,7 @@ impl Workbench {
         effect(move || {
             let l = wb.layout;
             let panes = Panes::of(&l, &wb.guide);
-            if l.dragging.get().is_some() || l.maximized.get().is_some() {
+            if l.dragging.get().is_some() {
                 return;
             }
             let Some(path) = wb.project.with(|p| p.as_ref().map(|p| p.path.clone())) else {
@@ -206,16 +301,20 @@ impl Workbench {
     /// View → Guided Layout and Full Layout: which panes are open changes,
     /// never the widths. Only guided projects have the guided layout.
     pub fn use_guided_layout(&self, guided: bool) {
-        let Some(ready) = self.with_quick_untracked(|q| q.ai_ready) else {
+        let Some(agent) = self.with_quick_untracked(|q| q.ai_ready) else {
             return;
         };
         let l = self.layout;
         let panes = Panes::of_untracked(&l, &self.guide);
-        let mut panes = if guided { panes.guided() } else { panes.full() };
+        let panes = if guided {
+            panes.guided(agent)
+        } else {
+            panes.full()
+        };
         if guided {
-            panes.agents = ready;
+            // The tab the right column follows while it does.
+            self.guide.agents_expected.set(Some(agent));
         }
-        self.guide.agents_expected.set(Some(panes.agents));
         panes.apply(&l, &self.guide);
         if guided {
             l.show_middle.set(true);
@@ -234,46 +333,58 @@ mod tests {
     use super::*;
 
     #[test]
-    fn guided_panes_hide_the_left_column_and_collapse_the_console() {
-        let panes = Panes::first(true);
+    fn guided_panes_hide_the_left_column_open_the_ai_and_collapse_the_console() {
+        let panes = Panes::first(true, true);
         assert!(panes.guided);
-        assert!(!panes.files);
+        assert!(!panes.show_left);
+        assert!(panes.show_right);
         assert_eq!(
-            (panes.top, panes.bottom),
-            (TopTab::Variables, BottomTab::Plots)
+            (panes.left_tab, panes.right_tab),
+            (LeftTab::Variables, RightTab::Ai)
         );
-        assert_eq!(panes.left, Vertical::Split);
         assert_eq!(panes.middle, Vertical::Top);
         assert!(panes.console, "collapsed to its title row, not hidden");
-        assert_eq!(panes.left_share, Panes::default().left_share);
-        assert_eq!(panes.agents_share, Panes::default().agents_share);
-        assert_eq!(Panes::first(false), Panes::default());
+        assert_eq!(panes.left_share, LEFT_SHARE);
+        assert_eq!(panes.right_share, RIGHT_SHARE);
+        assert_eq!(Panes::first(false, true), Panes::default());
+        assert_eq!(Panes::first(false, false), Panes::default());
+    }
+
+    #[test]
+    fn with_no_agent_signed_in_the_guided_layout_opens_the_right_column_on_plots() {
+        let panes = Panes::first(true, false);
+        assert!(panes.show_right, "opens anyway (question 390)");
+        assert_eq!(panes.right_tab, RightTab::Plots);
+        // Hidden by hand, then Guided Layout again: open, on Plots.
+        let hidden = Panes {
+            show_right: false,
+            right_tab: RightTab::Help,
+            ..panes.full()
+        };
+        let back = hidden.guided(false);
+        assert!(back.show_right);
+        assert_eq!(back.right_tab, RightTab::Plots);
+        assert_eq!(hidden.guided(true).right_tab, RightTab::Ai);
     }
 
     #[test]
     fn switching_layouts_changes_panes_never_widths() {
         let dragged = Panes {
-            left_share: 0.41,
-            agents_share: 0.2,
-            variables_share: 0.62,
+            left_share: 0.25,
+            right_share: 0.27,
             console_share: 0.3,
-            ..Panes::first(true)
+            ..Panes::first(true, true)
         };
         let full = dragged.full();
         assert!(!full.guided);
-        assert!(full.files);
+        assert!(full.show_left && full.show_right);
         assert_eq!(full.middle, Vertical::Split);
-        let back = full.guided();
-        assert!(!back.files);
+        let back = full.guided(true);
+        assert!(!back.show_left);
         for panes in [full, back] {
             assert_eq!(
-                (
-                    panes.left_share,
-                    panes.agents_share,
-                    panes.variables_share,
-                    panes.console_share
-                ),
-                (0.41, 0.2, 0.62, 0.3)
+                (panes.left_share, panes.right_share, panes.console_share),
+                (0.25, 0.27, 0.3)
             );
         }
         assert_eq!(back.middle, Vertical::Top);
@@ -283,17 +394,144 @@ mod tests {
     fn a_guide_hidden_by_the_user_stays_hidden_in_the_guided_layout() {
         let panes = Panes {
             guide_hidden_by_user: true,
-            top: TopTab::Help,
+            left_tab: LeftTab::Kernels,
+            right_tab: RightTab::Help,
             ..Panes::default()
         }
-        .guided();
-        assert_eq!(panes.top, TopTab::Variables);
+        .guided(true);
+        assert_eq!(
+            (panes.left_tab, panes.right_tab),
+            (LeftTab::Variables, RightTab::Ai)
+        );
         assert!(panes.guide_hidden_by_user);
     }
 
     #[test]
+    fn records_from_before_the_design_are_read_once_into_its_places() {
+        // Today's window before the design: Variables over Files on the
+        // left, the AI pane on the right, columns 1 : 2 : 1.
+        let old = |top: &str, bottom: &str| {
+            read(serde_json::json!({
+                "guided": false, "files": true, "agents": false, "console": true,
+                "left": "top", "middle": "bottom", "top": top, "bottom": bottom,
+                "consoleTab": "jobs", "leftShare": 0.31, "agentsShare": 0.22,
+                "variablesShare": 0.6, "consoleShare": 0.42
+            }))
+            .unwrap()
+        };
+        // The files and Git keep the left; else its upper pane's tab; Help,
+        // Plots and the Viewer went right, where the AI keeps the tab.
+        assert_eq!(old("kernels", "files").left_tab, LeftTab::Files);
+        assert_eq!(old("packages", "git").left_tab, LeftTab::Git);
+        assert_eq!(old("kernels", "plots").left_tab, LeftTab::Kernels);
+        assert_eq!(old("packages", "viewer").left_tab, LeftTab::Packages);
+        assert_eq!(old("variables", "plots").left_tab, LeftTab::Variables);
+        assert_eq!(old("help", "viewer").left_tab, LeftTab::Files);
+        let panes = old("help", "plots");
+        assert_eq!(panes.right_tab, RightTab::Ai);
+        assert_eq!(panes.version, PANES_VERSION);
+        // The widths start again at 2 : 5 : 3; the rest is kept.
+        assert_eq!(
+            (panes.left_share, panes.right_share),
+            (LEFT_SHARE, RIGHT_SHARE)
+        );
+        assert_eq!(panes.console_share, 0.42);
+        assert!(panes.show_left && !panes.show_right && panes.console);
+        // The editor folded by the old size buttons reads as the split.
+        assert_eq!(panes.middle, Vertical::Split);
+        assert_eq!(panes.console_tab, ConsoleTab::Jobs);
+        // Read once: written again, it reads as it is, the shares kept.
+        let again = read(
+            serde_json::to_value(Panes {
+                left_share: 0.25,
+                ..panes
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            again,
+            Panes {
+                left_share: 0.25,
+                ..panes
+            }
+        );
+    }
+
+    #[test]
+    fn guided_records_hidden_by_the_old_rule_open_once_on_plots() {
+        // Written before the design: guided, the AI pane hidden as the
+        // 2026-11-23 rule left it with no agent signed in.
+        let before = read(serde_json::json!({
+            "guided": true, "files": false, "agents": false, "console": true,
+            "left": "split", "middle": "top", "top": "variables", "bottom": "plots",
+            "consoleTab": "console", "leftShare": 0.25, "agentsShare": 0.25,
+            "variablesShare": 0.5, "consoleShare": 0.35
+        }))
+        .unwrap();
+        assert!(before.show_right, "question 396");
+        assert_eq!(before.right_tab, RightTab::Plots);
+        assert_eq!(before.left_tab, LeftTab::Variables);
+        assert!(!before.show_left);
+        assert_eq!(before.version, PANES_VERSION);
+        // Written by the design's first builds: the same, the rest kept.
+        let design = Panes {
+            version: DESIGN_VERSION,
+            show_right: false,
+            left_tab: LeftTab::Git,
+            right_tab: RightTab::Help,
+            left_share: 0.22,
+            right_share: 0.27,
+            ..Panes::first(true, true)
+        };
+        let opened = read(serde_json::to_value(design).unwrap()).unwrap();
+        assert_eq!(
+            opened,
+            Panes {
+                version: PANES_VERSION,
+                show_right: true,
+                right_tab: RightTab::Plots,
+                ..design
+            }
+        );
+        // Once: hidden again by the user, it stays hidden.
+        let hidden = Panes {
+            show_right: false,
+            ..opened
+        };
+        assert_eq!(read(serde_json::to_value(hidden).unwrap()).unwrap(), hidden);
+        // Shown on another tab, the full layout and ordinary projects: as
+        // they were.
+        for kept in [
+            Panes {
+                version: DESIGN_VERSION,
+                right_tab: RightTab::Help,
+                ..Panes::first(true, true)
+            },
+            Panes {
+                version: DESIGN_VERSION,
+                show_right: false,
+                ..Panes::first(true, true).full()
+            },
+            Panes {
+                version: DESIGN_VERSION,
+                show_right: false,
+                ..Panes::default()
+            },
+        ] {
+            assert_eq!(
+                read(serde_json::to_value(kept).unwrap()).unwrap(),
+                Panes {
+                    version: PANES_VERSION,
+                    ..kept
+                }
+            );
+        }
+    }
+
+    #[test]
     fn older_panes_ignore_an_unverified_guide_close_and_keep_the_other_choices() {
-        let read: Panes = serde_json::from_value(serde_json::json!({
+        let read_back = read(serde_json::json!({
             "guided": true,
             "guideClosed": true,
             "top": "guide",
@@ -301,36 +539,41 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(
-            read,
+            read_back,
             Panes {
                 guided: true,
-                left_share: 0.4,
+                left_tab: LeftTab::Variables,
                 ..Panes::default()
             }
         );
-        assert_eq!(serde_json::to_value(read).unwrap()["top"], "variables");
-        let panes = Panes::first(true);
-        let again: Panes = serde_json::from_value(serde_json::to_value(panes).unwrap()).unwrap();
+        let panes = Panes::first(true, true);
+        let again = read(serde_json::to_value(panes).unwrap()).unwrap();
         assert_eq!(again, panes);
         let user_changed = Panes {
-            files: true,
+            show_left: true,
             guide_hidden_by_user: true,
             ..panes
         };
         let saved = serde_json::to_value(user_changed).unwrap();
         assert_eq!(saved["guideHiddenByUser"], true);
         assert!(saved.get("guideClosed").is_none());
-        let again: Panes = serde_json::from_value(saved).unwrap();
+        let again = read(saved).unwrap();
         assert_eq!(again, user_changed);
     }
 
     #[test]
-    fn panes_are_written_as_todays_app_writes_them() {
-        let saved = serde_json::to_value(Panes::first(true)).unwrap();
+    fn panes_are_written_with_their_version_and_one_tab_per_side() {
+        let saved = serde_json::to_value(Panes::first(true, true)).unwrap();
+        assert_eq!(saved["version"], PANES_VERSION);
         assert_eq!(saved["middle"], "top");
-        assert_eq!(saved["bottom"], "plots");
+        assert_eq!(saved["leftTab"], "variables");
+        assert_eq!(saved["rightTab"], "ai");
         assert_eq!(saved["consoleTab"], "console");
-        assert_eq!(saved["left"], "split");
-        assert_eq!(saved["variablesShare"], 0.5);
+        assert_eq!(saved["files"], false);
+        assert_eq!(saved["agents"], true);
+        assert_eq!(saved["rightShare"], serde_json::json!(RIGHT_SHARE));
+        for gone in ["top", "bottom", "left", "variablesShare", "agentsShare"] {
+            assert!(saved.get(gone).is_none(), "{gone}");
+        }
     }
 }

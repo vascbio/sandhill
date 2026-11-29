@@ -19,31 +19,17 @@ use crate::{
     workbench::{Picture, Workbench},
 };
 
+/// The row naming Plots: the size the newest plot is drawn at, and Clear.
+/// Each plot's own buttons are on its card (Juanjose, 2026-11-28: one
+/// scrolling list, the newest at the bottom).
 pub fn tools(wb: &Workbench) -> View {
     let plots = &wb.side.plots;
-    let selected = plots.selected;
     let items = plots.items;
     let clear = plots.confirm_clear;
-    let back = wb.clone();
-    let next = wb.clone();
-    let zoom = wb.clone();
-    let save = wb.clone();
-    let copy = wb.clone();
-    let confirm = wb.clone();
     let sizes = wb.clone();
     let sizing = wb.side.plots.fit.sizing;
-    let at = computed(move || {
-        let key = selected.get();
-        items.with(|items| {
-            let idx = key
-                .and_then(|key| items.iter().position(|i| i.key() == key))
-                .or_else(|| items.len().checked_sub(1));
-            (idx, items.len())
-        })
-    });
     view()
-        // Takes the room left, but never less than its buttons: the tabs
-        // give way instead.
+        // Takes the room left, but never less than its buttons.
         .flex_grow(1.0)
         .flex_shrink(0.0)
         .flex_row()
@@ -58,56 +44,10 @@ pub fn tools(wb: &Workbench) -> View {
                 .on_press(move || size_menu(&wb))
         }))
         .child(
-            icon_action("previous", "Previous plot")
-                .test_id("plot-back")
-                .off_when(move || at.get().0.unwrap_or(0) == 0)
-                .on_press(move || back.side.plots.step(-1, false, &back)),
-        )
-        .child(
-            icon_action("next", "Next plot")
-                .test_id("plot-next")
-                .off_when(move || at.get().0.is_none_or(|i| i + 1 >= at.get().1))
-                .on_press(move || next.side.plots.step(1, false, &next)),
-        )
-        .child(
-            icon_action("zoom", "Zoom plot")
-                .test_id("plot-zoom")
-                .off_when(move || at.get().0.is_none())
-                .on_press(move || {
-                    if let Some(item) = zoom.side.plots.current(false) {
-                        zoom.side.plots.open(&zoom, &item);
-                    }
-                }),
-        )
-        .child(
-            icon_action("edit.copy", "Copy plot")
-                .test_id("plot-copy")
-                .off_when(move || at.get().0.is_none())
-                .on_press(move || {
-                    if let Some(item) = copy.side.plots.current(false) {
-                        copy_plot(&copy, item);
-                    }
-                }),
-        )
-        .child(
-            icon_action("doc.save", "Save plot")
-                .test_id("plot-save")
-                .off_when(move || at.get().0.is_none())
-                .on_press(move || {
-                    if let Some(item) = save.side.plots.current(false) {
-                        save.side.plots.open(&save, &item);
-                    }
-                }),
-        )
-        .child(
             icon_action("delete", "Clear plots")
                 .test_id("plot-clear")
-                .off_when(move || at.get().0.is_none())
-                .on_press(move || {
-                    if confirm.side.plots.current(false).is_some() {
-                        clear.set(true);
-                    }
-                }),
+                .off_when(move || items.with(Vec::is_empty))
+                .on_press(move || clear.set(true)),
         )
 }
 
@@ -204,83 +144,85 @@ fn custom_size(wb: &Workbench) -> impl IntoElement {
     )
 }
 
+/// Plots (Juanjose, 2026-11-28): every plot in one list that scrolls, each
+/// on a card, a new one below the others and brought into view; no
+/// thumbnails. The newest fills the room the pane shows and is redrawn to
+/// fit it, as the one plot shown before was.
 pub fn pane(wb: &Workbench) -> View {
     let p = look::palette();
     let state = wb.side.plots.clone();
     let history = state.items;
-    let selected = state.selected;
-    let current = state.clone();
     let confirm = state.confirm_clear;
-    let pictures = wb.pictures;
-    let open = wb.clone();
     let clear = state.clone();
-    let fitted = state.fit.displayed;
     let room = state.fit.room;
     let fit_wb = wb.clone();
     let observed = state.clone();
     effect(move || {
         let size = observed.fit.sizing.get();
         let room = room.get();
-        if fit_wb.layout.bottom_tab.get() == crate::layout::BottomTab::Plots
+        if fit_wb.layout.right_tab.get() == crate::layout::RightTab::Plots
             && let Some(item) = observed.current(true)
         {
             observed.fit.preview(&fit_wb, item, room, size);
         }
     });
-    view().flex_1().min_h(px(0.0)).test_id("plots-pane")
+    // The list's height, which the newest plot fills.
+    let shown = signal(0.0_f32);
+    // A new plot comes into view, at the list's foot, once the cards are
+    // laid out; and again when Plots shows, if one came while it was hidden.
+    let foot = element_ref();
+    let newest = computed(move || history.with(|items| items.last().map(Item::key)));
+    let showing_wb = wb.clone();
+    let showing = computed(move || showing_wb.layout.showing(crate::layout::RightTab::Plots));
+    effect(move || {
+        if newest.get().is_none() || !showing.get() {
+            return;
+        }
+        spawn(async move {
+            for wait in [150_u64, 300] {
+                timer(std::time::Duration::from_millis(wait)).await;
+                foot.reveal(RevealOptions::default());
+            }
+        });
+    });
+    let cards_wb = wb.clone();
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .test_id("plots-pane")
         .child(dynamic(move || {
-            let Some(item) = current.current(true) else {
-                return note("Plots that R and Python draw show here when sent from the Console, or drawn in a script or by an agent.", p.muted)
-                    .mx(px(look::PANE_PAD_X)).my(px(look::PANE_PAD_Y)).into_element();
-            };
-            let zoom = open.clone();
-            let source = item.origin();
-            let ts = item.plot.ts_ms;
-            let key = notebook::image_key(&item.image);
-            let fit_key = item.key();
-            let display_size = item.display_size();
-            view().flex_1().min_h(px(0.0))
-                .child(view().flex_1().min_h(px(0.0)).m(px(look::GAP_8)).overflow_hidden()
-                    .items_center().justify_center()
-                    .test_id("plot-stage")
-                    .on_layout(move |frame: &Bounds<Points>| {
-                        let extent = (frame.size.width.0.round(), frame.size.height.0.round());
-                        if extent != room.get_untracked() { room.set(extent); }
-                    })
-                    .on_press(move |event: &PressEvent| { if event.clicks == 2 { zoom.side.plots.open(&zoom, &item); } })
-                    .child(dynamic(move || {
-                        let preview = fitted.with(|value| value.as_ref()
-                            .filter(|(id, _)| id == &fit_key).map(|(_, src)| src.clone()));
-                        image_of(pictures.with(|all| all.get(&key).cloned()), preview, display_size, room.get().1)
-                    })))
-                .child(tool_row().child(note(source, p.muted)).child(view().flex_1()).child(note(age(ts), p.faint)))
-                .into_element()
+            history.with(Vec::is_empty).then(|| {
+                note("Plots that R and Python draw show here when sent from the Console, or drawn in a script or by an agent.", p.muted)
+                    .mx(px(look::PANE_PAD_X))
+                    .my(px(look::PANE_PAD_Y))
+            })
         }))
-        .child(when(move || history.with(|items| items.len() > 1), move || {
-            scroll().horizontal().h(px(62.0)).flex_none().test_id("plot-history").child(
-                view().flex_row().gap(px(look::GAP_8)).px(px(look::PANE_PAD_X)).py(px(look::GAP_6))
-                    .child(each(move || history.get(), Item::key, move |item, i| {
-                        let item = item.get_untracked();
-                        let key = item.key();
-                        let pic = notebook::image_key(&item.image);
-                        let chosen = key.clone();
-                        let display_size = item.display_size();
-                        let height = 48.0;
-                        view().w(px(64.0)).h(px(height)).flex_none().p(px(look::GAP_2))
-                            .items_center().justify_center()
-                            .rounded(px(look::CONTROL_RADIUS)).border_1()
-                            .border_color(move || {
-                                let picked = selected.get().or_else(|| history.with(|all| all.last().map(Item::key)));
-                                if picked.as_ref() == Some(&key) { p.accent } else { p.line }
-                            })
-                            .bg(p.bg).cursor_pointer()
-                            .test_id(&format!("plot-thumb-{}", i.get_untracked()))
-                            .child(dynamic(move || image_of(pictures.with(|all| all.get(&pic).cloned()),
-                                None, display_size, height - 2.0 * (look::GAP_2 + 1.0))))
-                            .on_press(move || selected.set(Some(chosen.clone())))
-                    }))
-            )
-        }))
+        .child(
+            scroll()
+                .flex_1()
+                .min_h(px(0.0))
+                .test_id("plot-list")
+                .on_layout(move |frame: &Bounds<Points>| {
+                    let h = frame.size.height.0.round();
+                    if (shown.get_untracked() - h).abs() > 0.5 {
+                        shown.set(h);
+                    }
+                })
+                .child(
+                    view()
+                        .p(px(CARD_MARGIN))
+                        .gap(px(CARD_MARGIN))
+                        .child(each(
+                            move || history.get(),
+                            Item::key,
+                            move |item, i| {
+                                card(&cards_wb, item.get_untracked(), i.get_untracked(), newest, shown)
+                                    .into_element()
+                            },
+                        ))
+                        .child(view().h(px(1.0)).element_ref(&foot)),
+                ),
+        )
         .child(custom_size(wb))
         .child(when(move || confirm.get(), move || {
             let clear = clear.clone();
@@ -297,6 +239,125 @@ pub fn pane(wb: &Workbench) -> View {
                     confirm.set(false);
                 }))
         }))
+}
+
+/// The room around and between the plots' cards.
+const CARD_MARGIN: f32 = 10.0;
+/// A card's rows over and under its plot: its buttons, and where it came
+/// from with Export.
+const CARD_CHROME: f32 = 30.0 + 30.0;
+
+/// One plot's card: zoom and copy over it, the plot (the newest filling
+/// the list's room, redrawn to fit), and where it came from, how long ago
+/// and Export under it. A double click opens it in the zoom window too.
+fn card(
+    wb: &Workbench,
+    item: Item,
+    i: usize,
+    newest: Memo<Option<String>>,
+    shown: Signal<f32>,
+) -> View {
+    let p = look::palette();
+    let pictures = wb.pictures;
+    let state = wb.side.plots.clone();
+    let room = state.fit.room;
+    let fitted = state.fit.displayed;
+    let key = item.key();
+    let pic = notebook::image_key(&item.image);
+    let display_size = item.display_size();
+    let source = item.origin();
+    let ts = item.plot.ts_ms;
+    let is_newest = {
+        let key = key.clone();
+        computed(move || newest.with(|n| n.as_deref() == Some(key.as_str())))
+    };
+    // All of the newest card shows with the list at its foot: its rows and
+    // edges, the room above it and the room, mark and padding under it.
+    let stage_h = move || (shown.get() - CARD_CHROME - 2.0 - 3.0 * CARD_MARGIN - 1.0).max(160.0);
+    let (zoom, copy, export, double) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    let (zoom_item, copy_item, export_item, double_item) =
+        (item.clone(), item.clone(), item.clone(), item.clone());
+    let fit_key = key.clone();
+    view()
+        .test_id(&format!("plot-card-{i}"))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.chunk)
+        .overflow_hidden()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .justify_end()
+                .h(px(30.0))
+                .px(px(look::GAP_4))
+                .gap(px(look::GAP_2))
+                .child(
+                    icon_action("zoom", "Zoom plot")
+                        .test_id("plot-zoom")
+                        .on_press(move || zoom.side.plots.open(&zoom, &zoom_item)),
+                )
+                .child(
+                    icon_action("edit.copy", "Copy plot")
+                        .test_id("plot-copy")
+                        .on_press(move || copy_plot(&copy, copy_item.clone())),
+                ),
+        )
+        .child(
+            view()
+                .px(px(CARD_MARGIN))
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .test_id("plot-stage")
+                .style_with(move |s| {
+                    if is_newest.get() {
+                        s.h(px(stage_h()))
+                    } else {
+                        s
+                    }
+                })
+                .on_layout(move |frame: &Bounds<Points>| {
+                    if is_newest.get_untracked() {
+                        let extent = (frame.size.width.0.round(), frame.size.height.0.round());
+                        if extent != room.get_untracked() {
+                            room.set(extent);
+                        }
+                    }
+                })
+                .on_press(move |event: &PressEvent| {
+                    if event.clicks == 2 {
+                        double.side.plots.open(&double, &double_item);
+                    }
+                })
+                .child(dynamic(move || {
+                    let preview = fitted.with(|value| {
+                        value
+                            .as_ref()
+                            .filter(|(id, _)| id == &fit_key)
+                            .map(|(_, src)| src.clone())
+                    });
+                    image_of(
+                        pictures.with(|all| all.get(&pic).cloned()),
+                        preview,
+                        display_size,
+                        stage_h(),
+                    )
+                })),
+        )
+        .child(
+            tool_row()
+                .h(px(30.0))
+                .child(note(source, p.muted))
+                .child(note(age(ts), p.faint))
+                .child(view().flex_1())
+                .child(
+                    crate::viewers::bar_button(Some("share"), "Export")
+                        .test_id("plot-export")
+                        .on_press(move || export.side.plots.open(&export, &export_item)),
+                ),
+        )
 }
 
 fn image_of(

@@ -25,7 +25,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{Call, GitAction, GitCommitInfo, GitDone, GitFile, GitMessage, GitStatus};
 
 use crate::icons::icon;
-use crate::layout::{BottomTab, Panel};
+use crate::layout::{LeftTab, Panel};
 use crate::look::{self, palette};
 use crate::welcome::widgets::{Kind, Size, button, enabled};
 use crate::workbench::Workbench;
@@ -217,9 +217,7 @@ impl Default for Git {
 /// Whether the pane shows (`git_shown`).
 fn shown(wb: &Workbench) -> bool {
     let l = wb.layout;
-    l.bottom_tab.get_untracked() == BottomTab::Git
-        && l.visible(Panel::LeftBottom)
-        && !l.collapsed(Panel::LeftBottom)
+    l.left_tab.get_untracked() == LeftTab::Git && l.visible(Panel::Left)
 }
 
 /// Starts following the project while the pane is drawn: reading the
@@ -229,8 +227,7 @@ fn bind(wb: &Workbench) {
     let watch = wb.clone();
     let l = wb.layout;
     effect(move || {
-        let _ = l.bottom_tab.get();
-        let _ = l.maximized.get();
+        let _ = l.left_tab.get();
         let _ = watch.git.diff_shown.get();
         let project = watch.project.with(|p| p.as_ref().map(|p| p.path.clone()));
         let open = watch.open_file.get();
@@ -622,8 +619,7 @@ pub fn credential(wb: &Workbench, id: u64, params: &serde_json::Value) {
         .trim_end_matches(':')
         .to_string();
     let secret = params["secret"].as_bool().unwrap_or(false);
-    wb.layout.bottom_tab.set(BottomTab::Git);
-    wb.layout.reveal(Panel::LeftBottom);
+    wb.layout.pick(LeftTab::Git);
     asks::ask_text(wb, GitPrompt::Credential { id, prompt, secret });
 }
 
@@ -897,17 +893,17 @@ pub fn pane(wb: &Workbench) -> AnyElement {
     dynamic(move || match shows.get() {
         Shows::Reading => view()
             .flex_1()
-            .pt(move || px(look::strip()))
+            .pt(move || px(bar_over()))
             .child(note("Reading Git…".into(), p.muted))
             .into_element(),
         Shows::NoProject => view()
             .flex_1()
-            .pt(move || px(look::strip()))
+            .pt(move || px(bar_over()))
             .child(note("Open a project to see its Git state.".into(), p.muted))
             .into_element(),
         Shows::Error(e) => view()
             .flex_1()
-            .pt(move || px(look::strip()))
+            .pt(move || px(bar_over()))
             .child(note(e, p.err))
             .into_element(),
         Shows::NoRepo => {
@@ -918,7 +914,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                 .gap(px(look::GAP_8))
                 .px(px(look::PANE_PAD_X))
                 .pb(px(look::PANE_PAD_Y))
-                .pt(px(look::strip() + look::PANE_PAD_Y))
+                .pt(px(bar_over() + look::PANE_PAD_Y))
                 .child(text("This project isn't a Git repository yet.").text_color(p.muted))
                 .child(view().flex_row().child(dynamic(move || {
                     let init = init.clone();
@@ -965,7 +961,7 @@ fn repo_body(wb: &Workbench) -> View {
         .child(
             head(wb)
                 .absolute()
-                .top(move || px(look::strip()))
+                .top(move || px(bar_over()))
                 .left(px(0.0))
                 .right(px(0.0))
                 .bg(look::bar_bg(false))
@@ -1292,4 +1288,10 @@ pub(crate) fn checks(
         _ => return None,
     };
     Some(result)
+}
+
+/// What floats over this pane: its column's icon tabs (and the row naming
+/// it, when it has tools).
+fn bar_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Git))
 }

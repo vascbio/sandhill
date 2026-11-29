@@ -1,49 +1,55 @@
-//! Where the panes sit, and how they are resized, collapsed and maximized:
-//! a straight port of `app/src/view/layout.rs` and
-//! `app/src/shell/pane_sizes.rs`.
+//! Where the panes sit, and how they are resized and hidden (Juanjose's
+//! design, 2026-11-28, `docs/design/xcode-layout-plan.md`): three flat
+//! columns edge to edge, split by thin lines, nothing floating.
 //!
-//! The left column holds Variables, Kernels, Help and Packages over Files,
-//! Git, Plots and the Viewer; the middle has the editor with the Console,
-//! Terminal and Jobs under it; the AI pane is the right column. Shares start
-//! at a quarter, a half and a quarter (1:2:1), the Console at 0.35 of the
-//! height and Variables at half of the left column's.
+//! The left column shows one of Files, Variables, Git, Kernels and Packages,
+//! picked by its icon tabs; the middle has the editor with the Console,
+//! Terminal and Jobs under it; the right column shows one of the AI, Plots,
+//! the Viewer and Help. The columns share the window's width 2 : 5 : 3, and
+//! the Console starts at 0.35 of the middle's height. The Console's fold
+//! button folds it to its header.
+//!
+//! Columns hide by the title bar's buttons and by dragging their edge past
+//! their narrowest; the window never hides one by itself. A pane can fill
+//! the window below the title bar until it is asked back (Juanjose after
+//! stage 2, question 363): [`Layout::filled`], never saved.
 //!
 //! The rules are plain functions of numbers (tested below); [`Layout`] holds
 //! one window's choices as signals, read by `window.rs`.
 
 use nsh_core::prelude::*;
 
-use crate::look::{EDGE, GAP, TITLE_BAR};
+use crate::look::TITLE_AREA;
 
-/// The five pane groups, each of which can fill the window.
+/// The window's columns and the middle's two panes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Panel {
-    LeftTop,
-    LeftBottom,
+    Left,
     Editor,
     Console,
-    Agents,
+    Right,
 }
 
 impl Panel {
-    /// Whether it is the upper pane of its column.
+    /// Whether it is the upper pane of the middle column.
     pub fn top(self) -> bool {
-        matches!(self, Self::LeftTop | Self::Editor)
+        self == Self::Editor
     }
 
     pub fn id(self) -> &'static str {
         match self {
-            Self::LeftTop => "left-top",
-            Self::LeftBottom => "left-bottom",
+            Self::Left => "left",
             Self::Editor => "editor",
             Self::Console => "console",
-            Self::Agents => "agents",
+            Self::Right => "right",
         }
     }
 }
 
-/// How a column's two panes share its height: split, or one filling it
-/// while the other shows only its strip. The split's share is kept.
+/// How the middle's editor and Console share its height: split, or the
+/// Console folded to its header (`Top`: the editor fills the middle). The
+/// split's share is kept. `Bottom`, the editor folded, came from the old
+/// size buttons; saved layouts read it as the split.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Vertical {
@@ -62,10 +68,11 @@ impl Vertical {
         self != Self::Split && !self.expanded(top)
     }
 
-    /// The upper and lower panes' heights in `available` points.
+    /// The upper and lower panes' heights in `available` points: a folded
+    /// pane keeps the Console's header.
     pub fn heights(self, available: f32, top_share: f32) -> (f32, f32) {
         let available = available.max(0.);
-        let header = crate::look::strip().min(available / 2.);
+        let header = crate::look::pane_head().min(available / 2.);
         let top = match self {
             Self::Split => (available * top_share).clamp(header, available - header),
             Self::Top => available - header,
@@ -75,42 +82,62 @@ impl Vertical {
     }
 }
 
-/// The gaps that can be dragged.
+/// The lines between panes that can be dragged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Split {
-    /// Between the left column and the next.
-    Files,
-    /// Between the middle and the AI pane.
-    Agents,
-    /// Between Variables and Files.
-    Variables,
-    /// Between the editor and the Console.
+    /// The left column's edge.
+    Left,
+    /// The right column's edge.
+    Right,
+    /// The line over the Console.
     Console,
 }
 
-/// The tabs of the left column's upper pane. They are saved with each
-/// project's panes (`guide::layout`) as today's app saves them; an old
-/// "guide" tab reads as Variables.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// The left column's icon tabs, in their order. Saved with each project's
+/// panes (`guide::layout`).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
-pub enum TopTab {
+pub enum LeftTab {
     #[default]
-    #[serde(alias = "guide")]
+    Files,
     Variables,
+    Git,
     Kernels,
-    Help,
     Packages,
 }
 
-/// The tabs of the left column's lower pane.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+/// The right column's icon tabs, in their order; the AI comes first.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
-pub enum BottomTab {
+pub enum RightTab {
     #[default]
-    Files,
-    Git,
+    Ai,
     Plots,
     Viewer,
+    Help,
+}
+
+/// A tab of either side column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SideTab {
+    Left(LeftTab),
+    Right(RightTab),
+}
+
+impl From<LeftTab> for SideTab {
+    fn from(tab: LeftTab) -> Self {
+        Self::Left(tab)
+    }
+}
+
+impl From<RightTab> for SideTab {
+    fn from(tab: RightTab) -> Self {
+        Self::Right(tab)
+    }
 }
 
 /// The tabs of the pane under the editor.
@@ -123,90 +150,155 @@ pub enum ConsoleTab {
     Jobs,
 }
 
-/// The height the left column's two panes share (and the middle's), less
-/// the title bar, the gaps and the room at the window's bottom.
-pub fn column_height(height: f32) -> f32 {
-    (height - TITLE_BAR - 2. * GAP - EDGE).max(0.)
+/// The left column's share of the window's width (2 of 10).
+pub const LEFT_SHARE: f32 = 0.2;
+/// The right column's share (3 of 10); the middle has the rest (5).
+pub const RIGHT_SHARE: f32 = 0.3;
+/// The Console's share of the middle column's height.
+pub const CONSOLE_SHARE: f32 = 0.35;
+/// The narrowest the left column is dragged: its five icon tabs at the
+/// default interface size ([`left_min`] at others).
+pub const LEFT_MIN: f32 = 180.0;
+
+/// The narrowest the left column is dragged at today's interface size: its
+/// five icon tabs with the gaps between them and the row's padding (180 up
+/// to size 14, 200 at size 18), so none is cut off.
+pub fn left_min() -> f32 {
+    use crate::look;
+    (5. * look::icon_tab_w() + 4. * look::GAP_2 + 2. * look::GAP_6).max(LEFT_MIN)
+}
+/// The narrowest the right column is dragged.
+pub const RIGHT_MIN: f32 = 240.0;
+/// The narrowest the middle column is dragged.
+pub const MIDDLE_MIN: f32 = 360.0;
+/// The narrowest the Console is dragged, open.
+pub const CONSOLE_MIN: f32 = 80.0;
+
+/// Whether a drag that wants a column `want` points wide has gone past
+/// its narrowest `least` far enough to hide it: below half of it.
+pub fn drags_out(want: f32, least: f32) -> bool {
+    want < least / 2.
 }
 
-/// The width the three columns share: the window's, less the room at its
-/// edges and the gaps between them.
-pub fn panel_room(width: f32) -> f32 {
-    (width - 2. * EDGE - 2. * GAP).max(0.)
+/// The height the middle's editor and Console share, less the title bar,
+/// the room under it and the line over the panes.
+pub fn column_height(height: f32) -> f32 {
+    (height - TITLE_AREA - 1.).max(0.)
 }
 
 /// The three columns' widths (left, middle, right) for a window `width`
-/// wide with the columns shown: the left at least 220, the AI pane at
-/// least 300 and the middle at least 360. Shares refer to the normal
-/// three-column room, even with a column hidden.
+/// wide with the columns shown, edge to edge: each side column its share of
+/// the width, rounded to a point (the lines between them are drawn inside
+/// the side columns), the middle the rest. Shares refer to the whole width,
+/// so a hidden column's room goes to the middle. Each side is at least its
+/// narrowest; in a window too narrow for that, the sides give way together
+/// and the middle keeps its narrowest.
 pub fn column_widths(
     width: f32,
     left: bool,
     middle: bool,
-    agents: bool,
+    right: bool,
     left_share: f32,
-    agents_share: f32,
+    right_share: f32,
 ) -> (f32, f32, f32) {
-    let count = left as u8 + middle as u8 + agents as u8;
-    let available = (width - 2. * EDGE - GAP * count.saturating_sub(1) as f32).max(0.);
-    if count == 0 {
-        return (0., 0., 0.);
+    column_widths_least(
+        width,
+        (left, middle, right),
+        left_share,
+        right_share,
+        LEFT_MIN,
+    )
+}
+
+/// [`column_widths`] with the left column's narrowest `left_least`
+/// ([`left_min`] at the interface size).
+pub fn column_widths_least(
+    width: f32,
+    shown: (bool, bool, bool),
+    left_share: f32,
+    right_share: f32,
+    left_least: f32,
+) -> (f32, f32, f32) {
+    let width = width.max(0.);
+    let side = |share: f32, least: f32| (width * share).round().max(least);
+    let (left, _, right) = shown;
+    match shown {
+        (false, false, false) => (0., 0., 0.),
+        (true, false, false) => (width, 0., 0.),
+        (false, true, false) => (0., width, 0.),
+        (false, false, true) => (0., 0., width),
+        // The middle's room goes to the right column; the left keeps its
+        // width.
+        (true, false, true) => {
+            let l = side(left_share, left_least).min((width - RIGHT_MIN).max(0.));
+            (l, 0., width - l)
+        }
+        _ => {
+            let mut l = if left {
+                side(left_share, left_least)
+            } else {
+                0.
+            };
+            let mut r = if right {
+                side(right_share, RIGHT_MIN)
+            } else {
+                0.
+            };
+            let room = (width - MIDDLE_MIN).max(0.);
+            if l + r > room {
+                let scale = room / (l + r);
+                l = (l * scale).floor();
+                r = (r * scale).floor();
+            }
+            (l, width - l - r, r)
+        }
     }
-    if !middle && !agents {
-        return (available, 0., 0.);
-    }
-    if !middle {
-        let l = if left {
-            (panel_room(width) * left_share)
-                .max(220.)
-                .min((available - 300.).max(0.))
-        } else {
-            0.
-        };
-        return (l, 0., available - l);
-    }
-    let normal = (width - 2. * EDGE - GAP * (left as u8 + agents as u8) as f32).max(0.);
-    let side_room = (normal - 360.).max(0.);
-    let ai_min = if agents { 300_f32.min(side_room) } else { 0. };
-    let l = if left {
-        (panel_room(width) * left_share)
-            .max(220.)
-            .min((side_room - ai_min).max(0.))
-    } else {
-        0.
-    };
-    let a = if agents {
-        (panel_room(width) * agents_share)
-            .max(300.)
-            .min((side_room - l).max(0.))
-    } else {
-        0.
-    };
-    (l, (available - l - a).max(0.), a)
+}
+
+/// A 13-inch MacBook Air's screen in points: the main window's size the
+/// first time it opens (Juanjose, 2026-11-28, question 357: "initial window
+/// use the 13in macbook screen size"; two thirds of the screen before).
+pub const FIRST_WINDOW: (f32, f32) = (1470., 956.);
+
+/// The main window's size the first time it opens: [`FIRST_WINDOW`], never
+/// larger than the part of the screen windows use (`room`). After that it
+/// opens as it was left.
+pub fn opening_size(room: (f32, f32)) -> (f32, f32) {
+    (
+        FIRST_WINDOW.0.min(room.0.max(0.)),
+        FIRST_WINDOW.1.min(room.1.max(0.)),
+    )
 }
 
 /// One window's pane choices. Copy: every field is a signal handle.
 #[derive(Clone, Copy)]
 pub struct Layout {
-    pub show_files: Signal<bool>,
+    pub show_left: Signal<bool>,
     pub show_middle: Signal<bool>,
-    pub show_agents: Signal<bool>,
+    pub show_right: Signal<bool>,
     pub show_console: Signal<bool>,
-    pub left_vertical: Signal<Vertical>,
     pub middle_vertical: Signal<Vertical>,
-    pub maximized: Signal<Option<Panel>>,
     pub left_share: Signal<f32>,
-    pub agents_share: Signal<f32>,
-    pub variables_share: Signal<f32>,
+    pub right_share: Signal<f32>,
     pub console_share: Signal<f32>,
-    pub top_tab: Signal<TopTab>,
-    pub bottom_tab: Signal<BottomTab>,
+    pub left_tab: Signal<LeftTab>,
+    pub right_tab: Signal<RightTab>,
     pub console_tab: Signal<ConsoleTab>,
     /// The window's size in points, kept by `window.rs`.
     pub window: Signal<(f32, f32)>,
-    /// The gap being dragged, and what it started from.
+    /// The pane filling the window below the title bar, if any: a
+    /// double-click on its top row or View ▸ Fill the Window, until the
+    /// same again or Escape (Juanjose after stage 2, question 363). Not
+    /// saved: a project opens with its columns.
+    pub filled: Signal<Option<Panel>>,
+    /// The pane last clicked in, which View ▸ Fill the Window fills.
+    pub in_use: Signal<Panel>,
+    /// The line being dragged, and what it started from.
     pub dragging: Signal<Option<Split>>,
     drag_from: Signal<f32>,
+    /// The dragged column's share when the drag began, which it keeps when
+    /// the drag hides it, so showing it again gives its width back.
+    drag_share: Signal<f32>,
 }
 
 impl Default for Layout {
@@ -218,164 +310,206 @@ impl Default for Layout {
 impl Layout {
     pub fn new() -> Self {
         Layout {
-            show_files: signal(true),
+            show_left: signal(true),
             show_middle: signal(true),
-            show_agents: signal(true),
+            show_right: signal(true),
             show_console: signal(true),
-            left_vertical: signal(Vertical::Split),
             middle_vertical: signal(Vertical::Split),
-            maximized: signal(None),
-            left_share: signal(0.25),
-            agents_share: signal(0.25),
-            variables_share: signal(0.5),
-            console_share: signal(0.35),
-            top_tab: signal(TopTab::default()),
-            bottom_tab: signal(BottomTab::default()),
+            left_share: signal(LEFT_SHARE),
+            right_share: signal(RIGHT_SHARE),
+            console_share: signal(CONSOLE_SHARE),
+            left_tab: signal(LeftTab::default()),
+            right_tab: signal(RightTab::default()),
             console_tab: signal(ConsoleTab::default()),
             window: signal((1200., 800.)),
+            filled: signal(None),
+            in_use: signal(Panel::Editor),
             dragging: signal(None),
             drag_from: signal(0.),
+            drag_share: signal(0.),
         }
     }
 
-    fn vertical(&self, panel: Panel) -> Signal<Vertical> {
-        match panel {
-            Panel::LeftTop | Panel::LeftBottom => self.left_vertical,
-            Panel::Editor | Panel::Console | Panel::Agents => self.middle_vertical,
-        }
-    }
-
-    /// Whether `panel` shows only its strip (tracked).
+    /// Whether `panel` shows only its bar (tracked): the Console folded to
+    /// its header.
     pub fn collapsed(&self, panel: Panel) -> bool {
-        if panel == Panel::Agents || self.maximized.get() == Some(panel) {
+        if !matches!(panel, Panel::Editor | Panel::Console) {
             return false;
         }
         if panel == Panel::Editor && !self.show_console.get() {
             return false;
         }
-        self.vertical(panel).get().collapsed(panel.top())
+        if self.filled.get().is_some() {
+            return false;
+        }
+        self.middle_vertical.get().collapsed(panel.top())
     }
 
-    /// Whether `panel` fills its column (tracked).
-    pub fn expanded(&self, panel: Panel) -> bool {
-        panel != Panel::Agents && self.vertical(panel).get().expanded(panel.top())
+    /// Whether the Console is folded to its header (tracked); never while
+    /// it fills the window.
+    pub fn console_folded(&self) -> bool {
+        self.middle_vertical.get() == Vertical::Top && self.filled.get() != Some(Panel::Console)
     }
 
-    /// The strip's collapse and fill buttons: each click either does what
-    /// its icon shows or, pressed again, goes back to the split.
-    pub fn toggle(&self, panel: Panel, fill: bool) {
-        if panel == Panel::Agents {
-            return;
-        }
-        if matches!(panel, Panel::Editor | Panel::Console) {
-            self.show_console.set(true);
-        }
-        let vertical = self.vertical(panel);
-        let now = vertical.get_untracked();
-        let top = panel.top();
-        let restore = if fill {
-            now.expanded(top)
-        } else {
-            now.collapsed(top)
-        };
-        vertical.set(if restore {
-            Vertical::Split
-        } else if top == fill {
-            Vertical::Top
-        } else {
-            Vertical::Bottom
+    /// Fills the window below the title bar with `panel`, or brings the
+    /// other panes back when it already fills it.
+    pub fn fill(&self, panel: Panel) {
+        batch(|| {
+            self.dragging.set(None);
+            self.filled
+                .update(|f| *f = if *f == Some(panel) { None } else { Some(panel) });
         });
     }
 
-    /// A tab picked in a collapsed pane opens its column's split again.
-    pub fn reveal(&self, panel: Panel) {
-        let vertical = self.vertical(panel);
-        if vertical.get_untracked().collapsed(panel.top()) {
-            vertical.set(Vertical::Split);
+    /// Brings the other panes back around a pane filling the window.
+    pub fn unfill(&self) {
+        if self.filled.get_untracked().is_some() {
+            self.filled.set(None);
         }
     }
 
-    /// Whether `panel` is on screen (tracked).
+    /// The Console's fold button: folds the Console, Terminal and Jobs to
+    /// their header, or opens them again at the height they had.
+    pub fn fold_console(&self) {
+        self.unfill();
+        self.show_console.set(true);
+        let folded = self.middle_vertical.get_untracked() == Vertical::Top;
+        self.middle_vertical.set(if folded {
+            Vertical::Split
+        } else {
+            Vertical::Top
+        });
+    }
+
+    /// A folded Console (or editor) opens the middle's split again: a tab
+    /// picked in it, a run.
+    pub fn reveal(&self, panel: Panel) {
+        if !matches!(panel, Panel::Editor | Panel::Console) {
+            return;
+        }
+        if self.middle_vertical.get_untracked().collapsed(panel.top()) {
+            self.middle_vertical.set(Vertical::Split);
+        }
+    }
+
+    /// Whether `panel` is on screen (tracked): while a pane fills the
+    /// window, that pane alone.
     pub fn visible(&self, panel: Panel) -> bool {
-        if let Some(max) = self.maximized.get() {
-            return max == panel;
+        if let Some(filled) = self.filled.get() {
+            return panel == filled;
         }
         match panel {
-            Panel::LeftTop | Panel::LeftBottom => self.show_files.get(),
+            Panel::Left => self.show_left.get(),
             Panel::Editor => self.show_middle.get(),
             Panel::Console => self.show_middle.get() && self.show_console.get(),
-            Panel::Agents => self.show_agents.get(),
+            Panel::Right => self.show_right.get(),
         }
     }
 
-    /// A pane fills the window, or goes back.
-    pub fn maximize(&self, panel: Panel) {
-        let now = self.maximized.get_untracked();
-        self.maximized.set((now != Some(panel)).then_some(panel));
-        self.dragging.set(None);
+    /// Shows the middle column again, as opening or running a document
+    /// does; a side column filling the window gives it back its room.
+    pub fn reveal_middle(&self) {
+        if matches!(
+            self.filled.get_untracked(),
+            Some(Panel::Left | Panel::Right)
+        ) {
+            self.filled.set(None);
+        }
+        self.show_middle.set(true);
     }
 
     /// The title bar's column buttons: a column is hidden only while another
-    /// stays, and shown again whenever.
-    /// Shows the middle column again, as opening or running a document
-    /// does (today's `reveal_middle`); a maximized pane other than the
-    /// editor gives way to it.
-    pub fn reveal_middle(&self) {
-        self.show_middle.set(true);
-        if self
-            .maximized
-            .get_untracked()
-            .is_some_and(|panel| panel != Panel::Editor)
-        {
-            self.maximized.set(None);
-        }
-    }
-
+    /// stays, and shown again whenever. They follow what is on screen: while
+    /// a pane fills the window, a button brings the others back with its
+    /// column shown, or hidden when it is the one filling it.
     pub fn toggle_column(&self, panel: Panel) {
+        let on = untracked(|| self.visible(panel));
+        self.unfill();
         let window_width = self.window.get_untracked().0;
-        let (files, middle, agents) = (
-            self.show_files.get_untracked(),
+        let (left, middle, right) = (
+            self.show_left.get_untracked(),
             self.show_middle.get_untracked(),
-            self.show_agents.get_untracked(),
+            self.show_right.get_untracked(),
         );
         let (shown, can_hide) = match panel {
-            Panel::LeftTop | Panel::LeftBottom => (self.show_files, middle || agents),
-            Panel::Editor => (self.show_middle, files || agents),
-            Panel::Agents => (self.show_agents, files || middle),
+            Panel::Left => (self.show_left, middle || right),
+            Panel::Editor => (self.show_middle, left || right),
+            Panel::Right => (self.show_right, left || middle),
             Panel::Console => return,
         };
-        if shown.get_untracked() && !can_hide {
+        if on && !can_hide {
             return;
         }
         // The left keeps its width when the middle hands its room to the
-        // AI pane.
-        if panel == Panel::Editor && middle && files {
-            let (l, _, _) = self.widths(window_width);
-            self.left_share.set(l / panel_room(window_width).max(1.));
+        // right column.
+        if panel == Panel::Editor && on && middle && left {
+            let (l, _, _) = untracked(|| self.widths(window_width));
+            self.left_share.set(l / window_width.max(1.));
         }
-        shown.update(|s| *s = !*s);
-        self.maximized.set(None);
+        shown.set(!on);
         self.dragging.set(None);
     }
 
-    /// The columns' widths for the window's width (tracked).
-    pub fn widths(&self, width: f32) -> (f32, f32, f32) {
-        column_widths(
-            width,
-            self.show_files.get(),
-            self.show_middle.get(),
-            self.show_agents.get(),
-            self.left_share.get(),
-            self.agents_share.get(),
-        )
+    /// Picks a side column's tab, as a click on it does; a hidden column
+    /// stays hidden.
+    pub fn pick(&self, tab: impl Into<SideTab>) {
+        match tab.into() {
+            SideTab::Left(tab) => self.left_tab.set(tab),
+            SideTab::Right(tab) => self.right_tab.set(tab),
+        }
     }
 
-    /// Variables' height in a window `height` high (tracked).
-    pub fn variables_height(&self, height: f32) -> f32 {
-        self.left_vertical
-            .get()
-            .heights(column_height(height), self.variables_share.get())
-            .0
+    /// Picks a side column's tab and shows its column (the Guide's Show
+    /// Plots and its pages, Ask AI): another pane filling the window gives
+    /// it room again.
+    pub fn open(&self, tab: impl Into<SideTab>) {
+        let tab = tab.into();
+        let column = match tab {
+            SideTab::Left(_) => Panel::Left,
+            SideTab::Right(_) => Panel::Right,
+        };
+        batch(|| {
+            if self.filled.get_untracked().is_some_and(|f| f != column) {
+                self.filled.set(None);
+            }
+            self.pick(tab);
+            match tab {
+                SideTab::Left(_) => self.show_left.set(true),
+                SideTab::Right(_) => self.show_right.set(true),
+            }
+        });
+    }
+
+    /// Whether a side column's tab is on screen: picked, in a column shown
+    /// (tracked).
+    pub fn showing(&self, tab: impl Into<SideTab>) -> bool {
+        match tab.into() {
+            SideTab::Left(tab) => self.left_tab.get() == tab && self.visible(Panel::Left),
+            SideTab::Right(tab) => self.right_tab.get() == tab && self.visible(Panel::Right),
+        }
+    }
+
+    /// The columns' widths for the window's width (tracked): all of it for
+    /// a pane filling the window.
+    pub fn widths(&self, width: f32) -> (f32, f32, f32) {
+        let width = width.max(0.);
+        match self.filled.get() {
+            Some(Panel::Left) => return (width, 0., 0.),
+            Some(Panel::Right) => return (0., 0., width),
+            Some(Panel::Editor | Panel::Console) => return (0., width, 0.),
+            None => {}
+        }
+        column_widths_least(
+            width,
+            (
+                self.show_left.get(),
+                self.show_middle.get(),
+                self.show_right.get(),
+            ),
+            self.left_share.get(),
+            self.right_share.get(),
+            left_min(),
+        )
     }
 
     /// The Console's height in a window `height` high (tracked).
@@ -389,48 +523,76 @@ impl Layout {
     /// A drag of `split` starts: what it moves from.
     pub fn drag_start(&self, split: Split) {
         let (width, height) = self.window.get_untracked();
-        let from = match split {
-            Split::Files => self.widths(width).0,
-            Split::Agents => self.widths(width).2,
-            Split::Variables => self.variables_height(height),
+        let from = untracked(|| match split {
+            Split::Left => self.widths(width).0,
+            Split::Right => self.widths(width).2,
             Split::Console => self.console_height(height),
+        });
+        let share = match split {
+            Split::Left => self.left_share.get_untracked(),
+            Split::Right => self.right_share.get_untracked(),
+            Split::Console => self.console_share.get_untracked(),
         };
-        self.drag_from.set(from);
-        self.dragging.set(Some(split));
+        batch(|| {
+            self.drag_from.set(from);
+            self.drag_share.set(share);
+            self.dragging.set(Some(split));
+        });
     }
 
     /// The drag of `split` has moved `by` points (right and down positive)
-    /// since it started: the panes beside it
-    /// resize to the pointer, within today's limits.
+    /// since it started: the panes beside it resize to the pointer, each
+    /// column no narrower than its narrowest. Past half of that, the
+    /// column hides (the Console folds to its header), keeping the size it
+    /// had for when it shows again; dragged back, it shows again
+    /// (Juanjose, 2026-11-28, question 327).
     pub fn drag_move(&self, split: Split, by: f32) {
         let (width, height) = self.window.get_untracked();
         let from = self.drag_from.get_untracked();
+        let kept = self.drag_share.get_untracked();
         let shown = (
-            self.show_files.get_untracked(),
+            self.show_left.get_untracked(),
             self.show_middle.get_untracked(),
-            self.show_agents.get_untracked(),
+            self.show_right.get_untracked(),
         );
-        let (files_w, _, agents_w) = untracked(|| self.widths(width));
-        match split {
-            Split::Files => {
-                let share = files_share(from + by, width, shown, agents_w);
-                self.left_share.set(share);
+        let (left_w, _, right_w) = untracked(|| self.widths(width));
+        let left_least = left_min();
+        batch(|| match split {
+            Split::Left => {
+                let want = from + by;
+                if drags_out(want, left_least) {
+                    self.left_share.set(kept);
+                    self.show_left.set(false);
+                } else {
+                    self.show_left.set(true);
+                    self.left_share
+                        .set(left_share_for(want, width, shown, right_w, left_least));
+                }
             }
-            Split::Agents => {
-                let share = agents_share(from - by, width, shown, files_w);
-                self.agents_share.set(share);
-            }
-            Split::Variables => {
-                self.left_vertical.set(Vertical::Split);
-                let h = (from + by).clamp(90., (height - TITLE_BAR - GAP - 120.).max(90.));
-                self.variables_share.set(h / column_height(height).max(1.));
+            Split::Right => {
+                let want = from - by;
+                if drags_out(want, RIGHT_MIN) {
+                    self.right_share.set(kept);
+                    self.show_right.set(false);
+                } else {
+                    self.show_right.set(true);
+                    self.right_share
+                        .set(right_share_for(want, width, shown, left_w));
+                }
             }
             Split::Console => {
-                self.middle_vertical.set(Vertical::Split);
-                let h = (from - by).clamp(80., (height - TITLE_BAR - 160.).max(80.));
-                self.console_share.set(h / column_height(height).max(1.));
+                let want = from - by;
+                if drags_out(want, CONSOLE_MIN) {
+                    self.console_share.set(kept);
+                    self.middle_vertical.set(Vertical::Top);
+                } else {
+                    self.middle_vertical.set(Vertical::Split);
+                    let most = (height - TITLE_AREA - 160.).max(CONSOLE_MIN);
+                    let h = want.clamp(CONSOLE_MIN, most);
+                    self.console_share.set(h / column_height(height).max(1.));
+                }
             }
-        }
+        });
     }
 
     pub fn drag_end(&self) {
@@ -438,91 +600,173 @@ impl Layout {
     }
 }
 
-/// The left column's share for a wanted width, as today's drag clamps it.
-fn files_share(want: f32, width: f32, shown: (bool, bool, bool), agents_w: f32) -> f32 {
-    let (files, middle, agents) = shown;
-    let visible = files as u8 + middle as u8 + agents as u8;
-    let available = (width - 2. * EDGE - GAP * visible.saturating_sub(1) as f32).max(0.);
-    let other = match (middle, agents) {
-        (true, true) => agents_w,
-        (false, true) => 300.,
+/// The left column's share for a wanted width: at least its narrowest
+/// (`least`), and leaving the middle its narrowest and the right column its
+/// width.
+fn left_share_for(
+    want: f32,
+    width: f32,
+    shown: (bool, bool, bool),
+    right_w: f32,
+    least: f32,
+) -> f32 {
+    let (_, middle, right) = shown;
+    let other = match (middle, right) {
+        (true, true) => right_w,
+        (false, true) => RIGHT_MIN,
         _ => 0.,
     };
-    let middle_min = if middle { 360. } else { 0. };
-    let most = (available - other - middle_min).max(0.);
-    want.clamp(220_f32.min(most), most) / panel_room(width).max(1.)
+    let middle_min = if middle { MIDDLE_MIN } else { 0. };
+    let most = (width - other - middle_min).max(0.);
+    want.round().clamp(least.min(most), most) / width.max(1.)
 }
 
-/// The AI pane's share for a wanted width, as today's drag clamps it.
-fn agents_share(want: f32, width: f32, shown: (bool, bool, bool), files_w: f32) -> f32 {
-    let (files, middle, agents) = shown;
-    let visible = files as u8 + middle as u8 + agents as u8;
-    let available = (width - 2. * EDGE - GAP * visible.saturating_sub(1) as f32).max(0.);
-    let left = if files { files_w } else { 0. };
-    let middle_min = if middle { 360. } else { 0. };
-    let most = (available - left - middle_min).max(0.);
-    want.clamp(300_f32.min(most), most) / panel_room(width).max(1.)
+/// The right column's share for a wanted width: at least its narrowest,
+/// and leaving the middle its narrowest and the left column its width.
+fn right_share_for(want: f32, width: f32, shown: (bool, bool, bool), left_w: f32) -> f32 {
+    let (left, middle, _) = shown;
+    let other = if left { left_w } else { 0. };
+    let middle_min = if middle { MIDDLE_MIN } else { 0. };
+    let most = (width - other - middle_min).max(0.);
+    want.round().clamp(RIGHT_MIN.min(most), most) / width.max(1.)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// A screen's size, the new window's, and its columns.
+    type Screen = ((f32, f32), (f32, f32), (f32, f32, f32));
+
+    /// The plan's table: two thirds of four common screens, in columns
+    /// 2 : 5 : 3 (`docs/design/xcode-layout-plan.md`).
+    const SCREENS: [Screen; 4] = [
+        ((1470., 956.), (980., 637.), (196., 490., 294.)),
+        ((1512., 982.), (1008., 655.), (202., 504., 302.)),
+        ((1728., 1117.), (1152., 745.), (230., 576., 346.)),
+        ((2560., 1440.), (1707., 960.), (341., 854., 512.)),
+    ];
+
     #[test]
-    fn visible_columns_share_all_available_room() {
-        for width in [1000., 1440., 1920.] {
+    fn the_columns_are_2_5_3_on_the_plans_screens() {
+        for (_, window, columns) in SCREENS {
+            let widths = column_widths(window.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
+            assert_eq!(widths, columns, "{window:?}");
+        }
+        // The first window, a 13-inch MacBook Air's screen.
+        assert_eq!(
+            column_widths(1470., true, true, true, LEFT_SHARE, RIGHT_SHARE),
+            (294., 735., 441.)
+        );
+    }
+
+    #[test]
+    fn the_first_window_is_a_13_inch_screen_never_larger_than_the_screen() {
+        // A 27-inch display, less its menu bar.
+        assert_eq!(opening_size((2560., 1415.)), (1470., 956.));
+        // A 14-inch MacBook Pro: the menu bar and the Dock leave 945 high.
+        assert_eq!(opening_size((1512., 945.)), (1470., 945.));
+        // The 13-inch MacBook Air itself: all of the room it has.
+        assert_eq!(opening_size((1470., 919.)), (1470., 919.));
+        assert_eq!(opening_size((1280., 760.)), (1280., 760.));
+    }
+
+    #[test]
+    fn visible_columns_share_the_whole_width() {
+        for width in [720., 1008., 1440., 1920.] {
             for mask in 1u8..8 {
-                let (left, middle, agents) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
-                let (l, m, a) = column_widths(width, left, middle, agents, 0.25, 0.25);
-                let gaps = (mask.count_ones() - 1) as f32 * GAP;
-                assert!((l + m + a + gaps + 2. * EDGE - width).abs() < 0.01);
+                let (left, middle, right) = (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0);
+                let (l, m, r) = column_widths(width, left, middle, right, LEFT_SHARE, RIGHT_SHARE);
+                assert!((l + m + r - width).abs() < 0.01, "{width} {mask}");
                 assert_eq!(l > 0., left);
                 assert_eq!(m > 0., middle);
-                assert_eq!(a > 0., agents);
+                assert_eq!(r > 0., right);
                 if middle {
-                    assert!(m >= 360.);
+                    assert!(m >= MIDDLE_MIN, "{width} {mask}: {m}");
                 }
             }
-            let normal = column_widths(width, true, true, true, 0.25, 0.25);
-            let hidden = column_widths(width, true, false, true, 0.25, 0.25);
-            assert_eq!(normal.0, hidden.0);
-            assert!(hidden.2 > normal.2);
         }
     }
 
     #[test]
-    fn side_only_split_can_use_the_former_middle_width() {
-        let (left, middle, agents) = column_widths(1440., true, false, true, 0.7, 0.25);
-        assert!(left > 900.);
-        assert_eq!(middle, 0.);
-        assert!(agents >= 300.);
-        let (_, middle, _) = column_widths(1000., true, true, true, 0.9, 0.9);
-        assert!(middle >= 360.);
+    fn a_hidden_columns_room_goes_to_the_editor() {
+        // The guided layout's left column hidden: the editor takes its room
+        // (706 points in the drawings).
         assert_eq!(
-            column_widths(0., true, true, true, 0.25, 0.25),
+            column_widths(1008., false, true, true, LEFT_SHARE, RIGHT_SHARE),
+            (0., 706., 302.)
+        );
+        assert_eq!(
+            column_widths(1008., true, true, false, LEFT_SHARE, RIGHT_SHARE),
+            (202., 806., 0.)
+        );
+        // With the middle hidden, the left keeps its width.
+        assert_eq!(
+            column_widths(1008., true, false, true, LEFT_SHARE, RIGHT_SHARE),
+            (202., 0., 806.)
+        );
+    }
+
+    #[test]
+    fn a_narrow_window_keeps_each_side_at_its_narrowest_and_the_middle_too() {
+        let (l, m, r) = column_widths(1000., true, true, true, 0.05, 0.05);
+        assert_eq!((l, r), (LEFT_MIN, RIGHT_MIN));
+        assert_eq!(m, 1000. - LEFT_MIN - RIGHT_MIN);
+        let (l, m, r) = column_widths(720., true, true, true, LEFT_SHARE, RIGHT_SHARE);
+        assert!(m >= MIDDLE_MIN, "{m}");
+        assert!(l > 0. && r > 0., "the sides give way, never hide: {l} {r}");
+        assert_eq!(
+            column_widths(0., true, true, true, LEFT_SHARE, RIGHT_SHARE),
             (0., 0., 0.)
         );
     }
 
     #[test]
-    fn a_collapsed_pane_keeps_its_strip_and_the_other_fills_the_column() {
-        let strip = crate::look::strip();
-        assert_eq!(Vertical::Top.heights(600., 0.5), (600. - strip, strip));
-        assert_eq!(Vertical::Bottom.heights(600., 0.5), (strip, 600. - strip));
+    fn a_folded_console_keeps_its_header_and_the_editor_fills_the_middle() {
+        let head = crate::look::pane_head();
+        assert_eq!(Vertical::Top.heights(600., 0.5), (600. - head, head));
+        assert_eq!(Vertical::Bottom.heights(600., 0.5), (head, 600. - head));
         assert_eq!(Vertical::Split.heights(600., 0.65), (390., 210.));
         assert!(Vertical::Top.collapsed(false) && Vertical::Top.expanded(true));
         assert!(!Vertical::Split.collapsed(true));
     }
 
     #[test]
-    fn drags_stay_within_todays_limits() {
+    fn drags_stop_at_each_columns_narrowest() {
         let shown = (true, true, true);
-        let room = panel_room(1400.);
-        // Too narrow: 220 at least.
-        assert_eq!(files_share(50., 1400., shown, 300.), 220. / room);
-        // Too wide: the middle keeps 360 and the AI pane its width.
-        let most = 1400. - 2. * EDGE - 2. * GAP - 300. - 360.;
-        assert_eq!(files_share(5000., 1400., shown, 300.), most / room);
-        assert_eq!(agents_share(10., 1400., shown, 300.), 300. / room);
+        // Too narrow: the left at its five icon tabs, the right at its own.
+        assert_eq!(
+            left_share_for(50., 1008., shown, 302., LEFT_MIN),
+            LEFT_MIN / 1008.
+        );
+        assert_eq!(right_share_for(10., 1008., shown, 202.), RIGHT_MIN / 1008.);
+        // Too wide: the middle keeps its narrowest and the other side its
+        // width.
+        let most = 1008. - 302. - MIDDLE_MIN;
+        assert_eq!(
+            left_share_for(5000., 1008., shown, 302., LEFT_MIN),
+            most / 1008.
+        );
+        // A drag lands on a whole point.
+        assert_eq!(
+            left_share_for(250.4, 1008., shown, 302., LEFT_MIN),
+            250. / 1008.
+        );
+        // At interface size 18 the five tabs need 200 points.
+        assert_eq!(left_share_for(50., 1008., shown, 302., 200.), 200. / 1008.);
+        let (l, _, _) = column_widths_least(1008., shown, 0.05, RIGHT_SHARE, 200.);
+        assert_eq!(l, 200.);
+    }
+
+    #[test]
+    fn a_drag_past_half_the_narrowest_hides_the_column() {
+        // Between half its narrowest and its narrowest the column stays,
+        // at its narrowest (above); below half, it hides.
+        assert!(!drags_out(LEFT_MIN, LEFT_MIN));
+        assert!(!drags_out(LEFT_MIN / 2., LEFT_MIN));
+        assert!(drags_out(LEFT_MIN / 2. - 1., LEFT_MIN));
+        assert!(drags_out(-40., RIGHT_MIN));
+        assert!(!drags_out(CONSOLE_MIN, CONSOLE_MIN));
+        assert!(drags_out(30., CONSOLE_MIN));
     }
 }

@@ -1220,7 +1220,13 @@ fn actions_view(shell: &Shell, wb: &Workbench) -> AnyElement {
         }
         let host = wb.host.clone();
         list = list.child(
-            item("c-resources", "cpu", "Manage resources and storage…", true).on_press(move || {
+            item(
+                "c-resources",
+                "resources",
+                "Manage resources and storage…",
+                true,
+            )
+            .on_press(move || {
                 close.set(false);
                 crate::welcome::show_device_resources(&host);
             }),

@@ -201,8 +201,7 @@ pub fn start_new(wb: &Workbench, kind: NewKind, dir: Option<String>) {
         return;
     }
     let dir = dir.unwrap_or_else(|| target_dir(wb));
-    wb.layout.bottom_tab.set(crate::layout::BottomTab::Files);
-    wb.layout.reveal(crate::layout::Panel::LeftBottom);
+    wb.layout.pick(crate::layout::LeftTab::Files);
     open_to(wb, &dir);
     let start = kind.start_name();
     batch(|| {

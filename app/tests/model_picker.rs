@@ -89,7 +89,10 @@ where
 {
     let mut config = EngineConfig::new(Root::of::<C>());
     config.environment.os = Os::MacOs;
-    config.viewport = size(px(1650.0), px(962.0));
+    // A 27-inch display's screen: the main window opens at two thirds of
+    // it (1707 × 960), its right column 512 wide, where the model pill
+    // shows the model's name and level.
+    config.viewport = size(px(2560.0), px(1440.0));
     config
 }
 

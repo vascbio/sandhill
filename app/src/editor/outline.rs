@@ -381,55 +381,58 @@ pub fn line_count(text: &str) -> String {
 
 /// The action row's right end: a document's size, then the outline button
 /// (its popup under it).
-pub fn bar_items(wb: &Workbench) -> View {
+/// A single-editor document's length as the editor's bar says it ("30,001
+/// ln", CSV/TSV "· 41 col", and what is selected) (tracked).
+pub fn length(wb: &Workbench) -> Option<String> {
+    let _ = wb.outline.edits.get();
+    wb.notebook.with(|n| {
+        let n = n.as_ref().filter(|n| n.single_editor())?;
+        let cell = n.cells.first()?;
+        let text = wb
+            .source_text(&cell.id)
+            .unwrap_or_else(|| cell.source.clone());
+        Some(line_count(&text))
+    })
+}
+
+/// [`length`], faint, for the editor's bar.
+pub fn size_label(wb: &Workbench) -> View {
     let p = palette();
-    let outline = wb.outline.clone();
-    let (nb, edits) = (wb.notebook, outline.edits);
     let size_wb = wb.clone();
-    let size = move || {
-        edits.get();
-        nb.with(|n| {
-            let n = n.as_ref().filter(|n| n.single_editor())?;
-            let cell = n.cells.first()?;
-            let text = size_wb
-                .source_text(&cell.id)
-                .unwrap_or_else(|| cell.source.clone());
-            Some(line_count(&text))
-        })
-    };
-    let button = element_ref();
-    let open = outline.open;
-    let toggle = outline.clone();
-    let popup_wb = wb.clone();
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(look::GAP_4))
-        .child(
-            text(move || size().unwrap_or_default())
-                .test_id("document-lines")
-                .text_size(move || px(look::small()))
-                .text_color(p.faint),
-        )
-        .child(when(
-            move || nb.with(Option::is_some),
-            move || {
-                let toggle = toggle.clone();
-                look::icon_button("outline", false, move || open.get())
-                    .element_ref(&button)
-                    .tooltip(look::tip("Outline"))
-                    .test_id("outline-button")
-                    .on_press(move || {
-                        let now = !toggle.open.get_untracked();
-                        toggle.filter.set(String::new());
-                        toggle.open.set(now);
-                        if now {
-                            toggle.filter_input.focus();
-                        }
-                    })
-            },
-        ))
-        .child(popup(&popup_wb, button))
+    view().flex_none().child(
+        text(move || length(&size_wb).unwrap_or_default())
+            .test_id("document-lines")
+            .text_size(move || px(look::small()))
+            .text_color(p.faint),
+    )
+}
+
+/// Opens the outline, or closes it when open: the file's chevron in the
+/// editor's bar, its outline button and its ⋯ menu.
+pub fn toggle(wb: &Workbench) {
+    let outline = &wb.outline;
+    let now = !outline.open.get_untracked();
+    outline.filter.set(String::new());
+    outline.open.set(now);
+    if now {
+        outline.filter_input.focus();
+    }
+}
+
+/// The editor bar's outline button.
+pub fn button(wb: &Workbench) -> View {
+    let open = wb.outline.open;
+    let toggle_wb = wb.clone();
+    look::icon_button("outline", false, move || open.get())
+        .tooltip(look::tip("Outline"))
+        .test_id("outline-button")
+        .on_press(move || toggle(&toggle_wb))
+}
+
+/// The outline's list under `anchor` (the file's name in the editor's bar),
+/// at its start.
+pub fn popup_under(wb: &Workbench, anchor: ElementRef) -> AnyElement {
+    popup(wb, anchor)
 }
 
 /// The popup: a filter, then the rows (indented by depth), 300 wide.
@@ -498,7 +501,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
             overlay()
                 .anchor(&button)
                 .placement(nsh_core::overlay::Placement::Bottom)
-                .align(nsh_core::overlay::Align::End)
+                .align(nsh_core::overlay::Align::Start)
                 .offset(px(5.0))
                 .on_press_outside(move |_: &Point<Points>| close.open.set(false))
                 .child(

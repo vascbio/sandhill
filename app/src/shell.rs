@@ -14,7 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes, WindowMode};
+use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes, WindowPosition};
 use nsh_core::element::desktop::{self, WindowRef};
 use nsh_core::prelude::*;
 
@@ -406,15 +406,29 @@ pub fn open_project(host: &str, folder: &str) {
 /// whenever a project opens while it isn't open. `first` is the project it
 /// opens with (`main_window`). nsh 0.7 shows only windows the app opens
 /// itself, so the launch window is opened this way too, with the glass the
-/// app's options gave it before.
+/// app's options gave it before. The first time, it opens at a 13-inch
+/// MacBook Air's screen size, centred and never larger than the screen;
+/// after that where it was left, as big as it was (Juanjose, 2026-11-28,
+/// question 357; it opened maximized before). nsh keeps the place in its
+/// storage, under the window's id.
 pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
     let mut attributes = WindowAttributes::default();
     attributes.transparent = Some(crate::look::glass_on());
+    let (width, height) = crate::screens::preferred()
+        .map(|d| {
+            crate::layout::opening_size((
+                d.visible_bounds.size.width.0,
+                d.visible_bounds.size.height.0,
+            ))
+        })
+        .unwrap_or(crate::layout::FIRST_WINDOW);
     crate::screens::place(
         desktop::window()
             .id("main")
             .title("Sandhill")
-            .default_size(size(px(1200.0), px(800.0)))
+            .default_size(size(px(width), px(height)))
+            .default_position(WindowPosition::Center)
+            .restore_bounds(true)
             .attributes(attributes)
             .content(move || main_window(first.clone())),
     )
@@ -548,11 +562,13 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     crate::editor::find::bind_keys(move || front.front().map(|wb| wb.find.clone()));
 
     // The title bar is Sandhill's own: AppKit's is hidden, the traffic
-    // lights placed as today's (12 from the left, 10 from the top).
+    // lights 12 from the left and centred on the title bar's capsules, as
+    // much room above as below (Juanjose, 2026-11-28).
     let mut bar = TitleBarOptions::default();
     bar.style = TitleBarStyle::Hidden;
     bar.height = Some(px(look::TITLE_BAR));
-    bar.controls_offset = Some(point(px(12.0), px(10.0)));
+    // The buttons are 14 points high: their middle on the bar's.
+    bar.controls_offset = Some(point(px(12.0), px(look::TITLE_AREA / 2.0 - 7.0)));
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(size(px(720.0), px(480.0))));
@@ -562,20 +578,6 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     let this_window = desktop::current_window();
     crate::screens::follow(&this_window);
     this_window.set(attributes);
-    // Maximized, as today's main window opens, once AppKit shows it (a
-    // request made while it is built is ignored). Headless checks, which
-    // have no display to fill, keep its own size (`SANDHILL_MAIN_NORMAL`).
-    let maximize = this_window.clone();
-    let normal = std::env::var_os("SANDHILL_MAIN_NORMAL").is_some();
-    spawn(async move {
-        if normal {
-            return;
-        }
-        for wait in [0u64, 150] {
-            timer(std::time::Duration::from_millis(wait)).await;
-            maximize.set_mode(WindowMode::Maximized);
-        }
-    });
     *shell.window.borrow_mut() = Some(this_window.clone());
     let closing = shell.clone();
     this_window.on_close_press(move |_| {
@@ -666,7 +668,7 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
         .relative()
         .flex_shrink_0()
         .child(
-            look::capsule(look::control_card())
+            look::capsule(look::title_capsule())
                 .element_ref(&anchor)
                 .max_w(px(180.0))
                 .px(px(look::GAP_8))
@@ -752,6 +754,9 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
         .items_center()
         .gap(px(look::GAP_4))
         .min_w(px(0.0))
+        // The open files give way first when the title bar is crowded
+        // (`window::document_tabs`); the capsules and + keep their size.
+        .flex_shrink(1.0)
         .child(dynamic(move || {
             let _ = row_shell.tick.get();
             let current = row_shell.current.get();
@@ -761,13 +766,20 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
                 .into_iter()
                 .filter(|e| e.host == host)
                 .collect();
-            let mut row = view().flex_row().items_center().gap(px(look::GAP_4));
+            let mut row = view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .flex_shrink(1.0);
             for entry in entries {
-                row = row.child(project_capsule(
-                    &row_shell,
-                    &entry,
-                    current == Some(entry.id),
-                ));
+                let picked = current == Some(entry.id);
+                row = row.child(project_capsule(&row_shell, &entry, picked));
+                // The project in front's open files are tabs of their own
+                // after its capsule (Juanjose's design for the window,
+                // 2026-11-28; they were inside it).
+                if picked && let Some(wb) = row_shell.workbench(entry.id) {
+                    row = row.child(crate::window::document_tabs(&wb, true));
+                }
             }
             row
         }))
@@ -782,8 +794,9 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
 }
 
 /// One project's capsule: its icon, its name, and for the project in front
-/// its close button and open document's tab; others' close button takes
-/// the icon's place under the pointer.
+/// its close button (its files follow as tabs of their own); others show
+/// their files as small icons, and their close button takes the icon's
+/// place under the pointer.
 fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
     let p = palette();
     let wb = shell.workbench(entry.id);
@@ -826,7 +839,7 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
         .child(picture_el);
     // Named, so the close circle (a group of its own, for its cross)
     // still shows under the pointer anywhere on the capsule.
-    let mut pill = look::capsule(look::control_card())
+    let mut pill = look::capsule(look::title_capsule())
         .group_named("capsule")
         .flex_none()
         .gap(px(look::GAP_2))
@@ -864,9 +877,9 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
     );
     if picked {
         pill = pill.child(close_button);
-    }
-    if let Some(wb) = wb {
-        pill = pill.child(crate::window::document_tabs(&wb, picked));
+    } else if let Some(wb) = wb {
+        // Another project's files, as small icons inside its capsule.
+        pill = pill.child(crate::window::document_tabs(&wb, false));
     }
     pill
 }

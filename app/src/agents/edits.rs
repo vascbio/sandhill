@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::composer;
 use crate::{
-    layout::{ConsoleTab, TopTab},
+    layout::ConsoleTab,
     notebook::{CellKind, Format},
     welcome::widgets::{self, Kind, Size},
     workbench::Workbench,
@@ -182,7 +182,7 @@ pub(crate) fn selection_menu(
             }),
             MenuItem::new("Ask AI About Selection").on_select(move || {
                 if wb.trusted() {
-                    wb.layout.show_agents.set(true);
+                    wb.layout.open(crate::layout::RightTab::Ai);
                     wb.agents.add_ref(chip.clone());
                 }
             }),
@@ -619,7 +619,7 @@ pub(super) fn explore_table(wb: &Workbench, csv: &str) {
                 })
                 .await;
             if names(vars).contains(&name) {
-                wb.layout.top_tab.set(TopTab::Variables);
+                wb.layout.pick(crate::layout::LeftTab::Variables);
                 wb.side.data.open(&wb, session, vec![name]);
                 return;
             }
@@ -647,7 +647,7 @@ pub(super) fn cell_mention(wb: &Workbench, id: &str) -> Option<Value> {
 
 pub fn ask_cell(wb: &Workbench, id: &str) {
     if let Some(item) = cell_mention(wb, id) {
-        wb.layout.show_agents.set(true);
+        wb.layout.open(crate::layout::RightTab::Ai);
         wb.agents.add_ref(item);
     }
 }

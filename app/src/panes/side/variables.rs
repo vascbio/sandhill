@@ -7,7 +7,7 @@ use sandhill_proto::{Call, Variable, Variables};
 
 use super::{field, icon_action, note, tool_row};
 use crate::icons::icon;
-use crate::{layout::TopTab, look, workbench::Workbench};
+use crate::{layout::LeftTab, look, workbench::Workbench};
 
 type Path = Vec<String>;
 
@@ -66,7 +66,7 @@ impl VariablesPane {
         if self
             .session
             .with_untracked(|s| s.as_deref() == Some(session))
-            && wb.layout.top_tab.get_untracked() == TopTab::Variables
+            && wb.layout.left_tab.get_untracked() == LeftTab::Variables
         {
             self.refresh(wb);
         }
@@ -127,50 +127,56 @@ pub fn pane(wb: &Workbench) -> View {
     let filter = vars.filter;
     let tools = wb.clone();
     let body = wb.clone();
-    let contents = scroll().flex_1().min_h(px(0.0)).child(
-        view()
-            .pt(px(look::strip() + look::GAP_4))
-            .style_when(
-                move || session.with(Option::is_some),
-                |style| style.pt(px(look::strip() + look::control_card() + 3.0 * look::GAP_4)),
-            )
-            .child(dynamic(move || {
-                let vars = &body.side.variables;
-                let mut list = view().pb(px(look::PANE_PAD_Y));
-                let Some(id) = session.get() else {
-                    // The empty state, centred over the pane (below).
-                    return list;
-                };
-                let filter = filter.get().trim().to_lowercase();
-                let rows = vars.rows.get();
-                let expanded = vars.expanded.get();
-                if let Some(error) = vars.error.get() {
-                    list = list.child(note(error, p.err).mx(px(look::PANE_PAD_X)));
-                }
-                let Some(root) = rows.get(&Vec::new()) else {
-                    return if vars.loading.get() {
-                        list.child(status("Reading variables…"))
-                    } else {
-                        list
+    // The list starts below the filter row rather than under it, so nothing
+    // scrolls under the row (pane bars are solid; Juanjose after stage 3,
+    // question 380).
+    let contents = scroll()
+        .flex_1()
+        .min_h(px(0.0))
+        .style_when(
+            move || session.with(Option::is_some),
+            |style| style.mt(px(look::control_card() + 2.0 * look::GAP_4)),
+        )
+        .child(
+            view()
+                .pt(px(bar_over() + look::GAP_4))
+                .child(dynamic(move || {
+                    let vars = &body.side.variables;
+                    let mut list = view().pb(px(look::PANE_PAD_Y));
+                    let Some(id) = session.get() else {
+                        // The empty state, centred over the pane (below).
+                        return list;
                     };
-                };
-                let displayed = flatten(root, &rows, &expanded, &filter);
-                if displayed.is_empty() {
-                    return list.child(status(if filter.is_empty() {
-                        "No variables yet.".into()
-                    } else {
-                        format!("No variables match “{filter}”.")
-                    }));
-                }
-                for (path, variable) in displayed {
-                    list = list.child(row(&body, &id, path, variable, &expanded));
-                }
-                if root.more > 0 {
-                    list = list.child(status(format!("{} more variables", root.more)));
-                }
-                list
-            })),
-    );
+                    let filter = filter.get().trim().to_lowercase();
+                    let rows = vars.rows.get();
+                    let expanded = vars.expanded.get();
+                    if let Some(error) = vars.error.get() {
+                        list = list.child(note(error, p.err).mx(px(look::PANE_PAD_X)));
+                    }
+                    let Some(root) = rows.get(&Vec::new()) else {
+                        return if vars.loading.get() {
+                            list.child(status("Reading variables…"))
+                        } else {
+                            list
+                        };
+                    };
+                    let displayed = flatten(root, &rows, &expanded, &filter);
+                    if displayed.is_empty() {
+                        return list.child(status(if filter.is_empty() {
+                            "No variables yet.".into()
+                        } else {
+                            format!("No variables match “{filter}”.")
+                        }));
+                    }
+                    for (path, variable) in displayed {
+                        list = list.child(row(&body, &id, path, variable, &expanded));
+                    }
+                    if root.more > 0 {
+                        list = list.child(status(format!("{} more variables", root.more)));
+                    }
+                    list
+                })),
+        );
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -184,7 +190,7 @@ pub fn pane(wb: &Workbench) -> View {
             move || {
                 view()
                     .absolute()
-                    .top(move || px(look::strip()))
+                    .top(move || px(bar_over()))
                     .left(px(0.0))
                     .right(px(0.0))
                     .bottom(px(0.0))
@@ -203,7 +209,7 @@ pub fn pane(wb: &Workbench) -> View {
                 let importer = wb.clone();
                 tool_row()
                     .absolute()
-                    .top(move || px(look::strip()))
+                    .top(move || px(bar_over()))
                     .left(px(0.0))
                     .right(px(0.0))
                     .bg(look::bar_bg(false))
@@ -373,7 +379,16 @@ fn row(
                 .font_weight(FontWeight::MEDIUM)
                 .number_of_lines(1),
         )
-        .child(note(variable.class.clone(), p.faint).number_of_lines(1))
+        // The type gives way before the name, and the summary takes what
+        // is left (Juanjose's design for the window, 2026-11-28: a narrow
+        // left column).
+        .child(
+            note(variable.class.clone(), p.faint)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_shrink(1.0)
+                .min_w(px(0.0)),
+        )
         .child(
             view()
                 .flex_1()
@@ -396,4 +411,10 @@ fn row(
         }));
     }
     row
+}
+
+/// What floats over this pane: its column's icon tabs (and the row naming
+/// it, when it has tools).
+fn bar_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Variables))
 }

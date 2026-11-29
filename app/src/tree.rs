@@ -290,7 +290,7 @@ pub fn files_pane(wb: &Workbench) -> View {
         scroll().flex_1().child(
             view()
                 .px(px(look::GAP_4))
-                .pt(px(look::strip() + look::PANE_PAD_Y))
+                .pt(px(bar_over() + look::PANE_PAD_Y))
                 .pb(px(look::PANE_PAD_Y))
                 // Why the typed name can't be used, under the strip.
                 .child(when(
@@ -706,6 +706,12 @@ fn file_icon_beside(path: &str, beside: impl Fn(&str) -> bool) -> String {
         return file_icon("genotypes.bim");
     }
     file_icon(path)
+}
+
+/// What floats over this pane: its column's icon tabs (and the row naming
+/// it, when it has tools).
+fn bar_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Files))
 }
 
 #[cfg(test)]

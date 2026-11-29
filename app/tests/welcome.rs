@@ -97,9 +97,6 @@ fn welcome_opens_projects_and_keeps_its_settings() {
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::remove_var("SANDHILL_APPEARANCE");
         std::env::set_var("SANDHILL_GLASS", "1");
-        // The main window keeps its own size: the headless screen has no
-        // display for it to fill.
-        std::env::set_var("SANDHILL_MAIN_NORMAL", "1");
     }
     sandhill::init().unwrap();
 

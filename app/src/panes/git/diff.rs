@@ -763,9 +763,12 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
         .flex_1()
         .min_h(px(0.0))
         .child(
-            crate::window::strip_row(true)
-                .child(bar)
-                .child(crate::window::panel_buttons(wb, Panel::Editor)),
+            crate::window::editor_bar_row()
+                .on_press(crate::window::fills_on_double_click(
+                    wb.layout,
+                    crate::layout::Panel::Editor,
+                ))
+                .child(bar),
         )
         .child(scroll().flex_1().child(scroll().horizontal().child(body)))
 }
@@ -784,6 +787,7 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
         let (show, close) = (wb.clone(), wb.clone());
         let t = if picked {
             look::tab_with_icon(&title, on, Some(lead))
+                .h(move || px(look::title_tab_h()))
                 .pr(px(3.0))
                 .child(
                     view()
@@ -805,7 +809,9 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
             view()
                 .flex_row()
                 .items_center()
-                .child(look::capsule_divider())
+                // Inside another project's capsule, set apart by a divider;
+                // the project in front's tabs stand on their own.
+                .child((!picked).then(look::capsule_divider))
                 .child(
                     t.test_id("diff-tab")
                         .cursor_pointer()

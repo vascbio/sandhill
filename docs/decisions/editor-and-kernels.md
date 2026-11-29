@@ -6,11 +6,22 @@ completion, Help and the data explorer. Moved here unchanged from
 by sentence); where an older plan differs, this wins.
 
 ## The editor
-- Editor actions and pane height controls share one 29px row, not a second
-  toolbar beneath the pane title. Single-editor documents show their size
-  at its right, before the outline button ("30,001 ln", CSV/TSV "· 41 col")
-  and, while text is selected, "· 12 ln selected" or on one line "· 3 col
-  selected" (CSV/TSV columns, else characters; Juanjose, 2026-11-14).
+- One bar over the open file, not a second toolbar (Juanjose's design for
+  the window, 2026-11-28, question 325, `docs/design/xcode-layout-plan.md`;
+  it replaces the 29px row of editor actions and pane height controls):
+  the file's own name and icon, with no path (Juanjose after stage 2,
+  question 360), whose chevron lists its cells, headings or functions;
+  then Run (Run All for a notebook), the kernel picker and Save; then
+  file history, the outline and wrap. Short of room, history, the outline
+  and wrap fold under ⋯ ("More"; question 362), Save shows as its icon,
+  faint while there is nothing to save, and then the name gives way.
+  What the drawings have no place for waits under ⋯ for now: a
+  notebook's Explain and Improve this notebook and Suggest the next cell,
+  a script's Run as job (question 360). The file's length always shows,
+  after Save (question 361): single-editor documents show their size
+  ("30,001 ln", CSV/TSV "· 41 col") and, while text is selected, "· 12 ln
+  selected" or on one line "· 3 col selected" (CSV/TSV columns, else
+  characters; Juanjose, 2026-11-14).
   The look refresh (Juanjose, 2026-11-26): the find bar says "No matches" in
   words (it said "0 of 0"); the outline floats on the shared surface and,
   empty, says "No headings or functions yet" (or "Nothing matches" for a
@@ -19,7 +30,7 @@ by sentence); where an older plan differs, this wins.
   at every save, for 30 days.
 - Opening documents
   never changes the pointer; the editor shows a thin progress bar instead
-  (Juanjose, 2026-11-11). A Wrap toggle in the editor's action row wraps long
+  (Juanjose, 2026-11-11). A Wrap toggle in the editor's bar wraps long
   lines, remembered per file type on this Mac; Markdown and plain text wrap
   by default, code does not (Juanjose, 2026-11-13).
 - Brackets
@@ -67,6 +78,16 @@ by sentence); where an older plan differs, this wins.
   2026-11-16).
 
 ## Kernels and the Console
+- The Console panel under the editor (Juanjose's design for the window,
+  2026-11-28, question 323): its header holds Console, Terminal and Jobs
+  as tabs, the Console's kernel picker and tools (restart, shut down,
+  interrupt, ⋯) and a fold button that folds the three to the header
+  ("Fold the Console", "Unfold the Console"; question 362); a tab picked
+  there opens them again. How it hides and fills the window is in
+  `window.md`.
+- Variables is the left column's list tab (Juanjose, 2026-11-28, question
+  322); in the column's width a row shows the name and type, and the
+  summary takes what is left (the design, 2026-11-28).
 - Sandhill adds a privacy hook to every new Python kernel, locally and on
   servers (Juanjose, 2026-11-26). OmicVerse 2.4.3 silently looks up location
   and sends computer and network details over plain HTTP when settings load.
@@ -186,6 +207,15 @@ by sentence); where an older plan differs, this wins.
   log one click away.
 
 ## Plots
+- Plots is the right column's second tab (Juanjose's design for the
+  window, 2026-11-28, question 324), one list that scrolls, newest at the
+  bottom (Juanjose after stage 1, question 356, his note: "do not show
+  thumbnails. put new plot below the existing plots. you can scroll to
+  view them."): each plot in a card, its buttons over it and Export under
+  it; a new plot goes below the others and comes into view; no
+  thumbnails. A finished plot switches the right column to Plots, with a
+  dot on the AI tab while an agent works or waits (question 356). The row
+  naming Plots under the icon tabs keeps its tools (question 354).
 - Console plots stay inline unless sent to
   Plots (per plot or all; auto-send is an opt-in switch). The plot zoom and
   save window (Juanjose, 2026-11-14; `docs/design/done/plot-save-window-plan.md`)

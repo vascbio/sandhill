@@ -577,18 +577,14 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             let on = hidden.get();
             let d = hidden_d.clone();
             // On is the one button's on state (it painted its own wash).
-            look::icon_button(
-                if on { "context.hide" } else { "context.show" },
-                false,
-                move || on,
-            )
-            .test_id("chooser-hidden")
-            .tip(if on {
-                "Hide names starting with a dot"
-            } else {
-                "Show names starting with a dot"
-            })
-            .on_press(move || d.toggle_hidden())
+            look::icon_button("files.hidden", false, move || on)
+                .test_id("chooser-hidden")
+                .tip(if on {
+                    "Hide names starting with a dot"
+                } else {
+                    "Show names starting with a dot"
+                })
+                .on_press(move || d.toggle_hidden())
         }));
     let esc_d = d.clone();
     let field = widgets::field(d.field, "Filter, or type a path such as ~/data")

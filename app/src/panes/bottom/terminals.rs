@@ -414,7 +414,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
                 .flex_shrink_0()
                 .h(move || px(look::strip()))
                 .px(px(look::GAP_4))
-                .bg(look::bar_bg(false))
+                .bg(look::bar_bg(true))
                 .border_b(px(0.5))
                 .border_b_color(p.glass_edge)
                 .child(scroll().horizontal().flex_1().child(

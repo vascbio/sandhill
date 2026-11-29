@@ -16,13 +16,19 @@
 //! - `trust`: answer the trust question with Trust Folder; `restricted`:
 //!   answer it with Open in Restricted Mode; `ask`: ask it again, as the
 //!   title bar's Restricted chip does;
-//! - `pane NAME collapse|fill|max`: a pane strip's buttons (NAME is
-//!   left-top, left-bottom, editor, console or agents);
-//! - `column files|editor|agents`: the title bar's column buttons;
-//! - `drag files|agents|variables|console BY`: a gap dragged BY points
-//!   (right and down positive);
-//! - `tab NAME`: a pane's tab (variables, kernels, help, packages, files,
-//!   git, plots, viewer, console, terminal, jobs);
+//! - `fold`: the Console's fold button (the Console, Terminal and Jobs
+//!   folded to their header, or opened again);
+//! - `column left|console|right`: the title bar's sidebar button and its
+//!   capsule's Console and right column buttons (`editor`: the middle, as
+//!   the ☰ menu's Show editor);
+//! - `drag left|right|console BY`: a line dragged BY points (right and
+//!   down positive); past half its narrowest a column hides;
+//! - `fill left|editor|console|right|none`: that pane fills the window
+//!   below the title bar (`none`: the others come back), as a double-click
+//!   on its top row does;
+//! - `tab NAME`: a pane's tab (files, variables, git, kernels, packages on
+//!   the left; ai, plots, viewer, help on the right; console, terminal,
+//!   jobs under the editor);
 //! - `menu`: the title bar's menu, opened or closed;
 //! - `device-menu`: the device capsule's menu, opened or closed;
 //!   `device-menu cpu|mem|gpu|disk`: a resource's details under the
@@ -398,38 +404,34 @@ async fn run(dir: &std::path::Path, line: &str) {
             .set(arg.parse::<usize>().unwrap_or(1).saturating_sub(1)),
         "hand" => wb().preview.hand.update(|h| *h = !*h),
         "save" => wb().save(),
-        "pane" => {
-            use crate::layout::Panel;
-            let mut parts = arg.split_whitespace();
-            let panel = match parts.next().unwrap_or("") {
-                "left-top" => Panel::LeftTop,
-                "left-bottom" => Panel::LeftBottom,
-                "editor" => Panel::Editor,
-                "console" => Panel::Console,
-                _ => Panel::Agents,
-            };
-            match parts.next().unwrap_or("") {
-                "collapse" => wb().layout.toggle(panel, false),
-                "fill" => wb().layout.toggle(panel, true),
-                _ => wb().layout.maximize(panel),
-            }
-        }
+        "fold" => wb().layout.fold_console(),
         "column" => {
             use crate::layout::Panel;
-            let panel = match arg.as_str() {
-                "files" => Panel::LeftTop,
-                "editor" => Panel::Editor,
-                _ => Panel::Agents,
-            };
-            wb().layout.toggle_column(panel);
+            let l = wb().layout;
+            match arg.as_str() {
+                "files" | "left" => l.toggle_column(Panel::Left),
+                "editor" => l.toggle_column(Panel::Editor),
+                "console" => crate::window::toggle_console(l),
+                _ => l.toggle_column(Panel::Right),
+            }
+        }
+        "fill" => {
+            use crate::layout::Panel;
+            let l = wb().layout;
+            match arg.as_str() {
+                "left" | "files" => l.fill(Panel::Left),
+                "editor" => l.fill(Panel::Editor),
+                "console" => l.fill(Panel::Console),
+                "right" | "agents" => l.fill(Panel::Right),
+                _ => l.unfill(),
+            }
         }
         "drag" => {
             use crate::layout::Split;
             let mut parts = arg.split_whitespace();
             let split = match parts.next().unwrap_or("") {
-                "files" => Split::Files,
-                "agents" => Split::Agents,
-                "variables" => Split::Variables,
+                "left" | "files" => Split::Left,
+                "right" | "agents" => Split::Right,
                 _ => Split::Console,
             };
             let by: f32 = parts.next().and_then(|b| b.parse().ok()).unwrap_or(0.0);
@@ -438,17 +440,18 @@ async fn run(dir: &std::path::Path, line: &str) {
             wb().layout.drag_end();
         }
         "tab" => {
-            use crate::layout::{BottomTab, ConsoleTab, TopTab};
+            use crate::layout::{ConsoleTab, LeftTab, RightTab};
             let l = wb().layout;
             match arg.as_str() {
-                "variables" => l.top_tab.set(TopTab::Variables),
-                "kernels" => l.top_tab.set(TopTab::Kernels),
-                "help" => l.top_tab.set(TopTab::Help),
-                "packages" => l.top_tab.set(TopTab::Packages),
-                "files" => l.bottom_tab.set(BottomTab::Files),
-                "git" => l.bottom_tab.set(BottomTab::Git),
-                "plots" => l.bottom_tab.set(BottomTab::Plots),
-                "viewer" => l.bottom_tab.set(BottomTab::Viewer),
+                "files" => l.pick(LeftTab::Files),
+                "variables" => l.pick(LeftTab::Variables),
+                "git" => l.pick(LeftTab::Git),
+                "kernels" => l.pick(LeftTab::Kernels),
+                "packages" => l.pick(LeftTab::Packages),
+                "ai" => l.pick(RightTab::Ai),
+                "plots" => l.pick(RightTab::Plots),
+                "viewer" => l.pick(RightTab::Viewer),
+                "help" => l.pick(RightTab::Help),
                 "console" => l.console_tab.set(ConsoleTab::Console),
                 "terminal" => l.console_tab.set(ConsoleTab::Terminal),
                 _ => l.console_tab.set(ConsoleTab::Jobs),

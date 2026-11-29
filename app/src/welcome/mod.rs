@@ -1469,7 +1469,7 @@ fn sidebar_rows(w: &Welcome) -> View {
             "Start an Analysis",
             &[Page::Explore],
         ))
-        .child(page_row(w, Page::Ready, "package", "R and Python", &[]))
+        .child(page_row(w, Page::Ready, "languages", "R and Python", &[]))
         .child(sidebar_heading("Devices").mt(px(look::GAP_12)));
     let machines = w.machines.get();
     for device in w.hosts() {
@@ -1551,7 +1551,7 @@ fn sidebar_rows(w: &Welcome) -> View {
     .child(page_row(
         w,
         Page::Resources,
-        "cpu",
+        "resources",
         "Resources and Storage",
         &[Page::Footprint],
     ))
@@ -1599,8 +1599,8 @@ pub fn brand_icon() -> String {
 // ---- Title strip ---------------------------------------------------------
 
 /// The title strip floating over both columns: the window drags by it,
-/// and the theme switch sits at its right. Over the page it wears the
-/// floating bars' 82% backdrop.
+/// and the theme switch sits at its right. Over the page it is solid, as
+/// pane bars are (Juanjose after stage 3, question 380).
 fn title_strip(w: &Welcome) -> View {
     let p = wp();
     let tick = w.tick;
@@ -1618,7 +1618,7 @@ fn title_strip(w: &Welcome) -> View {
                 .bottom(px(0.0))
                 .left(px(SIDEBAR_WIDTH))
                 .right(px(0.0))
-                .bg(p.bg.map(|c| c.alpha(look::BAR_ALPHA))),
+                .bg(p.bg),
         )
         .child(view().absolute().inset_0().window_drag(true))
         .child(

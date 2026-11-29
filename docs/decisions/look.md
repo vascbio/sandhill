@@ -15,14 +15,20 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
 
 ## Glass, colours and tabs
 - Look (Juanjose, 2026-11-05): the window is frosted glass (the system blurs
-  what is behind it) with the panes floating on it, as in Xcode 27. The
-  editor is solid; the side panels and the Console, Terminal and Jobs under
-  the editor are translucent. Pane tab bars and tool rows float over their
-  scrolling content at 82% opacity, so it shows faintly beneath (Juanjose,
-  2026-11-11); GPUI has no per-element blur. Terminals, Plots, Viewer and
-  code editors keep stacked headers (Juanjose kept this on 2026-11-13: Kit's
-  Editor resets its own padding every frame, so a floating header would
-  cover the first line). Notebook cells hide line numbers;
+  what is behind it). Since Juanjose's design for the window (2026-11-28,
+  `docs/design/xcode-layout-plan.md`; replacing the panes floating on the
+  glass of 2026-11-05, kept on 2026-11-26, and question 321's floating
+  sidebar) nothing floats: the project window's columns meet edge to edge,
+  split by thin lines, and take Welcome's look (Juanjose after stage 2,
+  2026-11-28): the left column is the window's glass with a line at its
+  right, as Welcome's sidebar; the middle (the editor and the Console) and
+  the right column are the window's solid surface, as Welcome's page.
+  Pane bars are solid (Juanjose, 2026-11-29, question 380, replacing the
+  bars and tool rows floating over their content at 82% opacity of
+  2026-11-11): every bar stands above its content, never over it; on the
+  solid surface a bar is that surface, and the left column's bars keep its
+  glass, with their lists below them; the notebook's bar and Welcome's
+  title strip are solid too (question 389). Notebook cells hide line numbers;
   scripts and Quarto Source view keep them.
   Sandhill's theme supplies neutral surfaces, semantic status, chart and
   terminal ANSI colours (the values of Kit's Default Light/Dark, kept
@@ -40,10 +46,18 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   the same brand palette; do not tint all surfaces blue or cream.
   Tabs and capsules (Juanjose, 2026-11-14): one shape, fully round. Pane tabs are
   pills `look::tab_h()` high in a `look::tab_track()` track, title-bar
-  capsules `look::control_card()` (19, 23 and 25 at the default size;
+  capsules `look::control_card()` until 2026-11-28 (19, 23 and 25 at the default size;
   Juanjose, 2026-11-26, the Text design); their text is the label size. Tracks and capsules
   are a faint neutral wash with no edge, and only the picked tab is raised
   (white in light mode, text colour at 20% in dark, soft shadow, no edge).
+  Since Juanjose's design for the window (2026-11-28) the Console's header
+  keeps these text tabs, and the side columns have icon tabs instead,
+  grouped tightly at the column's top; the picked one is raised the same
+  way, its icon in the text colour (the accent is never an icon's colour;
+  his picture's blue icon isn't followed). The title bar's capsules and
+  file tabs are a fifth taller than a control, 30 points at the default
+  size (`look::title_capsule()`; Juanjose after stage 2, 2026-11-28, and
+  question 388).
   A selected row in a list (Welcome's sidebar, a guided step) is raised
   the same way, a touch quieter in dark (12%; `look::selected()`, Juanjose,
   2026-11-26, question 7). A page's group of rows (Welcome's lists and
@@ -61,7 +75,7 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   2026-11-26).
   Consistency (Juanjose, 2026-11-15; `docs/design/ui-consistency-plan.md`,
   approved, done pane by pane): every pane's bar has the same backdrop
-  whether it floats or is stacked, tabs share one padding
+  (none floats since 2026-11-29, question 380), tabs share one padding
   (`look::TAB_PAD`), bar icons sit edge to edge, and kernel pickers are
   round capsules with the neutral wash, no edge. Labels use the label size
   (13 at the default); secondary text and captions the small size (12)
@@ -150,11 +164,23 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (2026-11-26, step 27 of the plan): stop is a filled square; the Data
   Explorer opens a new window with `window.pop-out` and shows columns with
   `column.select`, and its statistics chevron turns down when open;
-  Usage is a gauge, the daemon's log a page with lines, Manage Resources
-  `cpu`, shutting down a kernel `power`; next and previous match are
+  Usage is a gauge, the daemon's log a page with lines, shutting down a
+  kernel `power`; next and previous match are
   arrows down and up; a result is `step.done` or `step.failed` (`check`
   only for a picked item); this Mac is the monitor on a stand everywhere;
-  R and Python is `package`; a favourite's star fills. The old pane-height
+  a favourite's star fills. The project window's icon tabs (Juanjose's
+  design, 2026-11-28): Files `folder`, Variables the list (`outline`), Git
+  the branch (`git.branch`), Kernels the chip (`cpu`), Packages the box
+  (`package`), the AI `chat`, Plots Lucide's chart (`chart`, new to the
+  set), the Viewer the eye (`viewer`) and Help `help`. His picture's chip, box and eye stay on those tabs
+  (Juanjose after stage 1, question 355), so what else they meant got
+  drawings of their own: Manage Resources and Storage a monitor with a
+  cog (`resources`), R and Python building blocks (`languages`; both
+  were `cpu` and `package` from 2026-11-26), Codex's Read Only mode an
+  open book (`read.only`) and the folder chooser's hidden files a folder
+  with a dot (`files.hidden`); the crossed-out eye went. The chip also
+  stays for CPU in the resource lists (Juanjose, 2026-11-29, question
+  381). The old pane-height
   drawings and sidebar toggles are retired. File pictures in tabs and
   project capsules sit `icon_gap()` from their names (step 28). Remove Atom Material entirely. File and folder icons keep Gruvbox's
   shapes; their colour says their family (Juanjose, 2026-11-26): code and
@@ -207,7 +233,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   and box split in two, a down arrow, a gauge, a page with lines, the title
   bar's three layout toggles and their "on" versions, and a filled stop as
   `stop.filled`); the app takes them up, and retires the icons they
-  replace, in the plan's later steps.
+  replace, in the plan's later steps. Since Juanjose's design for the
+  window (2026-11-28) the app no longer uses the pane buttons' drawings or
+  the middle column's toggle, and the Console's toggle joins the family:
+  the window in three columns with the Console's place under the middle,
+  filled while it shows (`layout.bottom`; question 388).
   Vendor pinned sources with upstream licenses and notices. Keep Sandhill's
   crane: navy `#142844` with the palette's teal feather and red crown on
   neutral white `#F5F5F7`, no cream (Juanjose, 2026-11-14). The Dock icon
@@ -269,7 +299,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
 - Motion (Juanjose, 2026-11-26, question 5; `look::motion`, one helper):
   small and quick, about 0.2 s on one soft spring with no bounce. One
   raised pill behind a strip's tabs slides to the picked tab (the pane
-  strips and the title bar's file tabs); Sandhill's menus and popups
+  strips and the title bar's file tabs; one raised square behind the side
+  columns' icon tabs since 2026-11-28); Sandhill's menus and popups
   open with a short fade and a grow from 96% (the @ and # list, the
   completion list, the signature hint and the hover box, which follow
   typing or the pointer, don't move); cards fade and rise 4 points;

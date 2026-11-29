@@ -20,7 +20,7 @@ use super::{
 };
 use crate::guide::figures;
 use crate::icons::icon;
-use crate::layout::{BottomTab, Panel};
+use crate::layout::RightTab;
 use crate::look::{self, Palette};
 use crate::quick::pathways::enrich_runs;
 use crate::quick::single_cell::{self as sc, ScGuide};
@@ -453,24 +453,12 @@ impl Workbench {
             format!("{}/{rel}", project.trim_end_matches('/')),
             name,
         );
-        let l = self.layout;
-        batch(|| {
-            l.show_files.set(true);
-            l.maximized.set(None);
-            l.reveal(Panel::LeftBottom);
-            l.bottom_tab.set(BottomTab::Viewer);
-        });
+        self.layout.open(RightTab::Viewer);
     }
 
-    /// Shows the Plots pane: the left column, its lower pane opened.
+    /// Shows the Plots pane: the right column, its Plots tab picked.
     pub fn guide_show_plots(&self) {
-        let l = self.layout;
-        batch(|| {
-            l.show_files.set(true);
-            l.maximized.set(None);
-            l.reveal(Panel::LeftBottom);
-            l.bottom_tab.set(BottomTab::Plots);
-        });
+        self.layout.open(RightTab::Plots);
     }
 
     /// A table a step made, shown in the data explorer.

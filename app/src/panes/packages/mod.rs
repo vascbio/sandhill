@@ -29,7 +29,7 @@ use sandhill_proto::{
 };
 
 use crate::icons::icon;
-use crate::layout::{Panel, TopTab};
+use crate::layout::{LeftTab, RightTab};
 use crate::look::{self, Off as _, palette};
 use crate::welcome::install_confirm::{self as review, Actions, Choice, Review};
 use crate::welcome::install_job::{self, Job};
@@ -357,7 +357,7 @@ pub fn package_topic(pkg: &Package, language: &str) -> HelpTopic {
 /// the Packages pane asks it, to be pointed at Help's own call once it
 /// lands. Until then it picks the Help tab and says what was asked.
 pub fn open_help(wb: &Workbench, topic: HelpTopic) {
-    wb.layout.top_tab.set(TopTab::Help);
+    wb.layout.pick(RightTab::Help);
     let what = match (&topic.package, topic.topic.is_empty()) {
         (Some(package), true) => format!("the {package} package"),
         _ => topic.topic.clone(),
@@ -994,9 +994,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
     let l = wb.layout;
     effect(move || {
         let current = wb_follow.bottom.console.current_session();
-        let shown = l.top_tab.get() == TopTab::Packages
-            && l.visible(Panel::LeftTop)
-            && !l.collapsed(Panel::LeftTop);
+        let shown = l.showing(LeftTab::Packages);
         let stale = follow.stale.get();
         let loading = follow.loading.get();
         untracked(|| {
@@ -1050,30 +1048,34 @@ pub fn pane(wb: &Workbench) -> AnyElement {
         .flex_1()
         .min_h(px(0.0))
         .relative()
+        // The list starts below the filter row rather than under it (pane
+        // bars are solid; Juanjose after stage 3, question 380).
         .child(
-            scroll().flex_1().child(
-                view()
-                    .pt(px(look::strip() + filter_height()))
-                    .pb(px(look::PANE_PAD_Y))
-                    .child(when(
-                        move || installing.get() && listed.with(Option::is_some),
-                        move || install_box(&i_wb, &i_pk),
-                    ))
-                    .child(dynamic(move || {
-                        r_pk.review
-                            .with(|r| r.as_ref().is_some_and(|r| r.row.is_none()))
-                            .then(|| review_card(&r_wb))
-                            .flatten()
-                    }))
-                    .child(dynamic(move || job_line(&j_wb, &j_pk)))
-                    .child(dynamic(move || updates_bar(&u_wb, &u_pk)))
-                    .child(dynamic(move || list(&b_wb, &b_pk))),
-            ),
+            scroll()
+                .flex_1()
+                .mt(px(bar_over() + filter_height()))
+                .child(
+                    view()
+                        .pb(px(look::PANE_PAD_Y))
+                        .child(when(
+                            move || installing.get() && listed.with(Option::is_some),
+                            move || install_box(&i_wb, &i_pk),
+                        ))
+                        .child(dynamic(move || {
+                            r_pk.review
+                                .with(|r| r.as_ref().is_some_and(|r| r.row.is_none()))
+                                .then(|| review_card(&r_wb))
+                                .flatten()
+                        }))
+                        .child(dynamic(move || job_line(&j_wb, &j_pk)))
+                        .child(dynamic(move || updates_bar(&u_wb, &u_pk)))
+                        .child(dynamic(move || list(&b_wb, &b_pk))),
+                ),
         )
         .child(
             filter_bar
                 .absolute()
-                .top(move || px(look::strip()))
+                .top(move || px(bar_over()))
                 .left(px(0.0))
                 .right(px(0.0))
                 .bg(look::bar_bg(false)),
@@ -1547,6 +1549,12 @@ pub(crate) fn checks(
         _ => return None,
     };
     Some(result)
+}
+
+/// What floats over this pane: its column's icon tabs (and the row naming
+/// it, when it has tools).
+fn bar_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Packages))
 }
 
 #[cfg(test)]

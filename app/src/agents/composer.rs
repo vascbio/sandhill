@@ -460,7 +460,7 @@ const CODEX_MODES: [Mode; 5] = [
     m(
         "readonly",
         "Read Only",
-        "context.show",
+        "read.only",
         "Reads the project. Asks before editing files or using the internet.",
     ),
     m(

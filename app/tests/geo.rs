@@ -197,7 +197,6 @@ fn a_geo_study_becomes_a_guided_analysis() {
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::remove_var("SANDHILL_APPEARANCE");
-        std::env::set_var("SANDHILL_MAIN_NORMAL", "1");
     }
     sandhill::init().unwrap();
 

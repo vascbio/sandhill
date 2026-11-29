@@ -38,7 +38,10 @@ where
 {
     let mut config = EngineConfig::new(Root::of::<C>());
     config.environment.os = Os::MacOs;
-    config.viewport = size(px(1650.0), px(962.0));
+    // A 27-inch display's screen: the main window opens at two thirds of
+    // it (1707 × 960), its right column 512 wide, where the model pill
+    // shows the model's name and level.
+    config.viewport = size(px(2560.0), px(1440.0));
     config
 }
 
@@ -462,6 +465,12 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .unwrap();
     app.wait_for_within("id:agent-steps >> text:Waiting for you", wait)
         .unwrap();
+    // While it waits, another tab of the right column shows a dot on the AI
+    // tab (Juanjose's design for the window, 2026-11-28).
+    app.press("id:tab-plots").unwrap();
+    app.wait_for_within("id:ai-dot", wait).unwrap();
+    app.press("id:tab-ai").unwrap();
+    app.wait_for_gone("id:ai-dot", wait).unwrap();
     assert!(
         app.screen()
             .matches("id:agent-work >> text:/^Working for /")

@@ -39,12 +39,13 @@ pub struct Guide {
     pub guided: Signal<bool>,
     /// The panes as last saved for this project, once opened.
     pub panes_saved: Signal<Option<layout::Panes>>,
-    /// A guided project opened for the first time keeps the AI pane hidden
-    /// until its helper is ready, unless the pane is shown or hidden by
-    /// hand first.
+    /// A guided project opened for the first time keeps the right column
+    /// on Plots until an AI helper is ready, then on the AI, unless another
+    /// tab is picked or the column hidden first (Juanjose, 2026-11-29,
+    /// questions 390 and 394).
     pub agents_follow_ready: Signal<bool>,
-    /// What the AI pane was last set to while following, so a change by
-    /// hand can be told apart.
+    /// Whether the AI tab was last put in front while following (else
+    /// Plots), so a change by hand can be told apart.
     pub agents_expected: Signal<Option<bool>>,
     pub figures: figures::Figures,
     /// Where a guided analysis's linked inputs are, and Locate.
@@ -192,24 +193,27 @@ impl Workbench {
                 set_wb.update_quick(|q| q.ai_ready = ready);
             }
         });
-        // The AI pane follows the helper while it should.
+        // The right column's tab follows the helper while it should: the
+        // AI once one is signed in, else Plots.
         let l = self.layout;
         let follow_wb = self.clone();
         let follows = computed(move || follow_wb.quick.with(|q| q.as_ref().map(|q| q.ai_ready)));
         effect(move || {
             if let Some(ready) = follows.get()
                 && g.agents_follow_ready.get_untracked()
-                && l.show_agents.get_untracked() != ready
+                && l.right_tab.get_untracked() != layout::guided_tab(ready)
             {
                 g.agents_expected.set(Some(ready));
-                l.show_agents.set(ready);
+                l.right_tab.set(layout::guided_tab(ready));
             }
         });
-        // Shown or hidden by hand: it stops following.
+        // Another tab picked, or the column hidden: it stops following.
         effect(move || {
-            let shown = l.show_agents.get();
+            let tab = l.right_tab.get();
+            let shown = l.show_right.get();
             if g.agents_follow_ready.get_untracked()
-                && g.agents_expected.get_untracked() != Some(shown)
+                && (!shown
+                    || g.agents_expected.get_untracked().map(layout::guided_tab) != Some(tab))
             {
                 g.agents_follow_ready.set(false);
             }
@@ -230,7 +234,7 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
         let on = picked && wb.guide_active();
         let lead = icon("skill", look::icon, if on { p.text } else { p.muted }).into_element();
         let t = if picked {
-            look::tab_with_icon("Guide", on, Some(lead))
+            look::tab_with_icon("Guide", on, Some(lead)).h(move || px(look::title_tab_h()))
         } else {
             view().flex_row().items_center().px(px(5.0)).child(lead)
         };
@@ -239,7 +243,9 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
             view()
                 .flex_row()
                 .items_center()
-                .child(look::capsule_divider())
+                // Inside another project's capsule, set apart by a divider;
+                // the project in front's tabs stand on their own.
+                .child((!picked).then(look::capsule_divider))
                 .child(
                     t.test_id("guide-tab")
                         .cursor_pointer()
@@ -441,9 +447,14 @@ fn header(wb: &Workbench) -> View {
                 ),
         );
     }
-    crate::window::strip_row(true)
-        .pl(px(look::PANE_PAD_X))
+    // Its header row takes the editor's bar's place (Juanjose's design for
+    // the window, 2026-11-28).
+    crate::window::editor_bar_row()
         .test_id("guide-header")
+        .on_press(crate::window::fills_on_double_click(
+            wb.layout,
+            crate::layout::Panel::Editor,
+        ))
         .child(
             text(facts)
                 .text_size(move || px(look::small()))
@@ -460,7 +471,6 @@ fn header(wb: &Workbench) -> View {
                 .flex_shrink(1.0)
                 .child(chips),
         )
-        .child(crate::window::panel_buttons(wb, Panel::Editor))
 }
 
 /// An explored table's header: "Explore a table · 2 files" and the files

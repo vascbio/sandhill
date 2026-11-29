@@ -9,8 +9,10 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `layout.left.on` | i-sbl | `sandhill/icons/layout-left-on.svg` | The left panes' column filled while they show. |
 | `layout.middle` |  | `sandhill/icons/layout-columns.svg` | The title bar's middle-column toggle: the same window. |
 | `layout.middle.on` |  | `sandhill/icons/layout-middle-on.svg` | The middle column filled while it shows. |
-| `layout.right` |  | `sandhill/icons/layout-columns.svg` | The title bar's AI pane toggle: the same window. |
-| `layout.right.on` |  | `sandhill/icons/layout-right-on.svg` | The AI pane's column filled while it shows. |
+| `layout.right` |  | `sandhill/icons/layout-columns.svg` | The title bar's right column toggle: the same window. |
+| `layout.right.on` |  | `sandhill/icons/layout-right-on.svg` | The right column filled while it shows. |
+| `layout.bottom` |  | `sandhill/icons/layout-console.svg` | The title bar's Console toggle: the same window with the Console's place under the middle column (Juanjose's design for the window, 2026-11-28). |
+| `layout.bottom.on` |  | `sandhill/icons/layout-console-on.svg` | The Console's place filled while it shows. |
 | `pane.maximize` |  | `lucide/icons/maximize.svg` | Corners out: the pane fills the window (Juanjose, 2026-11-13). |
 | `pane.restore` |  | `lucide/icons/minimize.svg` | Corners in: back from filling the window. |
 | `welcome` |  | `lucide/icons/house.svg` |  |
@@ -54,6 +56,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `file.new` | i-filenew | `lucide/icons/file-plus.svg` |  |
 | `doc.log` |  | `lucide/icons/file-text.svg` | A page with lines: the background program's log (Juanjose, 2026-11-26). |
 | `folder.new` | i-foldernew | `lucide/icons/folder-plus.svg` |  |
+| `files.hidden` |  | `lucide/icons/folder-dot.svg` |  |
 | `files` | i-files | `lucide/icons/files.svg` |  |
 | `refresh` | i-restart | `lucide/icons/refresh-cw.svg` |  |
 | `filter` | i-filter | `lucide/icons/funnel.svg` |  |
@@ -65,6 +68,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `upload` | i-upload | `lucide/icons/upload.svg` |  |
 | `delete` | i-trash | `lucide/icons/trash.svg` |  |
 | `package` | i-pkg | `lucide/icons/package.svg` |  |
+| `languages` |  | `lucide/icons/blocks.svg` |  |
 | `link` | i-lockk | `lucide/icons/link.svg` |  |
 | `lock` | i-lock | `lucide/icons/lock-keyhole.svg` |  |
 | `star` | i-star | `lucide/icons/star.svg` |  |
@@ -86,11 +90,13 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `terminal` | i-term | `lucide/icons/square-terminal.svg` |  |
 | `sessions` | i-sessions | `lucide/icons/square-stack.svg` | Stacked contexts represent the collection of sessions rather than a specific terminal instance. |
 | `cpu` | i-chip | `lucide/icons/cpu.svg` |  |
+| `resources` |  | `lucide/icons/monitor-cog.svg` |  |
 | `memory` | i-mem | `lucide/icons/memory-stick.svg` |  |
 | `gpu` | i-gpu | `lucide/icons/gpu.svg` |  |
 | `disk` | i-disk | `lucide/icons/hard-drive.svg` |  |
 | `previous` | i-left | `lucide/icons/arrow-left.svg` |  |
 | `next` | i-rt | `lucide/icons/arrow-right.svg` |  |
+| `chart` |  | `lucide/icons/chart-line.svg` |  |
 | `zoom` | i-zoom | `lucide/icons/zoom-in.svg` |  |
 | `help` | i-help | `lucide/icons/circle-question-mark.svg` |  |
 | `git` | i-git | `lucide/icons/git-graph.svg` | Generic commit graph represents Git controls, not the Git brand logo. |
@@ -105,8 +111,8 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `agent` | i-agent | `lucide/icons/bot.svg` | Generic robot represents an agent without implying any AI vendor identity. |
 | `history` | i-clock | `lucide/icons/rotate-ccw-clock.svg` |  |
 | `usage` |  | `lucide/icons/gauge.svg` | A gauge: Welcome's Usage (Juanjose, 2026-11-26). |
-| `context.show` | i-eye | `lucide/icons/eye.svg` |  |
-| `context.hide` | i-eyeoff | `lucide/icons/eye-off.svg` |  |
+| `viewer` | i-eye | `lucide/icons/eye.svg` |  |
+| `read.only` |  | `lucide/icons/book-open.svg` |  |
 | `attach` | i-clip | `lucide/icons/paperclip.svg` |  |
 | `send` | i-send | `lucide/icons/send.svg` |  |
 | `ask` | i-hand | `lucide/icons/hand.svg` |  |

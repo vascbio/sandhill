@@ -321,8 +321,8 @@ fn state(wb: &Workbench) -> String {
     let l = wb.layout;
     let panes = format!(
         "files {} agents {} middle {:?}",
-        l.show_files.get_untracked(),
-        l.show_agents.get_untracked(),
+        l.show_left.get_untracked(),
+        l.show_right.get_untracked(),
         l.middle_vertical.get_untracked()
     );
     let steps = wb

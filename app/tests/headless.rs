@@ -246,11 +246,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .iter()
         .filter(|t| **t == "second.ipynb")
         .count();
-    // The tree's row, the title bar's tab, and the AI pane's "Look over
-    // second.ipynb for problems" starter (as today's app).
+    // The tree's row, the title bar's tab, the editor bar's path and the
+    // AI pane's "Look over second.ipynb for problems" starter.
     assert_eq!(
-        tabs, 3,
-        "the tree's row, the title bar's tab and the AI pane's starter"
+        tabs, 4,
+        "the tree's row, the title bar's tab, the bar's path and the AI pane's starter"
     );
 
     // Back to the first: its kernel is still its own, with `x`, and its
@@ -374,15 +374,15 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         "Open “table.xlsx” with its default app?"
     );
 
-    // The panes: a gap dragged, a pane collapsed, maximized and hidden, and
+    // The panes: a line dragged, a pane collapsed, maximized and hidden, and
     // each brought back.
     let gap_x = |screen: &nsh_testing::Screen| {
         screen
             .layout_nodes()
             .iter()
-            .find(|n| n.test_id.as_deref() == Some("split-files"))
+            .find(|n| n.test_id.as_deref() == Some("split-left"))
             .map(|n| n.bounds.origin.x.0)
-            .expect("the gap after the left panes")
+            .expect("the line after the left column")
     };
     let before = gap_x(app.screen());
     app.drag(
@@ -397,65 +397,44 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     .unwrap();
     let console = "id:console-input";
     app.wait_for_within(console, long).unwrap();
-    // The size buttons always show (Juanjose, 2026-11-26, after trying them
-    // hidden until reached): on every bar, wherever the pointer is, and
-    // while their pane is collapsed, filled or maximized.
-    let shown = |screen: &nsh_testing::Screen, panel: &str| {
-        screen
-            .view_style(&format!("id:panel-buttons-{panel}"))
-            .unwrap()
-            .is_some_and(|style| style.effective_opacity > 0.99)
-    };
-    let all = ["left-top", "left-bottom", "editor", "console", "agents"];
-    app.hover("id:tab-files").unwrap();
-    app.wait_until("every bar's buttons show", long, |s| {
-        all.iter().all(|p| shown(s, p))
-    })
-    .unwrap();
-    app.hover("id:console-input").unwrap();
-    app.wait(Duration::from_millis(300)).unwrap();
-    assert!(
-        all.iter().all(|p| shown(app.screen(), p)),
-        "and stay with the pointer elsewhere"
-    );
-    app.press("id:panel-console-false").unwrap();
+    // No pane has size buttons (Juanjose's design for the window,
+    // 2026-11-28): the Console's fold button folds the Console, Terminal and
+    // Jobs to their header and opens them again, and a tab picked in the
+    // folded header opens it too.
+    assert!(!app.screen().matches("id:maximize-editor").unwrap());
+    assert!(!app.screen().matches("id:panel-buttons-console").unwrap());
+    app.press("id:console-fold").unwrap();
     app.wait_for_gone(console, long).unwrap();
-    app.wait_until(
-        "the collapsed Console and filled editor keep theirs",
-        long,
-        |s| shown(s, "console") && shown(s, "editor") && shown(s, "left-top"),
-    )
-    .unwrap();
-    app.press("id:panel-console-false").unwrap();
+    app.wait_for_within("id:console-head >> id:tab-console", long)
+        .unwrap();
+    app.press("id:tab-console").unwrap();
     app.wait_for_within(console, long).unwrap();
-    app.press("id:maximize-editor").unwrap();
-    app.wait_for_gone("text:Variables", long).unwrap();
-    assert!(
-        shown(app.screen(), "editor"),
-        "a maximized pane keeps its buttons"
-    );
-    app.press("id:maximize-editor").unwrap();
-    app.wait_for_within("text:Variables", long).unwrap();
-    // The title bar's right end: six buttons in three groups set apart by
-    // space (10 between groups, 2 within one), no theme button; the theme
-    // is in the menu (Juanjose, 2026-11-26, question 16).
+    app.press("id:console-fold").unwrap();
+    app.wait_for_gone(console, long).unwrap();
+    app.press("id:console-fold").unwrap();
+    app.wait_for_within(console, long).unwrap();
+    // The title bar's right end: Home, the Console's and the right
+    // column's buttons in one capsule, then search and menu, three groups
+    // set apart by space (10 between groups, 2 within one), no theme
+    // button; the theme is in the menu (Juanjose, 2026-11-26, question 16;
+    // his design for the window, 2026-11-28).
     assert!(!app.screen().matches("id:theme").unwrap());
+    assert!(!app.screen().matches("id:toggle-editor").unwrap());
     let x = |screen: &nsh_testing::Screen, id: &str| {
         let b = screen.layout(&format!("id:{id}")).unwrap().unwrap().bounds;
         (b.origin.x.0, b.origin.x.0 + b.size.width.0)
     };
     let s = app.screen();
     let gaps: Vec<f32> = [
-        ("welcome", "toggle-files"),
-        ("toggle-files", "toggle-editor"),
-        ("toggle-editor", "toggle-agents"),
-        ("toggle-agents", "palette"),
+        ("welcome", "layout-capsule"),
+        ("toggle-console", "toggle-right"),
+        ("layout-capsule", "palette"),
         ("palette", "main-menu"),
     ]
     .iter()
     .map(|(a, b)| x(s, b).0 - x(s, a).1)
     .collect();
-    assert_eq!(gaps, [10.0, 2.0, 2.0, 10.0, 2.0], "{gaps:?}");
+    assert_eq!(gaps, [10.0, 2.0, 10.0, 2.0], "{gaps:?}");
     app.press("id:main-menu").unwrap();
     app.press("id:mm-appearance").unwrap();
     app.press("id:mm-appearance-dark").unwrap();
@@ -472,21 +451,18 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             .is_ok_and(|t| !t.contains("\"appearance\":\"dark\""))
     })
     .unwrap();
-    // Escape gives a maximized pane back too.
-    app.press("id:maximize-editor").unwrap();
-    app.wait_for_gone("text:Variables", long).unwrap();
-    app.press_key("escape").unwrap();
-    app.wait_for_within("text:Variables", long).unwrap();
-    // Opening a document shows the hidden middle column again.
-    app.press("id:toggle-editor").unwrap();
+    // Opening a document shows the middle column again, hidden from the
+    // ☰ menu (its title bar button went with the design for the window).
+    app.press("id:main-menu").unwrap();
+    app.press("id:mm-middle").unwrap();
     app.wait_for_gone(console, long).unwrap();
     app.press("id:file-run.sh").unwrap();
     app.wait_for_within(console, long).unwrap();
     let agents = "id:agent-model";
     app.wait_for_within(agents, long).unwrap();
-    app.press("id:toggle-agents").unwrap();
+    app.press("id:toggle-right").unwrap();
     app.wait_for_gone(agents, long).unwrap();
-    app.press("id:toggle-agents").unwrap();
+    app.press("id:toggle-right").unwrap();
     app.wait_for_within(agents, long).unwrap();
     // The bottom tabs keep one Console per kernel and let both shells and
     // background jobs use the same project connection.
@@ -687,6 +663,19 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.press("text:Clear all").unwrap();
         app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
             .unwrap();
+        // The tables' tab row is the middle's first row while tables are
+        // open, in line with the side columns' icon tabs (Juanjose's design
+        // for the window, 2026-11-28).
+        {
+            let s = app.screen();
+            let row = s.layout("id:data-tabs").unwrap().unwrap().bounds;
+            let tabs = s.layout("id:left-tabs").unwrap().unwrap().bounds;
+            assert_eq!(
+                (row.origin.y.0, row.size.height.0),
+                (tabs.origin.y.0, tabs.size.height.0),
+                "{row:?} {tabs:?}"
+            );
+        }
         app.wheel("id:data-grid", point(px(0.0), px(880_000.0)))
             .unwrap();
         app.wait_until("a far-off row was fetched", long, |screen| {
@@ -740,6 +729,38 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     })
     .unwrap();
     app.press("id:plot-zoom-close").unwrap();
+    // Plots is one list that scrolls: a new plot goes below the others, on
+    // a card of its own, with no thumbnails (Juanjose, 2026-11-28).
+    let mut second = resvg::tiny_skia::Pixmap::new(120, 80).unwrap();
+    second.fill(resvg::tiny_skia::Color::WHITE);
+    let second = base64::engine::general_purpose::STANDARD.encode(second.encode_png().unwrap());
+    app.type_text(
+        "id:console-input",
+        &format!("display(Image(data=base64.b64decode('{second}'), retina=True))"),
+    )
+    .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait(Duration::from_millis(1500)).unwrap();
+    app.press("id:console-plot-options").unwrap();
+    app.choose_menu_item("Send all plots to Plots").unwrap();
+    app.wait_for_within("id:plot-card-1", long).unwrap();
+    {
+        let s = app.screen();
+        let first = s.layout("id:plot-card-0").unwrap().unwrap().bounds;
+        let newest = s.layout("id:plot-card-1").unwrap().unwrap().bounds;
+        assert!(newest.origin.y.0 > first.origin.y.0, "{first:?} {newest:?}");
+        assert!(!s.matches("id:plot-history").unwrap(), "no thumbnails");
+        assert!(s.matches("id:plot-card-1 >> id:plot-export").unwrap());
+    }
+    // The list scrolls to the newest plot: all of its card shows.
+    app.wait_until("the newest plot in view", long, |s| {
+        let list = s.layout("id:plot-list").ok().flatten().map(|n| n.bounds);
+        let card = s.layout("id:plot-card-1").ok().flatten().map(|n| n.bounds);
+        matches!((list, card), (Some(l), Some(c))
+            if c.origin.y.0 >= l.origin.y.0 - 1.0
+                && c.origin.y.0 + c.size.height.0 <= l.origin.y.0 + l.size.height.0 + 1.0)
+    })
+    .unwrap();
 
     app.press("id:tab-terminal").unwrap();
     app.wait_for_within("id:terminal-grid", long).unwrap();
@@ -764,8 +785,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
 
     app.press("id:tab-files").unwrap();
     app.press("id:file-run.sh").unwrap();
-    app.wait_for_within("id:run-as-job", long).unwrap();
-    app.press("id:run-as-job").unwrap();
+    // Run as job waits under the editor bar's ⋯ (the drawings have no place
+    // for it in the bar).
+    app.wait_for_within("id:jump-more", long).unwrap();
+    app.press("id:jump-more").unwrap();
+    app.choose_menu_item("Run as job").unwrap();
     app.wait_until("the saved script ran as a job", long, |_| {
         std::fs::read_to_string(project.join("job-result.txt"))
             .is_ok_and(|text| text.trim() == "from a saved script")
