@@ -1374,3 +1374,7 @@ Questions 382 to 387, on `docs/design/ui/atacseq/screens-page.html`; every recom
 - **Single-end Read quality** shows a faint dash for measurements that don't exist, with one line saying which and why (Q385).
 - **MultiQC and ataqv** each get their own button, opening in the Viewer (Q386).
 - **Build the screens as drawn** (Q387), including the drawings' wording table, Leave Out a Sample… after a finished run, and ataqv's numbers read for single-end samples where ataqv has them.
+
+## Juanjose's answer on the built screens' words (2026-11-29)
+
+Question 397: **the words the builder added beyond the drawings are fine**, as listed in [atacseq-words.md](atacseq-words.md) (Your reads' group lines, the review and progress lines, Read quality's single-end, FRiP and ENCODE-band lines, and leaving a sample out of finished counts).
