@@ -62,7 +62,8 @@ pub fn editor_pane(wb: &Workbench) -> View {
         matches!(shows.get(), Shows::Cells(_, _) | Shows::Document(_))
             && crate::missing_packages::bar_shown(&bar_wb)
     });
-    // Notebooks' strip floats over their cells at 82%, as today's does;
+    // Notebooks' strip floats over their cells, solid (Juanjose after
+    // stage 3, question 380), as today's does;
     // code editors and previews keep a stacked one (look.md), and so does a
     // notebook while the bar shows, as today's.
     let floating = computed(move || {

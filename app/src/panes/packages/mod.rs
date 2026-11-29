@@ -1048,25 +1048,29 @@ pub fn pane(wb: &Workbench) -> AnyElement {
         .flex_1()
         .min_h(px(0.0))
         .relative()
+        // The list starts below the filter row rather than under it (pane
+        // bars are solid; Juanjose after stage 3, question 380).
         .child(
-            scroll().flex_1().child(
-                view()
-                    .pt(px(bar_over() + filter_height()))
-                    .pb(px(look::PANE_PAD_Y))
-                    .child(when(
-                        move || installing.get() && listed.with(Option::is_some),
-                        move || install_box(&i_wb, &i_pk),
-                    ))
-                    .child(dynamic(move || {
-                        r_pk.review
-                            .with(|r| r.as_ref().is_some_and(|r| r.row.is_none()))
-                            .then(|| review_card(&r_wb))
-                            .flatten()
-                    }))
-                    .child(dynamic(move || job_line(&j_wb, &j_pk)))
-                    .child(dynamic(move || updates_bar(&u_wb, &u_pk)))
-                    .child(dynamic(move || list(&b_wb, &b_pk))),
-            ),
+            scroll()
+                .flex_1()
+                .mt(px(bar_over() + filter_height()))
+                .child(
+                    view()
+                        .pb(px(look::PANE_PAD_Y))
+                        .child(when(
+                            move || installing.get() && listed.with(Option::is_some),
+                            move || install_box(&i_wb, &i_pk),
+                        ))
+                        .child(dynamic(move || {
+                            r_pk.review
+                                .with(|r| r.as_ref().is_some_and(|r| r.row.is_none()))
+                                .then(|| review_card(&r_wb))
+                                .flatten()
+                        }))
+                        .child(dynamic(move || job_line(&j_wb, &j_pk)))
+                        .child(dynamic(move || updates_bar(&u_wb, &u_pk)))
+                        .child(dynamic(move || list(&b_wb, &b_pk))),
+                ),
         )
         .child(
             filter_bar

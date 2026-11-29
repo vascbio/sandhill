@@ -453,8 +453,6 @@ pub const ROW_HOVER: f32 = 6.0;
 /// A row in a pane's list pointed at (the Data Explorer's columns).
 pub const LIST_HOVER: f32 = 7.0;
 pub const BUTTON_HOVER: f32 = 8.0;
-/// Bars float over scrolling content at this opacity.
-pub const BAR_ALPHA: f32 = 0.82;
 /// The widest a plot shows under a cell.
 pub const PLOT_MAX_WIDTH: f32 = 720.0;
 /// Outputs taller than this scroll under their cell.
@@ -1018,22 +1016,20 @@ pub fn primary_text() -> AdaptiveColor {
     both(0xFFFFFF, 0x142844)
 }
 
-/// A pane bar's backdrop: its surface's colour (`bg` for the editor, the
-/// glass for side panes) at 82%, so scrolling content shows through without
-/// tinting text. The surface's own alpha is replaced, not multiplied.
+/// A pane bar's backdrop. Pane bars are solid (Juanjose after stage 3,
+/// question 380, replacing the see-through bars of 2026-11-11): on the
+/// window's solid surface (`solid`: the editor, the Console, the right
+/// column) the surface itself, so nothing scrolling under a bar shows
+/// through; on the left column's glass nothing of its own, the column's
+/// glass showing, since its bars stand above their content rather than
+/// over it.
 pub fn bar_bg(solid: bool) -> AdaptiveColor {
     let p = palette();
-    let surface = if solid { p.bg } else { p.glass };
-    surface.map(|c| c.alpha(BAR_ALPHA))
-}
-
-/// A bar floating over its pane's scrolling content, at its top.
-pub fn floating(bar: View, solid: bool) -> View {
-    bar.absolute()
-        .top(px(0.0))
-        .left(px(0.0))
-        .right(px(0.0))
-        .bg(bar_bg(solid))
+    if solid {
+        p.bg
+    } else {
+        p.glass.map(|c| c.alpha(0.0))
+    }
 }
 
 /// The wash behind an icon button that is on (a toggle on, its menu

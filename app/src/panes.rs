@@ -29,15 +29,12 @@ pub enum Tab {
     Console(ConsoleTab),
 }
 
-/// Whether a tab's bar floats over its content at 82% (the left column's
-/// panes, Help, the Console and Jobs) or stacks above it (the AI, Plots,
-/// the Viewer and the Terminal, whose content has bars of its own).
-pub fn floats(tab: Tab) -> bool {
-    match tab {
-        Tab::Left(_) => true,
-        Tab::Right(t) => t == RightTab::Help,
-        Tab::Console(t) => t != ConsoleTab::Terminal,
-    }
+/// Whether a tab's bar floats over its content. None does since pane bars
+/// became solid (Juanjose after stage 3, question 380): every column's
+/// bars stand above their pane, whose content starts below them, so
+/// nothing scrolls under a bar ([`bar_over`] is then 0).
+pub fn floats(_tab: Tab) -> bool {
+    false
 }
 
 /// Whether a side pane has tools, shown in a row under the icon tabs that

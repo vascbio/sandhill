@@ -1215,8 +1215,8 @@ fn tab_bodies(wb: &Workbench, tabs: &[Tab], picked: Signal<Tab>) -> View {
 /// A side column's frame (Juanjose's design, 2026-11-28): its icon tabs
 /// grouped at the top, one raised square sliding to the picked one; under
 /// them, for a pane with tools, a row naming it with its tools; then the
-/// picked pane. The bar floats over the pane's body at 82% or stacks above
-/// it, as the tab's kind says ([`panes::floats`]).
+/// picked pane. The bar is solid and stands above the pane's body
+/// (Juanjose after stage 3, question 380; [`panes::floats`]).
 fn icon_frame(
     wb: &Workbench,
     tabs: Vec<(&'static str, &'static str, Tab)>,
@@ -1391,8 +1391,7 @@ fn icon_tab(symbol: &'static str, picked: bool) -> View {
 /// header holds the Console, Terminal and Jobs as tabs, the picked one's
 /// tools (the Console's kernel picker, restart, shut down, interrupt, ⋯)
 /// and the fold button, which folds the three to the header. The header
-/// floats over its body or stacks above it as the tab's kind says
-/// ([`panes::floats`]).
+/// is solid and stands above its body (question 380; [`panes::floats`]).
 fn console_frame(
     wb: &Workbench,
     tabs: Vec<(&'static str, &'static str, Tab)>,
@@ -1491,7 +1490,7 @@ fn console_frame(
 }
 
 /// A pane's strip: `strip()` high, its items 4 apart, a hairline under, on
-/// the bar's backdrop (the pane's surface at 82%).
+/// the bar's backdrop (the pane's surface, solid).
 pub fn strip_row(solid: bool) -> View {
     view()
         .flex_row()
@@ -1526,7 +1525,7 @@ pub fn pane_head_row() -> View {
 
 /// A bar that takes the editor's bar's place (the Guide's header, a Git
 /// diff's): as high as the side columns' icon tabs, a line under it, on
-/// the editor's surface at 82%.
+/// the editor's surface, solid.
 pub fn editor_bar_row() -> View {
     view()
         .flex_row()

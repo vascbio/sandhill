@@ -127,50 +127,56 @@ pub fn pane(wb: &Workbench) -> View {
     let filter = vars.filter;
     let tools = wb.clone();
     let body = wb.clone();
-    let contents = scroll().flex_1().min_h(px(0.0)).child(
-        view()
-            .pt(px(bar_over() + look::GAP_4))
-            .style_when(
-                move || session.with(Option::is_some),
-                |style| style.pt(px(bar_over() + look::control_card() + 3.0 * look::GAP_4)),
-            )
-            .child(dynamic(move || {
-                let vars = &body.side.variables;
-                let mut list = view().pb(px(look::PANE_PAD_Y));
-                let Some(id) = session.get() else {
-                    // The empty state, centred over the pane (below).
-                    return list;
-                };
-                let filter = filter.get().trim().to_lowercase();
-                let rows = vars.rows.get();
-                let expanded = vars.expanded.get();
-                if let Some(error) = vars.error.get() {
-                    list = list.child(note(error, p.err).mx(px(look::PANE_PAD_X)));
-                }
-                let Some(root) = rows.get(&Vec::new()) else {
-                    return if vars.loading.get() {
-                        list.child(status("Reading variables…"))
-                    } else {
-                        list
+    // The list starts below the filter row rather than under it, so nothing
+    // scrolls under the row (pane bars are solid; Juanjose after stage 3,
+    // question 380).
+    let contents = scroll()
+        .flex_1()
+        .min_h(px(0.0))
+        .style_when(
+            move || session.with(Option::is_some),
+            |style| style.mt(px(look::control_card() + 2.0 * look::GAP_4)),
+        )
+        .child(
+            view()
+                .pt(px(bar_over() + look::GAP_4))
+                .child(dynamic(move || {
+                    let vars = &body.side.variables;
+                    let mut list = view().pb(px(look::PANE_PAD_Y));
+                    let Some(id) = session.get() else {
+                        // The empty state, centred over the pane (below).
+                        return list;
                     };
-                };
-                let displayed = flatten(root, &rows, &expanded, &filter);
-                if displayed.is_empty() {
-                    return list.child(status(if filter.is_empty() {
-                        "No variables yet.".into()
-                    } else {
-                        format!("No variables match “{filter}”.")
-                    }));
-                }
-                for (path, variable) in displayed {
-                    list = list.child(row(&body, &id, path, variable, &expanded));
-                }
-                if root.more > 0 {
-                    list = list.child(status(format!("{} more variables", root.more)));
-                }
-                list
-            })),
-    );
+                    let filter = filter.get().trim().to_lowercase();
+                    let rows = vars.rows.get();
+                    let expanded = vars.expanded.get();
+                    if let Some(error) = vars.error.get() {
+                        list = list.child(note(error, p.err).mx(px(look::PANE_PAD_X)));
+                    }
+                    let Some(root) = rows.get(&Vec::new()) else {
+                        return if vars.loading.get() {
+                            list.child(status("Reading variables…"))
+                        } else {
+                            list
+                        };
+                    };
+                    let displayed = flatten(root, &rows, &expanded, &filter);
+                    if displayed.is_empty() {
+                        return list.child(status(if filter.is_empty() {
+                            "No variables yet.".into()
+                        } else {
+                            format!("No variables match “{filter}”.")
+                        }));
+                    }
+                    for (path, variable) in displayed {
+                        list = list.child(row(&body, &id, path, variable, &expanded));
+                    }
+                    if root.more > 0 {
+                        list = list.child(status(format!("{} more variables", root.more)));
+                    }
+                    list
+                })),
+        );
     view()
         .flex_1()
         .min_h(px(0.0))
