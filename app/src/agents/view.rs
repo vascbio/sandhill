@@ -717,7 +717,7 @@ fn start(wb: &Workbench) -> AnyElement {
                 )
                 .child(small(format!("{} · {account}", model.label)))
                 .child(text(works).text_color(p.muted).pt(px(look::GAP_4)));
-            if a.needs_sign_in(&wb.host) {
+            if wb.with_quick(|_| ()).is_some() && a.needs_sign_in(&wb.host) {
                 center = center.child(sign_in_note(&wb.host));
             }
             // The project's live sessions, each with a dot: busy or ready.
@@ -818,9 +818,9 @@ fn start(wb: &Workbench) -> AnyElement {
         .into_element()
 }
 
-/// With no agent signed in, how to sign in, and Open Agents on the
-/// window's device (Juanjose, 2026-11-29, question 390: a guided analysis
-/// then opens the right column on Plots, and this tab says it).
+/// In a guided analysis with no agent signed in, how to sign in, and Open
+/// Agents on the window's device (Juanjose, 2026-11-29, question 390: the
+/// right column then opens on Plots, and this tab says it).
 fn sign_in_note(host: &str) -> View {
     let host = host.to_string();
     view()

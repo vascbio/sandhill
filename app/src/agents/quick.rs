@@ -560,15 +560,18 @@ impl super::Agents {
         })
     }
 
-    /// The AI tab says how to sign in (Juanjose, 2026-11-29, question
-    /// 390): the agents are known (the daemon always lists both), one is
-    /// on, and none is ready as [`Self::explore_ready`] says. Tracked.
+    /// A guided analysis's AI tab says how to sign in (Juanjose,
+    /// 2026-11-29, question 390): Codex or Claude Code is installed and on,
+    /// and none is ready as [`Self::explore_ready`] says. With none
+    /// installed, the message box says so instead. Tracked.
     pub fn needs_sign_in(&self, host: &str) -> bool {
-        ["codex", "claude"]
-            .into_iter()
-            .any(|kind| !super::turned_off(kind))
-            && self.installed.with(|all| !all.is_empty())
-            && !self.explore_ready(host)
+        let installed = self.installed.get();
+        ["codex", "claude"].into_iter().any(|kind| {
+            !super::turned_off(kind)
+                && installed
+                    .iter()
+                    .any(|agent| agent.kind == kind && agent.path.is_some())
+        }) && !self.explore_ready(host)
     }
 }
 

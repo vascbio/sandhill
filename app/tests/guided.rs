@@ -76,11 +76,27 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
          ENSG00000139618,8,9,7,9,8,10\n",
     )
     .unwrap();
+    // Claude Code installed and never signed in here, whatever this
+    // computer has: a stand-in that only says its version.
+    let bin = root.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let claude = bin.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
+    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let search = std::env::join_paths([bin].into_iter().chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .env("PATH", search)
+        .env("CODEX_HOME", home.join("codex"))
+        .env("CLAUDE_CONFIG_DIR", home.join("claude"))
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
         .envs(common::daemon_env(dir.path(), true))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -194,9 +210,9 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("text:1 Your samples", long).unwrap();
     app.wait_for_within("text:2 Quality check", long).unwrap();
     app.wait_for_within("id:guided-footer", long).unwrap();
-    // No agent is signed in here: the right column opens anyway, on Plots,
-    // and the AI tab says how to sign in (Juanjose, 2026-11-29, question
-    // 390); Open Agents is on the window's device.
+    // Claude Code is installed but not signed in: the right column opens
+    // anyway, on Plots, and the AI tab says how to sign in (Juanjose,
+    // 2026-11-29, question 390), with Open Agents.
     app.wait_for_within("id:right-tabs", long).unwrap();
     app.wait_for_within("id:plots-pane", long).unwrap();
     app.wait_for_gone("id:agents-pane", long).unwrap();

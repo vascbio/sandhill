@@ -88,11 +88,27 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         .to_string(),
     )
     .unwrap();
+    // Claude Code installed and never signed in here, whatever this
+    // computer has: a stand-in that only says its version.
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let claude = bin.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
+    std::fs::set_permissions(&claude, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let search = std::env::join_paths([bin].into_iter().chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .env("PATH", search)
+        .env("CODEX_HOME", home.join("codex"))
+        .env("CLAUDE_CONFIG_DIR", home.join("claude"))
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
         .envs(common::daemon_env(dir.path(), false))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -414,6 +430,11 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
     app.press("id:tab-ai").unwrap();
+    // An ordinary project's AI tab doesn't say how to sign in, Claude Code
+    // known by now as installed and not signed in: that is a guided
+    // analysis's (Juanjose, 2026-11-29, question 390).
+    app.wait_for_within("id:agent-start", long).unwrap();
+    assert_eq!(app.screen().count("id:agent-sign-in").unwrap(), 0);
     // The editor's bar. Escape gives way to what opened after the editor
     // filled the window: the ☰ menu closes on the first, the others come
     // back on the second.
