@@ -514,3 +514,10 @@ Questions 379 to 381:
 - **Filling the window** as the builder proposed (Q379): double-click a pane's top row (a side column's icon tabs, the editor's bar, the Console's tabs), or View ▸ "Fill the Window" ⌃⌘↩; the same again, or Escape once popups are closed, brings the other panes back. "Fill the Window" is approved wording.
 - **Pane bars are solid** (Q380): the Console's tabs and the Plots and AI title rows no longer let output show through. This replaces his 2026-11-11 rule for see-through pane bars.
 - **The chip stays for both** the Kernels tab and CPU in the resource lists (Q381).
+
+## Juanjose's answers after stage 4 (2026-11-29)
+
+Questions 388 to 390, all as recommended:
+- **The builder's stage 4 choices are fine** (Q388): the Console's button drawn like the other layout buttons with the tooltip "Show or hide the Console"; file tabs 30 points tall with a thin divider between This Mac and the project; dragging past half the narrowest width hides a column (the Console folds instead) and it comes back at its old width; ⌃⌘↩ fills the pane last clicked in, or the editor; while a pane fills the window, a column's button brings the panes back with that column shown, or hidden if it was the one filling.
+- **The solid bars' three extras are fine** (Q389): no bar sits over its content; the left column's bars keep its glass, with their lists below; Welcome's title strip is solid.
+- **In a guided analysis with no agent signed in, the right column opens anyway, on Plots** (Q390); the AI tab says how to sign in. This replaces the 2026-11-23 rule that kept it hidden.
