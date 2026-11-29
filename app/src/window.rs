@@ -277,6 +277,7 @@ pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
         .flex_row()
         .items_center()
         .gap(px(if picked { look::GAP_2 } else { 0.0 }))
+        .flex_shrink(if picked { 1.0 } else { 0.0 })
         .test_id(if picked { "file-tabs" } else { "capsule-files" })
         // The Guide leads them, in a guided project (`guide`).
         .child(crate::guide::tab(wb, picked))
@@ -338,6 +339,9 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             .flex_row()
             .items_center()
             .gap(px(if picked { look::GAP_2 } else { 0.0 }))
+            // Crowded, the tabs give way and cut their names short, so the
+            // title bar's buttons keep their room (as drawn).
+            .flex_shrink(if picked { 1.0 } else { 0.0 })
             .child((!picked).then(look::capsule_divider));
         if picked {
             for rel in list {
@@ -382,6 +386,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                 };
                 let mut tab = look::pill_tab_with_icon(&label, front, Some(lead))
                     .h(move || px(look::title_tab_h()))
+                    .flex_shrink(1.0)
                     .group()
                     .element_ref(&ref_of(&rel))
                     .test_id(&format!("file-tab-{rel}"))
@@ -435,6 +440,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
         .relative()
         .flex_row()
         .items_center()
+        .flex_shrink(1.0)
         .child(look::tab_pill(
             move || front.get().map(|rel| pill_ref(&rel)),
             || 0.0,

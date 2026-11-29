@@ -992,7 +992,11 @@ fn tab_as(label: &str, picked: bool, lead: Option<AnyElement>, raised: bool) -> 
             text(label.to_string())
                 .text_size(move || px(self::label()))
                 .text_color(if picked { p.text } else { p.muted })
-                .number_of_lines(1),
+                .number_of_lines(1)
+                // A tab that gives way (the title bar's file tabs) cuts its
+                // name short; the others never shrink.
+                .flex_shrink(1.0)
+                .text_overflow(nsh_core::EllipsizeMode::Tail),
         );
     if picked {
         if raised {

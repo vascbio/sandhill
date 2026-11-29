@@ -466,6 +466,12 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         width_is("jump-bar", 1470.0),
     )
     .unwrap();
+    // A field with its own use for Escape keeps it first: a selection in
+    // the editor collapses and the editor still fills the window; the next
+    // Escape brings the others back.
+    app.press_key("shift+right").unwrap();
+    app.press_key("escape").unwrap();
+    assert_eq!(bounds(&app, "id:jump-bar").size.width.0, 1470.0);
     app.press_key("escape").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     app.wait_for_within("id:console-head", long).unwrap();

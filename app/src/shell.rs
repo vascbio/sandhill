@@ -754,6 +754,9 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
         .items_center()
         .gap(px(look::GAP_4))
         .min_w(px(0.0))
+        // The open files give way first when the title bar is crowded
+        // (`window::document_tabs`); the capsules and + keep their size.
+        .flex_shrink(1.0)
         .child(dynamic(move || {
             let _ = row_shell.tick.get();
             let current = row_shell.current.get();
@@ -763,7 +766,11 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
                 .into_iter()
                 .filter(|e| e.host == host)
                 .collect();
-            let mut row = view().flex_row().items_center().gap(px(look::GAP_4));
+            let mut row = view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .flex_shrink(1.0);
             for entry in entries {
                 let picked = current == Some(entry.id);
                 row = row.child(project_capsule(&row_shell, &entry, picked));
