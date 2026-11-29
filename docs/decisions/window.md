@@ -826,10 +826,8 @@ differs, this wins.
   reinstall from their sources. The page works for servers too.
   The AI pane (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`)
   showed, until the user hid or showed it, only with a signed-in Claude
-  Code or Codex. Since Juanjose's answer of 2026-11-29 (question 390) the
-  right column shows anyway: a guided project opened for the first time
-  keeps it on Plots while no helper is signed in and on the AI once one
-  is, until the user picks another tab or hides the column. The Guide points to Getting Ready when neither helper is
+  Code or Codex; since 2026-11-29 the right column shows anyway, on Plots
+  while none is signed in (question 390, in the guided layout above). The Guide points to Getting Ready when neither helper is
   ready. Explore's own window, its 2:1:1 layout with movable panels and
   its AI switch shared by Explore windows retired on 2026-11-21 for the
   main window's guided layout.
