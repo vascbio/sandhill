@@ -65,19 +65,22 @@ Parts, as drawn:
   project's capsule (the picked one raised, with its ×). At the right are
   Home, the Console's and the right column's buttons in one capsule,
   search and the menu.
-- **Left column (372 points):** icon tabs Files, Variables, Git, Kernels
-  and Packages, one shown at a time. Each pane keeps today's tools.
-- **Middle (766 points):**
-  - The jump bar holds the file's path; its last part jumps to any cell or
-    heading. At its right: file history and the outline, then wrap.
-  - The row with Run (Run All for a notebook), the kernel picker for the
-    document in front, and Save.
+- **Left column (260 points):** icon tabs Files, Variables, Git, Kernels
+  and Packages, grouped tightly at the top, one shown at a time. Each pane
+  keeps today's tools.
+- **Middle (910 points):**
+  - One combined editor bar: the file's relative path on the left (without
+    repeating the project name from the title bar; its last part jumps to
+    any cell or heading) and Run (Run All for a notebook), the kernel
+    picker, Save, file history, outline and wrap on the right.
   - The editor, with line numbers for scripts (notebook cells keep theirs
     hidden).
-  - The Console panel, with its name and a fold button.
-- **Right column (372 points):** icon tabs AI, Plots, Viewer and Help. Each
-  tab keeps today's pane. Plots gains the card (zoom, fill, pop-out) and
-  the thumbnails of the plots made before.
+  - The Console panel, with Console, Terminal and Jobs tabs, the Console's
+    kernel picker and tools, and a fold button.
+- **Right column (340 points):** icon tabs AI (with a working/waiting dot
+  when hidden behind another tab), Plots, Viewer and Help. Plots shows the
+  current plot in a card (zoom, fill, pop-out, and a quiet size/Export
+  footer) and the earlier plots as softer thumbnails under it.
 - **Surfaces:** the side columns are the window's glass. The editor and
   the Console are solid. Thin lines replace today's gaps and rounded
   corners.
@@ -108,12 +111,12 @@ Asked on the page, one question per part; my recommendation first.
   list. The AI row says the cost: the conversation hides while another tab
   shows, so a dot on the AI tab says when an agent works or waits.
 - **Q325. The Run, kernel and Save row** (pick one):
-  - Its own row under the jump bar, as drawn. Recommended.
-  - Joined to the jump bar.
+  - Joined to the jump bar (dropping the repeated project name). Recommended.
+  - Its own row under the jump bar.
 - **Q326. Column widths** (pick one):
-  - 1 : 2 : 1, as today: 372, 766 and 372 points here. Recommended.
+  - Fixed sides: the left 260 and the right 340 (910 for the editor here). Recommended.
+  - 1 : 2 : 1, as today: 372, 766 and 372 points here.
   - 1 : 3 : 1.
-  - Fixed sides: the left 260 and the right 340.
 - **Q327. How columns hide** (pick any):
   - The sidebar button. Recommended.
   - The two capsule buttons for the Console and the right column.
@@ -418,3 +421,13 @@ through Apple's own data copies of the same pages
 Question 321: **Xcode's way.** In the Xcode-style window only the left sidebar floats, as a glass pane; the right column runs edge to edge beside the content; the editor, the Console and Variables sit flat and solid. This replaces "Keep the floating panes for now" (look.md, 2026-11-26) for the new layout, once it is built. The mockups are redrawn this way before he answers the layout questions.
 
 Redrawn this way on 2026-11-28: directions A, B and C and the guided view on the page, in light and dark; today's window is unchanged.
+
+## Juanjose's answers on his design (2026-11-28)
+
+Questions 322 to 327, on the page drawn from his picture:
+- **Variables** is the left column's list tab (Q322). The left icon tabs are Files, Variables, Git, Kernels and Packages.
+- **Terminal and Jobs** are tabs in the Console's header (Q323).
+- **The right column's tabs** are AI, Plots, Viewer and Help (Q324).
+- **Run, the kernel and Save sit in the jump bar** instead of a row of their own (Q325). His note: "Do not show project name": the jump bar's path starts below the project (for example "scripts › 02_markers.R").
+- **Column widths 2 : 5 : 3** (left : middle : right), and a new main window opens at two thirds of the screen's size (Q326, his own answer).
+- **Columns hide** with the sidebar button, the two capsule buttons at the title bar's right, the Console's fold button, and by dragging a column past its narrowest; the window doesn't hide them on its own (Q327).
