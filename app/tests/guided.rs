@@ -96,7 +96,6 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::remove_var("SANDHILL_APPEARANCE");
         std::env::set_var("SANDHILL_GLASS", "1");
-        std::env::set_var("SANDHILL_MAIN_NORMAL", "1");
     }
     sandhill::init().unwrap();
 

@@ -7,7 +7,7 @@ use sandhill_proto::{Call, Variable, Variables};
 
 use super::{field, icon_action, note, tool_row};
 use crate::icons::icon;
-use crate::{layout::TopTab, look, workbench::Workbench};
+use crate::{layout::LeftTab, look, workbench::Workbench};
 
 type Path = Vec<String>;
 
@@ -66,7 +66,7 @@ impl VariablesPane {
         if self
             .session
             .with_untracked(|s| s.as_deref() == Some(session))
-            && wb.layout.top_tab.get_untracked() == TopTab::Variables
+            && wb.layout.left_tab.get_untracked() == LeftTab::Variables
         {
             self.refresh(wb);
         }
@@ -129,10 +129,10 @@ pub fn pane(wb: &Workbench) -> View {
     let body = wb.clone();
     let contents = scroll().flex_1().min_h(px(0.0)).child(
         view()
-            .pt(px(look::strip() + look::GAP_4))
+            .pt(px(bar_over() + look::GAP_4))
             .style_when(
                 move || session.with(Option::is_some),
-                |style| style.pt(px(look::strip() + look::control_card() + 3.0 * look::GAP_4)),
+                |style| style.pt(px(bar_over() + look::control_card() + 3.0 * look::GAP_4)),
             )
             .child(dynamic(move || {
                 let vars = &body.side.variables;
@@ -184,7 +184,7 @@ pub fn pane(wb: &Workbench) -> View {
             move || {
                 view()
                     .absolute()
-                    .top(move || px(look::strip()))
+                    .top(move || px(bar_over()))
                     .left(px(0.0))
                     .right(px(0.0))
                     .bottom(px(0.0))
@@ -203,7 +203,7 @@ pub fn pane(wb: &Workbench) -> View {
                 let importer = wb.clone();
                 tool_row()
                     .absolute()
-                    .top(move || px(look::strip()))
+                    .top(move || px(bar_over()))
                     .left(px(0.0))
                     .right(px(0.0))
                     .bg(look::bar_bg(false))
@@ -396,4 +396,10 @@ fn row(
         }));
     }
     row
+}
+
+/// What floats over this pane: its column's icon tabs (and the row naming
+/// it, when it has tools).
+fn bar_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Variables))
 }

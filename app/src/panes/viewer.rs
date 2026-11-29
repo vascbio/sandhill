@@ -109,8 +109,7 @@ fn file_name(path: &str) -> String {
 fn show_newest(wb: &Workbench) {
     batch(|| {
         wb.viewer.index.set(None);
-        wb.layout.bottom_tab.set(crate::layout::BottomTab::Viewer);
-        wb.layout.reveal(crate::layout::Panel::LeftBottom);
+        wb.layout.pick(crate::layout::RightTab::Viewer);
     });
 }
 
@@ -389,11 +388,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
     let l = wb.layout;
     let row_wb = wb.clone();
     let body_wb = wb.clone();
-    let shown = move || {
-        l.bottom_tab.get() == crate::layout::BottomTab::Viewer
-            && l.visible(crate::layout::Panel::LeftBottom)
-            && !l.collapsed(crate::layout::Panel::LeftBottom)
-    };
+    let shown = move || l.showing(crate::layout::RightTab::Viewer);
     let empty_wb = wb.clone();
     let empty = computed(move || pages(&empty_wb).is_empty());
     // The page shown, made again only when it changes (not on every new

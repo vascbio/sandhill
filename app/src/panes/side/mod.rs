@@ -15,7 +15,7 @@ use sandhill_proto::{
     EVENT_RUN_FINISHED, EVENT_RUN_STARTED, EVENT_SESSION_ENDED, EVENT_VIEW, Event,
 };
 
-use crate::{layout::TopTab, look, workbench::Workbench};
+use crate::{layout::LeftTab, look, workbench::Workbench};
 
 #[derive(Clone)]
 pub struct Side {
@@ -62,7 +62,7 @@ impl Side {
             let kernel = kernel.get();
             wb.side.variables.follow(kernel.as_ref().map(|(id, _)| id));
             wb.side.help.follow(kernel);
-            if wb.layout.top_tab.get() == TopTab::Variables {
+            if wb.layout.left_tab.get() == LeftTab::Variables {
                 wb.side.variables.refresh(&wb);
             }
         });

@@ -189,7 +189,7 @@ fn welcome_note(wb: &Workbench) -> View {
                 .test_id(id)
                 .on_press(move || {
                     // Files shows the name field for it, as its + menu does.
-                    wb.layout.show_files.set(true);
+                    wb.layout.open(crate::layout::LeftTab::Files);
                     crate::panes::files::start_new(&wb, kind, None);
                 })
                 .into_element()

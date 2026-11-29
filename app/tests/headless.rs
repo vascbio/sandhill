@@ -374,15 +374,15 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         "Open “table.xlsx” with its default app?"
     );
 
-    // The panes: a gap dragged, a pane collapsed, maximized and hidden, and
+    // The panes: a line dragged, a pane collapsed, maximized and hidden, and
     // each brought back.
     let gap_x = |screen: &nsh_testing::Screen| {
         screen
             .layout_nodes()
             .iter()
-            .find(|n| n.test_id.as_deref() == Some("split-files"))
+            .find(|n| n.test_id.as_deref() == Some("split-left"))
             .map(|n| n.bounds.origin.x.0)
-            .expect("the gap after the left panes")
+            .expect("the line after the left column")
     };
     let before = gap_x(app.screen());
     app.drag(
@@ -398,15 +398,16 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let console = "id:console-input";
     app.wait_for_within(console, long).unwrap();
     // The size buttons always show (Juanjose, 2026-11-26, after trying them
-    // hidden until reached): on every bar, wherever the pointer is, and
-    // while their pane is collapsed, filled or maximized.
+    // hidden until reached): on the editor's, the Console's and the AI's
+    // bars, wherever the pointer is, and while their pane is collapsed,
+    // filled or maximized. The side columns' icon tabs have none.
     let shown = |screen: &nsh_testing::Screen, panel: &str| {
         screen
             .view_style(&format!("id:panel-buttons-{panel}"))
             .unwrap()
             .is_some_and(|style| style.effective_opacity > 0.99)
     };
-    let all = ["left-top", "left-bottom", "editor", "console", "agents"];
+    let all = ["editor", "console", "right"];
     app.hover("id:tab-files").unwrap();
     app.wait_until("every bar's buttons show", long, |s| {
         all.iter().all(|p| shown(s, p))
@@ -423,19 +424,19 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_until(
         "the collapsed Console and filled editor keep theirs",
         long,
-        |s| shown(s, "console") && shown(s, "editor") && shown(s, "left-top"),
+        |s| shown(s, "console") && shown(s, "editor") && shown(s, "right"),
     )
     .unwrap();
     app.press("id:panel-console-false").unwrap();
     app.wait_for_within(console, long).unwrap();
     app.press("id:maximize-editor").unwrap();
-    app.wait_for_gone("text:Variables", long).unwrap();
+    app.wait_for_gone("id:tab-variables", long).unwrap();
     assert!(
         shown(app.screen(), "editor"),
         "a maximized pane keeps its buttons"
     );
     app.press("id:maximize-editor").unwrap();
-    app.wait_for_within("text:Variables", long).unwrap();
+    app.wait_for_within("id:tab-variables", long).unwrap();
     // The title bar's right end: six buttons in three groups set apart by
     // space (10 between groups, 2 within one), no theme button; the theme
     // is in the menu (Juanjose, 2026-11-26, question 16).
@@ -474,9 +475,9 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     .unwrap();
     // Escape gives a maximized pane back too.
     app.press("id:maximize-editor").unwrap();
-    app.wait_for_gone("text:Variables", long).unwrap();
+    app.wait_for_gone("id:tab-variables", long).unwrap();
     app.press_key("escape").unwrap();
-    app.wait_for_within("text:Variables", long).unwrap();
+    app.wait_for_within("id:tab-variables", long).unwrap();
     // Opening a document shows the hidden middle column again.
     app.press("id:toggle-editor").unwrap();
     app.wait_for_gone(console, long).unwrap();

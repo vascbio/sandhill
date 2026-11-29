@@ -14,7 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes, WindowMode};
+use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes, WindowPosition};
 use nsh_core::element::desktop::{self, WindowRef};
 use nsh_core::prelude::*;
 
@@ -406,15 +406,29 @@ pub fn open_project(host: &str, folder: &str) {
 /// whenever a project opens while it isn't open. `first` is the project it
 /// opens with (`main_window`). nsh 0.7 shows only windows the app opens
 /// itself, so the launch window is opened this way too, with the glass the
-/// app's options gave it before.
+/// app's options gave it before. It opens at two thirds of its screen's
+/// width and height, in the screen's middle (Juanjose, 2026-11-28, question
+/// 326; it opened maximized before).
 pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
     let mut attributes = WindowAttributes::default();
     attributes.transparent = Some(crate::look::glass_on());
+    let (width, height) = crate::screens::preferred()
+        .map(|d| {
+            crate::layout::opening_size(
+                (d.bounds.size.width.0, d.bounds.size.height.0),
+                (
+                    d.visible_bounds.size.width.0,
+                    d.visible_bounds.size.height.0,
+                ),
+            )
+        })
+        .unwrap_or((1200.0, 800.0));
     crate::screens::place(
         desktop::window()
             .id("main")
             .title("Sandhill")
-            .default_size(size(px(1200.0), px(800.0)))
+            .default_size(size(px(width), px(height)))
+            .default_position(WindowPosition::Center)
             .attributes(attributes)
             .content(move || main_window(first.clone())),
     )
@@ -562,20 +576,6 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     let this_window = desktop::current_window();
     crate::screens::follow(&this_window);
     this_window.set(attributes);
-    // Maximized, as today's main window opens, once AppKit shows it (a
-    // request made while it is built is ignored). Headless checks, which
-    // have no display to fill, keep its own size (`SANDHILL_MAIN_NORMAL`).
-    let maximize = this_window.clone();
-    let normal = std::env::var_os("SANDHILL_MAIN_NORMAL").is_some();
-    spawn(async move {
-        if normal {
-            return;
-        }
-        for wait in [0u64, 150] {
-            timer(std::time::Duration::from_millis(wait)).await;
-            maximize.set_mode(WindowMode::Maximized);
-        }
-    });
     *shell.window.borrow_mut() = Some(this_window.clone());
     let closing = shell.clone();
     this_window.on_close_press(move |_| {

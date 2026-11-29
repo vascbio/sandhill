@@ -548,7 +548,7 @@ impl Workbench {
     /// Ask AI: the AI pane opens for the helper to suggest cluster names
     /// from their markers.
     pub fn sc_ask_for_names(&self) {
-        self.layout.show_agents.set(true);
+        self.layout.open(crate::layout::RightTab::Ai);
     }
 
     // ---- Compare conditions ------------------------------------------------

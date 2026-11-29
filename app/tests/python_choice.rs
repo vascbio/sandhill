@@ -165,7 +165,6 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
-        std::env::set_var("SANDHILL_MAIN_NORMAL", "1");
         for name in [
             "CONDA_PREFIX",
             "CONDA_EXE",

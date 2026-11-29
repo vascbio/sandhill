@@ -174,9 +174,8 @@ fn watch(wb: &Workbench) {
     wb.task(async move {
         loop {
             let l = wb2.layout;
-            let shown = l.top_tab.get_untracked() == crate::layout::TopTab::Kernels
-                && l.visible(crate::layout::Panel::LeftTop)
-                && !l.collapsed(crate::layout::Panel::LeftTop);
+            let shown = l.left_tab.get_untracked() == crate::layout::LeftTab::Kernels
+                && l.visible(crate::layout::Panel::Left);
             if shown {
                 refresh(&wb2);
             }
@@ -413,7 +412,7 @@ pub fn pane(wb: &Workbench) -> View {
     view().flex_1().child(
         scroll().flex_1().child(
             view()
-                .pt(px(look::strip() + look::PANE_PAD_Y))
+                .pt(px(bar_over() + look::PANE_PAD_Y))
                 .pb(px(look::PANE_PAD_Y))
                 .px(px(look::GAP_4))
                 .test_id("kernels")
@@ -811,6 +810,12 @@ pub(crate) fn checks(
         Ok(None)
     };
     (command.starts_with("kernels-") || command.starts_with("kernel-")).then(run)
+}
+
+/// What floats over this pane: its column's icon tabs (and the row naming
+/// it, when it has tools).
+fn bar_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Kernels))
 }
 
 #[cfg(test)]

@@ -134,10 +134,12 @@ fn set_menus(wb: &Workbench) {
             vec![
                 MenuItem::new("Left Panel")
                     .shortcut("mod+b")
-                    .on_select(move || l.toggle_column(Panel::LeftTop)),
-                MenuItem::new("AI Panel")
+                    .on_select(move || l.toggle_column(Panel::Left)),
+                // The right column holds the AI, Plots, the Viewer and Help
+                // since Juanjose's design for the window (2026-11-28).
+                MenuItem::new("Right Panel")
                     .shortcut("mod+i")
-                    .on_select(move || l.toggle_column(Panel::Agents)),
+                    .on_select(move || l.toggle_column(Panel::Right)),
                 MenuItem::new("Console")
                     .shortcut("mod+j")
                     .on_select(move || crate::window::toggle_console(l)),

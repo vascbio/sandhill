@@ -325,8 +325,34 @@ pub fn row() -> f32 {
 }
 
 pub const TITLE_BAR: f32 = 31.0;
+/// The room under the title bar, over the panes' top line. Its capsules
+/// end a point above the bar's foot, so they stand 8 points clear of the
+/// panes (Juanjose, 2026-11-28: "leave some space between top capsule and
+/// panes below"; his reference picture has about 8).
+pub const TITLE_GAP: f32 = 7.0;
 /// Where the title bar's content starts, clear of the traffic lights.
 pub const TITLE_BAR_LEFT: f32 = 78.0;
+/// The side columns' row of icon tabs: 34 at the default size (Juanjose's
+/// design for the window, 2026-11-28).
+pub fn side_bar() -> f32 {
+    sized(35.0)
+}
+/// An icon tab: 26 high at the default size, and as wide as its icon with
+/// 8 on each side.
+pub fn icon_tab_h() -> f32 {
+    sized(27.0)
+}
+pub fn icon_tab_w() -> f32 {
+    icon_large() + 16.0
+}
+/// An icon tab's corners.
+pub const ICON_TAB_RADIUS: f32 = 7.0;
+/// The row under a side column's icon tabs that names its pane and holds
+/// the pane's tools, for the panes that have some: 30 at the default size,
+/// as the AI's conversation row in the drawings.
+pub fn pane_head() -> f32 {
+    sized(31.0)
+}
 pub const RADIUS: f32 = 12.0;
 pub const CONTROL_RADIUS: f32 = 6.0;
 /// Small corners inside code and tables.
@@ -419,19 +445,6 @@ pub const PAGE_HEIGHT: f32 = 420.0;
 pub const UI_FONT: &str = "system-ui";
 /// The code font: SF Mono, through `monospacedSystemFontOfSize:weight:`.
 pub const MONO_FONT: &str = "ui-monospace";
-
-/// The window's three column widths (left, middle, right) for `width`, as
-/// `app/src/view/layout.rs` divides it: shares of 0.25, 0.5 and 0.25, the left
-/// at least 220, the right at least 300 and the middle at least 360.
-pub fn column_widths(width: f32, left_share: f32, right_share: f32) -> (f32, f32, f32) {
-    let room = (width - 2.0 * EDGE - 2.0 * GAP).max(0.0);
-    let right = (room * right_share).max(300.0);
-    let left = (room * left_share)
-        .max(220.0)
-        .min((room - 360.0 - right).max(220.0));
-    let middle = (room - left - right).max(360.0);
-    (left, middle, right)
-}
 
 #[cfg(test)]
 mod icon_role_tests {
@@ -552,6 +565,9 @@ pub struct Palette {
     pub float_edge: AdaptiveColor,
     /// The faint dim behind a card that stops the window.
     pub scrim: AdaptiveColor,
+    /// The Console panel's solid surface under the editor, a step off the
+    /// editor's (Juanjose's design for the window, 2026-11-28).
+    pub solid: AdaptiveColor,
     /// `ink(n)`: the text colour at n% opacity.
     text_rgb: (Hsla, Hsla),
 }
@@ -588,6 +604,7 @@ impl Palette {
             float: both(0xFFFFFF, 0x1C1C1C),
             float_edge: both_a(0x000000, 0.08, 0xFFFFFF, 0.09),
             scrim: both_a(0x0A0A0A, 0.16, 0x0A0A0A, 0.45),
+            solid: both(0xFAFAFA, 0x111111),
             text_rgb: (hex(0x0A0A0A), hex(0xFAFAFA)),
         }
     }
@@ -625,31 +642,21 @@ pub fn palette() -> Palette {
 
 // ---- Surfaces ----------------------------------------------------------
 
-/// A solid pane (the editor): `bg`, a 1 px glass edge, radius 12, and
-/// today's three shadows.
+/// The editor's solid surface, flat: the panes meet edge to edge, split by
+/// thin lines, and nothing floats (Juanjose's design for the window,
+/// 2026-11-28, replacing the floating panes of 2026-11-05).
 pub fn pane() -> View {
-    let p = palette();
-    view()
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.glass_edge)
-        .rounded(px(RADIUS))
-        .overflow_hidden()
-        .shadow(pane_shadows(&p, true, false))
-        .dark(move |s| s.shadow(pane_shadows(&p, true, true)))
+    view().bg(palette().bg).overflow_hidden()
 }
 
-/// A translucent side pane: the `glass` surface, with the first two shadows.
+/// A side column's translucent surface, flat (opaque with Glass off).
 pub fn side_pane() -> View {
-    let p = palette();
-    view()
-        .bg(glass_surface)
-        .border_1()
-        .border_color(p.glass_edge)
-        .rounded(px(RADIUS))
-        .overflow_hidden()
-        .shadow(pane_shadows(&p, false, false))
-        .dark(move |s| s.shadow(pane_shadows(&p, false, true)))
+    view().bg(glass_surface).overflow_hidden()
+}
+
+/// The Console panel's solid surface, flat.
+pub fn solid_pane() -> View {
+    view().bg(palette().solid).overflow_hidden()
 }
 
 fn layer(color: Hsla, y: f32, blur: f32, spread: f32, inset: bool) -> BoxShadow {
@@ -661,21 +668,6 @@ fn layer(color: Hsla, y: f32, blur: f32, spread: f32, inset: bool) -> BoxShadow 
         color: color.into(),
         inset,
     }
-}
-
-/// Today's pane shadows for one appearance: an inset highlight, a 1 px
-/// contact shadow and, on a lifted pane, a soft drop shadow.
-fn pane_shadows(p: &Palette, lifted: bool, dark: bool) -> Vec<BoxShadow> {
-    let pick = |c: AdaptiveColor| if dark { c.dark } else { c.light };
-    let shadow = pick(p.shadow);
-    let mut layers = vec![
-        layer(pick(p.glass_hi), 1.0, 0.0, 0.0, true),
-        layer(shadow.alpha(shadow.a * 0.13), 1.0, 2.0, 0.0, false),
-    ];
-    if lifted {
-        layers.push(layer(shadow, 10.0, 26.0, -12.0, false));
-    }
-    layers
 }
 
 // ---- What floats ----------------------------------------------------------
@@ -934,15 +926,33 @@ pub fn tab_pill(
     target: impl Fn() -> Option<ElementRef> + 'static,
     inset: impl Fn() -> f32 + Copy + 'static,
 ) -> View {
+    raised_behind(target, inset, view().rounded_full())
+}
+
+/// The picked icon tab's raised square, drawn once behind a side column's
+/// icon tabs: it slides to the next as the strips' pill does, `inset` from
+/// the row's top and bottom (Juanjose's design for the window, 2026-11-28:
+/// picked icon tabs are raised, their icon in the text colour).
+pub fn icon_tab_pill(
+    target: impl Fn() -> Option<ElementRef> + 'static,
+    inset: impl Fn() -> f32 + Copy + 'static,
+) -> View {
+    raised_behind(target, inset, view().rounded(px(ICON_TAB_RADIUS)))
+}
+
+fn raised_behind(
+    target: impl Fn() -> Option<ElementRef> + 'static,
+    inset: impl Fn() -> f32 + Copy + 'static,
+    shape: View,
+) -> View {
     let p = palette();
     let target = std::rc::Rc::new(target);
     let (follow, none) = (target.clone(), target);
     raise(
-        view()
+        shape
             .absolute()
             .top(move || px(inset()))
             .bottom(move || px(inset()))
-            .rounded_full()
             .bg(p.cap_on),
     )
     .test_id("tab-pill")

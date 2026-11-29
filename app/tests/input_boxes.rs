@@ -184,9 +184,10 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
             style.font_size.0,
         )
     };
-    // At Interface size 18: a tab's label 17 on 23-point lines, a
-    // tooltip's small text 16 on 22.
-    let tab = spacing(&app, "id:tab-variables >> text:Variables");
+    // At Interface size 18: a tab's label 17 on 23-point lines (the
+    // Console's text tabs; the side columns' tabs are icons), a tooltip's
+    // small text 16 on 22.
+    let tab = spacing(&app, "id:tab-console >> text:Console");
     assert_eq!(tab.0, 1.35, "{tab:?}");
     assert!(near(tab.1, 17.0 * 1.35) && tab.2 == 17.0, "{tab:?}");
     app.hover("id:maximize-console").unwrap();

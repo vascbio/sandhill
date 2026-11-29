@@ -1,10 +1,10 @@
-//! What each side pane shows under its strip, by tab. The frames, strips,
-//! sizes and buttons around them are `window.rs`'s; screens are built into
-//! the arms here as their phases come (the Console, Terminal and Jobs in
-//! phase 3, the AI pane in phase 4).
+//! What each pane shows under its bar, by tab. The frames, bars, sizes and
+//! buttons around them are `window.rs`'s; the editor's are `cells.rs`'s.
 //!
-//! Each body fills its pane. Whether a tab's strip floats over its body
-//! (so the body starts `strip()` lower) is [`floats`].
+//! Each body fills its pane. A side column's icon tabs (and, for a pane
+//! with tools, the row naming it under them) float over its body, so the
+//! body starts [`bar_over`] lower; the Console's strip floats the same way
+//! over most of its tabs ([`floats`]).
 
 pub mod bottom;
 pub mod files;
@@ -17,70 +17,119 @@ pub mod viewer;
 
 use nsh_core::prelude::*;
 
-use crate::layout::{BottomTab, ConsoleTab, TopTab};
+use crate::layout::{ConsoleTab, LeftTab, RightTab};
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
 
-/// Whether a tab's strip floats over its content at 82% (Files, Git, the
-/// Console, Jobs and the upper left pane) or stacks above it (Plots, the
-/// Viewer, the Terminal and the AI pane), as today's.
+/// A pane's tab: a side column's icon tab, or one of the Console's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tab {
+    Left(LeftTab),
+    Right(RightTab),
+    Console(ConsoleTab),
+}
+
+/// Whether a tab's bar floats over its content at 82% (the left column's
+/// panes, Help, the Console and Jobs) or stacks above it (the AI, Plots,
+/// the Viewer and the Terminal, whose content has bars of its own).
 pub fn floats(tab: Tab) -> bool {
     match tab {
-        Tab::Top(_) => true,
-        Tab::Bottom(t) => matches!(t, BottomTab::Files | BottomTab::Git),
+        Tab::Left(_) => true,
+        Tab::Right(t) => t == RightTab::Help,
         Tab::Console(t) => t != ConsoleTab::Terminal,
-        Tab::Agents => false,
     }
 }
 
-/// A side pane's tab.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab {
-    Top(TopTab),
-    Bottom(BottomTab),
-    Console(ConsoleTab),
-    Agents,
+/// Whether a side pane has tools, shown in a row under the icon tabs that
+/// names the pane (today's strip tools: Files', Git's, Packages' and
+/// Plots').
+pub fn has_head(tab: Tab) -> bool {
+    matches!(
+        tab,
+        Tab::Left(LeftTab::Files | LeftTab::Git | LeftTab::Packages) | Tab::Right(RightTab::Plots)
+    )
 }
 
-/// The left column's upper pane.
-pub fn top_body(wb: &Workbench, tab: TopTab) -> AnyElement {
-    let what = match tab {
-        TopTab::Variables => "see variables",
-        TopTab::Kernels => "use kernels",
-        TopTab::Help => "read help",
-        TopTab::Packages => "see packages",
-    };
-    let body = wb.clone();
-    crate::window::restricted_or(wb, what, true, move || match tab {
-        TopTab::Variables => side::variables::pane(&body).into_element(),
-        TopTab::Kernels => kernels::pane(&body).into_element(),
-        TopTab::Help => side::help::pane(&body).into_element(),
-        TopTab::Packages => packages::pane(&body),
-    })
-}
-
-/// The left column's lower pane.
-pub fn bottom_body(wb: &Workbench, tab: BottomTab) -> AnyElement {
+/// What floats over a pane's body, so it starts this much lower: a side
+/// column's icon tabs, and the row naming the pane when it has tools; the
+/// Console's strip; nothing over a pane whose bar stacks.
+pub fn bar_over(tab: Tab) -> f32 {
+    if !floats(tab) {
+        return 0.0;
+    }
     match tab {
-        BottomTab::Files => crate::tree::files_pane(wb).into_element(),
-        BottomTab::Git => {
-            let wb_in = wb.clone();
-            crate::window::restricted_or(wb, "use Git", true, move || git::pane(&wb_in))
+        Tab::Console(_) => look::strip(),
+        _ if has_head(tab) => look::side_bar() + look::pane_head(),
+        _ => look::side_bar(),
+    }
+}
+
+/// A side pane's name, as its icon tab's tooltip and the row under the
+/// tabs say it.
+pub fn name(tab: Tab) -> &'static str {
+    match tab {
+        Tab::Left(LeftTab::Files) => "Files",
+        Tab::Left(LeftTab::Variables) => "Variables",
+        Tab::Left(LeftTab::Git) => "Git",
+        Tab::Left(LeftTab::Kernels) => "Kernels",
+        Tab::Left(LeftTab::Packages) => "Packages",
+        Tab::Right(RightTab::Ai) => "AI",
+        Tab::Right(RightTab::Plots) => "Plots",
+        Tab::Right(RightTab::Viewer) => "Viewer",
+        Tab::Right(RightTab::Help) => "Help",
+        Tab::Console(ConsoleTab::Console) => "Console",
+        Tab::Console(ConsoleTab::Terminal) => "Terminal",
+        Tab::Console(ConsoleTab::Jobs) => "Jobs",
+    }
+}
+
+/// The left column's pane.
+pub fn left_body(wb: &Workbench, tab: LeftTab) -> AnyElement {
+    let body = wb.clone();
+    match tab {
+        LeftTab::Files => crate::tree::files_pane(wb).into_element(),
+        LeftTab::Git => {
+            crate::window::restricted_or(wb, "use Git", Tab::Left(tab), move || git::pane(&body))
         }
-        BottomTab::Plots => side::plots::pane(wb).into_element(),
-        BottomTab::Viewer => viewer::pane(wb),
+        _ => {
+            let what = match tab {
+                LeftTab::Variables => "see variables",
+                LeftTab::Kernels => "use kernels",
+                _ => "see packages",
+            };
+            crate::window::restricted_or(wb, what, Tab::Left(tab), move || match tab {
+                LeftTab::Variables => side::variables::pane(&body).into_element(),
+                LeftTab::Kernels => kernels::pane(&body).into_element(),
+                _ => packages::pane(&body),
+            })
+        }
+    }
+}
+
+/// The right column's pane.
+pub fn right_body(wb: &Workbench, tab: RightTab) -> AnyElement {
+    match tab {
+        RightTab::Ai => crate::agents::pane(wb),
+        RightTab::Plots => side::plots::pane(wb).into_element(),
+        RightTab::Viewer => viewer::pane(wb),
+        RightTab::Help => {
+            let body = wb.clone();
+            crate::window::restricted_or(wb, "read help", Tab::Right(tab), move || {
+                side::help::pane(&body).into_element()
+            })
+        }
     }
 }
 
 /// The pane under the editor.
 pub fn console_body(wb: &Workbench, tab: ConsoleTab) -> AnyElement {
-    let (what, floating) = match tab {
-        ConsoleTab::Console => ("run code", true),
-        ConsoleTab::Terminal => ("use the Terminal", false),
-        ConsoleTab::Jobs => ("run jobs", true),
+    let what = match tab {
+        ConsoleTab::Console => "run code",
+        ConsoleTab::Terminal => "use the Terminal",
+        ConsoleTab::Jobs => "run jobs",
     };
     let contents = wb.clone();
-    crate::window::restricted_or(wb, what, floating, move || {
+    crate::window::restricted_or(wb, what, Tab::Console(tab), move || {
         if tab == ConsoleTab::Console {
             return bottom::pane(&contents, tab).into_element();
         }
@@ -100,17 +149,15 @@ pub fn console_body(wb: &Workbench, tab: ConsoleTab) -> AnyElement {
     })
 }
 
-/// The buttons a tab puts in its pane's strip, between its tabs and the
-/// pane buttons (a flexible space when it has none). A collapsed pane
-/// shows none.
-pub fn strip_tools(wb: &Workbench, tab: Tab) -> View {
+/// The buttons a tab puts in its bar: the Console's after its tabs, a side
+/// pane's in the row naming it. A flexible space when it has none.
+pub fn tools(wb: &Workbench, tab: Tab) -> View {
     match tab {
         Tab::Console(ConsoleTab::Console) => bottom::console_tools(wb),
-        Tab::Bottom(BottomTab::Files) => files::tools(wb),
-        Tab::Bottom(BottomTab::Git) => git::tools(wb),
-        Tab::Bottom(BottomTab::Viewer) => viewer::tools(wb),
-        Tab::Bottom(BottomTab::Plots) => side::plots::tools(wb),
-        Tab::Top(TopTab::Packages) => packages::tools(wb),
+        Tab::Left(LeftTab::Files) => files::tools(wb),
+        Tab::Left(LeftTab::Git) => git::tools(wb),
+        Tab::Left(LeftTab::Packages) => packages::tools(wb),
+        Tab::Right(RightTab::Plots) => side::plots::tools(wb),
         _ => view().flex_1(),
     }
 }
@@ -132,18 +179,13 @@ pub(crate) fn checks(
         .or_else(|| kernels::checks(wb, command, arg))
 }
 
-/// The AI pane.
-pub fn agents_body(wb: &Workbench) -> AnyElement {
-    crate::agents::pane(wb)
-}
-
 /// A faint line in the middle of an unbuilt pane.
-pub fn empty_note(note: &str, floating: bool) -> AnyElement {
+pub fn empty_note(note: &str, tab: Tab) -> AnyElement {
     view()
         .flex_1()
         .items_center()
         .justify_center()
-        .pt(px(if floating { look::strip() } else { 0.0 }))
+        .pt(move || px(bar_over(tab)))
         .child(
             text(note.to_string())
                 .text_size(move || px(look::small()))

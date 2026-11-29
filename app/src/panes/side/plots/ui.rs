@@ -221,7 +221,7 @@ pub fn pane(wb: &Workbench) -> View {
     effect(move || {
         let size = observed.fit.sizing.get();
         let room = room.get();
-        if fit_wb.layout.bottom_tab.get() == crate::layout::BottomTab::Plots
+        if fit_wb.layout.right_tab.get() == crate::layout::RightTab::Plots
             && let Some(item) = observed.current(true)
         {
             observed.fit.preview(&fit_wb, item, room, size);

@@ -119,9 +119,8 @@ fn start_a_repository_stage_commit_and_see_the_history() {
     }
 
     // Not a repository yet: Start one here.
+    // The pane has the left column to itself, so the commit box has room.
     app.press("id:tab-git").unwrap();
-    // The pane fills the left column, so the commit box has room.
-    app.press("id:panel-left-bottom-true").unwrap();
     app.wait_for_within("text:This project isn't a Git repository yet.", long)
         .unwrap();
     app.press("id:git-init").unwrap();

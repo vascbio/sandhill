@@ -17,11 +17,7 @@ use sandhill_proto::{
 
 use super::{action, field, icon_action, note, tool_row};
 use crate::look::Off as _;
-use crate::{
-    layout::{Panel, TopTab},
-    look,
-    workbench::Workbench,
-};
+use crate::{layout::RightTab, look, workbench::Workbench};
 
 #[derive(Clone)]
 pub struct Help {
@@ -90,8 +86,7 @@ impl Help {
         if !wb.trusted() {
             return;
         }
-        wb.layout.top_tab.set(TopTab::Help);
-        wb.layout.reveal(Panel::LeftTop);
+        wb.layout.pick(RightTab::Help);
         if request.search || request.topic.is_empty() {
             self.query.set(request.topic);
             self.package.set(request.package.unwrap_or_default());
@@ -390,7 +385,7 @@ pub fn pane(wb: &Workbench) -> View {
     let loading = help.loading;
     let text_content = scroll().flex_1().min_h(px(0.0)).child(
         view()
-            .pt(px(look::strip() + look::control_card() + 3.0 * look::GAP_4))
+            .pt(px(bar_over() + look::control_card() + 3.0 * look::GAP_4))
             .px(px(look::PANE_PAD_X))
             .pb(px(look::PANE_PAD_Y))
             .gap(px(look::GAP_6))
@@ -443,7 +438,7 @@ pub fn pane(wb: &Workbench) -> View {
                     .absolute()
                     .left(px(0.0))
                     .right(px(0.0))
-                    .top(move || px(look::strip()))
+                    .top(move || px(bar_over()))
                     .bg(look::bar_bg(false))
                     .child(
                         icon_action("previous", "Back")
@@ -715,4 +710,10 @@ pub(crate) fn bind_editor(
             },
         );
     });
+}
+
+/// What floats over this pane: its column's icon tabs (and the row naming
+/// it, when it has tools).
+fn bar_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Right(crate::layout::RightTab::Help))
 }

@@ -262,7 +262,7 @@ fn badge(s: String, color: AdaptiveColor) -> Text {
 /// strip, the branch row and the column names.
 pub(super) fn history(wb: &Workbench, notices: View) -> View {
     let p = palette();
-    let top = look::strip() + super::head_height();
+    let top = bar_over() + super::head_height();
     let rows_wb = wb.clone();
     let older_wb = wb.clone();
     let more = wb.git.log.more;
@@ -733,4 +733,10 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                         ),
                 )
         }))
+}
+
+/// What floats over this pane: its column's icon tabs (and the row naming
+/// it, when it has tools).
+fn bar_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Left(crate::layout::LeftTab::Git))
 }

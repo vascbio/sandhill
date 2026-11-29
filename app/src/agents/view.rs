@@ -43,7 +43,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
         .child(crate::window::restricted_or(
             wb,
             "start a conversation",
-            false,
+            AI_TAB,
             move || {
                 let wb = body.clone();
                 let composer = box_wb.clone();
@@ -57,7 +57,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                         if wb.project.with(Option::is_none) {
                             return crate::panes::empty_note(
                                 "Open a project to start a conversation.",
-                                false,
+                                AI_TAB,
                             );
                         }
                         transcript(&wb)
@@ -99,6 +99,9 @@ pub fn pane(wb: &Workbench) -> AnyElement {
         ))
         .into_element()
 }
+
+/// The AI's tab of the right column: its own header stacks over its body.
+const AI_TAB: crate::panes::Tab = crate::panes::Tab::Right(crate::layout::RightTab::Ai);
 
 fn header(wb: &Workbench) -> AnyElement {
     let this = wb.agents.clone();
@@ -178,7 +181,7 @@ fn header(wb: &Workbench) -> AnyElement {
             .z_index(2)
             .child(strip.child(crate::window::panel_buttons(
                 &workbench,
-                crate::layout::Panel::Agents,
+                crate::layout::Panel::Right,
             )))
             .child((open == Some(Menu::Actions)).then(|| {
                 // Its own scope: Remove… asking in it doesn't open it again.
@@ -467,14 +470,14 @@ fn transcript(wb: &Workbench) -> AnyElement {
             .into_element();
     }
     if state.switching_view.get() {
-        return crate::panes::empty_note("Switching conversation view…", false);
+        return crate::panes::empty_note("Switching conversation view…", AI_TAB);
     }
     let selected = state.selected.get();
     let terminal = state.command_line.get();
     if let Some(id) = selected {
         if terminal {
             return state.current().and_then(|c| c.screen).map_or_else(
-                || crate::panes::empty_note("No terminal output.", false),
+                || crate::panes::empty_note("No terminal output.", AI_TAB),
                 |screen| screen.view("agent-terminal").into_element(),
             );
         }
@@ -855,7 +858,7 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
                     .test_id("explore-without-ai")
                     .on_press(move || {
                         guide.agents_follow_ready.set(false);
-                        layout.show_agents.set(false);
+                        layout.show_right.set(false);
                     }),
             ),
     )

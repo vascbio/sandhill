@@ -1,0 +1,238 @@
+//! The project window's frame (Juanjose's design, 2026-11-28,
+//! `docs/design/xcode-layout-plan.md`): three flat columns at 2 : 5 : 3,
+//! icon tabs at the top of the side columns (Files, Variables, Git, Kernels
+//! and Packages on the left; the AI, Plots, the Viewer and Help on the
+//! right), the title bar's capsules standing clear of the panes, and a
+//! hidden column's room going to the editor. On nsh's headless driver, with
+//! no window, whose screen is 1920 × 1080: the window opens at two thirds of
+//! it, 1280 × 720 (the plan's screens are `layout.rs`'s unit tests), with a
+//! test-owned sandhilld.
+//!
+//! Skips (with a message) when sandhilld isn't built.
+
+#![cfg(target_os = "macos")]
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use nsh_core::geometry::{Bounds, Points, point, px, size};
+use nsh_core::platform::Os;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+/// The workspace's own build of sandhilld (`cargo build -p sandhill-daemon`).
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
+    app.screen()
+        .layout(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("{selector} is laid out"))
+        .bounds
+}
+
+/// Where a line between panes is: its mark takes no room, so it is found
+/// among the laid-out nodes.
+fn line_x(app: &Headless, id: &str) -> f32 {
+    app.screen()
+        .layout_nodes()
+        .iter()
+        .find(|n| n.test_id.as_deref() == Some(id))
+        .map(|n| n.bounds.origin.x.0)
+        .unwrap_or_else(|| panic!("the line {id}"))
+}
+
+/// The left edge of each of `ids`, in order.
+fn lefts(app: &Headless, ids: &[&str]) -> Vec<f32> {
+    ids.iter()
+        .map(|id| bounds(app, &format!("id:{id}")).origin.x.0)
+        .collect()
+}
+
+#[test]
+fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let state = dir.path().join("state");
+    let socket = state.join("sandhilld.sock");
+    let project = dir.path().join("pbmc");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(project.join("scripts")).unwrap();
+    std::fs::write(project.join("scripts/02_markers.R"), "library(Seurat)\n").unwrap();
+    std::fs::write(project.join("README.md"), "# PBMC\n").unwrap();
+    let mut serve = std::process::Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+    // SAFETY: this test is the only one in its process that reads them.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(&exe).unwrap());
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::remove_var("SANDHILL_DAEMON_BUILDS");
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1008.0), px(655.0));
+    let mut app = Headless::start(config).unwrap();
+    let long = Duration::from_secs(60);
+
+    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", long)
+        .unwrap();
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("id:trust-folder", long).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+    app.wait_for_within("text:README.md", long).unwrap();
+
+    // The window opened at two thirds of its screen's width and height, in
+    // the screen's middle (question 326).
+    let main = app.window_state("main").unwrap().expect("the main window");
+    let content = main.content_bounds;
+    assert_eq!(
+        (content.size.width.0, content.size.height.0),
+        (1280.0, 720.0),
+        "{main:?}"
+    );
+    assert_eq!(
+        (main.bounds.origin.x.0, main.bounds.origin.y.0),
+        (320.0, 180.0)
+    );
+
+    // Columns 2 : 5 : 3, edge to edge: 256, 640 and 384.
+    let left = bounds(&app, "id:left-column");
+    let right = bounds(&app, "id:right-column");
+    assert_eq!(
+        (left.origin.x.0, left.size.width.0),
+        (0.0, 256.0),
+        "{left:?}"
+    );
+    assert_eq!(
+        (right.origin.x.0, right.size.width.0),
+        (896.0, 384.0),
+        "{right:?}"
+    );
+    assert_eq!(line_x(&app, "split-left"), 256.0);
+    assert_eq!(line_x(&app, "split-right"), 896.0);
+
+    // The title bar's capsules stand 8 points clear of the panes' top line
+    // (Juanjose, 2026-11-28: "leave some space between top capsule and
+    // panes below").
+    let capsule = bounds(&app, "id:device-capsule");
+    let capsule_foot = capsule.origin.y.0 + capsule.size.height.0;
+    let line = left.origin.y.0 - 1.0;
+    assert_eq!(line - capsule_foot, 8.0, "{capsule:?} {left:?}");
+
+    // The icon tabs: a row 34 high at the default size, the tabs 32 by 26,
+    // in the drawn order, the AI first on the right.
+    let row = bounds(&app, "id:left-tabs");
+    assert_eq!(row.size.height.0, 34.0);
+    assert_eq!(bounds(&app, "id:right-tabs").size.height.0, 34.0);
+    let tab = bounds(&app, "id:tab-files");
+    assert_eq!(
+        (tab.size.width.0, tab.size.height.0),
+        (32.0, 26.0),
+        "{tab:?}"
+    );
+    let left_order = lefts(
+        &app,
+        &[
+            "tab-files",
+            "tab-variables",
+            "tab-git",
+            "tab-kernels",
+            "tab-packages",
+        ],
+    );
+    assert!(left_order.windows(2).all(|w| w[0] < w[1]), "{left_order:?}");
+    let right_order = lefts(&app, &["tab-ai", "tab-plots", "tab-viewer", "tab-help"]);
+    assert!(
+        right_order.windows(2).all(|w| w[0] < w[1]),
+        "{right_order:?}"
+    );
+    assert!(right_order[0] > right.origin.x.0);
+
+    // One pane shows at a time in each column: Files and the AI at first.
+    app.wait_for_within("id:agents-pane", long).unwrap();
+    app.press("id:tab-variables").unwrap();
+    app.wait_for_within("text:No kernel running", long).unwrap();
+    app.wait_for_gone("text:README.md", long).unwrap();
+    app.press("id:tab-files").unwrap();
+    app.wait_for_within("text:README.md", long).unwrap();
+    // Files keeps its tools in the row naming it, under the icon tabs.
+    app.wait_for_within("id:pane-head >> text:Files", long)
+        .unwrap();
+    app.wait_for_within("id:pane-head >> id:new-item", long)
+        .unwrap();
+    app.press("id:tab-help").unwrap();
+    app.wait_for_gone("id:agents-pane", long).unwrap();
+    app.press("id:tab-ai").unwrap();
+    app.wait_for_within("id:agents-pane", long).unwrap();
+
+    // The title bar's left button hides the left column; the editor takes
+    // its room, and the right column keeps its width.
+    app.press("id:toggle-files").unwrap();
+    app.wait_for_gone("id:left-tabs", long).unwrap();
+    assert_eq!(line_x(&app, "split-right"), 896.0);
+    assert_eq!(bounds(&app, "id:right-column").size.width.0, 384.0);
+    app.press("id:toggle-files").unwrap();
+    app.wait_for_within("id:left-tabs", long).unwrap();
+    assert_eq!(bounds(&app, "id:left-column").size.width.0, 256.0);
+
+    // Dragged narrower than its five icon tabs, the left column stops at
+    // them.
+    app.drag(
+        "label:Left panes' width",
+        point(px(-120.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    app.wait_until("the left column at its narrowest", long, |s| {
+        s.layout("id:left-column")
+            .ok()
+            .flatten()
+            .is_some_and(|n| n.bounds.size.width.0 == sandhill::layout::LEFT_MIN)
+    })
+    .unwrap();
+
+    // The panes are saved for the project with their version and one tab
+    // per side column.
+    app.wait_until("the panes saved", long, |_| {
+        std::fs::read_to_string(home.join(".sandhill/app/gpui.json"))
+            .is_ok_and(|t| t.contains("\"leftTab\":\"files\"") && t.contains("\"version\":2"))
+    })
+    .unwrap();
+
+    drop(app);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

@@ -199,15 +199,15 @@ impl Workbench {
         effect(move || {
             if let Some(ready) = follows.get()
                 && g.agents_follow_ready.get_untracked()
-                && l.show_agents.get_untracked() != ready
+                && l.show_right.get_untracked() != ready
             {
                 g.agents_expected.set(Some(ready));
-                l.show_agents.set(ready);
+                l.show_right.set(ready);
             }
         });
         // Shown or hidden by hand: it stops following.
         effect(move || {
-            let shown = l.show_agents.get();
+            let shown = l.show_right.get();
             if g.agents_follow_ready.get_untracked()
                 && g.agents_expected.get_untracked() != Some(shown)
             {

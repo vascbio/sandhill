@@ -9,11 +9,7 @@ use sandhill_daemon::outputs::ImageDisplaySize;
 use sandhill_proto::{Blob, Call, Plot, SessionPlots};
 use serde_json::{Value, json};
 
-use crate::{
-    layout::{BottomTab, Panel},
-    notebook, settings,
-    workbench::Workbench,
-};
+use crate::{layout::RightTab, notebook, settings, workbench::Workbench};
 
 const LIMIT: u32 = 100;
 const MIMES: [&str; 4] = ["image/png", "image/svg+xml", "image/jpeg", "image/gif"];
@@ -404,10 +400,7 @@ impl Plots {
             });
             if manual || matches!(purpose, Read::Finished(_)) {
                 state.selected.set(selected);
-                wb.layout.bottom_tab.set(BottomTab::Plots);
-                if manual {
-                    wb.layout.reveal(Panel::LeftBottom);
-                }
+                wb.layout.pick(RightTab::Plots);
             }
         });
     }
