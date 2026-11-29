@@ -31,7 +31,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `NSColor.controlBackgroundColor` (white in Light, #1E1E1E in Dark). With
   Glass off the side columns are AppKit's opaque sidebar, as Finder shows
   it with Reduce Transparency (#F6F6F6 in Light, #383838 in Dark; #ECECEC
-  and #141414 while the window is behind others). Welcome keeps its look.
+  and #141414 while the window is behind others). The title bar matches
+  the columns below it, colour only (Juanjose, 2026-11-29: "Match what's
+  below"; window.md, Title bar), and the columns stay flat (Juanjose,
+  2026-11-29: "Keep them flat"). Welcome keeps its look.
   Pane bars are solid (Juanjose, 2026-11-29, question 380, replacing the
   bars and tool rows floating over their content at 82% opacity of
   2026-11-11): every bar stands above its content, never over it; in the

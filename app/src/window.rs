@@ -7,7 +7,7 @@
 //! The frames, bars, sizes and pane buttons are here; what each pane shows
 //! is `panes.rs`'s, and the editor's `cells.rs`'s.
 
-use nsh_core::element::desktop;
+use nsh_core::element::{StyleRefinement, desktop};
 use nsh_core::geometry::{Axis, Points};
 use nsh_core::prelude::*;
 
@@ -49,12 +49,54 @@ pub fn project_view(wb: &Workbench) -> View {
 
 // ---- Title bar ---------------------------------------------------------
 
+/// What is behind the title bar's contents: above each column, that
+/// column's background (Juanjose, 2026-11-29: "Match what's below", as
+/// Finder's top follows what is under it): Finder's sidebar above the
+/// side columns, the middle's surface above the middle. It takes the
+/// columns' own room ([`left_room`], [`right_room`], [`middle_shown`]), so
+/// it follows them as they hide, are dragged or fill the window; colour
+/// only, behind the bar's contents and its gaps.
+fn title_backdrop(wb: &Workbench) -> View {
+    let l = wb.layout;
+    let widths = column_widths(l);
+    let front = in_front(wb);
+    view()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .right(px(0.0))
+        .bottom(px(0.0))
+        .flex_row()
+        .test_id("title-backdrop")
+        .child(
+            look::side_pane(move || front.get())
+                .h_full()
+                .test_id("title-left")
+                .style_with(left_room(l, widths)),
+        )
+        .child(
+            look::pane()
+                .flex_1()
+                .min_w(px(0.0))
+                .h_full()
+                .test_id("title-middle")
+                .style_when(move || !middle_shown(l), |s| s.hidden()),
+        )
+        .child(
+            look::side_pane(move || front.get())
+                .h_full()
+                .test_id("title-right")
+                .style_with(right_room(l, widths)),
+        )
+}
+
 fn title_bar(wb: &Workbench) -> View {
     let l = wb.layout;
     let welcome = wb.clone();
     let search = wb.clone();
     let menu = wb.main_menu;
     view()
+        .relative()
         .flex_row()
         .items_center()
         // The bar's contents centred, as much room above as below them
@@ -67,6 +109,7 @@ fn title_bar(wb: &Workbench) -> View {
         .pr(px(look::GAP_6))
         .gap(px(look::GAP_6))
         .window_drag(true)
+        .child(title_backdrop(wb))
         // The sidebar button follows the window's buttons (Juanjose's
         // design for the window, 2026-11-28).
         .child(
@@ -916,6 +959,53 @@ fn own_size(this: &Option<desktop::WindowRef>) -> Size<Points> {
         .unwrap_or_else(window)
 }
 
+/// The columns' widths in this window (tracked).
+fn column_widths(l: Layout) -> Memo<(f32, f32, f32)> {
+    computed(move || l.widths(l.window.get().0))
+}
+
+/// The left column's room: none while it is hidden, the whole row while
+/// it is the only column, else its width. The title bar's backdrop above
+/// it takes the same ([`title_backdrop`]).
+fn left_room(
+    l: Layout,
+    widths: Memo<(f32, f32, f32)>,
+) -> impl Fn(StyleRefinement) -> StyleRefinement + 'static {
+    move |s| {
+        if !l.visible(Panel::Left) {
+            s.hidden()
+        } else if !l.visible(Panel::Editor) && !l.visible(Panel::Right) {
+            s.flex_1()
+        } else {
+            s.w(px(widths.get().0)).flex_none()
+        }
+    }
+}
+
+/// The right column's room: none while it is hidden, the middle's room
+/// too while the middle is hidden, else its width.
+fn right_room(
+    l: Layout,
+    widths: Memo<(f32, f32, f32)>,
+) -> impl Fn(StyleRefinement) -> StyleRefinement + 'static {
+    move |s| {
+        if !l.visible(Panel::Right) {
+            s.hidden()
+        } else if !l.visible(Panel::Editor) {
+            // The middle's room, when it is hidden.
+            s.flex_1()
+        } else {
+            s.w(px(widths.get().2)).flex_none()
+        }
+    }
+}
+
+/// Whether the middle column shows: the editor, the Console or both. It
+/// takes what room the side columns leave.
+fn middle_shown(l: Layout) -> bool {
+    l.visible(Panel::Editor) || l.visible(Panel::Console)
+}
+
 fn columns(wb: &Workbench) -> View {
     let l = wb.layout;
     let this = wb.window.borrow().clone();
@@ -923,7 +1013,7 @@ fn columns(wb: &Workbench) -> View {
         let w = own_size(&this);
         l.window.set((w.width.0, w.height.0));
     });
-    let widths = computed(move || l.widths(l.window.get().0));
+    let widths = column_widths(l);
     view()
         .flex_1()
         .flex_row()
@@ -1052,15 +1142,7 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
         .border_r_color(palette().line)
         .test_id("left-column")
         .on_mouse_up(in_use(l, Panel::Left))
-        .style_with(move |s| {
-            if !l.visible(Panel::Left) {
-                s.hidden()
-            } else if !l.visible(Panel::Editor) && !l.visible(Panel::Right) {
-                s.flex_1()
-            } else {
-                s.w(px(widths.get().0)).flex_none()
-            }
-        })
+        .style_with(left_room(l, widths))
         .child(icon_frame(
             wb,
             vec![
@@ -1096,16 +1178,7 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
         .border_l_color(palette().line)
         .test_id("right-column")
         .on_mouse_up(in_use(l, Panel::Right))
-        .style_with(move |s| {
-            if !l.visible(Panel::Right) {
-                s.hidden()
-            } else if !l.visible(Panel::Editor) {
-                // The middle's room, when it is hidden.
-                s.flex_1()
-            } else {
-                s.w(px(widths.get().2)).flex_none()
-            }
-        })
+        .style_with(right_room(l, widths))
         .child(icon_frame(
             wb,
             vec![
@@ -1134,10 +1207,7 @@ fn middle_column(wb: &Workbench) -> View {
         .flex_1()
         .min_w(px(0.0))
         .h_full()
-        .style_when(
-            move || !l.visible(Panel::Editor) && !l.visible(Panel::Console),
-            |s| s.hidden(),
-        )
+        .style_when(move || !middle_shown(l), |s| s.hidden())
         .child(
             look::pane()
                 .flex_1()

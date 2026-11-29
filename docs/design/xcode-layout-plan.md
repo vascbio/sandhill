@@ -542,5 +542,10 @@ His words: **"I'd like to have left and right column of sandhill the same left b
 - **The left and right columns** are Finder's sidebar: AppKit's own sidebar material (`NSVisualEffectView`, the Sidebar material, blurring what is behind the window, following whether the window is in front). It follows Light and Dark, and AppKit makes it opaque by itself with Reduce Transparency. Their bars have no colour of their own, so the sidebar shows; Help's text now starts below its tool row, as Variables' does.
 - **The middle** (the editor bar, the editor and the Console) is Finder's file list, `NSColor.controlBackgroundColor`: white in Light, #1E1E1E in Dark (it was #0A0A0A).
 - **With Glass off** the side columns are AppKit's opaque sidebar, as Finder shows it with Reduce Transparency: #F6F6F6 in Light and #383838 in Dark, #ECECEC and #141414 while the window is behind others (read from macOS 27.2.1's own appearance files).
-- **Kept:** the columns' shapes, sizes and lines; the title bar; Welcome.
+- **Kept:** the columns' shapes, sizes and lines; the title bar's shape; Welcome.
 - **Not as Finder:** Finder's sidebar on macOS 26 and later floats as a rounded pane inset from the window's edges and runs under the title bar; Sandhill's columns keep their flat shape below the title bar. In Dark, Finder's file list also takes a faint tint of the desktop, which a plain colour doesn't.
+
+### His answers on the shape and the title bar (2026-11-29)
+
+- **The side columns' shape: "Keep them flat".** They stay flat and square below the title bar, as built, not Finder's rounded sidebar inset from the window's edges (macOS 26 and later).
+- **The title bar: "Match what's below".** Behind its contents the title bar takes Finder's sidebar above the left and right columns and the middle's surface above the middle, as Finder's top follows what is under it. Each part is as wide as its column and follows it as columns hide, are dragged or fill the window, with Glass on or off, Light or Dark, in front or behind. Colour only: the bar's shape, contents, 5-point gaps and the line under it stay.

@@ -98,7 +98,16 @@ differs, this wins.
   358; 8 points until Juanjose, 2026-11-29: "reduce the 8-point gap to
   5", so the title bar is 40 points at the default size), and the capsules are a fifth taller than a control, 30 points at
   the default size, the bar growing with them (Juanjose after stage 2,
-  2026-11-28). The theme is in the ☰ menu
+  2026-11-28). Behind its contents the title bar matches the columns
+  below it (Juanjose, 2026-11-29: "Match what's below"), as Finder's top
+  follows what is under it: Finder's sidebar above the left and right
+  columns, the middle's surface above the middle, each as wide as its
+  column and following it as columns hide, are dragged or fill the
+  window, with Glass on or off, Light or Dark, in front or behind. Colour
+  only: its shape, contents and 5-point gaps stay, and the line under it
+  stays. The side columns keep their flat shape below the title bar
+  (Juanjose, 2026-11-29: "Keep them flat"), not Finder's rounded,
+  inset sidebar of macOS 26. The theme is in the ☰ menu
   (Appearance: System, Light or Dark) and on General. Linux keeps its window controls at the far
   right (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`). One device
   at a time (Juanjose, 2026-11-23; `docs/design/device-switch-plan.md`): the

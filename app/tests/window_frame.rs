@@ -54,6 +54,39 @@ fn line_x(app: &Headless, id: &str) -> f32 {
         .unwrap_or_else(|| panic!("the line {id}"))
 }
 
+/// The title bar's backdrop over each column: the left edge and width of
+/// the column under it, the middle's between the side columns, and
+/// nothing over a hidden one (Juanjose, 2026-11-29: "Match what's below").
+fn title_follows_columns(app: &Headless) {
+    let shown = |id: &str| {
+        app.screen()
+            .layout(&format!("id:{id}"))
+            .ok()
+            .flatten()
+            .map(|n| (n.bounds.origin.x.0, n.bounds.size.width.0))
+            .filter(|(_, w)| *w > 0.0)
+    };
+    let backdrop = bounds(app, "id:title-backdrop");
+    let bar = bounds(app, "id:title-buttons");
+    // The whole bar, its padding included, above the columns.
+    assert_eq!(backdrop.origin.x.0, 0.0, "{backdrop:?}");
+    assert!(
+        backdrop.origin.y.0 <= bar.origin.y.0,
+        "{backdrop:?} {bar:?}"
+    );
+    let width = backdrop.size.width.0;
+    assert_eq!(shown("title-left"), shown("left-column"), "over the left");
+    assert_eq!(
+        shown("title-right"),
+        shown("right-column"),
+        "over the right"
+    );
+    let start = shown("left-column").map_or(0.0, |(x, w)| x + w);
+    let end = shown("right-column").map_or(width, |(x, _)| x);
+    let middle = (end > start).then_some((start, end - start));
+    assert_eq!(shown("title-middle"), middle, "over the middle");
+}
+
 /// The left edge of each of `ids`, in order.
 fn lefts(app: &Headless, ids: &[&str]) -> Vec<f32> {
     ids.iter()
@@ -172,6 +205,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     );
     assert_eq!(line_x(&app, "split-left"), 294.0);
     assert_eq!(line_x(&app, "split-right"), 1029.0);
+    title_follows_columns(&app);
 
     // The title bar's capsules stand 5 points clear of the panes' top line
     // (Juanjose, 2026-11-28: "leave some space between top capsule and
@@ -253,6 +287,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_gone("id:left-tabs", long).unwrap();
     assert_eq!(line_x(&app, "split-right"), 1029.0);
     assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
+    title_follows_columns(&app);
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
@@ -272,6 +307,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
             .is_some_and(|n| n.bounds.size.width.0 == sandhill::layout::LEFT_MIN)
     })
     .unwrap();
+    title_follows_columns(&app);
     // Dragged on past half of that, it hides and the editor takes its
     // room; the sidebar button shows it again at the width it had
     // (question 327).
@@ -411,6 +447,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     .unwrap();
     app.wait_for_gone("id:jump-bar", long).unwrap();
     app.wait_for_gone("id:right-tabs", long).unwrap();
+    title_follows_columns(&app);
     apart();
     app.press_at("id:left-tabs", spot).unwrap();
     app.press_at("id:left-tabs", spot).unwrap();
@@ -426,6 +463,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         width_is("right-column", 1470.0),
     )
     .unwrap();
+    title_follows_columns(&app);
     app.press_key("escape").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
@@ -450,6 +488,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     )
     .unwrap();
     app.wait_for_gone("id:console-head", long).unwrap();
+    title_follows_columns(&app);
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:main-menu-list", long).unwrap();
     app.press_key("escape").unwrap();
