@@ -497,3 +497,13 @@ Questions 354 to 358:
 - **The window remembers its size and place** after it first opens (Q357). His note: "initial window use the 13in macbook screen size": the first window opens at a 13-inch MacBook Air's screen size in points (1470 × 956), centred and never larger than the screen, instead of two thirds of the screen.
 - **The builder's words and sizes are fine** (Q358): "Show or hide the right panes", View menu "Right Panel" ⌘I, "Right panes' width"; narrowest widths 180 / 360 / 240 points; the 8-point gap; the short model button below 400 points.
 - **Title bar:** his note: "move all elements on title bar down to keep up/down pading same hight": everything in the title bar (the window buttons, the sidebar button, the capsules, the right-hand buttons) moves down so the space above and below them is the same.
+
+## Juanjose's answers after stage 2 (2026-11-28)
+
+Questions 360 to 363:
+- **The path bar shows no file path** (his note on Q360: "do not show file path."): no folders and no "…"; the bar starts with the file's own name and icon, then Run, the kernel and Save. He didn't pick between ⋯ and own buttons for Run as Job and the notebook's AI actions, so they stay under ⋯ for now.
+- **The file's length always shows** (Q361), as the settled rule says.
+- **Stage 2's words are fine** (Q362): "Fold the Console" / "Unfold the Console", "More", "File history", "Run" for scripts.
+- **A pane can fill the window again** (Q363): a way back such as double-clicking a pane's tab row, or a View menu item with a shortcut, until it is done again.
+- **Title bar** (his note): "Increase the hight of project capsules 20%, but keep up/down padding same height." The capsules grow by a fifth, and the title bar grows with them so the space above and below stays equal.
+- **Pane style** (his note): "use the same pane style of welcome for main windown. mid and right columns in main window same as the righ pane in welcome." The project window's panes take Welcome's look: the left column like Welcome's sidebar, the middle and right columns like Welcome's right-hand page.
