@@ -102,11 +102,20 @@ struct Font {
     size: f64,
     width: f64,
     height: f64,
+    /// Whether the faces draw the font's ligatures (Sandhill's General
+    /// Ligatures switch).
+    ligatures: bool,
     faces: [Retained<NSFont>; 4],
 }
 
 impl Font {
-    fn new(mtm: MainThreadMarker, family: Option<String>, size: f64, height: f64) -> Self {
+    fn new(
+        mtm: MainThreadMarker,
+        family: Option<String>,
+        size: f64,
+        height: f64,
+        ligatures: bool,
+    ) -> Self {
         let named = family
             .as_deref()
             .and_then(|name| NSFont::fontWithName_size(&NSString::from_str(name), size));
@@ -122,7 +131,14 @@ impl Font {
         };
         let italic = manager.convertFont_toHaveTrait(&regular, NSFontTraitMask::ItalicFontMask);
         let bold_italic = manager.convertFont_toHaveTrait(&bold, NSFontTraitMask::ItalicFontMask);
-        let attributes = attributes(TerminalStyle::default(), &regular, &NSColor::textColor());
+        let faces = [regular, bold, italic, bold_italic].map(|face| {
+            if ligatures {
+                face
+            } else {
+                nsh_platform_macos::without_ligatures(face)
+            }
+        });
+        let attributes = attributes(TerminalStyle::default(), &faces[0], &NSColor::textColor());
         // SAFETY: the font and colour entries are AppKit attribute values.
         let width =
             unsafe { NSString::from_str("0000000000").sizeWithAttributes(Some(&attributes)) }.width
@@ -132,7 +148,8 @@ impl Font {
             size,
             width,
             height,
-            faces: [regular, bold, italic, bold_italic],
+            ligatures,
+            faces,
         }
     }
 }
@@ -260,7 +277,7 @@ impl GridView {
             cx,
             frame: RefCell::new(Weak::new()),
             invalidated: RefCell::new(None),
-            font: RefCell::new(Font::new(mtm, None, 13.0, 18.0)),
+            font: RefCell::new(Font::new(mtm, None, 13.0, 18.0, true)),
             last_size: Cell::new([0; 4]),
             tracking: RefCell::new(None),
             transparent: Cell::new(false),
@@ -392,18 +409,20 @@ impl NativeComponent for NativeGrid {
                     self.0.ivars().frame.replace(target);
                 }
             }
-            "family" | "size" | "height" => {
+            "family" | "size" | "height" | "ligatures" => {
                 let mut font = self.0.ivars().font.borrow_mut();
                 let mut family = font.family.clone();
                 let mut size = font.size;
                 let mut height = font.height;
+                let mut ligatures = font.ligatures;
                 match name {
                     "family" => family = value.and_then(JsonValue::as_str).map(str::to_owned),
                     "size" => size = value.and_then(JsonValue::as_f64).unwrap_or(13.0).max(1.0),
                     "height" => height = value.and_then(JsonValue::as_f64).unwrap_or(18.0).max(1.0),
+                    "ligatures" => ligatures = value.and_then(JsonValue::as_bool).unwrap_or(true),
                     _ => unreachable!(),
                 }
-                *font = Font::new(self.0.mtm(), family, size, height);
+                *font = Font::new(self.0.mtm(), family, size, height, ligatures);
                 drop(font);
                 self.0.report_size();
             }

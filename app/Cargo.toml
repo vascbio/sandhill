@@ -104,7 +104,8 @@ opt-level = 3
 # SANDHILL.md; drop it when nsh offers the same:
 # - nsh-base 0.7.1: a hook for the completion list's kind badges and
 #   documentation panel, completion ranges, and the conversation composer's keys.
-# - nsh-platform-macos 0.7.1: wheel handoff at nested scroll edges.
+# - nsh-platform-macos 0.7.1: wheel handoff at nested scroll edges, and
+#   ligatures turned off in code (General's Ligatures).
 [patch.crates-io]
 nsh-base = { path = "vendor/nsh-base" }
 nsh-platform-macos = { path = "vendor/nsh-platform-macos" }

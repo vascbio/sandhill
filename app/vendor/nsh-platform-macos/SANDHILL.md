@@ -19,4 +19,14 @@ Used through `[patch.crates-io]` in `app/Cargo.toml`.
   host window is hidden. Explicit Light and Dark apply to windows opened
   later too, and switching back to System clears the host's override.
 
+- `src/text.rs` and `src/lib.rs`: ligatures can be turned off in code
+  (2026-11-29, General's Ligatures switch). nsh 0.7.1 has no ligature
+  setting, and its `fontVariant` only turns OpenType features on. A bit nsh
+  does not define, `CODE_LIGATURES_OFF` (0x80, above nsh's five), set on a
+  window's root and inherited as any `fontVariant`, turns `liga`, `clig`
+  and `calt` off for monospaced fonts; proportional fonts (the interface)
+  keep theirs. It is part of the font cache's key and the layout's, so a
+  change lays text out again. `without_ligatures` gives an `NSFont` the
+  same settings, for the Terminal's AppKit grid.
+
 Return to the crates.io release once upstream offers the same behavior.

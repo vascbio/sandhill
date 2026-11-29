@@ -140,25 +140,56 @@ fn class(look: Look) -> SharedString {
 /// is coloured as the editor colours code, not by nsh's built-in
 /// highlighter (left out of the app with syntect).
 pub fn colour_now(language: &str, text: &str) -> Vec<EditorDecoration> {
-    Colourer::new(language)
+    let coloured = Colourer::new(language)
         .map(|mut c| decorations(&c.update(text)))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    italic_as_chosen(coloured)
 }
 
-/// The editor's decorations for coloured pieces.
-pub fn decorations(pieces: &[Piece]) -> Vec<EditorDecoration> {
-    pieces
-        .iter()
-        .map(|p| {
-            let mut d = EditorDecoration::default();
-            d.range = EditorRange::new(
-                EditorPosition::new(p.line, p.start),
-                EditorPosition::new(p.line, p.end),
-            );
-            d.class = Some(class(p.look));
-            d
-        })
+/// `decorations` with General's "Italic in syntax highlighting" (live):
+/// off, the italic ones are left out (Juanjose, 2026-11-29). Read in an
+/// editor's `decorations` closure, so an open editor follows a change at
+/// once, not at its next edit.
+pub fn italic_as_chosen(decorations: Vec<EditorDecoration>) -> Vec<EditorDecoration> {
+    if look::code_italic() {
+        return decorations;
+    }
+    decorations
+        .into_iter()
+        .filter(|d| d.class.as_deref() != Some(ITALIC))
         .collect()
+}
+
+/// The class of [`decorations`]' italic pieces.
+const ITALIC: &str = "italic";
+
+/// The editor's decorations for coloured pieces: each piece's colour and
+/// weight, then, after them all, `italic` over its italic pieces. Apart and
+/// last, so leaving them out ([`italic_as_chosen`]) changes the list over
+/// those pieces alone: nsh's editor draws a line again when the decorations
+/// over its spans change, not when a class changes in place.
+pub fn decorations(pieces: &[Piece]) -> Vec<EditorDecoration> {
+    let decoration = |p: &Piece, class: SharedString| {
+        let mut d = EditorDecoration::default();
+        d.range = EditorRange::new(
+            EditorPosition::new(p.line, p.start),
+            EditorPosition::new(p.line, p.end),
+        );
+        d.class = Some(class);
+        d
+    };
+    let coloured = pieces.iter().filter_map(|p| {
+        let look = Look {
+            italic: false,
+            ..p.look
+        };
+        (look != Look::default()).then(|| decoration(p, class(look)))
+    });
+    let italic = pieces
+        .iter()
+        .filter(|p| p.look.italic)
+        .map(|p| decoration(p, SharedString::from(ITALIC)));
+    coloured.chain(italic).collect()
 }
 
 /// Colours code blocks in rendered Markdown (notebook text cells, the
@@ -189,7 +220,7 @@ fn style(look: Look) -> StyleRefinement {
     if look.bold {
         s = s.font_weight(FontWeight::BOLD);
     }
-    if look.italic {
+    if look.italic && look::code_italic() {
         s = s.italic();
     }
     s
@@ -235,7 +266,7 @@ pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static)
         .default_value(Some(SharedString::from(text.to_string())))
         .language(Some(SharedString::from(language.to_string())))
         .highlighting(false)
-        .decorations(move || decorations.get())
+        .decorations(move || italic_as_chosen(decorations.get()))
         .font_family(|| Some(look::mono_family()))
         .font_size(move || px(look::code()))
         .line_height(move || px(look::code_line()))

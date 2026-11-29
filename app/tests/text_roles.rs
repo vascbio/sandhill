@@ -35,6 +35,8 @@ fn Sizes() -> impl IntoElement {
                         code_font: None,
                         code_size: 15.0,
                         ui_size: 17.0,
+                        italic: true,
+                        ligatures: true,
                     })
                 }),
         )

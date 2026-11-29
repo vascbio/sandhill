@@ -127,6 +127,7 @@ impl AgentTerminal {
                 .native_renderer(true)
                 .transparent(true)
                 .font_family(look::picked_code_font)
+                .ligatures(look::code_ligatures)
                 .font_size(move || px(look::code()))
                 .line_height(move || px(look::code_line()))
                 .on_data(move |bytes: &Vec<u8>| input.input(bytes))

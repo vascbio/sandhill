@@ -87,5 +87,5 @@ pub use crate::{
     },
     image::AssetBase,
     native::{ComponentContext, ComponentFactory, Components, NativeComponent},
-    text::CoreTextEngine,
+    text::{CODE_LIGATURES_OFF, CoreTextEngine, without_ligatures},
 };

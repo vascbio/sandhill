@@ -46,6 +46,11 @@ pub struct GhosttyTerminalProps {
     /// Job logs use the same grid but do not accept keyboard or mouse reports.
     #[prop(default)]
     pub read_only: Prop<bool>,
+    /// Whether the font's ligatures are drawn (Sandhill's General
+    /// Ligatures switch): the AppKit grid's; nsh's rows take it from the
+    /// window's root.
+    #[prop(default = true)]
+    pub ligatures: Prop<bool>,
 }
 
 type SharedEmulator = Rc<RefCell<GhosttyEmulator>>;
@@ -397,6 +402,7 @@ pub fn GhosttyTerminal(
                 })
                 .prop("size", move || JsonValue::from(props.font_size.get().0))
                 .prop("height", move || JsonValue::from(props.line_height.get().0))
+                .prop("ligatures", move || JsonValue::from(props.ligatures.get()))
                 .on_native_event(move |event: &NativeEvent| api.native_event(event))
                 .into_element()
         }

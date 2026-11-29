@@ -29,6 +29,8 @@
 //! - `flag KEY on|off`: one of General's switches;
 //! - `fonts`: General's code font list; `glass on|off`; `sizes UI CODE`:
 //!   General's interface and code sizes;
+//! - `code-font NAME|system`: General's code font; `italic on|off`,
+//!   `ligatures on|off`: its Italic in syntax highlighting and Ligatures;
 //! - `resources-host HOST`, `resources-select CATEGORY`,
 //!   `resources-ask ACTION`, `resources-cancel`: Resources and Storage
 //!   (never `resources-run`: it would act on this Mac's real daemon);
@@ -239,6 +241,29 @@ pub async fn run(line: &str) -> Result<String, String> {
             let mut t = prefs::typography();
             t.ui_size = ui.clamp(*prefs::UI_SIZES.start(), *prefs::UI_SIZES.end());
             t.code_size = code.clamp(*prefs::CODE_SIZES.start(), *prefs::CODE_SIZES.end());
+            prefs::save_typography(&t);
+            w.bump();
+        }
+        // `code-font NAME|system`, `italic on|off`, `ligatures on|off`: the
+        // rest of General's Fonts, as its list and switches set them.
+        "code-font" => {
+            let mut t = prefs::typography();
+            t.code_font = (arg != "system" && !arg.is_empty()).then(|| arg.to_string());
+            prefs::save_typography(&t);
+            w.bump();
+        }
+        "italic" | "ligatures" => {
+            let mut t = prefs::typography();
+            let on = match arg {
+                "on" => true,
+                "off" => false,
+                _ => return Err(format!("{cmd} on|off")),
+            };
+            if cmd == "italic" {
+                t.italic = on;
+            } else {
+                t.ligatures = on;
+            }
             prefs::save_typography(&t);
             w.bump();
         }

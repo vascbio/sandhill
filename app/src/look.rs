@@ -85,6 +85,35 @@ pub fn picked_code_font() -> Option<SharedString> {
     live().typography.code_font.map(SharedString::from)
 }
 
+/// General's "Italic in syntax highlighting" (live): off, syntax colouring
+/// draws nothing in italic (Juanjose, 2026-11-29).
+pub fn code_italic() -> bool {
+    live().typography.italic
+}
+
+/// General's "Ligatures" (live): off, the code font draws `->`, `!=` and
+/// `|>` as their separate characters (Juanjose, 2026-11-29).
+pub fn code_ligatures() -> bool {
+    live().typography.ligatures
+}
+
+/// What each window's root carries for General's Ligatures (live): with
+/// them off, the `fontVariant` bit Sandhill's copy of nsh's Mac text
+/// engine reads as ligatures off for monospaced fonts, which every text
+/// inherits; the interface's proportional font keeps its own. nsh has no
+/// ligature setting of its own (0.7.1).
+pub fn code_ligatures_style() -> nsh_core::element::Style {
+    let bits = if code_ligatures() {
+        0
+    } else {
+        nsh_platform_macos::CODE_LIGATURES_OFF
+    };
+    nsh_core::element::Style::default().with(
+        nsh_core::StyleKey::FontVariant,
+        nsh_core::PropertyValue::FontVariant(Some(nsh_core::FontVariant(bits))),
+    )
+}
+
 /// A comfortable line for text of size `s`.
 pub fn line_height(s: f32) -> f32 {
     (s * 4.0 / 3.0).round()

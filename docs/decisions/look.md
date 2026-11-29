@@ -55,7 +55,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   differently; it is not darkened to match.
   Preserve glass opacity and fonts; file/folder icons use their families' colours (Icons,
   below), other icons their source colours. Code syntax keeps
-  Xcode's Default colours and italic rules. nsh's controls and Sandhill's own share
+  Xcode's Default colours and italic rules; General can turn the italic
+  off (Fonts, below). nsh's controls and Sandhill's own share
   the same brand palette; do not tint all surfaces blue or cream.
   Tabs and capsules (Juanjose, 2026-11-14): one shape, fully round. Pane tabs are
   pills `look::tab_h()` high in a `look::tab_track()` track, title-bar
@@ -305,6 +306,19 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   size reach the editor, notebook cells, outputs, the Console, the
   Terminal and job logs alike, and follow a change at once (Juanjose,
   2026-11-26; before, the Terminal kept nsh's own font).
+  Italic and ligatures (Juanjose, 2026-11-29: "add a switch in setting to
+  enable/disable italic font in syntax highligting, as well as a ligature
+  switch."): General's Fonts has two switches, "Italic in syntax
+  highlighting" and "Ligatures", both on by default, so code looks as it
+  did. Italic off, syntax colouring draws nothing in italic (argument
+  names, R's `library()` and `require()`, Python's import words, Markdown
+  emphasis in source) in scripts, notebook cells, the Console and code
+  blocks in rendered Markdown, Help and AI replies; the Terminal's italic
+  is the program's and stays. Ligatures off, the code font draws `->`,
+  `!=`, `|>` and the like as their own characters everywhere it is used,
+  the Terminal included (SF Mono has none; fonts such as Maple Mono, Fira
+  Code and JetBrains Mono do). Both follow a change at once and are saved
+  with the fonts in the settings file.
   Maple Mono NF is no
   longer bundled; anyone who wants it (or another Nerd Font, for terminal
   prompt icons) installs it and picks it.

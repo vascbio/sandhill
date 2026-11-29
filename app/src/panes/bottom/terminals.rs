@@ -152,6 +152,7 @@ impl Grid {
                 .read_only(self.read_only)
                 // General's code font, as the editor and the Console have.
                 .font_family(look::picked_code_font)
+                .ligatures(look::code_ligatures)
                 .font_size(move || px(look::code()))
                 .line_height(move || px(look::code_line()))
                 .on_data({

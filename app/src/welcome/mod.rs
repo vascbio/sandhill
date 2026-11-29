@@ -1339,6 +1339,8 @@ pub fn welcome_window() -> impl IntoElement {
         .bg(look::wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
+        // General's Ligatures, which every code text inherits.
+        .inline_style(look::code_ligatures_style)
         .text_size(move || px(look::body()))
         .line_height(look::interface_line())
         .child(crate::screens::title_drag_owner())

@@ -348,7 +348,9 @@ fn fonts_group(w: &Welcome) -> View {
         && now.code_size == prefs::DEFAULT_SIZE
         && now.ui_size == prefs::DEFAULT_SIZE;
     let (code_w, ui_w, reset_w) = (w.clone(), w.clone(), w.clone());
-    let (code_now, ui_now) = (now.clone(), now.clone());
+    let (italic_w, ligatures_w) = (w.clone(), w.clone());
+    let (code_now, ui_now, reset_now) = (now.clone(), now.clone(), now.clone());
+    let (italic_now, ligatures_now) = (now.clone(), now.clone());
     widgets::settings_group(
         "Fonts",
         vec![
@@ -380,6 +382,31 @@ fn fonts_group(w: &Welcome) -> View {
                 })
             }))
             .into_element(),
+            // Juanjose, 2026-11-29: "add a switch in setting to
+            // enable/disable italic font in syntax highligting, as well as
+            // a ligature switch." Both on by default: today's look.
+            widgets::switch_row(
+                "Italic in syntax highlighting",
+                "Syntax colours draw argument names, library() and import in italic. Off, code is never italic.",
+                now.italic,
+                move |on| {
+                    italic_w.choose_typography(Typography {
+                        italic: on,
+                        ..italic_now.clone()
+                    })
+                },
+            ),
+            widgets::switch_row(
+                "Ligatures",
+                "Fonts that have them draw ->, != and |> as one sign; SF Mono has none. Off, each character shows on its own.",
+                now.ligatures,
+                move |on| {
+                    ligatures_w.choose_typography(Typography {
+                        ligatures: on,
+                        ..ligatures_now.clone()
+                    })
+                },
+            ),
             widgets::settings_row(
                 "Defaults",
                 Some("SF Mono for code, and 14 for both sizes."),
@@ -387,10 +414,12 @@ fn fonts_group(w: &Welcome) -> View {
             .child(
                 widgets::enabled(widgets::button("Restore", None, Kind::Plain, Size::Row), !default)
                     .on_press(move || {
+                        // The font and the sizes; the switches stay.
                         reset_w.choose_typography(Typography {
                             code_font: None,
                             code_size: prefs::DEFAULT_SIZE,
                             ui_size: prefs::DEFAULT_SIZE,
+                            ..reset_now.clone()
                         })
                     }),
             )

@@ -170,21 +170,66 @@ fn with_cascade(font: CFRetained<CTFont>, fallbacks: &[CFRetained<CTFont>]) -> C
     }
 }
 
+/// Sandhill's change: a `fontVariant` bit nsh does not define (its own are
+/// the low five) that turns ligatures off in monospaced fonts, so General's
+/// Ligatures switch can reach code everywhere from each window's root while
+/// the interface's proportional font keeps its own. Inherited as any
+/// `fontVariant`, and part of the font cache's key and the text layout's,
+/// so a change lays the text out again.
+pub const CODE_LIGATURES_OFF: u8 = 0x80;
+
+/// The OpenType features that make ligatures, as code fonts use them
+/// (standard and contextual ligatures, and the contextual alternates that
+/// Fira Code, JetBrains Mono and Maple Mono draw theirs with): off, as an
+/// editor's "ligatures off" sets them.
+const LIGATURE_FEATURES: [&str; 3] = ["liga", "clig", "calt"];
+
+/// Sandhill's change: `font` with ligatures off (the features
+/// [`CODE_LIGATURES_OFF`] turns off), for code AppKit draws outside this
+/// engine (Sandhill's Terminal grid).
+pub fn without_ligatures(font: Retained<NSFont>) -> Retained<NSFont> {
+    let font = with_feature_values(bridge(font), std::iter::empty(), &LIGATURE_FEATURES);
+    let ptr = CFRetained::into_raw(font).as_ptr().cast::<NSFont>();
+    // SAFETY: toll-free bridging; ownership of the +1 reference moves over.
+    unsafe { Retained::from_raw(ptr).expect("non-null font") }
+}
+
 /// `font` with the OpenType features of `variant` (`fontVariant`).
 fn with_features(font: CFRetained<CTFont>, variant: nsh_core::FontVariant) -> CFRetained<CTFont> {
     if variant.0 == 0 {
         return font;
     }
-    let one = CFNumber::new_i32(1);
-    let features: Vec<CFRetained<CFDictionary<CFString, CFType>>> = variant
-        .tags()
-        .map(|tag| {
-            let tag = CFString::from_str(tag);
-            // SAFETY: immutable CoreText constants.
-            let keys = unsafe { [kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue] };
-            CFDictionary::from_slices(&keys, &[tag.as_ref(), one.as_ref()])
-        })
+    // SAFETY: a valid font.
+    let monospaced = unsafe { font.symbolic_traits() }
+        .contains(objc2_core_text::CTFontSymbolicTraits::MonoSpaceTrait);
+    let off: &[&str] = if variant.0 & CODE_LIGATURES_OFF != 0 && monospaced {
+        &LIGATURE_FEATURES
+    } else {
+        &[]
+    };
+    with_feature_values(font, variant.tags(), off)
+}
+
+/// `font` with the OpenType features `on` turned on and `off` turned off.
+fn with_feature_values<'a>(
+    font: CFRetained<CTFont>,
+    on: impl Iterator<Item = &'a str>,
+    off: &[&str],
+) -> CFRetained<CTFont> {
+    let (one, zero) = (CFNumber::new_i32(1), CFNumber::new_i32(0));
+    let feature = |tag: &str, value: &CFNumber| {
+        let tag = CFString::from_str(tag);
+        // SAFETY: immutable CoreText constants.
+        let keys = unsafe { [kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue] };
+        CFDictionary::<CFString, CFType>::from_slices(&keys, &[tag.as_ref(), value.as_ref()])
+    };
+    let features: Vec<CFRetained<CFDictionary<CFString, CFType>>> = on
+        .map(|tag| feature(tag, &one))
+        .chain(off.iter().map(|tag| feature(tag, &zero)))
         .collect();
+    if features.is_empty() {
+        return font;
+    }
     let features = CFArray::from_retained_objects(&features);
     // SAFETY: an immutable CoreText constant.
     let key = unsafe { kCTFontFeatureSettingsAttribute };
