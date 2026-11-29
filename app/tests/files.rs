@@ -345,7 +345,9 @@ fn files_actions_the_viewer_and_the_csv_question() {
         app.press("id:k-stop").unwrap();
         app.wait_for_within("id:device-kernels >> text:No kernels running", long)
             .unwrap();
-        app.press_key("escape").unwrap();
+        // The capsule closes its menu (the Console's input, which has the
+        // keyboard, keeps Escape).
+        app.press("id:device-capsule").unwrap();
         app.wait_for_gone("id:device-menu", long).unwrap();
     } else {
         eprintln!("skipping the CSV import and kernel shutdown: python3 cannot import ipykernel");
