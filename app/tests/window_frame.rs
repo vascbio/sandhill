@@ -76,6 +76,18 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     std::fs::create_dir_all(project.join("scripts")).unwrap();
     std::fs::write(project.join("scripts/02_markers.R"), "library(Seurat)\n").unwrap();
     std::fs::write(project.join("README.md"), "# PBMC\n").unwrap();
+    std::fs::create_dir_all(project.join("notebooks")).unwrap();
+    std::fs::write(
+        project.join("notebooks/01_pbmc3k.ipynb"),
+        serde_json::json!({
+            "cells": [{"cell_type": "code", "id": "load", "metadata": {}, "outputs": [],
+                "execution_count": null, "source": "import scanpy as sc"}],
+            "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
+            "nbformat": 4, "nbformat_minor": 5
+        })
+        .to_string(),
+    )
+    .unwrap();
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
         .arg(&state)
@@ -224,11 +236,91 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     })
     .unwrap();
 
+    // The editor's jump bar (question 325): as high as the icon tabs and in
+    // line with them; the path below the project, then Run, the kernel and
+    // Save, then file history, the outline and wrap, while there is room.
+    app.press("text:scripts").unwrap();
+    app.wait_for_within("text:02_markers.R", long).unwrap();
+    app.press("text:02_markers.R").unwrap();
+    app.wait_for_within("id:jump-file >> text:02_markers.R", long)
+        .unwrap();
+    let jump = bounds(&app, "id:jump-bar");
+    let tabs = bounds(&app, "id:left-tabs");
+    assert_eq!(
+        (jump.origin.y.0, jump.size.height.0),
+        (tabs.origin.y.0, tabs.size.height.0),
+        "{jump:?} {tabs:?}"
+    );
+    app.wait_for_within("id:jump-folder-scripts >> text:scripts", long)
+        .unwrap();
+    app.wait_for_within("id:run-line >> text:Run", long)
+        .unwrap();
+    app.wait_for_within("id:kernel-picker", long).unwrap();
+    app.wait_for_within("id:save >> text:Save", long).unwrap();
+    for id in ["jump-history", "outline-button", "editor-wrap"] {
+        app.wait_for_within(&format!("id:{id}"), long).unwrap();
+    }
+    // An R script can also run as a job, which waits under ⋯ even with
+    // room.
+    app.wait_for_within("id:jump-more", long).unwrap();
+    // The file's chevron opens its outline.
+    app.press("id:jump-file").unwrap();
+    app.wait_for_within("id:outline-popup", long).unwrap();
+    app.press_key("escape").unwrap();
+    app.press("id:jump-file").unwrap();
+    app.wait_for_gone("id:outline-popup", long).unwrap();
+
+    // Short of room (the middle about 490 points, as at two thirds of a
+    // 13- or 14-inch screen) the bar folds: history, the outline and wrap
+    // under ⋯, Save to its icon.
+    app.drag(
+        "label:Left panes' width",
+        point(px(230.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    app.wait_until("the middle about 490 wide", long, |s| {
+        s.layout("id:jump-bar")
+            .ok()
+            .flatten()
+            .is_some_and(|n| n.bounds.size.width.0 < 500.0)
+    })
+    .unwrap();
+    app.wait_for_within("id:jump-more", long).unwrap();
+    app.wait_for_gone("id:jump-history", long).unwrap();
+    app.wait_for_gone("id:save >> text:Save", long).unwrap();
+    app.wait_for_within("id:save", long).unwrap();
+    // A notebook's bar needs more: its folder folds into "…" too, Run All
+    // and its kernel keep their places.
+    app.press("text:notebooks").unwrap();
+    app.wait_for_within("text:01_pbmc3k.ipynb", long).unwrap();
+    app.press("text:01_pbmc3k.ipynb").unwrap();
+    app.wait_for_within("id:jump-file >> text:01_pbmc3k.ipynb", long)
+        .unwrap();
+    app.wait_for_within("id:run-all >> text:Run All", long)
+        .unwrap();
+    app.wait_for_within("id:jump-folders", long).unwrap();
+    assert!(!app.screen().matches("id:jump-folder-notebooks").unwrap());
+
+    // The Console's fold button folds it to its header, kept with the
+    // project's panes.
+    app.press("id:console-fold").unwrap();
+    app.wait_until("the Console folded to its header", long, |s| {
+        s.layout("id:console-panel")
+            .ok()
+            .flatten()
+            .is_some_and(|n| (n.bounds.size.height.0 - 31.0).abs() < 1.5)
+    })
+    .unwrap();
+
     // The panes are saved for the project with their version and one tab
     // per side column.
     app.wait_until("the panes saved", long, |_| {
-        std::fs::read_to_string(home.join(".sandhill/app/gpui.json"))
-            .is_ok_and(|t| t.contains("\"leftTab\":\"files\"") && t.contains("\"version\":2"))
+        std::fs::read_to_string(home.join(".sandhill/app/gpui.json")).is_ok_and(|t| {
+            t.contains("\"leftTab\":\"files\"")
+                && t.contains("\"version\":2")
+                && t.contains("\"middle\":\"top\"")
+        })
     })
     .unwrap();
 

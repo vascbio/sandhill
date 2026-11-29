@@ -169,7 +169,6 @@ impl Panes {
             l.left_share.set(self.left_share);
             l.right_share.set(self.right_share);
             l.console_share.set(self.console_share);
-            l.maximized.set(None);
         });
     }
 }
@@ -177,12 +176,16 @@ impl Panes {
 /// A record as saved, read into today's panes: as it is, or once into the
 /// new places when it was written before them.
 fn read(saved: Value) -> Option<Panes> {
-    let panes: Panes = serde_json::from_value(saved.clone()).ok()?;
-    Some(if panes.version < PANES_VERSION {
-        panes.read_once(&saved)
-    } else {
-        panes
-    })
+    let mut panes: Panes = serde_json::from_value(saved.clone()).ok()?;
+    if panes.version < PANES_VERSION {
+        panes = panes.read_once(&saved);
+    }
+    // The editor folded came from the old size buttons, which went with
+    // the design: the split, with the Console's fold button to fold it.
+    if panes.middle == Vertical::Bottom {
+        panes.middle = Vertical::Split;
+    }
+    Some(panes)
 }
 
 /// A project's saved panes, if this Mac has them.
@@ -228,7 +231,7 @@ impl Workbench {
         effect(move || {
             let l = wb.layout;
             let panes = Panes::of(&l, &wb.guide);
-            if l.dragging.get().is_some() || l.maximized.get().is_some() {
+            if l.dragging.get().is_some() {
                 return;
             }
             let Some(path) = wb.project.with(|p| p.as_ref().map(|p| p.path.clone())) else {
@@ -367,7 +370,8 @@ mod tests {
         );
         assert_eq!(panes.console_share, 0.42);
         assert!(panes.show_left && !panes.show_right && panes.console);
-        assert_eq!(panes.middle, Vertical::Bottom);
+        // The editor folded by the old size buttons reads as the split.
+        assert_eq!(panes.middle, Vertical::Split);
         assert_eq!(panes.console_tab, ConsoleTab::Jobs);
         // Read once: written again, it reads as it is, the shares kept.
         let again = read(

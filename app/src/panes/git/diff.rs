@@ -762,11 +762,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
     view()
         .flex_1()
         .min_h(px(0.0))
-        .child(
-            crate::window::strip_row(true)
-                .child(bar)
-                .child(crate::window::panel_buttons(wb, Panel::Editor)),
-        )
+        .child(crate::window::editor_bar_row().child(bar))
         .child(scroll().flex_1().child(scroll().horizontal().child(body)))
 }
 

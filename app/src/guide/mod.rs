@@ -441,8 +441,9 @@ fn header(wb: &Workbench) -> View {
                 ),
         );
     }
-    crate::window::strip_row(true)
-        .pl(px(look::PANE_PAD_X))
+    // Its header row takes the editor's bar's place (Juanjose's design for
+    // the window, 2026-11-28).
+    crate::window::editor_bar_row()
         .test_id("guide-header")
         .child(
             text(facts)
@@ -460,7 +461,6 @@ fn header(wb: &Workbench) -> View {
                 .flex_shrink(1.0)
                 .child(chips),
         )
-        .child(crate::window::panel_buttons(wb, Panel::Editor))
 }
 
 /// An explored table's header: "Explore a table · 2 files" and the files

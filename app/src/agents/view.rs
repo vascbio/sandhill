@@ -175,19 +175,13 @@ fn header(wb: &Workbench) -> AnyElement {
                 toggle(&this, Menu::Actions),
             ));
         }
-        view()
-            .relative()
-            .flex_none()
-            .z_index(2)
-            .child(strip.child(crate::window::panel_buttons(
-                &workbench,
-                crate::layout::Panel::Right,
-            )))
-            .child((open == Some(Menu::Actions)).then(|| {
+        view().relative().flex_none().z_index(2).child(strip).child(
+            (open == Some(Menu::Actions)).then(|| {
                 // Its own scope: Remove… asking in it doesn't open it again.
                 let (workbench, c) = (workbench.clone(), c.clone());
                 header_popup(dynamic(move || chat_actions(&workbench, c.clone())).into_element())
-            }))
+            }),
+        )
     })
     .into_element()
 }

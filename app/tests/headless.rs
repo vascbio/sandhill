@@ -397,46 +397,22 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     .unwrap();
     let console = "id:console-input";
     app.wait_for_within(console, long).unwrap();
-    // The size buttons always show (Juanjose, 2026-11-26, after trying them
-    // hidden until reached): on the editor's, the Console's and the AI's
-    // bars, wherever the pointer is, and while their pane is collapsed,
-    // filled or maximized. The side columns' icon tabs have none.
-    let shown = |screen: &nsh_testing::Screen, panel: &str| {
-        screen
-            .view_style(&format!("id:panel-buttons-{panel}"))
-            .unwrap()
-            .is_some_and(|style| style.effective_opacity > 0.99)
-    };
-    let all = ["editor", "console", "right"];
-    app.hover("id:tab-files").unwrap();
-    app.wait_until("every bar's buttons show", long, |s| {
-        all.iter().all(|p| shown(s, p))
-    })
-    .unwrap();
-    app.hover("id:console-input").unwrap();
-    app.wait(Duration::from_millis(300)).unwrap();
-    assert!(
-        all.iter().all(|p| shown(app.screen(), p)),
-        "and stay with the pointer elsewhere"
-    );
-    app.press("id:panel-console-false").unwrap();
+    // No pane has size buttons (Juanjose's design for the window,
+    // 2026-11-28): the Console's fold button folds the Console, Terminal and
+    // Jobs to their header and opens them again, and a tab picked in the
+    // folded header opens it too.
+    assert!(!app.screen().matches("id:maximize-editor").unwrap());
+    assert!(!app.screen().matches("id:panel-buttons-console").unwrap());
+    app.press("id:console-fold").unwrap();
     app.wait_for_gone(console, long).unwrap();
-    app.wait_until(
-        "the collapsed Console and filled editor keep theirs",
-        long,
-        |s| shown(s, "console") && shown(s, "editor") && shown(s, "right"),
-    )
-    .unwrap();
-    app.press("id:panel-console-false").unwrap();
+    app.wait_for_within("id:console-head >> id:tab-console", long)
+        .unwrap();
+    app.press("id:tab-console").unwrap();
     app.wait_for_within(console, long).unwrap();
-    app.press("id:maximize-editor").unwrap();
-    app.wait_for_gone("id:tab-variables", long).unwrap();
-    assert!(
-        shown(app.screen(), "editor"),
-        "a maximized pane keeps its buttons"
-    );
-    app.press("id:maximize-editor").unwrap();
-    app.wait_for_within("id:tab-variables", long).unwrap();
+    app.press("id:console-fold").unwrap();
+    app.wait_for_gone(console, long).unwrap();
+    app.press("id:console-fold").unwrap();
+    app.wait_for_within(console, long).unwrap();
     // The title bar's right end: six buttons in three groups set apart by
     // space (10 between groups, 2 within one), no theme button; the theme
     // is in the menu (Juanjose, 2026-11-26, question 16).
@@ -473,11 +449,6 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             .is_ok_and(|t| !t.contains("\"appearance\":\"dark\""))
     })
     .unwrap();
-    // Escape gives a maximized pane back too.
-    app.press("id:maximize-editor").unwrap();
-    app.wait_for_gone("id:tab-variables", long).unwrap();
-    app.press_key("escape").unwrap();
-    app.wait_for_within("id:tab-variables", long).unwrap();
     // Opening a document shows the hidden middle column again.
     app.press("id:toggle-editor").unwrap();
     app.wait_for_gone(console, long).unwrap();
@@ -765,8 +736,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
 
     app.press("id:tab-files").unwrap();
     app.press("id:file-run.sh").unwrap();
-    app.wait_for_within("id:run-as-job", long).unwrap();
-    app.press("id:run-as-job").unwrap();
+    // Run as job waits under the editor bar's ⋯ (the drawings have no place
+    // for it in the bar).
+    app.wait_for_within("id:jump-more", long).unwrap();
+    app.press("id:jump-more").unwrap();
+    app.choose_menu_item("Run as job").unwrap();
     app.wait_until("the saved script ran as a job", long, |_| {
         std::fs::read_to_string(project.join("job-result.txt"))
             .is_ok_and(|text| text.trim() == "from a saved script")

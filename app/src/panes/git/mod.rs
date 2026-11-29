@@ -228,7 +228,6 @@ fn bind(wb: &Workbench) {
     let l = wb.layout;
     effect(move || {
         let _ = l.left_tab.get();
-        let _ = l.maximized.get();
         let _ = watch.git.diff_shown.get();
         let project = watch.project.with(|p| p.as_ref().map(|p| p.path.clone()));
         let open = watch.open_file.get();

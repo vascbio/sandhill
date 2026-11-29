@@ -58,7 +58,7 @@ pub fn bar_over(tab: Tab) -> f32 {
         return 0.0;
     }
     match tab {
-        Tab::Console(_) => look::strip(),
+        Tab::Console(_) => look::pane_head(),
         _ if has_head(tab) => look::side_bar() + look::pane_head(),
         _ => look::side_bar(),
     }

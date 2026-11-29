@@ -344,66 +344,66 @@ fn truncated_note(wb: &Workbench, path: String) -> View {
         )
 }
 
-/// The editor strip's actions for a text document: Markdown's view
-/// switch, then Save (dimmed with nothing to save).
-pub fn document_bar(wb: &Workbench) -> View {
-    let nb = wb.notebook;
+/// Markdown's view switch, for the editor's bar: Rendered view or Edit
+/// source.
+pub fn markdown_switch(wb: &Workbench) -> Option<View> {
     let rendered = wb.markdown_rendered;
-    let dirty = wb.dirty;
-    let save = wb.clone();
-    let markdown = nb.with_untracked(|n| n.as_ref().is_some_and(|n| n.format == Format::Markdown));
-    let job = wb.clone();
-    let line = wb.clone();
-    let run_line = nb.with_untracked(|doc| {
+    let markdown = wb
+        .notebook
+        .with_untracked(|n| n.as_ref().is_some_and(|n| n.format == Format::Markdown));
+    markdown.then(|| {
+        view().child(dynamic(move || {
+            bar_button(
+                None,
+                if rendered.get() {
+                    "Edit source"
+                } else {
+                    "Rendered view"
+                },
+            )
+            .test_id("markdown-view")
+            .on_press(move || rendered.update(|r| *r = !*r))
+        }))
+    })
+}
+
+/// The language an open R or Python script runs in, line by line; `None`
+/// for anything else (a text file coloured as code is colour only).
+pub fn script_language(wb: &Workbench) -> Option<String> {
+    wb.notebook.with_untracked(|doc| {
         doc.as_ref()
             .filter(|d| d.single_editor())
-            // A text file coloured as code is colour only: it doesn't run.
             .filter(|d| !d.can_recolour())
             .and_then(|d| d.language.as_deref())
             .and_then(crate::editor::language::code_language)
             .map(str::to_string)
-    });
-    let is_script = nb.with_untracked(|doc| {
+    })
+}
+
+/// A script's Run: the line or selection, in its kernel (⌘↵).
+pub fn run_line_button(wb: &Workbench, language: String) -> View {
+    let line = wb.clone();
+    bar_button(Some("run"), "Run")
+        .test_id("run-line")
+        .tooltip(look::tip("Run the line or selection (⌘↵)"))
+        .on_press(move || {
+            if let Some((api, _)) = line.find.editor(0) {
+                crate::editor::run::run_statement(&line, &api, &language);
+            }
+        })
+}
+
+/// Whether the open document is a script Jobs can run.
+pub fn is_job_script(wb: &Workbench) -> bool {
+    wb.notebook.with_untracked(|doc| {
         doc.as_ref()
             .is_some_and(|doc| crate::panes::bottom::jobs::is_job_script(&doc.path))
-    });
-    view()
-        .flex_row()
-        .items_center()
-        .gap(px(4.0))
-        .child(markdown.then(|| {
-            dynamic(move || {
-                bar_button(
-                    None,
-                    if rendered.get() {
-                        "Edit source"
-                    } else {
-                        "Rendered view"
-                    },
-                )
-                .test_id("markdown-view")
-                .on_press(move || rendered.update(|r| *r = !*r))
-            })
-        }))
-        // R and Python scripts: Run line (⌘↵), as today's.
-        .child(run_line.map(|language| {
-            bar_button(Some("run"), "Run line")
-                .test_id("run-line")
-                .tooltip(look::tip("Run the line or selection (⌘↵)"))
-                .on_press(move || {
-                    if let Some((api, _)) = line.find.editor(0) {
-                        crate::editor::run::run_statement(&line, &api, &language);
-                    }
-                })
-        }))
-        .child(is_script.then(|| {
-            bar_button(Some("run"), "Run as job")
-                .test_id("run-as-job")
-                .on_press(move || job.bottom.jobs.run_open_script(&job))
-        }))
-        .child(colouring_button(wb))
-        .child(wrap_button(wb, 0))
-        .child(save_button(dirty, move || save.save()))
+    })
+}
+
+/// Runs the open script as a job.
+pub fn run_as_job(wb: &Workbench) {
+    wb.bottom.jobs.run_open_script(wb);
 }
 
 /// The file type a document's cell `ix` wraps by (today's
@@ -473,7 +473,7 @@ pub fn wrap_button(wb: &Workbench, ix: usize) -> Option<View> {
 /// The colouring menu beside Wrap (Juanjose, 2026-11-14): what a plain or
 /// delimited text file is coloured as, remembered for the file on this
 /// Mac; colour only.
-fn colouring_button(wb: &Workbench) -> Option<View> {
+pub fn colouring_button(wb: &Workbench) -> Option<View> {
     let (current, recolourable) = wb.notebook.with_untracked(|n| {
         n.as_ref()
             .map(|n| {
@@ -570,6 +570,39 @@ pub fn save_button(dirty: Signal<bool>, save: impl Fn() + 'static) -> View {
         .test_id("save")
         .opacity(move || if dirty.get() { 1.0_f32 } else { 0.45 })
         .on_press(save)
+}
+
+/// Save as its icon, where the editor's bar is short of room: faint while
+/// there is nothing to save (Juanjose's design for the window,
+/// 2026-11-28).
+pub fn save_icon_button(dirty: Signal<bool>, save: impl Fn() + 'static) -> View {
+    look::icon_button("doc.save", false, || false)
+        .test_id("save")
+        .tooltip(look::tip("Save"))
+        .opacity(move || if dirty.get() { 1.0_f32 } else { 0.45 })
+        .on_press(save)
+}
+
+/// Whether long lines of the open document's cell `ix` wrap, for its kind
+/// of file; `None` when they never do (CSV and TSV).
+pub fn wrapped(wb: &Workbench, ix: usize) -> Option<bool> {
+    let kind = wb
+        .notebook
+        .with_untracked(|n| n.as_ref().and_then(|n| wrap_kind(n, ix)))?;
+    Some(crate::settings::editor_soft_wrap(kind))
+}
+
+/// Wraps long lines, or stops, for every file of the open document's kind,
+/// as the Wrap button does.
+pub fn toggle_wrap(wb: &Workbench, ix: usize) {
+    let Some(kind) = wb
+        .notebook
+        .with_untracked(|n| n.as_ref().and_then(|n| wrap_kind(n, ix)))
+    else {
+        return;
+    };
+    crate::settings::save_editor_soft_wrap(kind, !crate::settings::editor_soft_wrap(kind));
+    wb.wrap_changes.update(|n| *n += 1);
 }
 
 /// A preview of a picture or a PDF.

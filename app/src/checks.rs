@@ -16,8 +16,8 @@
 //! - `trust`: answer the trust question with Trust Folder; `restricted`:
 //!   answer it with Open in Restricted Mode; `ask`: ask it again, as the
 //!   title bar's Restricted chip does;
-//! - `pane NAME collapse|fill|max`: a pane strip's buttons (NAME is
-//!   editor, console or right; only max for the right column);
+//! - `fold`: the Console's fold button (the Console, Terminal and Jobs
+//!   folded to their header, or opened again);
 //! - `column files|editor|agents`: the title bar's column buttons (the
 //!   left column, the middle, the right column);
 //! - `drag left|right|console BY`: a line dragged BY points (right and
@@ -400,21 +400,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             .set(arg.parse::<usize>().unwrap_or(1).saturating_sub(1)),
         "hand" => wb().preview.hand.update(|h| *h = !*h),
         "save" => wb().save(),
-        "pane" => {
-            use crate::layout::Panel;
-            let mut parts = arg.split_whitespace();
-            let panel = match parts.next().unwrap_or("") {
-                "left" => Panel::Left,
-                "editor" => Panel::Editor,
-                "console" => Panel::Console,
-                _ => Panel::Right,
-            };
-            match parts.next().unwrap_or("") {
-                "collapse" => wb().layout.toggle(panel, false),
-                "fill" => wb().layout.toggle(panel, true),
-                _ => wb().layout.maximize(panel),
-            }
-        }
+        "fold" => wb().layout.fold_console(),
         "column" => {
             use crate::layout::Panel;
             let panel = match arg.as_str() {

@@ -389,7 +389,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
     let new_job = wb.clone();
     view()
         .size_full()
-        .pt(move || px(look::strip()))
+        .pt(move || px(head_over()))
         .flex_row()
         .child(
             view().w(relative(0.4)).min_w(px(180.0)).max_w(px(320.0)).flex_shrink_0()
@@ -692,4 +692,9 @@ fn job_log(wb: &Workbench) -> View {
             let grid = jobs.logs.with(|logs| logs.get(&id).cloned())?;
             Some(grid.view(&wb, false))
         })))
+}
+
+/// What floats over this pane: the Console panel's header, with its tabs.
+fn head_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Console(crate::layout::ConsoleTab::Jobs))
 }

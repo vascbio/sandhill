@@ -6,7 +6,9 @@
 //! picked by its icon tabs; the middle has the editor with the Console,
 //! Terminal and Jobs under it; the right column shows one of the AI, Plots,
 //! the Viewer and Help. The columns share the window's width 2 : 5 : 3, and
-//! the Console starts at 0.35 of the middle's height.
+//! the Console starts at 0.35 of the middle's height. The Console's fold
+//! button folds it to its header; nothing fills the window (the size
+//! buttons went with the design).
 //!
 //! The rules are plain functions of numbers (tested below); [`Layout`] holds
 //! one window's choices as signals, read by `window.rs`.
@@ -40,9 +42,10 @@ impl Panel {
     }
 }
 
-/// How the middle's editor and Console share its height: split, or one
-/// filling it while the other shows only its bar. The split's share is
-/// kept.
+/// How the middle's editor and Console share its height: split, or the
+/// Console folded to its header (`Top`: the editor fills the middle). The
+/// split's share is kept. `Bottom`, the editor folded, came from the old
+/// size buttons; saved layouts read it as the split.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Vertical {
@@ -61,10 +64,11 @@ impl Vertical {
         self != Self::Split && !self.expanded(top)
     }
 
-    /// The upper and lower panes' heights in `available` points.
+    /// The upper and lower panes' heights in `available` points: a folded
+    /// pane keeps the Console's header.
     pub fn heights(self, available: f32, top_share: f32) -> (f32, f32) {
         let available = available.max(0.);
-        let header = crate::look::strip().min(available / 2.);
+        let header = crate::look::pane_head().min(available / 2.);
         let top = match self {
             Self::Split => (available * top_share).clamp(header, available - header),
             Self::Top => available - header,
@@ -223,7 +227,6 @@ pub struct Layout {
     pub show_right: Signal<bool>,
     pub show_console: Signal<bool>,
     pub middle_vertical: Signal<Vertical>,
-    pub maximized: Signal<Option<Panel>>,
     pub left_share: Signal<f32>,
     pub right_share: Signal<f32>,
     pub console_share: Signal<f32>,
@@ -251,7 +254,6 @@ impl Layout {
             show_right: signal(true),
             show_console: signal(true),
             middle_vertical: signal(Vertical::Split),
-            maximized: signal(None),
             left_share: signal(LEFT_SHARE),
             right_share: signal(RIGHT_SHARE),
             console_share: signal(CONSOLE_SHARE),
@@ -264,10 +266,10 @@ impl Layout {
         }
     }
 
-    /// Whether `panel` shows only its bar (tracked): the editor or the
-    /// Console, while the other fills the middle.
+    /// Whether `panel` shows only its bar (tracked): the Console folded to
+    /// its header.
     pub fn collapsed(&self, panel: Panel) -> bool {
-        if !matches!(panel, Panel::Editor | Panel::Console) || self.maximized.get() == Some(panel) {
+        if !matches!(panel, Panel::Editor | Panel::Console) {
             return false;
         }
         if panel == Panel::Editor && !self.show_console.get() {
@@ -276,38 +278,25 @@ impl Layout {
         self.middle_vertical.get().collapsed(panel.top())
     }
 
-    /// Whether `panel` fills the middle (tracked).
-    pub fn expanded(&self, panel: Panel) -> bool {
-        matches!(panel, Panel::Editor | Panel::Console)
-            && self.middle_vertical.get().expanded(panel.top())
+    /// Whether the Console is folded to its header (tracked).
+    pub fn console_folded(&self) -> bool {
+        self.middle_vertical.get() == Vertical::Top
     }
 
-    /// The editor's and the Console's collapse and fill buttons: each click
-    /// either does what its icon shows or, pressed again, goes back to the
-    /// split.
-    pub fn toggle(&self, panel: Panel, fill: bool) {
-        if !matches!(panel, Panel::Editor | Panel::Console) {
-            return;
-        }
+    /// The Console's fold button: folds the Console, Terminal and Jobs to
+    /// their header, or opens them again at the height they had.
+    pub fn fold_console(&self) {
         self.show_console.set(true);
-        let now = self.middle_vertical.get_untracked();
-        let top = panel.top();
-        let restore = if fill {
-            now.expanded(top)
-        } else {
-            now.collapsed(top)
-        };
-        self.middle_vertical.set(if restore {
+        let folded = self.middle_vertical.get_untracked() == Vertical::Top;
+        self.middle_vertical.set(if folded {
             Vertical::Split
-        } else if top == fill {
-            Vertical::Top
         } else {
-            Vertical::Bottom
+            Vertical::Top
         });
     }
 
-    /// A collapsed editor or Console opens the middle's split again (a tab
-    /// picked in it, a run).
+    /// A folded Console (or editor) opens the middle's split again: a tab
+    /// picked in it, a run.
     pub fn reveal(&self, panel: Panel) {
         if !matches!(panel, Panel::Editor | Panel::Console) {
             return;
@@ -319,9 +308,6 @@ impl Layout {
 
     /// Whether `panel` is on screen (tracked).
     pub fn visible(&self, panel: Panel) -> bool {
-        if let Some(max) = self.maximized.get() {
-            return max == panel;
-        }
         match panel {
             Panel::Left => self.show_left.get(),
             Panel::Editor => self.show_middle.get(),
@@ -330,24 +316,10 @@ impl Layout {
         }
     }
 
-    /// A pane fills the window, or goes back.
-    pub fn maximize(&self, panel: Panel) {
-        let now = self.maximized.get_untracked();
-        self.maximized.set((now != Some(panel)).then_some(panel));
-        self.dragging.set(None);
-    }
-
     /// Shows the middle column again, as opening or running a document
-    /// does; a maximized pane other than the editor gives way to it.
+    /// does.
     pub fn reveal_middle(&self) {
         self.show_middle.set(true);
-        if self
-            .maximized
-            .get_untracked()
-            .is_some_and(|panel| panel != Panel::Editor)
-        {
-            self.maximized.set(None);
-        }
     }
 
     /// The title bar's column buttons: a column is hidden only while another
@@ -375,7 +347,6 @@ impl Layout {
             self.left_share.set(l / window_width.max(1.));
         }
         shown.update(|s| *s = !*s);
-        self.maximized.set(None);
         self.dragging.set(None);
     }
 
@@ -388,8 +359,8 @@ impl Layout {
         }
     }
 
-    /// Picks a side column's tab and shows its column, out of a maximized
-    /// pane (the Guide's Show Plots and its pages).
+    /// Picks a side column's tab and shows its column (the Guide's Show
+    /// Plots and its pages, Ask AI).
     pub fn open(&self, tab: impl Into<SideTab>) {
         let tab = tab.into();
         batch(|| {
@@ -398,7 +369,6 @@ impl Layout {
                 SideTab::Left(_) => self.show_left.set(true),
                 SideTab::Right(_) => self.show_right.set(true),
             }
-            self.maximized.set(None);
         });
     }
 
@@ -580,10 +550,10 @@ mod tests {
     }
 
     #[test]
-    fn a_collapsed_pane_keeps_its_bar_and_the_other_fills_the_middle() {
-        let strip = crate::look::strip();
-        assert_eq!(Vertical::Top.heights(600., 0.5), (600. - strip, strip));
-        assert_eq!(Vertical::Bottom.heights(600., 0.5), (strip, 600. - strip));
+    fn a_folded_console_keeps_its_header_and_the_editor_fills_the_middle() {
+        let head = crate::look::pane_head();
+        assert_eq!(Vertical::Top.heights(600., 0.5), (600. - head, head));
+        assert_eq!(Vertical::Bottom.heights(600., 0.5), (head, 600. - head));
         assert_eq!(Vertical::Split.heights(600., 0.65), (390., 210.));
         assert!(Vertical::Top.collapsed(false) && Vertical::Top.expanded(true));
         assert!(!Vertical::Split.collapsed(true));

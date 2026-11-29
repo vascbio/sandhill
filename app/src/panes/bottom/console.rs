@@ -1152,7 +1152,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
             move || {
                 view()
                     .flex_1()
-                    .pt(move || px(look::strip()))
+                    .pt(move || px(head_over()))
                     .test_id("console-empty")
                     // A kernel that couldn't start says why here.
                     .child(dynamic(move || {
@@ -1177,7 +1177,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
                 .element_ref(&scroll_ref)
                 .child(
                     view()
-                        .pt(px(look::strip() + look::PANE_PAD_Y))
+                        .pt(px(head_over() + look::PANE_PAD_Y))
                         .px(px(look::PANE_PAD_X))
                         .pb(px(look::GAP_6))
                         .gap(px(look::GAP_8))
@@ -1542,7 +1542,7 @@ fn popup_shell(open: Signal<bool>, contents: View) -> View {
             // pane's look, the height of the Console).
             look::menu()
                 .absolute()
-                .top(move || px(look::strip()))
+                .top(move || px(head_over()))
                 .right(px(look::GAP_4))
                 .w(px(320.0))
                 .max_w(relative(0.95))
@@ -1882,6 +1882,13 @@ fn byte_at(code: &str, pos: EditorPosition) -> usize {
         offset += source.len();
     }
     offset
+}
+
+/// What floats over this pane: the Console panel's header, with its tabs.
+fn head_over() -> f32 {
+    crate::panes::bar_over(crate::panes::Tab::Console(
+        crate::layout::ConsoleTab::Console,
+    ))
 }
 
 #[cfg(test)]

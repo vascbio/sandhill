@@ -870,7 +870,6 @@ pub fn toggle_console(l: Layout) {
     } else {
         l.show_console.update(|s| *s = !*s);
     }
-    l.maximized.set(None);
 }
 
 // ---- Columns -----------------------------------------------------------
@@ -901,25 +900,13 @@ fn columns(wb: &Workbench) -> View {
         // The panes' top line, under the title bar's room.
         .border_t(px(1.0))
         .border_t_color(palette().line)
-        // Escape gives a maximized pane back (today's `view.rs`), bound
-        // only while one is: the newest binding wins in nsh, so a menu,
-        // card or popup opened over it still takes Escape first.
-        .child(when(
-            move || l.maximized.get().is_some(),
-            move || {
-                on_key("escape", move |_| l.maximized.set(None));
-                view().absolute()
-            },
-        ))
         .child(left_column(wb, widths))
         .child(splitter(l, Split::Left, move || {
-            l.maximized.get().is_none()
-                && l.show_left.get()
-                && (l.show_middle.get() || l.show_right.get())
+            l.show_left.get() && (l.show_middle.get() || l.show_right.get())
         }))
         .child(middle_column(wb))
         .child(splitter(l, Split::Right, move || {
-            l.maximized.get().is_none() && l.show_right.get() && l.show_middle.get()
+            l.show_right.get() && l.show_middle.get()
         }))
         .child(right_column(wb, widths))
 }
@@ -958,7 +945,7 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
         .style_with(move |s| {
             if !l.visible(Panel::Left) {
                 s.hidden()
-            } else if l.maximized.get().is_some() {
+            } else if !l.visible(Panel::Editor) && !l.visible(Panel::Right) {
                 s.flex_1()
             } else {
                 s.w(px(widths.get().0)).flex_none()
@@ -998,7 +985,8 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
         .style_with(move |s| {
             if !l.visible(Panel::Right) {
                 s.hidden()
-            } else if l.maximized.get().is_some() {
+            } else if !l.visible(Panel::Editor) {
+                // The middle's room, when it is hidden.
                 s.flex_1()
             } else {
                 s.w(px(widths.get().2)).flex_none()
@@ -1039,7 +1027,7 @@ fn middle_column(wb: &Workbench) -> View {
         .child(
             look::pane()
                 .flex_1()
-                .min_h(move || px(look::strip()))
+                .min_h(move || px(look::side_bar()))
                 .style_when(
                     move || !l.visible(Panel::Editor) || diff_shown.get() || guide_shown.get(),
                     |s| s.hidden(),
@@ -1054,25 +1042,25 @@ fn middle_column(wb: &Workbench) -> View {
                 .style_when(move || !l.visible(Panel::Editor), |s| s.hidden()),
         )
         .child(splitter(l, Split::Console, move || {
-            l.maximized.get().is_none() && l.show_console.get()
+            l.show_console.get() && !l.console_folded()
         }))
         .child(
             look::solid_pane()
                 .relative()
                 .border_t(px(1.0))
                 .border_t_color(palette().line)
+                .test_id("console-panel")
                 .style_with(move |s| {
                     if !l.visible(Panel::Console) {
                         s.hidden()
-                    } else if l.maximized.get() == Some(Panel::Console) {
+                    } else if !l.visible(Panel::Editor) {
                         s.flex_1()
                     } else {
                         s.h(px(l.console_height(l.window.get().1))).flex_none()
                     }
                 })
-                .child(strip_frame(
+                .child(console_frame(
                     wb,
-                    Panel::Console,
                     vec![
                         ("Console", "tab-console", Tab::Console(ConsoleTab::Console)),
                         (
@@ -1252,18 +1240,21 @@ fn icon_tab(symbol: &'static str, picked: bool) -> View {
     }
 }
 
-/// The Console's strip and body: its tabs, its tools and its buttons. A
-/// collapsed Console shows only its strip; the strip floats over its body
-/// or stacks above it as the tab's kind says ([`panes::floats`]).
-fn strip_frame(
+/// The Console panel (Juanjose's design, 2026-11-28, question 323): its
+/// header holds the Console, Terminal and Jobs as tabs, the picked one's
+/// tools (the Console's kernel picker, restart, shut down, interrupt, ⋯)
+/// and the fold button, which folds the three to the header. The header
+/// floats over its body or stacks above it as the tab's kind says
+/// ([`panes::floats`]).
+fn console_frame(
     wb: &Workbench,
-    panel: Panel,
     tabs: Vec<(&'static str, &'static str, Tab)>,
     picked: Signal<Tab>,
 ) -> View {
     let l = wb.layout;
-    let collapsed = computed(move || l.collapsed(panel));
-    let floating = computed(move || panes::floats(picked.get()) && !collapsed.get());
+    let p = palette();
+    let folded = computed(move || l.console_folded());
+    let floating = computed(move || panes::floats(picked.get()) && !folded.get());
     // One raised pill behind the tabs slides to the picked one (Juanjose,
     // 2026-11-26; the tabs themselves only change their text colour).
     let refs: Vec<(Tab, ElementRef)> = tabs.iter().map(|t| (t.2, element_ref())).collect();
@@ -1286,13 +1277,38 @@ fn strip_frame(
                 .element_ref(&r)
                 .on_press(move || {
                     picked.set(tab);
-                    l.reveal(panel);
+                    l.reveal(Panel::Console);
                 })
                 .child(dynamic(move || look::pill_tab(label, picked.get() == tab))),
         );
     }
-    let strip = strip_row(false)
+    let fold = look::icon_button("chevron.down", false, || false)
+        .test_id("console-fold")
+        .tooltip(dynamic(move || {
+            look::tip(if folded.get() {
+                "Unfold the Console"
+            } else {
+                "Fold the Console"
+            })
+        }))
+        // Its chevron points up while folded: where the Console comes back.
+        .scale_y(move || if folded.get() { -1.0_f32 } else { 1.0 })
+        .on_press(move || l.fold_console());
+    let head = view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(move || px(look::pane_head()))
+        .pl(px(look::GAP_8))
+        .pr(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .overflow_hidden()
         .z_index(1)
+        .bg(p.solid.map(|c| c.alpha(look::BAR_ALPHA)))
+        .border_b(px(1.0))
+        .border_b_color(p.line)
+        .test_id("console-head")
+        .style_when(move || folded.get(), |s| s.border_b(px(0.0)))
         .style_when(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
@@ -1309,20 +1325,20 @@ fn strip_frame(
         .child({
             let wb = wb.clone();
             dynamic(move || {
-                if collapsed.get() {
+                if folded.get() {
                     view().flex_1()
                 } else {
                     panes::tools(&wb, picked.get())
                 }
             })
         })
-        .child(panel_buttons(wb, panel));
+        .child(fold);
     let all: Vec<Tab> = tabs.iter().map(|t| t.2).collect();
     view()
         .flex_1()
         .min_h(px(0.0))
-        .child(strip)
-        .child(tab_bodies(wb, &all, picked).style_when(move || collapsed.get(), |s| s.hidden()))
+        .child(head)
+        .child(tab_bodies(wb, &all, picked).style_when(move || folded.get(), |s| s.hidden()))
 }
 
 /// A pane's strip: `strip()` high, its items 4 apart, a hairline under, on
@@ -1341,60 +1357,22 @@ pub fn strip_row(solid: bool) -> View {
         .bg(look::bar_bg(solid))
 }
 
-/// A pane strip's buttons at its right: for the editor and the Console,
-/// collapse to the strip and fill the middle (each showing what a click
-/// does, or the split to go back to); for every pane, fill the window. They
-/// always show, muted (Juanjose, 2026-11-26, after trying them hidden until
-/// reached: the hidden buttons' room read as an empty gap).
-pub fn panel_buttons(wb: &Workbench, panel: Panel) -> AnyElement {
-    let l = wb.layout;
-    dynamic(move || {
-        let maximized = l.maximized.get();
-        let mut row = view()
-            .test_id(&format!("panel-buttons-{}", panel.id()))
-            .flex_row()
-            .items_center()
-            .flex_none();
-        if maximized.is_none() && matches!(panel, Panel::Editor | Panel::Console) {
-            let collapsed = l.collapsed(panel);
-            let expanded = l.expanded(panel);
-            let button = |fill: bool, restore: bool| {
-                // Each a different gesture (Juanjose, 2026-11-26, the icon
-                // design): an arrow up to a line collapses, an up-and-down
-                // arrow fills, a box split in two restores the split.
-                let (symbol, tip) = if restore {
-                    ("pane.split", "Restore pane heights")
-                } else if fill {
-                    ("pane.fill", "Fill the column")
-                } else {
-                    ("pane.fold", "Collapse to title row")
-                };
-                look::icon_button(symbol, false, || false)
-                    .test_id(&format!("panel-{}-{fill}", panel.id()))
-                    .tooltip(look::tip(tip))
-                    .on_press(move || l.toggle(panel, fill))
-            };
-            row = row
-                .child(button(false, collapsed))
-                .child(button(true, expanded));
-        }
-        let max = maximized == Some(panel);
-        row.child(
-            look::icon_button(
-                if max { "pane.restore" } else { "pane.maximize" },
-                false,
-                || false,
-            )
-            .test_id(&format!("maximize-{}", panel.id()))
-            .tooltip(look::tip(if max {
-                "Restore"
-            } else {
-                "Maximize to the window"
-            }))
-            .on_press(move || l.maximize(panel)),
-        )
-    })
-    .into_element()
+/// A bar that takes the editor's bar's place (the Guide's header, a Git
+/// diff's): as high as the side columns' icon tabs, a line under it, on
+/// the editor's surface at 82%.
+pub fn editor_bar_row() -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(move || px(look::side_bar()))
+        .pl(px(look::PANE_PAD_X))
+        .pr(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .overflow_hidden()
+        .border_b(px(1.0))
+        .border_b_color(palette().line)
+        .bg(look::bar_bg(true))
 }
 
 /// A line between panes that can be dragged: a handle straddling it, with
