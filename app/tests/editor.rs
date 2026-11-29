@@ -154,8 +154,9 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     app.press("id:find-close").unwrap();
     app.wait_for_gone("id:find-query", long).unwrap();
 
-    // The outline lists the notebook's heading.
-    app.press("id:outline-button").unwrap();
+    // The outline lists the notebook's heading: the file's chevron in the
+    // editor's bar opens it, however much room the bar has.
+    app.press("id:jump-file").unwrap();
     app.wait_for_within("id:outline-filter", long).unwrap();
     app.wait_for_within("text:Counting", long).unwrap();
     // It floats on the shared surface (white in light, as the headless
@@ -169,14 +170,14 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     app.type_text("id:outline-filter", "zzzz").unwrap();
     app.wait_for_within("id:outline-empty >> text:Nothing matches", long)
         .unwrap();
-    app.press("id:outline-button").unwrap();
+    app.press("id:jump-file").unwrap();
     app.wait_for_gone("id:outline-filter", long).unwrap();
 
     // A script: its size, and its outline's section and function; a row
     // goes there.
     app.press("text:analysis.R").unwrap();
     app.wait_for_within("text:6 ln", long).unwrap();
-    app.press("id:outline-button").unwrap();
+    app.press("id:jump-file").unwrap();
     app.wait_for_within("text:Load", long).unwrap();
     app.wait_for_within("text:cpm", long).unwrap();
     app.press("id:outline-cpm").unwrap();

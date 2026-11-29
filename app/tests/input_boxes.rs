@@ -190,10 +190,9 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     let tab = spacing(&app, "id:tab-console >> text:Console");
     assert_eq!(tab.0, 1.35, "{tab:?}");
     assert!(near(tab.1, 17.0 * 1.35) && tab.2 == 17.0, "{tab:?}");
-    app.hover("id:maximize-console").unwrap();
-    app.wait_for_within("text:Maximize to the window", wait)
-        .unwrap();
-    let tip = spacing(&app, "text:Maximize to the window");
+    app.hover("id:console-fold").unwrap();
+    app.wait_for_within("text:Fold the Console", wait).unwrap();
+    let tip = spacing(&app, "text:Fold the Console");
     assert_eq!(tip.0, 1.35, "{tip:?}");
     assert!(near(tip.1, 16.0 * 1.35) && tip.2 == 16.0, "{tip:?}");
     // The message box's text is the reading size, spaced as interface
