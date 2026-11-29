@@ -567,7 +567,8 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     let mut bar = TitleBarOptions::default();
     bar.style = TitleBarStyle::Hidden;
     bar.height = Some(px(look::TITLE_BAR));
-    bar.controls_offset = Some(point(px(12.0), px(look::TITLE_PAD + 5.0)));
+    // The buttons are 14 points high: their middle on the bar's.
+    bar.controls_offset = Some(point(px(12.0), px(look::TITLE_AREA / 2.0 - 7.0)));
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(size(px(720.0), px(480.0))));
