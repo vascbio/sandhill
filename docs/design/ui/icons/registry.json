@@ -56,24 +56,48 @@
    "file": "system/layout.right.svg",
    "kind": "system",
    "group": "window",
-   "label": "Show or hide the AI pane",
+   "label": "Show or hide the right panes",
    "paint": "stroke",
    "source": {
     "library": "sandhill",
     "path": "icons/layout-columns.svg",
-    "note": "The title bar's AI pane toggle: the same window."
+    "note": "The title bar's right column toggle: the same window."
    }
   },
   "layout.right.on": {
    "file": "system/layout.right.on.svg",
    "kind": "system",
    "group": "window",
-   "label": "AI pane (shown)",
+   "label": "Right panes (shown)",
    "paint": "stroke",
    "source": {
     "library": "sandhill",
     "path": "icons/layout-right-on.svg",
-    "note": "The AI pane's column filled while it shows."
+    "note": "The right column filled while it shows."
+   }
+  },
+  "layout.bottom": {
+   "file": "system/layout.bottom.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Show or hide the Console",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/layout-console.svg",
+    "note": "The title bar's Console toggle: the same window with the Console's place under the middle column (Juanjose's design for the window, 2026-11-28)."
+   }
+  },
+  "layout.bottom.on": {
+   "file": "system/layout.bottom.on.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Console (shown)",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/layout-console-on.svg",
+    "note": "The Console's place filled while it shows."
    }
   },
   "pane.maximize": {

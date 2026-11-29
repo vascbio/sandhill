@@ -765,11 +765,14 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
                 .collect();
             let mut row = view().flex_row().items_center().gap(px(look::GAP_4));
             for entry in entries {
-                row = row.child(project_capsule(
-                    &row_shell,
-                    &entry,
-                    current == Some(entry.id),
-                ));
+                let picked = current == Some(entry.id);
+                row = row.child(project_capsule(&row_shell, &entry, picked));
+                // The project in front's open files are tabs of their own
+                // after its capsule (Juanjose's design for the window,
+                // 2026-11-28; they were inside it).
+                if picked && let Some(wb) = row_shell.workbench(entry.id) {
+                    row = row.child(crate::window::document_tabs(&wb, true));
+                }
             }
             row
         }))
@@ -784,8 +787,9 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
 }
 
 /// One project's capsule: its icon, its name, and for the project in front
-/// its close button and open document's tab; others' close button takes
-/// the icon's place under the pointer.
+/// its close button (its files follow as tabs of their own); others show
+/// their files as small icons, and their close button takes the icon's
+/// place under the pointer.
 fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
     let p = palette();
     let wb = shell.workbench(entry.id);
@@ -866,9 +870,9 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
     );
     if picked {
         pill = pill.child(close_button);
-    }
-    if let Some(wb) = wb {
-        pill = pill.child(crate::window::document_tabs(&wb, picked));
+    } else if let Some(wb) = wb {
+        // Another project's files, as small icons inside its capsule.
+        pill = pill.child(crate::window::document_tabs(&wb, false));
     }
     pill
 }

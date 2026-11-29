@@ -292,6 +292,10 @@ pub fn bar(wb: &Workbench) -> View {
         .flex_row()
         .items_center()
         .flex_none()
+        .on_press(crate::window::fills_on_double_click(
+            wb.layout,
+            crate::layout::Panel::Editor,
+        ))
         .h(move || px(look::side_bar()))
         .pl(px(PAD_LEFT))
         .pr(px(PAD_RIGHT))

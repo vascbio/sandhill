@@ -343,9 +343,11 @@ pub const TITLE_AREA: f32 = 2.0 * TITLE_PAD + 30.0;
 pub fn title_capsule() -> f32 {
     (control_card() * 1.2).round()
 }
-/// The file tabs inside a title-bar capsule, a fifth taller as it is.
+/// The title bar's file tabs, which stand on their own after the project's
+/// capsule: as high as the capsules, as drawn (Juanjose's design for the
+/// window, 2026-11-28).
 pub fn title_tab_h() -> f32 {
-    (tab_h() * 1.2).round()
+    title_capsule()
 }
 /// Where the title bar's content starts, clear of the traffic lights.
 pub const TITLE_BAR_LEFT: f32 = 78.0;

@@ -18,10 +18,14 @@
 //!   title bar's Restricted chip does;
 //! - `fold`: the Console's fold button (the Console, Terminal and Jobs
 //!   folded to their header, or opened again);
-//! - `column files|editor|agents`: the title bar's column buttons (the
-//!   left column, the middle, the right column);
+//! - `column left|console|right`: the title bar's sidebar button and its
+//!   capsule's Console and right column buttons (`editor`: the middle, as
+//!   the ☰ menu's Show editor);
 //! - `drag left|right|console BY`: a line dragged BY points (right and
-//!   down positive);
+//!   down positive); past half its narrowest a column hides;
+//! - `fill left|editor|console|right|none`: that pane fills the window
+//!   below the title bar (`none`: the others come back), as a double-click
+//!   on its top row does;
 //! - `tab NAME`: a pane's tab (files, variables, git, kernels, packages on
 //!   the left; ai, plots, viewer, help on the right; console, terminal,
 //!   jobs under the editor);
@@ -403,12 +407,24 @@ async fn run(dir: &std::path::Path, line: &str) {
         "fold" => wb().layout.fold_console(),
         "column" => {
             use crate::layout::Panel;
-            let panel = match arg.as_str() {
-                "files" | "left" => Panel::Left,
-                "editor" => Panel::Editor,
-                _ => Panel::Right,
-            };
-            wb().layout.toggle_column(panel);
+            let l = wb().layout;
+            match arg.as_str() {
+                "files" | "left" => l.toggle_column(Panel::Left),
+                "editor" => l.toggle_column(Panel::Editor),
+                "console" => crate::window::toggle_console(l),
+                _ => l.toggle_column(Panel::Right),
+            }
+        }
+        "fill" => {
+            use crate::layout::Panel;
+            let l = wb().layout;
+            match arg.as_str() {
+                "left" | "files" => l.fill(Panel::Left),
+                "editor" => l.fill(Panel::Editor),
+                "console" => l.fill(Panel::Console),
+                "right" | "agents" => l.fill(Panel::Right),
+                _ => l.unfill(),
+            }
         }
         "drag" => {
             use crate::layout::Split;

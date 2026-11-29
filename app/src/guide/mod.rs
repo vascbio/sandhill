@@ -239,7 +239,9 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
             view()
                 .flex_row()
                 .items_center()
-                .child(look::capsule_divider())
+                // Inside another project's capsule, set apart by a divider;
+                // the project in front's tabs stand on their own.
+                .child((!picked).then(look::capsule_divider))
                 .child(
                     t.test_id("guide-tab")
                         .cursor_pointer()
@@ -445,6 +447,10 @@ fn header(wb: &Workbench) -> View {
     // the window, 2026-11-28).
     crate::window::editor_bar_row()
         .test_id("guide-header")
+        .on_press(crate::window::fills_on_double_click(
+            wb.layout,
+            crate::layout::Panel::Editor,
+        ))
         .child(
             text(facts)
                 .text_size(move || px(look::small()))

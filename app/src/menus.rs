@@ -143,6 +143,12 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Console")
                     .shortcut("mod+j")
                     .on_select(move || crate::window::toggle_console(l)),
+                // The pane last clicked in fills the window below the title
+                // bar, or the others come back (Juanjose after stage 2,
+                // question 363; ⌘↩ runs and ⇧⌘↩ adds a line above).
+                MenuItem::new("Fill the Window")
+                    .shortcut("ctrl+cmd+enter")
+                    .on_select(move || crate::window::fill_in_use(l)),
                 // A guided project's two layouts (Juanjose, 2026-11-23), as
                 // today's View menu has them; an ordinary project ignores
                 // them.

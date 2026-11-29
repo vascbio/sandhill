@@ -19,6 +19,7 @@ pub fn editor(wb: &Workbench, document: View) -> View {
     let active = explorer.active;
     let file = wb.open_file;
     let bar = explorer.clone();
+    let layout = wb.layout;
     let wb = wb.clone();
     view()
         .flex_1()
@@ -35,6 +36,10 @@ pub fn editor(wb: &Workbench, document: View) -> View {
                 crate::window::editor_bar_row()
                     .gap(px(look::GAP_6))
                     .test_id("data-tabs")
+                    .on_press(crate::window::fills_on_double_click(
+                        layout,
+                        crate::layout::Panel::Editor,
+                    ))
                     .child(action("Document").on_press({
                         let explorer = explorer.clone();
                         move || explorer.document()

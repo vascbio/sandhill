@@ -168,6 +168,21 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     assert_eq!(capsule.origin.y.0, 8.0, "{capsule:?}");
     // The capsules a fifth taller than a control (after stage 2).
     assert_eq!(capsule.size.height.0, 30.0, "{capsule:?}");
+    // The title bar's order (his design): the sidebar button after the
+    // window's buttons, This Mac, a divider, then the project's capsule; at
+    // the right, Home and one capsule with the Console's and the right
+    // column's buttons, as high as the others.
+    let sidebar = bounds(&app, "id:toggle-left");
+    let divider = bounds(&app, "id:title-divider");
+    let project_capsule = bounds(&app, "id:project-capsule-pbmc");
+    let right_of = |b: Bounds<Points>| b.origin.x.0 + b.size.width.0;
+    assert!(right_of(sidebar) <= capsule.origin.x.0, "{sidebar:?}");
+    assert!(right_of(capsule) <= divider.origin.x.0, "{divider:?}");
+    assert!(right_of(divider) <= project_capsule.origin.x.0);
+    let pair = bounds(&app, "id:layout-capsule");
+    assert_eq!(pair.size.height.0, 30.0, "{pair:?}");
+    assert!(bounds(&app, "id:welcome").origin.x.0 < pair.origin.x.0);
+    assert!(!app.screen().matches("id:toggle-editor").unwrap());
 
     // The icon tabs: a row 34 high at the default size, the tabs 32 by 26,
     // in the drawn order, the AI first on the right.
@@ -215,13 +230,13 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.press("id:tab-ai").unwrap();
     app.wait_for_within("id:agents-pane", long).unwrap();
 
-    // The title bar's left button hides the left column; the editor takes
-    // its room, and the right column keeps its width.
-    app.press("id:toggle-files").unwrap();
+    // The sidebar button hides the left column; the editor takes its room,
+    // and the right column keeps its width.
+    app.press("id:toggle-left").unwrap();
     app.wait_for_gone("id:left-tabs", long).unwrap();
     assert_eq!(line_x(&app, "split-right"), 1029.0);
     assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
-    app.press("id:toggle-files").unwrap();
+    app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
 
@@ -240,6 +255,41 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
             .is_some_and(|n| n.bounds.size.width.0 == sandhill::layout::LEFT_MIN)
     })
     .unwrap();
+    // Dragged on past half of that, it hides and the editor takes its
+    // room; the sidebar button shows it again at the width it had
+    // (question 327).
+    app.drag(
+        "label:Left panes' width",
+        point(px(-150.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    app.wait_for_gone("id:left-tabs", long).unwrap();
+    assert_eq!(line_x(&app, "split-right"), 1029.0);
+    app.press("id:toggle-left").unwrap();
+    app.wait_for_within("id:left-tabs", long).unwrap();
+    assert_eq!(
+        bounds(&app, "id:left-column").size.width.0,
+        sandhill::layout::LEFT_MIN
+    );
+    // The right column too: past half its narrowest it hides, and comes
+    // back as wide as it was.
+    app.drag(
+        "label:Right panes' width",
+        point(px(330.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    app.wait_for_gone("id:right-tabs", long).unwrap();
+    app.press("id:toggle-right").unwrap();
+    app.wait_for_within("id:right-tabs", long).unwrap();
+    assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
+    // The capsule's Console button hides the Console, Terminal and Jobs,
+    // and brings them back.
+    app.press("id:toggle-console").unwrap();
+    app.wait_for_gone("id:console-head", long).unwrap();
+    app.press("id:toggle-console").unwrap();
+    app.wait_for_within("id:console-head", long).unwrap();
 
     // The editor's jump bar (question 325): as high as the icon tabs and in
     // line with them; the path below the project, then Run, the kernel and
@@ -256,6 +306,14 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         (tabs.origin.y.0, tabs.size.height.0),
         "{jump:?} {tabs:?}"
     );
+    // The open file is a tab of its own after the project's capsule, as
+    // high as the capsules (his design; it was inside the capsule).
+    let file_tab = bounds(&app, "id:file-tab-scripts/02_markers.R");
+    assert!(
+        file_tab.origin.x.0 >= right_of(bounds(&app, "id:project-capsule-pbmc")),
+        "{file_tab:?}"
+    );
+    assert_eq!(file_tab.size.height.0, 30.0, "{file_tab:?}");
     // No path: the file's own name starts the bar (Juanjose after stage 2:
     // "do not show file path.").
     assert!(!app.screen().matches("id:jump-bar >> text:scripts").unwrap());
@@ -308,6 +366,109 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
             .matches("id:jump-bar >> text:notebooks")
             .unwrap()
     );
+
+    // A double-click on a pane's top row fills the window below the title
+    // bar with the pane; again, and the others come back (Juanjose after
+    // stage 2, question 363). Presses on one view count as one double
+    // click within half a second, so pairs are set apart.
+    let apart = || std::thread::sleep(Duration::from_millis(600));
+    let width_is = |id: &'static str, w: f32| {
+        move |s: &nsh_testing::Screen| {
+            s.layout(&format!("id:{id}"))
+                .ok()
+                .flatten()
+                .is_some_and(|n| n.bounds.size.width.0 == w)
+        }
+    };
+    // The left column's icon tabs, on an empty spot of their row.
+    let left_before = bounds(&app, "id:left-column").size.width.0;
+    let row = bounds(&app, "id:left-tabs");
+    let spot = point(px(3.0), px(row.size.height.0 / 2.0));
+    app.press_at("id:left-tabs", spot).unwrap();
+    app.press_at("id:left-tabs", spot).unwrap();
+    app.wait_until(
+        "the left column fills the window",
+        long,
+        width_is("left-column", 1470.0),
+    )
+    .unwrap();
+    app.wait_for_gone("id:jump-bar", long).unwrap();
+    app.wait_for_gone("id:right-tabs", long).unwrap();
+    apart();
+    app.press_at("id:left-tabs", spot).unwrap();
+    app.press_at("id:left-tabs", spot).unwrap();
+    app.wait_for_within("id:right-tabs", long).unwrap();
+    assert_eq!(bounds(&app, "id:left-column").size.width.0, left_before);
+    // An icon tab pressed twice is picked and fills the window; Escape
+    // brings the others back.
+    app.press("id:tab-plots").unwrap();
+    app.press("id:tab-plots").unwrap();
+    app.wait_until(
+        "Plots fills the window",
+        long,
+        width_is("right-column", 1470.0),
+    )
+    .unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_within("id:left-tabs", long).unwrap();
+    assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
+    app.press("id:tab-ai").unwrap();
+    // The editor's bar. Escape gives way to what opened after the editor
+    // filled the window: the ☰ menu closes on the first, the others come
+    // back on the second.
+    apart();
+    let bar = bounds(&app, "id:jump-bar");
+    let spot = point(px(bar.size.width.0 / 2.0), px(bar.size.height.0 / 2.0));
+    app.press_at("id:jump-bar", spot).unwrap();
+    app.press_at("id:jump-bar", spot).unwrap();
+    app.wait_until(
+        "the editor fills the window",
+        long,
+        width_is("jump-bar", 1470.0),
+    )
+    .unwrap();
+    app.wait_for_gone("id:console-head", long).unwrap();
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:main-menu-list", long).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:main-menu-list", long).unwrap();
+    assert_eq!(bounds(&app, "id:jump-bar").size.width.0, 1470.0);
+    app.press_key("escape").unwrap();
+    app.wait_for_within("id:console-head", long).unwrap();
+    // The Console's header; while it fills the window, a column's button
+    // brings the others back with its column shown.
+    apart();
+    let head = bounds(&app, "id:console-head");
+    let spot = point(px(head.size.width.0 / 2.0), px(head.size.height.0 / 2.0));
+    app.press_at("id:console-head", spot).unwrap();
+    app.press_at("id:console-head", spot).unwrap();
+    app.wait_until("the Console fills the window", long, |s| {
+        s.layout("id:console-panel")
+            .ok()
+            .flatten()
+            .is_some_and(|n| n.bounds.size.width.0 == 1470.0 && n.bounds.size.height.0 > 800.0)
+    })
+    .unwrap();
+    app.wait_for_gone("id:jump-bar", long).unwrap();
+    app.press("id:toggle-left").unwrap();
+    app.wait_for_within("id:jump-bar", long).unwrap();
+    app.wait_for_within("id:left-tabs", long).unwrap();
+    // View ▸ Fill the Window (⌃⌘↩) fills the pane in use, the editor here,
+    // with the keyboard in it; Escape there brings the others back.
+    app.press("id:file-tab-scripts/02_markers.R").unwrap();
+    app.wait_for_within("id:jump-file >> text:02_markers.R", long)
+        .unwrap();
+    app.type_text("id:document", "").unwrap();
+    app.press_key("ctrl+cmd+enter").unwrap();
+    app.wait_until(
+        "the editor fills the window",
+        long,
+        width_is("jump-bar", 1470.0),
+    )
+    .unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_within("id:left-tabs", long).unwrap();
+    app.wait_for_within("id:console-head", long).unwrap();
 
     // The Console's fold button folds it to its header, kept with the
     // project's panes.

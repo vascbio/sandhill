@@ -32,13 +32,25 @@
       "file": "system/layout.right.svg",
       "kind": "system",
       "group": "window",
-      "label": "Show or hide the AI pane"
+      "label": "Show or hide the right panes"
     },
     "layout.right.on": {
       "file": "system/layout.right.on.svg",
       "kind": "system",
       "group": "window",
-      "label": "AI pane (shown)"
+      "label": "Right panes (shown)"
+    },
+    "layout.bottom": {
+      "file": "system/layout.bottom.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Show or hide the Console"
+    },
+    "layout.bottom.on": {
+      "file": "system/layout.bottom.on.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Console (shown)"
     },
     "pane.maximize": {
       "file": "system/pane.maximize.svg",

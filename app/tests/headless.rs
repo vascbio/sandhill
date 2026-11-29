@@ -413,26 +413,28 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_gone(console, long).unwrap();
     app.press("id:console-fold").unwrap();
     app.wait_for_within(console, long).unwrap();
-    // The title bar's right end: six buttons in three groups set apart by
-    // space (10 between groups, 2 within one), no theme button; the theme
-    // is in the menu (Juanjose, 2026-11-26, question 16).
+    // The title bar's right end: Home, the Console's and the right
+    // column's buttons in one capsule, then search and menu, three groups
+    // set apart by space (10 between groups, 2 within one), no theme
+    // button; the theme is in the menu (Juanjose, 2026-11-26, question 16;
+    // his design for the window, 2026-11-28).
     assert!(!app.screen().matches("id:theme").unwrap());
+    assert!(!app.screen().matches("id:toggle-editor").unwrap());
     let x = |screen: &nsh_testing::Screen, id: &str| {
         let b = screen.layout(&format!("id:{id}")).unwrap().unwrap().bounds;
         (b.origin.x.0, b.origin.x.0 + b.size.width.0)
     };
     let s = app.screen();
     let gaps: Vec<f32> = [
-        ("welcome", "toggle-files"),
-        ("toggle-files", "toggle-editor"),
-        ("toggle-editor", "toggle-agents"),
-        ("toggle-agents", "palette"),
+        ("welcome", "layout-capsule"),
+        ("toggle-console", "toggle-right"),
+        ("layout-capsule", "palette"),
         ("palette", "main-menu"),
     ]
     .iter()
     .map(|(a, b)| x(s, b).0 - x(s, a).1)
     .collect();
-    assert_eq!(gaps, [10.0, 2.0, 2.0, 10.0, 2.0], "{gaps:?}");
+    assert_eq!(gaps, [10.0, 2.0, 10.0, 2.0], "{gaps:?}");
     app.press("id:main-menu").unwrap();
     app.press("id:mm-appearance").unwrap();
     app.press("id:mm-appearance-dark").unwrap();
@@ -449,16 +451,18 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             .is_ok_and(|t| !t.contains("\"appearance\":\"dark\""))
     })
     .unwrap();
-    // Opening a document shows the hidden middle column again.
-    app.press("id:toggle-editor").unwrap();
+    // Opening a document shows the middle column again, hidden from the
+    // ☰ menu (its title bar button went with the design for the window).
+    app.press("id:main-menu").unwrap();
+    app.press("id:mm-middle").unwrap();
     app.wait_for_gone(console, long).unwrap();
     app.press("id:file-run.sh").unwrap();
     app.wait_for_within(console, long).unwrap();
     let agents = "id:agent-model";
     app.wait_for_within(agents, long).unwrap();
-    app.press("id:toggle-agents").unwrap();
+    app.press("id:toggle-right").unwrap();
     app.wait_for_gone(agents, long).unwrap();
-    app.press("id:toggle-agents").unwrap();
+    app.press("id:toggle-right").unwrap();
     app.wait_for_within(agents, long).unwrap();
     // The bottom tabs keep one Console per kernel and let both shells and
     // background jobs use the same project connection.

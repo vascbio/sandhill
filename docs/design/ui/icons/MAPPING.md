@@ -9,8 +9,10 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `layout.left.on` | i-sbl | `sandhill/icons/layout-left-on.svg` | The left panes' column filled while they show. |
 | `layout.middle` |  | `sandhill/icons/layout-columns.svg` | The title bar's middle-column toggle: the same window. |
 | `layout.middle.on` |  | `sandhill/icons/layout-middle-on.svg` | The middle column filled while it shows. |
-| `layout.right` |  | `sandhill/icons/layout-columns.svg` | The title bar's AI pane toggle: the same window. |
-| `layout.right.on` |  | `sandhill/icons/layout-right-on.svg` | The AI pane's column filled while it shows. |
+| `layout.right` |  | `sandhill/icons/layout-columns.svg` | The title bar's right column toggle: the same window. |
+| `layout.right.on` |  | `sandhill/icons/layout-right-on.svg` | The right column filled while it shows. |
+| `layout.bottom` |  | `sandhill/icons/layout-console.svg` | The title bar's Console toggle: the same window with the Console's place under the middle column (Juanjose's design for the window, 2026-11-28). |
+| `layout.bottom.on` |  | `sandhill/icons/layout-console-on.svg` | The Console's place filled while it shows. |
 | `pane.maximize` |  | `lucide/icons/maximize.svg` | Corners out: the pane fills the window (Juanjose, 2026-11-13). |
 | `pane.restore` |  | `lucide/icons/minimize.svg` | Corners in: back from filling the window. |
 | `welcome` |  | `lucide/icons/house.svg` |  |
