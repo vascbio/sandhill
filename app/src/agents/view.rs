@@ -653,6 +653,12 @@ fn time_label(ms: i64) -> String {
 
 fn start(wb: &Workbench) -> AnyElement {
     let wb = wb.clone();
+    // Whether the project has a Guide, alone, so the Guide's progress
+    // doesn't draw this view again.
+    let guided = {
+        let wb = wb.clone();
+        computed(move || wb.quick.with(Option::is_some))
+    };
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -717,7 +723,7 @@ fn start(wb: &Workbench) -> AnyElement {
                 )
                 .child(small(format!("{} · {account}", model.label)))
                 .child(text(works).text_color(p.muted).pt(px(look::GAP_4)));
-            if wb.with_quick(|_| ()).is_some() && a.needs_sign_in(&wb.host) {
+            if guided.get() && a.needs_sign_in(&wb.host) {
                 center = center.child(sign_in_note(&wb.host));
             }
             // The project's live sessions, each with a dot: busy or ready.
