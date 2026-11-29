@@ -40,11 +40,11 @@ differs, this wins.
   question 388). The window never hides a column by itself. A hidden
   column's room goes to the editor. The narrowest widths are 180 points
   for the left column, 360 for the middle and 240 for the right (question
-  358). View has Left
-  Panel ⌘B, Right Panel ⌘I (question 358) and Console ⌘J; the ☰ menu's Show
-  editor hides the middle, whose room goes to the right column, or the
-  left when the right is hidden; one column always stays, and opening or
-  running a document shows the middle again (Juanjose, 2026-11-13).
+  358). View has Left Panel ⌘B, Right Panel ⌘I (question 358) and Console
+  ⌘J; the ☰ menu's Show editor hides the middle, whose room goes to the
+  right column, or the left when the right is hidden; one column always
+  stays, and opening or running a document shows the middle again
+  (Juanjose, 2026-11-13).
   The panes' size buttons (2026-11-13 to 2026-11-26: fold to the title row,
   fill the column, maximize) are gone with the design. A pane fills the
   window below the title bar instead (Juanjose, 2026-11-28, question 363;
