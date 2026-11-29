@@ -358,9 +358,13 @@ pub const CONTROL_RADIUS: f32 = 6.0;
 /// Small corners inside code and tables.
 pub const CODE_RADIUS: f32 = 4.0;
 pub const TAB_PAD: f32 = 8.0;
-/// Between panes.
+/// A project capsule's room after its close button. (It was the gap
+/// between floating panes, which meet edge to edge since Juanjose's design
+/// for the window, 2026-11-28.)
 pub const GAP: f32 = 3.0;
-/// The room at the window's left, right and bottom.
+/// A project capsule's room before its picture, and Welcome's title-bar
+/// buttons' room from the window's right. (It was the room around the
+/// floating panes.)
 pub const EDGE: f32 = 7.0;
 pub const GAP_2: f32 = 2.0;
 pub const GAP_4: f32 = 4.0;
