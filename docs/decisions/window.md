@@ -18,9 +18,14 @@ differs, this wins.
   file list (how, in look.md's Glass, colours and tabs). This replaces his
   note after stage 2 (2026-11-28): "use the same pane style of welcome for
   main windown. mid and right columns in main window same as the righ pane
-  in welcome." Welcome keeps its own look. Left: Files, Variables, Git, Kernels
+  in welcome." Welcome keeps its own look. Left: Files, Variables, Git
   and Packages as icon tabs at its top, one shown at a time (question
-  322). Middle: the editor, with the Console panel under it, whose header
+  322; Kernels was a fifth tab until Juanjose, 2026-11-29: "move the
+  kernels tab in the left column to the device capsule": the kernels are
+  in the device menu, below, and a project saved on Kernels opens on
+  Files). The side columns' tabs are Xcode's (Juanjose, 2026-11-29: "use
+  xcode's style of tabs in left and right columns"; how, in look.md's
+  Tabs and capsules). Middle: the editor, with the Console panel under it, whose header
   holds Console, Terminal and Jobs as tabs (question 323). Right: the AI,
   Plots, the Viewer and Help as icon tabs (question 324). A pane with
   tools (Files, Git, Packages, Plots) keeps them in a row under the icon
@@ -35,12 +40,25 @@ differs, this wins.
   first, for the project's device. Selecting a ring opens its details.
   Below are the device and its connection, its running kernels and the
   files using them, and its existing connection actions. Resource usage
-  is measured while the menu or its resource details are open.
+  is measured while the menu or its resource details are open. Since
+  the Kernels tab moved there (Juanjose, 2026-11-29: "move the kernels
+  tab in the left column to the device capsule") the kernels are
+  everything that tab had, for the whole device: this project's first,
+  each row its language, name, a dot while busy and what uses it (this
+  window's document and Console, another open project by its name, or
+  "unused"), its Shut down asked in the row (Escape is Cancel), Try again
+  or Force stop for one that didn't stop, "Shut down N unused sessions"
+  for the idle ones nothing open uses, and a press on a row shows the
+  kernel in its project's Console. A long list scrolls, about six rows
+  showing ("and N more" went, so every kernel can be shut down); "No
+  kernels running" when there are none. The menu's order stays, rings
+  first. With the left column hidden the device capsule hides, so the
+  kernels are reached by showing the left column again.
   An ordinary project shows every column at first (the guided layout,
   below, starts with fewer). Columns hide (Juanjose, 2026-11-28,
   question 327) by the title bar's sidebar button (the left column), the
-  two buttons in one capsule at its right (the Console and the right
-  column), the Console's fold button, which folds Console, Terminal and
+  two buttons at its right (the Console and the right column; in one
+  capsule until 2026-11-29), the Console's fold button, which folds Console, Terminal and
   Jobs to their header ("Fold the Console", "Unfold the Console";
   question 362; a tab picked there opens them again), and by dragging a
   column's edge past half its narrowest; the Console folds instead, and a
@@ -84,21 +102,44 @@ differs, this wins.
   design; question 388; they were inside the capsule after a divider);
   inactive ones show the name and file icons. The editor's bar names the
   file in front too (question 360; until 2026-11-28 file labels weren't
-  repeated in the editor pane). The title bar starts after the Mac's
-  traffic lights with the sidebar button, then the current device's
-  capsule, Restricted when shown, a thin divider (question 388), the
-  project capsules and a round +. The right end has Home; one capsule
+  repeated in the editor pane). The title bar follows the columns under
+  it (Juanjose, 2026-11-29, his words: "align the splitter of device and
+  project capsules to the splitter of left and mid column. When hiding
+  the left column, also hide the device capsule. Reduce the capsule
+  height by 2px."; "remove the home button in the title bar. User can
+  open it from the three-line button in the most upper right corner of
+  the window. Do not use the capsule style for the buttons above the
+  right column."). Over the left column: the Mac's traffic lights, the
+  sidebar button and the current device's capsule; the thin divider
+  (question 388) sits exactly over the line between the left column and
+  the next, and follows it as the column is dragged. Short of room the
+  device capsule cuts its name short rather than cross the divider; at
+  the left column's narrowest (180 points) only its logo and connection
+  dot show, the tooltip still naming it. While the left column is the
+  only one on screen (it fills the window) there is no line, and the
+  divider stays where it comes back. With the left column hidden (its
+  button, a drag, another pane filling the window) the device capsule
+  and the divider hide too, its menu closing, and the projects follow
+  the sidebar button. Over the middle and right, after the divider:
+  Restricted when shown (it was before the divider), the project
+  capsules and their file tabs, and a round +. The right end has plain
+  icon buttons, no capsule around any: the Console's and the right
+  column's, then search and menu, two groups set apart by space (10
+  points, 2 between the buttons of a group). This replaces his design
+  of 2026-11-28, "Three groups set apart by space: Home; one capsule
   holding the Console's and the right column's buttons; then search and
-  menu: three groups set apart by space (10 points, 2 between the buttons
-  of a group) (Juanjose, 2026-11-28, his design, replacing question 16's
-  six buttons of 2026-11-26, which had no capsule). Everything in the
-  title bar sits as far from its top as from the panes (Juanjose after
-  stage 1, 2026-11-28), 5 points each way, the space under the capsules
-  being the clear gap he asked for above the panes ("build it", question
-  358; 8 points until Juanjose, 2026-11-29: "reduce the 8-point gap to
-  5", so the title bar is 40 points at the default size), and the capsules are a fifth taller than a control, 30 points at
-  the default size, the bar growing with them (Juanjose after stage 2,
-  2026-11-28). Behind its contents the title bar matches the columns
+  menu" (which replaced question 16's six buttons of 2026-11-26): Home
+  is the ☰ menu's Welcome, after Open project…, with the house icon.
+  Everything in the title bar sits as far from its top as from the
+  panes (Juanjose after stage 1, 2026-11-28), 5 points each way, the
+  space under the capsules being the clear gap he asked for above the
+  panes ("build it", question 358; 8 points until Juanjose, 2026-11-29:
+  "reduce the 8-point gap to 5"). The capsules and file tabs are a fifth
+  taller than a control less 2 points, 28 points at the default size
+  (30 from Juanjose after stage 2, 2026-11-28, until 2026-11-29), growing
+  with General's Interface size, so the title bar is 38 points at the
+  default size and the traffic lights stay centred on the capsules.
+  Behind its contents the title bar matches the columns
   below it (Juanjose, 2026-11-29: "Match what's below"), as Finder's top
   follows what is under it: Finder's sidebar above the left and right
   columns, the middle's surface above the middle, each as wide as its
@@ -135,8 +176,9 @@ differs, this wins.
   The projects open at the last quit appear first in their Recent groups,
   one click away, and their kernels keep running if Keep Running was
   chosen (Juanjose, 2026-11-25).
-  `+` brings Welcome up beside the main window, as does the house button
-  (Juanjose, 2026-11-13), and the project chosen opens
+  `+` brings Welcome up beside the main window, as does the ☰ menu's
+  Welcome (the title bar's house button from Juanjose, 2026-11-13, until
+  2026-11-29), and the project chosen opens
   there, closing Welcome; closing the main window (or its last project)
   brings Welcome back; closing Welcome alone quits (with the background-work
   question). Welcome's sidebar and content reach the window top; the sidebar

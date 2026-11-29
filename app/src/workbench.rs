@@ -178,8 +178,8 @@ pub struct Workbench {
     pub missing: crate::missing_packages::Missing,
     /// The CSV question and the import card (`panes/import`).
     pub imports: crate::panes::import::Imports,
-    /// The project's running kernels (the Kernels tab) and the document's
-    /// kernel list (`panes/kernels`).
+    /// The device's running kernels (the device menu's Kernels) and the
+    /// document's kernel list (`panes/kernels`).
     pub kernels_pane: crate::panes::kernels::Kernels,
     /// The device menu's daemon details, usage and log (`device_menu.rs`).
     pub device: crate::device_menu::Device,

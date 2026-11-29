@@ -747,7 +747,10 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.press("id:mm-welcome").unwrap();
     app.wait_for_gone("id:main-menu-list", long).unwrap();
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
-    let welcome = app.window_state("welcome").unwrap().expect("Welcome is open");
+    let welcome = app
+        .window_state("welcome")
+        .unwrap()
+        .expect("Welcome is open");
     assert!(welcome.visible, "{welcome:?}");
 
     drop(app);

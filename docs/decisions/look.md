@@ -64,13 +64,27 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   are a faint neutral wash with no edge, and only the picked tab is raised
   (white in light mode, text colour at 20% in dark, soft shadow, no edge).
   Since Juanjose's design for the window (2026-11-28) the Console's header
-  keeps these text tabs, and the side columns have icon tabs instead,
-  grouped tightly at the column's top; the picked one is raised the same
-  way, its icon in the text colour (the accent is never an icon's colour;
-  his picture's blue icon isn't followed). The title bar's capsules and
-  file tabs are a fifth taller than a control, 30 points at the default
-  size (`look::title_capsule()`; Juanjose after stage 2, 2026-11-28, and
-  question 388).
+  keeps these text tabs, and the side columns have icon tabs instead.
+  They are Xcode's (Juanjose, 2026-11-29: "use xcode's style of tabs in
+  left and right columns", from his picture of Xcode 26; they were
+  grouped tightly in the middle of the column's top with a raised square
+  behind the picked one, 2026-11-28): each column's row is one track, the
+  faint neutral wash in a capsule `look::icon_tab_h()` high (26 at the
+  default size), across the column inside 6-point side margins; the
+  icons share it evenly; the picked one has a lighter inner capsule
+  behind it, raised as the picked tab is (`cap_on`), 2 points inside the
+  track, sliding to the next; an icon is muted, in the text colour while
+  picked or pointed at, the hover wash as round as the inner capsule (the
+  accent is never an icon's colour; his first picture's blue icon isn't
+  followed). The same in Light and Dark, with Glass on or off: the track
+  is a wash over the column's sidebar. The tooltips, the AI tab's dot (at
+  its icon's corner) and a double-click filling the window stay. The title
+  bar's capsules and file tabs are a fifth taller than a control less 2
+  points, 28 at the default size (`look::title_capsule()`; 30 from
+  Juanjose after stage 2, 2026-11-28, and question 388, until 2026-11-29:
+  "Reduce the capsule height by 2px"), growing with the Interface size;
+  the title bar's buttons at its right have no capsule around them
+  (2026-11-29, `window.md`).
   A selected row in a list (Welcome's sidebar, a guided step) is raised
   the same way, a touch quieter in dark (12%; `look::selected()`, Juanjose,
   2026-11-26, question 7). A page's group of rows (Welcome's lists and
@@ -183,9 +197,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   only for a picked item); this Mac is the monitor on a stand everywhere;
   a favourite's star fills. The project window's icon tabs (Juanjose's
   design, 2026-11-28): Files `folder`, Variables the list (`outline`), Git
-  the branch (`git.branch`), Kernels the chip (`cpu`), Packages the box
-  (`package`), the AI `chat`, Plots Lucide's chart (`chart`, new to the
-  set), the Viewer the eye (`viewer`) and Help `help`. His picture's chip, box and eye stay on those tabs
+  the branch (`git.branch`), Packages the box (`package`), the AI `chat`,
+  Plots Lucide's chart (`chart`, new to the set), the Viewer the eye
+  (`viewer`) and Help `help`; Kernels had the chip (`cpu`) until its tab
+  moved to the device menu (2026-11-29). His picture's chip, box and eye stay on those tabs
   (Juanjose after stage 1, question 355), so what else they meant got
   drawings of their own: Manage Resources and Storage a monitor with a
   cog (`resources`), R and Python building blocks (`languages`; both
@@ -322,8 +337,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
 - Motion (Juanjose, 2026-11-26, question 5; `look::motion`, one helper):
   small and quick, about 0.2 s on one soft spring with no bounce. One
   raised pill behind a strip's tabs slides to the picked tab (the pane
-  strips and the title bar's file tabs; one raised square behind the side
-  columns' icon tabs since 2026-11-28); Sandhill's menus and popups
+  strips and the title bar's file tabs; the side columns' inner capsule in
+  their track since 2026-11-29, a raised square from 2026-11-28); Sandhill's menus and popups
   open with a short fade and a grow from 96% (the @ and # list, the
   completion list, the signature hint and the hover box, which follow
   typing or the pointer, don't move); cards fade and rise 4 points;

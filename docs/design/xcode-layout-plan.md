@@ -549,3 +549,21 @@ His words: **"I'd like to have left and right column of sandhill the same left b
 
 - **The side columns' shape: "Keep them flat".** They stay flat and square below the title bar, as built, not Finder's rounded sidebar inset from the window's edges (macOS 26 and later).
 - **The title bar: "Match what's below".** Behind its contents the title bar takes Finder's sidebar above the left and right columns and the middle's surface above the middle, as Finder's top follows what is under it. Each part is as wide as its column and follows it as columns hide, are dragged or fill the window, with Glass on or off, Light or Dark, in front or behind. Colour only: the bar's shape, contents, 5-point gaps and the line under it stay.
+
+## Juanjose's notes on the title bar and the side tabs (2026-11-29)
+
+His words, numbered as he wrote them:
+
+1. **"align the splitter of device and project capsules to the splitter of left and mid column. When hiding the left column, also hide the device capsule. Reduce the capsule height by 2px."**
+4. **"move the kernels tab in the left column to the device capsule."**
+5. **"use xcode's style of tabs in left and right columns."** He attached a picture of Xcode 26 (dark): each navigator row is one rounded track across the column, its icons spread evenly, the picked one on a lighter inner capsule.
+6. **"remove the home button in the title bar. User can open it from the three-line button in the most upper right corner of the window. Do not use the capsule style for the buttons above the right column."**
+
+As built:
+
+- **The divider** after This Mac sits exactly on the left column's line (its last point) and follows it when the column is dragged. The window's buttons, the sidebar button and This Mac stay over the left column; Restricted, the project capsules and the file tabs start right of the divider, over the middle. Short of room, This Mac cuts its name short; at the left column's narrowest (180 points) only its logo and dot show, the tooltip naming it. While the left column alone is on screen (it fills the window) there is no line, so the divider stays where the line comes back.
+- **The left column hidden** (its button, a drag past half its narrowest, or another pane filling the window): This Mac and the divider hide, its menu or a resource's details close, and the projects follow the sidebar button. The kernels are then reached by showing the left column again; nothing else was added.
+- **Capsules** are 28 points at the default size (`look::title_capsule()`, a fifth taller than a control less 2), still growing with the Interface size, and the title bar 5 + 28 + 5 = 38. The traffic lights stay centred on them. The file tabs, the Guide's tab and a Git diff's tab in the title bar shrink with them.
+- **Kernels** left the left column (Files, Variables, Git and Packages remain) for the device menu's Kernels section, which now has all the tab had, for the whole device: this project's kernels first; what uses each (this window's document and Console, another open project by its name, or "unused"); Shut down asked in the row; Try again or Force stop; Shut down N unused sessions (idle ones nothing open uses); a press shows the kernel in its project's Console. The list scrolls past about six rows instead of stopping at five with "and N more". The menu's order stays, rings first. A project saved on Kernels opens on Files.
+- **Xcode's tabs** in both side columns: one capsule track (`look::icon_tab_h()`, 26 at the default size) across the column inside 6-point margins, the tabs sharing it evenly, the picked one on a raised inner capsule 2 points inside the track that slides to the next. Tooltips, keys, the AI tab's dot and double-click to fill the window stay; the row keeps its height, so Help's and Variables' text still start below their rows.
+- **The right end** has plain icon buttons, no capsule: the Console's and the right column's, 2 points apart; 10 points; search and the menu, 2 apart. Home is gone; the ☰ menu has **Welcome** after Open project…, with the house icon.

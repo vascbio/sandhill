@@ -125,8 +125,9 @@ by sentence); where an older plan differs, this wins.
 - Kernel status is a dot inside the picker,
   after the kernel name. The Console's picker shows its bound file and kernel
   together; it lists the bound file's kernel, the device's other sessions and
-  new kernels. Activating or running a document, or clicking a Kernels row,
-  moves the Console to that session; Variables, Help and Packages show the
+  new kernels. Activating or running a document, or clicking a Kernels row
+  (in the device menu since 2026-11-29, `window.md`), moves the Console to
+  that session; Variables, Help and Packages show the
   Console's kernel, so opening a file without one keeps them (Juanjose,
   2026-11-13). A Kernels row is one line: icon, name and version, then the
   open files using it. Above 80% of device memory used by

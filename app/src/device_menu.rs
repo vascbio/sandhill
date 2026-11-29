@@ -10,7 +10,8 @@
 //! selecting one opens its details in the menu's place), the devices with
 //! open projects (how many, a dot for attention, the current one ticked),
 //! Open on Another Device…, the device and its connection, its
-//! running kernels and the files using them, the connection's actions,
+//! running kernels with what uses them and Shut down (the left column's
+//! Kernels tab until 2026-11-29), the connection's actions,
 //! Manage resources and storage…, Open the sandhilld log, and Sandhill's
 //! version. Usage is measured only while the menu or a resource's details
 //! are open (`docs/decisions/window.md`, Juanjose, 2026-11-23).
