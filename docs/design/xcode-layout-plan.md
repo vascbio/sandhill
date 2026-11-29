@@ -483,3 +483,7 @@ through Apple's own data copies of the same pages
 Question 321: **Xcode's way.** In the Xcode-style window only the left sidebar floats, as a glass pane; the right column runs edge to edge beside the content; the editor, the Console and Variables sit flat and solid. This replaces "Keep the floating panes for now" (look.md, 2026-11-26) for the new layout, once it is built. The mockups are redrawn this way before he answers the layout questions.
 
 Redrawn this way on 2026-11-28: directions A, B and C and the guided view on the page, in light and dark; today's window is unchanged.
+
+## Build it (Juanjose, 2026-11-28)
+
+Question 331: **"build it"**, with one change, his note: "leave some space between top capsule and panes below" (his picture: [juanjose-titlebar-gap.png](ui/xcode-layout/juanjose-titlebar-gap.png)). The title bar's capsules (This Mac, the project, the file tabs) get a clear gap above the panes' first row (the left and right icon tabs and the jump bar), instead of sitting right on top of them.
