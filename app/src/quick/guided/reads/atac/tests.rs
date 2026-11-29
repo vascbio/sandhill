@@ -60,9 +60,10 @@ fn sample(name: &str, lanes: usize) -> ReadsSample {
     }
 }
 
-fn groups(names: [&str; 4], no_guess: bool) -> Vec<AtacAssignment> {
+fn groups(names: &[&str], no_guess: bool) -> Vec<AtacAssignment> {
     names
-        .into_iter()
+        .iter()
+        .copied()
         .enumerate()
         .map(|(i, name)| AtacAssignment {
             sample: name.into(),
@@ -80,16 +81,17 @@ fn groups(names: [&str; 4], no_guess: bool) -> Vec<AtacAssignment> {
 }
 
 fn reads_page(id: &str, pending: bool, from_sheet: bool, no_guess: bool, fixed: bool) -> View {
-    let names = if no_guess {
-        ["GM12878a", "GM12878b", "K562a", "K562b"]
-    } else {
-        NAMES
+    let names: &[&str] = match (no_guess, id) {
+        (true, "one-group") => &["GM12878"],
+        (true, _) => &["GM12878a", "GM12878b", "K562a", "K562b"],
+        (false, _) => &NAMES,
     };
     let selection = ReadsSelection {
         organism: ReadsOrganism::Human,
         reference: None,
         samples: names
-            .into_iter()
+            .iter()
+            .copied()
             .map(|n| sample(n, if from_sheet { 1 } else { 2 }))
             .collect(),
         sample_sheet: from_sheet.then(|| "/data/encode-atac/encode-atac.csv".into()),
@@ -127,6 +129,7 @@ fn Reads() -> impl IntoElement {
         .child(reads_page("confirmed", false, false, false, false))
         .child(reads_page("sheet", false, true, false, false))
         .child(reads_page("no-guess", true, false, true, false))
+        .child(reads_page("one-group", true, false, true, false))
         .child(reads_page("fixed", false, false, false, true))
 }
 
@@ -159,6 +162,7 @@ fn your_reads_draws_guessed_confirmed_sheet_and_names_without_numbers() {
     has(&app, "sheet", "Choose Another…");
     has(&app, "no-guess", "The names end without a number");
     has(&app, "no-guess", "Four groups of one");
+    has(&app, "one-group", "One group of one");
     assert!(!app.screen().matches("id:fixed >> id:atac-group-0").unwrap());
     has(&app, "fixed", "The samples are fixed");
 }
@@ -223,7 +227,7 @@ fn quality_page(
     if ask {
         guide.asking = Some(Asking::LeaveOut("GM12878_2".into()));
     }
-    let samples = groups(NAMES, false)
+    let samples = groups(&NAMES, false)
         .into_iter()
         .map(|assignment| AtacSample {
             pipeline_group: assignment.group.clone(),

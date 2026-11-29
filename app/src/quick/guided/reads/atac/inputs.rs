@@ -199,10 +199,12 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, edited: &Act, confirm: &Act) -
                     .test_id("reads-choose-sheet"),
             );
     } else if no_guess {
+        let total = groups.len();
+        let n = super::super::pipeline::words::capital(&number_word(total));
+        let kind = if total == 1 { "group" } else { "groups" };
         group_card = group_card.child(line(
             format!(
-                "{} groups of one. Find changed regions needs two or more replicates per group.",
-                super::super::pipeline::words::capital(&number_word(groups.len())),
+                "{n} {kind} of one. Find changed regions needs two or more replicates per group."
             ),
             palette.muted,
         ));
