@@ -359,7 +359,7 @@ pub fn hover_box(wb: &Workbench) -> AnyElement {
                 // Above the name when the box fits under the title bar,
                 // else below it.
                 .placement(move || {
-                    let room = bounds().origin.y.0 - look::TITLE_BAR - 8.0;
+                    let room = bounds().origin.y.0 - look::TITLE_AREA - 8.0;
                     let tall = size.get().map_or(320.0, |s| s.1);
                     if room >= tall {
                         nsh_core::overlay::Placement::Top

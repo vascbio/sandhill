@@ -240,6 +240,8 @@ fn console_completes_with_python_and_ark() {
     app.wait_for_within("id:editor-empty >> text:Nothing open", wait)
         .unwrap();
     app.wait_for_within("id:editor-new-notebook", wait).unwrap();
+    // The left column opens on Files; Variables is its second icon tab.
+    app.press("id:tab-variables").unwrap();
     app.wait_for_within("id:variables-empty >> text:No kernel running", wait)
         .unwrap();
     app.wait_for_within("id:console-empty >> text:No kernel running", wait)

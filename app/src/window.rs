@@ -58,7 +58,7 @@ fn title_bar(wb: &Workbench) -> View {
         .items_center()
         // The bar's capsules, then room under them before the panes
         // (Juanjose, 2026-11-28); all of it moves the window.
-        .h(px(look::TITLE_BAR + look::TITLE_GAP))
+        .h(px(look::TITLE_AREA))
         .pt(px(look::GAP_4))
         .pb(px(look::TITLE_GAP))
         .pl(px(look::TITLE_BAR_LEFT))

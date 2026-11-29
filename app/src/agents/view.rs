@@ -2623,8 +2623,11 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         ))
 }
 
-/// The row of pills is narrow below this: the narrowest AI pane's.
-const NARROW_ROW: f32 = 330.0;
+/// The row of pills is narrow below this: the AI tab of a right column at
+/// a laptop's opening sizes (294 to 346 points, Juanjose's design for the
+/// window, 2026-11-28), where the full model pill would push Send out of
+/// the row.
+const NARROW_ROW: f32 = 400.0;
 
 /// The round send button (Juanjose, 2026-11-26; idea B): filled with the
 /// accent once there is something to send, faint while the box is empty,

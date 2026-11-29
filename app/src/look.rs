@@ -330,6 +330,9 @@ pub const TITLE_BAR: f32 = 31.0;
 /// panes (Juanjose, 2026-11-28: "leave some space between top capsule and
 /// panes below"; his reference picture has about 8).
 pub const TITLE_GAP: f32 = 7.0;
+/// A project window's title bar with the room under it: where its panes
+/// start.
+pub const TITLE_AREA: f32 = TITLE_BAR + TITLE_GAP;
 /// Where the title bar's content starts, clear of the traffic lights.
 pub const TITLE_BAR_LEFT: f32 = 78.0;
 /// The side columns' row of icon tabs: 34 at the default size (Juanjose's

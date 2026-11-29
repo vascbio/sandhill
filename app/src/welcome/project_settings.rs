@@ -336,6 +336,9 @@ fn view_card(card: &Card) -> View {
         })))
 }
 
+/// The room the card leaves above and below it in the window.
+const CARD_MARGIN: f32 = 24.0;
+
 fn card_body(card: &Card, d: &Dialog) -> View {
     let p = wp();
     let path = card.wb.project_path().unwrap_or_default();
@@ -526,9 +529,14 @@ fn card_body(card: &Card, d: &Dialog) -> View {
         .into_element(),
     ];
     let (cancel, save) = (card.clone(), card.clone());
+    // Never taller than the window, whose opening size is two thirds of
+    // the screen (Juanjose's design for the window, 2026-11-28): the groups
+    // scroll, the title and the buttons stay in view.
+    let layout = card.wb.layout;
     let mut body = view()
         .w(px(560.0))
         .max_w(percentage(0.95))
+        .max_h(move || px((layout.window.get().1 - 2.0 * CARD_MARGIN).max(200.0)))
         .gap(px(look::GAP_12))
         .p(px(20.0))
         .on_float()
@@ -565,11 +573,16 @@ fn card_body(card: &Card, d: &Dialog) -> View {
     if let Some(problem) = &d.setup.problem {
         body = body.child(text(format!("Couldn't read the file: {problem}")).text_color(p.err));
     }
-    body = body
-        .child(widgets::settings_group("Kernels", kernels))
-        .child(crate::panes::packages::project::settings_group(&card.wb))
-        .child(widgets::settings_group("Running", running))
-        .child(widgets::settings_group("AI", ai));
+    body = body.child(
+        scroll().flex_shrink(1.0).min_h(px(0.0)).child(
+            view()
+                .gap(px(look::GAP_12))
+                .child(widgets::settings_group("Kernels", kernels))
+                .child(crate::panes::packages::project::settings_group(&card.wb))
+                .child(widgets::settings_group("Running", running))
+                .child(widgets::settings_group("AI", ai)),
+        ),
+    );
     if let Some(e) = &d.error {
         body = body.child(text(e.clone()).text_color(p.err));
     }

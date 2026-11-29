@@ -661,7 +661,7 @@ async fn ask(
 /// Whether the hint goes above the caret line `line`: when it fits under
 /// the title bar, else below.
 fn hint_above(line: Bounds<Points>) -> bool {
-    line.origin.y.0 - look::TITLE_BAR - 4.0 > 40.0
+    line.origin.y.0 - look::TITLE_AREA - 4.0 > 40.0
 }
 
 /// The most rows the completion list shows, and the room its box adds.
@@ -721,11 +721,19 @@ pub fn hint_box(wb: &Workbench) -> AnyElement {
                     .is_some_and(|api| api.completion_open_tracked())
         })
     };
+    // The room under the line is this project window's, not the app's
+    // first window's (Welcome's, when the app starts on it).
+    let layout = wb.layout;
     let visible = move || {
         let Some(line) = shown.with(|s| s.as_ref().map(|(_, b)| *b)) else {
             return false;
         };
-        !waits_for_list(line, list_open.get(), window().height.0, look::code_line())
+        !waits_for_list(
+            line,
+            list_open.get(),
+            layout.window.get().1,
+            look::code_line(),
+        )
     };
     // Escape closes it, wherever the focus is, and does nothing else: a
     // maximized pane stays maximized. An open completion list takes Escape

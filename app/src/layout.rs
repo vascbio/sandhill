@@ -13,7 +13,7 @@
 
 use nsh_core::prelude::*;
 
-use crate::look::{TITLE_BAR, TITLE_GAP};
+use crate::look::TITLE_AREA;
 
 /// The window's columns and the middle's two panes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -158,7 +158,7 @@ pub const MIDDLE_MIN: f32 = 360.0;
 /// The height the middle's editor and Console share, less the title bar,
 /// the room under it and the line over the panes.
 pub fn column_height(height: f32) -> f32 {
-    (height - TITLE_BAR - TITLE_GAP - 1.).max(0.)
+    (height - TITLE_AREA - 1.).max(0.)
 }
 
 /// The three columns' widths (left, middle, right) for a window `width`
@@ -464,7 +464,7 @@ impl Layout {
                 .set(right_share_for(from - by, width, shown, left_w)),
             Split::Console => {
                 self.middle_vertical.set(Vertical::Split);
-                let most = (height - TITLE_BAR - TITLE_GAP - 160.).max(80.);
+                let most = (height - TITLE_AREA - 160.).max(80.);
                 let h = (from - by).clamp(80., most);
                 self.console_share.set(h / column_height(height).max(1.));
             }
