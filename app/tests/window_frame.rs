@@ -498,6 +498,51 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_within("id:left-tabs", long).unwrap();
     app.wait_for_within("id:console-head", long).unwrap();
 
+    // Rendered Markdown fills the middle column, its 24-point margins
+    // aside, up to GitHub's width (980 at the default size), and sits in
+    // the middle once there's room left over, as when the editor fills
+    // the window (Juanjose, 2026-11-29: "Fill the column, GitHub's cap",
+    // "Centred"). README.md is one short heading: the page keeps its
+    // width all the same.
+    app.press("id:file-README.md").unwrap();
+    app.wait_for_within("id:markdown-view", long).unwrap();
+    app.press("id:markdown-view").unwrap();
+    app.wait_for_within("id:markdown-page >> text:PBMC", long)
+        .unwrap();
+    // The page's width, and the room left and right of it inside the
+    // margins.
+    let sides = |s: &nsh_testing::Screen| {
+        let b = |id: &str| s.layout(id).ok().flatten().map(|n| n.bounds);
+        let (page, column) = (b("id:markdown-page")?, b("id:markdown-rendered")?);
+        let left = page.origin.x.0 - (column.origin.x.0 + 24.0);
+        let right = (column.origin.x.0 + column.size.width.0 - 24.0)
+            - (page.origin.x.0 + page.size.width.0);
+        Some((page.size.width.0, left, right))
+    };
+    // The left column is 570 wide by now (the steps above), so the middle
+    // has 411 for text: the page fills it, with no room either side.
+    let (width, left, right) = sides(app.screen()).unwrap();
+    assert!(width < 980.0, "{width}");
+    assert!(left.abs() < 0.5 && right.abs() < 0.5, "{left} {right}");
+    // The editor is the pane in use (its bar's switch was pressed last).
+    app.press_key("ctrl+cmd+enter").unwrap();
+    app.wait_until(
+        "the editor fills the window",
+        long,
+        width_is("jump-bar", 1470.0),
+    )
+    .unwrap();
+    app.wait_until("the page at GitHub's width", long, |s| {
+        sides(s).is_some_and(|(w, ..)| (w - 980.0).abs() < 0.5)
+    })
+    .unwrap();
+    let (_, left, right) = sides(app.screen()).unwrap();
+    assert!(left > 200.0 && (left - right).abs() < 1.0, "{left} {right}");
+    app.press_key("escape").unwrap();
+    app.wait_for_within("id:left-tabs", long).unwrap();
+    app.press("id:markdown-view").unwrap();
+    app.wait_for_gone("id:markdown-page", long).unwrap();
+
     // The Console's fold button folds it to its header, kept with the
     // project's panes.
     app.press("id:console-fold").unwrap();

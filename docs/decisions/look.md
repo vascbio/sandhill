@@ -268,8 +268,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   code 14), all moving with the interface size except code, which moves
   with the code size; heights of rows, tabs and buttons move with them
   and are given at size 15, so they are a point shorter at 14 (rows 27,
-  strips 28, tabs 19). Reading text is spaced 1.5 and capped at 72
-  characters in the editor; interface text 1.35; code 1.43. Nothing is
+  strips 28, tabs 19). Reading text is spaced 1.5 and, in the editor,
+  fills the column up to GitHub's Markdown width (below); interface text
+  1.35; code 1.43. Nothing is
   drawn under 10 points. One weight rule: regular for everything read;
   medium for the name that leads a row (a variable, a package, a project,
   a conversation, a branch) and table headers; semibold for titles,
@@ -298,10 +299,19 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (Juanjose, 2026-11-26): reading text is spaced 1.5; it is the interface
   size in side panes (replies, messages, Help; headings n + 3, n + 1, n
   and n), one point more in the editor (notebook text cells, rendered
-  Markdown; headings n + 8, n + 3, n + 1 and n + 1, levels 4 to 6 muted)
-  with lines capped at about 72 characters (32 times the size; code cells
-  keep the full width), and the label size in the completion and hover
-  popups. Help shows its page's title once, above the page.
+  Markdown; headings n + 8, n + 3, n + 1 and n + 1, levels 4 to 6 muted),
+  and the label size in the completion and hover popups. In the editor
+  (Juanjose, 2026-11-29, "Fill the column, GitHub's cap"; before, lines
+  stopped at about 72 characters, 32 times the size), reading lines fill
+  the column at every normal size (about 100 characters in the middle
+  column at 1470 points wide) and stop only at GitHub's and VS Code's
+  Markdown width: 980 points at the default reading size 15, moving with
+  the size (`look::reading_measure`), as when a pane fills the window.
+  Rendered files are "Centred" (Juanjose, 2026-11-29): in a column wider
+  than that, the page sits in the middle with equal room on both sides,
+  as GitHub and VS Code show Markdown. Notebook text cells take the same
+  width but keep to the left, lined up with the code cells around them;
+  code cells keep the full width. Help shows its page's title once, above the page.
   Agent marks have no background (Juanjose, 2026-11-12). Claude Code uses
   its logo and Codex uses OpenAI's logo in the text colour. Saved
   conversations from removed agents use a generic mark (Juanjose,

@@ -230,11 +230,34 @@ pub fn reading_doc() -> f32 {
     ui_size() + 1.0
 }
 
-/// The most a line of reading text in the editor holds: 32 times its size,
-/// about 72 characters (the Text design's cap; code cells keep the full
-/// width).
+/// GitHub's (and VS Code's) Markdown width, at the editor's default reading
+/// size.
+const GITHUB_MEASURE: f32 = 980.0;
+/// The editor's reading size at the default Interface size (14 + 1).
+const GITHUB_MEASURE_AT: f32 = 15.0;
+
+/// The most a line of reading text in the editor holds: lines fill their
+/// column and stop at GitHub's Markdown width, 980 at the default reading
+/// size 15, moving with it (Juanjose, 2026-11-29: "Fill the column,
+/// GitHub's cap"; code cells keep the full width).
 pub fn reading_measure() -> f32 {
-    32.0 * reading_doc()
+    reading_measure_at(reading_doc())
+}
+
+/// [`reading_measure`] for reading text of size `reading`.
+fn reading_measure_at(reading: f32) -> f32 {
+    GITHUB_MEASURE * reading / GITHUB_MEASURE_AT
+}
+
+/// A rendered file's page in the editor: `doc` fills the column up to
+/// [`reading_measure`] and sits in its middle once the column is wider,
+/// with equal room on both sides, as GitHub and VS Code show Markdown
+/// (Juanjose, 2026-11-29: "Centred"). Notebook text cells don't use it:
+/// they keep to the left, lined up with the code cells around them.
+pub fn reading_page(doc: nsh_base::TextViewElement) -> View {
+    view()
+        .items_center()
+        .child(doc.w_full().max_w(move || px(reading_measure())))
 }
 
 /// Reading text's line spacing (the Text design: 1.5).
@@ -267,7 +290,8 @@ pub fn document_text() -> nsh_base::TextViewElement {
 
 /// Rendered documents in the editor (notebook text cells, Markdown and
 /// other rendered files): reading 15 at the default size, headings 22, 17,
-/// 15 and 15. Callers cap the column at [`reading_measure`].
+/// 15 and 15. Callers cap the column at [`reading_measure`]: rendered files
+/// through [`reading_page`], notebook text cells with a `max_w`.
 pub fn editor_document_text() -> nsh_base::TextViewElement {
     reading_text(reading_doc, |b| [b + 7.0, b + 2.0, b, b])
 }
@@ -485,6 +509,25 @@ mod icon_role_tests {
         }
         assert_eq!(icon_line_at(24.0, 14.0), 1.5);
         assert_eq!(icon_line_at(36.0, 14.0), 2.0);
+    }
+}
+
+#[cfg(test)]
+mod reading_measure_tests {
+    use super::reading_measure_at;
+
+    /// GitHub's 980 at the default reading size 15 (Interface 14), moving
+    /// with the size: 849⅓ at Interface 12, 1241⅓ at 18. At a 13-inch
+    /// MacBook Air's 1470 points, the middle column's 735 holds 687 of
+    /// text, under the cap, so lines fill it (Juanjose, 2026-11-29).
+    #[test]
+    fn reading_lines_stop_at_githubs_width_scaled_by_the_size() {
+        assert_eq!(reading_measure_at(15.0), 980.0);
+        for (reading, cap) in [(13.0, 849.333), (16.0, 1045.333), (19.0, 1241.333)] {
+            let got = reading_measure_at(reading);
+            assert!((got - cap).abs() < 0.01, "{got} at {reading}");
+        }
+        assert!(735.0 - 48.0 < reading_measure_at(15.0));
     }
 }
 

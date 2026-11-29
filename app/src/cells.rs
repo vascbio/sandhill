@@ -382,8 +382,10 @@ fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
         .min_h(px(26.0))
         .pl(px(18.0))
         .child(
-            // Reading text in the editor, its lines capped at about 72
-            // characters (the Text design).
+            // Reading text in the editor: its lines fill the column up to
+            // GitHub's width, like rendered Markdown, but keep to the left,
+            // lined up with the code cells around them (Juanjose,
+            // 2026-11-29).
             look::editor_document_text()
                 .test_id(&format!("text-cell-{index}"))
                 .max_w(move || px(look::reading_measure()))

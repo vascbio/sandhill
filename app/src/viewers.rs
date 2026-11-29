@@ -185,13 +185,15 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
         .child(when(
             move || rendered.get(),
             move || {
+                // Lines fill the column up to GitHub's width, the page
+                // centred once there's room left over (Juanjose, 2026-11-29).
                 scroll().flex_1().child(
                     view()
                         .px(px(24.0))
                         .py(px(16.0))
-                        .child(
+                        .child(look::reading_page(
                             look::editor_document_text()
-                                .max_w(move || px(look::reading_measure()))
+                                .test_id("markdown-page")
                                 .markdown({
                                     let (wb, folder) = (images_wb.clone(), folder.clone());
                                     move || {
@@ -204,7 +206,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
                                     }
                                 })
                                 .selectable(true),
-                        )
+                        ))
                         .test_id("markdown-rendered"),
                 )
             },

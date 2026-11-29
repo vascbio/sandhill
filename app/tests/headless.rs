@@ -188,18 +188,26 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("text:A check", long).unwrap();
     app.wait_for_within("id:run-1", long).unwrap();
     // Notebook text reads at n + 1 (16 at this test's 15), its code a
-    // point under, and its lines stop at 32 times the size, about 72
-    // characters (the Text design).
+    // point under (the Text design). Its lines fill the column, here
+    // narrower than GitHub's width (980 at 15, so 1045⅓ at 16), and keep
+    // to the left with the code cells (Juanjose, 2026-11-29).
     for word in ["notebook_inline", "notebook_example"] {
         support::code_span(app.screen(), &format!("id:cells >> text:/{word}/"), 15.0);
     }
-    let text_cell = app
-        .screen()
-        .layout("id:text-cell-0")
-        .unwrap()
-        .unwrap()
-        .bounds;
-    assert!(text_cell.size.width.0 <= 32.0 * 16.0 + 0.5, "{text_cell:?}");
+    let (text_cell, code_cell) = {
+        let s = app.screen();
+        let b = |id: &str| s.layout(id).unwrap().unwrap().bounds;
+        (b("id:text-cell-0"), b("id:cell-1"))
+    };
+    assert!(text_cell.size.width.0 > 32.0 * 16.0, "{text_cell:?}");
+    assert!(
+        text_cell.size.width.0 <= 980.0 / 15.0 * 16.0 + 0.5,
+        "{text_cell:?}"
+    );
+    assert!(
+        text_cell.origin.x.0 < code_cell.origin.x.0 + 40.0,
+        "{text_cell:?} {code_cell:?}"
+    );
 
     // Its code cell, run.
     app.press("id:run-1").unwrap();
