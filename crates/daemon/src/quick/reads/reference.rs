@@ -23,6 +23,7 @@ use super::{FileLock, failure};
 use crate::quick::{download, install, record};
 
 mod annotation;
+pub(super) mod atac;
 pub(super) mod barcodes;
 mod catalog;
 pub(super) mod cells;
@@ -1403,11 +1404,11 @@ pub(crate) fn list(record: &Path) -> Result<ReadsReferences> {
                 .unwrap_or_default();
             let source_bytes = source_bytes(&source, &shared);
             // The checked downloads stay while any index of the release
-            // exists, the full pipeline's STAR index included.
-            let star = fs::read_dir(&release)?
+            // exists, including an aligner index from a full pipeline.
+            let aligner = fs::read_dir(&release)?
                 .flatten()
-                .any(|entry| pipeline::is_star(&entry.path()));
-            let last = indexes.len() == 1 && !star;
+                .any(|entry| pipeline::is_aligner(&entry.path()));
+            let last = indexes.len() == 1 && !aligner;
             for (path, saved) in indexes {
                 let in_use = usage_lock(&path, false).is_err();
                 let intact = matches_receipt(&path, &saved);
@@ -1558,11 +1559,10 @@ pub(crate) fn remove(record: &Path, reference: &ReadsReferenceUsed) -> Result<Re
         saved.reference == *reference && matches_receipt(at, &saved),
         "The reference has changed since Sandhill built it."
     );
-    // The checked downloads are shared by both index sizes and the full
-    // pipeline's STAR index; they go with the last of them.
+    // Both index sizes and the full pipelines share the checked downloads.
     let last = !fs::read_dir(release)?.flatten().any(|entry| {
         let path = entry.path();
-        path != at && (receipt(&path).is_ok() || pipeline::is_star(&path))
+        path != at && (receipt(&path).is_ok() || pipeline::is_aligner(&path))
     });
     let _sources = if last {
         Some(

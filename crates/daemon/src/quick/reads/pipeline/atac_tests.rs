@@ -1,0 +1,584 @@
+//! The ATAC route of the same worker, using human test fixtures.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use sandhill_proto::{
+    ATAC_COUNTS, ATAC_LIBRARY_SIZES, ATAC_REGIONS, AtacAssignment, GuidedStepId, PIPELINE_PARAMS,
+    PIPELINE_RESULTS, PIPELINE_SCRIPT, PIPELINE_SHEET, PipelineContainerKind, PipelineDeleteKind,
+    PipelineFailureKind, PipelineSampleStage, PipelineStage, PipelineStarIndexState, ReadsOrganism,
+    ReadsReferencePlan, ReadsSelection, ReadsSheet,
+};
+
+use super::tests::{file, quiet, reference_used, test_plan};
+use super::*;
+use crate::quick::reads::{self, reference::pipeline::Sources};
+use crate::quick::test_common::{TempDir, tempdir};
+
+struct Fixture {
+    folder: TempDir,
+    project: PathBuf,
+    sources: Sources,
+    work: Work,
+}
+
+fn copy(path: &Path, data: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, data).unwrap();
+}
+
+fn project(root: &Path) -> PathBuf {
+    let fastq = Path::new(crate::quick::reads::reference::tests::FIXTURE).join("fastq");
+    let samples = reads::find::find(&fastq, false).unwrap().samples;
+    let choice = [
+        ("control1", "Control arm", 1),
+        ("control2", "Control arm", 2),
+        ("treated1", "Test arm", 1),
+    ];
+    let samples = samples
+        .into_iter()
+        .filter(|row| choice.iter().any(|(sample, _, _)| row.name == *sample))
+        .collect();
+    let assignments = choice
+        .into_iter()
+        .map(|(sample, group, replicate)| AtacAssignment {
+            sample: sample.into(),
+            group: group.into(),
+            replicate,
+        })
+        .collect();
+    reads::create_atac(
+        root.to_str().unwrap(),
+        "Human ATAC",
+        ReadsSelection {
+            organism: ReadsOrganism::Human,
+            samples,
+            sample_sheet: None,
+            reference: None,
+        },
+        assignments,
+    )
+    .unwrap()
+}
+
+fn fixture(nextflow: Option<&Path>, transform: impl FnOnce(String) -> String) -> Fixture {
+    let folder = tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let project = project(&root);
+    let analysis = guided::read(&project).unwrap();
+    let samples = sheet_samples(&project, &analysis, &Default::default()).unwrap();
+    let release = root.join("refs/human-50");
+    copy(&release.join(".sandhill-reference"), "GENCODE");
+    let sources = Sources {
+        release,
+        reference: ReadsReferencePlan {
+            reference: reference_used(&root),
+            ready: true,
+            files: Vec::new(),
+            download_bytes: 0,
+            copy_bytes: 0,
+            build_bytes: 0,
+            build_seconds: 0,
+            note: String::new(),
+        },
+        genome: file("genome.fa.gz"),
+        annotation: file("genes.gtf.gz"),
+        gencode: true,
+    };
+    let review = atac::review(Some(&sources), &samples, Some(50));
+    let environment = root.join("nextflow-tools");
+    let home = plan::nextflow_home(&environment);
+    let own = root.join("tools");
+    let prefix = nextflow.unwrap_or(&own);
+    if nextflow.is_none() {
+        let standin = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/pipeline/standin/nextflow");
+        let bin = prefix.join("bin/nextflow");
+        copy(
+            &bin,
+            &format!(
+                "#!/bin/bash\nexec {} \"$@\"\n",
+                crate::agents::shell_quote(&standin.to_string_lossy())
+            ),
+        );
+        fs::set_permissions(bin, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let work_folder = root.join("work");
+    let mut files = files::render(&files::Inputs {
+        project: &project,
+        analysis_name: "Human ATAC",
+        samples: &samples,
+        fasta: &sources.genome_path(),
+        gtf: &sources.annotation_path(),
+        gencode: false,
+        atac: Some(&review),
+        star: &StarUse::Build,
+        cores: 4,
+        memory_bytes: 16 << 30,
+        container: PipelineContainerKind::Apptainer,
+        images: None,
+        work_folder: &work_folder,
+        tools: prefix,
+        nextflow_home: &home,
+    })
+    .unwrap();
+    let script = files
+        .iter_mut()
+        .find(|file| file.path == PIPELINE_SCRIPT)
+        .unwrap();
+    let clean = script
+        .text
+        .lines()
+        .filter(|line| !line.contains("APPTAINER") && !line.starts_with("scratch="))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    script.text = transform(clean);
+    // The worker's ordinary in-project folder is used by the tests.
+    let folder_name = project.join("pipeline/work");
+    script.text = script
+        .text
+        .replace(work_folder.to_str().unwrap(), folder_name.to_str().unwrap());
+    let mut plan = test_plan(&root, files, prefix, &folder_name);
+    plan.pipeline = plan::release(Assay::Atac, PipelineContainerKind::Apptainer, None, &home);
+    plan.atac = Some(review);
+    run::approve_with(&project, plan, environment).unwrap();
+    let work = work(&project).unwrap();
+    Fixture {
+        folder,
+        project,
+        sources,
+        work,
+    }
+}
+
+fn scenario(fixture: &Fixture, tail: &str, first: &str) {
+    let root = fixture.folder.path().canonicalize().unwrap();
+    let templates = root.join("templates");
+    let steps = root.join("steps.tsv");
+    copy(&steps, &format!("{first}{tail}"));
+    copy(
+        &fixture.project.join("pipeline/standin-scenario"),
+        &format!("{}\n{}\n", steps.display(), templates.display()),
+    );
+    for suffix in ["amb", "ann", "bwt", "pac", "sa"] {
+        copy(
+            &templates.join(format!("BWA_INDEX/genome/index/bwa/GRCh38.{suffix}")),
+            "mock index file\n",
+        );
+    }
+    let raw = "80000000 + 0 in total (QC-passed reads + QC-failed reads)\n80000000 + 0 primary\n76000000 + 0 primary mapped (95.00% : N/A)\n";
+    for (id, n) in [
+        ("Control_arm_REP1_T1", 31_000_000),
+        ("Control_arm_REP1_T2", 12_000),
+        ("Control_arm_REP2_T1", 32_000_000),
+        ("Test_arm_REP1_T1", 9500),
+    ] {
+        copy(
+            &templates.join(format!(
+                "TRIMGALORE@{id}/trimgalore/logs/SAMPLE_2.fastq.gz_trimming_report.txt"
+            )),
+            &format!(
+                "40000000 sequences processed in total\nSequences removed because they became shorter than the length cutoff of 20 bp:\t{}\n",
+                40_000_000 - n
+            ),
+        );
+    }
+    let library = "metrics/bwa/merged_library";
+    copy(
+        &templates.join(format!(
+            "{library}/samtools_stats/SAMPLE.mLb.mkD.sorted.bam.flagstat"
+        )),
+        raw,
+    );
+    copy(
+        &templates.join(format!(
+            "{library}/samtools_stats/SAMPLE.mLb.clN.sorted.bam.flagstat"
+        )),
+        "30000000 + 0 read1\n",
+    );
+    copy(
+        &templates.join(format!("{library}/SAMPLE.mLb.clN.sorted.bam")),
+        "alignment\n",
+    );
+    copy(
+        &templates.join(format!("{library}/ataqv/narrow_peak/SAMPLE.ataqv.json")),
+        r#"[{"metrics":{"total_reads":1000,"hqaa":700,"total_autosomal_reads":800,"total_mitochondrial_reads":150,"duplicate_autosomal_reads":48,"tss_enrichment":8.5,"fragment_length_counts":[]}}]"#,
+    );
+    copy(
+        &templates.join(format!(
+            "{library}/picard_metrics/SAMPLE.mLb.clN.insert_size_metrics"
+        )),
+        "## HISTOGRAM\tjava.lang.Integer\ninsert_size\tAll_Reads.fr_count\n50\t100\n180\t50\n",
+    );
+    copy(
+        &templates.join(format!(
+            "{library}/deeptools/plotprofile/SAMPLE.mLb.clN.reference_point.computeMatrix.vals.mat.tab"
+        )),
+        "#genes:2\n#downstream:3000\tupstream:3000\tbody:0\tbin size:1000\tunscaled 5 prime:0\tunscaled 3 prime:0\ngenes:2\tSAMPLE\tSAMPLE\tSAMPLE\tSAMPLE\tSAMPLE\tSAMPLE\n1\t2\t6\t5\t3\t1\n1\t2\t8\t7\t3\t1\n",
+    );
+    copy(
+        &templates.join(format!(
+            "{library}/macs3/narrow_peak/SAMPLE.mLb.clN_peaks.narrowPeak"
+        )),
+        "chr1\t10000\t10100\tfirst\t10\t.\t8.5\t10\t10\t55\nchr1\t10300\t10500\tsecond\t5\t.\t3.5\t6\t6\t45\n",
+    );
+    let consensus = templates.join("counts/bwa/merged_library/macs3/narrow_peak/consensus");
+    copy(
+        &consensus.join("consensus_peaks.mLb.clN.bed"),
+        "chr1\t10300\t10500\tInterval_2\nchr1\t10000\t10100\tInterval_1\n",
+    );
+    let sample_columns = "Control_arm_REP2.mLb.clN.sorted.bam\tControl_arm_REP1.mLb.clN.sorted.bam";
+    copy(
+        &consensus.join("consensus_peaks.mLb.clN.featureCounts.tsv"),
+        &format!(
+            "# featureCounts v2.0.1\nGeneid\tChr\tStart\tEnd\tStrand\tLength\t{sample_columns}\nInterval_2\tchr1\t10300\t10500\t+\t201\t190\t450\nInterval_1\tchr1\t10000\t10100\t+\t101\t200\t350\n"
+        ),
+    );
+    copy(
+        &consensus.join("consensus_peaks.mLb.clN.featureCounts.tsv.summary"),
+        &format!("Status\t{sample_columns}\nAssigned\t300\t600\nUnassigned_NoFeatures\t700\t400\n"),
+    );
+    copy(
+        &templates.join("report/multiqc/narrow_peak/multiqc_report.html"),
+        "<html>MultiQC</html>",
+    );
+    copy(
+        &templates.join("report/bwa/merged_library/ataqv/narrow_peak/html/index.html"),
+        "<html>ataqv</html>",
+    );
+    copy(
+        &templates.join("tracks/bwa/merged_replicate/bigwig/SAMPLE.mRp.clN.bigWig"),
+        "track\n",
+    );
+}
+
+const FIRST: &str = "01/111111\tNFCORE_ATACSEQ:PREPARE_GENOME:BWA_INDEX\tgenome.fa\tCOMPLETED\t0\t1\t0\tBWA_INDEX\n\
+    02/222221\tNFCORE_ATACSEQ:ATACSEQ:FASTQ_FASTQC_UMITOOLS_TRIMGALORE:TRIMGALORE\tControl_arm_REP1_T1\tCOMPLETED\t0\t1\t0\tTRIMGALORE\n\
+    03/333332\tNFCORE_ATACSEQ:ATACSEQ:FASTQ_FASTQC_UMITOOLS_TRIMGALORE:TRIMGALORE\tControl_arm_REP1_T2\tCOMPLETED\t0\t1\t0\tTRIMGALORE\n\
+    04/444443\tNFCORE_ATACSEQ:ATACSEQ:FASTQ_FASTQC_UMITOOLS_TRIMGALORE:TRIMGALORE\tControl_arm_REP2_T1\tCOMPLETED\t0\t1\t0\tTRIMGALORE\n\
+    05/555554\tNFCORE_ATACSEQ:ATACSEQ:FASTQ_FASTQC_UMITOOLS_TRIMGALORE:TRIMGALORE\tTest_arm_REP1_T1\tCOMPLETED\t0\t1\t0\tTRIMGALORE\n";
+const RESULTS: &str = "06/666661\tNFCORE_ATACSEQ:ATACSEQ:MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK\tControl_arm_REP1\tCOMPLETED\t0\t1\t0\tmetrics\n\
+    07/777772\tNFCORE_ATACSEQ:ATACSEQ:MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK\tControl_arm_REP2\tCOMPLETED\t0\t1\t0\tmetrics\n\
+    08/888883\tNFCORE_ATACSEQ:ATACSEQ:MERGED_LIBRARY_CONSENSUS_PEAKS:SUBREAD_FEATURECOUNTS\tconsensus\tCOMPLETED\t0\t1\t0\tcounts\n\
+    09/999994\tNFCORE_ATACSEQ:ATACSEQ:MULTIQC\t-\tCOMPLETED\t0\t1\t0\treport\n";
+const TRACK: &str = "0a/aaaaa5\tNFCORE_ATACSEQ:ATACSEQ:MERGED_REPLICATE_BAM_TO_BIGWIG:UCSC_BEDGRAPHTOBIGWIG\tControl_arm\tCOMPLETED\t0\t1\t0\ttracks\n";
+const MEMORY: &str = "0b/bbbbb5\tNFCORE_ATACSEQ:ATACSEQ:MERGED_REPLICATE_BAM_TO_BIGWIG:BEDTOOLS_GENOMECOV\tControl_arm\tFAILED\t137\t2\t0\t-\n";
+
+fn attempt(
+    fixture: &mut Fixture,
+    resume: bool,
+    stop: &AtomicBool,
+) -> std::result::Result<(), anyhow::Error> {
+    events::event(
+        &fixture.project,
+        "begin",
+        if resume { "resume" } else { "" },
+        "",
+    )
+    .unwrap();
+    let result = run::run(
+        &fixture.project,
+        &mut fixture.work,
+        resume,
+        stop,
+        Some(&fixture.sources),
+        &quiet(),
+    );
+    run::finish(&fixture.project, &fixture.work, result.as_ref().err(), stop);
+    result
+}
+
+#[test]
+fn atac_imports_lanes_and_confirms_the_display_and_pipeline_names() {
+    let folder = tempdir().unwrap();
+    let path = folder.path().join("samples.csv");
+    let fastq = Path::new(crate::quick::reads::reference::tests::FIXTURE).join("fastq");
+    let mut text = String::from("sample,fastq_1,fastq_2,replicate\n");
+    for (stem, replicate) in [
+        ("control1_S1_L001", 1),
+        ("control1_S1_L002", 1),
+        ("control2_S2_L001", 2),
+    ] {
+        let r1 = fastq.join(format!("{stem}_R1_001.fastq.gz"));
+        let r2 = fastq.join(format!("{stem}_R2_001.fastq.gz"));
+        text.push_str(&format!(
+            "Control arm,{},{},{replicate}\n",
+            r1.display(),
+            r2.display()
+        ));
+    }
+    copy(&path, &text);
+    let path = path.to_str().unwrap();
+    let sheet = reads::find::read_atac_sheet(path).unwrap();
+    let ReadsSheet::NfCore { samples } = sheet.sheet else {
+        panic!("expected FASTQ lanes")
+    };
+    assert_eq!(samples.len(), 2);
+    assert_eq!(samples[0].lanes.len(), 2);
+    let suggestions = reads::atac_samples::suggest(&samples, Some(path)).unwrap();
+    assert_eq!(suggestions, sheet.assignments);
+    let rows = reads::atac_samples::confirmed(&samples, &suggestions).unwrap();
+    assert_eq!(rows[0].assignment.group, "Control arm");
+    assert_eq!(rows[1].pipeline_sample(), "Control_arm_REP2");
+}
+
+#[test]
+fn atac_stand_in_hands_over_counts_and_read_quality_and_deletes_the_work_folder() {
+    let mut fixture = fixture(None, |script| script);
+    scenario(&fixture, &format!("{RESULTS}{TRACK}"), FIRST);
+    let sheet = fs::read_to_string(fixture.project.join(PIPELINE_SHEET)).unwrap();
+    assert!(sheet.starts_with("sample,fastq_1,fastq_2,replicate\n"));
+    assert_eq!(
+        sheet
+            .lines()
+            .filter(|line| line.starts_with("Control_arm,") && line.ends_with(",1"))
+            .count(),
+        2
+    );
+    let params = fs::read_to_string(fixture.project.join(PIPELINE_PARAMS)).unwrap();
+    assert!(params.contains("narrow_peak: true"));
+    assert!(params.contains("ENCFF356LFX.bed.gz"));
+    assert!(params.contains("ENCFF766FGL.bed.gz"));
+
+    attempt(&mut fixture, false, &AtomicBool::new(false)).unwrap();
+    let project = &fixture.project;
+    let state = run_state(project, None, false).unwrap();
+    assert_eq!(state.stage, PipelineStage::Done, "{state:#?}");
+    assert_eq!(state.completed_samples, 2);
+    assert_eq!(
+        state.samples[0].atac.as_ref().unwrap().usable_fragments,
+        Some(30_000_000)
+    );
+    assert_eq!(state.failures[0].kind, PipelineFailureKind::TooFewReads);
+    assert_eq!(state.missing_samples, ["treated1"]);
+    assert!(state.counts_in_use);
+    let atac = state.atac.unwrap();
+    assert!(atac.outputs.as_ref().unwrap().ataqv_report.is_some());
+    assert_eq!(atac.outputs.as_ref().unwrap().tracks.len(), 1);
+    let kept = PathBuf::from(atac.bwa_index.unwrap());
+    assert!(kept.join("bwa.json").is_file());
+    assert_eq!(
+        index::status_for(
+            Assay::Atac,
+            &fixture.sources.release,
+            &fixture.sources.genome,
+            &fixture.sources.annotation
+        )
+        .state,
+        PipelineStarIndexState::Kept
+    );
+    assert_eq!(
+        fs::read_to_string(project.join(ATAC_COUNTS)).unwrap(),
+        "region_id\tcontrol2\tcontrol1\nchr1:10001-10100\t200\t350\nchr1:10301-10500\t190\t450\n"
+    );
+    assert!(
+        fs::read_to_string(project.join(ATAC_REGIONS))
+            .unwrap()
+            .contains("chr1:10001-10100\t0\t.\t10055\t10056")
+    );
+    assert_eq!(
+        fs::read_to_string(project.join(ATAC_LIBRARY_SIZES)).unwrap(),
+        "sample\tusable_fragments\ncontrol1\t30000000\ncontrol2\t30000000\n"
+    );
+    let quality = atac_quality::saved(project).unwrap();
+    assert_eq!(quality.samples[0].reads, Some(80_000_000));
+    assert_eq!(quality.samples[0].trimmed, Some(31_012_000));
+    assert_eq!(quality.samples[0].frip, Some(0.6));
+    assert_eq!(quality.samples[0].mitochondrial, Some(0.15));
+    assert_eq!(quality.samples[0].duplicate_autosomal, Some(0.06));
+    assert_eq!(quality.samples[0].tss_enrichment, Some(8.5));
+    assert_eq!(
+        quality.samples[0].tss_profile[2..4],
+        [(-500, 7.), (500, 6.)]
+    );
+    assert!(
+        quality.samples[0]
+            .checks
+            .iter()
+            .any(|check| check.text.contains("Both fragment-size features"))
+    );
+    assert_eq!(
+        guided::read(project).unwrap().step_order(),
+        [
+            GuidedStepId::Reads,
+            GuidedStepId::FindPeaks,
+            GuidedStepId::ReadQuality
+        ]
+    );
+    let delete =
+        outputs::delete_plan(project, &fixture.work, PipelineDeleteKind::WorkFolder, true).unwrap();
+    outputs::delete_work_folder(project, &delete).unwrap();
+    assert!(!fixture.work.work_folder.exists());
+    assert!(project.join(ATAC_COUNTS).is_file() && kept.is_dir());
+}
+
+#[test]
+fn atac_stops_and_continues_then_can_skip_a_group_track_after_memory_failure() {
+    let mut fixture = fixture(None, |script| script);
+    let slow = "19/999993\tNFCORE_ATACSEQ:ATACSEQ:FASTQ_ALIGN_BWA:BWA_MEM\tControl_arm_REP1_T1\tCOMPLETED\t0\t1\t2\t-\n";
+    scenario(&fixture, &format!("{slow}{MEMORY}{RESULTS}"), FIRST);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let project = fixture.project.clone();
+        let stop_ref = &stop;
+        let when = scope.spawn(move || {
+            let limit = std::time::Instant::now() + Duration::from_secs(10);
+            loop {
+                let state = events::read_progress(&project).unwrap_or_default();
+                if state.tasks.values().any(|t| t.process.ends_with("BWA_MEM")) {
+                    stop_ref.store(true, Ordering::Relaxed);
+                    break;
+                }
+                assert!(std::time::Instant::now() < limit);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+        assert!(attempt(&mut fixture, false, &stop).is_err());
+        when.join().unwrap();
+    });
+    let state = run_state(&fixture.project, None, false).unwrap();
+    assert_eq!(state.stage, PipelineStage::Stopped);
+    assert!(state.can_continue);
+    assert_eq!(state.samples[0].stage, PipelineSampleStage::Trimming);
+    attempt(&mut fixture, true, &AtomicBool::new(false)).unwrap();
+    let failed = run_state(&fixture.project, None, false).unwrap();
+    assert_eq!(failed.stage, PipelineStage::Failed);
+    assert!(
+        failed
+            .failures
+            .iter()
+            .any(|issue| issue.kind == PipelineFailureKind::GroupTrackMemory)
+    );
+    assert!(failed.reused_steps >= 5);
+    run::skip_group_tracks(&fixture.project).unwrap();
+    fixture.work = work(&fixture.project).unwrap();
+    assert!(
+        fs::read_to_string(fixture.project.join(PIPELINE_PARAMS))
+            .unwrap()
+            .contains("skip_merged_replicate_bigwig: true")
+    );
+    scenario(&fixture, RESULTS, FIRST);
+    attempt(&mut fixture, true, &AtomicBool::new(false)).unwrap();
+    let finished = run_state(&fixture.project, None, false).unwrap();
+    assert_eq!(finished.stage, PipelineStage::Done);
+    assert!(finished.atac.unwrap().group_tracks_skipped);
+}
+
+#[test]
+fn atac_names_a_sample_without_peaks_and_keeps_old_outputs_when_leaving_it_out() {
+    let mut fixture = fixture(None, |script| script);
+    let failure = "10/000001\tNFCORE_ATACSEQ:ATACSEQ:MERGED_LIBRARY_CALL_ANNOTATE_PEAKS:MACS3_CALLPEAK\tControl_arm_REP1\tFAILED\t1\t1\t0\t-\n";
+    scenario(&fixture, failure, FIRST);
+    attempt(&mut fixture, false, &AtomicBool::new(false)).unwrap();
+    let state = run_state(&fixture.project, None, false).unwrap();
+    assert_eq!(state.stage, PipelineStage::Failed);
+    assert_eq!(state.failures[0].kind, PipelineFailureKind::NoPeaks);
+    assert_eq!(state.failures[0].sample.as_deref(), Some("control1"));
+    run::leave_out(&fixture.project, "control1").unwrap();
+    let work = work(&fixture.project).unwrap();
+    assert_eq!(
+        work.active_samples()[0]
+            .atac
+            .as_ref()
+            .unwrap()
+            .pipeline_sample(),
+        "Control_arm_REP1"
+    );
+    assert_eq!(work.active_samples()[0].name, "control2");
+    assert!(!fixture.project.join(PIPELINE_RESULTS).exists());
+    assert!(
+        fs::read_dir(fixture.project.join("results"))
+            .unwrap()
+            .any(|entry| {
+                entry
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("pipeline-before-")
+            })
+    );
+    assert!(
+        fs::read_to_string(fixture.project.join(PIPELINE_SHEET))
+            .unwrap()
+            .contains("control2_S2_L001")
+    );
+}
+
+#[test]
+fn atac_real_nextflow_uses_the_reviewed_limits_and_reuses_its_steps() {
+    let Some(prefix) = super::real_tests::prefix() else {
+        eprintln!(
+            "skipping the real ATAC Nextflow check: set SANDHILL_NEXTFLOW_TEST_PREFIX to a folder with Nextflow and Java"
+        );
+        return;
+    };
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/pipeline/tiny-atac")
+        .canonicalize()
+        .unwrap();
+    let fixture = fixture(Some(&prefix), |text| {
+        text.lines()
+            .filter(|line| !line.starts_with("  -r ") && !line.starts_with("  -profile "))
+            .map(|line| {
+                line.replace(
+                    " run nf-core/atacseq ",
+                    &format!(
+                        " run {} ",
+                        crate::agents::shell_quote(&source.to_string_lossy())
+                    ),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    });
+    let dir = fixture
+        .project
+        .join(sandhill_proto::PIPELINE_RESULTS)
+        .join("pipeline_info");
+    fs::create_dir_all(&dir).unwrap();
+    let start = |resume: bool| {
+        let mut command = std::process::Command::new("/bin/bash");
+        command
+            .current_dir(&fixture.project)
+            .env("PATH", "/usr/bin:/bin")
+            .env("NXF_SYNTAX_PARSER", "v1")
+            .arg(PIPELINE_SCRIPT);
+        if resume {
+            command.arg("-resume");
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&[output.stdout, output.stderr].concat())
+        );
+        events::TraceReader::new(dir.clone(), std::time::SystemTime::UNIX_EPOCH).poll()
+    };
+    let rows = start(false);
+    let bwa = rows
+        .iter()
+        .find(|path| path.process == "NFCORE_ATACSEQ:BWA_INDEX")
+        .unwrap();
+    assert_eq!(bwa.cpus, Some(4));
+    assert_eq!(bwa.memory, Some(16 << 30));
+    assert_eq!(
+        atac::classify(&bwa.process),
+        Some(state::Step::Setup(
+            sandhill_proto::PipelineSetupStep::BuildingBwaIndex
+        ))
+    );
+    assert!(
+        rows.iter()
+            .any(|row| row.status == "COMPLETED" && row.process == "NFCORE_ATACSEQ:MACS3_CALLPEAK")
+    );
+    let reused = start(true);
+    assert_eq!(
+        reused.iter().filter(|row| row.status == "CACHED").count(),
+        2
+    );
+}

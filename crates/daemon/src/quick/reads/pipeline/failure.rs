@@ -12,8 +12,8 @@ use sandhill_proto::{
 };
 
 use super::events::{Progress, Task, TaskState};
-use super::state::sample_step;
-use super::{PIN, SheetSample, Work, sample_of};
+use super::state::stage_for_process;
+use super::{ATAC_PIN, Assay, PIN, SheetSample, Work, atac};
 use crate::quick::reads::plan::size;
 
 fn issue(
@@ -42,6 +42,9 @@ pub(crate) fn tool(process: &str) -> String {
     let name = process.rsplit(':').next().unwrap_or(process);
     let known = [
         ("STAR_", "STAR"),
+        ("BWA_", "BWA"),
+        ("MACS3_", "MACS3"),
+        ("MERGED_LIBRARY_ATAQV", "ataqv"),
         ("SALMON_", "Salmon"),
         ("TRIMGALORE", "Trim Galore"),
         ("FQ_", "fq"),
@@ -71,11 +74,13 @@ pub(crate) fn tool(process: &str) -> String {
 }
 
 fn doing(process: &str) -> &'static str {
-    match sample_step(process) {
+    match stage_for_process(process) {
         Some(PipelineSampleStage::Checking) => "checking",
         Some(PipelineSampleStage::Trimming) => "trimming",
         Some(PipelineSampleStage::Aligning) => "aligning",
         Some(PipelineSampleStage::Counting) => "counting",
+        Some(PipelineSampleStage::Filtering) => "filtering",
+        Some(PipelineSampleStage::FindingPeaks) => "finding peaks in",
         Some(PipelineSampleStage::MeasuringQuality) => "measuring",
         _ => "working on",
     }
@@ -392,8 +397,14 @@ pub(crate) fn image(
         let url = url?;
         PIN.images
             .iter()
+            .chain(ATAC_PIN.images.iter())
             .find(|image| {
-                url.contains(image.singularity.as_str()) || image.singularity.contains(url)
+                url.contains(image.singularity.as_str())
+                    || image.singularity.contains(url)
+                    || image
+                        .apptainer
+                        .as_ref()
+                        .is_some_and(|candidate| candidate.contains(url) || url.contains(candidate))
             })
             .and_then(|image| image.steps.first().cloned())
     });
@@ -592,6 +603,8 @@ const NETWORK_WORDS: &[&str] = &[
     "Connection timed out",
     "Cannot find `nf-core/rnaseq`",
     "Unknown project `nf-core/rnaseq`",
+    "Cannot find `nf-core/atacseq`",
+    "Unknown project `nf-core/atacseq`",
     "Plugin with id",
     "Cannot download plugin",
     "Remote resource not found",
@@ -605,6 +618,8 @@ const NETWORK_WORDS: &[&str] = &[
 /// none did, Nextflow's own words decide.
 pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<PipelineFailure> {
     let all = super::names(work);
+    let active = work.active_samples();
+    let is_atac = work.assay() == Assay::Atac;
     let pulled = pull_failure(log);
     let mut found = Vec::new();
     let failed: Vec<&Task> = progress
@@ -613,7 +628,10 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
         .filter(|task| task.state == TaskState::Failed && !task.retried)
         .collect();
     for task in failed {
-        let sample = task.tag.as_deref().and_then(|tag| sample_of(tag, &all));
+        let sample = task
+            .tag
+            .as_deref()
+            .and_then(|tag| work.sample_for_tag(tag, &active, &all));
         let log_path = step_log(task);
         // The step's whole output, and its errors on their own.
         let mut text = text_of(log_path.as_deref());
@@ -625,13 +643,38 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             }
         }
         let exit = task.exit.unwrap_or_default();
-        let issue = if matches!(exit, 137 | 140) || MEMORY_WORDS.iter().any(|w| text.contains(w)) {
-            memory(
-                &task.process,
-                sample,
-                work.plan.memory_bytes,
-                work.plan.memory_to_use_bytes,
-            )
+        let mut issue = if matches!(exit, 137 | 140)
+            || MEMORY_WORDS.iter().any(|w| text.contains(w))
+        {
+            if is_atac && atac::group_track(&task.process) {
+                let group = active
+                    .iter()
+                    .filter_map(|sample| sample.atac.as_ref())
+                    .find(|row| Some(row.pipeline_group.as_str()) == task.tag.as_deref())
+                    .map(|row| row.assignment.group.as_str())
+                    .unwrap_or("the group");
+                let mut issue = atac::failure(
+                    Kind::GroupTrackMemory,
+                    None,
+                    format!(
+                        "Making one track for {group} ran out of memory ({} available to the pipeline).",
+                        size(work.plan.memory_to_use_bytes)
+                    ),
+                    "Continue Without Group Tracks to reuse finished steps and keep the group peaks.",
+                    &[ContinueWithoutGroupTracks, ShowStepLog],
+                );
+                issue.step = Some(last(&task.process).into());
+                issue.tool = Some(tool(&task.process));
+                issue.step_log = log_path.clone();
+                issue
+            } else {
+                memory(
+                    &task.process,
+                    sample,
+                    work.plan.memory_bytes,
+                    work.plan.memory_to_use_bytes,
+                )
+            }
         } else if text.contains("No space left on device") {
             let mut issue = disk(&work.work_folder, 0);
             issue.message = "The disk with the work folder filled up.".into();
@@ -644,7 +687,42 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             pull
         } else if CONTAINER_WORDS.iter().any(|w| text.contains(w)) {
             containers(work.container.kind.name())
-        } else if let Some(sample) = sample.filter(|_| last(&task.process) == "FQ_LINT") {
+        } else if is_atac
+            && sample.is_some()
+            && ((text.to_ascii_lowercase().contains("no peaks")
+                && last(&task.process) == "MACS3_CALLPEAK")
+                || ([
+                    "FRIP_SCORE",
+                    "HOMER_ANNOTATEPEAKS",
+                    "MERGED_LIBRARY_ATAQV_ATAQV",
+                ]
+                .contains(&last(&task.process))
+                    && task
+                        .workdir
+                        .as_deref()
+                        .and_then(|workdir| std::fs::read_dir(workdir).ok())
+                        .is_some_and(|entries| {
+                            entries.flatten().any(|entry| {
+                                entry.file_name().to_string_lossy().ends_with(".narrowPeak")
+                                    && std::fs::metadata(entry.path())
+                                        .is_ok_and(|meta| meta.len() == 0)
+                            })
+                        })))
+        {
+            let mut issue = atac::no_peaks(sample.unwrap_or_default());
+            issue.step = Some(last(&task.process).into());
+            issue.tool = Some(tool(&task.process));
+            issue.step_log = log_path;
+            issue
+        } else if let Some(sample) = sample.filter(|_| {
+            last(&task.process) == "FQ_LINT"
+                || (is_atac
+                    && last(&task.process) == "TRIMGALORE"
+                    && (text.contains("FASTQ format")
+                        || text.contains("unexpected end of file")
+                        || text.contains("different number of reads")
+                        || text.contains("incorrectly paired")))
+        }) {
             let read = read_fq(&text);
             let workdir = task.workdir.as_deref().map(Path::new);
             let file = work
@@ -663,6 +741,9 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
         } else {
             step_failed(&task.process, sample, log_path)
         };
+        if is_atac {
+            atac_words(&mut issue);
+        }
         if !found.contains(&issue) {
             found.push(issue);
         }
@@ -670,10 +751,17 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
     if !found.is_empty() {
         return found;
     }
-    let issue = if let Some(pull) = pulled {
+    let mut issue = if let Some(pull) = pulled {
         pull
     } else if CONTAINER_WORDS.iter().any(|w| log.contains(w)) {
         containers(work.container.kind.name())
+    } else if is_atac
+        && (log.contains("Script compilation error")
+            || log.contains("Unexpected input")
+            || log.contains("Unable to load plugin")
+            || log.contains("No such function") && log.contains("plugin"))
+    {
+        tools("Nextflow couldn't load the pinned ATAC-seq pipeline or its plugin.")
     } else if NETWORK_WORDS.iter().any(|w| log.contains(w)) {
         network()
     } else if log.contains("JAVA_HOME") || log.contains("Cannot find Java") {
@@ -695,7 +783,27 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             .unwrap_or_default();
         other(&line)
     };
+    if is_atac {
+        atac_words(&mut issue);
+    }
     vec![issue]
+}
+
+pub(super) fn atac_words(issue: &mut PipelineFailure) {
+    if issue.actions.contains(&UseQuickCount) {
+        issue.actions.retain(|action| *action != UseQuickCount);
+        issue.advice = match issue.kind {
+            Kind::Memory => "Use a server with more memory. Show the Step's Log has details.",
+            Kind::Containers => {
+                "Show Log has its words. The server's administrator can tell what to change."
+            }
+            _ => "Show Log has more detail.",
+        }
+        .into();
+    }
+    issue.advice = issue
+        .advice
+        .replace("Continue Counting", "Continue Finding Peaks");
 }
 
 #[cfg(test)]
@@ -777,6 +885,7 @@ mod tests {
                 cut.to_string_lossy().into_owned(),
             ]],
             bytes: 0,
+            atac: None,
         };
         // fq names no file for a compressed file that ends early.
         let found = damaged_file(&sample, None, None).unwrap();

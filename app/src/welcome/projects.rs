@@ -1098,6 +1098,7 @@ mod tests {
             percent_aligned: None,
             reused_steps: 0,
             message: None,
+            atac: None,
         };
         let mut state = PipelineRunState {
             stage: PipelineStage::Running,

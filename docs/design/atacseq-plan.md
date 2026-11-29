@@ -2,7 +2,7 @@
 
 Juanjose asked for this plan on 2026-11-28 ("start with a plan. ATAC-seq
 first"), with a question: would supporting ATAC-seq, CUT&Tag, CUT&RUN and
-ChIP-seq be easy? Status: a draft for his approval; nothing is built. It
+ChIP-seq be easy? Juanjose approved the plan on 2026-11-29. It
 builds on the approved [Bulk RNA-seq from FASTQ files](fastq-bulk-plan.md)
 and [the full pipeline on servers](fastq-nfcore-plan.md), both built, and
 keeps their answers unless a question below asks to change one.
@@ -133,12 +133,9 @@ Read in the code and the decision files, not assumed:
    built for nf-core/rnaseq.** The runner learns to carry more than one
    pinned pipeline. Nothing new is installed beyond what the full RNA-seq
    pipeline already installs.
-2. **Its newest release is 2.1.2, of 2023-08-07; version 2.2.0 is being
-   prepared but isn't out.** Sandhill pins 2.1.2 if a stub run (each step
-   replaced by a placeholder, so the run takes minutes) shows that it
-   starts on Sandhill's Nextflow 26.10.7. That needs Nextflow's older
-   syntax checker switched back on for this pipeline only: since Nextflow
-   26.04 a stricter checker is the default, and 2.1.2 predates it.
+2. **Sandhill uses 2.2.0dev at one tested commit**, as Juanjose chose on
+   2026-11-29. The [stub check](#phase-1-startup-check-2026-11-29)
+   passed on Sandhill's Nextflow 26.10.7 with its default syntax checker.
 3. **No Mac way in these phases.** ATAC reads must be aligned to the
    genome; there is no shortcut like Salmon's. The tools exist for Apple
    silicon, but a Mac way would be a second pipeline of Sandhill's own,
@@ -194,7 +191,7 @@ numbers the background program already reports):
 | Memory | 32 GB | 64 GB |
 | Free disk | about 6 times the compressed reads, plus about 20 GB once (BWA's index, the tools' images) | more, for a second study |
 | Containers | Apptainer or Singularity, else Docker this account may use (as approved) | the same |
-| Network | GitHub (the pipeline), Nextflow's plugin registry, quay.io and depot.galaxyproject.org (2.1.2's images), once | the same |
+| Network | GitHub, Nextflow's plugin registry, and the image registries at Seqera, Galaxy and Quay | the same |
 | Rights | an ordinary account, no administrator password | the same |
 
 **Why lower than RNA-seq's line.** The full RNA-seq pipeline's 64 GB came
@@ -246,12 +243,11 @@ Nextflow's stricter checker, an optional Tn5 shift, and fixes for the
 faults below (**read**, its changelog). Its "2.2" milestone has five open
 issues and no date (**read**).
 
-**Recommended: pin 2.1.2 by its commit,** as Sandhill pins nf-core/rnaseq
-3.28.0, and move to 2.2.0 only once it is released and passes Sandhill's
-checks (question 2). The commit, the image list and its measured sizes are
-written with the pin, as for 3.28.0.
+**Approved: pin 2.2.0dev by its commit** and move to 2.2.0 once it is
+released and passes Sandhill's checks (answer 2). The exact revision and
+its startup check are [recorded below](#phase-1-startup-check-2026-11-29).
 
-### Will 2.1.2 run on Sandhill's Nextflow?
+### What the original 2.1.2 recommendation depended on
 
 - `sandhill-nextflow` holds Nextflow 26.10.7. 2.1.2 asks for
   `!>=23.04.0` (**read**, its `nextflow.config`), so the version is
@@ -279,27 +275,24 @@ written with the pin, as for 3.28.0.
   passed "12/12 tests… on Nextflow 25.10.4 and 12/12 on 26.10.5"
   (**read**, its pull request 476).
 
-So **the first work of phase 1 is nf-core's own stub run of 2.1.2 on
-26.10.7**, with Sandhill's sheet, parameters and limits, as was done for
-3.28.0 (where it found the rule that a path may contain no space). It
-passes when nf-core accepts the files and starts its steps; the RNA-seq
-stub stopped at the first tool that needed its container, and the same is
-expected here. If 2.1.2 can't start even with the switch, the plan comes
-back to Juanjose with question 2's other choices before anything else is
-built.
+The approved 2.2.0dev pin takes the same startup check on Nextflow 26.10.7
+with Sandhill's sheet, parameters and limits. The gate passes when
+nf-core accepts the files and starts its steps, as with RNA-seq. Its
+test profile supplies yeast by default, so Sandhill points it at small
+published human fixtures for this check.
 
 ### What it makes
 
-From 2.1.2's `docs/output.md` (**read**), under `results/pipeline/` once
-Sandhill points `outdir` there (`bwa/` is the aligner's folder):
+The pinned workflow publishes under `results/pipeline/` once Sandhill
+points `outdir` there (`bwa/` is the aligner's folder):
 
 | What | Where | Used by Sandhill for |
 |---|---|---|
 | Filtered alignments per sample (lanes and runs merged) | `bwa/merged_library/*.mLb.clN.sorted.bam` and `.bai` | kept; the usable-fragment count |
 | Alignment numbers | `bwa/library/samtools_stats/`, `bwa/merged_library/samtools_stats/`, `picard_metrics/` | Read quality |
 | Tracks per sample, "scaled to 1 million mapped reads" | `bwa/merged_library/bigwig/*.bigWig` | seeing the signal |
-| Each sample's peaks, with summits when narrow | `bwa/merged_library/macs2/narrow_peak/*_peaks.narrowPeak` | Read quality, IGV |
-| Consensus regions and their counts | `…/macs2/narrow_peak/consensus/*.saf`, `*.featureCounts.txt`, `*.boolean.txt` | the hand-over |
+| Each sample's peaks, with summits when narrow | `bwa/merged_library/macs3/narrow_peak/*_peaks.narrowPeak` | Read quality, IGV |
+| Consensus regions and their counts | `…/macs3/narrow_peak/consensus/*.bed`, `*.featureCounts.tsv`, `*.featureCounts.tsv.summary` | the hand-over and FRiP |
 | HOMER's nearest-gene annotation | `…/narrow_peak/*.annotatePeaks.txt`, `consensus/*.annotatePeaks.txt` | not used (section 7) |
 | DESeq2's PCA and sample distances | `…/consensus/deseq2/` | not used; the Quality check draws its own |
 | ataqv's numbers and report | `bwa/merged_library/ataqv/narrow_peak/`, `html/` | Read quality, the Viewer |
@@ -324,9 +317,9 @@ and removed in the filtered files.
 
 ### Its settings
 
-**Recommended: nf-core's defaults, with narrow peaks** (question 3).
-2.1.2's defaults (**read**, `nextflow.config` and schema): BWA; mitochondrial,
-duplicate and multi-placed reads removed; MACS2 always with `--keep-dup all
+**Approved: nf-core's defaults, with narrow peaks** (answer 3).
+The pinned defaults include BWA, removal of mitochondrial, duplicate and
+multi-placed reads, and MACS3 with `--keep-dup all
 --nomodel`, and with `--broad --broad-cutoff 0.1` unless `--narrow_peak`;
 consensus regions from the union of every sample's peaks
 (`min_reps_consensus` 1); Preseq off; DESeq2's `vst`.
@@ -345,12 +338,10 @@ Files and runnable without Sandhill:
 - `samplesheet.csv` in nf-core/atacseq's columns (section 4);
 - `params.yaml`: `input`, `outdir`, `fasta`, `gtf` (filtered to the
   genome's sequences, section 3), `blacklist`, `mito_name: chrM`,
-  `macs_gsize`, `tss_bed`, `narrow_peak: true`, `save_reference` or
-  `bwa_index`, `multiqc_title`, and 2.1.2's own caps (`max_cpus`,
-  `max_memory`, `max_time`), set to the limits file's numbers, since 2.1.2
-  predates `resourceLimits` and caps with its own function;
-- `sandhill.config`, the limits file, as today;
-- `run-pipeline.sh`, as today, plus `export NXF_SYNTAX_PARSER=v1`.
+  `macs_gsize`, `tss_bed`, `narrow_peak: true`, `save_reference: true`, the
+  kept `bwa_index` when present, and `multiqc_title`;
+- `sandhill.config`, the limits file, with Nextflow's `resourceLimits`;
+- `run-pipeline.sh`, with the pinned commit and `NXF_SYNTAX_PARSER=v2`.
 
 **The effective genome size, always passed.** MACS2 needs the size of the
 genome reads can be placed on. For a genome that isn't one of nf-core's
@@ -444,10 +435,9 @@ already does this for single-cell (`reference/annotation.rs`).
 **BWA's index, once per server.** As approved for STAR's: the first run
 passes `--save_reference`; once that step has finished and the saved copy
 matches, Sandhill moves it into the release folder as its own entry
-(`bwa-0.7.17-atacseq-2.1.2`, with a receipt), and later runs pass
-`--bwa_index`. The same locks, leases, Storage row and Remove. BWA's
-version in 2.1.2 is 0.7.17 (**read**, the development changelog's "Old
-version" column).
+(`bwa-0.7.19-atacseq-2.2.0dev`, with a receipt), and later runs pass
+`--bwa_index`. It uses the same build lock and leases as STAR. Drawing the
+Storage row and Remove is later work.
 
 **The human problem-region list.** ENCODE's "GRCh38 unified" exclusion
 list, ENCFF356LFX, released in 2020 in ENCODE's DAC exclusion list set
@@ -548,8 +538,8 @@ Each analysis records which ones it used, and its methods name them.
 
 ## 5. While it runs
 
-The full pipeline's page, as built, with ATAC's rows; Sandhill maps 2.1.2's
-step names to them in a table of its own, as it does for nf-core/rnaseq:
+The full pipeline's page with ATAC's rows uses a mapping from the pinned
+pipeline's step names, as for nf-core/rnaseq:
 - **the top line:** "4 of 6 samples done · 2 aligning · 5h 20m so far",
   the time left only once samples have finished;
 - **setting-up lines** while they matter: `sandhill-nextflow`, the
@@ -557,7 +547,7 @@ step names to them in a table of its own, as it does for nf-core/rnaseq:
   index (once on this server);
 - **a row per sample:** Waiting, Checking the reads (FastQC), Trimming,
   Aligning (BWA), Filtering (merging, duplicates, the filters), Finding
-  peaks (MACS2), Measuring quality (Picard, ataqv, deepTools, the track),
+  peaks (MACS3), Measuring quality (Picard, ataqv, deepTools, the track),
   Done with its usable fragments and peaks, or Failed with the reason;
 - **the study's rows:** One track per group, Consensus regions and counts,
   Comparing the samples, Making the report.
@@ -571,8 +561,8 @@ pipeline's table:
 | What happened | What Sandhill offers |
 |---|---|
 | A sample has almost no reads left after trimming (nf-core removes samples under `min_trimmed_reads`, 10,000, "from further processing"; **read**) | The sample named; Leave Out a Sample… |
-| MACS2 finds no peaks in a sample: "No open places were found in KO_2; its reads may be mostly background." | Look at Read quality; Leave Out a Sample… |
-| A group's merged track runs out of memory (2.1.2's in-memory sort, issue 344): "Making one track for group WT ran out of memory (56 GB)." | Continue Without Group Tracks (`--skip_merge_replicates`; finished steps are reused) |
+| MACS3 finds no peaks in a sample: "No open places were found in KO_2. Its reads may be mostly background." | Look at Read quality and Leave Out a Sample… |
+| A group's merged track runs out of memory: "Making one track for WT ran out of memory." | Continue Without Group Tracks (`--skip_merged_replicate_bigwig`), reusing finished steps |
 | The stub-run problems (parser, plugin) if a later pin hits them | Check and Repair; Show Log |
 
 ## 6. When it ends: the hand-over and Read quality
@@ -608,7 +598,7 @@ a third kind of table needs no new mechanism.
 | Fragment sizes | Picard's insert sizes, and ataqv's | a nucleosome-free peak under 100 bases and a mononucleosome bump between 147 and 294 bases | ENCODE: both "must be present" (**read**); Sandhill's rule for "present" (a local high in each range) proposed and tried on phase 1's data |
 | TSS enrichment | ataqv, "calculated according to the ENCODE data standards" (**read**), on ENCODE's gene starts | human: concerning under 5, acceptable 5 to 7, ideal above 7; mouse: ENCODE's mm10 row, acceptable 10 to 15, ideal above 15, as a proposal | ENCODE's table (**read**) |
 | FRiP | featureCounts' summary on the consensus regions: fragments assigned, out of all it read, as DiffBind reports FRiP | ideal above 0.3, acceptable above 0.2; a warning under 0.2 (proposed for this measure) | ENCODE: "should be >0.3, though values greater than 0.2 are acceptable" (**read**), but on its own reproducible peaks; that the summary counts each fragment once is checked when building |
-| Peaks per sample | MACS2 | shown; a warning under a third of the study's median, the Quality check's rule for library sizes | ENCODE's numbers (more than 150,000 replicated, 70,000 IDR peaks; **read**) describe its own pooled and reproducible sets made with a looser cut-off: shown as context, not used as a pass mark |
+| Peaks per sample | MACS3 | shown; a warning under a third of the study's median, the Quality check's rule for library sizes | ENCODE's numbers (more than 150,000 replicated, 70,000 IDR peaks; **read**) describe its own pooled and reproducible sets made with a looser cut-off: shown as context, not used as a pass mark |
 | Replicates agreeing | the Quality check's PCA and correlation on the region counts | the Quality check's rules | ENCODE uses IDR, which nf-core doesn't compute |
 
 ataqv gets each sample's alignments with duplicates marked but nothing yet
@@ -877,12 +867,13 @@ index and the three files under References); Recent and the notification
 Each ends with something Juanjose opens on real human data.
 
 1. **Peaks on one server.** First, before anything else is built, the stub
-   check (section 2). Then: the runner carrying two pipelines, Start an
-   Analysis, Your reads with groups and replicates, the review, the run
-   with its rows, Stop and Continue, the failures, BWA's index kept, the
-   hand-over, Read quality with its marks, MultiQC and ataqv in the Viewer,
-   Delete the Work Folder, and the measurements that replace this plan's
-   estimates (time, memory and disk per sample; the index; the images).
+   check (section 2). Then the background program: the runner carrying two
+   pipelines, Your reads with groups and replicates, the review, progress
+   rows, Stop and Continue, failures, the kept BWA index, hand-over, Read
+   quality and its marks, MultiQC and ataqv paths for the Viewer, and
+   Delete the Work Folder. Draw and approve the screens separately. The
+   lab run measures time, memory and disk per sample, the index and the
+   images to replace the estimates.
    *Juanjose opens:* ENCODE's GM12878 and K562 ATAC-seq on the lab server,
    with Read quality beside ENCODE's own numbers (question 11).
 2. **The peaks Guide.** Your samples, Quality check, Nearby genes, Find
@@ -974,18 +965,17 @@ Following `CLAUDE.md`: real tools where possible, skipped with a message
 when missing, temporary folders from `tests/common`. Nothing in the checks
 downloads a genome, containers or public reads.
 
-- **The stand-in Nextflow** plays back nf-core/atacseq 2.1.2's log lines,
+- **The stand-in Nextflow** plays back the pinned 2.2.0dev workflow's log lines,
   trace rows and output files, made by hand from its documented outputs
   until phase 1's real run is recorded: the page's states and rows, each
   failure, Stop and Continue, the group map, the hand-over (stable region
   IDs, the person's names, library sizes) and Read quality's numbers.
 - **The readers** on small real files saved from phase 1's run (an ataqv
   JSON, Picard's metrics, flagstat, a narrowPeak, featureCounts' summary).
-- **The tiny real Nextflow pipeline** already in the checks gains steps
-  named like nf-core/atacseq's, and runs with `NXF_SYNTAX_PARSER=v1` set,
-  to show the switch reaches only this pipeline.
-- **nf-core's own stub run of 2.1.2,** only when asked, as for 3.28.0; it
-  is phase 1's first step.
+- **The tiny real Nextflow pipeline** uses steps named like nf-core/atacseq's
+  and the v2 parser. It checks the reviewed limits and cached steps.
+- **The pinned 2.2.0dev workflow's own stub run,** only when asked, as for
+  RNA-seq 3.28.0. It is phase 1's first step.
 - **The R steps with real R** (skipped without the packages): a made-up
   genome of about 100,000 bases with a GTF of a dozen genes, regions with
   known counts in two groups, and a made-up motif planted in the "opened"
@@ -1316,3 +1306,61 @@ Approved, with every recommended answer except the version:
 11. **Public studies:** both, ENCODE's GM12878 against K562 (phase 1) and LNCaP GSE247591 (phase 2).
 12. **Step names** as proposed, with "Continue Finding Peaks".
 13. **R only.**
+
+## Phase 1 startup check (2026-11-29)
+
+- **Pin** [`73155d2b59d37f521e3f00228d559031d2e7847f`](https://github.com/nf-core/atacseq/commit/73155d2b59d37f521e3f00228d559031d2e7847f),
+  the upstream `dev` tip on 2026-11-29. It has the merged strict-parser
+  changes, BWA 0.7.19, MACS3 3.0.4 and the fix for sorting merged group
+  tracks. It uses `nf-schema@2.5.1`. The open FRiP and SAF fixes are outside
+  this revision.
+- **Startup passed.** Ran the commit's unmodified source with `-profile test
+  -stub`, Nextflow 26.10.7 and OpenJDK 21.0.13.1, in the isolated Mac
+  copy of sandhill-nextflow. Nextflow used parsers v2, downloaded and
+  started the pinned plugin, and accepted Sandhill's sheet, narrow-peak
+  parameters and limits. Inputs were [nf-core's small human test fixtures](https://github.com/nf-core/test-datasets/tree/b0a0c57889483a816d42483b412bb919bc3d546d/data/genomics/homo_sapiens)
+  with ENCODE's GRCh38 problem regions and gene starts. Eleven tasks
+  started and ten finished. The uncontainered run exited when
+  `GET_AUTOSOMES` called `python`, which was outside the test's system-only
+  path. The run took 9.71 seconds with 1.11 GB peak resident memory and
+  27.5 MB of input downloads. These measure the stub startup.
+
+## What building phase 1's background program found (2026-11-29)
+
+- **Images.** The pinned default path lists 25 distinct images, with
+  about 4.49 GB in registry sizes for the Apptainer route. The number
+  comes from the registries' response headers and the BEDTools image's
+  manifest. A run downloads fewer images when a step is skipped or its
+  image is already present. Docker manages its own cache and sizes.
+- **Small human BWA check.** BWA 0.7.19 built its five index files from
+  the published GRCh38 chromosomes 21 and 22 fixture. On this Mac that
+  took 113 seconds with 243 MB peak resident memory. The index files total
+  171 MB. The whole-genome index still needs measuring on the server.
+- **Counts and FRiP.** This pin uses the original BED start in its SAF
+  conversion. Sandhill uses the BED for region coordinates and keeps
+  the integer counts that nf-core supplied. Subread 2.0.1 adds one
+  `Assigned` status per assigned fragment, even under `-O`. Sandhill
+  divides it by the total of the summary statuses. nf-core skips the
+  consensus count step when fewer than two libraries supply peak files.
+- **Read quality.** ataqv's high-quality autosomal share includes properly
+  paired, nonduplicate alignments at mapping quality 30 or more. The
+  proposed advisory below 50% also asks about duplication and mitochondria.
+  Single-end runs can report the mitochondrial share from unfiltered
+  `idxstats`. Their ataqv pair measures and insert-size checks are
+  unavailable. The gene-start figure uses the deepTools reference-point
+  matrix. The pinned workflow's `plotProfile` table uses the scaled gene
+  body even though its filename says `reference_point`. The draft
+  fragment-size check looks for a local high in
+  each ENCODE range after smoothing across 11 bases, with a height of at
+  least 5% of the biggest smoothed bin. Check the draft marks against the
+  first lab study before approving the screens.
+- **Recovery.** Continue Without Group Tracks skips only the merged bigWig
+  step. Group peaks stay enabled. After leaving a sample out, the pipeline
+  closes gaps in its replicate numbers. The earlier published files move
+  beside the results before Nextflow republishes the current names.
+  Delete the Work Folder removes Nextflow's resume record with its work.
+- **Still to measure on the server.** Run GM12878 and K562 through the
+  four-replicate gate. Measure peak overlaps, Read quality beside ENCODE,
+  per-step time and memory, sizes of the full BWA index and alignments,
+  and disk space for the results and work folder. The review's 8 cores,
+  32 GB and 200 GB for a typical study are provisional.

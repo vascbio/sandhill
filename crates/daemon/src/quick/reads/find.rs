@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    ReadsExcluded, ReadsFile, ReadsFound, ReadsLane, ReadsLayout, ReadsSample, ReadsSelection,
-    ReadsSheet,
+    AtacAssignment, AtacReadsSheet, ReadsExcluded, ReadsFile, ReadsFound, ReadsLane, ReadsLayout,
+    ReadsSample, ReadsSelection, ReadsSheet,
 };
 
 use crate::quick::{folder, geo, guide_workbook};
@@ -435,6 +435,14 @@ pub(super) fn validate(selection: &mut ReadsSelection, single_cell: bool) -> Res
 }
 
 pub(crate) fn read_sheet(path: &str, single_cell: bool) -> Result<ReadsSheet> {
+    Ok(read_sheet_for(path, single_cell, false)?.sheet)
+}
+
+pub(crate) fn read_atac_sheet(path: &str) -> Result<AtacReadsSheet> {
+    read_sheet_for(path, false, true)
+}
+
+fn read_sheet_for(path: &str, single_cell: bool, atac: bool) -> Result<AtacReadsSheet> {
     let path = folder::table_path(path)?;
     let input = fs::File::open(&path)?;
     ensure!(
@@ -492,12 +500,43 @@ pub(crate) fn read_sheet(path: &str, single_cell: bool) -> Result<ReadsSheet> {
         let parent = path.parent().context("No folder for the sample sheet.")?;
         let reads_at = |file: &str| file_at(&parent.join(file));
         let mut samples = Vec::<ReadsSample>::new();
+        let mut assignments = Vec::new();
+        let replicate = if atac {
+            Some(
+                keys.iter()
+                    .position(|key| key == "replicate")
+                    .context("Give the ATAC-seq sheet a replicate column.")?,
+            )
+        } else {
+            None
+        };
         let mut indexes = BTreeMap::new();
         let mut used = HashSet::new();
         for row in rows {
-            let at = *indexes.entry(row[sample].clone()).or_insert_with(|| {
+            let number = replicate
+                .map(|col| {
+                    row[col]
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .context("Each replicate needs a positive whole number.")
+                })
+                .transpose()?;
+            let group = &row[sample];
+            let at = *indexes.entry((group.clone(), number)).or_insert_with(|| {
+                let name = match number {
+                    Some(n) => unique(sample_name(&format!("{group}_REP{n}")), &mut used),
+                    None => unique(sample_name(group), &mut used),
+                };
+                if let Some(replicate) = number {
+                    assignments.push(AtacAssignment {
+                        sample: name.clone(),
+                        group: group.clone(),
+                        replicate,
+                    });
+                }
                 samples.push(ReadsSample {
-                    name: unique(sample_name(&row[sample]), &mut used),
+                    name,
                     sample_name: None,
                     included: true,
                     lanes: Vec::new(),
@@ -539,7 +578,10 @@ pub(crate) fn read_sheet(path: &str, single_cell: bool) -> Result<ReadsSheet> {
                 read2,
             });
         }
-        return Ok(ReadsSheet::NfCore { samples });
+        return Ok(AtacReadsSheet {
+            sheet: ReadsSheet::NfCore { samples },
+            assignments,
+        });
     }
     let columns: Vec<_> = headers
         .into_iter()
@@ -554,10 +596,13 @@ pub(crate) fn read_sheet(path: &str, single_cell: bool) -> Result<ReadsSheet> {
             row
         })
         .collect();
-    Ok(ReadsSheet::Conditions {
-        samples: ids,
-        columns,
-        rows,
+    Ok(AtacReadsSheet {
+        sheet: ReadsSheet::Conditions {
+            samples: ids,
+            columns,
+            rows,
+        },
+        assignments: Vec::new(),
     })
 }
 

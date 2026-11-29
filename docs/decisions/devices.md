@@ -100,6 +100,12 @@ where an older plan differs, this wins.
   with Change… and remembered per server: a second exception to One
   folder beside the reference folder, listed and deleted only when asked
   in its row. Docker's images stay in Docker's own store.
+- Bulk ATAC-seq uses the same server rules and sandhill-nextflow (Juanjose,
+  2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)). The first run
+  keeps its BWA index in the reference release folder, alongside the
+  filtered annotation and the problem-region and gene-start files for
+  the assembly. Images share the existing cache. Delete the Work Folder
+  keeps the results and the reference.
 - What Sandhill has put here, and uninstalling (Juanjose, 2026-11-20;
   `docs/design/clean-footprint-plan.md`, section 7): Sandhill's Files,
   the last row of Settings → Resources and Storage, opens What Sandhill

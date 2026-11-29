@@ -1519,6 +1519,10 @@ and lock. Types are in `crates/proto/src/pipeline.rs`.
 | `start_reads_compare` | `project` | `ReadsComparison` or null |
 | `set_reads_compare_report` | `project`, `on` | `GuidedAnalysis` |
 
+For bulk ATAC-seq, the same pipeline calls operate on a `bulk-atacseq`
+project. See [Find the peaks](#find-the-peaks-nf-coreatacseq) for its
+review, progress, hand-over and Read quality.
+
 **Review.** `PipelinePlan` has `review` (null when the server can't run
 it), `options`, `device_cores`, `memory_bytes`, `minimum_cores` (16),
 `minimum_memory_bytes` (64 GB), `typical_free_bytes` (500 GB),
@@ -1704,6 +1708,119 @@ is read beside: `read_quality` or `pipeline_quality`.
 - `set_reads_compare_report` sets the record's
   `reads.compare_in_report`; the report then adds a paragraph on the
   comparison after the counting's methods.
+
+### Find the peaks (nf-core/atacseq)
+
+Bulk ATAC-seq from FASTQ runs on the Intel or AMD Linux server that holds
+the reads. Its `bulk-atacseq` record has Your reads, Find the peaks and
+Read quality. The next phase adds the analysis of the regions. The pinned
+pipeline is nf-core/atacseq 2.2.0dev at
+`73155d2b59d37f521e3f00228d559031d2e7847f`, with BWA and narrow peaks.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `find_reads` | `folder` | `ReadsFound`, with lanes, pairs and files set aside |
+| `read_atac_sheet` | `path` | `{sheet, assignments}` |
+| `suggest_atac_groups` | `samples`, optional `sample_sheet` | List of `{sample, group, replicate}` to show and confirm |
+| `create_atac_reads` | `parent`, `name`, `selection`, confirmed `assignments` | Trusted project path |
+| `save_atac_reads` | `project`, `selection`, confirmed `assignments` | Updated `GuidedAnalysis` |
+| `plan_pipeline` | `project`, optional `options` with `cores` and `pipeline: "nf-core/atacseq"` | `PipelinePlan` with `atac` |
+| `start_pipeline` | `project`, `review`, optional `allow_scheduler_node` | `PipelineRunState` |
+| `pipeline_state`, `stop_pipeline`, `continue_pipeline` | `project` | `PipelineRunState` |
+| `leave_out_pipeline_sample` | `project`, `sample` | `PipelineRunState` |
+| `continue_pipeline_without_group_tracks` | `project` | `PipelineRunState` |
+| `plan_pipeline_delete`, `delete_pipeline_files` | Same as for RNA-seq | `PipelineDeletePlan`, then `PipelineRunState` |
+| `atac_quality` | `project` | `AtacQuality` or null |
+
+The pipeline comes from the analysis kind. If a caller specifies
+`options.pipeline`, it must match that kind. The review token and project
+then bind Start and Continue to that pipeline.
+
+**Your reads.** One assignment per included library, saved in
+`reads.atac.assignments`. Use the entered group and replicate in Your reads.
+The daemon suggests numbers from names like `WT_1` and `WT_2`, or groups
+from the first condition in a Sandhill sample sheet. In an nf-core sheet,
+`sample` means the group and repeated rows with the same group and replicate
+are lanes or runs. Number each group's replicates from 1 and use the same
+layout within a group. A group of one can run. The review warns about it
+and about the missing fragment-size check for single-end reads. File names
+and paths must meet the pinned workflow's rules. Checks use the first pair
+of each lane and verify any matching facility checksums before Nextflow.
+The sample table is fixed after Start.
+
+**Review.** Use the shared server, container, sandhill-nextflow, disk,
+download, and four-file fields. `atac` has `samples`, `bwa_index`,
+`reference_files`, `read_length`, `macs_gsize`, `mito_name` and
+`warnings`. Each sample has its entered assignment and the name and
+number used in nf-core (`pipeline_group`, `pipeline_replicate`). The run
+script takes nf-core's pin and uses Nextflow's v2 parser. The
+parameters use the assembly-filtered GTF, problem regions when available,
+gene starts for human and mouse, narrow peaks, and `save_reference: true`.
+They pass the kept `bwa_index` when available. The effective size is selected from the read
+length for GENCODE or filled in from the genome before Start for another
+reference. The BWA preview gives its state, folder, version, byte and time
+estimates, and the name of another analysis building it. Use `atac.bwa_index`
+for the index line. The 8-core, 32-GB, and 200-GB typical study figures are
+provisional until the lab run. The review reserves disk for the actual
+input size, the work folder and the reference. See
+[the phase 1 plan](design/atacseq-plan.md#1-where-it-runs) for estimates.
+
+**Progress and failures.** The job is titled **Find the peaks**. The
+shared state has the log, elapsed time, optional time left, sample and
+study rows, setup, failures, the work folder and the count table once
+ready. ATAC adds `waiting_for_bwa_index`, `building_bwa_index` and
+`keeping_bwa_index` setup lines, and the `filtering` and `finding_peaks`
+sample states. Each sample's `atac` gives its group, replicate, usable
+fragments and peak count when known. The study rows are **One track per
+group**, **Consensus regions and counts**, **Comparing the samples** and
+**Making the report**. `state.atac` has the group-track rows, kept BWA
+index and build details, skipped-track flag, and handed-over files when
+ready. Use the failure's `message`, `advice`, `actions` and optional step
+log. New kinds are `too_few_reads`, `no_peaks` and `group_track_memory`.
+**Continue Finding Peaks** reuses cached work. **Continue Without Group
+Tracks** is available after a group-track memory failure and keeps group
+peaks enabled. Leaving a sample out keeps the entered replicate numbers
+in the record. The remaining numbers sent to nf-core close up as
+required. Published files from the prior attempt move beside the results
+before the pipeline republishes them, so a reassigned filename cannot
+pick up a prior sample's result.
+
+**Hand-over and Delete the Work Folder.** `reads.pipeline.atac` records
+the reference files and their checksums, the BWA index, effective genome
+size, sample map and outputs. `results/peaks/region_counts.tsv` becomes
+the counts input. It has `region_id` followed by the person's sample names
+and whole-number counts. `results/peaks/regions.bed` has BED coordinates,
+one-based range IDs such as `chr1:10001-10100`, and the strongest summit as
+the BED thick interval when present. `results/peaks/library_sizes.tsv`
+gives the usable fragments. If only one sample has peaks, its peaks and
+quality can be viewed and the consensus count-table field is null. Kept
+alignments have sizes, and `atac.outputs` names sample and group peaks,
+tracks, and the genome copy when present. **Delete the Work Folder** uses
+the same two calls as RNA-seq. It removes Nextflow's work and resume
+record and keeps the results and the reference.
+
+**Read quality and Viewer.** `atac_quality` has per-sample numbers and
+checks, study notes, the TSV path, and two report paths. Fractions are
+0–1, with null when a measurement is unavailable.
+
+- Read pairs or reads, reads left after trimming, alignment rate, usable
+  fragments, the ataqv high-quality autosomal share, mitochondrial share,
+  autosomal duplicate share and TSS enrichment are separate fields. The
+  ataqv pair measurements and fragment-size bins are unavailable for
+  single-end reads. Their mitochondrial share comes from the unfiltered
+  alignment index when it names the mitochondrial chromosome.
+- `frip` uses featureCounts' assigned fragments divided by all reported
+  fragments from the consensus count summary. A fragment touching several
+  regions can contribute to several count-table rows. It contributes once
+  to this fraction.
+- Each sample provides fragment-size bins and a signal series at gene
+  starts for the figures. The checks carry plain text and a `pass`,
+  `warning` or `fail` outcome. The plan records the ENCODE bands and
+  Sandhill's proposed cutoffs.
+- MultiQC is at `results/pipeline/multiqc/narrow_peak/multiqc_report.html`.
+  ataqv opens at
+  `results/pipeline/bwa/merged_library/ataqv/narrow_peak/html/index.html`.
+  Open the ataqv page with its relative assets in the same folder.
 
 ## Windows and agents' edits
 

@@ -372,6 +372,13 @@ impl Workbench {
             });
             // A guided analysis's record, and where its linked inputs are.
             if let Some(analysis) = analysis {
+                // The background ATAC workflow has no Guide view yet.
+                if analysis
+                    .as_ref()
+                    .is_ok_and(|record| record.kind == sandhill_proto::GuidedKind::BulkAtacseq)
+                {
+                    return;
+                }
                 let python = analysis
                     .as_ref()
                     .is_ok_and(super::single_cell::python::is_python);

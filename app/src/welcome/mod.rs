@@ -876,6 +876,9 @@ pub fn pipeline_jobs(terminals: &[TerminalInfo]) -> std::collections::BTreeSet<S
 /// waiting mark); none before it starts.
 pub fn pipeline_word(state: &sandhill_proto::PipelineRunState) -> Option<(String, bool)> {
     use sandhill_proto::{PipelineFailureKind, PipelineStage};
+    if state.atac.is_some() {
+        return None;
+    }
     let n = state.samples.len();
     match state.stage {
         PipelineStage::NotStarted => None,

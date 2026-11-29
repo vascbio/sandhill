@@ -5,13 +5,16 @@ use std::path::Path;
 
 use anyhow::Result;
 use sandhill_proto::{
-    GuidedLeftOut, PIPELINE_COUNTS, PIPELINE_MULTIQC, PipelineRunState, PipelineSampleProgress,
-    PipelineSampleStage as Stage, PipelineSetupLine, PipelineSetupStep as Setup, PipelineStage,
-    PipelineStepState, PipelineStudyRow, PipelineStudyStep as Study, TerminalInfo,
+    AtacGroupProgress, AtacProgress, AtacSampleProgress, GuidedLeftOut, PIPELINE_COUNTS,
+    PipelineRunState, PipelineSampleProgress, PipelineSampleStage as Stage, PipelineSetupLine,
+    PipelineSetupStep as Setup, PipelineStage, PipelineStepState, PipelineStudyRow,
+    PipelineStudyStep as Study, TerminalInfo,
 };
 
 use super::events::{Progress, Task, TaskState, now, read_progress};
-use super::{PIN, StarUse, Work, failure, has_work, names, outputs, quality, sample_of, work};
+use super::{
+    Assay, PIN, StarUse, Work, atac, atac_quality, failure, has_work, names, outputs, quality, work,
+};
 use crate::quick::guided;
 
 /// What a step of nf-core's default route does, for the rows.
@@ -83,8 +86,28 @@ pub(crate) fn classify(process: &str) -> Option<Step> {
     })
 }
 
-pub(crate) fn sample_step(process: &str) -> Option<Stage> {
-    match classify(process)? {
+fn classify_for(assay: Assay, process: &str) -> Option<Step> {
+    match assay {
+        Assay::Rna => classify(process),
+        Assay::Atac => atac::classify(process),
+    }
+}
+
+pub(crate) fn is_sample_step(process: &str) -> bool {
+    stage_for_process(process).is_some()
+}
+
+pub(super) fn stage_for_process(process: &str) -> Option<Stage> {
+    let assay = if process.starts_with("NFCORE_ATACSEQ:") {
+        Assay::Atac
+    } else {
+        Assay::Rna
+    };
+    sample_step(assay, process)
+}
+
+fn sample_step(assay: Assay, process: &str) -> Option<Stage> {
+    match classify_for(assay, process)? {
         Step::Sample(stage) => Some(stage),
         _ => None,
     }
@@ -96,10 +119,11 @@ fn rank(stage: Stage) -> u8 {
         Stage::Checking => 1,
         Stage::Trimming => 2,
         Stage::Aligning => 3,
-        Stage::Counting => 4,
-        Stage::MeasuringQuality => 5,
-        Stage::Done => 6,
-        Stage::Failed => 7,
+        Stage::Counting | Stage::Filtering => 4,
+        Stage::FindingPeaks => 5,
+        Stage::MeasuringQuality => 6,
+        Stage::Done => 7,
+        Stage::Failed => 8,
     }
 }
 
@@ -128,21 +152,16 @@ pub(crate) struct SampleView {
     pub failed: Option<String>,
 }
 
-pub(crate) fn sample_view(
+fn sample_view_for(
+    assay: Assay,
     progress: &Progress,
-    sample: &str,
-    all: &[String],
     running: bool,
+    matches: impl Fn(&str) -> bool,
 ) -> SampleView {
     let tasks: Vec<&Task> = progress
         .tasks
         .values()
-        .filter(|task| {
-            task.tag
-                .as_deref()
-                .and_then(|tag| sample_of(tag, all))
-                .is_some_and(|name| name == sample)
-        })
+        .filter(|task| task.tag.as_deref().is_some_and(&matches))
         .collect();
     let mut view = SampleView {
         stage: Stage::Waiting,
@@ -160,11 +179,11 @@ pub(crate) fn sample_view(
     }
     let ended = |name: &str| {
         tasks.iter().any(|task| {
-            finished(task) && sample_step(&task.process).is_some() && {
+            finished(task) && sample_step(assay, &task.process).is_some() && {
                 let step = last(&task.process);
                 step == name
                     && (name != "SALMON_QUANT"
-                        || sample_step(&task.process) == Some(Stage::Counting))
+                        || sample_step(assay, &task.process) == Some(Stage::Counting))
             }
         })
     };
@@ -179,29 +198,50 @@ pub(crate) fn sample_view(
             .iter()
             .any(|task| task.state == TaskState::Completed && task.attempt > 1);
     let any_busy = busy.clone().next().is_some();
-    if SAMPLE_ENDS.iter().all(|name| ended(name)) && !any_busy {
+    let ends = match assay {
+        Assay::Rna => SAMPLE_ENDS,
+        Assay::Atac => &[
+            "MERGED_LIBRARY_ATAQV_ATAQV",
+            "MERGED_LIBRARY_PICARD_COLLECTMULTIPLEMETRICS",
+            "DEEPTOOLS_PLOTPROFILE",
+            "MERGED_LIBRARY_DEEPTOOLS_PLOTFINGERPRINT",
+        ],
+    };
+    if ends.iter().all(|name| ended(name)) && !any_busy {
         view.stage = Stage::Done;
         return view;
     }
     view.stage = busy
-        .filter_map(|task| sample_step(&task.process))
+        .filter_map(|task| sample_step(assay, &task.process))
         .max_by_key(|stage| rank(*stage))
         .or_else(|| {
             tasks
                 .iter()
                 .filter(|task| finished(task))
-                .filter_map(|task| sample_step(&task.process))
+                .filter_map(|task| sample_step(assay, &task.process))
                 .max_by_key(|stage| rank(*stage))
         })
         .unwrap_or(Stage::Waiting);
     view
 }
 
-fn study_state(progress: &Progress, step: Study, running: bool) -> PipelineStepState {
+#[cfg(test)]
+pub(crate) fn sample_view(
+    progress: &Progress,
+    sample: &str,
+    all: &[String],
+    running: bool,
+) -> SampleView {
+    sample_view_for(Assay::Rna, progress, running, |tag| {
+        super::sample_of(tag, all) == Some(sample)
+    })
+}
+
+fn study_state(assay: Assay, progress: &Progress, step: Study, running: bool) -> PipelineStepState {
     let tasks: Vec<&Task> = progress
         .tasks
         .values()
-        .filter(|task| classify(&task.process) == Some(super::state::Step::Study(step)))
+        .filter(|task| classify_for(assay, &task.process) == Some(Step::Study(step)))
         .collect();
     if tasks.iter().any(|task| failed_for_good(task)) {
         PipelineStepState::Failed
@@ -214,11 +254,16 @@ fn study_state(progress: &Progress, step: Study, running: bool) -> PipelineStepS
     }
 }
 
-fn setup_task_state(progress: &Progress, step: Setup, running: bool) -> Option<PipelineStepState> {
+fn setup_task_state(
+    assay: Assay,
+    progress: &Progress,
+    step: Setup,
+    running: bool,
+) -> Option<PipelineStepState> {
     let tasks: Vec<&Task> = progress
         .tasks
         .values()
-        .filter(|task| classify(&task.process) == Some(Step::Setup(step)))
+        .filter(|task| classify_for(assay, &task.process) == Some(Step::Setup(step)))
         .collect();
     if tasks.is_empty() {
         return None;
@@ -235,6 +280,19 @@ fn setup_task_state(progress: &Progress, step: Setup, running: bool) -> Option<P
 }
 
 fn setup_lines(progress: &Progress, work: &Work, running: bool) -> Vec<PipelineSetupLine> {
+    let assay = work.assay();
+    let (waiting, building, keeping) = match assay {
+        Assay::Rna => (
+            Setup::WaitingForStarIndex,
+            Setup::BuildingStarIndex,
+            Setup::KeepingStarIndex,
+        ),
+        Assay::Atac => (
+            Setup::WaitingForBwaIndex,
+            Setup::BuildingBwaIndex,
+            Setup::KeepingBwaIndex,
+        ),
+    };
     let mut lines = Vec::new();
     let mut push = |step, state: Option<PipelineStepState>, bytes, total| {
         if let Some(mut state) = state {
@@ -262,12 +320,7 @@ fn setup_lines(progress: &Progress, work: &Work, running: bool) -> Vec<PipelineS
         download.map(|(_, bytes, _)| *bytes),
         download.map(|(_, _, total)| *total),
     );
-    push(
-        Setup::WaitingForStarIndex,
-        progress.setup_state(Setup::WaitingForStarIndex),
-        None,
-        None,
-    );
+    push(waiting, progress.setup_state(waiting), None, None);
     let any_step = !progress.tasks.is_empty();
     let fetching = progress.setup_state(Setup::FetchingPipeline).map(|state| {
         if any_step && state == PipelineStepState::Running {
@@ -291,21 +344,17 @@ fn setup_lines(progress: &Progress, work: &Work, running: bool) -> Vec<PipelineS
     }
     push(
         Setup::PreparingReference,
-        setup_task_state(progress, Setup::PreparingReference, running),
+        setup_task_state(assay, progress, Setup::PreparingReference, running)
+            .or_else(|| progress.setup_state(Setup::PreparingReference)),
         None,
         None,
     );
     if work.star == StarUse::Build {
-        let building = setup_task_state(progress, Setup::BuildingStarIndex, running)
+        let state = setup_task_state(assay, progress, building, running)
             .or_else(|| progress.started_at.map(|_| PipelineStepState::Waiting));
-        push(Setup::BuildingStarIndex, building, None, None);
+        push(building, state, None, None);
     }
-    push(
-        Setup::KeepingStarIndex,
-        progress.setup_state(Setup::KeepingStarIndex),
-        None,
-        None,
-    );
+    push(keeping, progress.setup_state(keeping), None, None);
     lines
 }
 
@@ -318,6 +367,7 @@ pub(crate) fn state(
         return Ok(PipelineRunState::default());
     }
     let work = work(project)?;
+    let assay = work.assay();
     let mut progress = read_progress(project)?;
     let running = terminal.is_some_and(|job| job.running);
     if let Some(job) = terminal.filter(|job| job.running)
@@ -346,24 +396,57 @@ pub(crate) fn state(
         progress.stage = PipelineStage::Stopped;
     }
     let all = names(&work);
+    let active = work.active_samples();
     let mut rows = Vec::new();
     let mut completed = 0;
-    let measured = quality::sample_numbers(project, &work);
-    for sample in work
-        .samples
-        .iter()
-        .filter(|s| !work.leave_out.contains_key(&s.name))
-    {
-        let view = sample_view(&progress, &sample.name, &all, running);
+    let measured = if assay == Assay::Rna {
+        quality::sample_numbers(project, &work)
+    } else {
+        Default::default()
+    };
+    let atac_quality = (assay == Assay::Atac && !running)
+        .then(|| atac_quality::saved(project))
+        .flatten();
+    let analysis = guided::read(project)?;
+    let pipeline_record = analysis
+        .reads
+        .as_ref()
+        .and_then(|reads| reads.pipeline.as_ref());
+    let atac_record = pipeline_record.and_then(|record| record.atac.as_ref());
+    for sample in &active {
+        let view = sample_view_for(assay, &progress, running, |tag| {
+            work.sample_for_tag(tag, &active, &all) == Some(sample.name.as_str())
+        });
         let numbers = measured.get(&sample.name);
+        let atac_numbers = (assay == Assay::Atac).then(|| {
+            atac_quality
+                .as_ref()
+                .and_then(|quality| {
+                    quality
+                        .samples
+                        .iter()
+                        .find(|row| row.sample == sample.name)
+                        .cloned()
+                })
+                .unwrap_or_else(|| atac_quality::sample_numbers(project, sample))
+        });
         let mut stage = view.stage;
-        if progress.stage == PipelineStage::Done && progress.handed_over.is_some() {
+        if progress.stage == PipelineStage::Done
+            && (progress.handed_over.is_some() || assay == Assay::Atac)
+        {
             // Handed over: a sample is done when nf-core's counts hold it.
-            stage = if numbers.is_some_and(|n| n.counted) {
-                Stage::Done
-            } else {
-                Stage::Failed
+            let done = match assay {
+                Assay::Rna => numbers.is_some_and(|n| n.counted),
+                Assay::Atac => {
+                    pipeline_record.is_some_and(|record| record.samples.contains(&sample.name))
+                        || (progress.handed_over.is_none()
+                            && atac_numbers
+                                .as_ref()
+                                .and_then(|n| n.peaks)
+                                .is_some_and(|n| n > 0))
+                }
             };
+            stage = if done { Stage::Done } else { Stage::Failed };
         }
         if stage == Stage::Done {
             completed += 1;
@@ -378,23 +461,47 @@ pub(crate) fn state(
             stage,
             retrying: view.retrying,
             paired: sample.paired,
-            reads: numbers.and_then(|n| n.reads),
-            percent_aligned: numbers.and_then(|n| n.percent_aligned),
+            reads: numbers
+                .and_then(|n| n.reads)
+                .or_else(|| atac_numbers.as_ref()?.reads),
+            percent_aligned: numbers
+                .and_then(|n| n.percent_aligned)
+                .or_else(|| Some(atac_numbers.as_ref()?.alignment? * 100.)),
             reused_steps: view.reused,
             message,
+            atac: sample.atac.clone().map(|sample| AtacSampleProgress {
+                sample,
+                usable_fragments: atac_numbers.as_ref().and_then(|n| n.usable_fragments),
+                peaks: atac_numbers.as_ref().and_then(|n| n.peaks),
+            }),
         });
     }
-    let study = [
-        Study::AddingUpCounts,
-        Study::ComparingSamples,
-        Study::MakingReport,
-    ]
-    .into_iter()
-    .map(|step| PipelineStudyRow {
-        step,
-        state: study_state(&progress, step, running),
-    })
-    .collect();
+    let steps: &[Study] = match assay {
+        Assay::Rna => &[
+            Study::AddingUpCounts,
+            Study::ComparingSamples,
+            Study::MakingReport,
+        ],
+        Assay::Atac if work.skip_group_tracks => &[
+            Study::ConsensusRegions,
+            Study::ComparingSamples,
+            Study::MakingReport,
+        ],
+        Assay::Atac => &[
+            Study::GroupTracks,
+            Study::ConsensusRegions,
+            Study::ComparingSamples,
+            Study::MakingReport,
+        ],
+    };
+    let study = steps
+        .iter()
+        .copied()
+        .map(|step| PipelineStudyRow {
+            step,
+            state: study_state(assay, &progress, step, running),
+        })
+        .collect();
     if progress.stage == PipelineStage::Stopped && progress.message.is_empty() {
         let restarted = progress
             .started_at
@@ -425,16 +532,20 @@ pub(crate) fn state(
             Some(spent.saturating_mul(remaining as u64) / completed as u64)
         })
         .flatten();
-    let analysis = guided::read(project)?;
-    let counts = project.join(PIPELINE_COUNTS).is_file()
-        && analysis
-            .reads
-            .as_ref()
-            .and_then(|reads| reads.pipeline.as_ref())
-            .is_some_and(|record| record.counts.is_some());
-    let counts_in_use = counts && analysis.reads_counts() == Some(PIPELINE_COUNTS);
+    let count_file = assay.counts();
+    let counts = project.join(count_file).is_file()
+        && pipeline_record.is_some_and(|record| record.counts.as_deref() == Some(count_file));
+    let counts_in_use = counts && analysis.reads_counts() == Some(count_file);
+    let present = if assay == Assay::Atac {
+        pipeline_record
+            .map(|record| record.samples.clone())
+            .unwrap_or_default()
+    } else if counts {
+        handover_samples(project)
+    } else {
+        Vec::new()
+    };
     let missing_samples = if counts {
-        let present = handover_samples(project);
         work.samples
             .iter()
             .filter(|s| !work.leave_out.contains_key(&s.name))
@@ -450,12 +561,27 @@ pub(crate) fn state(
         .star_kept
         .as_deref()
         .filter(|_| work.star == StarUse::Build)
-        .and_then(|folder| super::index::receipt(Path::new(folder)));
+        .and_then(|folder| super::index::receipt(assay, Path::new(folder)));
+    let index = progress.star_kept.clone().or_else(|| match &work.star {
+        StarUse::Use { folder } => Some(folder.clone()),
+        StarUse::Build => None,
+    });
+    let builder = matches!(
+        progress.stage,
+        PipelineStage::WaitingForStarIndex | PipelineStage::WaitingForBwaIndex
+    )
+    .then(|| {
+        super::index::builder(assay, Path::new(&work.plan.reference.folder))
+            .map(|builder| builder.name)
+            .or_else(|| progress.star_builder.clone())
+    })
+    .flatten();
     let deleting = deleting || outputs::deleting(project);
     // After a stop or failure; without the work folder (deleted, or never
     // made) the next start begins from the start.
     let can_continue = !running
         && !deleting
+        && (assay == Assay::Rna || !progress.work_deleted)
         && matches!(
             progress.stage,
             PipelineStage::Stopped | PipelineStage::Failed
@@ -486,13 +612,13 @@ pub(crate) fn state(
             .values()
             .filter(|task| task.state == TaskState::Cached)
             .count(),
-        counts: counts.then(|| PIPELINE_COUNTS.into()),
+        counts: counts.then(|| count_file.into()),
         counts_in_use,
         missing_samples,
         multiqc_report: project
-            .join(PIPELINE_MULTIQC)
+            .join(assay.multiqc())
             .is_file()
-            .then(|| PIPELINE_MULTIQC.into()),
+            .then(|| assay.multiqc().into()),
         alignments: (!running)
             .then(|| outputs::alignments(project, &work))
             .flatten(),
@@ -503,21 +629,18 @@ pub(crate) fn state(
             progress.work_bytes,
         )),
         left_out,
-        star_index: progress.star_kept.clone().or_else(|| match &work.star {
-            StarUse::Use { folder } => Some(folder.clone()),
-            StarUse::Build => None,
-        }),
-        star_builder: (progress.stage == PipelineStage::WaitingForStarIndex)
-            .then(|| {
-                super::index::builder(Path::new(&work.plan.reference.folder))
-                    .map(|builder| builder.name)
-                    .or_else(|| progress.star_builder.clone())
-            })
-            .flatten(),
-        star_built_on: built.as_ref().map(|receipt| receipt.built_on.clone()),
-        star_build_seconds: built.and_then(|receipt| receipt.build_seconds),
+        star_index: (assay == Assay::Rna).then(|| index.clone()).flatten(),
+        star_builder: (assay == Assay::Rna).then(|| builder.clone()).flatten(),
+        star_built_on: built
+            .as_ref()
+            .filter(|_| assay == Assay::Rna)
+            .map(|receipt| receipt.built_on.clone()),
+        star_build_seconds: built
+            .as_ref()
+            .filter(|_| assay == Assay::Rna)
+            .and_then(|receipt| receipt.build_seconds),
         assignment_samples: if counts {
-            handover_samples(project)
+            present
         } else {
             work.samples
                 .iter()
@@ -526,7 +649,59 @@ pub(crate) fn state(
                 .collect()
         },
         assignments_wait_for_counts: !counts,
+        atac: (assay == Assay::Atac).then(|| AtacProgress {
+            bwa_index: index,
+            bwa_builder: builder,
+            bwa_built_on: built.as_ref().map(|receipt| receipt.built_on.clone()),
+            bwa_build_seconds: built.and_then(|receipt| receipt.build_seconds),
+            groups: if work.skip_group_tracks {
+                Vec::new()
+            } else {
+                group_progress(&progress, &active, running)
+            },
+            group_tracks_skipped: work.skip_group_tracks,
+            outputs: atac_record.map(|record| record.outputs.clone()),
+        }),
     })
+}
+
+fn group_progress(
+    progress: &Progress,
+    active: &[super::SheetSample],
+    running: bool,
+) -> Vec<AtacGroupProgress> {
+    let mut groups = std::collections::BTreeMap::new();
+    for row in active.iter().filter_map(|sample| sample.atac.as_ref()) {
+        groups.insert(row.assignment.group.as_str(), row.pipeline_group.as_str());
+    }
+    groups
+        .into_iter()
+        .map(|(group, id)| {
+            let mut state = PipelineStepState::Waiting;
+            for task in progress
+                .tasks
+                .values()
+                .filter(|task| atac::group_track(&task.process) && task.tag.as_deref() == Some(id))
+            {
+                if failed_for_good(task) {
+                    state = PipelineStepState::Failed;
+                    break;
+                }
+                if finished(task) && last(&task.process) == "UCSC_BEDGRAPHTOBIGWIG" {
+                    state = PipelineStepState::Done;
+                } else if state == PipelineStepState::Waiting
+                    && running
+                    && task.state == TaskState::Running
+                {
+                    state = PipelineStepState::Running;
+                }
+            }
+            AtacGroupProgress {
+                group: group.into(),
+                state,
+            }
+        })
+        .collect()
 }
 
 /// Samples in the handed-over table, from its header.

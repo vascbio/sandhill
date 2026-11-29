@@ -1093,6 +1093,7 @@ fn which_way_count_the_reads_shows() {
             counts: None,
             pipeline: None,
             compare_in_report: false,
+            atac: None,
         }),
         geo_symbol_package: None,
         steps: Vec::new(),

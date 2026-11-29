@@ -469,6 +469,45 @@ impl Daemon {
             Call::CleanReads { project, review } => self.clean_reads(project, review).await?,
             Call::ReadQuality { project } => self.read_quality(project).await?,
             Call::ReadsNotices { after_ms } => self.reads_notices(after_ms).await?,
+            Call::SuggestAtacGroups {
+                samples,
+                sample_sheet,
+            } => {
+                blocking(move || {
+                    Ok(serde_json::to_value(
+                        crate::quick::reads::atac_samples::suggest(
+                            &samples,
+                            sample_sheet.as_deref(),
+                        )?,
+                    )?)
+                })
+                .await?
+            }
+            Call::ReadAtacSheet { path } => {
+                blocking(move || {
+                    Ok(serde_json::to_value(
+                        crate::quick::reads::find::read_atac_sheet(&path)?,
+                    )?)
+                })
+                .await?
+            }
+            Call::CreateAtacReads {
+                parent,
+                name,
+                selection,
+                assignments,
+            } => {
+                self.create_atac_reads(parent, name, selection, assignments)
+                    .await?
+            }
+            Call::SaveAtacReads {
+                project,
+                selection,
+                assignments,
+            } => {
+                self.save_atac_reads(project, selection, assignments)
+                    .await?
+            }
             Call::PlanPipeline { project, options } => self.plan_pipeline(project, options).await?,
             Call::StartPipeline {
                 project,
@@ -479,6 +518,9 @@ impl Daemon {
                     .await?
             }
             Call::ContinuePipeline { project } => self.continue_pipeline(project).await?,
+            Call::ContinuePipelineWithoutGroupTracks { project } => {
+                self.continue_pipeline_without_group_tracks(project).await?
+            }
             Call::PipelineState { project } => self.pipeline_state(project).await?,
             Call::StopPipeline { project } => self.stop_pipeline(project).await?,
             Call::LeaveOutPipelineSample { project, sample } => {
@@ -491,6 +533,7 @@ impl Daemon {
                 self.delete_pipeline_files(project, review).await?
             }
             Call::PipelineQuality { project } => self.pipeline_quality(project).await?,
+            Call::AtacQuality { project } => self.atac_quality(project).await?,
             Call::UseReadsCounts { project, route } => {
                 self.use_reads_counts(project, route).await?
             }

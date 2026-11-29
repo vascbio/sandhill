@@ -125,7 +125,12 @@ pub(super) fn test_plan(
         scheduler: None,
         containers: containers::choose(vec![apptainer()]),
         tools: tools_plan(prefix),
-        pipeline: plan::release(None, &root.join("nextflow-home")),
+        pipeline: plan::release(
+            Assay::Rna,
+            PipelineContainerKind::Apptainer,
+            None,
+            &root.join("nextflow-home"),
+        ),
         reference: PipelineReference {
             reference: reference_used(root),
             folder: root.join("refs/human-50").to_string_lossy().into_owned(),
@@ -145,6 +150,7 @@ pub(super) fn test_plan(
         estimated_seconds: Some(3600),
         problems: Vec::new(),
         files,
+        atac: None,
     }
 }
 
@@ -180,6 +186,7 @@ pub(super) fn approve(
         fasta: &root.join("refs/human-50/sources/genome.fa.gz"),
         gtf: &root.join("refs/human-50/sources/genes.gtf.gz"),
         gencode: true,
+        atac: None,
         star: &star,
         cores: 4,
         memory_bytes: 56_000_000_000,
@@ -698,7 +705,7 @@ fn the_star_index_is_kept_once_and_found_again() {
     let built = root.join("work/ab/cdef/star");
     fs::create_dir_all(&built).unwrap();
     fs::write(built.join("SA"), "index").unwrap();
-    let saved = index::saved_copy(&project);
+    let saved = index::saved_copy(Assay::Rna, &project);
     fs::create_dir_all(&saved).unwrap();
     fs::write(saved.join("SA"), "wrong!").unwrap();
     let (genome, gtf) = (file("genome.fa.gz"), file("genes.gtf.gz"));
@@ -706,13 +713,22 @@ fn the_star_index_is_kept_once_and_found_again() {
     let check = || Ok(());
     assert!(
         index::keep(
-            &project, &release, &built, &used, &genome, &gtf, None, &check
+            Assay::Rna,
+            &project,
+            &release,
+            &built,
+            &used,
+            &genome,
+            &gtf,
+            None,
+            &check
         )
         .is_err(),
         "the saved copy must match the work folder's"
     );
     fs::write(saved.join("SA"), "index").unwrap();
     let kept = index::keep(
+        Assay::Rna,
         &project,
         &release,
         &built,
@@ -724,16 +740,27 @@ fn the_star_index_is_kept_once_and_found_again() {
     )
     .unwrap();
     assert_eq!(kept, release.join("star-2.7.11b-rnaseq-3.28.0"));
-    assert_eq!(index::receipt(&kept).unwrap().build_seconds, Some(3840));
+    assert_eq!(
+        index::receipt(Assay::Rna, &kept).unwrap().build_seconds,
+        Some(3840)
+    );
     assert!(!saved.exists(), "moved, not copied, on one disk");
     assert_eq!(fs::read_to_string(kept.join("index/SA")).unwrap(), "index");
-    assert!(index::kept(&release, &genome, &gtf).is_some());
+    assert!(index::kept(Assay::Rna, &release, &genome, &gtf).is_some());
     // A continued run saves it into the results again: that copy goes.
     fs::create_dir_all(&saved).unwrap();
     fs::write(saved.join("SA"), "index").unwrap();
     assert_eq!(
         index::keep(
-            &project, &release, &built, &used, &genome, &gtf, None, &check
+            Assay::Rna,
+            &project,
+            &release,
+            &built,
+            &used,
+            &genome,
+            &gtf,
+            None,
+            &check
         )
         .unwrap(),
         kept
@@ -747,13 +774,13 @@ fn the_star_index_is_kept_once_and_found_again() {
         ..gtf.clone()
     };
     assert!(
-        index::kept(&release, &genome, &other).is_none(),
+        index::kept(Assay::Rna, &release, &genome, &other).is_none(),
         "another GTF builds anew"
     );
     // A run building the index holds its lock: another review says so,
     // and names the analysis once the run has named itself.
     fs::remove_dir_all(&kept).unwrap();
-    let building = index::build_lock(&release, false).unwrap();
+    let building = index::build_lock(Assay::Rna, &release, false).unwrap();
     let status = index::status(&release, &genome, &gtf);
     assert_eq!(status.state, PipelineStarIndexState::BuildingElsewhere);
     assert_eq!(status.builder, None);
@@ -761,13 +788,13 @@ fn the_star_index_is_kept_once_and_found_again() {
     let status = index::status(&release, &genome, &gtf);
     assert_eq!(status.builder.as_deref(), Some("Time course"));
     assert_eq!(
-        index::builder(&release).unwrap().project,
+        index::builder(Assay::Rna, &release).unwrap().project,
         root.join("Time course").to_string_lossy()
     );
     drop(building);
     // Free again: the name in the lock's file is no longer read.
     let deadline = Instant::now() + Duration::from_secs(5);
-    while index::builder(&release).is_some() {
+    while index::builder(Assay::Rna, &release).is_some() {
         assert!(Instant::now() < deadline, "the released lock names no one");
         std::thread::sleep(Duration::from_millis(20));
     }

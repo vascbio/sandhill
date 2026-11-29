@@ -1,0 +1,30 @@
+ATAC-seq reference files supplied with Sandhill
+
+ENCFF356LFX.bed.gz
+  GRCh38 unified exclusion list, ENCODE Data Analysis Center
+  Anshul Kundaje Lab, Stanford University, ENCSR636HFF
+  https://www.encodeproject.org/files/ENCFF356LFX/
+  SHA-256 a9d086ce90ca67f933b29adfbff56ea768bbce2ec4b0d51e2d405e5a1d61bb56
+
+ENCFF766FGL.bed.gz
+  GRCh38 GENCODE v29 unique zero-based gene starts, ENCODE Data Coordinating Center
+  J. Michael Cherry Lab, Stanford University, ENCSR294YNI
+  https://www.encodeproject.org/files/ENCFF766FGL/
+  SHA-256 ae13dedbcb5141d9737a5e03db9ac781ef1d8dfa5fe8e7666f5a1714d506fc29
+
+Both ENCODE files are distributed unchanged. Use and cite the files under
+the ENCODE data use policy https://www.encodeproject.org/about/data-use-policy/
+
+mm39.excluderanges.bed
+  Derived from mm39.excluderanges.rds in Mikhail Dozmorov (2026),
+  excluderanges: exclusion sets for T2T-CHM13, GRCm39, and other genome assemblies.
+  https://doi.org/10.5281/zenodo.21480958
+  Dataset licence: Creative Commons Attribution 4.0 International
+  https://creativecommons.org/licenses/by/4.0/
+  See also Ogata et al. (2023), excluderanges, Bioinformatics
+  https://doi.org/10.1093/bioinformatics/btad198
+  The GRCm39 exclusion regions come from the Boyle Lab Blacklist method.
+  Changes: converted GRanges to three-column BED, decoding the sequence-name
+  runs and changing the one-based inclusive start to a zero-based start.
+  Original RDS MD5 31fb7836575fd41f4f5e213f2fbebf1e
+  Shipped BED SHA-256 e99780e16993635b870ba26ebacee44ec2821bcc3565b90e173b8553c884878f

@@ -884,6 +884,7 @@ pub fn row_state(sample: &PipelineSampleProgress) -> &'static str {
         PipelineSampleStage::MeasuringQuality => "Measuring quality",
         PipelineSampleStage::Done => "Done",
         PipelineSampleStage::Failed => "Failed",
+        PipelineSampleStage::Filtering | PipelineSampleStage::FindingPeaks => "",
     }
 }
 
@@ -898,6 +899,7 @@ fn stage_word(stage: PipelineSampleStage) -> &'static str {
         PipelineSampleStage::Waiting => "waiting",
         PipelineSampleStage::Done => "done",
         PipelineSampleStage::Failed => "failed",
+        PipelineSampleStage::Filtering | PipelineSampleStage::FindingPeaks => "",
     }
 }
 
@@ -947,6 +949,7 @@ fn study_word(step: PipelineStudyStep) -> &'static str {
         PipelineStudyStep::AddingUpCounts => "adding up the counts",
         PipelineStudyStep::ComparingSamples => "comparing the samples",
         PipelineStudyStep::MakingReport => "making the report",
+        PipelineStudyStep::GroupTracks | PipelineStudyStep::ConsensusRegions => "",
     }
 }
 
@@ -1004,6 +1007,7 @@ pub fn top_line(state: &PipelineRunState) -> String {
             state.samples.len()
         ),
         PipelineStage::Stopped | PipelineStage::Failed => stopped_line(state),
+        PipelineStage::WaitingForBwaIndex => String::new(),
     }
 }
 
@@ -1040,7 +1044,10 @@ pub fn rail_line(state: &PipelineRunState) -> Option<String> {
             state.completed_samples,
             state.samples.len()
         ),
-        PipelineStage::Stopped | PipelineStage::Failed | PipelineStage::Done => return None,
+        PipelineStage::Stopped
+        | PipelineStage::Failed
+        | PipelineStage::Done
+        | PipelineStage::WaitingForBwaIndex => return None,
     })
 }
 
@@ -1083,6 +1090,7 @@ pub fn setup_line(
         _ => None,
     };
     let text = match (line.step, line.state) {
+        (S::WaitingForBwaIndex | S::BuildingBwaIndex | S::KeepingBwaIndex, _) => return None,
         (S::InstallingNextflow, T::Done) => "sandhill-nextflow: made.".to_string(),
         (S::InstallingNextflow, _) => "Making sandhill-nextflow".to_string(),
         (S::DownloadingGenome, T::Done) => {
@@ -1485,7 +1493,7 @@ pub fn failure(
                 resume: false,
             }
         }
-        K::Network | K::Other => Failed {
+        K::Network | K::Other | K::TooFewReads | K::NoPeaks | K::GroupTrackMemory => Failed {
             top: None,
             message: Some(curly(&f.message)),
             advice: (f.kind == K::Other && !f.advice.is_empty()).then(|| curly(&f.advice)),

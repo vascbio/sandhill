@@ -190,6 +190,7 @@ pub(crate) fn server_plan() -> PipelinePlan {
                 text: "#!/usr/bin/env bash\nnice nextflow run nf-core/rnaseq\n".into(),
             },
         ],
+        atac: None,
     }
 }
 
@@ -235,6 +236,7 @@ pub(crate) fn sample(ix: usize, stage: PipelineSampleStage) -> PipelineSamplePro
         percent_aligned: done.then_some(ALIGNED[ix]),
         reused_steps: 0,
         message: None,
+        atac: None,
     }
 }
 

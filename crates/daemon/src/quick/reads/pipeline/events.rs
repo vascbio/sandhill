@@ -48,6 +48,7 @@ fn stage_name(stage: PipelineStage) -> &'static str {
         PipelineStage::InstallingNextflow => "installing_nextflow",
         PipelineStage::DownloadingGenome => "downloading_genome",
         PipelineStage::WaitingForStarIndex => "waiting_for_star_index",
+        PipelineStage::WaitingForBwaIndex => "waiting_for_bwa_index",
         PipelineStage::Starting => "starting",
         PipelineStage::Running => "running",
         PipelineStage::HandingOver => "handing_over",
@@ -63,6 +64,7 @@ fn parse_stage(name: &str) -> Option<PipelineStage> {
         "installing_nextflow" => PipelineStage::InstallingNextflow,
         "downloading_genome" => PipelineStage::DownloadingGenome,
         "waiting_for_star_index" => PipelineStage::WaitingForStarIndex,
+        "waiting_for_bwa_index" => PipelineStage::WaitingForBwaIndex,
         "starting" => PipelineStage::Starting,
         "running" => PipelineStage::Running,
         "handing_over" => PipelineStage::HandingOver,
@@ -78,11 +80,14 @@ pub(crate) fn setup_name(step: PipelineSetupStep) -> &'static str {
         PipelineSetupStep::InstallingNextflow => "installing_nextflow",
         PipelineSetupStep::DownloadingGenome => "downloading_genome",
         PipelineSetupStep::WaitingForStarIndex => "waiting_for_star_index",
+        PipelineSetupStep::WaitingForBwaIndex => "waiting_for_bwa_index",
         PipelineSetupStep::FetchingPipeline => "fetching_pipeline",
         PipelineSetupStep::GettingImages => "getting_images",
         PipelineSetupStep::PreparingReference => "preparing_reference",
         PipelineSetupStep::BuildingStarIndex => "building_star_index",
         PipelineSetupStep::KeepingStarIndex => "keeping_star_index",
+        PipelineSetupStep::BuildingBwaIndex => "building_bwa_index",
+        PipelineSetupStep::KeepingBwaIndex => "keeping_bwa_index",
     }
 }
 
@@ -91,11 +96,14 @@ fn parse_setup(name: &str) -> Option<PipelineSetupStep> {
         "installing_nextflow" => PipelineSetupStep::InstallingNextflow,
         "downloading_genome" => PipelineSetupStep::DownloadingGenome,
         "waiting_for_star_index" => PipelineSetupStep::WaitingForStarIndex,
+        "waiting_for_bwa_index" => PipelineSetupStep::WaitingForBwaIndex,
         "fetching_pipeline" => PipelineSetupStep::FetchingPipeline,
         "getting_images" => PipelineSetupStep::GettingImages,
         "preparing_reference" => PipelineSetupStep::PreparingReference,
         "building_star_index" => PipelineSetupStep::BuildingStarIndex,
         "keeping_star_index" => PipelineSetupStep::KeepingStarIndex,
+        "building_bwa_index" => PipelineSetupStep::BuildingBwaIndex,
+        "keeping_bwa_index" => PipelineSetupStep::KeepingBwaIndex,
         _ => return None,
     })
 }
@@ -403,6 +411,7 @@ pub(crate) struct Progress {
     pub exit: Option<i32>,
     /// The work folder's size, measured when Nextflow ended.
     pub work_bytes: Option<u64>,
+    pub work_deleted: bool,
     /// The first time a sample's step was handed out in this attempt.
     pub samples_started_at: Option<u64>,
 }
@@ -502,7 +511,7 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
                         task.ended_at = Some(at);
                     }
                     if state.samples_started_at.is_none()
-                        && super::state::sample_step(&named.process).is_some()
+                        && super::state::is_sample_step(&named.process)
                     {
                         state.samples_started_at = Some(at);
                     }
@@ -560,7 +569,7 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
                         }
                     }
                     if state.samples_started_at.is_none()
-                        && super::state::sample_step(&row.process).is_some()
+                        && super::state::is_sample_step(&row.process)
                     {
                         state.samples_started_at = Some(submitted_at);
                     }
@@ -594,7 +603,10 @@ pub(crate) fn read_progress(project: &Path) -> Result<Progress> {
             "handed_over" => state.handed_over = Some(first.to_owned()),
             "nextflow_exit" => state.exit = second.parse().ok(),
             "work_bytes" => state.work_bytes = second.parse().ok(),
-            "work_deleted" => state.work_bytes = None,
+            "work_deleted" => {
+                state.work_bytes = None;
+                state.work_deleted = true;
+            }
             _ => {}
         }
     }

@@ -140,6 +140,7 @@ jobs:
           # the app and the daemon, and the terminal engine's C/C++/Zig
           # libraries.
           cp LICENSE "$app/Contents/Resources/licenses/Sandhill-LICENSE"
+          cp crates/daemon/assets/quick/atac/NOTICE "$app/Contents/Resources/licenses/ATAC-reference-NOTICE"
           cp notices-out/sandhill-app.txt notices-out/sandhilld.txt "$app/Contents/Resources/licenses/"
           mkdir -p "$app/Contents/Resources/licenses/libghostty-vt"
           cp notices/libghostty-vt/*-LICENSE* "$app/Contents/Resources/licenses/libghostty-vt/"

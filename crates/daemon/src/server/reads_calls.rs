@@ -5,9 +5,9 @@ use anyhow::ensure;
 use super::*;
 use crate::quick::reads::{self, plan, reference, reference::transfer, run};
 use sandhill_proto::{
-    ReadsCheckDecision, ReadsIndex, ReadsOptions, ReadsReferenceAnalysis, ReadsReferenceChunk,
-    ReadsReferenceInput, ReadsReferenceUsed, ReadsReferences, ReadsSelection, ReadsToolsState,
-    TerminalInfo,
+    AtacAssignment, ReadsCheckDecision, ReadsIndex, ReadsOptions, ReadsReferenceAnalysis,
+    ReadsReferenceChunk, ReadsReferenceInput, ReadsReferenceUsed, ReadsReferences, ReadsSelection,
+    ReadsToolsState, TerminalInfo,
 };
 
 const READS_TOOLS_JOB: &str = "Make or repair sandhill-rnaseq";
@@ -67,6 +67,42 @@ impl Daemon {
         .await?;
         self.reads_reviews.lock().unwrap().remove(&project);
         Ok(serde_json::to_value(result)?)
+    }
+
+    pub(super) async fn create_atac_reads(
+        &self,
+        parent: String,
+        name: String,
+        selection: ReadsSelection,
+        assignments: Vec<AtacAssignment>,
+    ) -> Result<Value> {
+        let journal = self.journal.clone();
+        blocking(move || {
+            let project = reads::create_atac(&parent, &name, selection, assignments)?;
+            let path = project.to_string_lossy().into_owned();
+            projects::trust::trust(&journal, &path)?;
+            Ok(Value::String(path))
+        })
+        .await
+    }
+
+    pub(super) async fn save_atac_reads(
+        &self,
+        project: String,
+        selection: ReadsSelection,
+        assignments: Vec<AtacAssignment>,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "edit ATAC-seq groups and replicates")
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        let saved = blocking({
+            let project = project.clone();
+            move || reads::save_atac_selection(&project, selection, assignments)
+        })
+        .await?;
+        self.pipeline_reviews.lock().unwrap().remove(&project);
+        Ok(serde_json::to_value(saved)?)
     }
 
     pub(super) async fn plan_reads(

@@ -51,6 +51,7 @@ pub fn create(
             Vec::new()
         }
         (GuidedKind::BulkRnaseq, _) => bail!("Choose exactly one count table for bulk RNA-seq."),
+        (GuidedKind::BulkAtacseq, _) => bail!("Start bulk ATAC-seq from FASTQ files on a server."),
         (GuidedKind::SingleCell, []) => bail!("Choose at least one filtered Cell Ranger matrix."),
         (GuidedKind::SingleCell, paths) => paths
             .iter()
@@ -1479,7 +1480,10 @@ fn explanation(kind: GuidedKind, language: GuidedLanguage, id: GuidedStepId) -> 
         GuidedStepId::ReadQuality => {
             "These measurements describe how each sample's reads were trimmed and counted. The share counted uses the trimmed reads. The ribosomal and mitochondrial shares use the unrounded counts Salmon assigned to transcripts. Duplication is estimated within each lane and averaged by read depth. High duplication alone is common in highly expressed RNA."
         }
-        GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::Report => "",
+        GuidedStepId::Reads
+        | GuidedStepId::CountReads
+        | GuidedStepId::FindPeaks
+        | GuidedStepId::Report => "",
     }
 }
 

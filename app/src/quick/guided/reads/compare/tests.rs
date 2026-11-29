@@ -469,6 +469,7 @@ fn analysis(counts: &str) -> GuidedAnalysis {
             counts: Some(counts.into()),
             pipeline: None,
             compare_in_report: false,
+            atac: None,
         }),
         geo_symbol_package: None,
         steps: Vec::new(),

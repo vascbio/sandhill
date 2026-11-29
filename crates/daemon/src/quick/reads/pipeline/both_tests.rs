@@ -194,7 +194,7 @@ fn a_run_waiting_for_the_star_index_names_the_analysis_building_it() {
     assert_eq!(state.star_builder, None);
     let release = std::path::PathBuf::from(&fixture.work.plan.reference.folder);
     std::fs::create_dir_all(&release).unwrap();
-    let lock = index::build_lock(&release, false).unwrap();
+    let lock = index::build_lock(super::Assay::Rna, &release, false).unwrap();
     index::claim(&lock, &release.join("Mouse liver"), "Mouse liver").unwrap();
     // While the job waits, the name comes from the lock itself.
     let terminal = waiting_job();

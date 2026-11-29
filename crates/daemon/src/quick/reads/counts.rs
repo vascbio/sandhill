@@ -30,6 +30,7 @@ pub(crate) fn file(route: ReadsRoute) -> &'static str {
 pub(crate) fn in_use(analysis: &GuidedAnalysis) -> Option<ReadsRoute> {
     match analysis.reads_counts()? {
         PIPELINE_COUNTS => Some(ReadsRoute::Pipeline),
+        sandhill_proto::ATAC_COUNTS => None,
         _ => Some(ReadsRoute::Quick),
     }
 }
@@ -59,7 +60,34 @@ pub(crate) fn waits_beside(analysis: &GuidedAnalysis, route: ReadsRoute) -> bool
 /// its way. A different table, or the same one changed, puts the steps
 /// after Read quality out of date.
 pub(crate) fn apply(project: &Path, analysis: &mut GuidedAnalysis, handed: &Handed) -> Result<()> {
-    let file = file(handed.route);
+    set_input(project, analysis, file(handed.route))?;
+    if let Some(step) = analysis
+        .steps
+        .iter_mut()
+        .find(|step| step.id == GuidedStepId::CountReads)
+    {
+        step.status = handed.status;
+        step.outputs.clone_from(&handed.outputs);
+        step.sentence = Some(handed.sentence.clone());
+        step.left_out.clone_from(&handed.left_out);
+    }
+    if let Some(step) = analysis
+        .steps
+        .iter_mut()
+        .find(|step| step.id == GuidedStepId::ReadQuality)
+    {
+        match &handed.quality {
+            Some(quality) => super::summary::record_step(step, quality)?,
+            None => {
+                *step = GuidedStep::new(GuidedStepId::ReadQuality);
+                step.outputs = handed.multiqc.iter().cloned().collect();
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn set_input(project: &Path, analysis: &mut GuidedAnalysis, file: &str) -> Result<()> {
     let path = project.join(file);
     let checksum = guided::file_sha256(&path)
         .with_context(|| format!("The count table {file} can't be read."))?;
@@ -97,29 +125,6 @@ pub(crate) fn apply(project: &Path, analysis: &mut GuidedAnalysis, handed: &Hand
         downloaded: None,
         sample: None,
     });
-    if let Some(step) = analysis
-        .steps
-        .iter_mut()
-        .find(|step| step.id == GuidedStepId::CountReads)
-    {
-        step.status = handed.status;
-        step.outputs.clone_from(&handed.outputs);
-        step.sentence = Some(handed.sentence.clone());
-        step.left_out.clone_from(&handed.left_out);
-    }
-    if let Some(step) = analysis
-        .steps
-        .iter_mut()
-        .find(|step| step.id == GuidedStepId::ReadQuality)
-    {
-        match &handed.quality {
-            Some(quality) => super::summary::record_step(step, quality)?,
-            None => {
-                *step = GuidedStep::new(GuidedStepId::ReadQuality);
-                step.outputs = handed.multiqc.iter().cloned().collect();
-            }
-        }
-    }
     Ok(())
 }
 
@@ -164,6 +169,7 @@ pub(crate) mod tests {
                 counts: None,
                 pipeline: None,
                 compare_in_report: false,
+                atac: None,
             }),
             geo_symbol_package: None,
             steps: Vec::new(),

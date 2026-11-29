@@ -25,7 +25,7 @@ use super::tests::{KEPT, approve, project};
 use super::*;
 use crate::quick::test_common::tempdir;
 
-fn prefix() -> Option<PathBuf> {
+pub(super) fn prefix() -> Option<PathBuf> {
     let prefix = PathBuf::from(std::env::var_os("SANDHILL_NEXTFLOW_TEST_PREFIX")?);
     (crate::own_env::executable(&prefix.join("bin/nextflow"))
         && crate::own_env::executable(&prefix.join("lib/jvm/bin/java")))

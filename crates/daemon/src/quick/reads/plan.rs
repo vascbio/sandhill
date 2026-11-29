@@ -51,6 +51,10 @@ pub(crate) fn prepare(
     options: Option<ReadsOptions>,
     smaller: bool,
 ) -> Result<ReadsPlan> {
+    ensure!(
+        analysis.kind != GuidedKind::BulkAtacseq,
+        "Use Find the peaks to run bulk ATAC-seq."
+    );
     let reads = analysis
         .reads
         .as_ref()

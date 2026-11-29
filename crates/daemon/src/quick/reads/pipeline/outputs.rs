@@ -199,6 +199,9 @@ fn out(project: &Path) -> PathBuf {
 
 /// One BAM per sample with its index, and the bigWig coverage files.
 pub(crate) fn alignments(project: &Path, work: &Work) -> Option<PipelineAlignments> {
+    if work.assay() == super::Assay::Atac {
+        return super::atac_outputs::alignments(project, work);
+    }
     let all = names(work);
     let folder = out(project);
     let mut files = Vec::new();
@@ -288,7 +291,13 @@ pub(crate) fn delete_plan(
                 bytes: reference::bytes(&work.work_folder)?,
                 paths,
                 consequence: if counted {
-                    "Continue Counting won't be possible after this.".into()
+                    match work.assay() {
+                        super::Assay::Rna => "Continue Counting won't be possible after this.",
+                        super::Assay::Atac => {
+                            "Continue Finding Peaks won't be possible after this."
+                        }
+                    }
+                    .into()
                 } else {
                     "The next start begins from the start.".into()
                 },
@@ -303,7 +312,12 @@ fn under(path: &Path, folder: &Path) -> bool {
 
 /// Deletes the reviewed alignments; they are plain files nf-core copied.
 pub(crate) fn delete_alignments(project: &Path, plan: &PipelineDeletePlan) -> Result<()> {
-    let folder = out(project);
+    let work = super::work(project)?;
+    let folder = if work.assay() == super::Assay::Atac {
+        project.join(PIPELINE_RESULTS).join("bwa")
+    } else {
+        out(project)
+    };
     for path in &plan.paths {
         let path = Path::new(path);
         ensure!(

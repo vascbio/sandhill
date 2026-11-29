@@ -1,6 +1,7 @@
 //! Bulk RNA-seq from FASTQ files. The daemon owns the review and the record;
 //! a job owns the work so that it outlives a connection or daemon restart.
 
+pub(crate) mod atac_samples;
 mod cells;
 mod check;
 pub mod compare;
@@ -22,8 +23,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedReads,
-    QuickCard, ReadsSelection,
+    AtacAssignment, AtacReadGroups, AtacSample, GuidedAnalysis, GuidedInput, GuidedInputRole,
+    GuidedKind, GuidedLanguage, GuidedReads, QuickCard, ReadsSelection,
 };
 
 use super::{folder, guided};
@@ -41,24 +42,49 @@ impl Drop for FileLock {
 pub(crate) fn create(
     parent: &str,
     name: &str,
+    selection: ReadsSelection,
+    language: Option<GuidedLanguage>,
+) -> Result<PathBuf> {
+    create_with_groups(parent, name, selection, language, None)
+}
+
+pub(crate) fn create_atac(
+    parent: &str,
+    name: &str,
+    selection: ReadsSelection,
+    groups: Vec<AtacAssignment>,
+) -> Result<PathBuf> {
+    create_with_groups(parent, name, selection, None, Some(groups))
+}
+
+fn create_with_groups(
+    parent: &str,
+    name: &str,
     mut selection: ReadsSelection,
     language: Option<GuidedLanguage>,
+    groups: Option<Vec<AtacAssignment>>,
 ) -> Result<PathBuf> {
     let single_cell = language.is_some();
     let kind = if single_cell {
         GuidedKind::SingleCell
+    } else if groups.is_some() {
+        GuidedKind::BulkAtacseq
     } else {
         GuidedKind::BulkRnaseq
     };
     let organism = reference::selection_name(&selection, single_cell)?;
     find::validate(&mut selection, single_cell)?;
+    let atac = groups
+        .as_deref()
+        .map(|groups| atac_samples::confirmed(&selection.samples, groups))
+        .transpose()?;
     guided::create_prepared(
         kind,
         language.unwrap_or(GuidedLanguage::R),
         parent,
         name,
         |data| {
-            let inputs = link(data, &selection, single_cell)?;
+            let inputs = link(data, &selection, single_cell, atac.as_deref())?;
             let card = QuickCard {
                 sources: inputs.iter().map(|file| file.source.clone()).collect(),
                 organism: Some(sandhill_proto::Known::found(organism)),
@@ -74,19 +100,37 @@ pub(crate) fn create(
                     counts: None,
                     pipeline: None,
                     compare_in_report: false,
+                    atac: atac.map(record_groups),
                 }),
             ))
         },
     )
 }
 
-pub(crate) fn save_selection(
+pub(crate) fn save_selection(project: &Path, selection: ReadsSelection) -> Result<GuidedAnalysis> {
+    save_selection_with_groups(project, selection, None)
+}
+
+pub(crate) fn save_atac_selection(
+    project: &Path,
+    selection: ReadsSelection,
+    groups: Vec<AtacAssignment>,
+) -> Result<GuidedAnalysis> {
+    save_selection_with_groups(project, selection, Some(groups))
+}
+
+fn save_selection_with_groups(
     project: &Path,
     mut selection: ReadsSelection,
+    groups: Option<Vec<AtacAssignment>>,
 ) -> Result<GuidedAnalysis> {
     let _lease = run::try_project_lock(project)?;
     let _record = guided::record_lock(project)?;
     let mut analysis = guided::read(project)?;
+    ensure!(
+        (analysis.kind == GuidedKind::BulkAtacseq) == groups.is_some(),
+        "Use the sample table for this analysis's kind. ATAC-seq needs groups and replicates."
+    );
     let single_cell = analysis.kind == GuidedKind::SingleCell;
     let reads = analysis
         .reads
@@ -105,6 +149,10 @@ pub(crate) fn save_selection(
     );
     let organism = reference::selection_name(&selection, single_cell)?;
     find::validate(&mut selection, single_cell)?;
+    let atac = groups
+        .as_deref()
+        .map(|groups| atac_samples::confirmed(&selection.samples, groups))
+        .transpose()?;
     let data = project.join("data");
     ensure!(
         fs::symlink_metadata(&data)?.is_dir(),
@@ -112,9 +160,10 @@ pub(crate) fn save_selection(
     );
     let sheet = data.join("reads.csv");
     let former = fs::read(&sheet)?;
-    let linked = link(&data, &selection, single_cell)?;
+    let linked = link(&data, &selection, single_cell, atac.as_deref())?;
     let old = std::mem::replace(&mut analysis.inputs, linked);
     reads.selection = selection;
+    reads.atac = atac.map(record_groups);
     if replace {
         reads.reference = None;
         reads.tools.clear();
@@ -147,7 +196,18 @@ pub(crate) fn save_selection(
     Ok(analysis)
 }
 
-fn link(data: &Path, selection: &ReadsSelection, single_cell: bool) -> Result<Vec<GuidedInput>> {
+fn record_groups(rows: Vec<AtacSample>) -> Box<AtacReadGroups> {
+    Box::new(AtacReadGroups {
+        assignments: rows.into_iter().map(|row| row.assignment).collect(),
+    })
+}
+
+fn link(
+    data: &Path,
+    selection: &ReadsSelection,
+    single_cell: bool,
+    atac: Option<&[AtacSample]>,
+) -> Result<Vec<GuidedInput>> {
     let group = uuid::Uuid::new_v4().simple().to_string();
     let reads = data.join("reads");
     if !reads.exists() {
@@ -157,14 +217,16 @@ fn link(data: &Path, selection: &ReadsSelection, single_cell: bool) -> Result<Ve
         fs::symlink_metadata(&reads)?.is_dir(),
         "The analysis reads folder has moved."
     );
-    let mut sheet = String::from(if single_cell {
+    let mut sheet = String::from(if atac.is_some() {
+        "sample,fastq_1,fastq_2,replicate\n"
+    } else if single_cell {
         "sample,fastq_1,fastq_2,expected_cells\n"
     } else {
         "sample,fastq_1,fastq_2,strandedness\n"
     });
     let mut files = Vec::new();
     let result = (|| {
-        for sample in selection.samples.iter().filter(|s| s.included) {
+        for (i, sample) in selection.samples.iter().filter(|s| s.included).enumerate() {
             for (lane, row) in sample.lanes.iter().enumerate() {
                 let mut paths = [String::new(), String::new()];
                 for (mate, file) in row.files().enumerate() {
@@ -191,7 +253,9 @@ fn link(data: &Path, selection: &ReadsSelection, single_cell: bool) -> Result<Ve
                 // Relative to the sheet, so a project can move.
                 let [r1, r2] =
                     paths.map(|p| find::csv_field(p.strip_prefix("data/").unwrap_or(&p)));
-                let value = if single_cell {
+                let value = if let Some(atac) = atac {
+                    atac[i].pipeline_replicate.to_string()
+                } else if single_cell {
                     sample
                         .expected_cells
                         .map(|n| n.to_string())
@@ -199,7 +263,9 @@ fn link(data: &Path, selection: &ReadsSelection, single_cell: bool) -> Result<Ve
                 } else {
                     "auto".into()
                 };
-                writeln!(sheet, "{},{r1},{r2},{value}", sample.name)?;
+                let name =
+                    atac.map_or(sample.name.as_str(), |rows| rows[i].pipeline_group.as_str());
+                writeln!(sheet, "{name},{r1},{r2},{value}")?;
             }
         }
         if let Some(path) = &selection.sample_sheet {

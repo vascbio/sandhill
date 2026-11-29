@@ -17,7 +17,7 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::PIN;
+use super::{Assay, PIN};
 use crate::quick::reads::reference::{self, pipeline as sources};
 use crate::quick::record;
 
@@ -25,11 +25,16 @@ use crate::quick::record;
 /// a real run measures them).
 pub(crate) const BUILD_BYTES: u64 = 32_000_000_000;
 pub(crate) const BUILD_SECONDS: u64 = 3600;
+pub(crate) const BWA_BUILD_BYTES: u64 = 6_000_000_000;
+pub(crate) const BWA_BUILD_SECONDS: u64 = 5400;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Receipt {
     pub reference: ReadsReferenceUsed,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub star_version: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub bwa_version: String,
     pub pipeline: String,
     pub commit: String,
     pub genome: ReadsReferenceFile,
@@ -50,16 +55,52 @@ pub(crate) struct Builder {
     pub name: String,
 }
 
-pub(crate) fn name() -> String {
-    format!("star-{}-rnaseq-{}", PIN.star_version, PIN.release)
+impl Assay {
+    pub(super) fn index_tool(self) -> &'static str {
+        match self {
+            Self::Rna => "STAR",
+            Self::Atac => "BWA",
+        }
+    }
+
+    pub(super) fn index_dir(self) -> &'static str {
+        match self {
+            Self::Rna => "star",
+            Self::Atac => "bwa",
+        }
+    }
+
+    pub(super) fn index_version(self) -> &'static str {
+        match self {
+            Self::Rna => &self.pin().star_version,
+            Self::Atac => &self.pin().bwa_version,
+        }
+    }
+
+    pub(super) fn index_name(self) -> String {
+        format!(
+            "{}-{}-{}-{}",
+            self.index_dir(),
+            self.index_version(),
+            self.pin().name.trim_start_matches("nf-core/"),
+            self.pin().release,
+        )
+    }
+
+    pub(super) fn index_receipt(self) -> &'static str {
+        match self {
+            Self::Rna => sources::STAR_RECEIPT,
+            Self::Atac => sources::BWA_RECEIPT,
+        }
+    }
 }
 
-pub(crate) fn folder(release: &Path) -> PathBuf {
-    release.join(name())
+pub(super) fn folder(assay: Assay, release: &Path) -> PathBuf {
+    release.join(assay.index_name())
 }
 
-fn build_lock_path(release: &Path) -> PathBuf {
-    release.join(format!(".{}-build.lock", name()))
+fn build_lock_path(assay: Assay, release: &Path) -> PathBuf {
+    release.join(format!(".{}-build.lock", assay.index_name()))
 }
 
 fn usage_lock_path(folder: &Path) -> PathBuf {
@@ -71,8 +112,8 @@ fn usage_lock_path(folder: &Path) -> PathBuf {
 }
 
 /// The lock a run holds while it builds the index, until it is kept.
-pub(crate) fn build_lock(release: &Path, wait: bool) -> io::Result<File> {
-    sources::lock(&build_lock_path(release), wait, false)
+pub(super) fn build_lock(assay: Assay, release: &Path, wait: bool) -> io::Result<File> {
+    sources::lock(&build_lock_path(assay, release), wait, false)
 }
 
 /// Names the analysis building the index, inside the lock it holds.
@@ -91,14 +132,14 @@ pub(crate) fn claim(lock: &File, project: &Path, name: &str) -> Result<()> {
 
 /// The analysis building the release's index now, when a run holds the
 /// lock and has named itself.
-pub(crate) fn builder(release: &Path) -> Option<Builder> {
+pub(super) fn builder(assay: Assay, release: &Path) -> Option<Builder> {
     let held = release.is_dir()
-        && build_lock(release, false)
+        && build_lock(assay, release, false)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock);
     if !held {
         return None;
     }
-    serde_json::from_slice(&fs::read(build_lock_path(release)).ok()?).ok()
+    serde_json::from_slice(&fs::read(build_lock_path(assay, release)).ok()?).ok()
 }
 
 /// A run's shared lease on a kept index; removal takes it alone.
@@ -106,12 +147,12 @@ pub(crate) fn usage_lease(folder: &Path, shared: bool) -> io::Result<File> {
     sources::lock(&usage_lock_path(folder), shared, shared)
 }
 
-pub(crate) fn receipt(folder: &Path) -> Option<Receipt> {
+pub(super) fn receipt(assay: Assay, folder: &Path) -> Option<Receipt> {
     let meta = fs::symlink_metadata(folder).ok()?;
     if !meta.is_dir() {
         return None;
     }
-    serde_json::from_slice(&fs::read(folder.join(sources::STAR_RECEIPT)).ok()?).ok()
+    serde_json::from_slice(&fs::read(folder.join(assay.index_receipt())).ok()?).ok()
 }
 
 fn same_file(left: &ReadsReferenceFile, right: &ReadsReferenceFile) -> bool {
@@ -119,14 +160,17 @@ fn same_file(left: &ReadsReferenceFile, right: &ReadsReferenceFile) -> bool {
 }
 
 /// A kept index made from these exact files, still as Sandhill left it.
-pub(crate) fn kept(
+pub(super) fn kept(
+    assay: Assay,
     release: &Path,
     genome: &ReadsReferenceFile,
     annotation: &ReadsReferenceFile,
 ) -> Option<Receipt> {
-    let at = folder(release);
-    let saved = receipt(&at)?;
-    (saved.star_version == PIN.star_version
+    let at = folder(assay, release);
+    let saved = receipt(assay, &at)?;
+    (saved.star_version == assay.pin().star_version
+        && saved.bwa_version == assay.pin().bwa_version
+        && (assay == Assay::Rna || saved.commit == assay.pin().commit)
         && same_file(&saved.genome, genome)
         && same_file(&saved.annotation, annotation)
         && record::directory_identity(&at.join("index")).as_deref()
@@ -140,12 +184,31 @@ pub(crate) fn status(
     genome: &ReadsReferenceFile,
     annotation: &ReadsReferenceFile,
 ) -> PipelineStarIndex {
-    let at = folder(release);
-    let saved = kept(release, genome, annotation);
+    let found = status_for(Assay::Rna, release, genome, annotation);
+    PipelineStarIndex {
+        state: found.state,
+        folder: found.folder,
+        star_version: PIN.star_version.clone(),
+        bytes: found.bytes,
+        built_on: found.built_on,
+        build_bytes: found.build_bytes,
+        build_seconds: found.build_seconds,
+        builder: found.builder,
+    }
+}
+
+pub(super) fn status_for(
+    assay: Assay,
+    release: &Path,
+    genome: &ReadsReferenceFile,
+    annotation: &ReadsReferenceFile,
+) -> sandhill_proto::PipelineBwaIndex {
+    let at = folder(assay, release);
+    let saved = kept(assay, release, genome, annotation);
     let held = release.is_dir()
-        && build_lock(release, false)
+        && build_lock(assay, release, false)
             .is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock);
-    let builder = held.then(|| builder(release)).flatten();
+    let builder = held.then(|| builder(assay, release)).flatten();
     let state = if saved.is_some() {
         PipelineStarIndexState::Kept
     } else if held {
@@ -153,21 +216,25 @@ pub(crate) fn status(
     } else {
         PipelineStarIndexState::BuiltByThisRun
     };
-    PipelineStarIndex {
+    sandhill_proto::PipelineBwaIndex {
         state,
         folder: at.to_string_lossy().into_owned(),
-        star_version: PIN.star_version.clone(),
+        version: assay.index_version().into(),
         bytes: saved.as_ref().map(|saved| saved.bytes),
         built_on: saved.map(|saved| saved.built_on),
         build_bytes: if state == PipelineStarIndexState::Kept {
             0
-        } else {
+        } else if assay == Assay::Rna {
             BUILD_BYTES
+        } else {
+            BWA_BUILD_BYTES
         },
         build_seconds: if state == PipelineStarIndexState::Kept {
             0
-        } else {
+        } else if assay == Assay::Rna {
             BUILD_SECONDS
+        } else {
+            BWA_BUILD_SECONDS
         },
         builder: builder
             .filter(|_| state == PipelineStarIndexState::BuildingElsewhere)
@@ -196,14 +263,26 @@ fn listing(root: &Path) -> Result<BTreeMap<PathBuf, u64>> {
 }
 
 /// The copy nf-core saved into the results.
-pub(crate) fn saved_copy(project: &Path) -> PathBuf {
-    project.join(PIPELINE_RESULTS).join("genome/index/star")
+pub(super) fn saved_copy(assay: Assay, project: &Path) -> PathBuf {
+    project
+        .join(PIPELINE_RESULTS)
+        .join("genome/index")
+        .join(assay.index_dir())
+}
+
+pub(super) fn published(assay: Assay, project: &Path, built: &Path) -> bool {
+    let Ok(expected) = listing(built) else {
+        return false;
+    };
+    !expected.is_empty()
+        && listing(&saved_copy(assay, project)).is_ok_and(|saved| saved == expected)
 }
 
 /// Moves the saved index into the release folder once it matches the work
 /// folder's: renamed on the same disk, copied across disks.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn keep(
+pub(super) fn keep(
+    assay: Assay,
     project: &Path,
     release: &Path,
     built: &Path,
@@ -213,16 +292,30 @@ pub(crate) fn keep(
     build_seconds: Option<u64>,
     check: &dyn Fn() -> Result<()>,
 ) -> Result<PathBuf> {
-    let saved = saved_copy(project);
-    let expected = listing(built).context("The STAR index in the work folder can't be read.")?;
-    ensure!(!expected.is_empty(), "The built STAR index is empty.");
+    let tool = assay.index_tool();
+    let saved = saved_copy(assay, project);
+    let expected = listing(built)
+        .with_context(|| format!("The {tool} index in the work folder can't be read."))?;
+    ensure!(!expected.is_empty(), "The built {tool} index is empty.");
+    if assay == Assay::Atac {
+        ensure!(
+            [".amb", ".ann", ".bwt", ".pac", ".sa"]
+                .into_iter()
+                .all(|suffix| {
+                    expected
+                        .iter()
+                        .any(|(path, bytes)| *bytes > 0 && path.to_string_lossy().ends_with(suffix))
+                }),
+            "The built BWA index is missing one of its five files."
+        );
+    }
     ensure!(
         listing(&saved).ok().as_ref() == Some(&expected),
-        "nf-core's saved STAR index doesn't match the work folder's yet."
+        "nf-core's saved {tool} index doesn't match the work folder's yet."
     );
-    let at = folder(release);
+    let at = folder(assay, release);
     sources::with_release_lock(release, check, || {
-        if kept(release, genome, annotation).is_some() {
+        if kept(assay, release, genome, annotation).is_some() {
             // A continued run saves reused steps' files into the results
             // again: the index is kept already, so that copy goes.
             fs::remove_dir_all(&saved)?;
@@ -230,10 +323,10 @@ pub(crate) fn keep(
         }
         ensure!(
             !at.exists(),
-            "{} already exists and isn't a STAR index Sandhill kept.",
+            "{} already exists and isn't a {tool} index Sandhill kept.",
             at.display()
         );
-        let temporary = release.join(format!(".building-{}", name()));
+        let temporary = release.join(format!(".building-{}", assay.index_name()));
         if temporary.exists() {
             fs::remove_dir_all(&temporary)?;
         }
@@ -245,23 +338,24 @@ pub(crate) fn keep(
             }
             ensure!(
                 listing(&index)? == expected,
-                "The kept STAR index doesn't match the one the run built."
+                "The kept {tool} index doesn't match the one the run built."
             );
             let receipt = Receipt {
                 reference: reference.clone(),
-                star_version: PIN.star_version.clone(),
-                pipeline: PIN.label(),
-                commit: PIN.commit.clone(),
+                star_version: assay.pin().star_version.clone(),
+                bwa_version: assay.pin().bwa_version.clone(),
+                pipeline: assay.pin().label(),
+                commit: assay.pin().commit.clone(),
                 genome: genome.clone(),
                 annotation: annotation.clone(),
                 built_on: record::today(),
                 bytes: reference::bytes(&index)?,
                 index_identity: record::directory_identity(&index)
-                    .context("Couldn't identify the kept STAR index.")?,
+                    .with_context(|| format!("Couldn't identify the kept {tool} index."))?,
                 build_seconds,
             };
             crate::files::write_atomic(
-                &temporary.join(sources::STAR_RECEIPT),
+                &temporary.join(assay.index_receipt()),
                 &serde_json::to_vec_pretty(&receipt)?,
             )?;
             fs::rename(&temporary, &at)?;
@@ -307,7 +401,7 @@ pub(crate) fn list(record_path: &Path) -> Result<Vec<PipelineStarIndexEntry>> {
             }
             for entry in fs::read_dir(&release)?.flatten() {
                 let path = entry.path();
-                let Some(saved) = receipt(&path) else {
+                let Some(saved) = receipt(Assay::Rna, &path) else {
                     continue;
                 };
                 entries.push(PipelineStarIndexEntry {
@@ -340,7 +434,7 @@ pub(crate) fn remove(record_path: &Path, folder: &Path) -> Result<()> {
             && sources::managed(release),
         "This is not a STAR index Sandhill kept."
     );
-    let saved = receipt(folder).context("This is not a STAR index Sandhill kept.")?;
+    let saved = receipt(Assay::Rna, folder).context("This is not a STAR index Sandhill kept.")?;
     ensure!(
         record::directory_identity(&folder.join("index")).as_deref()
             == Some(saved.index_identity.as_str()),
@@ -348,8 +442,8 @@ pub(crate) fn remove(record_path: &Path, folder: &Path) -> Result<()> {
     );
     let _lease =
         usage_lease(folder, false).context("A full pipeline run is using this STAR index.")?;
-    let _builder =
-        build_lock(release, false).context("A full pipeline run is building a STAR index here.")?;
+    let _builder = build_lock(Assay::Rna, release, false)
+        .context("A full pipeline run is building a STAR index here.")?;
     fs::remove_dir_all(folder)?;
     sources::remove_unused_sources(release)
 }

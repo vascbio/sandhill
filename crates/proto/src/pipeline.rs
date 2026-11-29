@@ -21,7 +21,15 @@ pub const PIPELINE_MULTIQC: &str = "results/pipeline/multiqc/star_salmon/multiqc
 
 /// Whether a project-relative file is a count table Sandhill made from reads.
 pub fn generated_counts(file: &str) -> bool {
-    file == READS_COUNTS || file == PIPELINE_COUNTS
+    matches!(file, READS_COUNTS | PIPELINE_COUNTS | crate::ATAC_COUNTS)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PipelineName {
+    #[serde(rename = "nf-core/rnaseq")]
+    Rnaseq,
+    #[serde(rename = "nf-core/atacseq")]
+    Atacseq,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +92,9 @@ pub struct PipelineOptions {
     /// Change…: Cores to use. Null keeps the rule (all but two, up to 16).
     #[serde(default)]
     pub cores: Option<u32>,
+    /// If given, it must match the analysis's kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pipeline: Option<PipelineName>,
 }
 
 /// One tool image the pinned release uses, with its measured size.
@@ -232,6 +243,8 @@ pub struct PipelinePlan {
     pub estimated_seconds: Option<u64>,
     pub problems: Vec<PipelineProblem>,
     pub files: Vec<PipelineFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atac: Option<crate::AtacReview>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -242,6 +255,7 @@ pub enum PipelineStage {
     InstallingNextflow,
     DownloadingGenome,
     WaitingForStarIndex,
+    WaitingForBwaIndex,
     /// Nextflow is starting: fetching the pipeline, its plugins, its images.
     Starting,
     Running,
@@ -262,6 +276,8 @@ pub enum PipelineSampleStage {
     Trimming,
     Aligning,
     Counting,
+    Filtering,
+    FindingPeaks,
     MeasuringQuality,
     Done,
     Failed,
@@ -282,6 +298,8 @@ pub struct PipelineSampleProgress {
     pub reused_steps: usize,
     /// The failure for this sample, in plain words.
     pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atac: Option<crate::AtacSampleProgress>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -299,6 +317,8 @@ pub enum PipelineStepState {
 pub enum PipelineStudyStep {
     /// Adding up the counts (tximport).
     AddingUpCounts,
+    GroupTracks,
+    ConsensusRegions,
     /// Comparing the samples (DESeq2's sample plots).
     ComparingSamples,
     /// Making the report (MultiQC).
@@ -317,6 +337,7 @@ pub enum PipelineSetupStep {
     InstallingNextflow,
     DownloadingGenome,
     WaitingForStarIndex,
+    WaitingForBwaIndex,
     FetchingPipeline,
     /// "Getting the tools' images: 3.1 GB of about 7 GB".
     GettingImages,
@@ -325,6 +346,8 @@ pub enum PipelineSetupStep {
     BuildingStarIndex,
     /// Moving the built index into the reference folder.
     KeepingStarIndex,
+    BuildingBwaIndex,
+    KeepingBwaIndex,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,6 +371,9 @@ pub enum PipelineFailureKind {
     StepFailed,
     /// A sample aligned too little and nf-core left it out of the counts.
     LowMapping,
+    TooFewReads,
+    NoPeaks,
+    GroupTrackMemory,
     /// The container system wouldn't start the tools for this account.
     Containers,
     /// The pipeline, a plugin or an image couldn't be fetched.
@@ -378,6 +404,7 @@ pub enum PipelineAction {
     ShowLog,
     AskAdministrator,
     ChangeReferenceFolder,
+    ContinueWithoutGroupTracks,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -532,6 +559,8 @@ pub struct PipelineRunState {
     /// While true, save the groups and wait to check the counts.
     #[serde(default)]
     pub assignments_wait_for_counts: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atac: Option<crate::AtacProgress>,
 }
 
 /// Change… where the work folder goes, remembered per server.
@@ -628,6 +657,8 @@ pub struct GuidedPipeline {
     pub counts: Option<String>,
     /// Samples in the handed-over table.
     pub samples: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atac: Option<crate::GuidedAtacPipeline>,
 }
 
 // ---- Two counts in one analysis (FASTQ phase 4b) --------------------------

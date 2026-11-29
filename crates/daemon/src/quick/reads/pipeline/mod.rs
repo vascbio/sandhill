@@ -4,6 +4,9 @@
 //! daemon restarts. Its record has its own folder and lock, so the quick
 //! count and the full pipeline never share files in one analysis.
 
+mod atac;
+mod atac_outputs;
+pub(crate) mod atac_quality;
 pub(crate) mod containers;
 mod events;
 mod failure;
@@ -26,6 +29,9 @@ mod both_tests;
 #[cfg(test)]
 mod real_tests;
 
+#[cfg(test)]
+mod atac_tests;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::os::unix::fs::OpenOptionsExt;
@@ -33,7 +39,9 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, ensure};
-use sandhill_proto::{GuidedAnalysis, GuidedInputRole, PipelineContainer, PipelinePlan};
+use sandhill_proto::{
+    AtacSample, GuidedAnalysis, GuidedInputRole, PipelineContainer, PipelinePlan,
+};
 use serde::{Deserialize, Serialize};
 
 use super::samples;
@@ -41,6 +49,7 @@ use crate::quick::guided;
 
 /// The job's title, which also finds the pipeline's jobs.
 pub(crate) const TITLE: &str = "Full pipeline";
+pub(crate) const ATAC_TITLE: &str = "Find the peaks";
 const CONTROL: &str = ".sandhill/pipeline";
 const PROGRESS: &str = ".sandhill/pipeline/progress.tsv";
 const WORK: &str = ".sandhill/pipeline/approved.json";
@@ -60,6 +69,8 @@ pub(crate) struct Pin {
     pub plugins: Vec<String>,
     pub star_version: String,
     pub salmon_version: String,
+    #[serde(default)]
+    pub bwa_version: String,
     pub images: Vec<PinnedImage>,
 }
 
@@ -68,6 +79,8 @@ pub(crate) struct PinnedImage {
     pub steps: Vec<String>,
     pub tools: Vec<String>,
     pub singularity: String,
+    #[serde(default)]
+    pub apptainer: Option<String>,
     pub bytes: u64,
 }
 
@@ -75,6 +88,52 @@ pub(crate) static PIN: LazyLock<Pin> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../../../assets/quick/nf-core-rnaseq.json"))
         .expect("the shipped nf-core/rnaseq pin")
 });
+
+pub(crate) static ATAC_PIN: LazyLock<Pin> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../../assets/quick/nf-core-atacseq.json"
+    ))
+    .expect("the shipped nf-core/atacseq pin")
+});
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Assay {
+    Rna,
+    Atac,
+}
+
+impl Assay {
+    fn pin(self) -> &'static Pin {
+        match self {
+            Self::Rna => &PIN,
+            Self::Atac => &ATAC_PIN,
+        }
+    }
+
+    fn counts(self) -> &'static str {
+        match self {
+            Self::Rna => sandhill_proto::PIPELINE_COUNTS,
+            Self::Atac => sandhill_proto::ATAC_COUNTS,
+        }
+    }
+
+    fn multiqc(self) -> &'static str {
+        match self {
+            Self::Rna => sandhill_proto::PIPELINE_MULTIQC,
+            Self::Atac => sandhill_proto::ATAC_MULTIQC,
+        }
+    }
+}
+
+impl PinnedImage {
+    fn uri(&self, container: sandhill_proto::PipelineContainerKind) -> &str {
+        if container == sandhill_proto::PipelineContainerKind::Apptainer {
+            self.apptainer.as_deref().unwrap_or(&self.singularity)
+        } else {
+            &self.singularity
+        }
+    }
+}
 
 impl Pin {
     /// `nf-core/rnaseq 3.28.0`.
@@ -97,6 +156,8 @@ pub(crate) struct SheetSample {
     /// One `[read 1, read 2]` per lane; read 2 is empty for single-end.
     pub lanes: Vec<[String; 2]>,
     pub bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atac: Option<AtacSample>,
 }
 
 /// How this run gets its STAR index.
@@ -122,6 +183,66 @@ pub(crate) struct Work {
     pub star: StarUse,
     #[serde(default)]
     pub leave_out: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub skip_group_tracks: bool,
+}
+
+impl Work {
+    fn assay(&self) -> Assay {
+        if self.plan.atac.is_some() {
+            Assay::Atac
+        } else {
+            Assay::Rna
+        }
+    }
+
+    fn active_samples(&self) -> Vec<SheetSample> {
+        let mut kept: Vec<_> = self
+            .samples
+            .iter()
+            .filter(|sample| !self.leave_out.contains_key(&sample.name))
+            .cloned()
+            .collect();
+        if self.assay() == Assay::Atac && !self.leave_out.is_empty() {
+            let mut groups = BTreeMap::<String, Vec<&mut AtacSample>>::new();
+            for row in kept.iter_mut().filter_map(|sample| sample.atac.as_mut()) {
+                groups
+                    .entry(row.pipeline_group.clone())
+                    .or_default()
+                    .push(row);
+            }
+            for rows in groups.values_mut() {
+                rows.sort_by_key(|row| row.assignment.replicate);
+                for (i, row) in rows.iter_mut().enumerate() {
+                    row.pipeline_replicate = i as u32 + 1;
+                }
+            }
+        }
+        kept
+    }
+
+    fn sample_for_tag<'a>(
+        &'a self,
+        tag: &str,
+        active: &'a [SheetSample],
+        names: &'a [String],
+    ) -> Option<&'a str> {
+        if self.assay() == Assay::Rna {
+            return sample_of(tag, names);
+        }
+        let tag = tag.trim();
+        let stem = tag
+            .rsplit_once("_T")
+            .filter(|(_, n)| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            .map_or(tag, |(id, _)| id);
+        active.iter().find_map(|sample| {
+            sample
+                .atac
+                .as_ref()
+                .filter(|row| row.pipeline_sample() == stem)
+                .map(|_| sample.name.as_str())
+        })
+    }
 }
 
 pub(crate) fn has_work(project: &Path) -> bool {
@@ -181,6 +302,26 @@ pub(crate) fn sheet_samples(
         .map(|input| (input.file.as_str(), input.bytes.unwrap_or(0)))
         .collect();
     let mut rows = Vec::new();
+    let empty = Vec::new();
+    let mut atac = if analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq {
+        let reads = analysis
+            .reads
+            .as_ref()
+            .context("Choose FASTQ files in Your reads.")?;
+        super::atac_samples::confirmed(
+            &reads.selection.samples,
+            &reads
+                .atac
+                .as_deref()
+                .context("Confirm groups and replicates in Your reads.")?
+                .assignments,
+        )?
+    } else {
+        empty
+    }
+    .into_iter()
+    .map(|row| (row.assignment.sample.clone(), row))
+    .collect::<BTreeMap<_, _>>();
     for sample in samples(project, analysis)? {
         if leave_out.contains_key(&sample.name) {
             continue;
@@ -205,6 +346,7 @@ pub(crate) fn sheet_samples(
         }
         rows.push(SheetSample {
             paired: lanes.first().is_some_and(|lane| !lane[1].is_empty()),
+            atac: atac.remove(&sample.name),
             name: sample.name,
             lanes,
             bytes: size,

@@ -56,3 +56,10 @@ are in `look.md`.
   (GPL-2.0-or-later WITH Classpath-exception-2.0) into sandhill-nextflow.
   Nextflow fetches nf-core/rnaseq 3.28.0 (MIT) and the tools' images
   nf-core names, at the person's request; Sandhill ships none of them.
+- Bulk ATAC-seq (Juanjose, 2026-11-29) uses nf-core/atacseq (MIT), fetched
+  by Nextflow with the tools' images after review. Sandhill ships two human
+  reference files from ENCODE (GRCh38 problem regions and gene starts) and
+  the excluderanges GRCm39 problem regions (CC BY 4.0), converted to BED.
+  Their credits, sources, checksums and the conversion are in
+  `crates/daemon/assets/quick/atac/NOTICE`, carried with the reference
+  files and in the app's licence folder.

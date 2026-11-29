@@ -129,6 +129,8 @@ impl GuidedAnalysis {
 pub enum GuidedKind {
     /// Bulk RNA-seq from counts or FASTQ files.
     BulkRnaseq,
+    /// Bulk ATAC-seq from FASTQ on a connected server.
+    BulkAtacseq,
     /// Single-cell RNA-seq with Seurat from Cell Ranger output (phase 3,
     /// Juanjose, 2026-11-21; `docs/design/guided-analysis-plan.md`, section 4).
     SingleCell,
@@ -273,6 +275,11 @@ impl GuidedKind {
                 GuidedStepId::Pathways,
                 GuidedStepId::Report,
             ],
+            Self::BulkAtacseq => &[
+                GuidedStepId::Reads,
+                GuidedStepId::FindPeaks,
+                GuidedStepId::ReadQuality,
+            ],
             Self::SingleCell => &[
                 GuidedStepId::Samples,
                 GuidedStepId::Quality,
@@ -289,6 +296,7 @@ impl GuidedKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::BulkRnaseq => "Bulk RNA-seq",
+            Self::BulkAtacseq => "Bulk ATAC-seq",
             Self::SingleCell => "Single-cell RNA-seq",
         }
     }
@@ -426,6 +434,7 @@ impl GuidedMissingInput {
 pub enum GuidedStepId {
     Reads,
     CountReads,
+    FindPeaks,
     ReadQuality,
     /// Which samples belong to which group, and batches.
     Samples,
@@ -458,6 +467,7 @@ impl GuidedStepId {
         match self {
             Self::Reads => "Your reads",
             Self::CountReads => "Count the reads",
+            Self::FindPeaks => "Find the peaks",
             Self::ReadQuality => "Read quality",
             Self::Samples => "Your samples",
             Self::Quality => "Quality check",

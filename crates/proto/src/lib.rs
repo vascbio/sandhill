@@ -7,6 +7,7 @@
 //! the client subscribed to. The same stream works over a Unix socket or over
 //! `ssh host sandhilld attach`.
 
+mod atac;
 mod bounded;
 pub mod client;
 mod connectors;
@@ -28,6 +29,7 @@ mod tables;
 mod terminals;
 mod usage;
 
+pub use atac::*;
 pub use connectors::*;
 pub use files::*;
 pub use geo::*;
@@ -1241,6 +1243,29 @@ pub enum Call {
         project: String,
         selection: ReadsSelection,
     },
+    /// Groups and replicate numbers guessed for the sample table. The
+    /// caller shows and confirms these before creating the analysis.
+    SuggestAtacGroups {
+        samples: Vec<ReadsSample>,
+        sample_sheet: Option<String>,
+    },
+    /// Reads an ATAC or conditions sheet; nf-core's sample column is a group.
+    ReadAtacSheet {
+        path: String,
+    },
+    /// Makes and trusts an ATAC analysis with its confirmed read groups.
+    CreateAtacReads {
+        parent: String,
+        name: String,
+        selection: ReadsSelection,
+        assignments: Vec<AtacAssignment>,
+    },
+    /// Saves the ATAC sample table and its confirmed groups before starting.
+    SaveAtacReads {
+        project: String,
+        selection: ReadsSelection,
+        assignments: Vec<AtacAssignment>,
+    },
     /// Reviews the exact work before network access or installation. Returns [ReadsPlan].
     PlanReads {
         project: String,
@@ -1333,6 +1358,10 @@ pub enum Call {
     ContinuePipeline {
         project: String,
     },
+    /// Continue a stopped ATAC run with merged-group coverage tracks off.
+    ContinuePipelineWithoutGroupTracks {
+        project: String,
+    },
     /// Returns [PipelineRunState] from disk and the current job, if any.
     PipelineState {
         project: String,
@@ -1361,6 +1390,10 @@ pub enum Call {
     },
     /// Returns [Option<ReadsQuality>] for the full pipeline's counts.
     PipelineQuality {
+        project: String,
+    },
+    /// Returns [Option<AtacQuality>] for the ATAC pipeline.
+    AtacQuality {
         project: String,
     },
     /// Use These Counts: the way's finished table becomes the analysis's

@@ -85,6 +85,10 @@ fn trimmed(project: &Path, sample: &str, paired: bool) -> Option<(u64, u64)> {
         format!("{sample}.fastq.gz_trimming_report.txt")
     };
     let text = read(&results(project).join("trimgalore").join(name))?;
+    trimmed_report(&text)
+}
+
+pub(super) fn trimmed_report(text: &str) -> Option<(u64, u64)> {
     let mut total = None;
     let mut removed = 0_u64;
     for line in text.lines() {

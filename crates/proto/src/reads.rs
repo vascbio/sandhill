@@ -246,6 +246,9 @@ pub struct GuidedReads {
     /// The full pipeline's record, once it has run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pipeline: Option<Box<GuidedPipeline>>,
+    /// Confirmed in Your reads before an ATAC pipeline starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub atac: Option<Box<crate::AtacReadGroups>>,
     /// With both counts: the report adds a paragraph on their comparison
     /// (the tick at the end of Read quality's comparison).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

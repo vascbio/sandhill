@@ -212,7 +212,10 @@ impl Workbench {
         let typed = self.guide.reads_cores.get_untracked();
         let cores = typed.trim().parse::<u32>().ok();
         self.pipeline_update(|g| {
-            g.options = PipelineOptions { cores };
+            g.options = PipelineOptions {
+                cores,
+                ..PipelineOptions::default()
+            };
             g.choices = false;
         });
         self.pipeline_plan();

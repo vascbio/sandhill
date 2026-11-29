@@ -1,5 +1,5 @@
 #!/bin/bash
-# A stand-in for Nextflow running nf-core/rnaseq, for Sandhill's checks. It
+# A stand-in for Nextflow running nf-core/rnaseq and nf-core/atacseq. It
 # plays back a run from a list of steps: Nextflow's plain log lines, its
 # trace rows (Sandhill's columns, as numbers) and nf-core's output files,
 # made by hand from nf-core's documented outputs until a real run exists.
@@ -16,8 +16,10 @@ set -u
 work=""
 resume=no
 outdir=""
+pipeline=rnaseq
 while [ $# -gt 0 ]; do
   case "$1" in
+    nf-core/atacseq) pipeline=atacseq ;;
     -w) work="$2"; shift ;;
     -resume) resume=yes ;;
     -params-file)
@@ -41,7 +43,11 @@ trap 'stopped 129' HUP
 trap 'stopped 143' TERM
 
 echo "N E X T F L O W  ~  version 26.10.7"
-echo "Launching \`https://github.com/nf-core/rnaseq\` [stand_in] DSL2 - revision: f24c6c0e94 [3.28.0]"
+if [ "$pipeline" = atacseq ]; then
+  echo "Launching \`https://github.com/nf-core/atacseq\` [stand_in] DSL2 - revision: 73155d2b59 [2.2.0dev]"
+else
+  echo "Launching \`https://github.com/nf-core/rnaseq\` [stand_in] DSL2 - revision: f24c6c0e94 [3.28.0]"
+fi
 trace="$outdir/pipeline_info/execution_trace_$(date +%Y-%m-%d_%H-%M-%S)_$$.txt"
 printf 'task_id\thash\tnative_id\tprocess\ttag\tname\tstatus\texit\tattempt\tsubmit\tstart\tcomplete\tduration\trealtime\tcpus\tmemory\tpeak_rss\tworkdir\n' > "$trace"
 task=0
@@ -77,6 +83,10 @@ while IFS=$'\t' read -r hash process tag status code attempt seconds outputs; do
   if [ "$resume" = yes ] && grep -qx "$hash" "$done_file"; then
     echo "[$hash] Cached process > $(label "$process" "$tag")"
     row "$hash" "$process" "$tag" CACHED 0 "$attempt" "$dir"
+    if [ "$pipeline" = atacseq ] && [ "$outputs" != "-" ]; then
+      copy_template "$templates/$outputs" "$tag"
+      copy_template "$templates/$outputs@$tag" "$tag"
+    fi
     continue
   fi
   echo "[$hash] Submitted process > $(label "$process" "$tag")"
@@ -100,6 +110,8 @@ while IFS=$'\t' read -r hash process tag status code attempt seconds outputs; do
         # fq 0.12.0's words for a compressed file that ends early.
         printf 'Error: I/O error\n\nCaused by:\n    corrupt deflate stream\n' > "$dir/.command.err"
         cp "$dir/.command.err" "$dir/.command.log"
+      elif [ "${process##*:}" = MACS3_CALLPEAK ]; then
+        echo "No peaks were found" > "$dir/.command.log"
       else
         echo "ERROR: the file check found a truncated record" > "$dir/.command.log"
       fi
@@ -119,6 +131,10 @@ while IFS=$'\t' read -r hash process tag status code attempt seconds outputs; do
       if [ "$step" = STAR_GENOMEGENERATE ]; then
         mkdir -p "$dir/star"
         cp -R "$outdir/genome/index/star/." "$dir/star/"
+      fi
+      if [ "$step" = BWA_INDEX ]; then
+        mkdir -p "$dir/bwa"
+        cp -R "$outdir/genome/index/bwa/." "$dir/bwa/"
       fi
       row "$hash" "$process" "$tag" COMPLETED 0 "$attempt" "$dir"
       echo "$hash" >> "$done_file"

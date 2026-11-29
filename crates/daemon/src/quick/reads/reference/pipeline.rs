@@ -16,6 +16,7 @@ use super::Update;
 
 /// A kept STAR index's receipt, in its folder.
 pub(in crate::quick::reads) const STAR_RECEIPT: &str = "star.json";
+pub(in crate::quick::reads) const BWA_RECEIPT: &str = "bwa.json";
 
 /// The release's files the pipeline aligns with.
 #[derive(Debug, Clone)]
@@ -175,13 +176,16 @@ pub(in crate::quick::reads) fn has_index(release: &Path) -> bool {
     fs::read_dir(release).is_ok_and(|entries| {
         entries.flatten().any(|entry| {
             let path = entry.path();
-            super::receipt(&path).is_ok() || is_star(&path)
+            super::receipt(&path).is_ok() || is_aligner(&path)
         })
     })
 }
 
-pub(in crate::quick::reads) fn is_star(path: &Path) -> bool {
-    path.symlink_metadata().is_ok_and(|meta| meta.is_dir()) && path.join(STAR_RECEIPT).is_file()
+pub(in crate::quick::reads) fn is_aligner(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|meta| meta.is_dir())
+        && [STAR_RECEIPT, BWA_RECEIPT]
+            .iter()
+            .any(|file| path.join(file).is_file())
 }
 
 pub(in crate::quick::reads) fn managed(release: &Path) -> bool {

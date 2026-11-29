@@ -102,6 +102,7 @@ pub(crate) fn hand_over(
             star_built_here: work.star == super::StarUse::Build,
             counts: Some(PIPELINE_COUNTS.into()),
             samples: samples.clone(),
+            atac: None,
         }));
         Ok(())
     })?;

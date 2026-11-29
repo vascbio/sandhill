@@ -371,6 +371,12 @@ differs, this wins.
   its row and refused while a run holds it; Recent says "Full pipeline:
   4 of 12 samples", "Counts ready" or "Stopped: no space left"; the
   macOS notification names the analysis and the server.
+  Bulk ATAC-seq starts from FASTQ on the connected server holding the
+  reads (Juanjose, 2026-11-29, [ATAC-seq plan](../design/atacseq-plan.md)).
+  Your reads confirms the groups and replicates before Find the peaks.
+  The first phase then opens Read quality with MultiQC and ataqv for the
+  Viewer. The run resumes with Continue Finding Peaks. The screens get
+  their own design and approval after the background program.
   Both counts (built 2026-11-28, phase 4b of the plan): Read quality ends
   with "Both counts, side by side": two cards with Use These Counts, per
   sample, per gene with the figure and the genes that differ most, the

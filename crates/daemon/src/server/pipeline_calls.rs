@@ -126,6 +126,26 @@ impl Daemon {
         self.launch_pipeline(project, true).await
     }
 
+    pub(super) async fn continue_pipeline_without_group_tracks(
+        &self,
+        project: String,
+    ) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "continue finding peaks without group tracks")
+            .await?;
+        let _gate = self.reads_gate.lock().await;
+        let state = self.pipeline_state_at(&project).await?;
+        if !state.can_continue {
+            bail!("There is no stopped ATAC-seq run to continue.");
+        }
+        blocking({
+            let project = project.clone();
+            move || run::skip_group_tracks(&project)
+        })
+        .await?;
+        self.launch_pipeline(project, true).await
+    }
+
     async fn launch_pipeline(&self, project: PathBuf, resume: bool) -> Result<Value> {
         let executable = self.options.executable.clone();
         let record = self.install_record();
@@ -318,6 +338,18 @@ impl Daemon {
         blocking(move || Ok(serde_json::to_value(pipeline::quality::saved(&project))?)).await
     }
 
+    pub(super) async fn atac_quality(&self, project: String) -> Result<Value> {
+        let project = self
+            .reads_project(&project, "read the ATAC-seq quality measurements")
+            .await?;
+        blocking(move || {
+            Ok(serde_json::to_value(pipeline::atac_quality::saved(
+                &project,
+            ))?)
+        })
+        .await
+    }
+
     pub(super) async fn pipeline_work_folder(&self) -> Result<Value> {
         let record = self.install_record();
         blocking(move || Ok(serde_json::to_value(outputs::work_folders(&record)?)?)).await
@@ -500,7 +532,9 @@ impl Daemon {
 }
 
 pub(super) fn pipeline_job(job: &TerminalInfo) -> bool {
-    job.kind == TERMINAL_JOB && job.title == pipeline::TITLE && job.job.is_none()
+    job.kind == TERMINAL_JOB
+        && matches!(job.title.as_str(), pipeline::TITLE | pipeline::ATAC_TITLE)
+        && job.job.is_none()
 }
 
 fn uses_pipeline_tools(job: &TerminalInfo) -> bool {
