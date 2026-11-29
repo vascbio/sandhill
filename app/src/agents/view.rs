@@ -121,7 +121,7 @@ fn header(wb: &Workbench) -> AnyElement {
         // The conversation's row under the AI tab, as drawn: its name, then
         // its buttons (Juanjose's design for the window, 2026-11-28).
         let mut strip = crate::window::pane_head_row()
-            .bg(look::bar_bg(false))
+            .bg(look::bar_bg(true))
             .child(
                 widgets::line(title)
                     .text_size(move || px(look::label()))

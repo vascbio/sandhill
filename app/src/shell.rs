@@ -668,7 +668,7 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
         .relative()
         .flex_shrink_0()
         .child(
-            look::capsule(look::control_card())
+            look::capsule(look::title_capsule())
                 .element_ref(&anchor)
                 .max_w(px(180.0))
                 .px(px(look::GAP_8))
@@ -828,7 +828,7 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
         .child(picture_el);
     // Named, so the close circle (a group of its own, for its cross)
     // still shows under the pointer anywhere on the capsule.
-    let mut pill = look::capsule(look::control_card())
+    let mut pill = look::capsule(look::title_capsule())
         .group_named("capsule")
         .flex_none()
         .gap(px(look::GAP_2))

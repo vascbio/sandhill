@@ -780,6 +780,7 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
         let (show, close) = (wb.clone(), wb.clone());
         let t = if picked {
             look::tab_with_icon(&title, on, Some(lead))
+                .h(move || px(look::title_tab_h()))
                 .pr(px(3.0))
                 .child(
                     view()

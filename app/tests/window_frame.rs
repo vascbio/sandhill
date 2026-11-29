@@ -166,6 +166,8 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // As much room above them as below (after stage 1: "move all elements
     // on title bar down to keep up/down pading same hight").
     assert_eq!(capsule.origin.y.0, 8.0, "{capsule:?}");
+    // The capsules a fifth taller than a control (after stage 2).
+    assert_eq!(capsule.size.height.0, 30.0, "{capsule:?}");
 
     // The icon tabs: a row 34 high at the default size, the tabs 32 by 26,
     // in the drawn order, the AI first on the right.
@@ -254,8 +256,9 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         (tabs.origin.y.0, tabs.size.height.0),
         "{jump:?} {tabs:?}"
     );
-    app.wait_for_within("id:jump-folder-scripts >> text:scripts", long)
-        .unwrap();
+    // No path: the file's own name starts the bar (Juanjose after stage 2:
+    // "do not show file path.").
+    assert!(!app.screen().matches("id:jump-bar >> text:scripts").unwrap());
     app.wait_for_within("id:run-line >> text:Run", long)
         .unwrap();
     app.wait_for_within("id:kernel-picker", long).unwrap();
@@ -273,28 +276,26 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.press("id:jump-file").unwrap();
     app.wait_for_gone("id:outline-popup", long).unwrap();
 
-    // Short of room (the middle about 490 points, as at two thirds of a
-    // 13- or 14-inch screen) the bar folds: history, the outline and wrap
-    // under ⋯, Save to its icon.
+    // Short of room (the middle about 460 points) the bar folds: history,
+    // the outline and wrap under ⋯, Save to its icon.
     app.drag(
         "label:Left panes' width",
-        point(px(360.0), px(0.0)),
+        point(px(390.0), px(0.0)),
         nsh_testing::DragOptions::default(),
     )
     .unwrap();
-    app.wait_until("the middle about 490 wide", long, |s| {
+    app.wait_until("the middle about 460 wide", long, |s| {
         s.layout("id:jump-bar")
             .ok()
             .flatten()
-            .is_some_and(|n| n.bounds.size.width.0 < 500.0)
+            .is_some_and(|n| n.bounds.size.width.0 < 470.0)
     })
     .unwrap();
     app.wait_for_within("id:jump-more", long).unwrap();
     app.wait_for_gone("id:jump-history", long).unwrap();
     app.wait_for_gone("id:save >> text:Save", long).unwrap();
     app.wait_for_within("id:save", long).unwrap();
-    // A notebook's bar needs more: its folder folds into "…" too, Run All
-    // and its kernel keep their places.
+    // A notebook's bar: its own name, Run All and its kernel, no folder.
     app.press("text:notebooks").unwrap();
     app.wait_for_within("text:01_pbmc3k.ipynb", long).unwrap();
     app.press("text:01_pbmc3k.ipynb").unwrap();
@@ -302,8 +303,11 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         .unwrap();
     app.wait_for_within("id:run-all >> text:Run All", long)
         .unwrap();
-    app.wait_for_within("id:jump-folders", long).unwrap();
-    assert!(!app.screen().matches("id:jump-folder-notebooks").unwrap());
+    assert!(
+        !app.screen()
+            .matches("id:jump-bar >> text:notebooks")
+            .unwrap()
+    );
 
     // The Console's fold button folds it to its header, kept with the
     // project's panes.

@@ -230,7 +230,7 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
         let on = picked && wb.guide_active();
         let lead = icon("skill", look::icon, if on { p.text } else { p.muted }).into_element();
         let t = if picked {
-            look::tab_with_icon("Guide", on, Some(lead))
+            look::tab_with_icon("Guide", on, Some(lead)).h(move || px(look::title_tab_h()))
         } else {
             view().flex_row().items_center().px(px(5.0)).child(lead)
         };

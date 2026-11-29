@@ -1,17 +1,17 @@
-//! The editor's jump bar (Juanjose's design for the window, 2026-11-28,
+//! The editor's bar (Juanjose's design for the window, 2026-11-28,
 //! `docs/design/xcode-layout-plan.md`, question 325): one bar over the open
 //! file, as high as the side columns' icon tabs, so the panes' first rows
 //! line up.
 //!
-//! At its left, the file's path below the project: its folders by name,
-//! then the file with its icon, whose chevron lists its cells, headings or
-//! functions (the outline). At its right, Run (Run All for a notebook), the
-//! kernel picker and Save, then file history, the outline and wrap. Short of
+//! At its left, the file's own name with its icon, whose chevron lists its
+//! cells, headings or functions (the outline); no path (Juanjose after
+//! stage 2: "do not show file path."). At its right, Run (Run All for a
+//! notebook), the kernel picker and Save, the file's length (always, as the
+//! settled rule has it), then file history, the outline and wrap. Short of
 //! room it folds, in this order ([`fold`]): file history, the outline and
-//! wrap go under ⋯; Save shows as its icon; the folders fold into "…",
-//! which lists them when clicked. What the drawings have no place for (a
-//! notebook's AI questions and Suggest, a script's Run as job) waits under
-//! ⋯ too.
+//! wrap go under ⋯; Save shows as its icon; then the file's name gives way.
+//! What the drawings have no place for (a notebook's AI questions and
+//! Suggest, a script's Run as job) waits under ⋯ too.
 
 use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
@@ -25,7 +25,7 @@ use crate::workbench::Workbench;
 /// The bar's room at its left and right.
 const PAD_LEFT: f32 = 12.0;
 const PAD_RIGHT: f32 = 6.0;
-/// The least space kept between the path and what follows it.
+/// The least space kept between the file's name and what follows it.
 const SPACE: f32 = 12.0;
 
 /// How far the bar has folded, short of room; each step keeps the ones
@@ -36,26 +36,23 @@ pub enum Fold {
     None,
     /// File history, the outline and wrap are under ⋯.
     Tools,
-    /// Save shows as its icon.
+    /// Save shows as its icon; past this, the file's name gives way.
     SaveIcon,
-    /// The folders are folded into "…".
-    Folders,
 }
 
 /// What the bar's parts need, in points, each with the space after it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Needs {
-    /// The whole path: the folders, then the file.
-    pub path: f32,
-    /// "…", then the file.
-    pub folded_path: f32,
-    /// What never folds: Run (or the file's own actions) and the kernel.
+    /// The file: its icon, its name and its chevron.
+    pub file: f32,
+    /// What never folds: Run (or the file's own actions), the kernel and
+    /// the file's length.
     pub actions: f32,
     /// Save with its name; 0 for a file with nothing to save.
     pub save: f32,
     /// Save as its icon.
     pub save_icon: f32,
-    /// The file's size, file history, the outline and wrap; 0 for none.
+    /// File history, the outline and wrap; 0 for none.
     pub tools: f32,
     /// ⋯.
     pub more: f32,
@@ -67,11 +64,11 @@ pub struct Needs {
 /// that fits, else the last, where the file's name gives way.
 pub fn fold(width: f32, needs: &Needs) -> Fold {
     let n = needs;
-    let fits = |path: f32, save: f32, tail: f32| {
-        PAD_LEFT + PAD_RIGHT + SPACE + path + n.actions + save + tail <= width
+    let fits = |save: f32, tail: f32| {
+        PAD_LEFT + PAD_RIGHT + SPACE + n.file + n.actions + save + tail <= width
     };
     let extras = if n.extras { n.more } else { 0.0 };
-    if fits(n.path, n.save, n.tools + extras) {
+    if fits(n.save, n.tools + extras) {
         return Fold::None;
     }
     // Once the tools are under ⋯, it shows.
@@ -80,13 +77,10 @@ pub fn fold(width: f32, needs: &Needs) -> Fold {
     } else {
         0.0
     };
-    let save_icon = if n.save > 0.0 { n.save_icon } else { 0.0 };
-    if fits(n.path, n.save, more) {
+    if fits(n.save, more) {
         Fold::Tools
-    } else if fits(n.path, save_icon, more) {
-        Fold::SaveIcon
     } else {
-        Fold::Folders
+        Fold::SaveIcon
     }
 }
 
@@ -106,10 +100,6 @@ struct Parts {
     kind: Kind,
     /// The file as the project knows it (or its full path, outside it).
     rel: String,
-    /// The folders shown before it, each with its path from the project.
-    folders: Vec<(String, String)>,
-    /// Outside the project: the folders are always "…".
-    outside: bool,
     /// A script's language, when it runs line by line.
     script: Option<String>,
     markdown: bool,
@@ -122,20 +112,6 @@ struct Parts {
 
 fn parts(wb: &Workbench, kind: Kind) -> Parts {
     let rel = wb.open_file.get_untracked().unwrap_or_default();
-    let outside = rel.starts_with('/');
-    let mut folders = Vec::new();
-    if !outside {
-        let mut at = String::new();
-        let names: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
-        for name in names.iter().take(names.len().saturating_sub(1)) {
-            at = if at.is_empty() {
-                (*name).to_string()
-            } else {
-                format!("{at}/{name}")
-            };
-            folders.push(((*name).to_string(), at.clone()));
-        }
-    }
     let document = kind == Kind::Document;
     let colouring = if document {
         wb.notebook.with_untracked(|n| {
@@ -167,8 +143,6 @@ fn parts(wb: &Workbench, kind: Kind) -> Parts {
     Parts {
         kind,
         rel,
-        folders,
-        outside,
         script: document.then(|| viewers::script_language(wb)).flatten(),
         markdown: document && viewers::markdown_switch(wb).is_some(),
         colouring,
@@ -213,23 +187,19 @@ fn bar_button_width(symbol: bool, label: &str) -> f32 {
     2.0 * look::TAB_PAD + icon + gap + label
 }
 
-/// What `parts` need, with the kernel picker showing `kernel`.
-fn needs(parts: &Parts, kernel: &str) -> Needs {
+/// What `parts` need, with the kernel picker showing `kernel` and the
+/// file's length reading `length`.
+fn needs(parts: &Parts, kernel: &str, length: &str) -> Needs {
     let gap = look::GAP_4;
     let chevron = look::icon_small();
     let label = look::label();
-    let file = chevron + look::icon_gap() + words(parts.file_name(), label) + gap + chevron;
-    let folder = |name: &str| words(name, label) + gap + chevron + gap;
-    let path = if parts.outside && !parts.rel.is_empty() {
-        folder("…") + file
-    } else {
-        parts.folders.iter().map(|(n, _)| folder(n)).sum::<f32>() + file
-    };
-    let folded_path = if parts.folders.is_empty() && !parts.outside {
-        file
-    } else {
-        folder("…") + file
-    };
+    let file = 2.0 * look::GAP_2
+        + chevron
+        + look::icon_gap()
+        + words(parts.file_name(), label)
+        + look::icon_gap()
+        + chevron
+        + gap;
     let kernel_picker =
         6.0 + look::icon() + gap + words(kernel, label) + gap + 7.0 + gap + chevron + 8.0 + gap;
     let mut actions = 0.0;
@@ -245,29 +215,26 @@ fn needs(parts: &Parts, kernel: &str) -> Needs {
             if let Some(colouring) = &parts.colouring {
                 actions += bar_button_width(false, colouring) + gap + chevron + gap;
             }
+            if !length.is_empty() {
+                actions += words(length, look::small()) + gap;
+            }
         }
         _ => {}
     }
     let button = look::tab_track() + gap;
     let (save, save_icon, tools) = if parts.editable() {
-        let size = if parts.kind == Kind::Document {
-            words("30,001 ln", look::small()) + gap
-        } else {
-            0.0
-        };
         let divider = 1.0 + 2.0 * 3.0 + gap;
         let wrap = if parts.wrap.is_some() { button } else { 0.0 };
         (
             bar_button_width(true, "Save") + gap,
             button,
-            size + divider + 2.0 * button + wrap,
+            divider + 2.0 * button + wrap,
         )
     } else {
         (0.0, 0.0, 0.0)
     };
     Needs {
-        path,
-        folded_path,
+        file,
         actions,
         save,
         save_icon,
@@ -302,6 +269,8 @@ pub fn bar(wb: &Workbench) -> View {
     });
     let kernel_wb = wb.clone();
     let kernel = computed(move || crate::cells::kernel_label(&kernel_wb));
+    let length_wb = wb.clone();
+    let length = computed(move || crate::editor::outline::length(&length_wb).unwrap_or_default());
     let width = signal(0.0_f32);
     let folded = computed(move || {
         let width = width.get();
@@ -312,7 +281,7 @@ pub fn bar(wb: &Workbench) -> View {
         if matches!(parts.kind, Kind::Preview | Kind::H5ad | Kind::None) {
             return Fold::None;
         }
-        fold(width, &needs(&parts, &kernel.get()))
+        fold(width, &needs(&parts, &kernel.get(), &length.get()))
     });
     // The outline's list opens under the file's name, from its chevron, the
     // outline button or ⋯.
@@ -356,7 +325,7 @@ fn contents(wb: &Workbench, parts: &Parts, folded: Fold, file_anchor: ElementRef
         .flex_row()
         .items_center()
         .gap(px(look::GAP_4))
-        .child(path(wb, parts, folded >= Fold::Folders, file_anchor))
+        .child(file(wb, parts, file_anchor))
         .child(view().flex_1().min_w(px(SPACE)));
     match parts.kind {
         Kind::Preview => {
@@ -394,9 +363,13 @@ fn contents(wb: &Workbench, parts: &Parts, folded: Fold, file_anchor: ElementRef
     } else {
         viewers::save_button(dirty, move || save.save())
     });
+    // The file's length always shows, at the right before the outline
+    // (editor-and-kernels.md; Juanjose after stage 2).
+    if parts.kind == Kind::Document {
+        row = row.child(crate::editor::outline::size_label(wb));
+    }
     if folded == Fold::None {
         row = row
-            .child((parts.kind == Kind::Document).then(|| crate::editor::outline::size_label(wb)))
             .child(look::capsule_divider())
             .child(history_button(wb, &parts.rel))
             .child(crate::editor::outline::button(wb))
@@ -408,120 +381,39 @@ fn contents(wb: &Workbench, parts: &Parts, folded: Fold, file_anchor: ElementRef
     row.into_element()
 }
 
-/// The path below the project: its folders by name (a click shows one in
-/// Files), or "…" for them, then the file with its icon and a chevron that
-/// opens its outline.
-fn path(wb: &Workbench, parts: &Parts, fold_folders: bool, file_anchor: ElementRef) -> View {
+/// The file: its icon, its own name (it gives way when the bar is short)
+/// and a chevron; a press opens its outline.
+fn file(wb: &Workbench, parts: &Parts, file_anchor: ElementRef) -> View {
     let p = palette();
-    let mut row = view()
+    let toggle = wb.clone();
+    view()
         .flex_row()
         .items_center()
         .flex_shrink(1.0)
         .min_w(px(0.0))
-        .gap(px(look::GAP_4))
-        .test_id("jump-path");
-    let separator = || icon("chevron.right", look::icon_small, p.faint);
-    if parts.outside || (fold_folders && !parts.folders.is_empty()) {
-        let (menu_wb, folders, rel) = (wb.clone(), parts.folders.clone(), parts.rel.clone());
-        row = row
-            .child(
-                segment("…")
-                    .test_id("jump-folders")
-                    .on_press(move || folders_menu(&menu_wb, &folders, &rel)),
-            )
-            .child(separator());
-    } else {
-        for (name, at) in &parts.folders {
-            let (reveal_wb, at) = (wb.clone(), at.clone());
-            row = row
-                .child(
-                    segment(name)
-                        .flex_shrink(1.0)
-                        .min_w(px(0.0))
-                        .test_id(&format!("jump-folder-{at}"))
-                        .on_press(move || reveal_folder(&reveal_wb, &at)),
-                )
-                .child(separator());
-        }
-    }
-    let toggle = wb.clone();
-    row.child(
-        view()
-            .flex_row()
-            .items_center()
-            .flex_shrink(1.0)
-            .min_w(px(0.0))
-            .gap(move || px(look::icon_gap()))
-            .px(px(look::GAP_2))
-            .h(move || px(look::control_row()))
-            .rounded(px(look::CONTROL_RADIUS))
-            .cursor_pointer()
-            .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-            .element_ref(&file_anchor)
-            .test_id("jump-file")
-            .tooltip(look::tip(&parts.rel))
-            .on_press(move || crate::editor::outline::toggle(&toggle))
-            .child(picture(
-                &crate::icons::file_icon(&parts.rel),
-                look::icon_small,
-            ))
-            .child(
-                text(parts.file_name().to_string())
-                    .text_size(move || px(look::label()))
-                    .text_color(p.text)
-                    .number_of_lines(1)
-                    .text_overflow(nsh_core::EllipsizeMode::Tail)
-                    .min_w(px(0.0)),
-            )
-            .child(icon("chevron.down", look::icon_small, p.muted)),
-    )
-}
-
-/// A folder's name in the path, muted, a press away.
-fn segment(name: &str) -> View {
-    let p = palette();
-    view()
-        .flex_row()
-        .items_center()
-        .h(move || px(look::control_row()))
+        .gap(move || px(look::icon_gap()))
         .px(px(look::GAP_2))
+        .h(move || px(look::control_row()))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .element_ref(&file_anchor)
+        .test_id("jump-file")
+        .tooltip(look::tip(&parts.rel))
+        .on_press(move || crate::editor::outline::toggle(&toggle))
+        .child(picture(
+            &crate::icons::file_icon(&parts.rel),
+            look::icon_small,
+        ))
         .child(
-            text(name.to_string())
+            text(parts.file_name().to_string())
                 .text_size(move || px(look::label()))
-                .text_color(p.muted)
+                .text_color(p.text)
                 .number_of_lines(1)
                 .text_overflow(nsh_core::EllipsizeMode::Tail)
                 .min_w(px(0.0)),
         )
-}
-
-/// "…" pressed: the whole path, each folder a press away from Files.
-fn folders_menu(wb: &Workbench, folders: &[(String, String)], rel: &str) {
-    let items: Vec<MenuItem> = if folders.is_empty() {
-        // A file outside the project: its folder, as it is.
-        let parent = rel.rsplit_once('/').map_or(rel, |(parent, _)| parent);
-        vec![MenuItem::new(parent).disabled(true)]
-    } else {
-        folders
-            .iter()
-            .map(|(name, at)| {
-                let (wb, at) = (wb.clone(), at.clone());
-                MenuItem::new(name.clone()).on_select(move || reveal_folder(&wb, &at))
-            })
-            .collect()
-    };
-    drop(popup_menu(items));
-}
-
-/// Shows a folder of the project in Files: its tab picked, the tree open to
-/// it and the folder selected.
-fn reveal_folder(wb: &Workbench, at: &str) {
-    wb.layout.pick(crate::layout::LeftTab::Files);
-    crate::panes::files::open_to(wb, at);
-    wb.files.selected.set(Some((at.to_string(), true)));
+        .child(icon("chevron.down", look::icon_small, p.muted))
 }
 
 /// The file's history, in the editor in place of the file.
@@ -597,17 +489,16 @@ fn more_menu(wb: &Workbench, parts: &Parts, tools: bool) {
 mod tests {
     use super::*;
 
-    /// The drawings' two files at 504 points (two thirds of a 14-inch
-    /// MacBook Pro's middle column), with widths near what the system font
-    /// gives them, and with room at 854.
+    /// The drawings' two files at 504 points (the old opening size's middle
+    /// column), with widths near what the system font gives them, and with
+    /// room at 854.
     fn script() -> Needs {
         Needs {
-            path: 180.0,
-            folded_path: 150.0,
-            actions: 213.0,
+            file: 120.0,
+            actions: 250.0,
             save: 62.0,
             save_icon: 27.0,
-            tools: 118.0,
+            tools: 88.0,
             more: 27.0,
             extras: false,
         }
@@ -615,8 +506,7 @@ mod tests {
 
     fn notebook() -> Needs {
         Needs {
-            path: 215.0,
-            folded_path: 175.0,
+            file: 140.0,
             actions: 221.0,
             save: 62.0,
             save_icon: 27.0,
@@ -633,11 +523,12 @@ mod tests {
     }
 
     #[test]
-    fn at_504_the_script_folds_its_tools_and_save_the_notebook_its_folders_too() {
-        // As drawn: the R script needs the first two steps, the notebook
-        // all three.
-        assert_eq!(fold(504.0, &script()), Fold::SaveIcon);
-        assert_eq!(fold(504.0, &notebook()), Fold::Folders);
+    fn short_of_room_the_tools_fold_then_save_shows_as_its_icon() {
+        // At 504, history, the outline and wrap wait under ⋯.
+        assert_eq!(fold(504.0, &script()), Fold::Tools);
+        assert_eq!(fold(504.0, &notebook()), Fold::Tools);
+        // Narrower, Save shows as its icon and the name gives way.
+        assert_eq!(fold(450.0, &script()), Fold::SaveIcon);
     }
 
     #[test]
@@ -649,11 +540,11 @@ mod tests {
             assert!(now >= last, "{width}: {now:?} after {last:?}");
             last = now;
         }
-        assert_eq!(last, Fold::Folders);
+        assert_eq!(last, Fold::SaveIcon);
     }
 
     #[test]
-    fn a_file_with_nothing_to_fold_goes_straight_to_its_folders() {
+    fn a_file_with_nothing_to_fold_lets_its_name_give_way() {
         let n = Needs {
             save: 0.0,
             save_icon: 0.0,
@@ -661,8 +552,8 @@ mod tests {
             extras: false,
             ..script()
         };
-        // 30 of room, the path and the actions: 423 points.
-        assert_eq!(fold(430.0, &n), Fold::None);
-        assert_eq!(fold(420.0, &n), Fold::Folders);
+        // 30 of room, the file and the actions: 400 points.
+        assert_eq!(fold(400.0, &n), Fold::None);
+        assert_eq!(fold(390.0, &n), Fold::SaveIcon);
     }
 }

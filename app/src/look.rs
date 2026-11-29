@@ -333,9 +333,20 @@ pub const TITLE_BAR: f32 = 31.0;
 /// pading same hight").
 pub const TITLE_PAD: f32 = 8.0;
 /// A project window's title bar, from the window's top to its panes' top
-/// line: the 25-point capsules (at the default size) with `TITLE_PAD` above
+/// line: the 30-point capsules (at the default size) with `TITLE_PAD` above
 /// and below. Larger interface sizes keep them centred in it.
-pub const TITLE_AREA: f32 = 2.0 * TITLE_PAD + 25.0;
+pub const TITLE_AREA: f32 = 2.0 * TITLE_PAD + 30.0;
+/// A project window's title-bar capsules (the device's and the projects'):
+/// a fifth taller than a control, 30 at the default size (Juanjose after
+/// stage 2: "Increase the hight of project capsules 20%, but keep up/down
+/// padding same height").
+pub fn title_capsule() -> f32 {
+    (control_card() * 1.2).round()
+}
+/// The file tabs inside a title-bar capsule, a fifth taller as it is.
+pub fn title_tab_h() -> f32 {
+    (tab_h() * 1.2).round()
+}
 /// Where the title bar's content starts, clear of the traffic lights.
 pub const TITLE_BAR_LEFT: f32 = 78.0;
 /// The side columns' row of icon tabs: 34 at the default size (Juanjose's
@@ -575,9 +586,6 @@ pub struct Palette {
     pub float_edge: AdaptiveColor,
     /// The faint dim behind a card that stops the window.
     pub scrim: AdaptiveColor,
-    /// The Console panel's solid surface under the editor, a step off the
-    /// editor's (Juanjose's design for the window, 2026-11-28).
-    pub solid: AdaptiveColor,
     /// `ink(n)`: the text colour at n% opacity.
     text_rgb: (Hsla, Hsla),
 }
@@ -614,7 +622,6 @@ impl Palette {
             float: both(0xFFFFFF, 0x1C1C1C),
             float_edge: both_a(0x000000, 0.08, 0xFFFFFF, 0.09),
             scrim: both_a(0x0A0A0A, 0.16, 0x0A0A0A, 0.45),
-            solid: both(0xFAFAFA, 0x111111),
             text_rgb: (hex(0x0A0A0A), hex(0xFAFAFA)),
         }
     }
@@ -652,21 +659,19 @@ pub fn palette() -> Palette {
 
 // ---- Surfaces ----------------------------------------------------------
 
-/// The editor's solid surface, flat: the panes meet edge to edge, split by
-/// thin lines, and nothing floats (Juanjose's design for the window,
-/// 2026-11-28, replacing the floating panes of 2026-11-05).
+/// The window's solid surface, flat, as Welcome's page has it: the editor,
+/// the Console and the right column (Juanjose's design for the window,
+/// 2026-11-28, replacing the floating panes of 2026-11-05; after stage 2,
+/// Welcome's pane style). The panes meet edge to edge, split by thin
+/// lines, and nothing floats.
 pub fn pane() -> View {
     view().bg(palette().bg).overflow_hidden()
 }
 
-/// A side column's translucent surface, flat (opaque with Glass off).
+/// The left column's translucent surface, flat, as Welcome's sidebar has
+/// it (opaque with Glass off).
 pub fn side_pane() -> View {
     view().bg(glass_surface).overflow_hidden()
-}
-
-/// The Console panel's solid surface, flat.
-pub fn solid_pane() -> View {
-    view().bg(palette().solid).overflow_hidden()
 }
 
 fn layer(color: Hsla, y: f32, blur: f32, spread: f32, inset: bool) -> BoxShadow {

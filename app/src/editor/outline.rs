@@ -381,26 +381,26 @@ pub fn line_count(text: &str) -> String {
 
 /// The action row's right end: a document's size, then the outline button
 /// (its popup under it).
-/// A single-editor document's size, faint, for the editor's bar ("30,001
-/// ln", CSV/TSV "· 41 col", and what is selected).
+/// A single-editor document's length as the editor's bar says it ("30,001
+/// ln", CSV/TSV "· 41 col", and what is selected) (tracked).
+pub fn length(wb: &Workbench) -> Option<String> {
+    let _ = wb.outline.edits.get();
+    wb.notebook.with(|n| {
+        let n = n.as_ref().filter(|n| n.single_editor())?;
+        let cell = n.cells.first()?;
+        let text = wb
+            .source_text(&cell.id)
+            .unwrap_or_else(|| cell.source.clone());
+        Some(line_count(&text))
+    })
+}
+
+/// [`length`], faint, for the editor's bar.
 pub fn size_label(wb: &Workbench) -> View {
     let p = palette();
-    let outline = wb.outline.clone();
-    let (nb, edits) = (wb.notebook, outline.edits);
     let size_wb = wb.clone();
-    let size = move || {
-        edits.get();
-        nb.with(|n| {
-            let n = n.as_ref().filter(|n| n.single_editor())?;
-            let cell = n.cells.first()?;
-            let text = size_wb
-                .source_text(&cell.id)
-                .unwrap_or_else(|| cell.source.clone());
-            Some(line_count(&text))
-        })
-    };
-    view().child(
-        text(move || size().unwrap_or_default())
+    view().flex_none().child(
+        text(move || length(&size_wb).unwrap_or_default())
             .test_id("document-lines")
             .text_size(move || px(look::small()))
             .text_color(p.faint),

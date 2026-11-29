@@ -367,6 +367,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .into_element()
                 };
                 let mut tab = look::pill_tab_with_icon(&label, front, Some(lead))
+                    .h(move || px(look::title_tab_h()))
                     .group()
                     .element_ref(&ref_of(&rel))
                     .test_id(&format!("file-tab-{rel}"))
@@ -925,9 +926,10 @@ fn side_tab(
     picked
 }
 
-/// The left column, its glass flat, a line at its right: Files, Variables,
-/// Git, Kernels and Packages by icon tabs (Juanjose, 2026-11-28, question
-/// 322).
+/// The left column as Welcome's sidebar, the window's glass with a line at
+/// its right: Files, Variables, Git, Kernels and Packages by icon tabs
+/// (Juanjose, 2026-11-28, question 322; after stage 2: "use the same pane
+/// style of welcome for main windown").
 fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
     let l = wb.layout;
     let picked = side_tab(
@@ -963,11 +965,14 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
                 ("package", "tab-packages", Tab::Left(LeftTab::Packages)),
             ],
             picked,
+            false,
         ))
 }
 
-/// The right column, its glass flat, a line at its left: the AI, Plots, the
-/// Viewer and Help by icon tabs (question 324).
+/// The right column on Welcome's page surface (the window's solid surface),
+/// a line at its left: the AI, Plots, the Viewer and Help by icon tabs
+/// (question 324; Juanjose after stage 2: "mid and right columns in main
+/// window same as the righ pane in welcome").
 fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
     let l = wb.layout;
     let picked = side_tab(
@@ -978,7 +983,7 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
             }
         },
     );
-    look::side_pane()
+    look::pane()
         .relative()
         .h_full()
         .border_l(px(1.0))
@@ -1003,6 +1008,7 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
                 ("help", "tab-help", Tab::Right(RightTab::Help)),
             ],
             picked,
+            true,
         ))
 }
 
@@ -1047,7 +1053,7 @@ fn middle_column(wb: &Workbench) -> View {
             l.show_console.get() && !l.console_folded()
         }))
         .child(
-            look::solid_pane()
+            look::pane()
                 .relative()
                 .border_t(px(1.0))
                 .border_t_color(palette().line)
@@ -1117,6 +1123,7 @@ fn icon_frame(
     wb: &Workbench,
     tabs: Vec<(&'static str, &'static str, Tab)>,
     picked: Signal<Tab>,
+    solid: bool,
 ) -> View {
     let p = palette();
     let floating = computed(move || panes::floats(picked.get()));
@@ -1187,7 +1194,7 @@ fn icon_frame(
     let bar = view()
         .flex_none()
         .z_index(1)
-        .bg(look::bar_bg(false))
+        .bg(look::bar_bg(solid))
         .style_when(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
@@ -1337,7 +1344,7 @@ fn console_frame(
         .gap(px(look::GAP_4))
         .overflow_hidden()
         .z_index(1)
-        .bg(p.solid.map(|c| c.alpha(look::BAR_ALPHA)))
+        .bg(look::bar_bg(true))
         .border_b(px(1.0))
         .border_b_color(p.line)
         .test_id("console-head")

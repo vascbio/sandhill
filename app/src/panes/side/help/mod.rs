@@ -439,7 +439,7 @@ pub fn pane(wb: &Workbench) -> View {
                     .left(px(0.0))
                     .right(px(0.0))
                     .top(move || px(bar_over()))
-                    .bg(look::bar_bg(false))
+                    .bg(look::bar_bg(true))
                     .child(
                         icon_action("previous", "Back")
                             .test_id("help-back")
