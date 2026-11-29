@@ -717,6 +717,9 @@ fn start(wb: &Workbench) -> AnyElement {
                 )
                 .child(small(format!("{} · {account}", model.label)))
                 .child(text(works).text_color(p.muted).pt(px(look::GAP_4)));
+            if a.needs_sign_in(&wb.host) {
+                center = center.child(sign_in_note(&wb.host));
+            }
             // The project's live sessions, each with a dot: busy or ready.
             if !sessions.is_empty() {
                 let specs = wb.kernels.get();
@@ -815,6 +818,25 @@ fn start(wb: &Workbench) -> AnyElement {
         .into_element()
 }
 
+/// With no agent signed in, how to sign in, and Open Agents on the
+/// window's device (Juanjose, 2026-11-29, question 390: a guided analysis
+/// then opens the right column on Plots, and this tab says it).
+fn sign_in_note(host: &str) -> View {
+    let host = host.to_string();
+    view()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .pt(px(look::GAP_4))
+        .test_id("agent-sign-in")
+        .child(
+            small("Sign in to Claude Code or Codex to start a conversation: Settings, then Agents in Welcome.")
+                .text_center(),
+        )
+        .child(button("Open Agents", move || {
+            welcome::show_page_on(welcome::Page::Accounts, &host)
+        }))
+}
+
 /// When a conversation was last active: its latest entry, else its start.
 fn last_active(c: &Conversation) -> i64 {
     c.entries
@@ -826,9 +848,14 @@ fn last_active(c: &Conversation) -> i64 {
 
 /// In Explore a Table and guided analyses, before the first message: who
 /// receives what, and Continue Without AI, which hides only this
-/// session's AI pane (docs/decisions/agents.md, Juanjose, 2026-11-19).
+/// session's AI pane (docs/decisions/agents.md, Juanjose, 2026-11-19): the
+/// right column stays, on Plots, as with no agent signed in (question
+/// 390). Not while the tab says how to sign in.
 fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
     wb.with_quick_untracked(|_| ())?;
+    if wb.agents.needs_sign_in(&wb.host) {
+        return None;
+    }
     let provider = match kind {
         "claude" => "Anthropic (Claude Code)",
         "codex" => "OpenAI (Codex)",
@@ -848,7 +875,7 @@ fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
                     .test_id("explore-without-ai")
                     .on_press(move || {
                         guide.agents_follow_ready.set(false);
-                        layout.show_right.set(false);
+                        layout.right_tab.set(crate::layout::RightTab::Plots);
                     }),
             ),
     )

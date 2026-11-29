@@ -194,6 +194,20 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("text:1 Your samples", long).unwrap();
     app.wait_for_within("text:2 Quality check", long).unwrap();
     app.wait_for_within("id:guided-footer", long).unwrap();
+    // No agent is signed in here: the right column opens anyway, on Plots,
+    // and the AI tab says how to sign in (Juanjose, 2026-11-29, question
+    // 390); Open Agents is on the window's device.
+    app.wait_for_within("id:right-tabs", long).unwrap();
+    app.wait_for_within("id:plots-pane", long).unwrap();
+    app.wait_for_gone("id:agents-pane", long).unwrap();
+    app.press("id:tab-ai").unwrap();
+    app.wait_for_within("id:agent-sign-in", long).unwrap();
+    app.wait_for_within("id:agent-sign-in >> text:Open Agents", long)
+        .unwrap();
+    // Who receives the messages waits until an agent is signed in.
+    app.wait_for_gone("id:explore-without-ai", long).unwrap();
+    app.press("id:tab-plots").unwrap();
+    app.wait_for_within("id:plots-pane", long).unwrap();
     // The step shown is raised and neutral, like the picked tab (white in
     // light, as the headless driver draws), not the accent's soft fill.
     app.press("id:guided-step-1").unwrap();

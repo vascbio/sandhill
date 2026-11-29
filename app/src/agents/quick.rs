@@ -559,6 +559,17 @@ impl super::Agents {
                 .any(|account| account.id == id && account.signed_in == Some(true))
         })
     }
+
+    /// The AI tab says how to sign in (Juanjose, 2026-11-29, question
+    /// 390): the agents are known (the daemon always lists both), one is
+    /// on, and none is ready as [`Self::explore_ready`] says. Tracked.
+    pub fn needs_sign_in(&self, host: &str) -> bool {
+        ["codex", "claude"]
+            .into_iter()
+            .any(|kind| !super::turned_off(kind))
+            && self.installed.with(|all| !all.is_empty())
+            && !self.explore_ready(host)
+    }
 }
 
 #[cfg(test)]
