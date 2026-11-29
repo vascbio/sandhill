@@ -17,7 +17,10 @@ use crate::quick::guided::reads::{
         view::{PipelineActions, ask_row},
         words::{curly, listed},
     },
-    view::{act, cell, cell_text, footer_bar, mark_line, muted, table_box, table_row, title},
+    view::{
+        act, cell, cell_text, footer_bar, mark_line, muted, numeric_cell, numeric_column_width,
+        scrolling_table, table_box, table_row, title,
+    },
 };
 use crate::quick::guided::view::{column, look_at_note, prose, row, t, text_tile};
 use crate::quick::view::{gp, line, small_button};
@@ -318,52 +321,41 @@ fn single_end_note(samples: &[AtacQualitySample]) -> Option<String> {
     ))
 }
 
-fn table(samples: &[AtacQualitySample]) -> View {
+pub(super) fn table(samples: &[AtacQualitySample]) -> View {
     let p = gp();
-    let columns = [
-        ("Sample", 4.4),
-        ("Read pairs", 3.45),
-        ("Aligned", 2.7),
-        ("Usable fragments", 4.9),
-        ("Mitochondrial", 4.25),
-        ("Nonduplicate", 4.15),
-        ("TSS enrichment", 4.4),
-        ("FRiP", 2.1),
-        ("Peaks", 2.6),
+    let headings = [
+        "Read pairs",
+        "Aligned",
+        "Usable fragments",
+        "Mitochondrial",
+        "Nonduplicate",
+        "TSS enrichment",
+        "FRiP",
+        "Peaks",
     ];
-    let width = |scale| look::dense_row() * scale;
-    let mut header = table_row(true, false);
-    for (i, (title, scale)) in columns.iter().enumerate() {
-        let c = cell(width(*scale));
-        let c = if i == 0 { c } else { c.items_end() };
-        header = header.child(c.child(cell_text(*title).font_weight(FontWeight::SEMIBOLD)));
+    let values: Vec<_> = samples.iter().map(measurements).collect();
+    let widths: [_; 8] = std::array::from_fn(|i| {
+        numeric_column_width(
+            headings[i],
+            values.iter().filter_map(|row| row[i].as_deref()),
+        )
+    });
+    let sample_width = look::dense_row() * 3.8;
+    let mut header = table_row(true, false)
+        .test_id("atac-quality-headings")
+        .child(cell(sample_width).child(cell_text("Sample").font_weight(FontWeight::SEMIBOLD)));
+    for (heading, width) in headings.into_iter().zip(widths) {
+        header = header.child(numeric_cell(
+            width,
+            cell_text(heading).font_weight(FontWeight::SEMIBOLD),
+        ));
     }
     let mut table = table_box().test_id("atac-quality-table").child(header);
-    for (i, sample) in samples.iter().enumerate() {
-        let paired = sample.paired;
-        let numeric = |n: u64| {
-            let suffix = if paired { "" } else { " reads" };
-            format!("{:.1} M{suffix}", n as f64 / 1_000_000.)
-        };
-        let percent = |n: f64| format!("{:.1}%", n * 100.);
-        let values = [
-            sample.reads.map(numeric),
-            sample.alignment.map(percent),
-            sample.usable_fragments.map(numeric),
-            sample.mitochondrial.map(percent),
-            sample.duplicate_autosomal.map(|n| percent(1. - n)),
-            sample.tss_enrichment.map(|n| format!("{n:.1}")),
-            sample.frip.map(|n| format!("{:.0}%", n * 100.)),
-            sample.peaks.map(count),
-        ];
+    for (i, (sample, values)) in samples.iter().zip(values).enumerate() {
         let mut row = table_row(false, i % 2 == 1)
             .test_id(&format!("atac-quality-row-{i}"))
-            .child(
-                cell(width(columns[0].1))
-                    .child(cell_text(sample.sample.clone()).number_of_lines(1)),
-            );
-        for (ix, (value, (_, scale))) in values.into_iter().zip(columns.iter().skip(1)).enumerate()
-        {
+            .child(cell(sample_width).child(cell_text(sample.sample.clone())));
+        for (ix, (value, width)) in values.into_iter().zip(widths).enumerate() {
             let color = if value.is_none() {
                 p.faint
             } else if ix == 2 && sample.usable_fragments.is_some_and(|n| n < 10_000_000) {
@@ -373,17 +365,32 @@ fn table(samples: &[AtacQualitySample]) -> View {
             } else {
                 p.text
             };
-            row = row.child(
-                cell(width(*scale)).items_end().child(
-                    cell_text(value.unwrap_or_else(|| "—".into()))
-                        .text_color(color)
-                        .tabular_nums(),
-                ),
-            );
+            row = row.child(numeric_cell(
+                width,
+                cell_text(value.unwrap_or_else(|| "—".into()))
+                    .text_color(color)
+                    .tabular_nums(),
+            ));
         }
         table = table.child(row);
     }
-    view().child(scroll().horizontal().w_full().child(table.min_w(px(
-        columns.iter().map(|(_, scale)| width(*scale)).sum::<f32>() + look::GAP_12,
-    ))))
+    scrolling_table(table, sample_width + widths.iter().sum::<f32>())
+}
+
+fn measurements(sample: &AtacQualitySample) -> [Option<String>; 8] {
+    let numeric = |n: u64| {
+        let suffix = if sample.paired { "" } else { " reads" };
+        format!("{:.1} M{suffix}", n as f64 / 1_000_000.)
+    };
+    let percent = |n: f64| format!("{:.1}%", n * 100.);
+    [
+        sample.reads.map(numeric),
+        sample.alignment.map(percent),
+        sample.usable_fragments.map(numeric),
+        sample.mitochondrial.map(percent),
+        sample.duplicate_autosomal.map(|n| percent(1. - n)),
+        sample.tss_enrichment.map(|n| format!("{n:.1}")),
+        sample.frip.map(|n| format!("{:.0}%", n * 100.)),
+        sample.peaks.map(count),
+    ]
 }

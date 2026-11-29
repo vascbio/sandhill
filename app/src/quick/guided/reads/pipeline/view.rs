@@ -18,8 +18,8 @@ use super::{Asking, PipelineGuide, Way, atac};
 use crate::icons::{icon, picture};
 use crate::look;
 use crate::quick::guided::reads::view::{
-    Act, act, cell, cell_text, footer_bar, mark_line, muted, ok_line, review_box, stop_row,
-    table_box, table_row, title, top,
+    Act, act, cell, cell_text, footer_bar, mark_line, muted, numeric_cell, numeric_column_width,
+    ok_line, review_box, scrolling_table, stop_row, table_box, table_row, title, top,
 };
 use crate::quick::guided::reads::words::Device;
 use crate::quick::guided::view::{
@@ -873,17 +873,16 @@ fn running(page: &PipelinePage, mut body: View) -> View {
     body.child(rows(state, false, page.is_atac()))
 }
 
-/// A row per sample with its state, read pairs and share aligned, then the
-/// study's three rows.
-fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
+/// A row per sample with its state and numbers, then the study's rows.
+pub(super) fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
+    const ATAC_HEADINGS: [&str; 3] = ["Read pairs", "Usable fragments", "Peaks"];
     let p = gp();
     let row_h = if is_atac {
         look::dense_row()
     } else {
         look::row()
     };
-    let (name_w, state_w, reads_w, aligned_w) =
-        (row_h * 6.0, row_h * 9.0, row_h * 3.2, row_h * 2.6);
+    let (name_w, state_w, aligned_w) = (row_h * 6.0, row_h * 9.0, row_h * 2.6);
     let paired = state.samples.iter().all(|s| s.paired);
     let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mark_cell = |name: &str, color: AdaptiveColor, words_: String| {
@@ -903,37 +902,59 @@ fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
             .child(cell_text(words_))
     };
     let group_w = row_h * 4.;
-    let fragments_w = row_h * 5.8;
-    let peaks_w = row_h * 3.;
     let (name_w, state_w) = if is_atac {
         (row_h * 5.2, row_h * 7.6)
     } else {
         (name_w, state_w)
     };
-    let header = table_row(true, false)
+    let atac_numbers: Vec<_> = if is_atac {
+        state
+            .samples
+            .iter()
+            .map(|s| {
+                [
+                    atac::run_number(s.reads, s.paired),
+                    atac::run_number(s.atac.as_ref().and_then(|a| a.usable_fragments), s.paired),
+                    s.atac
+                        .as_ref()
+                        .and_then(|a| a.peaks)
+                        .map(crate::quick::guided::count)
+                        .unwrap_or_default(),
+                ]
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let widths = if is_atac {
+        std::array::from_fn(|i| {
+            numeric_column_width(
+                ATAC_HEADINGS[i],
+                atac_numbers.iter().map(|row| row[i].as_str()),
+            )
+        })
+    } else {
+        [row_h * 3.2, 0.0, 0.0]
+    };
+    let [reads_w, fragments_w, peaks_w] = widths;
+    let mut header = table_row(true, false)
+        .test_id("pipeline-headings")
         .child(cell(name_w).child(bold_cell("Sample")))
         .children(is_atac.then(|| cell(group_w).child(bold_cell("Group"))))
-        .child(cell(state_w).child(bold_cell("State")))
-        .child(
-            cell(reads_w)
-                .items_end()
-                .child(bold_cell(if paired || is_atac {
-                    "Read pairs"
-                } else {
-                    "Reads"
-                })),
-        );
-    let header = if is_atac {
-        header
-            .child(
-                cell(fragments_w)
-                    .items_end()
-                    .child(bold_cell("Usable fragments")),
-            )
-            .child(cell(peaks_w).items_end().child(bold_cell("Peaks")))
+        .child(cell(state_w).child(bold_cell("State")));
+    if is_atac {
+        for (heading, width) in ATAC_HEADINGS.into_iter().zip(widths) {
+            header = header.child(numeric_cell(width, bold_cell(heading)));
+        }
     } else {
-        header.child(cell(aligned_w).items_end().child(bold_cell("Aligned")))
-    };
+        header = header
+            .child(cell(reads_w).items_end().child(bold_cell(if paired {
+                "Read pairs"
+            } else {
+                "Reads"
+            })))
+            .child(cell(aligned_w).items_end().child(bold_cell("Aligned")));
+    }
     let mut table = table_box().test_id("pipeline-rows").child(header);
     for (ix, s) in state.samples.iter().enumerate() {
         let state_cell: View = match s.stage {
@@ -952,10 +973,8 @@ fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
             }
             _ => busy_cell(words::row_state(s).into()),
         };
-        if is_atac {
+        if let Some(values) = atac_numbers.get(ix) {
             let atac_data = s.atac.as_ref();
-            let numeric =
-                |w, value: String| cell(w).items_end().child(cell_text(value).tabular_nums());
             table = table.child(
                 table_row(false, ix % 2 == 1)
                     .test_id(&format!("pipeline-progress-{ix}"))
@@ -968,18 +987,9 @@ fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
                         )),
                     )
                     .child(cell(state_w).child(state_cell))
-                    .child(numeric(reads_w, atac::run_number(s.reads, s.paired)))
-                    .child(numeric(
-                        fragments_w,
-                        atac::run_number(atac_data.and_then(|a| a.usable_fragments), s.paired),
-                    ))
-                    .child(numeric(
-                        peaks_w,
-                        atac_data
-                            .and_then(|a| a.peaks)
-                            .map(crate::quick::guided::count)
-                            .unwrap_or_default(),
-                    )),
+                    .children(values.iter().zip(widths).map(|(value, width)| {
+                        numeric_cell(width, cell_text(value.clone()).tabular_nums())
+                    })),
             );
         } else {
             table = table.child(sample_row(
@@ -991,16 +1001,19 @@ fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
         }
     }
     if !state.study.is_empty() {
-        table = table.child(
-            table_row(true, false)
-                .child(
-                    cell(name_w + if is_atac { group_w } else { 0.0 })
-                        .child(bold_cell("The study")),
-                )
-                .child(cell(state_w).child(bold_cell("State")))
-                .child(cell(reads_w))
-                .child(cell(aligned_w)),
-        );
+        let (study_w, study_state_w) = if is_atac {
+            (name_w + group_w, state_w + reads_w + fragments_w + peaks_w)
+        } else {
+            (name_w, state_w)
+        };
+        let study_header = table_row(true, false)
+            .child(cell(study_w).child(bold_cell("The study")))
+            .child(cell(study_state_w).child(bold_cell("State")));
+        table = table.child(if is_atac {
+            study_header
+        } else {
+            study_header.child(cell(reads_w)).child(cell(aligned_w))
+        });
         for (ix, r) in state.study.iter().enumerate() {
             let state_cell: View = match r.state {
                 PipelineStepState::Done => mark_cell("step.done", p.ok, "Done".into()),
@@ -1014,34 +1027,22 @@ fn rows(state: &PipelineRunState, stopped: bool, is_atac: bool) -> View {
             } else {
                 state_cell
             };
-            let study_w = name_w + if is_atac { group_w } else { 0.0 };
-            table = table.child(
-                table_row(false, ix % 2 == 1)
-                    .test_id(&format!("pipeline-study-{ix}"))
-                    .child(cell(study_w).child(cell_text(words::study_row(r.step))))
-                    .child(
-                        cell(if is_atac {
-                            state_w + reads_w + fragments_w + peaks_w
-                        } else {
-                            state_w
-                        })
-                        .child(state_cell),
-                    )
-                    .child(cell(reads_w))
-                    .child(cell(aligned_w)),
-            );
+            let row = table_row(false, ix % 2 == 1)
+                .test_id(&format!("pipeline-study-{ix}"))
+                .child(cell(study_w).child(cell_text(words::study_row(r.step))))
+                .child(cell(study_state_w).child(state_cell));
+            table = table.child(if is_atac {
+                row
+            } else {
+                row.child(cell(reads_w)).child(cell(aligned_w))
+            });
         }
     }
     if is_atac {
-        view()
-            .w_full()
-            .child(scroll().horizontal().child(table.min_w(px(name_w
-                + group_w
-                + state_w
-                + reads_w
-                + fragments_w
-                + peaks_w
-                + look::GAP_12))))
+        scrolling_table(
+            table,
+            name_w + group_w + state_w + widths.iter().sum::<f32>(),
+        )
     } else {
         table
     }

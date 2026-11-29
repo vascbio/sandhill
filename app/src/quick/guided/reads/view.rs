@@ -104,6 +104,31 @@ pub(crate) fn cell_text(s: impl Into<String>) -> Text {
     widgets::line(s).text_size(move || px(look::small()))
 }
 
+/// A numeric column fits its heading and every formatted value, including
+/// the tabular digits used in the rows.
+pub(crate) fn numeric_column_width<'a>(
+    heading: &str,
+    values: impl IntoIterator<Item = &'a str>,
+) -> f32 {
+    let size = look::small();
+    let family = look::UI_FONT;
+    let heading = measure_text(&format!("600 {size}px {family}"), heading).0;
+    let font = format!("tabular-nums {size}px {family}");
+    values
+        .into_iter()
+        .map(|value| measure_text(&font, value).0)
+        .fold(heading, f32::max)
+        .ceil()
+        + look::GAP_4
+        + look::GAP_2
+}
+
+pub(crate) fn numeric_cell(width: f32, label: Text) -> View {
+    cell(width)
+        .pr(px(look::GAP_4))
+        .child(label.w_full().text_right())
+}
+
 pub(crate) fn table_row(header: bool, odd: bool) -> View {
     let p = gp();
     let r = view()
@@ -133,6 +158,15 @@ pub(crate) fn table_box() -> View {
         .border_1()
         .border_color(p.line)
         .overflow_hidden()
+}
+
+pub(crate) fn scrolling_table(table: View, columns_width: f32) -> View {
+    // Include the row insets and the table's border in the scrollable width.
+    let width = columns_width + 2.0 * look::GAP_8 + look::GAP_2;
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .child(scroll().horizontal().w_full().child(table.min_w(px(width))))
 }
 
 /// A tick with no words, named for the screen reader; a dash when some

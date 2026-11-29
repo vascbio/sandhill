@@ -283,6 +283,33 @@ fn running(stages: &[PipelineSampleStage]) -> PipelineGuide {
 }
 
 #[component]
+fn AtacRunTableWidth() -> impl IntoElement {
+    let state = state(&[PipelineSampleStage::Done; 4], PipelineStage::Running);
+    view()
+        .w(crate::quick::guided::reads::tests::default_table_viewport())
+        .child(view::rows(&state, false, true))
+}
+
+#[test]
+fn run_table_fits_at_the_default_width_including_the_study_rows() {
+    let mut app = headless::<AtacRunTableWidth>(400.);
+    app.wait_for_within("id:pipeline-rows", LIMIT).unwrap();
+    for cell in [
+        "id:pipeline-rows",
+        "id:pipeline-headings >> text:Read pairs",
+        "id:pipeline-headings >> text:Usable fragments",
+        "id:pipeline-progress-2 >> text:104,233",
+    ] {
+        let layout = app
+            .screen()
+            .layout(cell)
+            .unwrap()
+            .unwrap_or_else(|| panic!("{cell} is laid out"));
+        assert!(!layout.clipped, "{cell}: {layout:?}");
+    }
+}
+
+#[component]
 fn Runs() -> impl IntoElement {
     use PipelineSampleStage as S;
     use PipelineSetupStep as U;

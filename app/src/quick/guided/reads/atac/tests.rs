@@ -185,7 +185,7 @@ fn report(single_end: bool, one: bool) -> AtacQuality {
             duplicate_autosomal: (paired || i == 2).then_some(0.086),
             tss_enrichment: paired.then_some(14.2),
             frip: (!one).then_some(0.41),
-            peaks: Some(96_412),
+            peaks: Some([96_412, 88_960, 104_233, 98_600][i]),
             fragment_sizes: if paired { vec![(50, 100), (180, 40), (390, 15)] } else { vec![] },
             tss_profile: vec![(-1750, 0.5), (25, 8.), (1750, 0.7)],
             checks,
@@ -374,6 +374,50 @@ fn read_quality_draws_figures_dashes_report_buttons_and_the_finished_leave_out()
     }
     has(&app, "quality-leave-out", "Leave out GM12878_2?");
     has(&app, "quality-leave-out", "The regions stay as found.");
+}
+
+#[component]
+fn QualityTableWidths() -> impl IntoElement {
+    let report = report(true, false);
+    view()
+        .child(
+            view()
+                .test_id("default")
+                .w(crate::quick::guided::reads::tests::default_table_viewport())
+                .child(quality::table(&report.samples)),
+        )
+        .child(
+            view()
+                .test_id("narrow")
+                .w(px(360.0))
+                .child(quality::table(&report.samples)),
+        )
+}
+
+#[test]
+fn read_quality_table_fits_at_the_default_width_and_scrolls_when_narrow() {
+    let mut app = app::<QualityTableWidths>(400.);
+    app.wait_for_within("id:default >> id:atac-quality-table", LIMIT)
+        .unwrap();
+    let peak = "id:atac-quality-row-2 >> text:104,233";
+    for cell in [
+        "id:atac-quality-headings >> text:Read pairs",
+        "id:atac-quality-headings >> text:Usable fragments",
+        "id:atac-quality-headings >> text:TSS enrichment",
+        peak,
+    ] {
+        let layout = app
+            .screen()
+            .layout(&format!("id:default >> {cell}"))
+            .unwrap()
+            .unwrap_or_else(|| panic!("{cell} is laid out"));
+        assert!(!layout.clipped, "{cell}: {layout:?}");
+    }
+    let narrow_peak = format!("id:narrow >> {peak}");
+    assert!(app.screen().layout(&narrow_peak).unwrap().unwrap().clipped);
+    app.scroll("id:narrow >> id:atac-quality-table", px(1200.))
+        .unwrap();
+    assert!(!app.screen().layout(&narrow_peak).unwrap().unwrap().clipped);
 }
 
 #[component]

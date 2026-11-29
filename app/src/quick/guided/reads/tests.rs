@@ -22,6 +22,14 @@ use super::{Choices, ReadsGuide, match_sheet};
 const GIB: u64 = 1 << 30;
 const LIMIT: Duration = Duration::from_secs(10);
 
+pub(crate) fn default_table_viewport() -> Points {
+    use crate::layout::{FIRST_WINDOW, LEFT_SHARE, RIGHT_SHARE, column_widths};
+    let (_, middle, _) = column_widths(FIRST_WINDOW.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
+    // At this width the step navigation is a strip above the page.
+    assert!(middle < crate::quick::view::GUIDE_FOLD);
+    px(middle - 2.0 * crate::look::PANE_PAD_X)
+}
+
 pub(crate) fn text_contains(text: &str) -> String {
     let mut selector = String::from("text:/");
     for ch in text.chars() {
