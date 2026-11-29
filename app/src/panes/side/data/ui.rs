@@ -28,7 +28,12 @@ pub fn editor(wb: &Workbench, document: View) -> View {
             move || {
                 let explorer = bar.clone();
                 let p = look::palette();
-                tool_row()
+                // The middle's first row while tables are open: as high as
+                // the side columns' icon tabs, a line under it, so the
+                // panes' first rows line up (Juanjose's design for the
+                // window, 2026-11-28).
+                crate::window::editor_bar_row()
+                    .gap(px(look::GAP_6))
                     .test_id("data-tabs")
                     .child(action("Document").on_press({
                         let explorer = explorer.clone();

@@ -663,6 +663,17 @@
     "path": "icons/folder-plus.svg"
    }
   },
+  "files.hidden": {
+   "file": "system/files.hidden.svg",
+   "kind": "system",
+   "group": "files",
+   "label": "Hidden files",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/folder-dot.svg"
+   }
+  },
   "files": {
    "file": "system/files.svg",
    "kind": "system",
@@ -814,6 +825,17 @@
    "source": {
     "library": "lucide",
     "path": "icons/package.svg"
+   }
+  },
+  "languages": {
+   "file": "system/languages.svg",
+   "kind": "system",
+   "group": "files",
+   "label": "R and Python",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/blocks.svg"
    }
   },
   "link": {
@@ -1093,6 +1115,17 @@
    "source": {
     "library": "lucide",
     "path": "icons/cpu.svg"
+   }
+  },
+  "resources": {
+   "file": "system/resources.svg",
+   "kind": "system",
+   "group": "resources",
+   "label": "Manage resources and storage",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/monitor-cog.svg"
    }
   },
   "memory": {
@@ -1375,11 +1408,11 @@
     "note": "A gauge: Welcome's Usage (Juanjose, 2026-11-26)."
    }
   },
-  "context.show": {
-   "file": "system/context.show.svg",
+  "viewer": {
+   "file": "system/viewer.svg",
    "kind": "system",
-   "group": "agent",
-   "label": "Share what I'm looking at",
+   "group": "window",
+   "label": "Viewer",
    "v31": [
     "i-eye"
    ],
@@ -1389,18 +1422,15 @@
     "path": "icons/eye.svg"
    }
   },
-  "context.hide": {
-   "file": "system/context.hide.svg",
+  "read.only": {
+   "file": "system/read.only.svg",
    "kind": "system",
    "group": "agent",
-   "label": "Don't share what I'm looking at",
-   "v31": [
-    "i-eyeoff"
-   ],
+   "label": "Read only",
    "paint": "stroke",
    "source": {
     "library": "lucide",
-    "path": "icons/eye-off.svg"
+    "path": "icons/book-open.svg"
    }
   },
   "attach": {

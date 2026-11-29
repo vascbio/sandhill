@@ -54,6 +54,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `file.new` | i-filenew | `lucide/icons/file-plus.svg` |  |
 | `doc.log` |  | `lucide/icons/file-text.svg` | A page with lines: the background program's log (Juanjose, 2026-11-26). |
 | `folder.new` | i-foldernew | `lucide/icons/folder-plus.svg` |  |
+| `files.hidden` |  | `lucide/icons/folder-dot.svg` |  |
 | `files` | i-files | `lucide/icons/files.svg` |  |
 | `refresh` | i-restart | `lucide/icons/refresh-cw.svg` |  |
 | `filter` | i-filter | `lucide/icons/funnel.svg` |  |
@@ -65,6 +66,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `upload` | i-upload | `lucide/icons/upload.svg` |  |
 | `delete` | i-trash | `lucide/icons/trash.svg` |  |
 | `package` | i-pkg | `lucide/icons/package.svg` |  |
+| `languages` |  | `lucide/icons/blocks.svg` |  |
 | `link` | i-lockk | `lucide/icons/link.svg` |  |
 | `lock` | i-lock | `lucide/icons/lock-keyhole.svg` |  |
 | `star` | i-star | `lucide/icons/star.svg` |  |
@@ -86,6 +88,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `terminal` | i-term | `lucide/icons/square-terminal.svg` |  |
 | `sessions` | i-sessions | `lucide/icons/square-stack.svg` | Stacked contexts represent the collection of sessions rather than a specific terminal instance. |
 | `cpu` | i-chip | `lucide/icons/cpu.svg` |  |
+| `resources` |  | `lucide/icons/monitor-cog.svg` |  |
 | `memory` | i-mem | `lucide/icons/memory-stick.svg` |  |
 | `gpu` | i-gpu | `lucide/icons/gpu.svg` |  |
 | `disk` | i-disk | `lucide/icons/hard-drive.svg` |  |
@@ -106,8 +109,8 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `agent` | i-agent | `lucide/icons/bot.svg` | Generic robot represents an agent without implying any AI vendor identity. |
 | `history` | i-clock | `lucide/icons/rotate-ccw-clock.svg` |  |
 | `usage` |  | `lucide/icons/gauge.svg` | A gauge: Welcome's Usage (Juanjose, 2026-11-26). |
-| `context.show` | i-eye | `lucide/icons/eye.svg` |  |
-| `context.hide` | i-eyeoff | `lucide/icons/eye-off.svg` |  |
+| `viewer` | i-eye | `lucide/icons/eye.svg` |  |
+| `read.only` |  | `lucide/icons/book-open.svg` |  |
 | `attach` | i-clip | `lucide/icons/paperclip.svg` |  |
 | `send` | i-send | `lucide/icons/send.svg` |  |
 | `ask` | i-hand | `lucide/icons/hand.svg` |  |

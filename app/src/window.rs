@@ -999,7 +999,7 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
             vec![
                 ("chat", "tab-ai", Tab::Right(RightTab::Ai)),
                 ("chart", "tab-plots", Tab::Right(RightTab::Plots)),
-                ("context.show", "tab-viewer", Tab::Right(RightTab::Viewer)),
+                ("viewer", "tab-viewer", Tab::Right(RightTab::Viewer)),
                 ("help", "tab-help", Tab::Right(RightTab::Help)),
             ],
             picked,
@@ -1140,6 +1140,7 @@ fn icon_frame(
         let name = panes::name(tab);
         group = group.child(
             view()
+                .relative()
                 .test_id(id)
                 .element_ref(&r)
                 .cursor_pointer()
@@ -1147,7 +1148,8 @@ fn icon_frame(
                 .label(name.to_string())
                 .tooltip(look::tip(name))
                 .on_press(move || picked.set(tab))
-                .child(dynamic(move || icon_tab(symbol, picked.get() == tab))),
+                .child(dynamic(move || icon_tab(symbol, picked.get() == tab)))
+                .child((tab == Tab::Right(RightTab::Ai)).then(|| ai_dot(wb, picked))),
         );
     }
     let row_id = match tabs.first().map(|t| t.2) {
@@ -1171,17 +1173,7 @@ fn icon_frame(
         dynamic(move || {
             let tab = picked.get();
             panes::has_head(tab).then(|| {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .flex_none()
-                    .h(move || px(look::pane_head()))
-                    .pl(px(look::PANE_PAD_X))
-                    .pr(px(look::GAP_4))
-                    .gap(px(look::GAP_4))
-                    .overflow_hidden()
-                    .border_b(px(1.0))
-                    .border_b_color(p.line)
+                pane_head_row()
                     .test_id("pane-head")
                     .child(
                         text(panes::name(tab))
@@ -1208,6 +1200,45 @@ fn icon_frame(
         .min_h(px(0.0))
         .child(bar)
         .child(tab_bodies(wb, &all, picked))
+}
+
+/// What an agent is doing, for the AI tab's dot.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AgentDoing {
+    Nothing,
+    Working,
+    Waiting,
+}
+
+/// The AI tab's dot while another tab of the right column shows: an agent
+/// waits for you (the warning colour) or works (the busy colour)
+/// (Juanjose's design for the window, 2026-11-28, question 324).
+fn ai_dot(wb: &Workbench, picked: Signal<Tab>) -> View {
+    let p = palette();
+    let agents = wb.agents.clone();
+    let doing = computed(move || {
+        if picked.get() == Tab::Right(RightTab::Ai) {
+            AgentDoing::Nothing
+        } else if agents.any_waiting() {
+            AgentDoing::Waiting
+        } else if agents.any_working() {
+            AgentDoing::Working
+        } else {
+            AgentDoing::Nothing
+        }
+    });
+    view()
+        .absolute()
+        .top(px(3.0))
+        .right(px(4.0))
+        .size(px(6.0))
+        .rounded_full()
+        .test_id("ai-dot")
+        .bg(move || match doing.get() {
+            AgentDoing::Working => p.busy,
+            _ => p.warn,
+        })
+        .style_when(move || doing.get() == AgentDoing::Nothing, |s| s.hidden())
 }
 
 /// An icon tab: its icon at the title bar's size, muted, in the text colour
@@ -1357,6 +1388,24 @@ pub fn strip_row(solid: bool) -> View {
         .border_b(px(0.5))
         .border_b_color(palette().glass_edge)
         .bg(look::bar_bg(solid))
+}
+
+/// The row under a side column's icon tabs that names its pane and holds
+/// its tools (Files, Git, Packages, Plots), and the AI's conversation row
+/// (Juanjose's design for the window, 2026-11-28): 30 high at the default
+/// size, a line under it.
+pub fn pane_head_row() -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(move || px(look::pane_head()))
+        .pl(px(look::PANE_PAD_X))
+        .pr(px(look::GAP_4))
+        .gap(px(look::GAP_4))
+        .overflow_hidden()
+        .border_b(px(1.0))
+        .border_b_color(palette().line)
 }
 
 /// A bar that takes the editor's bar's place (the Guide's header, a Git

@@ -465,6 +465,12 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .unwrap();
     app.wait_for_within("id:agent-steps >> text:Waiting for you", wait)
         .unwrap();
+    // While it waits, another tab of the right column shows a dot on the AI
+    // tab (Juanjose's design for the window, 2026-11-28).
+    app.press("id:tab-plots").unwrap();
+    app.wait_for_within("id:ai-dot", wait).unwrap();
+    app.press("id:tab-ai").unwrap();
+    app.wait_for_gone("id:ai-dot", wait).unwrap();
     assert!(
         app.screen()
             .matches("id:agent-work >> text:/^Working for /")

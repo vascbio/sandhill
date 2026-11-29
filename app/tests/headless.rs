@@ -659,6 +659,19 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.press("text:Clear all").unwrap();
         app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
             .unwrap();
+        // The tables' tab row is the middle's first row while tables are
+        // open, in line with the side columns' icon tabs (Juanjose's design
+        // for the window, 2026-11-28).
+        {
+            let s = app.screen();
+            let row = s.layout("id:data-tabs").unwrap().unwrap().bounds;
+            let tabs = s.layout("id:left-tabs").unwrap().unwrap().bounds;
+            assert_eq!(
+                (row.origin.y.0, row.size.height.0),
+                (tabs.origin.y.0, tabs.size.height.0),
+                "{row:?} {tabs:?}"
+            );
+        }
         app.wheel("id:data-grid", point(px(0.0), px(880_000.0)))
             .unwrap();
         app.wait_until("a far-off row was fetched", long, |screen| {
@@ -712,6 +725,29 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     })
     .unwrap();
     app.press("id:plot-zoom-close").unwrap();
+    // Plots is one list that scrolls: a new plot goes below the others, on
+    // a card of its own, with no thumbnails (Juanjose, 2026-11-28).
+    let mut second = resvg::tiny_skia::Pixmap::new(120, 80).unwrap();
+    second.fill(resvg::tiny_skia::Color::WHITE);
+    let second = base64::engine::general_purpose::STANDARD.encode(second.encode_png().unwrap());
+    app.type_text(
+        "id:console-input",
+        &format!("display(Image(data=base64.b64decode('{second}'), retina=True))"),
+    )
+    .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait(Duration::from_millis(1500)).unwrap();
+    app.press("id:console-plot-options").unwrap();
+    app.choose_menu_item("Send all plots to Plots").unwrap();
+    app.wait_for_within("id:plot-card-1", long).unwrap();
+    {
+        let s = app.screen();
+        let first = s.layout("id:plot-card-0").unwrap().unwrap().bounds;
+        let newest = s.layout("id:plot-card-1").unwrap().unwrap().bounds;
+        assert!(newest.origin.y.0 > first.origin.y.0, "{first:?} {newest:?}");
+        assert!(!s.matches("id:plot-history").unwrap(), "no thumbnails");
+        assert!(s.matches("id:plot-card-1 >> id:plot-export").unwrap());
+    }
 
     app.press("id:tab-terminal").unwrap();
     app.wait_for_within("id:terminal-grid", long).unwrap();

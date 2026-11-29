@@ -1,6 +1,6 @@
 # Sandhill icons
 
-Sandhill's 184 shared interface, file, folder, language and integration icons
+Sandhill's 187 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
@@ -18,7 +18,14 @@ The title bar uses Simple Icons' Tux for Linux and Lucide's monitor on a
 stand for macOS, without using Apple's logo.
 The project window's Plots tab is Lucide's chart (a line on two axes),
 added with Juanjose's design for the window (2026-11-28,
-`../../xcode-layout-plan.md`).
+`../../xcode-layout-plan.md`). His picture's chip, box and eye stay on the
+Kernels, Packages and Viewer tabs (`cpu`, `package`, `viewer`, which was
+`context.show`), so what else they meant got drawings of its own from
+Lucide (his answer after stage 1): Manage resources and storage is a
+monitor with a cog (`resources`), R and Python building blocks
+(`languages`), Codex's Read Only mode an open book (`read.only`) and the
+folder chooser's hidden files a folder with a dot (`files.hidden`); the
+crossed-out eye went.
 Sandhill's crane and macOS app icon remain separate in
 [`../brand/`](../brand/README.md). Code is in SF Mono and the interface in
 the system font (2026-11-18).
@@ -27,7 +34,7 @@ Open [`preview.html`](preview.html) for every current icon in light and dark the
 
 | Output folder | Purpose | Count |
 |---|---|---|
-| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 120 |
+| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 123 |
 | `bio/` | File types, including bioinformatics formats | 43 |
 | `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders: one quiet folder, the emblem in its family's colour | 14 |
 | `agents/` | Claude Code, Codex and saved conversation history | 3 |

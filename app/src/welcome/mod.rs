@@ -1469,7 +1469,7 @@ fn sidebar_rows(w: &Welcome) -> View {
             "Start an Analysis",
             &[Page::Explore],
         ))
-        .child(page_row(w, Page::Ready, "package", "R and Python", &[]))
+        .child(page_row(w, Page::Ready, "languages", "R and Python", &[]))
         .child(sidebar_heading("Devices").mt(px(look::GAP_12)));
     let machines = w.machines.get();
     for device in w.hosts() {
@@ -1551,7 +1551,7 @@ fn sidebar_rows(w: &Welcome) -> View {
     .child(page_row(
         w,
         Page::Resources,
-        "cpu",
+        "resources",
         "Resources and Storage",
         &[Page::Footprint],
     ))

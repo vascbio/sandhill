@@ -118,14 +118,10 @@ fn header(wb: &Workbench) -> AnyElement {
         };
         let terminal = this.command_line.get();
         let busy = this.switching_view.get();
-        let mut strip = crate::window::strip_row(false)
-            .child(if history_open {
-                icon("history", look::icon, palette().muted).into_element()
-            } else if let Some(c) = &c {
-                agent_mark(&c.info.kind, look::icon, palette().text).into_element()
-            } else {
-                icon("chat", look::icon, palette().muted).into_element()
-            })
+        // The conversation's row under the AI tab, as drawn: its name, then
+        // its buttons (Juanjose's design for the window, 2026-11-28).
+        let mut strip = crate::window::pane_head_row()
+            .bg(look::bar_bg(false))
             .child(
                 widgets::line(title)
                     .text_size(move || px(look::label()))
@@ -189,7 +185,7 @@ fn header(wb: &Workbench) -> AnyElement {
 fn header_popup(content: AnyElement) -> View {
     view()
         .absolute()
-        .top(move || px(look::strip()))
+        .top(move || px(look::pane_head()))
         .left(px(look::GAP_6))
         .right(px(look::GAP_6))
         .z_index(12)
@@ -2393,14 +2389,16 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     // Where the row is narrow (the narrowest AI pane), the model pill
     // shows its family and the level as bars (Juanjose, 2026-11-27).
     let narrow = signal(false);
-    let mut actions = row()
-        .p(px(look::GAP_4))
-        .on_layout(move |frame: &Bounds<Points>| {
-            let now = frame.size.width.0 < NARROW_ROW;
-            if narrow.get_untracked() != now {
-                narrow.set(now);
-            }
-        });
+    let mut actions =
+        row()
+            .gap(px(PILLS_GAP))
+            .p(px(look::GAP_4))
+            .on_layout(move |frame: &Bounds<Points>| {
+                let now = frame.size.width.0 < NARROW_ROW;
+                if narrow.get_untracked() != now {
+                    narrow.set(now);
+                }
+            });
     let mention_wb = wb.clone();
     let add = icon_button("add", "Add context", "agent-add", move || {
         let a = &mention_wb.agents;
@@ -2616,6 +2614,11 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             },
         ))
 }
+
+/// The message box's pills sit a little closer in the AI's column, so the
+/// model keeps its family's name (Juanjose's design for the window,
+/// 2026-11-28).
+const PILLS_GAP: f32 = 3.0;
 
 /// The row of pills is narrow below this: the AI tab of a right column at
 /// a laptop's opening sizes (294 to 346 points, Juanjose's design for the

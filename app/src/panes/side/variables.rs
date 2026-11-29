@@ -373,7 +373,16 @@ fn row(
                 .font_weight(FontWeight::MEDIUM)
                 .number_of_lines(1),
         )
-        .child(note(variable.class.clone(), p.faint).number_of_lines(1))
+        // The type gives way before the name, and the summary takes what
+        // is left (Juanjose's design for the window, 2026-11-28: a narrow
+        // left column).
+        .child(
+            note(variable.class.clone(), p.faint)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_shrink(1.0)
+                .min_w(px(0.0)),
+        )
         .child(
             view()
                 .flex_1()
