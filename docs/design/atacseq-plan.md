@@ -917,6 +917,10 @@ folder, CUT&Tag, CUT&RUN and ChIP-seq, clusters, and public FASTQ.
 - **Terms:** ENCODE: "freely download, analyze and publish results… without
   restrictions" (**read**); reads in SRA and ENA carry "no use restrictions
   or licensing requirements" (**read**, ENA's policy page).
+- **What the lab server needs for them** (**estimates**, by section 1's
+  rule): about 130 GB free and 6 to 10 hours for the ENCODE pair; about
+  250 GB free and 12 to 24 hours for LNCaP. This Mac needs nothing for the
+  runs, and about 2 to 3 GB to copy one study's tracks for IGV.
 
 ### The gates
 
@@ -930,7 +934,8 @@ Written now, so the results can't move the line.
   0.1 of ENCODE's NRF;
 - each replicate's mitochondrial share is within 5 points of ENCODE's;
 - at least 90% of ENCODE's reproducible (IDR) peaks for each cell line are
-  overlapped by Sandhill's consensus regions;
+  overlapped by the peaks Sandhill found for that cell line (its group's
+  merged peaks);
 - TSS enrichment can't be compared with ENCODE's numbers (not public); its
   value is recorded beside ENCODE's bands.
 
