@@ -200,6 +200,10 @@ Risks:
 
 Asked on the page, one question per part; my recommendation first.
 
+The page as committed in 194a9f30 recommended its own row for Q325 and
+1 : 2 : 1 for Q326; the recommendations listed below for those two are as
+edited in bfffe631.
+
 - **Q322. The left icon tabs, and where Variables goes** (pick one):
   - The list tab on the left (Files, Variables, Git, Kernels, Packages).
     Recommended.
