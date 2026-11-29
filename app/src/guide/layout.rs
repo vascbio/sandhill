@@ -82,14 +82,11 @@ impl Panes {
     }
 
     /// The guided layout hides the left column with Variables ready when
-    /// shown, opens the AI tab in the right column and collapses the
-    /// Console to its title row (as drawn in Juanjose's design for the
-    /// window, 2026-11-28).
+    /// shown, opens the AI tab and collapses the Console to its title row.
     pub fn guided(self) -> Self {
         Self {
             guided: true,
             show_left: false,
-            show_right: true,
             console: true,
             middle: Vertical::Top,
             left_tab: LeftTab::Variables,
@@ -298,16 +295,9 @@ mod tests {
         );
         assert_eq!(panes.middle, Vertical::Top);
         assert!(panes.console, "collapsed to its title row, not hidden");
-        assert!(panes.show_right);
         assert_eq!(panes.left_share, LEFT_SHARE);
         assert_eq!(panes.right_share, RIGHT_SHARE);
         assert_eq!(Panes::first(false), Panes::default());
-        // The AI shows even when the right column had been hidden.
-        let hidden = Panes {
-            show_right: false,
-            ..Panes::default()
-        };
-        assert!(hidden.guided().show_right);
     }
 
     #[test]
