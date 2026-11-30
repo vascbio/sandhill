@@ -47,13 +47,26 @@ differs, this wins.
   each row its language, name, a dot while busy and what uses it (this
   window's document and Console, another open project by its name, or
   "unused"), its Shut down asked in the row (Escape is Cancel), Try again
-  or Force stop for one that didn't stop, "Shut down N unused sessions"
-  for the idle ones nothing open uses, and a press on a row shows the
-  kernel in its project's Console. A long list scrolls, about six rows
-  showing ("and N more" went, so every kernel can be shut down); "No
-  kernels running" when there are none. The menu's order stays, rings
-  first. With the left column hidden the device capsule hides, so the
-  kernels are reached by showing the left column again.
+  or Force stop for one that didn't stop, "Shut down N unused sessions",
+  and a press on a row shows the kernel in its project's Console. "Shut
+  down N unused sessions" stops only this project's idle kernels that
+  nothing open uses, as the Kernels tab did (Juanjose, 2026-11-29, his
+  answer); other projects' kernels, those kept running at quit too, are
+  safe from it, and each row's own Shut down still works for any kernel.
+  A long list scrolls, about six rows showing ("and N more" went, so
+  every kernel can be shut down); "No kernels running" when there are
+  none. The menu's order stays, rings first. It is 420 points wide, so a
+  kernel's Shut down question names it whole ("Shut down Python 3.13?";
+  Juanjose, 2026-11-29; 340 before cut it short), and Escape closes it
+  wherever the keyboard is, the Console's input included (Juanjose,
+  2026-11-29; the input kept Escape before). The words "A kernel didn't
+  stop when asked. It is still in the device menu: Try again, or Force
+  stop." are his (2026-11-29). The ☰ menu has a row with the device's
+  name and logo (for example "This Mac"), after Welcome, that opens the
+  same menu under the ☰ button (Juanjose, 2026-11-29: another way in,
+  shown always, not only while the left column is hidden; no item in
+  the Mac's menu bar), so the device menu and its kernels are reached
+  with the left column hidden too.
   An ordinary project shows every column at first (the guided layout,
   below, starts with fewer). Columns hide (Juanjose, 2026-11-28,
   question 327) by the title bar's sidebar button (the left column), the
@@ -111,25 +124,29 @@ differs, this wins.
   height by 2px."; "remove the home button in the title bar. User can
   open it from the three-line button in the most upper right corner of
   the window. Do not use the capsule style for the buttons above the
-  right column."). Over the left column: the Mac's traffic lights, the
-  sidebar button and the current device's capsule; the thin divider
-  (question 388) sits exactly over the line between the left column and
-  the next, and follows it as the column is dragged. Short of room the
-  device capsule cuts its name short rather than cross the divider; at
-  the left column's narrowest (180 points) only its logo and connection
-  dot show, the tooltip still naming it. Narrower still (a window at its
+  right column."; then his note: "this mac capsule is next to the
+  splitter instead of the traffic lights. do not show space splitter
+  between this mac and the project capsules."). Over the left column:
+  the Mac's traffic lights and the sidebar button at its start, the
+  current device's capsule at its end, its right edge 6 points clear of
+  the line between the left column and the next, as the projects start
+  6 points after it. No divider is drawn there: the thin divider of
+  question 388, over that line from earlier on 2026-11-29, is gone, and
+  the columns' backdrops meet at the line. This Mac follows the line as
+  the column is dragged. Short of room it cuts its name short; at the
+  left column's narrowest (180 points) only its logo and connection dot
+  show, the tooltip still naming it; narrower still (a window at its
   narrowest, 720 points, with both side columns shown: they give way
   together and the left column is 154 points) even the logo and dot
-  don't fit, so the capsule steps aside rather than be cut off at the
-  divider, as with the left column hidden; it comes back from 159
-  points. While the left column is the
-  only one on screen (it fills the window) there is no line, and the
-  divider stays where it comes back. With the left column hidden (its
-  button, a drag, another pane filling the window) the device capsule
-  and the divider hide too, its menu closing, and the projects follow
-  the sidebar button. Over the middle and right, after the divider:
-  Restricted when shown (it was before the divider), the project
-  capsules and their file tabs, and a round +. The right end has plain
+  don't fit beside the sidebar button, so the capsule steps aside rather
+  than be cut off or reach the sidebar button; it comes back from 159
+  points. While the left column is the only one on screen (it fills the
+  window) there is no line, and This Mac stays where the line comes
+  back. With the left column hidden (its button, a drag, another pane
+  filling the window) the device capsule hides too, its menu closing
+  unless the ☰ menu opened it, and the projects follow the sidebar
+  button. Over the middle and right, after the line: Restricted when
+  shown, the project capsules and their file tabs, and a round +. The right end has plain
   icon buttons, no capsule around any: the Console's and the right
   column's, then search and menu, two groups set apart by space (10
   points, 2 between the buttons of a group). This replaces his design

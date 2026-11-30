@@ -46,6 +46,11 @@ pub struct Shell {
     pub tick: Signal<u64>,
     /// The device capsule's menu is open.
     pub device_menu: Signal<bool>,
+    /// The device menu was opened from the ☰ menu's device row, so it
+    /// shows under the ☰ button rather than the device capsule (Juanjose,
+    /// 2026-11-29: another way in, the capsule being hidden with the left
+    /// column).
+    pub device_menu_at_main: Signal<bool>,
     workbenches: Rc<RefCell<HashMap<u64, Workbench>>>,
     last_used: Rc<RefCell<HashMap<u64, u64>>>,
     clock: Rc<Cell<u64>>,
@@ -520,6 +525,7 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
         current: signal(None),
         tick: signal(0),
         device_menu: signal(false),
+        device_menu_at_main: signal(false),
         workbenches: Rc::default(),
         last_used: Rc::default(),
         clock: Rc::default(),
@@ -655,9 +661,14 @@ const DEVICE_DOT: f32 = 7.0;
 
 /// The room the device capsule has in the title bar's part over a left
 /// column `over_left` wide: what its window buttons, the sidebar button,
-/// the gaps and the divider leave (`window::title_left_block`).
+/// the gap after it and the room before the column's line leave
+/// (`window::title_left_block`).
 fn device_room(over_left: f32) -> f32 {
-    over_left - (look::TITLE_BAR_LEFT + look::control_card() + 2.0 * look::GAP_6 + 1.0)
+    over_left
+        - (look::TITLE_BAR_LEFT
+            + look::control_card()
+            + look::GAP_6
+            + crate::window::DEVICE_TO_LINE)
 }
 
 /// Whether the device's name fits beside its logo and dot: room for a few
@@ -667,12 +678,12 @@ pub fn device_name_fits(over_left: f32) -> bool {
     device_room(over_left) - device_capsule_parts() - look::icon_gap() >= 2.0 * look::small()
 }
 
-/// Whether the device capsule fits at all, its logo and dot whole, before
-/// the divider. Only a window at its narrowest with both side columns
+/// Whether the device capsule fits at all, its logo and dot whole, between
+/// the sidebar button and the column's line. Only a window at its narrowest with both side columns
 /// shown makes the left column narrower than that (154 points in a
 /// 720-point window, the sides giving way together): the capsule then
-/// steps aside rather than be cut off at the divider, as it does with the
-/// left column hidden.
+/// steps aside rather than be cut off, as it does with the left column
+/// hidden.
 pub fn device_fits(over_left: f32) -> bool {
     device_room(over_left) >= device_capsule_parts()
 }
@@ -680,10 +691,11 @@ pub fn device_fits(over_left: f32) -> bool {
 /// The device capsule: the device's logo, its name and the connection dot,
 /// with a dot when a project on another device needs attention; its menu
 /// switches devices and lists the device's kernels. It stands over the
-/// left column, `over_left` wide (`window::title_left`): short of room it
-/// cuts its name short, then leaves it out, then steps aside when even its
-/// logo and dot don't fit ([`device_fits`]); hidden so, or with the left
-/// column, its menu and a resource's details close.
+/// left column, `over_left` wide (`window::title_left`), at its end against
+/// the column's line: short of room it cuts its name short, then leaves it
+/// out, then steps aside when even its logo and dot don't fit
+/// ([`device_fits`]); hidden so, or with the left column, its menu and a
+/// resource's details close, unless the ☰ menu opened them.
 pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElement {
     let p = palette();
     let Some(shell) = Shell::current_shell() else {
@@ -696,7 +708,7 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
                 return;
             }
             untracked(|| {
-                if shell.current.get() != shell.id_of(&wb) {
+                if shell.current.get() != shell.id_of(&wb) || shell.device_menu_at_main.get() {
                     return;
                 }
                 if shell.device_menu.get() {
@@ -712,7 +724,6 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
     let fits = move || over_left.get().is_some_and(device_fits);
     let link = wb.link;
     let host = wb.host.clone();
-    let open = shell.device_menu;
     let name = host_label(&host);
     // The system the daemon reports, as today's `DeviceSystem::icon`: a
     // drawn Mac, Tux, else this Mac's own system or a server.
@@ -743,7 +754,10 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
                 .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 .test_id("device-capsule")
                 .tooltip(look::tip(&format!("{name}: {host}")))
-                .on_press(move || toggle.device_menu.update(|o| *o = !*o))
+                .on_press(move || {
+                    toggle.device_menu_at_main.set(false);
+                    toggle.device_menu.update(|o| *o = !*o)
+                })
                 .child(
                     view()
                         .flex_none()
@@ -773,24 +787,57 @@ pub fn device_capsule(wb: &Workbench, over_left: Memo<Option<f32>>) -> AnyElemen
                 .relative()
                 .child(crate::device_menu::attention_dot(&shell, &host)),
         )
-        // A resource's details, in the menu's place.
-        .child(crate::device_menu::details(wb, anchor))
-        // Over the panes: an overlay below the capsule, closed by a press
-        // outside it or Escape.
+        .child(device_menu_overlay(
+            &menu_shell,
+            &menu_wb,
+            menu_anchor,
+            Align::Start,
+            false,
+        ))
+        .into_element()
+}
+
+/// The device menu over the panes, below `anchor` (the device capsule, or
+/// with `at_main` the ☰ button, which the ☰ menu's device row opens it
+/// under), closed by a press outside it or Escape; and a resource's
+/// details in its place. Each shows only where it was opened from.
+pub fn device_menu_overlay(
+    shell: &Shell,
+    wb: &Workbench,
+    anchor: ElementRef,
+    align: Align,
+    at_main: bool,
+) -> AnyElement {
+    let (open, from) = (shell.device_menu, shell.device_menu_at_main);
+    let here = move || from.get() == at_main;
+    let (menu_shell, menu_wb) = (shell.clone(), wb.clone());
+    // Takes no room where it is: the menu and details float over the panes.
+    view()
+        .absolute()
+        .child(crate::device_menu::details(wb, anchor, align, here))
         .child(when(
-            move || open.get(),
+            move || open.get() && here(),
             move || {
                 let close = menu_shell.device_menu;
                 overlay()
-                    .anchor(&menu_anchor)
+                    .anchor(&anchor)
                     .placement(Placement::Bottom)
-                    .align(Align::Start)
+                    .align(align)
                     .offset(px(look::GAP_4))
                     .on_press_outside(move |_: &Point<Points>| close.set(false))
                     .child(device_menu(&menu_shell, &menu_wb))
             },
         ))
         .into_element()
+}
+
+/// Opens the device menu as the ☰ menu's device row does: under the ☰
+/// button.
+pub fn open_device_menu_at_main(shell: &Shell) {
+    batch(|| {
+        shell.device_menu_at_main.set(true);
+        shell.device_menu.set(true);
+    });
 }
 
 /// The device capsule's logo for the system `kind` its daemon reports

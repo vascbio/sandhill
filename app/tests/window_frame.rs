@@ -3,8 +3,8 @@
 //! icon tabs in one track across the top of each side column, as Xcode's
 //! (Files, Variables, Git and Packages on the left; the AI, Plots, the
 //! Viewer and Help on the right), the title bar's capsules standing clear
-//! of the panes with the divider after the device's over the left
-//! column's line, plain buttons at its right with Welcome in the ☰ menu,
+//! of the panes with This Mac against the left column's line and no
+//! divider, plain buttons at its right with Welcome in the ☰ menu,
 //! and a hidden column's room going to the editor. On nsh's headless driver, with
 //! no window, whose screen is 1920 × 1080: the window first opens at a
 //! 13-inch MacBook Air's screen size, 1470 × 956, centred (other screens are
@@ -89,36 +89,46 @@ fn title_follows_columns(app: &Headless) {
     assert_eq!(shown("title-middle"), middle, "over the middle");
 }
 
-/// The title bar's divider exactly over the line between the left column
-/// and the one after it: its 1-point line on the column's own last point
-/// (Juanjose, 2026-11-29: "align the splitter of device and project
-/// capsules to the splitter of left and mid column"); the device capsule
-/// before it, the projects after it.
-fn divider_on_the_line(app: &Headless) {
+/// No divider drawn in the title bar: the columns' backdrops meet at the
+/// line (Juanjose, 2026-11-29: "do not show space splitter between this
+/// mac and the project capsules").
+fn no_divider(app: &Headless) {
+    assert!(!app.screen().matches("id:title-divider").unwrap());
+}
+
+/// This Mac against the line between the left column and the one after it
+/// (Juanjose, 2026-11-29: "this mac capsule is next to the splitter instead
+/// of the traffic lights"): its right edge 6 points clear of the line's own
+/// point, the column's last, as the projects start 6 after it; clear of the
+/// sidebar button; no divider.
+fn mac_against_the_line(app: &Headless) {
     let left = bounds(app, "id:left-column");
-    let divider = bounds(app, "id:title-divider");
     let edge = left.origin.x.0 + left.size.width.0;
-    assert_eq!(
-        (divider.origin.x.0, divider.size.width.0),
-        (edge - 1.0, 1.0),
-        "{divider:?} {left:?}"
-    );
     assert_eq!(line_x(app, "split-left"), edge, "the line's handle");
     let capsule = bounds(app, "id:device-capsule");
+    assert_eq!(
+        capsule.origin.x.0 + capsule.size.width.0,
+        edge - 7.0,
+        "{capsule:?} {left:?}"
+    );
+    let sidebar = bounds(app, "id:toggle-left");
     assert!(
-        capsule.origin.x.0 + capsule.size.width.0 <= divider.origin.x.0,
-        "{capsule:?} {divider:?}"
+        sidebar.origin.x.0 + sidebar.size.width.0 + 6.0 <= capsule.origin.x.0,
+        "{sidebar:?} {capsule:?}"
     );
     let projects = bounds(app, "id:title-projects");
     assert_eq!(projects.origin.x.0, edge, "{projects:?}");
+    let project = bounds(app, "id:project-capsule-pbmc");
+    assert_eq!(project.origin.x.0, edge + 6.0, "{project:?}");
+    no_divider(app);
 }
 
-/// With the left column hidden, the device capsule and the divider hide
-/// too, and the projects follow the sidebar button.
+/// With the left column hidden, the device capsule hides too, and the
+/// projects follow the sidebar button.
 fn device_hidden_with_the_left_column(app: &mut Headless) {
     let long = Duration::from_secs(60);
     app.wait_for_gone("id:device-capsule", long).unwrap();
-    app.wait_for_gone("id:title-divider", long).unwrap();
+    no_divider(app);
     let sidebar = bounds(app, "id:toggle-left");
     let projects = bounds(app, "id:title-projects");
     assert_eq!(
@@ -266,18 +276,13 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // (2026-11-29: "Reduce the capsule height by 2px").
     assert_eq!(capsule.size.height.0, 28.0, "{capsule:?}");
     // The title bar's order (his design): the sidebar button after the
-    // window's buttons, This Mac, then the divider exactly over the line
-    // between the left and middle columns (2026-11-29: "align the splitter
-    // of device and project capsules to the splitter of left and mid
-    // column"), then the project's capsule over the middle.
+    // window's buttons; This Mac at the left column's end against the line
+    // between the left and middle columns (2026-11-29), no divider; then
+    // the project's capsule over the middle.
     let sidebar = bounds(&app, "id:toggle-left");
-    let project_capsule = bounds(&app, "id:project-capsule-pbmc");
     let right_of = |b: Bounds<Points>| b.origin.x.0 + b.size.width.0;
-    assert!(right_of(sidebar) <= capsule.origin.x.0, "{sidebar:?}");
-    divider_on_the_line(&app);
-    let divider = bounds(&app, "id:title-divider");
-    assert!(right_of(capsule) <= divider.origin.x.0, "{divider:?}");
-    assert!(right_of(divider) < project_capsule.origin.x.0);
+    assert!(right_of(sidebar) < capsule.origin.x.0, "{sidebar:?}");
+    mac_against_the_line(&app);
     // The device's name shows in full at this width.
     app.wait_for_within("id:device-capsule >> text:This Mac", long)
         .unwrap();
@@ -377,8 +382,9 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
 
     // A window at its narrowest, 720 points, with both side columns: the
     // sides give way together and the left column is 154 points, too
-    // narrow for This Mac's logo and dot before the divider, so the capsule
-    // steps aside rather than be cut off; the divider stays on the line.
+    // narrow for This Mac's logo and dot beside the sidebar button, so the
+    // capsule steps aside rather than be cut off; the projects stay after
+    // the line.
     app.set_viewport(size(px(720.0), px(956.0))).unwrap();
     app.wait_until("the left column at 154", long, |s| {
         s.layout("id:left-column")
@@ -389,9 +395,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     .unwrap();
     app.wait_for_gone("id:device-capsule", long).unwrap();
     let narrow = bounds(&app, "id:left-column");
-    let divider = bounds(&app, "id:title-divider");
-    assert_eq!(divider.origin.x.0, right_of(narrow) - 1.0, "{divider:?}");
-    assert!(right_of(bounds(&app, "id:toggle-left")) < divider.origin.x.0);
+    no_divider(&app);
     assert_eq!(
         bounds(&app, "id:title-projects").origin.x.0,
         right_of(narrow)
@@ -401,7 +405,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_within("id:device-capsule >> text:This Mac", long)
         .unwrap();
     assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
-    divider_on_the_line(&app);
+    mac_against_the_line(&app);
 
     // One pane shows at a time in each column: Files and the AI at first.
     app.wait_for_within("id:agents-pane", long).unwrap();
@@ -431,7 +435,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:left-column").size.width.0, 294.0);
-    divider_on_the_line(&app);
+    mac_against_the_line(&app);
 
     // Dragged narrower than its narrowest, the left column stops there.
     app.drag(
@@ -448,9 +452,9 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     })
     .unwrap();
     title_follows_columns(&app);
-    // The divider follows the line. The device's name is left out there,
-    // its logo and dot staying before the divider.
-    divider_on_the_line(&app);
+    // This Mac follows the line. Its name is left out there, its logo and
+    // dot staying against the line.
+    mac_against_the_line(&app);
     app.wait_for_gone("id:device-name", long).unwrap();
     // Dragged on past half of that, it hides and the editor takes its
     // room; the sidebar button shows it again at the width it had
@@ -470,7 +474,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         bounds(&app, "id:left-column").size.width.0,
         sandhill::layout::LEFT_MIN
     );
-    divider_on_the_line(&app);
+    mac_against_the_line(&app);
     // The right column too: past half its narrowest it hides, and comes
     // back as wide as it was.
     app.drag(
@@ -613,18 +617,21 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.wait_for_gone("id:jump-bar", long).unwrap();
     app.wait_for_gone("id:right-tabs", long).unwrap();
     title_follows_columns(&app);
-    // No line while the left column fills the window: the divider stays
-    // where the line comes back, the device capsule before it.
-    let divider = bounds(&app, "id:title-divider");
-    assert_eq!(divider.origin.x.0, left_before - 1.0, "{divider:?}");
+    // No line while the left column fills the window: This Mac stays where
+    // the line comes back.
     let capsule = bounds(&app, "id:device-capsule");
-    assert!(capsule.origin.x.0 + capsule.size.width.0 <= divider.origin.x.0);
+    assert_eq!(
+        capsule.origin.x.0 + capsule.size.width.0,
+        left_before - 7.0,
+        "{capsule:?}"
+    );
+    no_divider(&app);
     apart();
     app.press_at("id:left-tabs", spot).unwrap();
     app.press_at("id:left-tabs", spot).unwrap();
     app.wait_for_within("id:right-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:left-column").size.width.0, left_before);
-    divider_on_the_line(&app);
+    mac_against_the_line(&app);
     // An icon tab pressed twice is picked and fills the window; Escape
     // brings the others back.
     app.press("id:tab-plots").unwrap();
@@ -636,13 +643,12 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     )
     .unwrap();
     title_follows_columns(&app);
-    // The left column is off screen: the device capsule and the divider
-    // with it.
+    // The left column is off screen: the device capsule with it.
     device_hidden_with_the_left_column(&mut app);
     app.press_key("escape").unwrap();
     app.wait_for_within("id:left-tabs", long).unwrap();
     assert_eq!(bounds(&app, "id:right-column").size.width.0, 441.0);
-    divider_on_the_line(&app);
+    mac_against_the_line(&app);
     app.press("id:tab-ai").unwrap();
     // An ordinary project's AI tab doesn't say how to sign in, Claude Code
     // known by now as installed and not signed in: that is a guided
@@ -795,6 +801,43 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         })
     })
     .unwrap();
+
+    // The ☰ menu's device row (Juanjose, 2026-11-29): the device's name
+    // and logo, opening the same device menu, under the ☰ button, shown
+    // always; the menu wide enough for a kernel's Shut down question.
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-device >> text:This Mac", long)
+        .unwrap();
+    let welcome_row = bounds(&app, "id:mm-welcome");
+    assert!(bounds(&app, "id:mm-device").origin.y.0 > welcome_row.origin.y.0);
+    app.press("id:mm-device").unwrap();
+    app.wait_for_gone("id:main-menu-list", long).unwrap();
+    app.wait_for_within("id:device-menu", long).unwrap();
+    let device_menu = bounds(&app, "id:device-menu");
+    let button = bounds(&app, "id:main-menu");
+    let right_of = |b: Bounds<Points>| b.origin.x.0 + b.size.width.0;
+    assert!(
+        device_menu.origin.y.0 >= button.origin.y.0 + button.size.height.0,
+        "{device_menu:?} {button:?}"
+    );
+    assert!(
+        (right_of(device_menu) - right_of(button)).abs() <= 1.0,
+        "{device_menu:?} {button:?}"
+    );
+    assert_eq!(device_menu.size.width.0, 420.0);
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:device-menu", long).unwrap();
+    // With the left column hidden This Mac hides; the row still opens it.
+    app.press("id:toggle-left").unwrap();
+    app.wait_for_gone("id:device-capsule", long).unwrap();
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-device", long).unwrap();
+    app.press("id:mm-device").unwrap();
+    app.wait_for_within("id:device-menu", long).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("id:device-menu", long).unwrap();
+    app.press("id:toggle-left").unwrap();
+    app.wait_for_within("id:device-capsule", long).unwrap();
 
     // The ☰ menu's Welcome brings Welcome up, as the title bar's house
     // button did (2026-11-29: "remove the home button in the title bar.

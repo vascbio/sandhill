@@ -8,8 +8,8 @@
 //!   uses it ("· qc.ipynb, Console", another open project by its name, or
 //!   "· unused"), a dot while it is busy, and a Shut down button that asks
 //!   in the row first. One that didn't stop asks Try again or Force stop.
-//!   "Shut down N unused sessions" ends the idle ones nothing open uses,
-//!   after asking. A click on a row shows it in its project's Console.
+//!   "Shut down N unused sessions" ends this project's idle ones nothing
+//!   open uses, after asking (other projects' only by their own rows). A click on a row shows it in its project's Console.
 //! - **The document's kernel list** (`app/src/panes/kernel_menu.rs`), under
 //!   the kernel capsule of a notebook or script: the installed kernels by
 //!   language (R, then Python), the chosen one ticked, each with why it is
@@ -419,7 +419,8 @@ fn ask_row(
 /// 2026-11-29): this project's first, then the device's others, each a
 /// [`kernel_row`]; a long list scrolls, about six rows showing. "No kernels
 /// running" when there are none; after them, "Shut down N unused sessions"
-/// for the idle ones nothing open uses. `close` closes the menu.
+/// for this project's idle ones nothing open uses ([`unused_sessions`]).
+/// `close` closes the menu.
 pub(crate) fn running(wb: &Workbench, close: Signal<bool>) -> View {
     let p = palette();
     let note = move |s: &str| {
@@ -452,12 +453,12 @@ pub(crate) fn running(wb: &Workbench, close: Signal<bool>) -> View {
         list
     });
     let unused = dynamic(move || {
-        // The idle sessions nothing open uses, shut down together.
-        let unused: Vec<String> = device_sessions(&wb)
-            .iter()
-            .filter(|s| s.pending_runs == 0 && used_by(&wb, &s.id).is_empty())
-            .map(|s| s.id.clone())
-            .collect();
+        // This project's idle sessions nothing open uses, shut down
+        // together; the device's others only by their own rows.
+        let project = wb.project_path();
+        let unused = unused_sessions(&device_sessions(&wb), project.as_deref(), |id| {
+            !used_by(&wb, id).is_empty()
+        });
         if unused.is_empty() {
             return None;
         }
@@ -515,6 +516,28 @@ pub(crate) fn running(wb: &Workbench, close: Signal<bool>) -> View {
                 .child(rows),
         )
         .child(unused)
+}
+
+/// The sessions "Shut down N unused sessions" ends: this project's idle
+/// ones (nothing running in them) that nothing open uses (`used`), as the
+/// left column's Kernels tab had it (Juanjose, 2026-11-29: the sweep stops
+/// only this project's idle kernels). Other projects' kernels, those kept
+/// running at quit too, are left to their own rows' Shut down.
+fn unused_sessions(
+    sessions: &[SessionInfo],
+    project: Option<&str>,
+    used: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    sessions
+        .iter()
+        .filter(|s| {
+            s.status != SessionStatus::Ended
+                && s.project.as_deref() == project
+                && s.pending_runs == 0
+                && !used(&s.id)
+        })
+        .map(|s| s.id.clone())
+        .collect()
 }
 
 /// The device's sessions still running, this window's project's first.
@@ -864,8 +887,46 @@ pub(crate) fn checks(
 
 #[cfg(test)]
 mod tests {
-    use super::{grouped, recommendation_reason};
-    use sandhill_proto::KernelspecInfo;
+    use super::{grouped, recommendation_reason, unused_sessions};
+    use sandhill_proto::{KernelspecInfo, SessionInfo, SessionStatus};
+
+    fn session(id: &str, project: Option<&str>, pending_runs: u32) -> SessionInfo {
+        SessionInfo {
+            id: id.into(),
+            kernel: "python3".into(),
+            language: "python".into(),
+            cwd: "/".into(),
+            pid: None,
+            status: SessionStatus::Running,
+            created_ms: 0,
+            ended_ms: None,
+            last_seq: 0,
+            project: project.map(str::to_string),
+            pending_runs,
+            language_version: None,
+        }
+    }
+
+    #[test]
+    fn the_unused_sweep_counts_only_this_projects_idle_kernels() {
+        // Juanjose, 2026-11-29: "Shut down unused sessions" stops only this
+        // project's idle kernels, as the Kernels tab did.
+        let mut ended = session("ended", Some("/p/pbmc"), 0);
+        ended.status = SessionStatus::Ended;
+        let sessions = [
+            session("idle", Some("/p/pbmc"), 0),
+            session("busy", Some("/p/pbmc"), 2),
+            session("console", Some("/p/pbmc"), 0),
+            ended,
+            // Another project's, open or kept running at quit: safe.
+            session("other", Some("/p/atac"), 0),
+            session("nowhere", None, 0),
+        ];
+        let used = |id: &str| id == "console";
+        assert_eq!(unused_sessions(&sessions, Some("/p/pbmc"), used), ["idle"]);
+        assert_eq!(unused_sessions(&sessions, Some("/p/atac"), used), ["other"]);
+        assert!(unused_sessions(&sessions, Some("/p/rnaseq"), used).is_empty());
+    }
 
     fn spec(name: &str, language: &str) -> KernelspecInfo {
         KernelspecInfo {

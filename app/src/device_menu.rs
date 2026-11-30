@@ -829,12 +829,21 @@ fn item(id: &str, icon_name: &str, label: &str, enabled: bool) -> View {
 
 // ---- The menu -----------------------------------------------------------------
 
-/// Under the device capsule: switch devices, then inspect and manage this
-/// device's resources, connection and running kernels.
+/// How wide the menu is: room for a kernel's Shut down question to name it
+/// whole in its row, "Shut down Python 3.13?" and longer names with their
+/// environment (Juanjose, 2026-11-29; 340 before).
+pub const WIDTH: f32 = 420.0;
+
+/// Under the device capsule (or the ☰ button, from its device row): switch
+/// devices, then inspect and manage this device's resources, connection
+/// and running kernels.
 pub fn menu(shell: &Shell, wb: &Workbench) -> View {
     let p = palette();
     let close = shell.device_menu;
-    on_key("escape", move |_| close.set(false));
+    // Escape closes it wherever the keyboard is, the Console's input
+    // included (Juanjose, 2026-11-29); a question asked in a row, opened
+    // after it, answers Escape first.
+    look::on_escape(move || close.set(false));
     // Opening: the details and the title bar's menu close, and usage is
     // measured from now on while the menu shows (from when the device
     // answers, if it hasn't yet).
@@ -854,7 +863,7 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
     // The floating surface (Juanjose, 2026-11-26; the shared rules); its rows
     // at the label size, the details under them small.
     look::menu()
-        .w(px(340.0))
+        .w(px(WIDTH))
         .text_size(move || px(look::small()))
         .test_id("device-menu")
         .on_press(|| {})
@@ -1203,19 +1212,25 @@ fn actions_view(shell: &Shell, wb: &Workbench) -> AnyElement {
 
 // ---- The resource details -----------------------------------------------------
 
-/// The selected resource's details, in the menu's place under the device
-/// capsule; measured while they show.
-pub fn details(wb: &Workbench, anchor: ElementRef) -> AnyElement {
+/// The selected resource's details, in the menu's place under `anchor` (the
+/// device capsule, or the ☰ button), aligned as the menu is, while `here`
+/// (the menu was opened there); measured while they show.
+pub fn details(
+    wb: &Workbench,
+    anchor: ElementRef,
+    align: Align,
+    here: impl Fn() -> bool + 'static,
+) -> AnyElement {
     let (resource, stats) = (wb.device.resource, wb.device.stats);
     let wb = wb.clone();
     when(
-        move || resource.with(Option::is_some) && stats.with(Option::is_some),
+        move || resource.with(Option::is_some) && stats.with(Option::is_some) && here(),
         move || {
             let close = wb.device.resource;
             overlay()
                 .anchor(&anchor)
                 .placement(Placement::Bottom)
-                .align(Align::Start)
+                .align(align)
                 .offset(px(look::GAP_4))
                 .on_press_outside(move |_: &Point<Points>| close.set(None))
                 .child(details_card(&wb))
@@ -1396,14 +1411,20 @@ fn log_card(wb: &Workbench) -> View {
 
 // ---- The check aid --------------------------------------------------------------
 
-/// `device-menu` toggles the menu; `device-menu cpu|mem|gpu|disk` opens a
+/// `device-menu` toggles the menu; `device-menu main` opens it under the ☰
+/// button, as the ☰ menu's device row does; `device-menu cpu|mem|gpu|disk` opens a
 /// resource's details; `device-menu log` opens the sandhilld log;
 /// `device-menu disconnect|reconnect` are the menu's Disconnect and
 /// Reconnect.
 pub fn check(wb: &Workbench, arg: &str) -> Result<(), String> {
     let shell = Shell::current_shell().ok_or("there is no main window")?;
     match arg {
-        "" => shell.device_menu.update(|o| *o = !*o),
+        "" => {
+            shell.device_menu_at_main.set(false);
+            shell.device_menu.update(|o| *o = !*o)
+        }
+        // As the ☰ menu's device row opens it, under the ☰ button.
+        "main" => crate::shell::open_device_menu_at_main(&shell),
         "log" => read_log(wb),
         // The menu's Disconnect and Reconnect, which it offers this Mac
         // only while connecting.

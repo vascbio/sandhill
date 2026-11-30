@@ -334,7 +334,8 @@ fn files_actions_the_viewer_and_the_csv_question() {
 
         // The device menu's kernels (the left column's Kernels tab until
         // Juanjose, 2026-11-29): the running kernel, what uses it, and Shut
-        // down asked in its row.
+        // down asked in its row. The Console's input has the keyboard.
+        app.type_text("id:console-input", "").unwrap();
         app.press("id:device-capsule").unwrap();
         app.wait_for_within("id:device-kernels >> id:kernel-row-python3", long)
             .unwrap();
@@ -345,9 +346,9 @@ fn files_actions_the_viewer_and_the_csv_question() {
         app.press("id:k-stop").unwrap();
         app.wait_for_within("id:device-kernels >> text:No kernels running", long)
             .unwrap();
-        // The capsule closes its menu (the Console's input, which has the
-        // keyboard, keeps Escape).
-        app.press("id:device-capsule").unwrap();
+        // Escape closes the menu even while the Console's input has the
+        // keyboard (Juanjose, 2026-11-29; it kept Escape before).
+        app.press_key("escape").unwrap();
         app.wait_for_gone("id:device-menu", long).unwrap();
     } else {
         eprintln!("skipping the CSV import and kernel shutdown: python3 cannot import ipykernel");

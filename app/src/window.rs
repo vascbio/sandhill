@@ -94,6 +94,7 @@ fn title_bar(wb: &Workbench) -> View {
     let l = wb.layout;
     let search = wb.clone();
     let menu = wb.main_menu;
+    let menu_anchor = element_ref();
     let over_left = title_left(l, column_widths(l));
     view()
         .relative()
@@ -108,10 +109,11 @@ fn title_bar(wb: &Workbench) -> View {
         .pr(px(look::GAP_6))
         .window_drag(true)
         .child(title_backdrop(wb))
-        // Over the left column: the window's buttons, the sidebar button
-        // and the device's capsule, then the divider on the column's edge
-        // (Juanjose, 2026-11-29: "align the splitter of device and project
-        // capsules to the splitter of left and mid column").
+        // Over the left column: the window's buttons and the sidebar button
+        // at its start, the device's capsule at its end against the
+        // column's line, no divider (Juanjose, 2026-11-29: "this mac capsule
+        // is next to the splitter instead of the traffic lights. do not show
+        // space splitter between this mac and the project capsules").
         .child(title_left_block(wb, over_left))
         // Over the middle and right: the projects and the open files (and
         // Restricted, about the project in front), then the buttons.
@@ -173,19 +175,25 @@ fn title_bar(wb: &Workbench) -> View {
                         )
                         .child(
                             look::icon_button("menu", true, move || menu.get())
+                                .element_ref(&menu_anchor)
                                 .test_id("main-menu")
                                 .tooltip(look::tip("Menu"))
                                 .on_press(move || menu.update(|m| *m = !*m)),
                         ),
-                ),
+                )
+                // The device menu, when the ☰ menu's device row opened it:
+                // under the ☰ button.
+                .child(crate::shell::Shell::current_shell().map(|shell| {
+                    crate::shell::device_menu_overlay(&shell, wb, menu_anchor, Align::End, true)
+                })),
         )
 }
 
 /// How wide the title bar's part over the left column is (tracked): the
-/// left column's width, so its right edge, where the divider is, is the
-/// line between the left column and the one after it. `None` while the
-/// left column is hidden (by its button, a drag, or another pane filling
-/// the window): the device capsule and the divider hide with it. While the
+/// left column's width, so its right edge is the line between the left
+/// column and the one after it, This Mac against it and the projects after
+/// it. `None` while the left column is hidden (by its button, a drag, or
+/// another pane filling the window): the device capsule hides with it. While the
 /// left column is the only one on screen (it fills the window, or the
 /// others are hidden) there is no line: the part keeps the width the
 /// column has beside the middle, where the line comes back.
@@ -211,12 +219,17 @@ pub fn title_left(l: Layout, widths: Memo<(f32, f32, f32)>) -> Memo<Option<f32>>
     })
 }
 
+/// How far This Mac stands from the left column's line: the title bar's
+/// gap, past the line's own point, as far as the projects stand after it.
+pub const DEVICE_TO_LINE: f32 = look::GAP_6 + 1.0;
+
 /// The title bar's part over the left column (Juanjose, 2026-11-29): from
-/// the window's edge, the room for its buttons, the sidebar button and the
-/// device's capsule, which cuts its name short rather than cross the
-/// divider; the divider's line on the left column's own line. With the
-/// left column hidden only the sidebar button stays, and the projects
-/// follow it.
+/// the window's edge, the room for its buttons and the sidebar button;
+/// at its end the device's capsule, [`DEVICE_TO_LINE`] from the column's
+/// line, which cuts its name short, then shows only its logo and dot,
+/// then steps aside rather than reach the sidebar button. No divider: the
+/// columns' backdrops meet there. With the left column hidden only the
+/// sidebar button stays, and the projects follow it.
 fn title_left_block(wb: &Workbench, over_left: Memo<Option<f32>>) -> View {
     let l = wb.layout;
     let shown = move || over_left.get().is_some();
@@ -230,7 +243,7 @@ fn title_left_block(wb: &Workbench, over_left: Memo<Option<f32>>) -> View {
         .overflow_hidden()
         .test_id("title-left-block")
         .style_with(move |s| match over_left.get() {
-            Some(w) => s.w(px(w)),
+            Some(w) => s.w(px(w)).pr(px(DEVICE_TO_LINE)),
             None => s,
         })
         // The sidebar button follows the window's buttons (Juanjose's
@@ -245,19 +258,11 @@ fn title_left_block(wb: &Workbench, over_left: Memo<Option<f32>>) -> View {
             view()
                 .flex_row()
                 .items_center()
+                .justify_end()
                 .flex_1()
                 .min_w(px(0.0))
                 .style_when(move || !shown(), |s| s.hidden())
                 .child(crate::shell::device_capsule(wb, over_left)),
-        )
-        // On the column's line: its last point, as the left column's own
-        // line is.
-        .child(
-            look::capsule_divider()
-                .mx(px(0.0))
-                .flex_none()
-                .test_id("title-divider")
-                .style_when(move || !shown(), |s| s.hidden()),
         )
 }
 
@@ -954,6 +959,7 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                                 show_welcome(&welcome);
                             },
                         ))
+                        .child(device_row(&wb, open))
                         .child(look::menu_separator())
                         .child(dynamic(move || {
                             row("mm-middle", check(l.show_middle.get()), "Show editor", "")
@@ -1016,6 +1022,28 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                 )
         },
     )
+    .into_element()
+}
+
+/// The ☰ menu's device row: the device's name and logo, as its capsule
+/// shows them, opening the same device menu under the ☰ button (Juanjose,
+/// 2026-11-29: another way into it, shown always, the capsule being hidden
+/// with the left column).
+fn device_row(wb: &Workbench, menu: Signal<bool>) -> AnyElement {
+    let p = palette();
+    let (host, system) = (wb.host.clone(), wb.system);
+    dynamic(move || {
+        let mark = crate::shell::device_mark(&host, &system.get());
+        look::menu_row(Some(mark), &crate::welcome::host_label(&host), None, false)
+            .test_id("mm-device")
+            .child(icon("chevron.right", look::icon_small, p.muted))
+            .on_press(move || {
+                menu.set(false);
+                if let Some(shell) = crate::shell::Shell::current_shell() {
+                    crate::shell::open_device_menu_at_main(&shell);
+                }
+            })
+    })
     .into_element()
 }
 

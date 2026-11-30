@@ -31,6 +31,8 @@
 //!   jobs under the editor);
 //! - `menu`: the title bar's menu, opened or closed;
 //! - `device-menu`: the device capsule's menu, opened or closed;
+//!   `device-menu main`: it opened under the ☰ button, as the ☰ menu's
+//!   device row does;
 //!   `device-menu cpu|mem|gpu|disk`: a resource's details under the
 //!   capsule; `device-menu log`: the sandhilld log; `device-menu
 //!   disconnect|reconnect`: the menu's Disconnect and Reconnect
