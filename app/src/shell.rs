@@ -980,23 +980,28 @@ mod tests {
 
     #[test]
     fn the_device_capsule_fits_before_the_divider_or_steps_aside() {
-        // At the default size: its name shows once a few letters fit,
-        // about 189 points over the left column; at the left column's
-        // narrowest only its logo and dot.
-        assert!(device_name_fits(294.0));
-        assert!(device_name_fits(189.0));
-        assert!(!device_name_fits(188.0));
-        assert!(!device_name_fits(LEFT_MIN));
+        // At whatever Interface size the settings hold (the exact points
+        // at the default size are the window test's): the name shows only
+        // where the logo and dot fit too; once it fits, it fits wider; at
+        // the left column's narrowest the logo and dot always fit, and at
+        // its first width the name does.
+        let mut fitted = false;
+        for x in 0..600 {
+            let x = x as f32;
+            assert!(!device_name_fits(x) || device_fits(x), "{x}");
+            assert!(!fitted || device_fits(x), "{x}");
+            fitted = device_fits(x);
+        }
         assert!(device_fits(LEFT_MIN));
+        let (first, _, _) = column_widths(1470.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
+        assert!(device_name_fits(first));
         // A window at its narrowest, 720 points, with both side columns:
-        // the sides give way together and the left column is 154 points,
-        // too narrow for even the logo and dot, so the capsule steps aside.
-        let (left, _, _) = column_widths(720.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
-        assert_eq!(left, 154.0);
-        assert!(!device_fits(left));
-        // It fits again from 159 points.
-        assert!(device_fits(159.0));
-        assert!(!device_fits(158.0));
+        // the sides give way together, the left column below its
+        // narrowest (154 points), where at the default size even the logo
+        // and dot don't fit (`tests/window_frame.rs`).
+        let (narrow, _, _) = column_widths(720.0, true, true, true, LEFT_SHARE, RIGHT_SHARE);
+        assert_eq!(narrow, 154.0);
+        assert!(narrow < LEFT_MIN);
     }
 
     #[test]
