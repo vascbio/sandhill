@@ -55,8 +55,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   differently; it is not darkened to match.
   Preserve glass opacity and fonts; file/folder icons use their families' colours (Icons,
   below), other icons their source colours. Code syntax keeps
-  Xcode's Default colours and italic rules; General can turn the italic
-  off (Fonts, below). nsh's controls and Sandhill's own share
+  Xcode's Default colours, and its italic rules while General's italic
+  switch is on (off by default; Fonts, below). nsh's controls and
+  Sandhill's own share
   the same brand palette; do not tint all surfaces blue or cream.
   Tabs and capsules (Juanjose, 2026-11-14): one shape, fully round. Pane tabs are
   pills `look::tab_h()` high in a `look::tab_track()` track, title-bar
@@ -309,8 +310,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Italic and ligatures (Juanjose, 2026-11-29: "add a switch in setting to
   enable/disable italic font in syntax highligting, as well as a ligature
   switch."): General's Fonts has two switches, "Italic in syntax
-  highlighting" and "Ligatures", both on by default, so code looks as it
-  did. Italic off, syntax colouring draws nothing in italic (argument
+  highlighting" and "Ligatures", both off by default (Juanjose,
+  2026-11-29: "set both to false for default"; they were on, as code
+  looked before, until then): code shows upright, with no ligatures,
+  until they are turned on; a settings file without them reads them as
+  off. Italic off, syntax colouring draws nothing in italic (argument
   names, R's `library()` and `require()`, Python's import words, Markdown
   emphasis in source) in scripts, notebook cells, the Console and code
   blocks in rendered Markdown, Help and AI replies; the Terminal's italic

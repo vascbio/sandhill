@@ -35,8 +35,8 @@ fn Icons() -> impl IntoElement {
                         code_font: None,
                         code_size: 18.0,
                         ui_size: 18.0,
-                        italic: true,
-                        ligatures: true,
+                        italic: false,
+                        ligatures: false,
                     })
                 }),
         )

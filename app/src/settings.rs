@@ -584,10 +584,11 @@ pub struct Typography {
     pub code_size: f32,
     pub ui_size: f32,
     /// Syntax colouring's italic (argument names, R's `library()`,
-    /// Python's import words, Markdown emphasis): on by default, as before.
+    /// Python's import words, Markdown emphasis): off by default
+    /// (Juanjose, 2026-11-29: "set both to false for default").
     pub italic: bool,
     /// The code font's ligatures (`->`, `!=`, `|>` drawn as one sign in
-    /// fonts that have them): on by default, as CoreText draws them.
+    /// fonts that have them): off by default, as `italic`.
     pub ligatures: bool,
 }
 
@@ -617,9 +618,10 @@ pub fn typography() -> Typography {
             .map(str::to_string),
         code_size: size("codeSize", &CODE_SIZES),
         ui_size: size("interfaceSize", &UI_SIZES),
-        // Saved before the switches: on, today's look.
-        italic: fonts["italic"].as_bool().unwrap_or(true),
-        ligatures: fonts["ligatures"].as_bool().unwrap_or(true),
+        // Off until General turns them on, also in fonts saved before the
+        // switches (Juanjose, 2026-11-29: "set both to false for default").
+        italic: fonts["italic"].as_bool().unwrap_or(false),
+        ligatures: fonts["ligatures"].as_bool().unwrap_or(false),
     }
 }
 
@@ -1087,23 +1089,24 @@ mod tests {
     }
 
     #[test]
-    fn italic_and_ligatures_are_on_until_turned_off_and_survive_size_changes() {
+    fn italic_and_ligatures_are_off_until_turned_on_and_survive_size_changes() {
         with_home(|home| {
-            // Nothing saved, or fonts saved before the switches: both on.
-            assert!(typography().italic && typography().ligatures);
+            // Nothing saved, or fonts saved before the switches: both off
+            // (Juanjose, 2026-11-29: "set both to false for default").
+            assert!(!typography().italic && !typography().ligatures);
             fonts_file(home, json!({"codeSize": 13, "version": 2}));
-            assert!(typography().italic && typography().ligatures);
+            assert!(!typography().italic && !typography().ligatures);
             // Each switch is kept apart from the other.
             save_typography(&Typography {
-                italic: false,
+                italic: true,
                 ..typography()
             });
-            assert!(!typography().italic && typography().ligatures);
+            assert!(typography().italic && !typography().ligatures);
             save_typography(&Typography {
-                ligatures: false,
+                ligatures: true,
                 ..typography()
             });
-            assert!(!typography().italic && !typography().ligatures);
+            assert!(typography().italic && typography().ligatures);
             // General saves the whole record when a size or the font
             // changes: the switches stay as they were.
             save_typography(&Typography {
@@ -1113,12 +1116,19 @@ mod tests {
             });
             let now = typography();
             assert_eq!(now.code_size, 18.0);
-            assert!(!now.italic && !now.ligatures);
+            assert!(now.italic && now.ligatures);
             // The size move at start-up keeps them too.
             move_old_default_sizes();
+            assert!(typography().italic && typography().ligatures);
+            assert_eq!(read()["fonts"]["italic"], json!(true));
+            assert_eq!(read()["fonts"]["ligatures"], json!(true));
+            // Turned off again, they read off.
+            save_typography(&Typography {
+                italic: false,
+                ligatures: false,
+                ..typography()
+            });
             assert!(!typography().italic && !typography().ligatures);
-            assert_eq!(read()["fonts"]["italic"], json!(false));
-            assert_eq!(read()["fonts"]["ligatures"], json!(false));
         });
     }
 }

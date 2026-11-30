@@ -1,11 +1,12 @@
 //! Juanjose's three changes of 2026-11-29, in a project window on nsh's
 //! headless driver with a test-owned sandhilld:
 //!
-//! - General's "Italic in syntax highlighting" and "Ligatures" reach an
-//!   open script at once: off, its italic words stand upright, and its
-//!   code carries the bit Sandhill's copy of nsh's Mac text engine reads as
-//!   ligatures off ("add a switch in setting to enable/disable italic font
-//!   in syntax highligting, as well as a ligature switch.");
+//! - General's "Italic in syntax highlighting" and "Ligatures" start off
+//!   ("set both to false for default") and reach an open script at once:
+//!   off, its italic words stand upright, and its code carries the bit
+//!   Sandhill's copy of nsh's Mac text engine reads as ligatures off ("add
+//!   a switch in setting to enable/disable italic font in syntax
+//!   highligting, as well as a ligature switch.");
 //! - the editor's bar names no file ("do not show the file names in the
 //!   left corner of the editor.");
 //! - the Console opens minimized, whatever the project's saved panes say:
@@ -178,7 +179,9 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     // Opening a file left the Console minimized.
     assert!(minimized(s));
 
-    // Today's italic: R's library() and argument names; ligatures on.
+    // Both switches start off (Juanjose, 2026-11-29: "set both to false
+    // for default"): R's library() and argument names upright, ligatures
+    // off.
     let italic = |s: &Screen, word: &str| {
         s.span_style(&format!("id:document >> text:{word}"))
             .unwrap()
@@ -193,9 +196,9 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
             != 0
     };
     let s = app.screen();
-    assert!(italic(s, "library") && italic(s, "na.rm"));
+    assert!(!italic(s, "library") && !italic(s, "na.rm"));
     assert!(!italic(s, "mean"));
-    assert!(!ligatures_off(s));
+    assert!(ligatures_off(s));
 
     // General's two switches, in Welcome's Settings.
     // Welcome, from the title bar's ☰ menu.
@@ -210,21 +213,23 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     app.wait_for_within(ligatures_switch, long).unwrap();
     app.press(italic_switch).unwrap();
     app.press(ligatures_switch).unwrap();
-    app.wait_until("both switches saved off", long, |_| {
+    app.wait_until("both switches saved on", long, |_| {
         std::fs::read_to_string(home.join(".sandhill/app/gpui.json"))
-            .is_ok_and(|t| t.contains("\"italic\":false") && t.contains("\"ligatures\":false"))
+            .is_ok_and(|t| t.contains("\"italic\":true") && t.contains("\"ligatures\":true"))
     })
     .unwrap();
-    // The open script follows at once, without being edited.
+    // The open script follows at once, without being edited: syntax
+    // colouring's italic and the font's ligatures.
     app.press("id:project-capsule-pbmc").unwrap();
     app.wait_for_within("id:document >> text:library(Seurat)", long)
         .unwrap();
-    app.wait_until("library() upright", long, |s| {
-        !italic(s, "library") && !italic(s, "na.rm")
+    app.wait_until("library() in italic", long, |s| {
+        italic(s, "library") && italic(s, "na.rm")
     })
     .unwrap();
-    assert!(ligatures_off(app.screen()));
-    // And back on.
+    assert!(!italic(app.screen(), "mean"));
+    assert!(!ligatures_off(app.screen()));
+    // And off again.
     // Welcome, from the title bar's ☰ menu.
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
@@ -235,8 +240,8 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     app.press("id:project-capsule-pbmc").unwrap();
     app.wait_for_within("id:document >> text:library(Seurat)", long)
         .unwrap();
-    app.wait_until("library() in italic again", long, |s| {
-        italic(s, "library") && !ligatures_off(s)
+    app.wait_until("library() upright again", long, |s| {
+        !italic(s, "library") && ligatures_off(s)
     })
     .unwrap();
 

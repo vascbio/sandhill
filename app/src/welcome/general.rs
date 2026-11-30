@@ -384,7 +384,8 @@ fn fonts_group(w: &Welcome) -> View {
             .into_element(),
             // Juanjose, 2026-11-29: "add a switch in setting to
             // enable/disable italic font in syntax highligting, as well as
-            // a ligature switch." Both on by default: today's look.
+            // a ligature switch." Both off by default (Juanjose,
+            // 2026-11-29: "set both to false for default").
             widgets::switch_row(
                 "Italic in syntax highlighting",
                 "Syntax colours draw argument names, library() and import in italic. Off, code is never italic.",
