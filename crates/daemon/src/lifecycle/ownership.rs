@@ -83,9 +83,41 @@ pub(super) fn processes() -> Result<HashMap<u32, Process>> {
         .collect())
 }
 
+#[cfg(target_os = "macos")]
+fn belongs_to_another_user(identity: &ProcessIdentity) -> bool {
+    // macOS can deny full BSD info for system processes while still
+    // allowing the short form. None of its UIDs may match the recorded user.
+    // The short form has no birth time, so it can only rule out ownership.
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdshortinfo>::zeroed();
+    let size = std::mem::size_of::<libc::proc_bsdshortinfo>() as i32;
+    let n = unsafe {
+        libc::proc_pidinfo(
+            identity.pid as i32,
+            libc::PROC_PIDT_SHORTBSDINFO,
+            0,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if n != size {
+        return false;
+    }
+    let info = unsafe { info.assume_init() };
+    info.pbsi_pid == identity.pid
+        && info.pbsi_uid != identity.uid
+        && info.pbsi_ruid != identity.uid
+        && info.pbsi_svuid != identity.uid
+}
+
+#[cfg(not(target_os = "macos"))]
+fn belongs_to_another_user(_identity: &ProcessIdentity) -> bool {
+    false
+}
+
 /// Capture children before sending any shutdown request. Kept identities also
 /// account for descendants that outlive their original kernel or terminal host.
 pub(super) fn refresh(record: &mut Ownership, all: &mut HashMap<u32, Process>) -> Result<bool> {
+    let mut foreign_pids = HashSet::new();
     for identity in record.roots.iter().chain(&record.members) {
         // Enumeration and per-process inspection are not an atomic OS
         // snapshot. Resolve known PIDs directly before treating an omitted
@@ -94,19 +126,22 @@ pub(super) fn refresh(record: &mut Ownership, all: &mut HashMap<u32, Process>) -
             if let Some(current) = process(identity.pid) {
                 entry.insert(current);
             } else if crate::kernel::pid_alive(identity.pid) {
-                bail!(
+                anyhow::ensure!(
+                    belongs_to_another_user(identity),
                     "cannot inspect live recorded process {}; refusing to assume it stopped",
-                    identity.pid
+                    identity.pid,
                 );
+                foreign_pids.insert(identity.pid);
             }
         }
     }
-    refresh_with_liveness(record, all, ProcessIdentity::alive)
+    refresh_with_liveness(record, all, &foreign_pids, ProcessIdentity::alive)
 }
 
 fn refresh_with_liveness(
     record: &mut Ownership,
     all: &HashMap<u32, Process>,
+    foreign_pids: &HashSet<u32>,
     alive: impl Fn(&ProcessIdentity) -> bool,
 ) -> Result<bool> {
     let original_len = record.members.len();
@@ -171,8 +206,10 @@ fn refresh_with_liveness(
     // or session has that number. So when another process now holds a
     // root's PID, a group or session of that number is the new process's.
     let reused = |root: &ProcessIdentity| {
-        all.get(&root.pid)
-            .is_some_and(|holder| holder.identity != *root)
+        foreign_pids.contains(&root.pid)
+            || all
+                .get(&root.pid)
+                .is_some_and(|holder| holder.identity != *root)
     };
     let mut unverified: Vec<_> = all
         .values()
@@ -278,7 +315,7 @@ mod tests {
             members: vec![child],
             unverified: vec![],
         };
-        refresh_with_liveness(&mut known, &all, |_| true).unwrap();
+        refresh_with_liveness(&mut known, &all, &HashSet::new(), |_| true).unwrap();
         assert!(known.members.contains(&grandchild));
         assert!(known.unverified.is_empty());
         let mut unknown = Ownership {
@@ -286,7 +323,7 @@ mod tests {
             members: vec![],
             unverified: vec![],
         };
-        refresh_with_liveness(&mut unknown, &all, |_| true).unwrap();
+        refresh_with_liveness(&mut unknown, &all, &HashSet::new(), |_| true).unwrap();
         assert!(unknown.members.is_empty());
         assert_eq!(unknown.unverified.len(), 2);
     }
@@ -320,7 +357,7 @@ mod tests {
             members: vec![],
             unverified: vec![],
         };
-        refresh_with_liveness(&mut record, &all, |_| true).unwrap();
+        refresh_with_liveness(&mut record, &all, &HashSet::new(), |_| true).unwrap();
         assert!(record.members.is_empty());
         assert!(record.unverified.is_empty(), "{:?}", record.unverified);
         // Without a record, an ended session's PID held by another process
@@ -329,6 +366,11 @@ mod tests {
         assert!(unrecorded_kernel_alive(100, false, &all));
         let orphans = HashMap::from([(101, process(101, "helper"))]);
         assert!(unrecorded_kernel_alive(100, true, &orphans));
+        // A root PID occupied by a process with only short BSD info also
+        // rules out its group, even when one of its members is readable.
+        refresh_with_liveness(&mut record, &orphans, &HashSet::from([100]), |_| true).unwrap();
+        assert!(record.members.is_empty());
+        assert!(record.unverified.is_empty());
     }
 
     #[test]

@@ -106,6 +106,72 @@ async fn all_terminal_kinds_are_inventoried_and_graceful_stop_checks_hosts() {
     assert!(fixture.terminals().list().iter().all(|t| !t.running));
 }
 
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn ended_terminal_with_pid_reused_by_system_process_does_not_block_stop_all() {
+    let uid = unsafe { libc::getuid() };
+    if uid == 0 {
+        eprintln!("skipping: run as a regular user to exercise a restricted process lookup");
+        return;
+    }
+    if common::python_with_ipykernel().is_none() {
+        return;
+    }
+    let fixture = Fixture::new().await;
+    let terminal = fixture.launch("shell", "exit 0").await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while fixture
+            .terminals()
+            .info(&terminal.id)
+            .unwrap()
+            .exit
+            .is_none()
+        {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let dir = fixture.daemon.state().terminals_dir().join(&terminal.id);
+    // PID 1 is owned by root. Simulate a terminal whose old PID now names
+    // that process. Only its saved record is changed, in the test's state.
+    let mut host: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("host.json")).unwrap()).unwrap();
+    let old_host = json!({"pid": 1, "uid": uid, "birth": "old terminal"});
+    host["host"] = json!(1);
+    host["host_identity"] = old_host.clone();
+    std::fs::write(dir.join("host.json"), host.to_string()).unwrap();
+    std::fs::write(
+        dir.join("lifecycle.json"),
+        json!({"roots":[old_host],"members":[],"unverified":[]}).to_string(),
+    )
+    .unwrap();
+
+    let project = fixture.root.to_string_lossy().into_owned();
+    fixture
+        .call(Call::TrustFolder {
+            path: project.clone(),
+        })
+        .await;
+    fixture
+        .call(Call::StartSession {
+            kernel: "python3".into(),
+            cwd: Some(project.clone()),
+            project: Some(project),
+        })
+        .await;
+    let inventory = fixture.call(Call::ResourceInventory).await;
+    let stopped = fixture.call(Call::StopResources { force: false }).await;
+    assert_eq!(inventory["errors"], json!([]), "{inventory}");
+    assert_eq!(
+        inventory["resources"].as_array().unwrap().len(),
+        1,
+        "{inventory}"
+    );
+    assert_eq!(inventory["resources"][0]["kind"], "kernel", "{inventory}");
+    assert_eq!(stopped["stopped"], true, "{stopped}");
+}
+
 #[tokio::test]
 async fn restarted_terminal_is_reinventoried_and_stopped_after_prior_inventory() {
     let fixture = Fixture::new().await;
