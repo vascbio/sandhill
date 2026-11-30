@@ -111,7 +111,7 @@ fn title_bar(wb: &Workbench) -> View {
         .child(title_backdrop(wb))
         // Over the left column: the window's buttons and the sidebar button
         // at its start, the device's capsule at its end against the
-        // column's line, no divider (Juanjose, 2026-11-29: "this mac capsule
+        // column's edge, no divider (Juanjose, 2026-11-29: "this mac capsule
         // is next to the splitter instead of the traffic lights. do not show
         // space splitter between this mac and the project capsules").
         .child(title_left_block(wb, over_left))
@@ -219,9 +219,11 @@ pub fn title_left(l: Layout, widths: Memo<(f32, f32, f32)>) -> Memo<Option<f32>>
     })
 }
 
-/// How far This Mac stands from the left column's line: the title bar's
-/// gap, past the line's own point, as far as the projects stand after it.
-pub const DEVICE_TO_LINE: f32 = look::GAP_6 + 1.0;
+/// How far This Mac stands from the left column's edge: the title bar's
+/// gap, as far as the projects stand after it (no line is drawn there
+/// since Juanjose, 2026-11-29: "remove the grey vertical grey lines
+/// between column panes").
+pub const DEVICE_TO_LINE: f32 = look::GAP_6;
 
 /// The title bar's part over the left column (Juanjose, 2026-11-29): from
 /// the window's edge, the room for its buttons and the sidebar button;
@@ -1239,7 +1241,7 @@ fn in_front(wb: &Workbench) -> Memo<bool> {
     })
 }
 
-/// The left column as Finder's sidebar, a line at its right: Files,
+/// The left column as Finder's sidebar, no line at its edge: Files,
 /// Variables, Git and Packages by icon tabs (Juanjose, 2026-11-28,
 /// question 322; 2026-11-29: "left and right column of sandhill the same
 /// left background pane settings of finder"; Kernels moved to the device
@@ -1258,8 +1260,6 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
     look::side_pane(move || front.get())
         .relative()
         .h_full()
-        .border_r(px(1.0))
-        .border_r_color(palette().line)
         .test_id("left-column")
         .on_mouse_up(in_use(l, Panel::Left))
         .style_with(left_room(l, widths))
@@ -1275,8 +1275,9 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
         ))
 }
 
-/// The right column as Finder's sidebar, like the left, a line at its
-/// left: the AI, Plots, the Viewer and Help by icon tabs (question 324;
+/// The right column as Finder's sidebar, like the left, no line at its
+/// edge (Juanjose, 2026-11-29: "remove the grey vertical grey lines
+/// between column panes"; the backgrounds set the columns apart): the AI, Plots, the Viewer and Help by icon tabs (question 324;
 /// Juanjose, 2026-11-29, replacing his note after stage 2 that gave it
 /// Welcome's page).
 fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
@@ -1293,8 +1294,6 @@ fn right_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
     look::side_pane(move || front.get())
         .relative()
         .h_full()
-        .border_l(px(1.0))
-        .border_l_color(palette().line)
         .test_id("right-column")
         .on_mouse_up(in_use(l, Panel::Right))
         .style_with(right_room(l, widths))
@@ -1759,9 +1758,11 @@ pub fn editor_bar_row() -> View {
         .bg(look::bar_bg(true))
 }
 
-/// A line between panes that can be dragged: a handle straddling it, with
+/// An edge between panes that can be dragged: a handle straddling it, with
 /// an accent line under the pointer and while it is dragged. It takes no
-/// room: the line itself is the side column's edge or the Console's top.
+/// room: the edge is a side column's, drawn with no line since Juanjose,
+/// 2026-11-29 ("remove the grey vertical grey lines between column
+/// panes"), or the Console's top, which keeps its line.
 fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View {
     let p = palette();
     let across = split == Split::Console;

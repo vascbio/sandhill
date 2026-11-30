@@ -212,8 +212,8 @@ pub fn column_height(height: f32) -> f32 {
 
 /// The three columns' widths (left, middle, right) for a window `width`
 /// wide with the columns shown, edge to edge: each side column its share of
-/// the width, rounded to a point (the lines between them are drawn inside
-/// the side columns), the middle the rest. Shares refer to the whole width,
+/// the width, rounded to a point, the middle the rest (no line between
+/// them, Juanjose, 2026-11-29: their backgrounds set them apart). Shares refer to the whole width,
 /// so a hidden column's room goes to the middle. Each side is at least its
 /// narrowest; in a window too narrow for that, the sides give way together
 /// and the middle keeps its narrowest.

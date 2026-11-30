@@ -661,7 +661,7 @@ const DEVICE_DOT: f32 = 7.0;
 
 /// The room the device capsule has in the title bar's part over a left
 /// column `over_left` wide: what its window buttons, the sidebar button,
-/// the gap after it and the room before the column's line leave
+/// the gap after it and the room before the column's edge leave
 /// (`window::title_left_block`).
 fn device_room(over_left: f32) -> f32 {
     over_left
@@ -679,7 +679,7 @@ pub fn device_name_fits(over_left: f32) -> bool {
 }
 
 /// Whether the device capsule fits at all, its logo and dot whole, between
-/// the sidebar button and the column's line. Only a window at its narrowest with both side columns
+/// the sidebar button and the column's edge. Only a window at its narrowest with both side columns
 /// shown makes the left column narrower than that (154 points in a
 /// 720-point window, the sides giving way together): the capsule then
 /// steps aside rather than be cut off, as it does with the left column
@@ -692,7 +692,7 @@ pub fn device_fits(over_left: f32) -> bool {
 /// with a dot when a project on another device needs attention; its menu
 /// switches devices and lists the device's kernels. It stands over the
 /// left column, `over_left` wide (`window::title_left`), at its end against
-/// the column's line: short of room it cuts its name short, then leaves it
+/// the column's edge: short of room it cuts its name short, then leaves it
 /// out, then steps aside when even its logo and dot don't fit
 /// ([`device_fits`]); hidden so, or with the left column, its menu and a
 /// resource's details close, unless the ☰ menu opened them.

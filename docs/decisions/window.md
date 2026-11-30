@@ -9,8 +9,12 @@ differs, this wins.
   picture: `docs/design/xcode-layout-plan.md`, drawings in
   `docs/design/ui/xcode-layout/layout-page.html`; it replaces the three
   columns 1:2:1 and two pane groups of 2026-11-02): three flat columns,
-  2 : 5 : 3 of the window's width (question 326), meeting edge to edge and
-  split by thin lines; nothing floats. Their backgrounds are Finder's
+  2 : 5 : 3 of the window's width (question 326), meeting edge to edge
+  with no line between them (Juanjose, 2026-11-29: "remove the grey
+  vertical grey lines between column panes"; split by thin lines until
+  then): their backgrounds set them apart, and their edges still drag,
+  the accent line showing under the pointer and while dragged; nothing
+  floats. The line over the Console and lines inside panes stay. Their backgrounds are Finder's
   (Juanjose, 2026-11-29: "I'd like to have left and right column of
   sandhill the same left background pane settings of finder, and the mid
   column has the same background settings as right column of finder"):
@@ -128,18 +132,18 @@ differs, this wins.
   splitter instead of the traffic lights. do not show space splitter
   between this mac and the project capsules."). Over the left column:
   the Mac's traffic lights and the sidebar button at its start, the
-  current device's capsule at its end, its right edge 6 points clear of
-  the line between the left column and the next, as the projects start
+  current device's capsule at its end, its right edge 6 points before
+  the edge between the left column and the next, as the projects start
   6 points after it. No divider is drawn there: the thin divider of
-  question 388, over that line from earlier on 2026-11-29, is gone, and
-  the columns' backdrops meet at the line. This Mac follows the line as
-  the column is dragged. Short of room it cuts its name short; at the
+  question 388, over that edge from earlier on 2026-11-29, is gone, and
+  the columns' backdrops meet at the edge (no line below it either since
+  his later note). This Mac follows the edge as the column is dragged. Short of room it cuts its name short; at the
   left column's narrowest (180 points) only its logo and connection dot
   show, the tooltip still naming it; narrower still (a window at its
   narrowest, 720 points, with both side columns shown: they give way
   together and the left column is 154 points) even the logo and dot
   don't fit beside the sidebar button, so the capsule steps aside rather
-  than be cut off or reach the sidebar button; it comes back from 159
+  than be cut off or reach the sidebar button; it comes back from 158
   points. While the left column is the only one on screen (it fills the
   window) there is no line, and This Mac stays where the line comes
   back. With the left column hidden (its button, a drag, another pane

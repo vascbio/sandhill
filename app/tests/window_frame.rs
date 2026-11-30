@@ -89,6 +89,30 @@ fn title_follows_columns(app: &Headless) {
     assert_eq!(shown("title-middle"), middle, "over the middle");
 }
 
+/// No line between the columns (Juanjose, 2026-11-29: "remove the grey
+/// vertical grey lines between column panes"): a side column's content
+/// reaches its edge, with no point of it kept for a line, so the side
+/// columns' and the middle's backgrounds meet there; the edges still drag
+/// (their handles, `split-left` and `split-right`, on them).
+fn no_column_lines(app: &Headless) {
+    for (column, row) in [("left-column", "left-tabs"), ("right-column", "right-tabs")] {
+        let Some(c) = app
+            .screen()
+            .layout(&format!("id:{column}"))
+            .unwrap()
+            .filter(|n| n.bounds.size.width.0 > 0.0)
+        else {
+            continue;
+        };
+        let r = bounds(app, &format!("id:{row}"));
+        assert_eq!(
+            (r.origin.x.0, r.size.width.0),
+            (c.bounds.origin.x.0, c.bounds.size.width.0),
+            "{column}: {r:?} {c:?}"
+        );
+    }
+}
+
 /// No divider drawn in the title bar: the columns' backdrops meet at the
 /// line (Juanjose, 2026-11-29: "do not show space splitter between this
 /// mac and the project capsules").
@@ -98,9 +122,9 @@ fn no_divider(app: &Headless) {
 
 /// This Mac against the line between the left column and the one after it
 /// (Juanjose, 2026-11-29: "this mac capsule is next to the splitter instead
-/// of the traffic lights"): its right edge 6 points clear of the line's own
-/// point, the column's last, as the projects start 6 after it; clear of the
-/// sidebar button; no divider.
+/// of the traffic lights"): its right edge 6 points before the column's
+/// edge, as the projects start 6 after it; clear of the sidebar button; no
+/// divider, and no line between the columns.
 fn mac_against_the_line(app: &Headless) {
     let left = bounds(app, "id:left-column");
     let edge = left.origin.x.0 + left.size.width.0;
@@ -108,7 +132,7 @@ fn mac_against_the_line(app: &Headless) {
     let capsule = bounds(app, "id:device-capsule");
     assert_eq!(
         capsule.origin.x.0 + capsule.size.width.0,
-        edge - 7.0,
+        edge - 6.0,
         "{capsule:?} {left:?}"
     );
     let sidebar = bounds(app, "id:toggle-left");
@@ -121,6 +145,7 @@ fn mac_against_the_line(app: &Headless) {
     let project = bounds(app, "id:project-capsule-pbmc");
     assert_eq!(project.origin.x.0, edge + 6.0, "{project:?}");
     no_divider(app);
+    no_column_lines(app);
 }
 
 /// With the left column hidden, the device capsule hides too, and the
@@ -138,6 +163,7 @@ fn device_hidden_with_the_left_column(app: &mut Headless) {
     );
     let capsule = bounds(app, "id:project-capsule-pbmc");
     assert_eq!(capsule.origin.x.0, projects.origin.x.0 + 6.0, "{capsule:?}");
+    no_column_lines(app);
 }
 
 /// The left edge of each of `ids`, in order.
@@ -320,7 +346,6 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     assert_eq!(row.size.height.0, 34.0);
     assert_eq!(bounds(&app, "id:right-tabs").size.height.0, 34.0);
     assert!(!app.screen().matches("id:tab-kernels").unwrap());
-    let track_id_is_right = |name: &str| name.starts_with("right");
     for (column, track_name, tabs) in [
         (
             left,
@@ -334,15 +359,10 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         ),
     ] {
         let track = bounds(&app, &format!("id:{track_name}"));
-        // Inside the line at the column's edge (the left's right, the
-        // right's left) and the 6-point margins.
-        let start = if track_id_is_right(track_name) {
-            7.0
-        } else {
-            6.0
-        };
-        assert_eq!(track.origin.x.0, column.origin.x.0 + start, "{track:?}");
-        assert_eq!(track.size.width.0, column.size.width.0 - 13.0, "{track:?}");
+        // Inside the column's 6-point margins; no line at its edge takes a
+        // point any more (2026-11-29).
+        assert_eq!(track.origin.x.0, column.origin.x.0 + 6.0, "{track:?}");
+        assert_eq!(track.size.width.0, column.size.width.0 - 12.0, "{track:?}");
         assert_eq!(track.size.height.0, 26.0, "{track:?}");
         let order = lefts(&app, tabs);
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
@@ -622,7 +642,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     let capsule = bounds(&app, "id:device-capsule");
     assert_eq!(
         capsule.origin.x.0 + capsule.size.width.0,
-        left_before - 7.0,
+        left_before - 6.0,
         "{capsule:?}"
     );
     no_divider(&app);

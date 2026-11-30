@@ -19,7 +19,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   `docs/design/xcode-layout-plan.md`; replacing the panes floating on the
   glass of 2026-11-05, kept on 2026-11-26, and question 321's floating
   sidebar) nothing floats: the project window's columns meet edge to edge,
-  split by thin lines. They take Finder's backgrounds (Juanjose,
+  with no line between them (Juanjose, 2026-11-29: "remove the grey
+  vertical grey lines between column panes"; thin lines until then). They take Finder's backgrounds (Juanjose,
   2026-11-29: "I'd like to have left and right column of sandhill the same
   left background pane settings of finder, and the mid column has the same
   background settings as right column of finder", replacing his note after

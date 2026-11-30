@@ -575,3 +575,4 @@ As built:
 - **Another way into the device menu:** a ☰ menu row with the device's name and logo, shown always, opening the same menu under the ☰ button; nothing in the Mac's menu bar.
 - **The device menu** is 420 points wide so a Shut down question names the kernel whole, and Escape closes it even from the Console's input.
 - **Words:** "Welcome" and "A kernel didn't stop when asked. It is still in the device menu: Try again, or Force stop." are fine.
+- **No lines between the columns:** his note: **"remove the grey vertical grey lines between column panes"**. The left and right columns no longer draw a line at their edge; the backgrounds set the columns apart, the edges still drag (the accent line shows under the pointer and while dragging), and the line over the Console and lines inside panes stay.
