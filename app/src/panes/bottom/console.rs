@@ -969,9 +969,36 @@ pub(super) fn tools(wb: &Workbench) -> View {
     let document = wb.session;
     let project = wb.project;
     let wb = wb.clone();
+    let buttons_shown = {
+        let c = console.clone();
+        computed(move || {
+            let active = c.current.get();
+            c.live
+                .with(|live| live.iter().any(|s| Some(&s.id) == active.as_ref()))
+        })
+    };
+    // Short of room, these give way before the tabs: the kernel picker's
+    // name shortens, down to its dot and chevron, then the tabs scroll
+    // sideways. As wide as its contents and never narrower than the six
+    // buttons and that dot and chevron, so nothing is drawn over the tabs
+    // (it was a box of no width whose contents spilled left over them in a
+    // narrow window; the title bar thread's picture at 720 points).
     view()
-        .flex_1()
-        .min_w(px(0.0))
+        .flex_grow(1.0)
+        .flex_shrink(1000.0)
+        .min_w(move || {
+            let picker = if project.with(Option::is_some) {
+                picker_least()
+            } else {
+                0.0
+            };
+            let buttons = if buttons_shown.get() {
+                6.0 * look::tab_track()
+            } else {
+                0.0
+            };
+            px(picker + buttons)
+        })
         .flex_row()
         .items_center()
         .justify_end()
@@ -982,42 +1009,57 @@ pub(super) fn tools(wb: &Workbench) -> View {
                 let active = picker.current;
                 let live = picker.live;
                 let starting = picker.starting;
+                // The bound file, if any, and the kernel's name.
+                let label = computed(move || -> (Option<String>, String) {
+                    if let Some(starting) = starting.get() {
+                        let name = kernels
+                            .with(|k| {
+                                k.iter()
+                                    .find(|k| k.name == starting)
+                                    .map(|k| k.display_name.clone())
+                            })
+                            .unwrap_or(starting);
+                        return (None, name);
+                    }
+                    let Some(id) = active.get() else {
+                        return (None, "Choose Kernel".into());
+                    };
+                    let Some(info) = live.with(|s| s.iter().find(|s| s.id == id).cloned()) else {
+                        return (None, "Kernel stopped".into());
+                    };
+                    let kernel = kernel_name(&info, &kernels.get());
+                    let bound = (document.get() == Session::Ready(id))
+                        .then(|| file.get())
+                        .flatten()
+                        .map(|file| file.rsplit('/').next().unwrap_or(&file).to_string());
+                    (bound, kernel)
+                });
+                let words = |words: Text, give_way: f32| {
+                    words
+                        .number_of_lines(1)
+                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        .flex_shrink(give_way)
+                        .min_w(px(0.0))
+                        .text_size(move || px(look::small()))
+                };
                 look::capsule(look::tab_track())
                     .px(px(look::TAB_PAD))
                     .gap(px(look::GAP_4))
+                    // Short of room its name gives way, the bound file's
+                    // first, never its dot and chevron.
+                    .flex_shrink(1.0)
+                    .min_w(move || px(picker_least()))
+                    .overflow_hidden()
                     .cursor_pointer()
                     .test_id("console-kernel")
                     .on_press(move || popup.set(!popup.get_untracked()))
-                    .child(
-                        text(move || {
-                            if let Some(starting) = starting.get() {
-                                return kernels
-                                    .with(|k| {
-                                        k.iter()
-                                            .find(|k| k.name == starting)
-                                            .map(|k| k.display_name.clone())
-                                    })
-                                    .unwrap_or(starting);
-                            }
-                            let Some(id) = active.get() else {
-                                return "Choose Kernel".into();
-                            };
-                            let Some(info) = live.with(|s| s.iter().find(|s| s.id == id).cloned())
-                            else {
-                                return "Kernel stopped".into();
-                            };
-                            let label = kernel_name(&info, &kernels.get());
-                            if document.get() == Session::Ready(id)
-                                && let Some(file) = file.get()
-                            {
-                                let name = file.rsplit('/').next().unwrap_or(&file);
-                                return format!("{name} · {label}");
-                            }
-                            label
-                        })
-                        .number_of_lines(1)
-                        .text_size(move || px(look::small())),
-                    )
+                    .child(dynamic(move || {
+                        label
+                            .get()
+                            .0
+                            .map(|name| words(text(format!("{name} ·")), 1000.0))
+                    }))
+                    .child(words(text(move || label.get().1), 1.0))
                     .child(
                         view()
                             .size(px(look::GAP_6))
@@ -1035,15 +1077,12 @@ pub(super) fn tools(wb: &Workbench) -> View {
                                 }
                             }),
                     )
-                    .child(icon("chevron.down", look::icon_small, p.muted))
+                    .child(icon("chevron.down", look::icon_small, p.muted).flex_shrink_0())
             },
         ))
         .child(dynamic(move || {
             let active = selection.current.get();
-            if !selection
-                .live
-                .with(|live| live.iter().any(|s| Some(&s.id) == active.as_ref()))
-            {
+            if !buttons_shown.get() {
                 return view();
             }
             let restart = wb.clone();
@@ -1109,6 +1148,12 @@ pub(super) fn tools(wb: &Workbench) -> View {
                     }
                 }))
         }))
+}
+
+/// The Console kernel picker at its narrowest: its room either side, its
+/// dot and chevron and the gaps between its parts, with no name.
+fn picker_least() -> f32 {
+    2.0 * look::TAB_PAD + 3.0 * look::GAP_4 + look::GAP_6 + look::icon_small()
 }
 
 fn kernel_name(info: &SessionInfo, kernels: &[sandhill_proto::KernelspecInfo]) -> String {

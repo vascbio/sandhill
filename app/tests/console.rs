@@ -287,6 +287,41 @@ fn console_completes_with_python_and_ark() {
         );
         app.wait_for_gone("id:console-empty", wait).unwrap();
         app.wait_for_gone("id:variables-empty", wait).unwrap();
+        // At the narrowest window (720 points) the Console's header has no
+        // room to spare: the kernel picker's name gives way, down to its dot
+        // and chevron, then the tabs scroll sideways; nothing is drawn over
+        // the tabs (the title bar thread saw the picker's name over Console,
+        // Terminal and Jobs, 2026-11-29), and the buttons and the fold
+        // button stay whole in the header.
+        let edges = |s: &nsh_testing::Screen, id: &str| {
+            let b = s.layout(&format!("id:{id}")).unwrap().unwrap().bounds;
+            (b.origin.x.0, b.origin.x.0 + b.size.width.0)
+        };
+        let wide = edges(app.screen(), "console-kernel");
+        app.set_viewport(size(px(720.0), px(962.0))).unwrap();
+        app.wait_until("the picker shortened", wait, |s| {
+            let (left, right) = edges(s, "console-kernel");
+            right - left < wide.1 - wide.0 - 20.0
+        })
+        .unwrap();
+        let s = app.screen();
+        let tabs = edges(s, "console-tabs");
+        let picker = edges(s, "console-kernel");
+        let head = edges(s, "console-head");
+        let fold = edges(s, "console-fold");
+        assert!(tabs.1 <= picker.0 + 0.5, "{tabs:?} {picker:?}");
+        assert!(
+            picker.1 - picker.0 >= 40.0,
+            "the dot and chevron stay: {picker:?}"
+        );
+        assert!(fold.1 <= head.1 + 0.5, "{fold:?} {head:?}");
+        assert!(s.matches("id:console-tabs >> id:tab-console").unwrap());
+        app.set_viewport(size(px(1650.0), px(962.0))).unwrap();
+        app.wait_until("the picker's name back", wait, |s| {
+            let (left, right) = edges(s, "console-kernel");
+            (right - left - (wide.1 - wide.0)).abs() < 1.0
+        })
+        .unwrap();
         // The picker lists the running session first, then new kernels.
         app.press("id:console-kernel").unwrap();
         app.wait_for_within("id:console-kernel-menu >> text:Live sessions", wait)

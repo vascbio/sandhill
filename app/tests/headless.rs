@@ -505,11 +505,12 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_until(
         "the Console follows the notebook's kernel",
         long,
+        // The picker names the bound file, then its kernel, in two parts
+        // (the file's gives way first in a narrow header).
         |screen| {
             screen
-                .texts()
-                .into_iter()
-                .any(|text| text.starts_with("first.ipynb · "))
+                .matches("id:console-kernel >> text:first.ipynb ·")
+                .unwrap_or(false)
         },
     )
     .unwrap();

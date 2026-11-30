@@ -1647,11 +1647,13 @@ fn console_frame(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
         )
-        // Crowded, the tabs give way and scroll sideways; the tools keep
-        // their size (today's pane_sizes.rs).
+        // Crowded, the Console kernel picker's name gives way first
+        // (`console::tools`), then the tabs scroll sideways; the buttons
+        // keep their size (today's pane_sizes.rs).
         .child(
             scroll()
                 .horizontal()
+                .test_id("console-tabs")
                 .flex_shrink(1.0)
                 .min_w(px(0.0))
                 .child(track),
