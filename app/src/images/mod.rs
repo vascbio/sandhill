@@ -396,16 +396,13 @@ impl Images {
                     source: source.clone(),
                 })
                 .await;
-            match reply.ok().and_then(|r| Opened::from_reply(source, r)) {
-                Some(opened) => {
-                    images.opens.borrow_mut().insert(key, Some(Rc::new(opened)));
-                }
-                // Not readable: asked again next time.
-                None => {
-                    images.opens.borrow_mut().remove(&key);
-                }
+            // Not readable: left unanswered (a thumbnail stays black), so
+            // the views waiting on it never ask again in a loop; the window
+            // asks afresh once its project opens again.
+            if let Some(opened) = reply.ok().and_then(|r| Opened::from_reply(source, r)) {
+                images.opens.borrow_mut().insert(key, Some(Rc::new(opened)));
+                images.opened.update(|n| *n += 1);
             }
-            images.opened.update(|n| *n += 1);
         });
     }
 
@@ -573,6 +570,9 @@ fn start(wb: &Workbench, doc: &Doc, source: Option<ImageSource>) {
                     });
                     doc2.project.set(Some(project));
                     doc2.set_record(Some(*imaging));
+                }
+                if found.is_none() {
+                    files::read_folder(&wb2, &rel);
                 }
                 found.unwrap_or(ImageSource::File { path, series: 0 })
             }

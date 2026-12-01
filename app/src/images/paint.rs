@@ -142,12 +142,18 @@ pub fn mixed_tile(
         .collect();
     let rgba = mix::mix(ow as usize, oh as usize, &slices, &channels);
     let src = ImageSrc::rgba(ow, oh, rgba);
-    images
-        .mixed
-        .borrow_mut()
-        .insert(key, (signature, src.clone()));
+    let mut mixed = images.mixed.borrow_mut();
+    // At most about 100 MB of mixed pictures: past that, what shows is
+    // mixed again as it draws.
+    if mixed.len() >= MIXED_KEPT {
+        mixed.clear();
+    }
+    mixed.insert(key, (signature, src.clone()));
     Some(src)
 }
+
+/// Mixed tiles kept (a full-resolution one is 256 KB).
+const MIXED_KEPT: usize = 384;
 
 /// A length snapped to half a point (a Retina pixel), so neighbouring
 /// tiles meet without a seam.

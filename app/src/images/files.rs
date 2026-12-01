@@ -57,17 +57,13 @@ pub fn after_open(path: &str, reply: &ImageOpen) -> AfterOpen {
 }
 
 /// The microscope files in `rel`'s folder, by name, and where `rel` is
-/// among them; the folder is read if the tree hasn't yet.
+/// among them, as the tree last read the folder (tracked; see
+/// [`read_folder`]).
 pub fn folder_files(wb: &Workbench, rel: &str) -> Option<(usize, Vec<String>)> {
-    let parent = rel.rsplit_once('/').map_or("", |(p, _)| p).to_string();
+    let parent = parent_of(rel);
     let listing = wb.folders.with(|f| f.get(&parent).cloned());
-    let entries = match listing {
-        Some(Folder::Ready(entries)) => entries,
-        Some(_) => return None,
-        None => {
-            wb.read_folder(parent);
-            return None;
-        }
+    let Some(Folder::Ready(entries)) = listing else {
+        return None;
     };
     let mut names: Vec<String> = entries
         .iter()
@@ -87,6 +83,20 @@ pub fn folder_files(wb: &Workbench, rel: &str) -> Option<(usize, Vec<String>)> {
         .collect();
     let at = list.iter().position(|r| r == rel)?;
     Some((at, list))
+}
+
+/// `rel`'s folder in the project, `""` at its root.
+fn parent_of(rel: &str) -> String {
+    rel.rsplit_once('/').map_or("", |(p, _)| p).to_string()
+}
+
+/// Reads `rel`'s folder for the bar's "1 of 4 microscope files in data"
+/// and ← →, unless the tree has (as a file from Files opens).
+pub fn read_folder(wb: &Workbench, rel: &str) {
+    let parent = parent_of(rel);
+    if !wb.folders.with_untracked(|f| f.contains_key(&parent)) {
+        wb.read_folder(parent);
+    }
 }
 
 /// The folder's name for the bar ("data"), the project's at its root.
