@@ -1,0 +1,1277 @@
+# Immunostaining images: immunofluorescence first
+
+Juanjose asked on 2026-12-01 whether immunostaining or H&E analysis could
+come into Sandhill. The answer was yes, as a guided analysis like the
+sequencing ones (Start an Analysis…, the Guide's steps, a report), with the
+tools installed into their own environment after Sandhill's review. His
+answers the same day: immunofluorescence comes first, multi-channel images
+from a confocal or widefield microscope (question 456); brightfield DAB and
+H&E whole slides are later stages, which this plan sketches without
+designing them in full; and the plan comes first (question 457).
+
+**Status: a plan for Juanjose to read and approve.** Nothing is built from
+it until he does, and he may change any part of it. The screens are drawn
+in a later step, after approval.
+
+**Read** marks what was read in Sandhill's code or on the web on 2026-12-01
+(section 16). Sizes and times not marked read are **estimates** until
+phase 1 measures them, as in the other plans. Numbers called **proposals**
+(cut-offs, defaults) are for Juanjose to approve before the phase that uses
+them ships.
+
+## Why
+
+A person has a folder of immunofluorescence images: tissue sections or
+cultured cells stained with antibodies, each antibody carrying a dye of its
+own colour, photographed on a confocal or widefield microscope. Typically
+3 to 6 animals or people per group, two to four groups, 3 to 10 pictures per
+sample and 2 to 5 colours: DAPI for the nuclei and one to three markers.
+They want numbers and plots they can trust and put in a paper: how many
+cells carry a marker, how many carry two, how much of the tissue is
+positive, how dense the vessels are and how well covered, with the
+statistics done the way reviewers expect, a methods paragraph, and pictures
+with scale bars.
+
+Today such a person opens the pictures in Fiji or the microscope's own
+software, sets a threshold by eye on each picture, copies numbers into Excel
+and tests them in Prism. The usual ways this goes wrong are the ones this
+plan is built against:
+- measuring pictures saved for display (8-bit colour "merged" exports,
+  JPEGs, contrast already stretched) instead of the microscope's own files;
+- a threshold set again on each picture, so the line moves with the
+  picture's brightness;
+- every cell or every picture counted as a replicate, when the experiment
+  has only as many replicates as animals, people or independent cultures;
+- saturated pixels, blurred fields and uneven lighting measured as if they
+  were signal;
+- control and treated pictures taken with different exposure, laser power
+  or gain;
+- red blood cells and lipofuscin, which shine in every colour in human
+  tissue, counted as positive;
+- maximum projections of thick stacks, which merge cells lying at different
+  depths and make areas look bigger;
+- figure panels in which each picture was given its own brightness.
+
+Sandhill's manners stay: every step shown before it runs and explained on
+the person's own images, asked before anything installs or downloads,
+working without an AI account, and leaving a report the person owns.
+
+## A few words used below
+
+- A **channel** is one colour of a picture, made by one dye: DAPI (blue)
+  for nuclei, a green dye on one antibody, a red one on another. A
+  **marker** is what an antibody shows: CD31 on blood-vessel cells, αSMA
+  (alpha smooth muscle actin) on the muscle cells around larger vessels,
+  Ki67 in dividing cells.
+- A **field** is one picture of one place. A **sample** is one animal, one
+  person, or one independent experiment (cells grown and stained on another
+  day); it usually has several fields.
+- A **z-stack** is a pile of pictures of the same place at different depths.
+  A **maximum projection** keeps, for every pixel, the brightest value in
+  the pile; a **sum projection** adds the values up.
+- **Finding cells** (segmentation) draws an **outline** around each nucleus
+  or cell. Where the cell's own edge isn't stained, a cell is taken as its
+  nucleus grown outwards by a few micrometres, as QuPath does.
+- **Intensity** is how bright a pixel or a cell is in a channel. A
+  **threshold** is the line above which a cell or a pixel counts as
+  **positive**. A **double-positive** cell is above the lines of two
+  markers.
+- **Positive area fraction:** the share of the tissue's area that is above
+  a channel's threshold.
+- **Bit depth:** how many brightness steps a picture can hold (8-bit 256,
+  12-bit 4,096, 16-bit 65,536). A **saturated** pixel sits on the top step,
+  so its true brightness is lost.
+- **Background** is light where there is no stain. **Uneven illumination**
+  makes a field brighter in the middle than in its corners. **Bleed-through**
+  is one dye's light showing in another dye's channel. **Autofluorescence**
+  is light the tissue gives off by itself.
+- **Pixel size:** how many micrometres (µm) one pixel covers, set by the
+  objective and the camera. Sandhill gives every size and distance in µm,
+  never in pixels.
+- **Controls:** a no-primary (secondary antibody only) or isotype control
+  shows how bright an unstained cell looks; a single-stained control (one
+  dye only) shows bleed-through.
+- **OME-TIFF** is the open format for microscope pictures together with
+  their settings, from the Open Microscopy Environment (OME). A **pyramid**
+  stores a big picture at several zoom levels cut into **tiles**, so a
+  viewer reads only what is on screen.
+- A **unit of analysis** is what counts as one replicate in a test. Here it
+  is the sample (section 6).
+
+## What exists today that this builds on
+
+Read in the code and the decision files:
+
+- **Guided analyses** (`crates/proto/src/guided.rs`): bulk RNA-seq, bulk
+  ATAC-seq and single-cell. `.sandhill/analysis.json` records the inputs
+  with their SHA-256 and each step's settings, checks, outputs and package
+  versions; each step reads the files earlier steps saved; inputs are
+  linked into `data/`, never copied.
+- **Your samples** (a sheet or factors, Levels…, Keep, Combine Factors…),
+  **Leave Out a Sample…** with a reason, and **the report**: `report.qmd`
+  written from the record, its code folded, with methods and citations,
+  never written over once the person has changed it.
+- **Figures** go to `results/figures/` and show as thumbnails in the Guide.
+  The R Guide draws in PubOmixR's style (`theme_pubomixr()`, ggsci's D3
+  colours); the Python Guide uses OmicVerse's settings, and its plan built
+  no style.
+- **Sandhill's own environments** (`crates/daemon/src/quick/`):
+  `sandhill-rnaseq` runs the quick count as a job with a row per sample,
+  and the R Guide carries on from its table (`quick/reads/`);
+  `sandhill-omicverse` is pinned as exact conda builds for Apple silicon and
+  x86-64 Linux plus exact PyPI versions, reviewed with its measured size,
+  with Check and Repair and the install record. It runs in CPU mode so that
+  results don't depend on the machine, and already holds scikit-image and
+  tifffile, but no PyTorch.
+- **The sample is already the unit** in single-cell's Compare conditions,
+  which tests samples, never cells (`docs/decisions/window.md`,
+  2026-11-22).
+- **Jobs** outlive the app, and a Mac stays awake while one runs. The
+  daemon already finds the **graphics chips**, Apple's (IOKit) and NVIDIA's
+  (`nvidia-smi`), for the status bar (`system_hardware.rs`).
+- **The picture preview** (`app/src/media/`): PNG, JPEG, TIFF and the like
+  open read-only in a tab. The daemon's page server, which answers only
+  whole-file requests (`pages.rs`), copies the whole file to the Mac, and
+  AppKit draws it with Fit, the zoom, Actual Size and the hand: one picture
+  per file (only PDFs have pages), no channels, colours, contrast,
+  outlines, z-slices or settings, at most 512 MiB and 64 million pixels. A
+  12-bit camera picture stored in 16 bits likely shows nearly black
+  (**estimate**, not tried).
+- **Microscope files** (`.czi`, `.lif`, `.nd2`, `.oir`) have no preview and
+  offer the default app (`docs/decisions/files.md`).
+- **The AI pane** in a guided analysis starts with its tables as @ chips; a
+  change it suggests takes a click.
+- **Not there:** reading any microscope format or its settings, channels,
+  finding cells, a viewer that reads only the visible part of a big
+  picture, and partial reads from the page server.
+
+## The short answer
+
+1. **A fourth kind of guided analysis, "Immunofluorescence images",** from
+   a folder of microscope files, on This Mac or a connected server,
+   wherever the images are. Ten steps: Your images, Channels, Your samples,
+   Image quality, Find the cells, Check the cells, Positive cells, Positive
+   areas, Compare groups, Report.
+2. **The pictures are worked on in Python,** as jobs in a new environment of
+   Sandhill's own, `sandhill-imaging`, made on request after the review; the
+   tables, statistics, figures and report in the analysis's R with
+   PubOmixR's style, as bulk RNA-seq from FASTQ already works (question 1).
+3. **Every format through permissive Python readers:** tifffile for
+   OME-TIFF and TIFF, czifile for `.czi`, liffile for `.lif`, nd2 for
+   `.nd2`, oirfile for `.oir`; Bio-Formats (Java) only on request
+   (question 9). The settings read from the files feed the checks and the
+   methods.
+4. **Finding cells:** InstanSeg (Apache-2.0, from QuPath's team) by
+   default, the classical way when the nuclei are well separated, and
+   Cellpose only on request, because every Cellpose model was trained on
+   images shared for non-commercial use (question 2). In tissue a cell is
+   its nucleus grown by 5 µm.
+5. **One threshold per marker for the whole experiment,** from a control
+   when there is one, set with the group names hidden, never set again for
+   each picture (question 3).
+6. **Measures:** per-cell brightness, positive and double-positive cells,
+   positive area fraction, and vessels as the worked example (CD31 area,
+   density and sizes, αSMA coverage); every size in µm.
+7. **The sample is the unit:** fields are pooled into one value per sample,
+   then Welch's t-test or ANOVA, shown as SuperPlots (question 6).
+8. **Image quality is checked before anything is measured:** pictures saved
+   for display, saturation, focus, uneven light, background, bleed-through,
+   autofluorescence, and the same microscope settings across groups.
+9. **A new image view** with channels, brightness, outlines and moving
+   between images; the daemon cuts display tiles and the app draws them,
+   and the same view serves H&E slides later (question 8).
+10. **Apple's graphics chip on a Mac, the processor on servers,** NVIDIA's
+    cards only on request (question 10).
+11. **QuPath:** Sandhill reads its GeoJSON and measurement tables and writes
+    GeoJSON back; it doesn't replace it (question 11).
+12. **No image leaves the device,** to an AI or anywhere else.
+13. **Five phases:** images in and checked; cells and markers; areas and
+    vessels; then brightfield DAB and H&E whole slides, each with its own
+    plan. The first three end with Juanjose opening public human images
+    against marks written in advance (section 13).
+
+## 1. Who it is for, and what they get
+
+**For** a person with a folder of immunofluorescence images and a few
+groups of samples who isn't an image analyst. For example:
+- tissue sections from 4 control and 4 treated animals, 6 fields each,
+  stained for DAPI, CD31 and αSMA: how dense and how big the vessels are,
+  and how many have muscle cells around them;
+- tumour and nearby normal tissue from 6 patients, stained for DAPI, CD8 and
+  Ki67: what share of the cells are CD8-positive, and what share of those
+  are dividing;
+- human endothelial cells (HUVECs) given three treatments in 3 independent
+  experiments, stained for DAPI and a marker: the share of positive cells
+  and how bright they are.
+
+**What they get:**
+- a Guide that checks the images before measuring anything, and says in
+  plain words what each check found;
+- tables per cell, per field and per sample, saved as CSV files they can
+  open anywhere, and the per-sample table laid out for Prism (one column per
+  group) for people who finish there;
+- figures in Sandhill's style: one plot per measure showing every sample and
+  every field (section 6), the thresholds on their histograms, a quadrant
+  plot for double-positive cells, vessel sizes, and an overview of image
+  quality;
+- pictures for the paper: chosen fields with the same brightness settings
+  for every group, each channel and the merge, with a scale bar in µm;
+- a report: what was measured and how, the microscope settings read from
+  the files, the cell finder with its version and settings, each threshold
+  and how it was set, the unit of analysis, the tests, the package versions
+  and the citations.
+
+**Not in these phases** (section 15): live imaging over time, measuring in
+3D, panels of more than about six markers (multiplexed imaging such as CODEX
+or CyCIF), counting small spots such as FISH dots, colocalisation
+coefficients, training a cell finder on the person's own corrections, and
+whole slides (they come with H&E, section 12).
+
+## 2. The Guide's steps
+
+**Start an Analysis** gains a fourth kind, **Immunofluorescence images**:
+"Stained cells or tissue from a confocal or widefield microscope". Set-up
+asks for the folder of images on the device that holds them, with a "Find
+cells on:" row built like FASTQ's "Count on:" (section 9), then Name and
+place as today. Create makes the usual folder: `data/` with links to the
+images, `results/`, the record, and later `report.qmd`.
+
+The Guide has ten steps (names: question 13). A step whose measure wasn't
+chosen says so in one line and is skipped.
+
+1. **Your images.**
+   - Finds the microscope files in the folder and below it (section 3) and
+     lists each with its format, size, series (the scenes or positions
+     inside one file), channels, z-slices, pixel size and bit depth: "48
+     files, 4 channels, 1024 × 1024 at 0.31 µm per pixel, 12 to 18 slices;
+     3 files set aside."
+   - Sets aside, with reasons: pictures exported for display, thumbnails,
+     unreadable files, and fields whose channels differ from the rest.
+   - **Which field belongs to which sample:** guessed from sub-folders or
+     names (`WT1_field03.czi` gives WT1), or read from a sheet, and always
+     confirmed in a table, as Your reads does for FASTQ files.
+   - **Controls** (no-primary, isotype, single-stained) are marked in the
+     same table: measured, never counted as samples.
+   - **How the fields were chosen,** for the methods: at random or by a
+     fixed pattern; by eye on the nuclei only; by eye on the staining (one
+     quiet line says this can favour a group); not recorded.
+   - Stops when nothing is readable. A missing pixel size (plain TIFFs often
+     lose it) is asked once, and the report says it was typed in.
+   - Writes `results/images/fields.tsv` (one row per field: file, series,
+     sample, role, SHA-256, sizes, channels, settings) and the display
+     copies (section 8).
+2. **Channels.** One row per channel: the file's name for it ("AF488"), its
+   wavelengths, a colour (from the wavelength), the marker the person types
+   ("CD31") and its use: Nuclei, Cell edge (optional, for whole cells in
+   cultures), Marker or Not used. For each marker, what to measure:
+   **Positive cells** (in the nucleus or the whole cell), **Positive area**,
+   and for a vessel marker **Vessels**, with a **coverage** marker (section
+   5). Checked: the same channels in the same order in every field (matched
+   by name and wavelength, else asked), and a Nuclei channel when cells are
+   counted.
+3. **Your samples.** The existing step, with each sample's number of fields
+   beside it. It asks once what one sample is (an animal, a person, or an
+   independent experiment: cells grown and stained on another day), for
+   the later steps' words and the methods. Today's checks (at least 2
+   samples per group; a batch the same as the groups), plus a warning for a
+   sample left with no usable field.
+4. **Image quality.** Section 7's checks on every field before anything is
+   measured; Leave Out a Field… with a reason; the microscope settings by
+   group.
+5. **Find the cells.** Section 4, as a job with a row per sample and the
+   settled top line ("Sample 3 of 12 · finding cells · 4m so far").
+6. **Check the cells.** The outlines over the images, a check sheet of
+   random patches from every sample, and the fixes (section 4).
+7. **Positive cells.** One threshold per marker, double-positive cells, and
+   the per-field and per-sample shares (section 5).
+8. **Positive areas.** Positive area fraction, and the vessel measures when
+   chosen (section 5).
+9. **Compare groups.** Per-sample values, tests and plots (section 6).
+10. **Report.** As in the other Guides, plus the pictures for the paper
+    (section 8). Its methods, written from the record, cover what the
+    community checklists for publishing images and image analyses ask for
+    (Schmied and others, Nature Methods 2024): the microscope and its
+    settings, every processing step, the software and versions, and the
+    display settings of every picture shown.
+
+Changing a step's settings puts the steps after it out of date, as in every
+Guide.
+
+## 3. Files: formats, settings, z-stacks and tiles
+
+### The formats, and how each is read
+
+The readers run in `sandhill-imaging` on the device holding the images, and
+only read the originals.
+
+| Format | Usually from | Read with (**read**) | Settings it gives | Limits |
+|---|---|---|---|---|
+| OME-TIFF (`.ome.tif`) | any microscope's export, QuPath | tifffile 2026.11.26 (BSD-3) | the full OME description: channels, wavelengths, exposure, objective, real bit depth | pyramids read level by level |
+| TIFF stacks, ImageJ hyperstacks | Fiji, cameras | tifffile | channels, slices and pixel size when ImageJ saved them | the pixel size is often missing |
+| Zeiss `.czi` | ZEN | czifile 2026.11.26 (BSD-3), with imagecodecs 2026.11.11 (BSD-3) for its compression | ZEN's description: channels, wavelengths, exposure, laser attenuation, gain, objective | multi-file and topography pictures |
+| Leica `.lif`, `.lof`, `.xlef` | LAS X | liffile 2026.11.12 (BSD-3) | channels, pixel size, tile positions, Leica's settings | tile scans come as separate tiles, as the tiles rule below wants |
+| Nikon `.nd2` | NIS-Elements | nd2 0.12 (BSD-3), without Nikon's software | channels, wavelengths, objective, pinhole, real bit depth, z-step, stage positions; exposure and binning as text | gain and laser power only as text |
+| Olympus/Evident `.oir` | FluoView FV3000, FV4000 | oirfile 2026.10.22 (BSD-3) | channels and wavelength ranges, pixel size, z-step, bit depth; laser and detector settings in its description | young (first release March 2026), made without Olympus's specification and tried on few files; no compressed pictures; Bio-Formats is the fallback (question 9) |
+| Olympus `.oib`, `.oif` | FluoView FV1000 | oiffile 2026.10.15 (BSD-3) | the settings files | tried on FV1000 files only |
+| OME-Zarr | conversions, public archives | zarr 3.4.2 (MIT), ome-zarr 0.21.0 (BSD-2) | the OME description | versions up to 0.5; 0.6 (2026-09-14) later |
+
+All are on conda-forge for Apple silicon and x86-64 Linux (**read**).
+Sandhill's own small layer puts what each reader gives into one form.
+Olympus `.vsi` slide-scanner files wait for the slides (section 12).
+Pictures saved for display (JPEG, PNG, 8-bit colour TIFF) are read for
+counts and areas only (section 7). A **field** is one series, scene or
+position of a file at one time point; a file with time points uses the
+first and says so.
+
+### The settings kept
+
+Per field, read from the file and never written back: the pixel size in x,
+y and z (µm); the size, slices, positions, channels and real bit depth (a
+12-bit camera stored in 16 bits counts as 12); per channel the name, dye,
+wavelengths, exposure, laser power, gain, offset, pinhole and averaging
+where the format has them; the objective, binning, microscope and date;
+the reader's version and the file's SHA-256. They feed `fields.tsv`, the
+settings check (section 7) and the methods ("Images were acquired with a
+20×/0.8 objective at 0.31 µm per pixel"). A setting the file lacks shows as
+unknown, never as zero.
+
+### Z-stacks (question 4)
+
+- Cells and areas are found on the **maximum projection**, which shows each
+  cell at its sharpest.
+- Brightness is measured on the **sum projection**, which keeps all the
+  light; the maximum keeps only the brightest slice, noise included, so it
+  isn't proportional to the stain.
+- Stacks with different numbers of slices or steps can't be summed alike:
+  the step offers the same number of slices around each stack's sharpest.
+- A stack thicker than about 10 µm (one and a half nuclei) gets a warning
+  that projecting merges cells lying at different depths and enlarges
+  vessels, with the sharpest single slice offered instead.
+- Measuring in 3D is left for later.
+
+### Tiles and positions (question 5)
+
+A picture the microscope's software stitched (ZEN, LAS X and NIS-Elements
+all can) is one field, read part by part. Separate tiles or positions in one
+file are separate fields. Sandhill stitches nothing; tiles that overlap (by
+their recorded stage positions) would count the overlap twice, so the step
+warns and offers only the tiles that don't overlap, or stitching in the
+microscope's software first.
+
+## 4. Finding nuclei and cells
+
+### Four ways, and when each fits
+
+Juanjose named Cellpose, StarDist and the classical way; InstanSeg joins
+them because of the licences below.
+
+| | Classical | InstanSeg | Cellpose | StarDist |
+|---|---|---|---|---|
+| **How** | smooths the nuclei channel, sets a brightness line (Otsu's method) and splits touching nuclei at their waists (a watershed) | a trained network from QuPath's team for nuclei and whole cells, with any number of channels | a trained network for nuclei and cells of almost any shape, built on Meta's SAM | a trained network that outlines each nucleus as a star shape |
+| **Best for** | well-separated nuclei on a clean background: most cultures | crowded nuclei in tissue; whole cells in cultures | the hardest pictures | crowded round nuclei |
+| **Weak at** | crowding, uneven brightness | newer (2024), fewer published comparisons | slow without a graphics chip | whole cells; needs TensorFlow |
+| **Speed** | under a second a field (**estimate**) | 199 images in 9.4 s against StarDist's 26.6 s and an older Cellpose's 103.2 s on one graphics card, in its authors' test (**read**) | "CPU execution is slow. We encourage users to use GPU/MPS" (**read**) | fast on a processor (**estimate**) |
+| **Size** | nothing more | PyTorch and a 19 MB model | PyTorch and a 1.23 GB model | TensorFlow and a 6 MB model |
+| **Licence** (**read**) | scikit-image, BSD-3 | code and model Apache-2.0; training images (CPDMI) CC BY 4.0 by its makers' table, confirmed below | code and model BSD-3, but "All Cellpose models are trained on data that is licensed under CC-BY-NC" | code and model BSD-3; trained on the 2018 Data Science Bowl images (CC0) |
+| **In Sandhill** | a choice, suggested when it matches InstanSeg on the trial fields, being simpler to explain | the default (question 2) | on request only, its review saying why | the fallback if InstanSeg's licence check fails |
+
+**Why Cellpose isn't the default.** Its code and model files are BSD-3, but
+its README says "All Cellpose models are trained on data that is licensed
+under CC-BY-NC", and so is its dataset. By the rule that nothing under
+non-commercial terms installs by default, it is offered on request only,
+its review saying so in one line: fine for academic research, not for
+commercial work. Its `cpdino` models carry DINOv3's own licence (a required
+credit, banned uses, termination by Meta) and are never offered.
+
+**InstanSeg's licence is checked once more before phase 2 ships.** Its
+model list gives every model as Apache-2.0 and its training-data table gives
+CPDMI as CC BY 4.0 (both **read**), but the notes inside the model's
+download weren't read. Phase 2 reads them first; if they name
+non-commercial data, StarDist, whose licence and data are both clear,
+takes its place for nuclei.
+
+### Cells around the nuclei
+
+- **In tissue,** a cell is its nucleus grown outwards by 5 µm, stopping at a
+  neighbour's (**proposal**; QuPath's cell detection uses 5 µm by default,
+  **read** in its source). A nuclear marker (Ki67) is measured in the
+  nucleus only.
+- **In cultures with a cell-edge channel,** InstanSeg finds whole cells from
+  the nuclei and cell-edge channels (Cellpose too, on request).
+- **Settings in µm:** the expected nucleus diameter (measured on the first
+  fields when left empty), the smallest nucleus (µm²) and the growth. The
+  finder gets the diameter in pixels from the pixel size, so 20× and 40×
+  pictures of the same tissue are treated alike.
+- **Try on a Few Fields** shows the outlines on three fields from different
+  samples before the whole run.
+
+### How it runs
+
+- As a job, a row per sample. Each field's outlines are saved as a
+  compressed outline picture (`results/cells/`) and its cells go into the
+  per-cell table; pictures larger than about 4,000 pixels a side go through
+  in overlapping blocks.
+- **On this Mac,** on Apple's graphics chip through PyTorch's "MPS".
+  PyTorch 2.15 (2026-10-28) "requires macOS 15 or newer for MPS (Apple
+  Silicon GPU) acceleration" (**read**); Sandhill supports macOS 14, so the
+  pin stays on PyTorch 2.14 until Sandhill's own floor moves. **On a
+  server,** the processor; an NVIDIA card only when the person agrees
+  (question 10).
+- **No network during a run.** Cellpose fetches a model by itself on first
+  use, even for a name it doesn't know (**read**, its code), and the others
+  fetch theirs by name (**estimate**). So Sandhill fetches each model once,
+  after a review line giving its size and source, into its own folder
+  (never `~/.cellpose`), checks its SHA-256, and points the library at that
+  copy. A server without internet gets it through Download on This Mac and
+  Send, as references do.
+- The methods name the model, its checksum, the device and every setting.
+  The same device gives the same outlines; phase 2 measures how much
+  devices differ.
+
+### Checking and correcting
+
+- **The image view** draws the outlines over every field, beside the check
+  sheet of random patches from every sample (section 8).
+- **Fixes,** kept in the record and the report: Leave Out a Field…, Exclude
+  a Region, removing a wrong cell with a click, and Find Again with changed
+  settings.
+- **Count a Few by Hand** (optional): the person clicks every nucleus in
+  three random patches about 100 µm across; the report gets the share of
+  hand-marked nuclei Sandhill found and the share of its nuclei that were
+  real ("found 97% of hand-marked nuclei; 95% of its nuclei were real").
+- **Drawing a missing cell** happens in QuPath, through its GeoJSON files
+  (questions 7 and 11).
+
+## 5. Measures
+
+Sizes and distances are in µm; every setting is recorded and goes into the
+methods. The defaults are **proposals**, measured on human data in phases
+2 and 3 before Juanjose approves them.
+
+### Per cell
+
+For each cell and channel: the mean and median brightness in its
+compartment (the nucleus for a nuclear marker such as Ki67, else the whole
+cell), after background; its area (µm²) and roundness; and whether it
+touches the field's edge (counted, but left out of size measures).
+**Background** is one value per field and channel: the median of the
+pixels outside every cell (cultures) or of the darkest tenth of the tissue
+(sections), shown and kept in the table; rolling-ball subtraction, with its
+radius in µm, is behind Change….
+
+### Positive and negative
+
+**One threshold per marker for the whole experiment** (question 3), in the
+channel's units after background. A threshold set again on each field
+follows that field's brightness and hides real differences; Sandhill never
+does that. It is set in this order:
+1. **From a control** (no-primary or isotype fields): the level below which
+   99% of control cells stay, so about 1 cell in 100 is called positive by
+   mistake; fewer than 200 control cells is a warning.
+2. **From all cells together,** without a control: the line between a dim
+   and a bright group (Otsu's method on the logarithm of brightness), or,
+   when there aren't two groups, a weak suggestion and a request to set the
+   line by eye.
+3. **By eye,** always possible: dragging the line on the histogram, with
+   example cells from several samples just below and above it, and **the
+   group names hidden** (a switch, on at first), so the line can't lean
+   towards the expected answer.
+
+**Shown:** the histogram on a log scale with the line in PubOmixR's dashed
+grey and the share above it in bold; the same per group once set; positive
+cells outlined in the marker's colour on the images, negative in grey.
+**Recorded:** the value, how it was set, the control cells behind it, and
+whether the names were hidden.
+
+### Double-positive cells
+
+With two lines, each cell falls into one of four quarters, shown as a
+scatter of one marker against the other on log scales, as flow cytometry
+does. The share is given out of all cells ("4% of cells are CD8+ Ki67+")
+or out of one marker's positive cells ("21% of CD8+ cells are Ki67+"), as
+the person picks.
+
+### Positive area
+
+Per field: the **tissue area** (from the nuclei and the overall signal, with
+holes, folds and excluded regions taken out; the whole field for a culture
+that covers it) and the **positive area** (pixels above the channel's
+threshold after 1 µm of smoothing, with specks under 5 µm² removed). The
+fraction is one divided by the other. The threshold is set as for cells,
+once for the experiment.
+
+### Vessels, the worked example (CD31 with αSMA)
+
+- **CD31-positive area,** as a share of the tissue.
+- **Vessels:** each separate CD31-positive piece, after closing gaps under
+  1 µm and filling small holes, is one vessel profile; pieces under 20 µm²
+  are dropped. A vessel cut twice counts twice, as "microvessel density" in
+  papers counts profiles. **Density:** vessels per mm² of tissue.
+- **Sizes:** each vessel's area (µm²), the diameter of a circle of that
+  area, its longest width, and its lumen when one is visible; shown per
+  group, with each sample's median as a dot.
+- **αSMA coverage:** a ring from each vessel's edge out to 3 µm; the vessel
+  is covered when at least 20% of its ring is αSMA-positive. Per sample: the
+  share of vessels covered and the median ring coverage. αSMA away from
+  vessels (scar-forming cells in tumours and fibrosis) doesn't count.
+- **Cautions the step states:** CD31 also marks platelets and some white
+  blood cells, which the 20 µm² floor removes only in part; red blood cells
+  inside vessels shine in every channel (section 7); projections of thick
+  sections enlarge vessels (section 3).
+- **Later:** vessel length per mm² from the vessels' centre lines, for
+  whole-mount networks rather than sections.
+
+## 6. Statistics
+
+**The unit is the sample.** One animal, person or independent experiment
+gives one number per measure. Cells and fields aren't replicates: 300 cells
+from one animal are one animal's answer measured 300 times, and testing
+them as 300 answers turns any small difference into a tiny p-value
+(pseudoreplication: Lazic, BMC Neuroscience 2010; Aarts and others, Nature
+Neuroscience 2014). Single-cell's Compare conditions already follows this
+rule.
+
+**Fields into one value per sample:** shares and densities are pooled (all
+positive cells over all cells of the kept fields; positive area over tissue
+area, each added over the fields; vessels over the tissue's mm²), so a
+nearly empty field weighs less than a full one; brightness is the median
+over the sample's cells; sizes the median over its vessels or cells. Every
+field's own value is kept for the plots and the mixed model. A sample with
+fewer than 2 usable fields, or fewer than 100 cells for a share of cells,
+gets a warning (**proposal**).
+
+**Tests on the per-sample values** (question 6):
+- two groups: Welch's t-test, which doesn't assume both groups vary alike;
+- more groups: one-way ANOVA, then each group against the reference
+  (Dunnett's test) or chosen pairs (Tukey's), as Find changed genes offers;
+- two factors: two-way ANOVA with the chosen comparisons; pairs (tumour and
+  normal tissue of one person, marked in Your samples): the paired t-test;
+- **why not Mann–Whitney first:** with 3 samples against 3, its smallest
+  two-sided p-value is 0.1, so it can never reach 0.05 (at 4 against 4 it
+  is 0.029); it stays behind Change…, which says so for small groups;
+- **every field, with the sample as a grouping** (a mixed model), behind
+  Change…; with similar numbers of fields per sample it gives nearly the
+  same answer, and the step says which ran;
+- several measures in one step: each p-value also adjusted across them
+  (Holm's method);
+- one sentence per measure: the group means, the difference with its 95%
+  confidence interval, the test and its p-value, and n as samples (fields
+  and cells in brackets). With 2 samples in a group the test runs, with a
+  line that only a large difference can show; with 1 it doesn't.
+
+**Plots,** in PubOmixR's style with D3 group colours: **a SuperPlot per
+measure** (Lord and others, Journal of Cell Biology 2020): each field a
+small faint dot coloured by its sample, each sample a large dot outlined in
+black, the group mean as a line with the samples' standard deviation, n
+under each group and the p-value over a bracket, so it shows at a glance
+that the test used the samples. Also the thresholds' histograms, the
+double-positive quarters, vessel sizes, and image quality per field.
+
+**Tables:** per cell, per field and per sample in `results/tables/`, and the
+per-sample table laid out for Prism.
+
+## 7. Quality checks a beginner would miss
+
+Run in Image quality on every field before anything is measured, from the
+pixels and from the settings the files carry. Each flag names the fields,
+shows them beside a typical one, and offers Leave Out a Field…; none stops
+the analysis except where said. The marks are **proposals**, tried on human
+data in phase 1.
+
+| Check | How | Mark | What Sandhill offers |
+|---|---|---|---|
+| Pictures saved for display | 8-bit colour (three colours in one picture), JPEG compression, a display colour table baked in, no microscope settings | any | Stops intensity measures for those files with the reason ("These look like pictures saved for display; brightness measures need the microscope's own files"); counts and areas go on with a warning |
+| Saturated pixels | share of a channel's pixels, inside the tissue, on the top step of its real bit depth (4,095 for a 12-bit camera stored in 16 bits) | more than 1 in 1,000 pixels | Says that channel's intensities are underestimated in those fields; positive counts are usually still fair |
+| Dim pictures | the brightest 0.1% of pixels use less than a sixteenth of the range | — | A note only: noise weighs more |
+| Out of focus | a blur score per field on the nuclei channel: the slope of its power spectrum (CellProfiler's PowerLogLogSlope, which its manual recommends "for blur detection in most cases", **read**), compared with the experiment's other fields | well below the rest (the median minus 3 median absolute deviations) | Shows the blurred field beside the sharpest; Leave Out a Field… |
+| Uneven illumination | the smoothed background of the corners against the middle | a corner under 70% of the middle | Correct All Fields the Same Way (a flat-field estimated from the experiment's own fields; phase 3) |
+| Background | each field's background level per channel | above twice the experiment's median, or groups differing by more than half | Says intensities may differ for that reason; shows the values per group |
+| Bleed-through | with single-stained controls: the share of a dye's light seen in the other channels; without: cells whose brightness in two channels rises and falls together everywhere | above 5%; or a correlation above 0.8 | Says which pair; without controls it says the controls would settle it (correction: phase 3) |
+| Autofluorescence | objects bright in every marker channel at once, and in an unstained channel when one was imaged (red blood cells, lipofuscin, elastin) | at least 1% of a sample's objects | Leave Out Objects Bright in Every Channel, a switch, off at first and suggested above the mark, as single-cell's Remove red blood cells is; the step shows examples first, since a cell can truly carry every marker |
+| Same settings across groups | per channel: objective, pixel size, bit depth, binning, exposure, laser power, gain, offset, pinhole, averaging, z-step, from the files | any difference | Lists them; a difference that follows the groups is a strong warning ("Every treated field used 200 ms for CD31 and every control 100 ms; their brightness can't be compared"), and intensity comparisons carry it in the report. Plain TIFFs without settings ask for a tick: "I used the same settings for every field" |
+| Channel order | channel names and wavelengths per file | any mismatch | Asks which channel is which, file by file |
+| Balance | fields and cells per sample | one sample with under a third of the median | A note; the per-sample pooling (section 6) weighs it fairly |
+
+## 8. On screen
+
+The drawings come after Juanjose approves this plan; this section says what
+the screens must do. **Today's preview** (`app/src/media/`) shows one
+picture, fitted or zoomed, from a whole-file copy on the Mac. **New:**
+
+- **An image view with channels,** in the Guide's pages and as a tab of its
+  own:
+  - each channel in its colour, switched on and off, with its own
+    brightness range, set from the field's darkest and brightest 0.1% and
+    draggable, under a line saying "Brightness here is for looking only; it
+    never changes the numbers";
+  - the raw value of every channel under the pointer, the field's name,
+    sample and group (hidden while thresholds are set), and a scale bar in
+    µm;
+  - a slider through a stack's z-slices, beside the projection used;
+  - the outlines: positive cells in the marker's colour, negative in grey,
+    left-out ones dashed; vessels and their coverage rings;
+  - colours from the wavelength at first, with green and magenta suggested
+    for two-colour pictures so that colour-blind readers can tell them
+    apart; they are data colours, never the accent.
+- **Moving between images:** a strip of the fields grouped by sample; ← and
+  → for the next field, ↑ and ↓ for the next sample, Next Flagged, and a
+  filter (all, flagged, left out, one sample, one group).
+- **The check sheet:** random patches from every sample with their
+  outlines, side by side, so a few minutes of looking covers the whole
+  experiment.
+- **Fixing:** Leave Out a Field…, Exclude a Region (drawn around a fold, a
+  tear, a bubble or an edge), and removing a wrong cell with a click.
+- **Thresholds:** the histogram with its draggable line, example cells
+  beside it, and a field below whose outlines follow the line as it moves.
+- **Pictures for the paper:** chosen fields (one per group at first), each
+  channel in grey and the merge, with the same brightness range per channel
+  across groups, a scale bar and the channel names; saved as TIFF and PNG at
+  full resolution and as PDF; the ranges go into the report, as journals
+  ask.
+
+**Reading only what is on screen:** when Your images reads a field, the
+daemon writes a display copy beside the results: each channel's projection
+as 16-bit pictures, and for pictures larger than about 4,000 pixels a side a
+pyramid of tiles. The app fetches the visible tiles at the zoom shown,
+through the page server as small whole files, and mixes the channels and
+their brightness itself, so a brightness change redraws at once. The
+microscope file never travels to the Mac. The same view serves H&E slides
+later (section 12; question 8).
+
+## 9. Where it runs, and how big the images are
+
+**On the device that holds the images,** This Mac or a connected server,
+chosen in set-up's "Find cells on:" row (plain words when this Mac is the
+only device). Nothing is copied between devices: the app receives display
+tiles, tables and figures, and the statistics, plots and report run in the
+analysis's R on that device, as in every Guide.
+
+**This Mac:** Apple silicon and macOS 14 or later, the app's own floor; the
+networks run on Apple's graphics chip (section 4), the rest on the
+processor. 16 GB of memory is comfortable; 8 GB works for fields up to
+about 2,000 pixels a side (**estimate**).
+
+**A server:** Intel or AMD Linux, as settled, on the processor; an NVIDIA
+card only when the person agrees, the review then adding NVIDIA's PyTorch
+with its licence and size (question 10). No administrator, containers or
+scheduler; a cluster's login node gets the settled tick ("I'm allowed to
+run this here").
+
+**How big** (**estimates**, measured in phase 1):
+
+| Picture | Pixels | Size, 4 channels at 16 bits |
+|---|---|---:|
+| One confocal field | 1024 × 1024 | 8 MB |
+| The same field as a stack of 15 slices | 1024 × 1024 × 15 | 126 MB |
+| One widefield camera field | 2048 × 2048 | 34 MB |
+| A tile scan of a whole section, stitched | 20,000 × 15,000 | 2.4 GB |
+| A typical study: 8 samples × 6 stacks | | about 6 GB |
+
+The display copies take about a third to a half of the projected pictures'
+size, the outlines a few MB per field, and the per-cell table a few hundred
+bytes per cell (**estimates**). Pictures larger than about 4,000 pixels a
+side are read and measured in overlapping blocks, so memory stays bounded.
+
+**Time per 2048 × 2048 field** (**estimates**, measured in phases 1 and
+2): reading and the display copy, a few seconds; the quality checks, a
+second or two; the classical finder, under a second; InstanSeg, a few
+seconds on Apple's chip or a server's processor; Cellpose, roughly a minute
+on a processor and about a fifth of that on Apple's chip (one user's
+report, **read**). A study of 50 fields takes minutes with InstanSeg and up
+to an hour with Cellpose on a processor, as a job that carries on with the
+app closed.
+
+## 10. Tools and licences, and QuPath
+
+Sandhill ships none of these. Each is installed on request after the
+review, recorded, with Check and Repair. Versions and licences were
+**read** on 2026-12-01 (section 16); the pin fixes the exact versions and
+builds when phase 1 is built.
+
+### `sandhill-imaging`, made on request as `sandhill-omicverse` is
+
+Exact conda-forge builds for Apple silicon and x86-64 Linux (PyPI where
+conda-forge lacks a version), with Python 3.12:
+
+| Part | Version | Licence | For |
+|---|---|---|---|
+| numpy, scipy, pandas | 2.5.5, 1.18.1, 3.1.2 | BSD-3 | arrays and tables |
+| scikit-image | 0.26.0 | BSD-3 | the classical finder, measures, thresholds; later DAB's colour separation |
+| shapely | 2.2.0 | BSD-3 | outlines, regions, QuPath's GeoJSON |
+| tifffile, imagecodecs | 2026.11.26, 2026.11.11 | BSD-3 | TIFF, OME-TIFF, display tiles |
+| czifile, liffile, nd2, oirfile, oiffile | 2026.11.26, 2026.11.12, 0.12, 2026.10.22, 2026.10.15 | BSD-3 | the microscopes' formats |
+| zarr, ome-zarr | 3.4.2, 0.21.0 | MIT, BSD-2 | OME-Zarr |
+| PyTorch | 2.14 (section 4) | BSD-3 style | the networks; conda-forge's plain builds, not those with Intel's proprietary MKL |
+| instanseg-torch | 0.1.2 | Apache-2.0 (with fastremap, LGPL-3.0) | finding cells |
+| InstanSeg's fluorescence model | 0.1.1, 19.2 MB | Apache-2.0 | fetched once after its review line |
+
+imagecodecs bundles codecs under their own licences (**read**): CZI's JPEG
+XR decoder is Microsoft's jxrlib (BSD-2 style); a JPEG decoder from dcm2niix
+says it "has been developed for research purposes only and is not a
+clinical tool", which disclaims medical use and doesn't limit research. The
+size is measured with the pin (**estimate**: 1 to 2 GB, most of it
+PyTorch).
+
+### Only when the person asks
+
+- **Cellpose** 4.2.1.1 from PyPI, with its `cpsam_v2` model (1.23 GB), for
+  the reason in section 4.
+- **NVIDIA's PyTorch and CUDA libraries,** on a server with an NVIDIA card.
+  NVIDIA's licence forbids changes and sublicensing and says the software
+  must not be made "subject to an open source software license" (**read**):
+  never by default, never shipped.
+- **Bio-Formats** 8.5.0 (GPL-2.0-or-later) with conda-forge's OpenJDK 21,
+  as `sandhill-nextflow` has, for files the Python readers can't open
+  (question 9). Sandhill pins and supplies it: its Python route otherwise
+  fetches a Java and "the newest release" of Bio-Formats on first use,
+  today the release candidate 9.0.0-rc2 (**read**). The licences of the
+  Java libraries inside it are checked before it is offered.
+
+### In the analysis's R
+
+On request, as for every Guide: ggplot2 4.0.4 (MIT) and PubOmixR for the
+plots, emmeans 2.0.5 (GPL-2 | GPL-3) and multcomp 1.4-32 (GPL-2) for the
+comparisons, and lme4 2.1-0 (GPL-2 | GPL-3) for the mixed model.
+
+### Never installed by default
+
+- Cellpose's models (non-commercial training images; on request only), and
+  its `cpdino` models (DINOv3's licence; never).
+- StarDist's H&E model (MoNuSeg's "CC BY-NC-SA 4.0"; matters for phase 5).
+- DeepCell, Mesmer and the TissueNet images ("non-commercial, academic"
+  use only).
+- NVIDIA's CUDA libraries and Intel's MKL (proprietary).
+- bioformats2raw and raw2ometiff (GPL-2.0 without "or later", which doesn't
+  combine with GPL-3.0).
+- BaSiCPy, the usual flat-field tool (MIT, but it pins SciPy below 1.13,
+  which can't live beside the rest; Sandhill estimates the flat-field
+  itself).
+
+### Where QuPath fits
+
+QuPath 0.7.0 (2026-03-02, GPL-3.0-or-later) is where many labs already
+draw regions, count cells and score DAB. Sandhill works beside it
+(question 11):
+- **From QuPath:** its GeoJSON exports (annotations become regions to
+  include or exclude, matched to fields by image name; cells become cells,
+  with their class and measurements) and its measurement tables (one TSV or
+  CSV per project, a row per cell, joined to the outlines by Object ID).
+  Sandhill adds the samples and groups, the sample as the unit, the tests,
+  the figures and the report.
+- **To QuPath:** Sandhill's cells and excluded regions as GeoJSON, which
+  QuPath takes by drag and drop, so missing cells can be drawn there and
+  brought back.
+- **Not read:** `data.qpdata`, which is Java object serialisation, readable
+  only by QuPath's own code.
+- **The format** has no formal specification; QuPath 0.7.0's source is the
+  reference (**read**), so Sandhill reads it loosely (measurements may hold
+  "NaN" as text) and checks it on files QuPath writes.
+- QuPath's InstanSeg and StarDist extensions, and BIOP's Cellpose one, are
+  Apache-2.0, so a lab can run the same finder in both.
+
+## 11. Test images (human only)
+
+Real-data checks use human images only (Juanjose, 2026-11-28: never other
+species; he tests mouse himself), from public sources whose licence allows
+it, each **read** on its landing or licence page. Juanjose downloads them by
+hand when a phase ends (question 12); the automatic checks use made-up
+pictures (section 13), and nothing here enters Sandhill's repository.
+
+| Set | What it is | Format and size | Licence | For |
+|---|---|---|---|---|
+| [BBBC039](https://bbbc.broadinstitute.org/BBBC039) | human U2OS cells, Hoechst; 200 fields, about 23,000 nuclei outlined by hand, split for training and testing | 16-bit TIFF; 81 MB | CC0 | phase 2's nuclei gate |
+| [Kromp and others 2020, S-BSST265](https://www.ebi.ac.uk/biostudies/studies/S-BSST265) | human tumour sections, imprints, cytospins and cell lines, DAPI; 7,813 nuclei, outlined by a program and corrected by experts | TIFF; 76 MB | EMBL-EBI's terms, "no restrictions on use or redistribution" | phase 2: nuclei in tissue |
+| [BBBC006](https://bbbc.broadinstitute.org/BBBC006) | human U2OS cells, Hoechst and phalloidin; focal planes 2 µm apart, plane 16 in focus and 11 to 23 counted in focus (the text says 32 planes; 34 are offered) | 16-bit TIFF; about 0.8 GB a plane | CC0 | phase 1's focus gate |
+| [S-BIAD4046](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD4046) | human LNCaP cells, Hoechst and C11-BODIPY; three treatments × three biological replicates | `.czi`, 9 files of 21 MB | CC0 | phase 1; phase 2 through to the report |
+| [S-BIAD1501](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1501) | human Hs578T and MDA-MB-231 cells, SRSF7-GFP and Hoechst | `.nd2`, 11 files of about 19 MB | CC0 | phase 1 |
+| [idr0164](https://idr.openmicroscopy.org/study/idr0164/) | human embryonic and fetal tissue; a `.lif` with DAPI, ARX and ZIC1 | `.lif`, about 690 MB | CC BY 4.0 | phase 1; double-positive cells, judged by eye, in phase 2 |
+| [S-BIAD1362](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1362) | human dermal fibroblasts, HEK and BEAS-2B cells (the record names only Homo sapiens), some infected with Sendai virus | `.oir`, 7 files (one of 44 MB) | CC BY 4.0 | phase 1; each file's cell line checked first |
+| [S-BIAD2132](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD2132) | Human Protein Atlas multiplexed arrays of about 45 normal human tissues: 46 markers including CD31 and SMA, with DAPI, at 0.5 µm per pixel | one PNG per marker per slide; slide G's DAPI, CD31 and SMA: 335, 92 and 152 MB | CC BY 4.0 | phase 3's vessel gate |
+| [idr0161](https://idr.openmicroscopy.org/study/idr0161/), IBEX_05 | human thymus: Hoechst, CD31 and αSMA among many cycles | OME-TIFF, the smallest of 8 (7.3 to 29 GB) | CC BY 4.0 (the BioImage Archive's copy says CC0) | phase 3: a large OME-TIFF, vessels in a second tissue |
+
+About 13 GB in all (**estimate**), most of it BBBC006's planes and the
+thymus file.
+
+**Set aside:** OME's own sample folders (CC BY 4.0, but none confirmed
+human); the MCMICRO exemplars, the ORION images and the 2018 t-CyCIF images
+(no image licence found; t-CyCIF also holds a mouse xenograft); human lymph
+node IBEX images (Imaris `.ims`, which no reader here opens); the Human
+Protein Atlas's cell images (JPEG only, useless for brightness);
+S-BIAD1725 (bacteria in some fields); NuInsSeg (human and mouse); and nd2's
+own test files (no licence).
+
+**For the later stages:** DAB, the Human Protein Atlas's tissue images (CC
+BY 4.0) and [S-BIAD1031](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1031)
+(129 Aperio `.svs` slides of human tissue arrays, CC BY 4.0); H&E,
+[CAMELYON16/17](https://registry.opendata.aws/camelyon/) (1,399 human lymph
+node slides with outlined metastases, CC0) and
+[OpenSlide's test slides](https://openslide.cs.cmu.edu/download/openslide-testdata/)
+that say human (Philips-1, 327 MB; Hamamatsu-1, 6.9 GB; CC0-1.0).
+OpenSlide's CMU-1 states no species, so it isn't used.
+
+## 12. Later: brightfield DAB, then H&E whole slides
+
+Sketched, not designed; each gets a plan of its own. Both reuse Your images
+and Your samples, the image view and its tiles, Check the cells,
+thresholds set once for the experiment, the sample as the unit, Compare
+groups and the report.
+
+### Brightfield DAB (phase 4)
+
+- **The pictures:** colour pictures from a brightfield camera: brown DAB
+  where the antibody is, blue haematoxylin on every nucleus.
+- **Separating the stains** (colour deconvolution, Ruifrok and Johnston's
+  method, in scikit-image): each pixel becomes an amount of haematoxylin and
+  of DAB, with the stain colours taken from the person's own slides (a patch
+  of each and a white patch) or standard values, and recorded.
+- **Cells:** nuclei found on the haematoxylin and grown by a few µm.
+  InstanSeg's brightfield model is Apache-2.0 and, by a copy of its notes,
+  trained on CC BY and Apache images (to be confirmed); StarDist's H&E
+  model is out (section 10).
+- **Measures:** the share of DAB-positive cells; weak, moderate and strong,
+  with three lines set once; the **H-score**, 1 × % weak + 2 × % moderate +
+  3 × % strong, from 0 to 300 (McCarty and others, 1985; as QuPath computes
+  it, **read**); the Allred score for hormone receptors; and the
+  DAB-positive area. The step states its formula, since tools differ.
+- **What the step must say:** DAB's brown doesn't grow in step with the
+  protein (dark brown saturates), so its intensity ranks cells roughly;
+  counts of positive cells are firmer.
+- **Checks:** a background that isn't white, uneven light, blur, folds, and
+  staining runs that follow the groups.
+
+### H&E whole slides (phase 5)
+
+- **The new viewer:** slides are gigapixel pyramids (2 × 2 cm of tissue at
+  40× is about 80,000 × 80,000 pixels, **estimate**); the view reads only
+  the visible tiles of the slide's own pyramid, on the device holding it,
+  through section 8's tile path.
+- **Reading:** OpenSlide 4.0.1 with openslide-python 1.4.7 (LGPL-2.1, on
+  conda-forge for Apple silicon) reads Aperio, Hamamatsu, 3DHISTECH, Leica,
+  Philips, Ventana and DICOM slides (**read**); not the `openslide-bin`
+  wheel, which bundles a part under an advertising-clause BSD licence that
+  doesn't combine with the GPL. tiffslide (BSD-3) is the alternative; its
+  home moved in 2026.
+- **Regions first** (tumour, stroma, normal), drawn or brought from QuPath;
+  then nuclei per mm², nuclear size and shape, and region areas. Telling
+  tissue types apart by machine learning needs models with fitting
+  licences, in a plan of its own.
+- **Privacy:** slides often carry a label picture, an overview picture, a
+  barcode and comments that can name the patient (**read**, OpenSlide's
+  pages). Sandhill never shows, copies or reports them unless asked, and
+  sends no part of a slide anywhere.
+- **Where:** usually a server, where labs keep their slides. DAB on whole
+  slides comes with this viewer.
+
+## 13. How it is built, the phases, the gates and the checks
+
+### How it is built
+
+- **Daemon:** `crates/daemon/src/quick/images/` (new), shaped like
+  `quick/reads/`: finding files and series, the environment and its review
+  (the pin in `assets/quick/sandhill-imaging.json`), the device check, the
+  jobs and their failures; the jobs' Python scripts in
+  `assets/quick/images/`; the R actions for per-sample values, tests, plots
+  and the report in `assets/quick/quick.R`. The page server keeps answering
+  whole files: tiles are small files.
+- **Proto** (`crates/proto`, `docs/protocol.md`): a kind `Immunofluorescence`
+  with its steps, the field table, the channel map, thresholds and tile
+  requests.
+- **Record:** `analysis.json` gains the field table (path and SHA-256), the
+  channel map, controls, excluded regions and removed cells, each threshold
+  and how it was set, and the finder's model, version and device.
+- **App:** the new kind in Start an Analysis; the steps' pages in
+  `app/src/quick/guided/`; the image view (new, `app/src/images/`), which
+  Files also opens for microscope files.
+- It touches more than eight files and adds modules to the daemon and the
+  app, hence the phases.
+
+### Phases
+
+Each of the first three is useful without the next and ends with Juanjose
+opening public human images (section 11) against marks written now, so the
+results can't move them.
+
+1. **Images in and checked.** First the pin: `sandhill-imaging` made and
+   measured on both platforms (download, disk, time), with its review,
+   Check and Repair and the install record. Then the new kind; Your images
+   (every format of section 3, samples guessed and confirmed, controls, how
+   the fields were chosen); Channels; Your samples; the display copies and
+   the image view (channels, brightness, z, moving between images, scale
+   bar, raw values); Image quality, every check of section 7 except the
+   flat-field correction and bleed-through from controls; and microscope
+   files opening from Files (question 14). The screens are drawn and
+   approved first, separately.
+   *Juanjose opens:* the `.czi`, `.nd2`, `.lif` and `.oir` sets, and five
+   of BBBC006's planes.
+2. **Cells and markers.** First, InstanSeg's model notes read (section 4).
+   Then Find the cells (InstanSeg, the classical way, Cellpose on request),
+   Check the cells (outlines, check sheet, fixes, Count a Few by Hand),
+   Positive cells (thresholds, double-positive), Compare groups in R, and
+   the Report with its methods and pictures for the paper.
+   *Juanjose opens:* BBBC039 and Kromp's set for the nuclei, and S-BIAD4046
+   through to the report.
+3. **Areas and vessels.** Tissue area, positive areas, the vessel measures
+   and coverage, the flat-field correction, bleed-through from
+   single-stained controls, QuPath's GeoJSON and tables in and out, and
+   NVIDIA cards and Bio-Formats on request.
+   *Juanjose opens:* the Human Protein Atlas arrays (S-BIAD2132) and the
+   thymus OME-TIFF (idr0161).
+4. **Brightfield DAB,** after a plan of its own (section 12).
+5. **H&E whole slides,** after a plan of its own (section 12).
+
+### The gates
+
+Proposals, written before anything runs; if a gate fails, building stops
+and the numbers go to Juanjose.
+
+**Phase 1**
+- Every field of the four vendor sets opens, with the channels, pixel size,
+  z-step and bit depth that the file's own description gives. One case is
+  known already: the archive's table gives S-BIAD4046's pixel size as "0",
+  which Sandhill must read correctly from the file or show as unknown,
+  never as zero.
+- Focus: Juanjose downloads BBBC006's planes 0, 15, 16, 17 and 33. Of 40
+  sites made into one experiment, 36 from planes 15 to 17 and 4 from planes
+  0 and 33, all 4 are flagged and none of the 36.
+- Each set's settings table lists only what its files carry, the rest
+  marked unknown.
+
+**Phase 2**
+- Nuclei, on BBBC039's test fields: InstanSeg finds at least 90% of the
+  hand-drawn nuclei, and at least 90% of its nuclei match one, a match
+  being an overlap of at least half (IoU 0.5). Caicedo and others' 2019
+  results on the same images are read before the run and written here
+  beside it. The classical way's numbers are recorded, with no pass line,
+  to learn when it is enough.
+- On Kromp's set: recorded with no pass line, since tissue nuclei are
+  harder; a large gap from BBBC039 goes to Juanjose.
+- The same fields on Apple's chip and on the processor: at least 99% of
+  nuclei match between the two runs.
+- S-BIAD4046 runs from Your images to the report, the three replicates as
+  samples; Juanjose judges the result against the study's own description.
+
+**Phase 3**
+- Vessels, on five cores of S-BIAD2132 that Juanjose counts by hand before
+  seeing Sandhill's numbers: Sandhill's count within 15% of his on each
+  core; coverage judged by eye on the same cores.
+- The thymus OME-TIFF opens, pans and zooms through its tiles on a 16 GB
+  Mac, and its measures run in blocks without running out of memory.
+- A QuPath round trip on a BBBC039 field: Sandhill's cells exported, opened
+  in QuPath 0.7.0 and read back, with no cell lost or moved.
+
+### Checks
+
+Following `CLAUDE.md`: real tools where possible, skipped with a message
+when `sandhill-imaging` or a model is missing, temporary folders from
+`tests/common`. Nothing in the checks downloads images or models, or uses
+the network.
+
+- **Made-up images,** written by the tests as OME-TIFF: round "nuclei" of
+  known sizes and places, cells planted at known brightness, a saturated
+  patch, blurred and darker-cornered copies, one dye leaking into another
+  channel, a stack with different cells per slice, and a field in tiles. The
+  checks compare what Sandhill finds with what was planted (counts,
+  positive shares, area fractions, vessel rings) and that each quality flag
+  lands on the right field only. Made-up pictures carry no species, so the
+  human-only rule for real data is untouched.
+- **Readers:** TIFF and OME-TIFF written by the tests; `.lif`, `.nd2` and
+  `.oir`, which have no open writer, on the public human files at each
+  phase's end.
+- **Statistics:** small per-sample tables with answers worked out
+  beforehand: pooling, Welch's t-test, ANOVA with Dunnett's test, the paired
+  test, Holm's adjustment and the Mann–Whitney line for 3 against 3.
+- **The record and the report:** steps going out of date, a changed report
+  never written over, every setting in the methods.
+- **App tests without a window:** the new kind, the pages' states, the
+  sample guesses, the hidden group names and the texts.
+
+## 14. Settled decisions this touches
+
+Written into the decision files, with the date, once approved.
+
+- **`docs/decisions/window.md`, Start an Analysis:** a fourth kind,
+  Immunofluorescence images, from a folder of microscope files on the
+  device that holds them, with its ten steps; Your samples asks what one
+  sample is; the image view in the Guide.
+- **`docs/decisions/files.md`:** microscope files (`.czi`, `.lif`, `.nd2`,
+  `.oir`, OME-TIFF, multi-channel TIFF) open in Sandhill's image view,
+  read-only and without a kernel, instead of offering the default app, once
+  the environment that reads them is there; plain pictures keep today's
+  preview.
+- **`docs/decisions/licences.md`:** the tools, readers and models that
+  `sandhill-imaging` installs at the person's request, each with its
+  licence (section 10); none ships inside Sandhill; test data stays outside
+  the repository unless its licence allows redistribution.
+- **`docs/decisions/devices.md`:** `sandhill-imaging` as Sandhill's own
+  environment, recorded, with Check and Repair; models kept in Sandhill's
+  folder; the display copies inside the analysis, listed with their size
+  and Delete asked in their row; NVIDIA's libraries on servers only when
+  asked.
+- **`docs/decisions/agents.md`:** a conversation in an imaging analysis
+  starts with the per-sample and per-field tables as @ chips. Sandhill never
+  sends a microscope image to an AI or any other service; a person may still
+  attach a picture of their own.
+- **`docs/decisions/look.md`:** channel colours are data colours, never the
+  accent (settled with the drawings).
+- **Unchanged:** inputs linked, never copied; folder trust and the lock;
+  asking before installing; the free-space reserve; jobs outliving the app;
+  human data for every real-data check, Juanjose testing mouse himself.
+
+## 15. Risks and what is left out
+
+**Risks**
+- **Models and their terms move.** A cell finder's weights can change
+  licence or place between releases. Sandhill pins each model by version and
+  checksum, keeps it in its own folder, and reads its terms again whenever
+  the pin moves.
+- **Graphics chips change answers slightly.** The same model can draw a
+  few outlines differently on Apple's chip, NVIDIA's or the processor alone.
+  The device goes into the methods, phase 2's gate measures the difference
+  on human images, and CPU only stays a choice for exact repeats.
+- **Microscope files vary.** Settings are missing or misnamed in some files
+  (plain TIFFs lose the pixel size; some files store it in the wrong unit);
+  tile scans are stored several ways. The settings table shows what was
+  read, and phase 1 compares it with the microscopes' own numbers.
+- **Thresholds are judgement.** Setting them once, from controls where
+  possible, with the names hidden and every choice recorded, makes them
+  honest; it doesn't make them right. The report says how each was set.
+- **Human tissue glows by itself** (red blood cells, lipofuscin, elastin),
+  most in older tissue. The check finds bright-in-every-channel objects; it
+  can't find autofluorescence in one channel only.
+- **Big images and memory:** tile scans of several GB are read and measured
+  part by part; phase 1 measures memory on the largest human test image.
+- **Privacy:** human images and their names can identify people. Nothing
+  leaves the device; the report uses the sample names from Your samples.
+- **The explanations and marks must be right:** Juanjose reads every step
+  text, What to look at and warning before each phase ships.
+
+**Left out**
+- Measuring in 3D (z-stacks are projected, section 3), live imaging and
+  tracking, and stitching tiles.
+- More than about six markers (CODEX, CyCIF and other multiplexed panels).
+- Spots inside cells (FISH dots, puncta) and colocalisation coefficients
+  (Pearson's, Manders').
+- Training a cell finder on the person's corrections (Cellpose can, later).
+- Telling cell types apart by machine learning, and the cells' neighbours
+  (spatial analysis).
+- Whole-slide immunofluorescence, which comes with the H&E viewer.
+
+## 16. What was read, and what wasn't
+
+Read on 2026-12-01, through documentation pages, package records, LICENSE
+files at the versions given, and archive records. No image, model, dataset
+or package was downloaded, nothing was installed and no browser was
+started.
+
+- **Sandhill:** `CLAUDE.md`, `docs/design.md`, every decision file, the
+  guided analysis, Your samples, ATAC-seq, single-cell Python and plot style
+  plans; `crates/proto/src/guided.rs`, `crates/daemon/src/quick/` (the reads
+  module, the Python Guide's pin, environments), the pins and scripts in
+  `crates/daemon/assets/quick/`, `system_hardware.rs`, `pages.rs` and
+  `app/src/media/`.
+- **Cell finders:** Cellpose 4.2.1.1 (LICENSE, README, code, models page,
+  issues, Hugging Face card and sizes, preprint, dataset page; the
+  CC-BY-NC sentence re-read directly); DINOv3's licence; StarDist 0.9.2 and
+  CSBDeep 0.8.2 (LICENSEs, README, model registry, issues, and the pages of
+  BBBC038, MoNuSeg and TNBC); InstanSeg 0.1.2 (LICENSE, model index re-read
+  directly, dataset table, issues, preprint); DeepCell 0.12.10's LICENSE;
+  PyTorch's licence, its 2.14 and 2.15 notes (the macOS 14 sentence re-read
+  directly), MPS notes and conda-forge records; NVIDIA's CUDA EULA;
+  ilastik's and CellProfiler's licences.
+- **Python libraries and readers:** records and LICENSE files of
+  scikit-image, numpy, scipy, pandas, statsmodels, scikit-learn,
+  matplotlib, seaborn, skan, shapely, zarr, dask, BaSiCPy, tifffile,
+  imagecodecs (with its bundled licences), czifile, pylibCZIrw,
+  aicspylibczi, liffile, readlif, nd2, oirfile, oiffile, ome-zarr, the bioio
+  packages, bffile, scyjava, jgo and cjdk; Bio-Formats 8.5.0 (LICENSE,
+  headers, format and metadata pages, Maven records); bioformats2raw's and
+  raw2ometiff's licences; conda-forge's OpenJDK; the OME-TIFF specification,
+  the OME 2016-06 schema and the OME-NGFF versions.
+- **R packages** on CRAN: emmeans 2.0.5, multcomp 1.4-32, lme4 2.1-0,
+  lmerTest 3.2-1, ggplot2 4.0.4.
+- **QuPath 0.7.0:** its LICENSE; the source of its GeoJSON, drag and drop,
+  measurement export, projects, `.qpdata`, cell detection (5 µm), positive
+  cells, H-score and Allred; its documentation; the StarDist, InstanSeg and
+  BIOP Cellpose extensions; QuBaLab and paquo.
+- **Viewers and slides:** Viv, vizarr, OpenSeadragon, deck.gl and napari
+  (licences, releases, Viv's tutorial on range requests); OpenSlide 4.0.1,
+  openslide-python 1.4.7, openslide-bin and tiffslide; HistomicsTK;
+  scikit-image's `rgb2hed` and Ruifrok and Johnston (2001); the H-score
+  review by Fedchenko and Reifenrath (2014), citing McCarty and others
+  (1985); the GNU project's licence list.
+- **Test images:** the pages and records named in section 11, and those set
+  aside there; the licence, organism and cell lines of S-BIAD4046,
+  S-BIAD1501, S-BIAD1362 and S-BIAD2132 re-read directly.
+- **Methods:** Lord and others 2020 (SuperPlots); Lazic 2010; Aarts and
+  others 2014; Jonkman and others 2020 (quantitative confocal microscopy);
+  Lee and Kitaoka 2018 (rigour in fluorescence imaging); Schmied and others
+  2024 (checklists); Caicedo and others 2019 (nuclei on BBBC039);
+  CellProfiler 4.2.8's MeasureImageQuality.
+
+**Not read, or not settled:**
+- the notes inside InstanSeg's model downloads (read first in phase 2);
+- measured speeds of InstanSeg and Cellpose on a Mac (one user's report
+  only);
+- whether PyTorch 2.14 works fully with macOS 14's graphics chip, and
+  whether conda-forge has 2.14 for both platforms (2.15.0 was read);
+- whether every part of `sandhill-imaging` solves into one environment,
+  and its size;
+- Bio-Formats run fully offline, and the licences of the Java libraries
+  inside it;
+- oirfile on FV4000 files, and liffile's coordinate units;
+- cuDNN's and MKL's full terms, and QuPath 0.7.0's release notes;
+- the images themselves: bit depths their pages don't state, and
+  S-BIAD4046's real pixel size, until phase 1;
+- Caicedo and others' numbers on BBBC039 (read before phase 2's gate);
+- another human `.oir` set, and data licences for the MCMICRO, ORION and
+  2018 t-CyCIF images (none found).
+
+## Questions for Juanjose
+
+Each with its choices, what each costs, and a recommendation.
+
+1. **Where are the pictures and the numbers worked out?**
+   - **Recommended: the pictures in Python, as jobs in `sandhill-imaging`;
+     the tables, statistics, figures and report in the analysis's R with
+     PubOmixR's style,** as bulk RNA-seq from FASTQ runs Salmon in
+     `sandhill-rnaseq` and then its R Guide. Costs: R and PubOmixR are
+     needed too. Gives: Sandhill's usual plots as they are, and R's standard
+     tools for the tests.
+   - Python throughout. Costs: PubOmixR's look rebuilt for Matplotlib, which
+     the plot style plan left as "a separate choice for Juanjose", and kept
+     in step with R's. Gives: no R needed.
+
+2. **Which cell finder by default?**
+   - **Recommended: InstanSeg for nuclei and cells, the classical way as a
+     choice, and Cellpose on request only, its review saying its models were
+     trained on non-commercial images.** Costs: InstanSeg is newer, with
+     fewer published comparisons, and its training data's licence is
+     confirmed before phase 2 ships (else StarDist). Gives: Apache-2.0
+     throughout, one framework (PyTorch) for both networks, Apple's chip,
+     whole cells, and the same finder QuPath offers.
+   - StarDist by default for nuclei. Costs: TensorFlow, the processor only
+     on a Mac, an open bug with newer TensorFlow, nuclei only. Gives: the
+     clearest licence and a long record.
+   - Cellpose by default. Costs: against the rule that nothing under
+     non-commercial terms installs by default; a 1.2 GB model; slow without
+     a graphics chip. Gives: the best-known name.
+
+3. **How is each marker's threshold set?**
+   - **Recommended: one line per marker for the whole experiment, from a
+     control when there is one, else suggested from all cells, always
+     movable by eye on examples, with group names hidden while it is set.**
+     Costs: without a control, the line is a judgement the report records.
+   - The same, without hiding the names. Costs: the line can lean towards
+     the expected answer.
+   - Also a line set automatically on each field. Costs: it follows each
+     field's brightness and can hide or invent a difference. Not
+     recommended.
+
+4. **What happens with z-stacks?**
+   - **Recommended: find cells on the maximum projection and measure
+     brightness on the sum; a stack thicker than about 10 µm gets a warning,
+     with the sharpest slice offered.** Costs: no 3D yet. Gives: what most
+     papers do, with its trap said out loud.
+   - The sharpest slice by default. Costs: cells above and below it are
+     missed.
+   - Measure in 3D now. Costs: a much larger phase.
+
+5. **What happens with tiles?**
+   - **Recommended: stitched pictures as they are, separate tiles as
+     separate fields, no stitching by Sandhill, and a warning when tiles
+     overlap.** Costs: unstitched scans are stitched in the microscope's
+     software first.
+   - Place tiles by their stage positions. Costs: seams, and doubled cells
+     where the stage was off.
+
+6. **Which statistics by default?**
+   - **Recommended: one value per sample; Welch's t-test for two groups,
+     ANOVA with Dunnett's or Tukey's test for more, the paired test for
+     pairs; SuperPlots; the mixed model and Mann–Whitney behind Change…;
+     Holm's adjustment across a step's measures.** Costs: the tests assume
+     roughly bell-shaped per-sample values, hard to check with 3 to 6
+     samples. Gives: tests reviewers know, which can reach significance with
+     3 samples a group.
+   - The mixed model by default. Costs: harder to explain, can fail with few
+     samples; nearly the same answer.
+   - Mann–Whitney by default. Costs: with 3 against 3 it can never give p
+     below 0.05.
+
+7. **How does a person correct the cells found?**
+   - **Recommended: in Sandhill, leave out fields, exclude regions, remove
+     cells with a click and find again; draw missing cells in QuPath,
+     through GeoJSON.** Costs: adding a cell means a trip to QuPath.
+   - Also drawing outlines in Sandhill (phase 3). Costs: a drawing tool to
+     build and test; most fixes are removals anyway.
+   - napari (BSD-3) on request. Costs: another large program with its own
+     window and habits.
+
+8. **How is the image view drawn?**
+   - **Recommended: natively in the app, from display tiles the daemon cuts,
+     the app mixing the channels.** Costs: a tiled, multi-channel view to
+     build. Gives: the app's own look, instant brightness changes, servers
+     without new connections, and the same view for H&E later.
+   - A web viewer (Viv, MIT) in a WebKit view. Costs: a JavaScript viewer
+     with its own look and controls, and partial reads from the page server
+     for OME-TIFF. Gives: a working viewer sooner.
+
+9. **Which readers for microscope files?**
+   - **Recommended: the permissive Python readers (tifffile, czifile,
+     liffile, nd2, oirfile) by default; Bio-Formats on request for a file
+     they can't read, pinned to 8.5.0 with conda-forge's Java and fetching
+     nothing by itself.** Costs: oirfile is young and tried on few files;
+     Sandhill keeps a small layer of its own over the readers. Gives: no
+     Java for most people, every licence permissive.
+   - Bio-Formats for every format. Costs: Java everywhere; unpinned, it
+     fetches a Java and a release candidate; it rates its own `.oir` and
+     `.nd2` settings 3 out of 5.
+   - bioio as the common layer. Costs: its CZI part is on PyPI only,
+     conda-forge's bioio lags (3.7.1 against 4.0.0), and its shared settings
+     lack exposure, laser power and gain.
+
+10. **Graphics chips?**
+    - **Recommended: Apple's on a Mac (PyTorch 2.14 while Sandhill supports
+      macOS 14); the processor on servers; NVIDIA's cards only when the
+      person asks, the review naming NVIDIA's licence.** Costs: Cellpose is
+      slow on servers without the add-on.
+    - The processor everywhere. Costs: Cellpose slow on a Mac too. Gives:
+      the same answer on every machine.
+    - NVIDIA's build whenever a card is found. Costs: against the rule that
+      nothing restricted installs by default.
+
+11. **How does Sandhill work with QuPath?**
+    - **Recommended: read its GeoJSON and measurement tables, write GeoJSON
+      back, never read `.qpdata`.** Costs: exporting from QuPath first.
+      Gives: QuPath users keep their way of working and get samples,
+      statistics and a report.
+    - Also open QuPath projects. Costs: their format changes between
+      versions.
+    - No QuPath link. Costs: no route for drawing missing cells.
+
+12. **Which public human images do you open?**
+    - **Recommended: the nine sets of section 11, about 13 GB by hand: four
+      small vendor sets and five BBBC006 planes for phase 1; BBBC039,
+      Kromp's set and S-BIAD4046 for phase 2; the Human Protein Atlas
+      arrays and the thymus OME-TIFF for phase 3.** Costs: your hand counts
+      on five cores for the vessel gate; the only public human `.oir` files
+      found are from one virus study.
+    - The same without the `.oir` set, checking `.oir` on human files of
+      your own.
+    - Also the HTAN colon adenocarcinoma (CD31 and smooth muscle actin,
+      CC BY 4.0). Costs: it is DICOM, which needs another reader.
+
+13. **The names:** the kind "Immunofluorescence images"; the steps "Your
+    images", "Channels", "Your samples", "Image quality", "Find the cells",
+    "Check the cells", "Positive cells", "Positive areas", "Compare groups",
+    "Report".
+    - **Recommended: these.** Costs: "Positive areas" holds the vessel
+      measures, which its name doesn't say.
+    - One "Measure" step in place of the two Positive steps. Costs: one long
+      step.
+
+14. **Microscope files in Files, outside an analysis?**
+    - **Recommended: yes, from phase 1: double-clicking a `.czi`, `.lif`,
+      `.nd2`, `.oir` or OME-TIFF opens the image view once
+      `sandhill-imaging` is there; without it, one line offers to make it.**
+      Costs: files.md's rule for these kinds changes.
+    - Only inside an analysis. Costs: no look at a file before starting one.
