@@ -79,6 +79,10 @@ thread_local! {
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
     /// Projects asked for before the main window was made.
     static PENDING: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
+    /// The projects open at the last quit left out of the reopen, on a
+    /// server Sandhill was uninstalled from or under maintenance (question
+    /// 445): kept in the saved list until one opens here.
+    static LEFT_OUT: RefCell<Vec<crate::settings::Place>> = const { RefCell::new(Vec::new()) };
 }
 
 fn next_id() -> u64 {
@@ -248,6 +252,12 @@ impl Shell {
             welcome::show_device(host);
             return;
         }
+        // Opened here, it is saved as any open project is, and no longer
+        // kept once it closes.
+        LEFT_OUT.with(|left| {
+            left.borrow_mut()
+                .retain(|p| !(p.host == host && p.path == folder))
+        });
         let (list, front) = self
             .entries
             .with_untracked(|e| rules::open(e, host, folder, opened, next_id()));
@@ -284,14 +294,16 @@ impl Shell {
         // Those left out at start on a server Sandhill was uninstalled from
         // (or under maintenance) stay saved, in their order, while the
         // server is still in the list (question 445): Recent lists them
-        // first, and they reopen once Sandhill is back there.
+        // first, and they reopen once Sandhill is back there, also when it
+        // is put back during this session.
         let servers = crate::devices::devices().hosts();
-        for place in crate::last_open_projects() {
-            if blocked(&place.host) && servers.contains(&place.host) && !places.tabs.contains(place)
-            {
-                places.tabs.push(place.clone());
+        LEFT_OUT.with(|left| {
+            for place in left.borrow().iter() {
+                if servers.contains(&place.host) && !places.tabs.contains(place) {
+                    places.tabs.push(place.clone());
+                }
             }
-        }
+        });
         places
     }
 
@@ -465,6 +477,14 @@ pub fn close_pressed() {
 pub fn at_start(saved: &crate::settings::Places, folder: Option<&str>) -> (Vec<Opening>, usize) {
     let devices = crate::devices::devices();
     let auto = devices.auto_connect.get_untracked();
+    // Those left out stay saved for the next start (question 445).
+    let left: Vec<crate::settings::Place> = saved
+        .tabs
+        .iter()
+        .filter(|p| blocked(&p.host))
+        .cloned()
+        .collect();
+    LEFT_OUT.with(|l| *l.borrow_mut() = left);
     rules::reopen(saved, folder, &auto, blocked)
 }
 

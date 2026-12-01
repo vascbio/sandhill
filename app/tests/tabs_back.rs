@@ -1,8 +1,10 @@
 //! Question 446 of `docs/design/welcome-to-main-window-plan.md` on nsh's
 //! headless driver: a project comes back with the files it had open and
 //! the one shown, as Recent's footnote promises ("Reopening it reattaches
-//! to them and restores your tabs"); a file gone since is left out. The
-//! same restore runs for the projects reopened as Sandhill starts.
+//! to them and restores your tabs"); a file gone since is left out. A
+//! guided analysis comes back with its tabs too, its Guide and guided
+//! layout as they were. The same restore runs for the projects reopened as
+//! Sandhill starts.
 //!
 //! Against a test-owned sandhilld and a temporary home. Skips (with a
 //! message) when sandhilld isn't built. A file of its own, so its `HOME` is
@@ -18,6 +20,7 @@ use nsh_core::geometry::{px, size};
 use nsh_core::platform::Os;
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
+use sandhill_proto::{Call, GuidedKind, GuidedLanguage, client};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -30,6 +33,24 @@ fn sandhilld() -> Option<PathBuf> {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
         });
     path.exists().then_some(path)
+}
+
+/// One call to the test's daemon, on a connection of its own.
+fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime
+        .block_on(async {
+            tokio::time::timeout(Duration::from_secs(60), async {
+                let client = client::Client::connect_unix(socket).await?;
+                client.call::<T>(request).await
+            })
+            .await
+            .expect("the test daemon didn't answer within a minute")
+        })
+        .unwrap()
 }
 
 /// Sends the check aid a command and returns its answer: the `n`th line
@@ -107,6 +128,28 @@ fn a_project_comes_back_with_its_tabs() {
         .spawn()
         .unwrap();
     support::wait_for_daemon(&socket, &mut serve);
+    // A guided bulk RNA-seq analysis, made by the daemon beside a count
+    // table.
+    let lab = root.join("lab");
+    std::fs::create_dir_all(&lab).unwrap();
+    let counts = lab.join("counts.csv");
+    std::fs::write(
+        &counts,
+        "gene,ctrl_1,ctrl_2,trt_1,trt_2\nENSG00000141510,120,98,300,280\n",
+    )
+    .unwrap();
+    let guided: String = call(
+        &socket,
+        Call::GuidedCreate {
+            language: GuidedLanguage::R,
+            kind: GuidedKind::BulkRnaseq,
+            parent: lab.to_string_lossy().into_owned(),
+            name: "counts analysis".into(),
+            inputs: vec![counts.to_string_lossy().into_owned()],
+            sheet: None,
+        },
+    );
+    support::settings_already_asked(&home, Path::new(&guided));
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
@@ -166,6 +209,37 @@ fn a_project_comes_back_with_its_tabs() {
         said.contains("file-tabs: analysis.R | *notes/plan.md "),
         "{said}"
     );
+    app.press("id:close-project-gbm").unwrap();
+    app.wait_for_within("id:start-page", long).unwrap();
+
+    // The guided analysis, with a file open beside its Guide: closed and
+    // reopened from Recent, its tab comes back and the Guide and the
+    // guided layout stay.
+    app.on_pick_paths(vec![PathBuf::from(&guided)]).unwrap();
+    app.press("id:start-open-folder").unwrap();
+    app.wait_for_within("id:guide-header", long)
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    check(
+        &checks,
+        &mut sent,
+        "open .sandhill/analysis.json",
+        "did: open .sandhill/analysis.json",
+    );
+    app.wait_for_within("id:file-tab-.sandhill/analysis.json", long)
+        .unwrap();
+    let before = check(&checks, &mut sent, "guide state", "guide:");
+    assert!(before.contains("guided layout true"), "{before}");
+    app.press("id:close-project-counts analysis").unwrap();
+    app.wait_for_within("id:start-page", long).unwrap();
+    let row = format!("id:project-{guided}");
+    app.wait_for_within(&row, long).unwrap();
+    app.press(&row).unwrap();
+    app.wait_for_within("id:guide-header", long).unwrap();
+    app.wait_for_within("id:file-tab-.sandhill/analysis.json", long)
+        .unwrap();
+    app.wait_for_within("id:guide-tab", long).unwrap();
+    let after = check(&checks, &mut sent, "guide state", "guide:");
+    assert!(after.contains("guided layout true"), "{after}");
 
     drop(app);
     let _ = serve.kill();

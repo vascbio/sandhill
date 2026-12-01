@@ -290,6 +290,11 @@ struct Inner {
     /// (question 446): only then are changes to them saved, so the
     /// emptying as a project opens or the window is emptied is never saved.
     tabs_restored: std::cell::Cell<bool>,
+    /// The tabs as last saved in the project's state (`state["editor"]`):
+    /// kept here rather than in `project`, whose watchers would otherwise
+    /// run again at every tab change, and put into every save of the
+    /// state ([`Workbench::state_to_save`]).
+    editor: RefCell<Value>,
     /// A folder chosen before the daemon was reached.
     pending_folder: RefCell<Option<String>>,
     /// Each cell's current text, as its editor last reported it.
@@ -419,6 +424,7 @@ impl Workbench {
                 daemon: RefCell::default(),
                 follows_list: std::cell::Cell::new(false),
                 tabs_restored: std::cell::Cell::new(false),
+                editor: RefCell::new(Value::Null),
                 pending_folder: RefCell::default(),
                 sources: RefCell::default(),
                 saved: RefCell::default(),
@@ -507,30 +513,43 @@ impl Workbench {
             return;
         }
         let editor = editor_state(&open, shown.as_deref());
-        let mut state = None;
-        self.project.update(|p| {
-            let Some(p) = p else { return };
-            if p.state["editor"] == editor {
-                return;
-            }
-            if !p.state.is_object() {
-                p.state = serde_json::json!({});
-            }
-            p.state["editor"] = editor;
-            state = Some((p.path.clone(), p.state.clone()));
-        });
-        if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {
+        if *self.inner.editor.borrow() == editor {
+            return;
+        }
+        let Some((path, state)) = self
+            .project
+            .with_untracked(|p| p.as_ref().map(|p| (p.path.clone(), p.state.clone())))
+        else {
+            return;
+        };
+        *self.inner.editor.borrow_mut() = editor;
+        if let Some(daemon) = self.daemon() {
+            let state = self.state_to_save(state);
             daemon.fire(Call::SaveProjectState { path, state });
         }
     }
 
+    /// The project's state as it is saved: with the tabs as they are now
+    /// (kept beside `project`, [`Self::remember_tabs`]).
+    fn state_to_save(&self, mut state: Value) -> Value {
+        let editor = self.inner.editor.borrow().clone();
+        if !editor.is_null() {
+            if !state.is_object() {
+                state = serde_json::json!({});
+            }
+            state["editor"] = editor;
+        }
+        state
+    }
+
     /// Puts back the tabs the project's state saved (question 446 of
-    /// `docs/design/welcome-to-main-window-plan.md`), those still there and
-    /// of a kind that opens in the editor by itself, and shows the one
-    /// shown then. Tabs come back as names; each opens when picked.
+    /// `docs/design/welcome-to-main-window-plan.md`), those still there, and
+    /// shows the one shown then when it is of a kind that opens in the
+    /// editor by itself. Tabs come back as names; each opens when picked,
+    /// a table then asking how, as when it was first opened.
     fn restore_tabs(&self, saved: &Value) {
         let (tabs, shown) = saved_tabs(saved);
-        let tabs: Vec<String> = tabs.into_iter().filter(|t| restorable(t)).collect();
+        let shown = shown.filter(|s| restorable(s));
         let (Some(daemon), Some(root)) = (self.daemon(), self.project_path()) else {
             self.inner.tabs_restored.set(true);
             return;
@@ -842,6 +861,7 @@ impl Workbench {
             // the tabs emptied here are not saved.
             let kept_tabs = info.state["editor"].clone();
             wb.inner.tabs_restored.set(false);
+            *wb.inner.editor.borrow_mut() = kept_tabs.clone();
             batch(|| {
                 wb.asking_trust.set(!info.trusted);
                 wb.trust_error.set(None);
@@ -1844,6 +1864,7 @@ impl Workbench {
             state = Some((p.path.clone(), p.state.clone()));
         });
         if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {
+            let state = self.state_to_save(state);
             daemon.fire(Call::SaveProjectState { path, state });
         }
     }
@@ -1870,6 +1891,7 @@ impl Workbench {
             state = Some((p.path.clone(), p.state.clone()));
         });
         if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {
+            let state = self.state_to_save(state);
             daemon.fire(Call::SaveProjectState { path, state });
         }
     }
@@ -2759,9 +2781,10 @@ pub(crate) fn saved_tabs(editor: &Value) -> (Vec<String>, Option<String>) {
     (tabs, shown)
 }
 
-/// Whether a tab comes back by itself as its project opens: not a table
-/// (it asks how to open), a web page (it opens in the Viewer) nor a file
-/// another app opens.
+/// Whether the tab shown at the quit is shown again by itself as its
+/// project opens: not a table (it asks how to open), a web page (it opens
+/// in the Viewer) nor a file another app opens. Every tab comes back as a
+/// name either way.
 pub(crate) fn restorable(rel: &str) -> bool {
     notebook::format_of(rel) != Some(notebook::Format::Delimited)
         && !crate::panes::viewer::is_html(rel)
@@ -2792,7 +2815,7 @@ mod tests {
     }
 
     #[test]
-    fn tables_web_pages_and_other_apps_files_dont_come_back_by_themselves() {
+    fn tables_web_pages_and_other_apps_files_arent_shown_by_themselves() {
         assert!(restorable("analysis.R"));
         assert!(restorable("report.qmd"));
         assert!(restorable("figures/plot.png"));

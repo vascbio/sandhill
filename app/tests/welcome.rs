@@ -5,7 +5,8 @@
 //! page opens in the main window, lists there and can be pinned; General's
 //! theme is saved; Connect to Server refuses names it can't use; a device
 //! is renamed from its right-click menu; Trusted Folders lists the folder
-//! trusted; closing Settings hides it and never asks to quit. Everything
+//! trusted; closing Settings (its red button, ⇧⌘W) hides it and never asks
+//! to quit, and ⌘Q with it in front asks in the main window. Everything
 //! runs against a test-owned sandhilld and a temporary home, so nothing of
 //! this Mac's settings is touched.
 //!
@@ -339,11 +340,40 @@ fn settings_opens_projects_and_keeps_its_settings() {
         .unwrap();
     app.wait_for_gone("id:project-capsule-atac", long).unwrap();
 
-    // Closing Settings hides it and asks nothing: it never quits Sandhill.
+    // Closing Settings hides it and asks nothing: it never quits Sandhill,
+    // from its red button or from its File → Close Window (⇧⌘W).
+    let hidden = |app: &mut Headless| {
+        let state = app.window_state("welcome").unwrap();
+        assert!(state.is_none_or(|s| !s.visible), "{state:?}");
+        assert!(!app.screen().matches("id:quit-card").unwrap());
+        assert!(!app.quit());
+    };
     app.press_window_close("welcome").unwrap();
-    let state = app.window_state("welcome").unwrap();
-    assert!(state.is_none_or(|s| !s.visible), "{state:?}");
-    assert!(!app.screen().matches("id:quit-card").unwrap());
+    hidden(&mut app);
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-welcome", long).unwrap();
+    app.press("id:mm-welcome").unwrap();
+    app.wait_for_within("text:Code font", long).unwrap();
+    assert!(
+        app.window_state("welcome")
+            .unwrap()
+            .is_some_and(|s| s.visible && s.focused)
+    );
+    app.press_key("shift+mod+w").unwrap();
+    hidden(&mut app);
+
+    // ⌘Q with Settings in front: the question in the main window, brought
+    // forward; Cancel leaves both as they were.
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-welcome", long).unwrap();
+    app.press("id:mm-welcome").unwrap();
+    app.wait_for_within("text:Code font", long).unwrap();
+    app.quit_request().unwrap();
+    app.wait_for_within("id:quit-card", long).unwrap();
+    let main = app.window_state("main").unwrap().expect("the main window");
+    assert!(main.visible && main.focused, "{main:?}");
+    app.press("id:quit-cancel").unwrap();
+    app.wait_for_gone("id:quit-card", long).unwrap();
     assert!(!app.quit());
 
     drop(app);
