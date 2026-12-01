@@ -608,8 +608,9 @@ data in phase 1.
 
 ## 8. On screen
 
-The drawings come after Juanjose approves this plan; this section says what
-the screens must do. **Today's preview** (`app/src/media/`) shows one
+This section says what the screens must do; phase 1's screens are drawn in
+`docs/design/ui/immunofluorescence/screens-page.html` (2026-12-01, with
+questions 480 to 494 for Juanjose). **Today's preview** (`app/src/media/`) shows one
 picture, fitted or zoomed, from a whole-file copy on the Mac. **New:**
 
 - **An image view with channels,** in the Guide's pages and as a tab of its
