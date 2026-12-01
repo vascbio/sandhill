@@ -84,7 +84,7 @@ pub fn mixed_tile(
             planes.push(None);
             continue;
         }
-        let key = TileKey::new(&opened.key, layer, c as u32, at);
+        let key = TileKey::new(opened, layer, c as u32, at);
         let tile = images.tiles.get(&key)?;
         size = Some((tile.width, tile.height));
         (std::rc::Rc::as_ptr(&tile) as usize).hash(&mut hasher);
@@ -101,6 +101,7 @@ pub fn mixed_tile(
     let signature = hasher.finish();
     let key = MixKey {
         source: opened.key.clone(),
+        version: opened.version,
         layer: layer_key(layer),
         at,
         small,

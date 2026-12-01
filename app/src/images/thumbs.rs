@@ -170,12 +170,13 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
         }
         Some(row)
     });
+    // 92 points: 4 above, the bar's 26-point Button row, then each
+    // sample's name and its 44-point thumbnails.
     view()
         .h(px(STRIP_H))
         .flex_none()
         .px(px(look::GAP_12))
-        .pt(px(look::GAP_6))
-        .gap(px(look::GAP_4))
+        .pt(px(look::GAP_4))
         .bg(p.content)
         .border_t(px(1.0))
         .border_color(p.line)
@@ -204,7 +205,7 @@ fn coarse_keys(opened: &Opened) -> Vec<TileKey> {
     let mut keys = Vec::new();
     for at in geometry::all_tiles(f.width, f.height, opened.tile, opened.coarse()) {
         for c in 0..f.channels.len() as u32 {
-            keys.push(TileKey::new(&opened.key, ImageLayer::Finding, c, at));
+            keys.push(TileKey::new(opened, ImageLayer::Finding, c, at));
         }
     }
     keys

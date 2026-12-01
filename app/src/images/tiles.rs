@@ -64,16 +64,23 @@ pub fn source_key(source: &ImageSource) -> String {
 /// One tile of one channel.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TileKey {
+    /// The source, as [`source_key`] writes it.
     pub source: Rc<str>,
+    /// What else decides the tile's values ([`super::Opened::version`]):
+    /// the projection, the sharpest slice, the slices summed and which
+    /// plane each channel is, so a tile from before the Guide changed one
+    /// of them is never shown.
+    pub version: u64,
     pub layer: i64,
     pub channel: u32,
     pub at: TileAt,
 }
 
 impl TileKey {
-    pub fn new(source: &Rc<str>, layer: ImageLayer, channel: u32, at: TileAt) -> Self {
+    pub fn new(opened: &super::Opened, layer: ImageLayer, channel: u32, at: TileAt) -> Self {
         TileKey {
-            source: source.clone(),
+            source: opened.key.clone(),
+            version: opened.version,
             layer: layer_key(layer),
             channel,
             at,

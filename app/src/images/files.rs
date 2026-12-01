@@ -35,6 +35,19 @@ pub enum AfterOpen {
     Missing,
     /// Say why, and how to export it.
     Unsupported { reason: String, export: String },
+    /// The daemon couldn't answer.
+    Failed(String),
+}
+
+/// The tab's choice when the daemon couldn't answer for `path`: a TIFF
+/// keeps today's preview, as it did before the image view asked first;
+/// any other file says what went wrong.
+pub fn after_failure(path: &str, error: String) -> AfterOpen {
+    if crate::media::is_media(path) {
+        AfterOpen::Preview
+    } else {
+        AfterOpen::Failed(error)
+    }
 }
 
 /// The tab's choice for `path` given `reply`. A plain picture the preview
@@ -287,6 +300,13 @@ mod tests {
                 reason: "No reader.".into(),
                 export: "Export it.".into()
             }
+        );
+        // The daemon failing: a TIFF keeps today's preview; a microscope
+        // file says what went wrong.
+        assert_eq!(after_failure("scan.TIF", "lost".into()), AfterOpen::Preview);
+        assert_eq!(
+            after_failure("a.czi", "lost".into()),
+            AfterOpen::Failed("lost".into())
         );
     }
 }

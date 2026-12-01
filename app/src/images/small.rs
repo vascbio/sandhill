@@ -32,9 +32,13 @@ pub fn frame(field: (u32, u32), width: f32, crop: Option<[u32; 4]>) -> ([f64; 4]
 /// A picture of `source` `width` points wide (see the module's words).
 pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<[u32; 4]>) -> View {
     let images = wb.images.clone();
-    images.ensure_open(wb, &source);
+    // Built again as a step page shows: its field asked for again (the
+    // Guide may have changed its channels), the last picture kept until
+    // the answer comes.
+    images.refresh(&source);
     let (want_images, want_source, want_wb) = (images.clone(), source.clone(), wb.clone());
     effect(move || {
+        want_images.ensure_open(&want_wb, &want_source);
         let Some(opened) = want_images.opened_for(&want_source) else {
             return;
         };
@@ -47,13 +51,13 @@ pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<
         let mut keys = Vec::new();
         for at in geometry::all_tiles(f.width, f.height, opened.tile, coarse) {
             for c in 0..n {
-                keys.push(TileKey::new(&opened.key, ImageLayer::Finding, c, at));
+                keys.push(TileKey::new(&opened, ImageLayer::Finding, c, at));
             }
         }
         if level < coarse {
             for at in geometry::tiles_in(f.width, f.height, opened.tile, level, shown) {
                 for c in 0..n {
-                    keys.push(TileKey::new(&opened.key, ImageLayer::Finding, c, at));
+                    keys.push(TileKey::new(&opened, ImageLayer::Finding, c, at));
                 }
             }
         }
