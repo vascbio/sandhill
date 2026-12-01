@@ -213,7 +213,7 @@ pub struct DocInner {
     /// The source pixel under the pointer.
     pub pointer: Signal<Option<(u32, u32)>>,
     /// The raw values at a pixel, in the channels' order.
-    pub values: Signal<Option<((u32, u32), Vec<f64>)>>,
+    pub values: Signal<Option<Reading>>,
     /// The analysis record, in an analysis.
     pub record: Signal<Option<Rc<GuidedImaging>>>,
     pub strip: Signal<Option<Rc<Strip>>>,
@@ -291,6 +291,12 @@ pub(crate) struct MixKey {
     pub small: bool,
 }
 
+/// The raw values at a full-resolution pixel, in the channels' order.
+pub type Reading = ((u32, u32), Vec<f64>);
+
+/// `open_image` replies by source key: none while asked.
+type Replies = HashMap<Rc<str>, Option<Rc<Opened>>>;
+
 /// The window's image tabs and what they share.
 #[derive(Clone)]
 pub struct Images {
@@ -300,7 +306,7 @@ pub struct Images {
     pub tiles: Tiles,
     /// `open_image` replies by source (the strip's thumbnails and the
     /// Guide's small views need each field's channels and ranges).
-    opens: Rc<RefCell<HashMap<Rc<str>, Option<Rc<Opened>>>>>,
+    opens: Rc<RefCell<Replies>>,
     /// Bumped as a reply arrives.
     pub opened: Signal<u64>,
     /// Mixed tiles, by place, with the mix they were made for.
@@ -549,25 +555,24 @@ fn start(wb: &Workbench, doc: &Doc, source: Option<ImageSource>) {
                 let rel = doc2.rel.get_untracked();
                 let path = doc2.path.get_untracked();
                 let mut found = None;
-                if let Some(project) = wb2.project_path() {
-                    if let Ok(analysis) = daemon
+                if let Some(project) = wb2.project_path()
+                    && let Ok(analysis) = daemon
                         .call::<GuidedAnalysis>(Call::GuidedRead {
                             project: project.clone(),
                         })
                         .await
-                        && let Some(imaging) = analysis.imaging
-                        && let Some(field) = imaging
-                            .fields
-                            .iter()
-                            .find(|f| f.planes.first().is_some_and(|p| p.file == rel))
-                    {
-                        found = Some(ImageSource::Analysis {
-                            project: project.clone(),
-                            field: field.id.clone(),
-                        });
-                        doc2.project.set(Some(project));
-                        doc2.set_record(Some(*imaging));
-                    }
+                    && let Some(imaging) = analysis.imaging
+                    && let Some(field) = imaging
+                        .fields
+                        .iter()
+                        .find(|f| f.planes.first().is_some_and(|p| p.file == rel))
+                {
+                    found = Some(ImageSource::Analysis {
+                        project: project.clone(),
+                        field: field.id.clone(),
+                    });
+                    doc2.project.set(Some(project));
+                    doc2.set_record(Some(*imaging));
                 }
                 found.unwrap_or(ImageSource::File { path, series: 0 })
             }
@@ -725,14 +730,14 @@ pub fn go_field(wb: &Workbench, doc: &Doc, field: &str) {
         doc.path
             .set(format!("{}/{}", project.trim_end_matches('/'), file));
     }
-    open_source(
-        wb,
-        doc,
-        ImageSource::Analysis {
-            project,
-            field: field.to_string(),
-        },
-    );
+    let source = ImageSource::Analysis {
+        project,
+        field: field.to_string(),
+    };
+    // The bar and the strip's ring move at once; the picture when the
+    // daemon answers.
+    doc.source.set(Some(source.clone()));
+    open_source(wb, doc, source);
 }
 
 /// The shown document's tab renamed to `rel` in place, unless another tab

@@ -323,7 +323,7 @@ fn filter_menu(doc: &Doc) {
                 let doc = doc.clone();
                 let picked = filter == now;
                 items.push(
-                    MenuItem::new(&filter.label())
+                    MenuItem::new(filter.label())
                         .checked(picked)
                         .on_select(move || doc.filter.set(filter.clone())),
                 );

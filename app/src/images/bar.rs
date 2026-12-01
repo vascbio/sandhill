@@ -39,15 +39,12 @@ pub fn place(wb: &Workbench, doc: &Doc) -> (String, String) {
             .as_ref()
             .and_then(|s| s.in_sample(&id))
             .unwrap_or((0, 1));
-        let sample = opened
+        // The strip's, so the bar names a field moved to before its
+        // picture comes.
+        let sample = strip
             .as_ref()
-            .map(|o| o.field.sample.clone())
-            .filter(|s| !s.is_empty())
-            .or_else(|| {
-                strip
-                    .as_ref()
-                    .and_then(|s| s.field(&id).map(|f| f.sample.clone()))
-            })
+            .and_then(|s| s.field(&id).map(|f| f.sample.clone()))
+            .or_else(|| opened.as_ref().map(|o| o.field.sample.clone()))
             .unwrap_or_default();
         let flagged = strip
             .as_ref()
@@ -285,7 +282,7 @@ fn series_menu(wb: &Workbench, doc: &Doc) {
         };
         let (wb, doc) = (wb.clone(), doc.clone());
         items.push(
-            MenuItem::new(&format!("{name} · {} × {}", f.width, f.height))
+            MenuItem::new(format!("{name} · {} × {}", f.width, f.height))
                 .checked(series == now)
                 .on_select(move || super::go_series(&wb, &doc, series)),
         );

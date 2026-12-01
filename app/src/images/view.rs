@@ -130,7 +130,26 @@ fn body(wb: &Workbench, doc: &Doc) -> View {
             other => Screen::Message(other),
         }
     });
-    let (keys_wb, keys_doc) = (wb.clone(), doc.clone());
+    // ← → a field, ↑ ↓ a sample, while the tab shows: the window's keys
+    // (macOS gives a plain view its keys through the keymap), never while
+    // a text box, an editor or the terminal has them. A click on the
+    // picture takes the keyboard from them.
+    for (key, across, down) in [
+        ("left", -1, 0),
+        ("right", 1, 0),
+        ("up", 0, -1),
+        ("down", 0, 1),
+    ] {
+        let (wb, doc) = (wb.clone(), doc.clone());
+        on_key_with(
+            key,
+            KeyOptions {
+                when: nsh_core::keymap::When::NotEditing,
+                ..Default::default()
+            },
+            move |_| super::step(&wb, &doc, across, down),
+        );
+    }
     let (wb2, doc2) = (wb.clone(), doc.clone());
     view()
         .flex_1()
@@ -138,16 +157,6 @@ fn body(wb: &Workbench, doc: &Doc) -> View {
         .element_ref(&doc.root)
         .focusable(true)
         .test_id("image-view")
-        .on_key_down(move |e: &KeyEvent| {
-            let (across, down) = match e.key.as_ref() {
-                "ArrowLeft" => (-1, 0),
-                "ArrowRight" => (1, 0),
-                "ArrowUp" => (0, -1),
-                "ArrowDown" => (0, 1),
-                _ => return,
-            };
-            super::step(&keys_wb, &keys_doc, across, down);
-        })
         .child(dynamic(move || match screen.get() {
             Screen::Opening => view()
                 .flex_1()
@@ -295,7 +304,9 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
                 layout_doc.canvas.set(size);
             }
         })
-        .on_press_down(move |_: &PressEvent| super::focus(&press_doc))
+        // A click gives the view the keyboard (the arrow keys); a drag
+        // with the hand moves the picture, claimed once the pointer moves.
+        .on_press(move || press_doc.root.focus())
         .on_mouse_move(move |e: &MouseEvent| {
             let Some(opened) = move_doc.opened.get_untracked() else {
                 return;
@@ -348,7 +359,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
                 (f64::from(e.position.x.0), f64::from(e.position.y.0)),
             );
         })
-        .claim_touches(TouchClaim::on_start())
+        .claim_touches(TouchClaim::on_move())
         .keep_touches(true)
         .on_responder_grant(move |_: &ResponderEvent| {
             if let Some(g) = untracked(|| geo(&grant_doc)) {

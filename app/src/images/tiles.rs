@@ -99,12 +99,10 @@ impl Tile {
 /// Little-endian 64-bit floats as `f32`s.
 pub fn decode(bytes: &[u8]) -> Vec<f32> {
     bytes
-        .chunks_exact(8)
-        .map(|b| {
-            let mut a = [0_u8; 8];
-            a.copy_from_slice(b);
-            f64::from_le_bytes(a) as f32
-        })
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| f64::from_le_bytes(*b) as f32)
         .collect()
 }
 
