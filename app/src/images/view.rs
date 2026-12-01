@@ -72,8 +72,9 @@ pub fn zoom_now(doc: &Doc) -> Option<f64> {
 }
 
 /// The tiles the open picture wants: the whole field at its coarsest
-/// level, then the part on screen at the zoom's level.
-pub fn wanted(opened: &Opened, layer: ImageLayer, g: &Geo) -> Vec<TileKey> {
+/// level (every channel, for the histograms), then the part on screen at
+/// the zoom's level for the channels switched on (`on`).
+pub fn wanted(opened: &Opened, layer: ImageLayer, g: &Geo, on: &[bool]) -> Vec<TileKey> {
     let f = &opened.field;
     let coarse = opened.coarse();
     let level = geometry::level_for(g.zoom, coarse);
@@ -81,14 +82,14 @@ pub fn wanted(opened: &Opened, layer: ImageLayer, g: &Geo) -> Vec<TileKey> {
     let mut keys = Vec::new();
     for at in geometry::all_tiles(f.width, f.height, opened.tile, coarse) {
         for c in 0..n {
-            keys.push(TileKey::new(&opened.key, layer, c, at));
+            keys.push(TileKey::new(opened, layer, c, at));
         }
     }
     if level < coarse {
         let shown = geometry::visible((g.left, g.top, g.pw, g.ph), g.zoom, (g.cw, g.ch));
         for at in geometry::tiles_in(f.width, f.height, opened.tile, level, shown) {
-            for c in 0..n {
-                keys.push(TileKey::new(&opened.key, layer, c, at));
+            for c in (0..n).filter(|c| on.get(*c as usize).copied().unwrap_or(true)) {
+                keys.push(TileKey::new(opened, layer, c, at));
             }
         }
     }
@@ -214,7 +215,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
         let Some(g) = geo(&want_doc) else {
             return;
         };
-        let keys = wanted(&opened, want_doc.layer(), &g);
+        let keys = wanted(&opened, want_doc.layer(), &g, &want_doc.on.get());
         let handle = tiles.want(&want_wb, Priority::Main, keys);
         cleanup(move || drop(handle));
     });
@@ -264,7 +265,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
         )
         .first()?;
         let err = (0..opened.field.channels.len() as u32)
-            .find_map(|c| failed_tiles.failure(&TileKey::new(&opened.key, layer, c, at)))?;
+            .find_map(|c| failed_tiles.failure(&TileKey::new(&opened, layer, c, at)))?;
         Some(
             view()
                 .absolute()
@@ -498,7 +499,7 @@ pub fn values_here(
     (0..f.channels.len() as u32)
         .map(|c| {
             tiles
-                .peek(&TileKey::new(&opened.key, layer, c, at))?
+                .peek(&TileKey::new(opened, layer, c, at))?
                 .at(x - at.x, y - at.y)
                 .map(f64::from)
         })
@@ -674,21 +675,7 @@ fn side(wb: &Workbench, doc: &Doc) -> View {
 
 /// What a channel is for in the analysis (its marker's use).
 fn uses(doc: &Doc, opened: &Opened) -> Vec<Option<ImageChannelUse>> {
-    doc.record.with(|r| {
-        opened
-            .field
-            .channels
-            .iter()
-            .map(|c| {
-                let name = c.name.as_deref()?;
-                r.as_ref()?
-                    .channel_map
-                    .iter()
-                    .find(|m| m.marker == name)
-                    .map(|m| m.use_as)
-            })
-            .collect()
-    })
+    doc.record.with(|r| opened.uses(r.as_deref()))
 }
 
 /// The file's own channel names (muted after the marker's), where they
@@ -875,7 +862,7 @@ fn histogram_values(
     let f = &opened.field;
     let mut values = Vec::new();
     for at in geometry::all_tiles(f.width, f.height, opened.tile, opened.coarse()) {
-        let tile = tiles.get(&TileKey::new(&opened.key, layer, channel as u32, at))?;
+        let tile = tiles.get(&TileKey::new(opened, layer, channel as u32, at))?;
         values.extend_from_slice(&tile.values);
     }
     Some(values)

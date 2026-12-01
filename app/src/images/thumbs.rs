@@ -75,7 +75,7 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
             let src = source(&project, &strip.fields[i].id);
             images.ensure_open(&want_wb, &src);
             if let Some(opened) = images.opened_for(&src) {
-                keys.extend(coarse_keys(&opened));
+                keys.extend(coarse_keys(&opened, &thumb_on(&want_doc, &opened)));
             }
         }
         let handle = images.tiles.want(&want_wb, Priority::Thumb, keys);
@@ -170,12 +170,13 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
         }
         Some(row)
     });
+    // 92 points: 4 above, the bar's 26-point Button row, then each
+    // sample's name and its 44-point thumbnails.
     view()
         .h(px(STRIP_H))
         .flex_none()
         .px(px(look::GAP_12))
-        .pt(px(look::GAP_6))
-        .gap(px(look::GAP_4))
+        .pt(px(look::GAP_4))
         .bg(p.content)
         .border_t(px(1.0))
         .border_color(p.line)
@@ -198,16 +199,30 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
         )
 }
 
-/// The coarsest tile of every channel of `opened`'s finding layer.
-fn coarse_keys(opened: &Opened) -> Vec<TileKey> {
+/// The coarsest tile of each channel switched on (`on`) of `opened`'s
+/// finding layer: a Not used channel costs no reader.
+fn coarse_keys(opened: &Opened, on: &[bool]) -> Vec<TileKey> {
     let f = &opened.field;
     let mut keys = Vec::new();
     for at in geometry::all_tiles(f.width, f.height, opened.tile, opened.coarse()) {
-        for c in 0..f.channels.len() as u32 {
-            keys.push(TileKey::new(&opened.key, ImageLayer::Finding, c, at));
+        for c in 0..f.channels.len() {
+            if on.get(c).copied().unwrap_or(true) {
+                keys.push(TileKey::new(opened, ImageLayer::Finding, c as u32, at));
+            }
         }
     }
     keys
+}
+
+/// The channels a thumbnail draws: the tab's switched on, or for a
+/// field with other channels its own start (Not used ones off).
+fn thumb_on(doc: &Doc, opened: &Opened) -> Vec<bool> {
+    let on = doc.on.get();
+    if on.len() == opened.field.channels.len() {
+        on
+    } else {
+        doc.record.with(|r| opened.starts_on(r.as_deref()))
+    }
 }
 
 /// One field's thumbnail: its projection at its coarsest level, with the
@@ -229,8 +244,7 @@ fn thumbnail(wb: &Workbench, doc: &Doc, strip: &Strip, i: usize) -> View {
         let project = pic_doc.project.get()?;
         let opened = images.opened_for(&source(&project, &pic_id))?;
         let n = opened.field.channels.len();
-        let on = pic_doc.on.get();
-        let on = if on.len() == n { on } else { vec![true; n] };
+        let on = thumb_on(&pic_doc, &opened);
         let ranges = pic_doc.ranges.get();
         let ranges = if pic_doc.same.get() && ranges.len() == n {
             ranges

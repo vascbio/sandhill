@@ -43,8 +43,8 @@ use std::rc::Rc;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedImaging, ImageField, ImageOpen, ImageProjection, ImageRange,
-    ImageSource,
+    Call, GuidedAnalysis, GuidedImaging, ImageChannelUse, ImageField, ImageOpen, ImageProjection,
+    ImageRange, ImageSource,
 };
 
 pub use small::small_view;
@@ -78,6 +78,9 @@ pub struct Opened {
     pub source: ImageSource,
     /// The source as a tile key.
     pub key: Rc<str>,
+    /// What else decides the pixels ([`Opened::version_of`]), in the
+    /// tile keys.
+    pub version: u64,
     pub field: ImageField,
     /// The ranges the view starts from: the analysis's shared ranges, or
     /// a file's own.
@@ -140,6 +143,7 @@ impl Opened {
         };
         Some(Opened {
             key: tiles::source_key(&source).into(),
+            version: Opened::version_of(&field, projection),
             source,
             field,
             shared: ranges,
@@ -150,6 +154,22 @@ impl Opened {
             tops,
             series,
         })
+    }
+
+    /// What decides a field's tiles besides its source: the projection,
+    /// the sharpest slice and the slices summed (Your images' z-stack
+    /// card), its size, and which file, series and channel each of the
+    /// view's channels is (Channels can reorder them).
+    pub fn version_of(field: &ImageField, projection: ImageProjection) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (projection == ImageProjection::Sharpest).hash(&mut h);
+        (field.sharpest, field.sum_first, field.sum_count).hash(&mut h);
+        (field.width, field.height, field.slices).hash(&mut h);
+        for p in &field.planes {
+            (&p.file, p.series, p.channel, &p.sha256).hash(&mut h);
+        }
+        h.finish()
     }
 
     /// The layer a slice shows: the finding layer, or slice `z`.
@@ -163,6 +183,40 @@ impl Opened {
     /// The level holding the field in one tile.
     pub fn coarse(&self) -> u32 {
         geometry::coarse_level(self.field.width, self.field.height, self.tile)
+    }
+
+    /// What each channel is for in `record`'s analysis (Channels' "Use"):
+    /// the marker whose name the daemon gave the channel, else, when every
+    /// marker matched a channel, the marker in its place. None from Files.
+    pub fn uses(&self, record: Option<&GuidedImaging>) -> Vec<Option<ImageChannelUse>> {
+        let n = self.field.channels.len();
+        let Some(record) = record else {
+            return vec![None; n];
+        };
+        let map = &record.channel_map;
+        self.field
+            .channels
+            .iter()
+            .enumerate()
+            .map(|(k, channel)| {
+                channel
+                    .name
+                    .as_deref()
+                    .filter(|name| !name.is_empty())
+                    .and_then(|name| map.iter().find(|m| m.marker == name))
+                    .or_else(|| (map.len() == n).then(|| map.get(k)).flatten())
+                    .map(|m| m.use_as)
+            })
+            .collect()
+    }
+
+    /// Which channels start switched on: every one but those the analysis
+    /// marks Not used (a transmitted-light channel would wash the picture).
+    pub fn starts_on(&self, record: Option<&GuidedImaging>) -> Vec<bool> {
+        self.uses(record)
+            .into_iter()
+            .map(|u| u != Some(ImageChannelUse::NotUsed))
+            .collect()
     }
 }
 
@@ -285,6 +339,7 @@ impl Doc {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct MixKey {
     pub source: Rc<str>,
+    pub version: u64,
     pub layer: i64,
     pub at: geometry::TileAt,
     /// Thumbnails mix a smaller copy.
@@ -294,8 +349,27 @@ pub(crate) struct MixKey {
 /// The raw values at a full-resolution pixel, in the channels' order.
 pub type Reading = ((u32, u32), Vec<f64>);
 
-/// `open_image` replies by source key: none while asked.
-type Replies = HashMap<Rc<str>, Option<Rc<Opened>>>;
+/// An `open_image` reply kept for a source.
+#[derive(Default)]
+struct Reply {
+    /// The last answer, kept while a newer one is asked for.
+    opened: Option<Rc<Opened>>,
+    /// Asked, not answered yet.
+    asking: bool,
+    /// The analysis changed since: asked again when next wanted.
+    stale: bool,
+}
+
+/// `open_image` replies by source key.
+type Replies = HashMap<Rc<str>, Reply>;
+
+/// An analysis's record kept for the small views, by project.
+#[derive(Default)]
+struct Record {
+    record: Option<Rc<GuidedImaging>>,
+    asking: bool,
+    stale: bool,
+}
 
 /// The window's image tabs and what they share.
 #[derive(Clone)]
@@ -307,7 +381,10 @@ pub struct Images {
     /// `open_image` replies by source (the strip's thumbnails and the
     /// Guide's small views need each field's channels and ranges).
     opens: Rc<RefCell<Replies>>,
-    /// Bumped as a reply arrives.
+    /// The analyses' records for the small views (which channels are Not
+    /// used), by project.
+    records: Rc<RefCell<HashMap<String, Record>>>,
+    /// Bumped as a reply or record arrives.
     pub opened: Signal<u64>,
     /// Mixed tiles, by place, with the mix they were made for.
     pub(crate) mixed: Rc<RefCell<HashMap<MixKey, (u64, ImageSrc)>>>,
@@ -326,6 +403,7 @@ impl Images {
             parked: Rc::default(),
             tiles: Tiles::new(),
             opens: Rc::default(),
+            records: Rc::default(),
             opened: signal(0),
             mixed: Rc::default(),
         }
@@ -341,6 +419,7 @@ impl Images {
     pub fn reset(&self) {
         self.parked.borrow_mut().clear();
         self.opens.borrow_mut().clear();
+        self.records.borrow_mut().clear();
         self.mixed.borrow_mut().clear();
         self.tiles.clear();
     }
@@ -374,20 +453,31 @@ impl Images {
     pub fn opened_for(&self, source: &ImageSource) -> Option<Rc<Opened>> {
         let _ = self.opened.get();
         let key: Rc<str> = tiles::source_key(source).into();
-        self.opens.borrow().get(&key).cloned().flatten()
+        self.opens.borrow().get(&key).and_then(|r| r.opened.clone())
     }
 
-    /// Asks the daemon to open `source` once (no reader runs for an
-    /// analysis's field; it takes one of the daemon's reader permits).
+    /// Asks the daemon to open `source` unless it has answered since the
+    /// analysis last changed (no reader runs for an analysis's field; it
+    /// takes one of the daemon's reader permits). The last answer stays
+    /// until the new one comes.
     pub fn ensure_open(&self, wb: &Workbench, source: &ImageSource) {
         let key: Rc<str> = tiles::source_key(source).into();
-        if self.opens.borrow().contains_key(&key) {
+        let ask = self
+            .opens
+            .borrow()
+            .get(&key)
+            .is_none_or(|r| r.stale && !r.asking);
+        if !ask {
             return;
         }
         let Some(daemon) = wb.daemon() else {
             return;
         };
-        self.opens.borrow_mut().insert(key.clone(), None);
+        self.opens
+            .borrow_mut()
+            .entry(key.clone())
+            .or_default()
+            .asking = true;
         let images = self.clone();
         let source = source.clone();
         wb.task(async move {
@@ -396,22 +486,153 @@ impl Images {
                     source: source.clone(),
                 })
                 .await;
-            // Not readable: left unanswered (a thumbnail stays black), so
-            // the views waiting on it never ask again in a loop; the window
-            // asks afresh once its project opens again.
-            if let Some(opened) = reply.ok().and_then(|r| Opened::from_reply(source, r)) {
-                images.opens.borrow_mut().insert(key, Some(Rc::new(opened)));
+            let opened = reply.ok().and_then(|r| Opened::from_reply(source, r));
+            // Not readable: the last answer (or none: a black thumbnail)
+            // stays, and it is not asked again until the analysis changes,
+            // so views waiting on it never ask in a loop.
+            let mut opens = images.opens.borrow_mut();
+            let entry = opens.entry(key).or_default();
+            entry.asking = false;
+            entry.stale = false;
+            let changed = opened.is_some();
+            if let Some(opened) = opened {
+                entry.opened = Some(Rc::new(opened));
+            }
+            drop(opens);
+            if changed {
                 images.opened.update(|n| *n += 1);
             }
         });
     }
 
+    /// Asks again for `source` when next wanted, its last answer kept
+    /// until then (a small view built again).
+    pub fn refresh(&self, source: &ImageSource) {
+        let key: Rc<str> = tiles::source_key(source).into();
+        if let Some(entry) = self.opens.borrow_mut().get_mut(&key) {
+            entry.stale = true;
+        }
+    }
+
     /// Puts a reply in the cache (an open's answer; tests fill it).
     pub fn remember(&self, opened: Rc<Opened>) {
-        self.opens
-            .borrow_mut()
-            .insert(opened.key.clone(), Some(opened));
+        let mut opens = self.opens.borrow_mut();
+        let entry = opens.entry(opened.key.clone()).or_default();
+        entry.opened = Some(opened);
+        entry.stale = false;
+        drop(opens);
         self.opened.update(|n| *n += 1);
+    }
+
+    /// Marks every reply of `project`'s analysis, and its record, to be
+    /// asked again.
+    fn stale_in(&self, project: &str) {
+        let project = project.trim_end_matches('/');
+        for (key, entry) in self.opens.borrow_mut().iter_mut() {
+            if let Ok(ImageSource::Analysis { project: p, .. }) =
+                serde_json::from_str::<ImageSource>(key)
+                && p.trim_end_matches('/') == project
+            {
+                entry.stale = true;
+            }
+        }
+        if let Some(entry) = self.records.borrow_mut().get_mut(project) {
+            entry.stale = true;
+        }
+    }
+
+    /// `project`'s analysis record, if read (tracked by [`Self::opened`]).
+    pub fn record_for(&self, project: &str) -> Option<Rc<GuidedImaging>> {
+        let _ = self.opened.get();
+        self.records
+            .borrow()
+            .get(project.trim_end_matches('/'))
+            .and_then(|r| r.record.clone())
+    }
+
+    /// Reads `project`'s analysis record unless read since it last
+    /// changed; the last one stays until the new one comes.
+    pub fn ensure_record(&self, wb: &Workbench, project: &str) {
+        let project = project.trim_end_matches('/').to_string();
+        let ask = self
+            .records
+            .borrow()
+            .get(&project)
+            .is_none_or(|r| r.stale && !r.asking);
+        if !ask {
+            return;
+        }
+        let Some(daemon) = wb.daemon() else {
+            return;
+        };
+        self.records
+            .borrow_mut()
+            .entry(project.clone())
+            .or_default()
+            .asking = true;
+        let images = self.clone();
+        wb.task(async move {
+            let read = daemon
+                .call::<GuidedAnalysis>(Call::GuidedRead {
+                    project: project.clone(),
+                })
+                .await;
+            let imaging = read.ok().and_then(|a| a.imaging).map(|b| Rc::new(*b));
+            let mut records = images.records.borrow_mut();
+            let entry = records.entry(project).or_default();
+            entry.asking = false;
+            entry.stale = false;
+            let changed = imaging.is_some();
+            if imaging.is_some() {
+                entry.record = imaging;
+            }
+            drop(records);
+            if changed {
+                images.opened.update(|n| *n += 1);
+            }
+        });
+    }
+
+    /// Keeps `project`'s record as a tab read it (tests fill it too).
+    pub fn remember_record(&self, project: &str, record: Rc<GuidedImaging>) {
+        let mut records = self.records.borrow_mut();
+        let entry = records
+            .entry(project.trim_end_matches('/').to_string())
+            .or_default();
+        entry.record = Some(record);
+        entry.stale = false;
+        drop(records);
+        self.opened.update(|n| *n += 1);
+    }
+}
+
+/// The analysis at `project` changed (the Guide saved Your images,
+/// Channels or Image quality, or a reader or quality job ended): its
+/// fields' replies are asked for again as they show, the open tab of one
+/// of its fields reads its record and picture again, and a parked one
+/// does as it shows. Pictures stay until the new ones come.
+pub fn analysis_changed(wb: &Workbench, project: &str) {
+    wb.images.stale_in(project);
+    wb.images.opened.update(|n| *n += 1);
+    let Some(doc) = wb.images.doc.get_untracked() else {
+        return;
+    };
+    let Some(own) = doc.project.get_untracked() else {
+        return;
+    };
+    if own.trim_end_matches('/') == project.trim_end_matches('/') {
+        reread(wb, &doc);
+    }
+}
+
+/// An analysis tab's record and reply read again.
+fn reread(wb: &Workbench, doc: &Doc) {
+    let Some(project) = doc.project.get_untracked() else {
+        return;
+    };
+    refresh_record(wb, doc, project);
+    if let Some(source) = doc.source.get_untracked() {
+        open_source(wb, doc, source);
     }
 }
 
@@ -435,17 +656,15 @@ pub fn open_from_files(wb: &Workbench, rel: &str, path: &str) -> bool {
     true
 }
 
-/// A parked document shown again, its record read again (Image quality
-/// or a left-out field may have changed it).
+/// A parked document shown again; an analysis's reads its record and
+/// reply again (the Guide may have changed them while it was parked).
 fn show_doc(wb: &Workbench, doc: Doc) {
     let rel = doc.rel.get_untracked();
     batch(|| {
         wb.begin_document(&rel);
         wb.images.doc.set(Some(doc.clone()));
     });
-    if let Some(project) = doc.project.get_untracked() {
-        refresh_record(wb, &doc, project);
-    }
+    reread(wb, &doc);
     focus(&doc);
 }
 
@@ -610,14 +829,19 @@ pub fn open_source(wb: &Workbench, doc: &Doc, source: ImageSource) {
 /// What the daemon answered for the document's `source`.
 pub fn answer(wb: &Workbench, doc: &Doc, source: ImageSource, reply: Result<ImageOpen, String>) {
     let rel = doc.rel.get_untracked();
-    let reply = match reply {
-        Ok(reply) => reply,
-        Err(err) => {
-            doc.state.set(State::Failed(err));
+    let choice = match &reply {
+        Ok(reply) => files::after_open(&rel, reply),
+        // A picture already shown stays, with a notice; else a file says
+        // what went wrong, or a TIFF goes to today's preview.
+        Err(err) if doc.opened.with_untracked(Option::is_some) => {
+            wb.notice
+                .problem(format!("This field couldn’t be opened: {err}"));
             return;
         }
+        Err(err) => files::after_failure(&rel, err.clone()),
     };
-    match files::after_open(&rel, &reply) {
+    match choice {
+        files::AfterOpen::Failed(err) => doc.state.set(State::Failed(err)),
         files::AfterOpen::Preview => {
             // Today's preview: the tab becomes a picture's.
             let path = doc.path.get_untracked();
@@ -631,7 +855,10 @@ pub fn answer(wb: &Workbench, doc: &Doc, source: ImageSource, reply: Result<Imag
             doc.state.set(State::Unsupported { reason, export })
         }
         files::AfterOpen::Show => {
-            let Some(opened) = Opened::from_reply(source.clone(), reply) else {
+            let Some(opened) = reply
+                .ok()
+                .and_then(|reply| Opened::from_reply(source.clone(), reply))
+            else {
                 doc.state
                     .set(State::Failed("There is no readable image here.".into()));
                 return;
@@ -673,8 +900,15 @@ fn take(doc: &Doc, opened: Rc<Opened>) {
             }
         })
         .collect();
+    // Kept from field to field; at first, every channel but those Not
+    // used.
     let on = doc.on.get_untracked();
-    let on = if on.len() == n { on } else { vec![true; n] };
+    let on = if on.len() == n {
+        on
+    } else {
+        doc.record
+            .with_untracked(|r| opened.starts_on(r.as_deref()))
+    };
     let slice = doc
         .slice
         .get_untracked()

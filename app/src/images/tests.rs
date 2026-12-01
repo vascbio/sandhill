@@ -88,7 +88,7 @@ fn fill_tiles(wb: &Workbench, opened: &Opened, values: &[f32]) {
         let (w, h) = at.pixels();
         for c in 0..f.channels.len() as u32 {
             wb.images.tiles.insert(
-                TileKey::new(&opened.key, ImageLayer::Finding, c, at),
+                TileKey::new(opened, ImageLayer::Finding, c, at),
                 tile(w, h, |x, y| ((x * 13 + y * 7 + c * 400) % 4096) as f32),
             );
         }
@@ -104,7 +104,7 @@ fn fill_tiles(wb: &Workbench, opened: &Opened, values: &[f32]) {
     };
     for (c, v) in values.iter().enumerate() {
         wb.images.tiles.insert(
-            TileKey::new(&opened.key, ImageLayer::Finding, c as u32, at),
+            TileKey::new(opened, ImageLayer::Finding, c as u32, at),
             tile(256, 256, |_, _| *v),
         );
     }
@@ -282,6 +282,21 @@ fn an_analysis_field_shows_its_channels_z_stack_strip_and_values() {
             "{id}"
         );
     }
+    // The strip is 92 points high (`strip`), its thumbnails whole in it.
+    let strip = app.screen().layout("id:image-strip").unwrap().unwrap();
+    assert_eq!(strip.bounds.size.height.0, super::thumbs::STRIP_H);
+    let thumb = app
+        .screen()
+        .layout("id:image-thumb-P01_N-1")
+        .unwrap()
+        .unwrap();
+    assert!(!thumb.clipped, "{thumb:?}");
+    assert_eq!(thumb.bounds.size.height.0, super::thumbs::THUMB);
+    let bottom = |b: &nsh_core::geometry::Bounds<Points>| b.origin.y.0 + b.size.height.0;
+    assert!(
+        bottom(&thumb.bounds) <= bottom(&strip.bounds) + 0.5,
+        "{thumb:?} {strip:?}"
+    );
     // The pointer rests on (412, 288): its values come from the
     // full-resolution tiles in the app, the saturated one included.
     app.press("id:image-canvas").unwrap();
@@ -444,4 +459,90 @@ fn without_the_readers_the_tab_offers_them_and_their_review() {
     app.press("id:image-make").unwrap();
     app.wait_for_within("id:image-review", LIMIT).unwrap();
     has(&app, "The review shows here.");
+}
+
+/// A channel the analysis marks Not used (a transmitted-light T-PMT)
+/// starts switched off, found by the marker's name the daemon gave it or,
+/// when every marker matched, by its place; from Files every channel is
+/// on.
+#[test]
+fn channels_not_used_start_switched_off() {
+    let mut f = field("f1", "P01_T");
+    f.channels.push(channel("T-PMT", "#ffffff", 12));
+    f.planes.push(f.planes[0].clone());
+    let opened = Opened::from_reply(
+        ImageSource::Analysis {
+            project: PROJECT.into(),
+            field: "f1".into(),
+        },
+        ImageOpen::Ready {
+            fields: vec![f],
+            ranges: Vec::new(),
+            projection: ImageProjection::Projection,
+            group: None,
+            tile_size: 256,
+        },
+    )
+    .unwrap();
+    let marker = |name: &str, use_as| ImageMarker {
+        marker: name.into(),
+        use_as,
+        colour: None,
+        source_channels: Default::default(),
+    };
+    let mut record = imaging();
+    record.channel_map = vec![
+        marker("DAPI", ImageChannelUse::Nuclei),
+        marker("CD31", ImageChannelUse::Marker),
+        marker("αSMA", ImageChannelUse::Marker),
+        marker("T-PMT", ImageChannelUse::NotUsed),
+    ];
+    assert_eq!(
+        opened.starts_on(Some(&record)),
+        vec![true, true, true, false]
+    );
+    assert_eq!(
+        opened.uses(Some(&record))[3],
+        Some(ImageChannelUse::NotUsed)
+    );
+    // Markers without names: by place, as every marker matched.
+    for m in &mut record.channel_map {
+        m.marker.clear();
+    }
+    assert_eq!(
+        opened.starts_on(Some(&record)),
+        vec![true, true, true, false]
+    );
+    assert_eq!(opened.starts_on(None), vec![true; 4]);
+    assert_eq!(
+        super::words::channel_use(Some(ImageChannelUse::NotUsed)),
+        "Not used"
+    );
+}
+
+/// A tile from before the Guide changed the projection, the sharpest
+/// slice, the slices summed or the channels' order is never shown again.
+#[test]
+fn tile_keys_follow_what_changes_the_pixels() {
+    let f = field("f1", "P01_T");
+    let v = Opened::version_of(&f, ImageProjection::Projection);
+    assert_eq!(
+        v,
+        Opened::version_of(&f.clone(), ImageProjection::Projection)
+    );
+    assert_ne!(v, Opened::version_of(&f, ImageProjection::Sharpest));
+    let mut g = f.clone();
+    g.sharpest = 2;
+    assert_ne!(v, Opened::version_of(&g, ImageProjection::Projection));
+    let mut g = f.clone();
+    g.sum_count = 4;
+    assert_ne!(v, Opened::version_of(&g, ImageProjection::Projection));
+    let mut g = f.clone();
+    g.planes.swap(0, 1);
+    assert_ne!(v, Opened::version_of(&g, ImageProjection::Projection));
+    // Brightness ranges and names change no tile.
+    let mut g = f;
+    g.ranges.clear();
+    g.channels[0].name = Some("Hoechst".into());
+    assert_eq!(v, Opened::version_of(&g, ImageProjection::Projection));
 }

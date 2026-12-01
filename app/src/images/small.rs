@@ -32,28 +32,51 @@ pub fn frame(field: (u32, u32), width: f32, crop: Option<[u32; 4]>) -> ([f64; 4]
 /// A picture of `source` `width` points wide (see the module's words).
 pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<[u32; 4]>) -> View {
     let images = wb.images.clone();
-    images.ensure_open(wb, &source);
+    // Built again as a step page shows: its field asked for again (the
+    // Guide may have changed its channels), the last picture kept until
+    // the answer comes.
+    images.refresh(&source);
+    // An analysis's field waits for its record too: which channels are
+    // Not used, and start switched off.
+    let project = match &source {
+        ImageSource::Analysis { project, .. } => Some(project.clone()),
+        ImageSource::File { .. } => None,
+    };
     let (want_images, want_source, want_wb) = (images.clone(), source.clone(), wb.clone());
+    let want_project = project.clone();
     effect(move || {
+        want_images.ensure_open(&want_wb, &want_source);
+        if let Some(project) = &want_project {
+            want_images.ensure_record(&want_wb, project);
+        }
         let Some(opened) = want_images.opened_for(&want_source) else {
             return;
         };
+        let record = match &want_project {
+            Some(project) => match want_images.record_for(project) {
+                Some(record) => Some(record),
+                None => return,
+            },
+            None => None,
+        };
+        // Only the channels drawn: a Not used one costs no reader.
+        let on = opened.starts_on(record.as_deref());
+        let channels: Vec<u32> = (0..on.len() as u32).filter(|c| on[*c as usize]).collect();
         let f = &opened.field;
         let (part, zoom, _) = frame((f.width, f.height), width, crop);
         let coarse = opened.coarse();
         let level = geometry::level_for(zoom, coarse);
         let shown = (part[0], part[1], part[0] + part[2], part[1] + part[3]);
-        let n = f.channels.len() as u32;
         let mut keys = Vec::new();
         for at in geometry::all_tiles(f.width, f.height, opened.tile, coarse) {
-            for c in 0..n {
-                keys.push(TileKey::new(&opened.key, ImageLayer::Finding, c, at));
+            for &c in &channels {
+                keys.push(TileKey::new(&opened, ImageLayer::Finding, c, at));
             }
         }
         if level < coarse {
             for at in geometry::tiles_in(f.width, f.height, opened.tile, level, shown) {
-                for c in 0..n {
-                    keys.push(TileKey::new(&opened.key, ImageLayer::Finding, c, at));
+                for &c in &channels {
+                    keys.push(TileKey::new(&opened, ImageLayer::Finding, c, at));
                 }
             }
         }
@@ -72,10 +95,14 @@ pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<
     });
     let draw = dynamic(move || {
         let opened = images.opened_for(&source)?;
+        let record = match &project {
+            Some(project) => Some(images.record_for(project)?),
+            None => None,
+        };
         let f = &opened.field;
         let (part, zoom, h) = frame((f.width, f.height), width, crop);
         let n = f.channels.len();
-        let on = vec![true; n];
+        let on = opened.starts_on(record.as_deref());
         let ranges: Vec<_> = (0..n)
             .map(|c| {
                 let own = f.ranges.get(c).copied().unwrap_or_default();
