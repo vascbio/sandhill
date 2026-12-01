@@ -9,9 +9,14 @@ from a confocal or widefield microscope (question 456); brightfield DAB and
 H&E whole slides are later stages, which this plan sketches without
 designing them in full; and the plan comes first (question 457).
 
-**Status: a plan for Juanjose to read and approve.** Nothing is built from
-it until he does, and he may change any part of it. The screens are drawn
-in a later step, after approval.
+**Status: questions answered, awaiting Juanjose's approval.** Nothing is
+built from it until he approves it, and he may still change any part of
+it. The screens are drawn in a later step, after approval.
+
+Juanjose answered all 15 questions on 2026-12-01 (questions 464 to 478 on
+his page), each with the recommended choice. So every recommendation in
+this plan is now its choice; his answers are recorded under each question
+at the end. He hasn't yet said the plan is approved for building.
 
 **Read** marks what was read in Sandhill's code or on the web on 2026-12-01
 (section 16). Sizes and times not marked read are **estimates** until
@@ -155,38 +160,38 @@ Read in the code and the decision files:
 2. **The pictures are worked on in Python,** as jobs in a new environment of
    Sandhill's own, `sandhill-imaging`, made on request after the review; the
    tables, statistics, figures and report in the analysis's R with
-   PubOmixR's style, as bulk RNA-seq from FASTQ already works (question 1).
+   PubOmixR's style, as bulk RNA-seq from FASTQ already works (Juanjose's choice, question 464).
 3. **Every format through permissive Python readers:** tifffile for
    OME-TIFF and TIFF, czifile for `.czi`, liffile for `.lif`, nd2 for
    `.nd2`, oirfile for `.oir`; Bio-Formats (Java) only on request
-   (question 9). The settings read from the files feed the checks and the
+   (Juanjose's choice, question 472). The settings read from the files feed the checks and the
    methods.
 4. **Finding cells:** InstanSeg (Apache-2.0, from QuPath's team) by
    default, the classical way when the nuclei are well separated, and
    Cellpose only on request, because every Cellpose model was trained on
-   images shared for non-commercial use (question 2). In tissue a cell is
+   images shared for non-commercial use (Juanjose's choice, question 465). In tissue a cell is
    its nucleus grown by 5 µm.
 5. **One threshold per marker for the whole experiment,** from a control
    when there is one, set with the group names hidden, never set again for
-   each picture (question 3).
+   each picture (Juanjose's choice, question 466).
 6. **Measures:** per-cell brightness, positive and double-positive cells,
    positive area fraction, and vessels as the worked example (CD31 area,
    density and sizes, αSMA coverage); every size in µm.
 7. **The sample is the unit:** fields are pooled into one value per sample,
-   then Welch's t-test or ANOVA, shown as SuperPlots (question 6).
+   then Welch's t-test or ANOVA, shown as SuperPlots (Juanjose's choice, question 469).
 8. **Image quality is checked before anything is measured:** pictures saved
    for display, saturation, focus, uneven light, background, bleed-through,
    autofluorescence, and the same microscope settings across groups.
 9. **A new image view** with channels, brightness, outlines and moving
    between images; the daemon cuts display tiles and the app draws them,
-   and the same view serves H&E slides later (question 8).
+   and the same view serves H&E slides later (Juanjose's choice, question 471).
 10. **Apple's graphics chip on a Mac, the processor on servers,** NVIDIA's
-    cards only on request (question 10).
+    cards only on request (Juanjose's choice, question 473).
 11. **QuPath:** Sandhill reads its GeoJSON and measurement tables and writes
-    GeoJSON back; it doesn't replace it (question 11).
+    GeoJSON back; it doesn't replace it (Juanjose's choice, question 474).
 12. **Sandhill itself never sends an image anywhere.** An AI helper the
     person uses in the project can read its files, as in any project, so
-    its conversation is told to leave microscope files alone (question 15).
+    its conversation is told to leave microscope files alone (Juanjose's choice, question 478).
 13. **Five phases:** images in and checked; cells and markers; areas and
     vessels; then brightfield DAB and H&E whole slides, each with its own
     plan. The first three end with Juanjose opening public human images
@@ -238,7 +243,7 @@ cells on:" row built like FASTQ's "Count on:" (section 9), then Name and
 place as today. Create makes the usual folder: `data/` with links to the
 images, `results/`, the record, and later `report.qmd`.
 
-The Guide has ten steps (names: question 13). A step whose measure wasn't
+The Guide has ten steps (names: Juanjose's choice, question 476). A step whose measure wasn't
 chosen says so in one line and is skipped.
 
 1. **Your images.**
@@ -317,7 +322,7 @@ only read the originals.
 | Zeiss `.czi` | ZEN | czifile 2026.11.26 (BSD-3), with imagecodecs 2026.11.11 (BSD-3) for its compression | ZEN's description: channels, wavelengths, exposure, laser attenuation, gain, objective | multi-file and topography pictures |
 | Leica `.lif`, `.lof`, `.xlef` | LAS X | liffile 2026.11.12 (BSD-3) | channels, pixel size, tile positions, Leica's settings | tile scans come as separate tiles, as the tiles rule below wants |
 | Nikon `.nd2` | NIS-Elements | nd2 0.12 (BSD-3), without Nikon's software | channels, wavelengths, objective, pinhole, real bit depth, z-step, stage positions; exposure and binning as text | gain and laser power only as text |
-| Olympus/Evident `.oir` | FluoView FV3000, FV4000 | oirfile 2026.10.22 (BSD-3) | channels and wavelength ranges, pixel size, z-step, bit depth; laser and detector settings in its description | young (first release March 2026), made without Olympus's specification and tried on few files; no compressed pictures; Bio-Formats is the fallback (question 9) |
+| Olympus/Evident `.oir` | FluoView FV3000, FV4000 | oirfile 2026.10.22 (BSD-3) | channels and wavelength ranges, pixel size, z-step, bit depth; laser and detector settings in its description | young (first release March 2026), made without Olympus's specification and tried on few files; no compressed pictures; Bio-Formats is the fallback (Juanjose's choice, question 472) |
 | Olympus `.oib`, `.oif` | FluoView FV1000 | oiffile 2026.10.15 (BSD-3) | the settings files | tried on FV1000 files only |
 | OME-Zarr | conversions, public archives | zarr 3.4.2 (MIT), ome-zarr 0.21.0 (BSD-2) | the OME description | versions up to 0.5; 0.6 (2026-09-14) later |
 
@@ -342,7 +347,7 @@ settings check (section 7) and the methods ("Images were acquired with a
 20×/0.8 objective at 0.31 µm per pixel"). A setting the file lacks shows as
 unknown, never as zero.
 
-### Z-stacks (question 4)
+### Z-stacks (Juanjose's choice, question 467)
 
 - Cells and areas are found on the **maximum projection**, which shows each
   cell at its sharpest.
@@ -356,7 +361,7 @@ unknown, never as zero.
   vessels, with the sharpest single slice offered instead.
 - Measuring in 3D is left for later.
 
-### Tiles and positions (question 5)
+### Tiles and positions (Juanjose's choice, question 468)
 
 A picture the microscope's software stitched (ZEN, LAS X and NIS-Elements
 all can) is one field, read part by part. Separate tiles or positions in one
@@ -380,7 +385,7 @@ them because of the licences below.
 | **Speed** | under a second a field (**estimate**) | 199 images in 9.4 s against StarDist's 26.6 s and an older Cellpose's 103.2 s on one graphics card, in its authors' test (**read**) | "CPU execution is slow. We encourage users to use GPU/MPS" (**read**) | fast on a processor (**estimate**) |
 | **Size** | nothing more | PyTorch and a 19 MB model | PyTorch and a 1.23 GB model | TensorFlow and a 6 MB model |
 | **Licence** (**read**) | scikit-image, BSD-3 | code and model Apache-2.0; training images (CPDMI) CC BY 4.0 by its makers' table, confirmed below | code and model BSD-3, but "All Cellpose models are trained on data that is licensed under CC-BY-NC" | code and model BSD-3; trained on the 2018 Data Science Bowl images (CC0) |
-| **In Sandhill** | a choice, suggested when it matches InstanSeg on the trial fields, being simpler to explain | the default (question 2) | on request only, its review saying why | the fallback if InstanSeg's licence check fails |
+| **In Sandhill** | a choice, suggested when it matches InstanSeg on the trial fields, being simpler to explain | the default (Juanjose's choice, question 465) | on request only, its review saying why | the fallback if InstanSeg's licence check fails |
 
 **Why Cellpose isn't the default.** Its code and model files are BSD-3, but
 its README says "All Cellpose models are trained on data that is licensed
@@ -423,7 +428,7 @@ takes its place for nuclei.
   Silicon GPU) acceleration" (**read**); Sandhill supports macOS 14, so the
   pin stays on PyTorch 2.14 until Sandhill's own floor moves. **On a
   server,** the processor; an NVIDIA card only when the person agrees
-  (question 10).
+  (Juanjose's choice, question 473).
 - **No network during a run.** Cellpose fetches a model by itself on first
   use, even for a name it doesn't know (**read**, its code), and the others
   fetch theirs by name (**estimate**). So Sandhill fetches each model once,
@@ -447,7 +452,7 @@ takes its place for nuclei.
   hand-marked nuclei Sandhill found and the share of its nuclei that were
   real ("found 97% of hand-marked nuclei; 95% of its nuclei were real").
 - **Drawing a missing cell** happens in QuPath, through its GeoJSON files
-  (questions 7 and 11).
+  (Juanjose's choices, questions 470 and 474).
 
 ## 5. Measures
 
@@ -468,7 +473,7 @@ radius in µm, is behind Change….
 
 ### Positive and negative
 
-**One threshold per marker for the whole experiment** (question 3), in the
+**One threshold per marker for the whole experiment** (Juanjose's choice, question 466), in the
 channel's units after background. A threshold set again on each field
 follows that field's brightness and hides real differences; Sandhill never
 does that. It is set in this order:
@@ -547,7 +552,7 @@ field's own value is kept for the plots and the mixed model. A sample with
 fewer than 2 usable fields, or fewer than 100 cells for a share of cells,
 gets a warning (**proposal**).
 
-**Tests on the per-sample values** (question 6):
+**Tests on the per-sample values** (Juanjose's choice, question 469):
 - two groups: Welch's t-test, which doesn't assume both groups vary alike;
 - more groups: one-way ANOVA, then each group against the reference
   (Dunnett's test) or chosen pairs (Tukey's), as Find changed genes offers;
@@ -643,7 +648,7 @@ pyramid of tiles. The app fetches the visible tiles at the zoom shown,
 through the page server as small whole files, and mixes the channels and
 their brightness itself, so a brightness change redraws at once. The
 microscope file never travels to the Mac. The same view serves H&E slides
-later (section 12; question 8).
+later (section 12; Juanjose's choice, question 471).
 
 ## 9. Where it runs, and how big the images are
 
@@ -660,7 +665,7 @@ about 2,000 pixels a side (**estimate**).
 
 **A server:** Intel or AMD Linux, as settled, on the processor; an NVIDIA
 card only when the person agrees, the review then adding NVIDIA's PyTorch
-with its licence and size (question 10). No administrator, containers or
+with its licence and size (Juanjose's choice, question 473). No administrator, containers or
 scheduler; a cluster's login node gets the settled tick ("I'm allowed to
 run this here").
 
@@ -729,7 +734,7 @@ PyTorch).
   never by default, never shipped.
 - **Bio-Formats** 8.5.0 (GPL-2.0-or-later) with conda-forge's OpenJDK 21,
   as `sandhill-nextflow` has, for files the Python readers can't open
-  (question 9). Sandhill pins and supplies it: its Python route otherwise
+  (Juanjose's choice, question 472). Sandhill pins and supplies it: its Python route otherwise
   fetches a Java and "the newest release" of Bio-Formats on first use,
   today the release candidate 9.0.0-rc2 (**read**). The licences of the
   Java libraries inside it are checked before it is offered.
@@ -758,7 +763,7 @@ comparisons, and lme4 2.1-0 (GPL-2 | GPL-3) for the mixed model.
 
 QuPath 0.7.0 (2026-03-02, GPL-3.0-or-later) is where many labs already
 draw regions, count cells and score DAB. Sandhill works beside it
-(question 11):
+(Juanjose's choice, question 474):
 - **From QuPath:** its GeoJSON exports (annotations become regions to
   include or exclude, matched to fields by image name; cells become cells,
   with their class and measurements) and its measurement tables (one TSV or
@@ -781,7 +786,7 @@ draw regions, count cells and score DAB. Sandhill works beside it
 Real-data checks use human images only (Juanjose, 2026-11-28: never other
 species; he tests mouse himself), from public sources whose licence allows
 it, each **read** on its landing or licence page. Juanjose downloads them by
-hand when a phase ends (question 12); the automatic checks use made-up
+hand when a phase ends (Juanjose's choice, question 475); the automatic checks use made-up
 pictures (section 13), and nothing here enters Sandhill's repository.
 
 | Set | What it is | Format and size | Licence | For |
@@ -919,7 +924,7 @@ results can't move them.
    the image view (channels, brightness, z, moving between images, scale
    bar, raw values); Image quality, every check of section 7 except the
    flat-field correction and bleed-through from controls; and microscope
-   files opening from Files (question 14). The screens are drawn and
+   files opening from Files (Juanjose's choice, question 477). The screens are drawn and
    approved first, separately.
    *Juanjose opens:* the `.czi`, `.nd2`, `.lif` and `.oir` sets, and five
    of BBBC006's planes.
@@ -1035,7 +1040,7 @@ Written into the decision files, with the date, once approved.
 - **`docs/decisions/agents.md`:** a conversation in an imaging analysis
   starts with the per-sample and per-field tables as @ chips, and is told to
   leave microscope files and their display copies alone unless the person
-  asks; Sandhill's own tools for agents never hand them over (question 15).
+  asks; Sandhill's own tools for agents never hand them over (Juanjose's choice, question 478).
   Sandhill itself never sends an image anywhere.
 - **`docs/decisions/look.md`:** channel colours are data colours, never the
   accent (settled with the drawings).
@@ -1070,7 +1075,7 @@ Written into the decision files, with the date, once approved.
   sends nothing anywhere, and the report uses the sample names from Your
   samples; but an AI helper working in the project can open its files, as
   in any project, so its conversation is told to leave microscope files
-  alone (question 15).
+  alone (Juanjose's choice, question 478).
 - **The explanations and marks must be right:** Juanjose reads every step
   text, What to look at and warning before each phase ships.
 
@@ -1161,7 +1166,9 @@ started.
 
 ## Questions for Juanjose
 
-Each with its choices, what each costs, and a recommendation.
+Each with its choices, what each costs, and a recommendation. Juanjose
+answered all 15 on 2026-12-01 (questions 464 to 478), each with the
+recommended choice; his answer follows each question.
 
 1. **Where are the pictures and the numbers worked out?**
    - **Recommended: the pictures in Python, as jobs in `sandhill-imaging`;
@@ -1173,6 +1180,7 @@ Each with its choices, what each costs, and a recommendation.
    - Python throughout. Costs: PubOmixR's look rebuilt for Matplotlib, which
      the plot style plan left as "a separate choice for Juanjose", and kept
      in step with R's. Gives: no R needed.
+   - **Juanjose, 2026-12-01, question 464:** the recommended choice.
 
 2. **Which cell finder by default?**
    - **Recommended: InstanSeg for nuclei and cells, the classical way as a
@@ -1188,6 +1196,7 @@ Each with its choices, what each costs, and a recommendation.
    - Cellpose by default. Costs: against the rule that nothing under
      non-commercial terms installs by default; a 1.2 GB model; slow without
      a graphics chip. Gives: the best-known name.
+   - **Juanjose, 2026-12-01, question 465:** the recommended choice.
 
 3. **How is each marker's threshold set?**
    - **Recommended: one line per marker for the whole experiment, from a
@@ -1199,6 +1208,7 @@ Each with its choices, what each costs, and a recommendation.
    - Also a line set automatically on each field. Costs: it follows each
      field's brightness and can hide or invent a difference. Not
      recommended.
+   - **Juanjose, 2026-12-01, question 466:** the recommended choice.
 
 4. **What happens with z-stacks?**
    - **Recommended: find cells on the maximum projection and measure
@@ -1208,6 +1218,7 @@ Each with its choices, what each costs, and a recommendation.
    - The sharpest slice by default. Costs: cells above and below it are
      missed.
    - Measure in 3D now. Costs: a much larger phase.
+   - **Juanjose, 2026-12-01, question 467:** the recommended choice.
 
 5. **What happens with tiles?**
    - **Recommended: stitched pictures as they are, separate tiles as
@@ -1216,6 +1227,7 @@ Each with its choices, what each costs, and a recommendation.
      software first.
    - Place tiles by their stage positions. Costs: seams, and doubled cells
      where the stage was off.
+   - **Juanjose, 2026-12-01, question 468:** the recommended choice.
 
 6. **Which statistics by default?**
    - **Recommended: one value per sample; Welch's t-test for two groups,
@@ -1229,6 +1241,7 @@ Each with its choices, what each costs, and a recommendation.
      samples; nearly the same answer.
    - Mann–Whitney by default. Costs: with 3 against 3 it can never give p
      below 0.05.
+   - **Juanjose, 2026-12-01, question 469:** the recommended choice.
 
 7. **How does a person correct the cells found?**
    - **Recommended: in Sandhill, leave out fields, exclude regions, remove
@@ -1238,6 +1251,7 @@ Each with its choices, what each costs, and a recommendation.
      build and test; most fixes are removals anyway.
    - napari (BSD-3) on request. Costs: another large program with its own
      window and habits.
+   - **Juanjose, 2026-12-01, question 470:** the recommended choice.
 
 8. **How is the image view drawn?**
    - **Recommended: natively in the app, from display tiles the daemon cuts,
@@ -1247,6 +1261,7 @@ Each with its choices, what each costs, and a recommendation.
    - A web viewer (Viv, MIT) in a WebKit view. Costs: a JavaScript viewer
      with its own look and controls, and partial reads from the page server
      for OME-TIFF. Gives: a working viewer sooner.
+   - **Juanjose, 2026-12-01, question 471:** the recommended choice.
 
 9. **Which readers for microscope files?**
    - **Recommended: the permissive Python readers (tifffile, czifile,
@@ -1261,6 +1276,7 @@ Each with its choices, what each costs, and a recommendation.
    - bioio as the common layer. Costs: its CZI part is on PyPI only,
      conda-forge's bioio lags (3.7.1 against 4.0.0), and its shared settings
      lack exposure, laser power and gain.
+   - **Juanjose, 2026-12-01, question 472:** the recommended choice.
 
 10. **Graphics chips?**
     - **Recommended: Apple's on a Mac (PyTorch 2.14 while Sandhill supports
@@ -1271,6 +1287,7 @@ Each with its choices, what each costs, and a recommendation.
       the same answer on every machine.
     - NVIDIA's build whenever a card is found. Costs: against the rule that
       nothing restricted installs by default.
+    - **Juanjose, 2026-12-01, question 473:** the recommended choice.
 
 11. **How does Sandhill work with QuPath?**
     - **Recommended: read its GeoJSON and measurement tables, write GeoJSON
@@ -1280,6 +1297,7 @@ Each with its choices, what each costs, and a recommendation.
     - Also open QuPath projects. Costs: their format changes between
       versions.
     - No QuPath link. Costs: no route for drawing missing cells.
+    - **Juanjose, 2026-12-01, question 474:** the recommended choice.
 
 12. **Which public human images do you open?**
     - **Recommended: the eight sets of section 11, about 12 GB by hand:
@@ -1293,6 +1311,7 @@ Each with its choices, what each costs, and a recommendation.
       your own.
     - Also the HTAN colon adenocarcinoma (CD31 and smooth muscle actin,
       CC BY 4.0). Costs: it is DICOM, which needs another reader.
+    - **Juanjose, 2026-12-01, question 475:** the recommended choice.
 
 13. **The names:** the kind "Immunofluorescence images"; the steps "Your
     images", "Channels", "Your samples", "Image quality", "Find the cells",
@@ -1302,6 +1321,7 @@ Each with its choices, what each costs, and a recommendation.
       measures, which its name doesn't say.
     - One "Measure" step in place of the two Positive steps. Costs: one long
       step.
+    - **Juanjose, 2026-12-01, question 476:** the recommended choice.
 
 14. **Microscope files in Files, outside an analysis?**
     - **Recommended: yes, from phase 1: double-clicking a `.czi`, `.lif`,
@@ -1309,6 +1329,7 @@ Each with its choices, what each costs, and a recommendation.
       `sandhill-imaging` is there; without it, one line offers to make it.**
       Costs: files.md's rule for these kinds changes.
     - Only inside an analysis. Costs: no look at a file before starting one.
+    - **Juanjose, 2026-12-01, question 477:** the recommended choice.
 
 15. **What may an AI helper see in an imaging analysis?**
     - **Recommended: the tables and figures, as @ chips; its conversation is
@@ -1324,3 +1345,4 @@ Each with its choices, what each costs, and a recommendation.
       can't.
     - No special rule, as in any project. Costs: a helper may open and send
       a patient's image while answering something else.
+    - **Juanjose, 2026-12-01, question 478:** the recommended choice.
