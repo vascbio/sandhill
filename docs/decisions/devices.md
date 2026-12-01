@@ -20,7 +20,13 @@ where an older plan differs, this wins.
   stopping their daemons (Juanjose, 2026-11-08). Save edits first; failures keep the
   app open. Never force-kill remaining processes without a separate confirmation.
   Ordinary Disconnect/Reconnect and daemon upgrades retain independent processes.
-  Closing a project alone still returns to Welcome. The quit question (Juanjose,
+  Closing the last project shows the main window's Start page, and
+  closing the main window (its red button, File → Close Window ⇧⌘W) asks
+  the quit question at once, as ⌘Q does, closing no project one by one
+  (Juanjose, 2026-11-30, `docs/design/done/welcome-to-main-window-plan.md`,
+  built 2026-12-01; closing a project returned to Welcome until then).
+  The quit question always shows in the main window; closing the
+  Settings window only hides it and never asks. The quit question (Juanjose,
   2026-11-13) is a 380px card: the crane and "Quit Sandhill?" on one row,
   one sentence naming the connected devices, then full-width buttons stacked:
   Keep Running and Quit (default), Stop All and Quit, Cancel. A stop failure
@@ -114,7 +120,7 @@ where an older plan differs, this wins.
   and a Back button at its foot (Juanjose, 2026-11-27,
   `docs/design/ui/welcome-sidebar/sidebar-page.html`: it was the sidebar
   row On This Computer, whose title said This Computer on a server too).
-  It shows the device chosen in Welcome, and lists, any time and per device,
+  It shows the device chosen in Settings, and lists, any time and per device,
   Sandhill's folder part by part with sizes, the places the system
   decides (macOS's folders for `dev.sandhill.ide` and the temporary socket
   folder), shared folders Sandhill created for agent accounts,

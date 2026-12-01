@@ -1,6 +1,7 @@
 # Window
 
-Settled decisions about the window, its panes, the title bar and Welcome.
+Settled decisions about the window, its panes, the title bar, the Start
+page and the Settings window (Welcome until 2026-12-01).
 Moved here unchanged from `CLAUDE.md` on 2026-11-15; where an older plan
 differs, this wins.
 
@@ -22,7 +23,8 @@ differs, this wins.
   file list (how, in look.md's Glass, colours and tabs). This replaces his
   note after stage 2 (2026-11-28): "use the same pane style of welcome for
   main windown. mid and right columns in main window same as the righ pane
-  in welcome." Welcome keeps its own look. Left: Files, Variables, Git
+  in welcome." The Settings window (Welcome, renamed on 2026-12-01)
+  keeps Welcome's own look. Left: Files, Variables, Git
   and Packages as icon tabs at its top, one shown at a time (question
   322; Kernels was a fifth tab until Juanjose, 2026-11-29: "move the
   kernels tab in the left column to the device capsule": the kernels are
@@ -66,7 +68,8 @@ differs, this wins.
   2026-11-29; the input kept Escape before). The words "A kernel didn't
   stop when asked. It is still in the device menu: Try again, or Force
   stop." are his (2026-11-29). The ☰ menu has a row with the device's
-  name and logo (for example "This Mac"), after Welcome, that opens the
+  name and logo (for example "This Mac"), after Settings… (Welcome until
+  2026-12-01), that opens the
   same menu under the ☰ button (Juanjose, 2026-11-29: another way in,
   shown always, not only while the left column is hidden; no item in
   the Mac's menu bar), so the device menu and its kernels are reached
@@ -113,7 +116,7 @@ differs, this wins.
   colour code blocks in Python, R, shell, JSON, YAML, TOML, Markdown, SQL,
   diff, HTML, CSS and JavaScript.
 
-## Title bar, windows and Welcome
+## Title bar, windows, the Start page and Settings
 - Title bar (Juanjose, 2026-11-06): one capsule per project, including multiple
   projects on the same device. The active capsule shows the project name,
   and its open files are tabs of their own after it, as high as the
@@ -157,7 +160,8 @@ differs, this wins.
   of 2026-11-28, "Three groups set apart by space: Home; one capsule
   holding the Console's and the right column's buttons; then search and
   menu" (which replaced question 16's six buttons of 2026-11-26): Home
-  is the ☰ menu's Welcome, after Open project…, with the house icon.
+  is the ☰ menu's Settings…, after Open project…, with the cog (its
+  Welcome, with the house icon, until 2026-12-01).
   Everything in the title bar sits as far from its top as from the
   panes (Juanjose after stage 1, 2026-11-28), 5 points each way, the
   space under the capsules being the clear gap he asked for above the
@@ -185,70 +189,118 @@ differs, this wins.
   icon or a folder. The device capsule has the system's logo (Tux for
   Linux, a drawn Mac for macOS, never Apple's logo), name and connection
   dot, and a dot when a project on another device needs attention. Its
-  menu lists the devices with open projects (how many, a dot for
-  attention), choosing one brings back its project used last, then Open on
-  Another Device… (Welcome's Devices), then the connection. Each daemon
+  menu lists every device under a Devices heading, with how many
+  projects are open on it or else Not connected, Connecting… or
+  Connection failed, and a dot for attention; choosing one brings back its
+  project used last, or its Start page, and a server Sandhill was
+  uninstalled from opens its page in Settings instead; then Connect to
+  Server…, then the connection (2026-12-01, the Welcome move,
+  `docs/design/done/welcome-to-main-window-plan.md`; the devices with open projects and Open
+  on Another Device…, Welcome's Devices, until then). Each daemon
   reports its system. Windows (Juanjose, 2026-11-12):
   exactly one main window holds the projects as capsules. It first opens
   at a 13-inch MacBook Air's screen size, 1470 × 956 points, centred and
   never larger than the screen, and after that where it was left, as big
   as it was (Juanjose, 2026-11-28, question 357; it opened maximized, and
-  the design drew two thirds of the screen); Welcome
-  is its own window, as wide as its sidebar and widest page (1036px; Juanjose,
-  2026-11-13, after half the display left empty space beside the lists) and
-  half the display's height, at least 800×600 and never resized smaller,
-  never drawn inside the main window. A new Sandhill window (the main
-  window, Welcome, a Data Explorer of its own) opens on the screen of the
-  Sandhill window used last (Juanjose, 2026-11-22: with two monitors the main
-  window opened on the other one). Sandhill starts on Welcome alone.
-  The projects open at the last quit appear first in their Recent groups,
-  one click away, and their kernels keep running if Keep Running was
-  chosen (Juanjose, 2026-11-25).
-  `+` brings Welcome up beside the main window, as does the ☰ menu's
-  Welcome (the title bar's house button from Juanjose, 2026-11-13, until
-  2026-11-29), and the project chosen opens
-  there, closing Welcome; closing the main window (or its last project)
-  brings Welcome back; closing Welcome alone quits (with the background-work
-  question). Welcome's sidebar and content reach the window top; the sidebar
-  is Start (Recent, Start an Analysis, R and Python), Devices (each
-  device, Connect to Server…), then Settings (General, Agents, Resources
-  and Storage, Trusted Folders), one row selected with its page on the
-  right; it opens on Recent, or on Start an Analysis when nothing is
-  recent (Juanjose, 2026-11-19: Start replaced the Projects row under
-  Devices; 2026-11-21: Start an Analysis added; 2026-11-22: the Explore a
-  Table row removed, as Start an Analysis → A table someone gave me opens
-  the same page, with Start an Analysis selected). Ten rows in three
-  groups (Juanjose, 2026-11-27, `docs/design/ui/welcome-sidebar/sidebar-page.html`,
+  the design drew two thirds of the screen). There is
+  one main window: Window → New Window went (Juanjose, 2026-11-30,
+  question 434 of `docs/design/done/welcome-to-main-window-plan.md`). The
+  Settings window (Welcome until 2026-12-01) is its own window, as wide as
+  its sidebar and widest page (1036px; Juanjose, 2026-11-13, after half
+  the display left empty space beside the lists) and half the display's
+  height, at least 800×600 and never resized smaller, never drawn inside
+  the main window. A new Sandhill window (the main window, Settings, a
+  Data Explorer of its own) opens on the screen of the Sandhill window
+  used last (Juanjose, 2026-11-22: with two monitors the main window
+  opened on the other one).
+  Starting and quitting (Juanjose, 2026-11-30: "The well come will become
+  the setting window. The default startup window will be the main
+  window."; built by 2026-12-01): Sandhill starts on the main window
+  only. It reopens the projects open at the last quit, each on its
+  device, the one in front then in front again, each with the files and
+  tabs it had (question 446); a folder named on the command line opens
+  too, in front; with none, the main window shows its Start page. The
+  projects open at the last quit appear first in their Recent groups,
+  and their kernels keep running if Keep Running was chosen (Juanjose,
+  2026-11-25). A server project whose device's Connect automatically is
+  off comes back as a tab, waiting, and connects only when its device is
+  chosen in the This Mac menu, a project on it opens, or its Connect is
+  pressed (question 435). Projects on a server Sandhill was uninstalled
+  from, or one under maintenance, are never reopened by themselves, as
+  connecting would install Sandhill there again: they stay in the saved
+  list and first in Recent, saying Not connected, and a press opens the
+  server's page in Settings, never connecting (question 445). Closing the
+  main window (its red button, File → Close Window ⇧⌘W) asks the quit
+  question at once, as ⌘Q does, and closes no project one by one, so the
+  list for the next start is kept; Cancel leaves everything as it was.
+  The Dock brings the main window forward, un-minimized.
+  The Start page (Juanjose, 2026-11-30, questions 428–431): what the main
+  window shows while nothing is open in it, or when the This Mac menu
+  switches to a device with nothing open, using the whole window: Start
+  on the left (the crane, "Sandhill" and the version; Start an Analysis
+  and its three choices; Open Folder… and "or drag folders here from
+  Finder"; before R and Python's first set-up, the "Set up R and Python"
+  row), Recent on the right. Closing a project brings forward another on
+  its device, else one on another device (question 441), else the
+  device's Start page, so the window is never empty. The title bar's `+`
+  opens the `+` list under it (question 432): Recent's projects but those
+  open on the device in front, in Recent's order, the rows only opening,
+  then Start an Analysis… and Open Folder… ⌘O. Start an Analysis… while a
+  project is open opens a Start tab after the device's projects, one per
+  device, the house and "Start" on its capsule (question 433); a project
+  opened from it takes its place, and its × goes back to the project used
+  last. The File menu has Open Folder… ⌘O (on the device in front), Start
+  an Analysis… and Connect to Server… (question 447).
+  The ☰ menu's Settings… (the cog), ⌘, and Sandhill → Settings… open the
+  Settings window on General, and the links from project windows on
+  their page and device; closing it (its red button, ⇧⌘W) only hides it,
+  whatever it runs going on, and it never asks to quit. Its sidebar and
+  content reach the window top; the sidebar is General, Agents, R and
+  Python, Resources and Storage and Trusted Folders, then Devices (each
+  device, Connect to Server…), one row selected with its page on the
+  right (2026-12-01; until then Start (Recent, Start an Analysis, R and
+  Python), Devices, then Settings, opening on Recent: Juanjose, 2026-11-19
+  to 2026-11-27). Recent and Start an Analysis are the main window's.
+  Eight rows with two devices (ten until 2026-12-01; Juanjose,
+  2026-11-27, `docs/design/ui/welcome-sidebar/sidebar-page.html`,
   direction B, questions 189–191): Skills, Connectors and Usage are tabs
   of Agents, and Sandhill's Files opens from Resources and Storage, each
-  keeping its row selected, so at 600 points high with two devices every
-  row shows and the column doesn't scroll (before, Manage had eight rows
-  of four kinds and its last four were out of sight on a MacBook). The
-  device rule (Juanjose, 2026-11-27): every Welcome page about one device
+  keeping its row selected, so at 600 points high every row shows and
+  the column doesn't scroll (before, Manage had eight rows of four kinds
+  and its last four were out of sight on a MacBook). The
+  device rule (Juanjose, 2026-11-27): every Settings page about one device
   (Agents and its tabs, R and Python, Sandhill's Files) shows the same
-  device tabs and the device chosen in Welcome, and choosing one there
+  device tabs and the device chosen in Settings, and choosing one there
   chooses it for all of them and connects it, but never a server
   Sandhill was uninstalled from or one under maintenance (connecting
   would install Sandhill there again; the page's Connect does that); a
   link from a project window or its AI pane
   brings that window's device (a server window's "Open R and Python"
-  shows the server's, also when Welcome wasn't open), and the links that
+  shows the server's, also when Settings wasn't open), and the links that
   speak of this Mac (Explore a Table's, Start an Analysis's) bring This
   Mac. While something runs in R and Python on one device, that page
-  stays on it and Welcome's choice follows it. A device has one name everywhere (Juanjose,
-  2026-11-15): the one given it, else "This Mac" ("This computer" off a
-  Mac) or the server's ssh name, in Welcome, title-bar capsules, cards and
-  menus. Recent lists the tables explored, then Pinned
+  stays on it and Settings' choice follows it. The device chosen in
+  Settings and the device in front of the main window stay separate. A
+  device has one name everywhere (Juanjose, 2026-11-15): the one given
+  it, else "This Mac" ("This computer" off a Mac) or the server's ssh
+  name, in Settings, the Start page, title-bar capsules, cards and
+  menus. Recent (on the Start page, and the `+` list) lists the tables
+  explored, then Pinned
   (the star on any device's projects), Open, Running (live kernels or
   agents, not open) and Opened before (the newest few), each project once.
+  Devices not connected are left out, with a line under the rows:
+  "Projects on 2 devices that aren't connected are not shown.", or "Other
+  projects on …" once some of theirs are listed all the same (Juanjose,
+  2026-12-01, question 450).
   Rows show live kernels and agent conversations, in a few quiet words at
   the row's right (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`,
   idea C): "Codex waiting for you" with the waiting mark, "Claude Code
   working", "Codex ready", "R and Python running", else Open or when it
-  was opened. The selected page or device in Welcome's sidebar is raised
+  was opened. The selected page or device in the Settings window's sidebar is raised
   and neutral, like the picked tab, not filled with the accent
   (`look::selected()`, question 7). An empty Recent says what will show
-  and offers Start an Analysis and Open Folder…; Trusted Folders' × shows
+  (Start an Analysis and Open Folder… are beside it on the Start page,
+  2026-12-01; it offered them itself until then); Trusted Folders' × shows
   on reach; Resources asks Stop, Force Stop and Clean on a card over the
   dimmed window, since they affect everything running on the device (Juanjose,
   2026-11-26; first asked in the action's row): the card says what will
@@ -256,11 +308,13 @@ differs, this wins.
   the dimmed window, is Cancel. Devices can be renamed and
   projects given a built-in folder/file icon; both are this Mac's app
   settings, never written to the device or folder. Resources and Storage is
-  a Welcome page, also from a project window's device menu, never a dialog.
+  a Settings page, also from a project window's device menu, never a dialog.
   Project rows (Juanjose, 2026-11-14) have a ⋯ menu (also on right-click): Save
   All Files, Stop All Kernels (confirmed), Close Project, Change Icon,
-  Remove from Recent (Juanjose, 2026-11-21). In Recent and on this Mac's device
-  page, local projects also have Reveal in Finder (Juanjose, 2026-11-25).
+  Remove from Recent (Juanjose, 2026-11-21), the same on the Start page, a
+  Start tab and a device's page in Settings. In Recent and on this Mac's
+  device page, local projects also have Reveal in Finder (Juanjose,
+  2026-11-25).
   Every row in Recent, explored tables included, has a × while the pointer
   is over it (always, when its
   folder is gone) that takes it off the list and leaves the folder as it
@@ -275,7 +329,9 @@ differs, this wins.
   and Close (default, kernels keep running), Save, Stop Kernels and Close,
   or Cancel. Removing an open project from the list asks to close it first.
   Choosing folders (Juanjose, 2026-11-14): on this Mac, the system's folder
-  window; folders dragged from Finder onto Welcome open as projects here.
+  window; folders dropped anywhere on the main window open as projects on
+  this Mac, also over an open project, and a table dropped on the Start
+  page opens in Explore a Table (2026-12-01; onto Welcome until then).
   Servers keep Sandhill's own chooser, read through the daemon, with
   places, a clickable path, filter/typed paths, keyboard, New Folder,
   hidden-name toggle, faded files and Git/Sandhill marks; an empty folder
@@ -284,15 +340,18 @@ differs, this wins.
   the same way (Juanjose, 2026-11-18): Variables' Import asks for its dataset
   in the system's window on this Mac and in Sandhill's chooser, in its file
   mode, on servers, instead of a file list of its own.
-- Settings (Juanjose, 2026-11-15): Welcome's Settings group (called
-  Manage until 2026-11-27, when Juanjose named it as Sandhill → Settings…
-  and ⌘, which open it, question 190) starts with
+- Settings (Juanjose, 2026-11-15): the Settings window (Welcome's
+  Settings group until 2026-12-01, called Manage until 2026-11-27, when
+  Juanjose named it as Sandhill → Settings… and ⌘, which open it,
+  question 190) starts with
   General, this Mac's choices for every project: the theme (System, Light,
   Dark), notebooks' runs in the Console and plots in Plots, suggesting the
   next cell, following the AI's edits, wrapping long lines per kind of
   file, the Files sort order, and whether plot windows' settings column and
   the Data Explorer's column panel show at first. ⌘, and Sandhill →
-  Settings… open it; there is no separate settings window. Each choice
+  Settings… open it. This reverses "there is no separate settings window"
+  (2026-11-15): the Settings window is Welcome itself (Juanjose,
+  2026-11-30). Each choice
   also stays beside what it changes, and changing it anywhere applies to
   every open project at once. Project settings stay per project, in a
   card drawn the same way (Juanjose, 2026-11-15): Kernels, Running and AI
@@ -378,8 +437,9 @@ differs, this wins.
   column hidden, open once on Plots; after that the user's own choice is
   kept (Juanjose, 2026-11-29, question 396). Ordinary projects have no
   Guide tab. Start an Analysis asks "What do you have?" (data from my
-  own experiment, a table someone gave me, a study in GEO, a project
-  folder); bulk RNA-seq from a count table, and single-cell
+  own experiment, a table someone gave me, a study in GEO; a project
+  folder is Open Folder…, beside them on the Start page, since
+  2026-12-01); bulk RNA-seq from a count table, and single-cell
   RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21).
   Bulk RNA-seq also starts from FASTQ on the device that holds the reads
   (Juanjose, 2026-11-27, [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)).
@@ -806,7 +866,7 @@ differs, this wins.
   installs packages, R's libraries (`.libPaths()`), the kernel,
   each package with its version and whether Sandhill installed it, and
   Claude Code and Codex: installed or not, and signed in as Agents last
-  saw (never asked here). Signing in stays on Welcome → Agents.
+  saw (never asked here). Signing in stays on Settings → Agents.
   R libraries (Juanjose, 2026-11-19): before installing R packages or
   IRkernel, Sandhill lists R's own libraries and asks which one, every
   time (Getting Ready and the kernel picker's Install IRkernel). It never
@@ -847,7 +907,10 @@ differs, this wins.
   with the tool that installed it.
   Sandhill's own R and Python (Juanjose, 2026-11-20;
   `docs/design/clean-footprint-plan.md`): the first time Sandhill runs,
-  Welcome asks in three steps, each with its suggested answer picked:
+  the Start page shows a "Set up R and Python" row until a choice is made
+  (Set up later included); its Set Up… opens Settings → R and Python on
+  the first of three steps (Juanjose, 2026-11-30, question 431; Welcome
+  asked by itself until then), each with its suggested answer picked:
   where R and Python come from (what's on this computer, or everything
   in one folder, `~/.sandhill/environment` unless the user picks
   another), what the user will work on (the five kits: Bulk RNA-seq,
@@ -870,7 +933,8 @@ differs, this wins.
   then pip. The owner can also choose an existing OmicVerse environment
   for the Guide. Sandhill checks that environment without changing it.
   R and Python (Juanjose, 2026-11-20; `docs/design/clean-footprint-plan.md`):
-  Getting Ready is renamed R and Python (Start → R and Python). It shows
+  Getting Ready is renamed R and Python (Settings → R and Python since
+  2026-12-01; Start → R and Python in Welcome until then). It shows
   the choice above, the tools and Install Without Asking, one card per
   environment (Sandhill's own, else each R and each Python with a
   kernel), and What Sandhill Installed. A card's line says in plain
