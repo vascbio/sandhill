@@ -10,15 +10,17 @@ H&E whole slides are later stages, which this plan sketches without
 designing them in full; and the plan comes first (question 457).
 
 **Status: approved for building (Juanjose, 2026-12-01, question 479:
-"approve, draw first"); phase 1's screens are drawn first.** Building
-starts after he has looked at those drawings
-(`docs/design/ui/immunofluorescence/`), and he may still change any part
-of the plan.
+"approve, draw first"); phase 1's screens drawn and approved (Juanjose,
+2026-12-01, questions 480 to 494).** Phase 1 can be built from the
+drawings (`docs/design/ui/immunofluorescence/screens-page.html`), and he
+may still change any part of the plan.
 
 Juanjose answered all 15 questions on 2026-12-01 (questions 464 to 478 on
 his page), each with the recommended choice. So every recommendation in
 this plan is now its choice; his answers are recorded under each question
-at the end.
+at the end. He then answered the drawings' 15 questions the same day
+(questions 480 to 494), each with the recommended choice; the text below
+says where they change or settle the plan, and they are listed at the end.
 
 **Read** marks what was read in Sandhill's code or on the web on 2026-12-01
 (section 16). Sizes and times not marked read are **estimates** until
@@ -239,23 +241,43 @@ whole slides (they come with H&E, section 12).
 ## 2. The Guide's steps
 
 **Start an Analysis** gains a fourth kind, **Immunofluorescence images**:
-"Stained cells or tissue from a confocal or widefield microscope". Set-up
-asks for the folder of images on the device that holds them, with a "Find
-cells on:" row built like FASTQ's "Count on:" (section 9), then Name and
-place as today. Create makes the usual folder: `data/` with links to the
-images, `results/`, the record, and later `report.qmd`.
+"Stained cells or tissue from a confocal or widefield microscope". Its two
+pages are reworded for every kind, the sequencing ones included: "Data from
+my own experiment" says "Files from sequencing or a microscope", and "What
+did you sequence?" becomes "What kind of data?" over the four kinds
+(Juanjose's choice, question 480). Set-up asks for the folder of images on
+the device that holds them, with a "Find cells on:" row built like FASTQ's
+"Count on:" (section 9), then Name and place as today. Create makes the
+usual folder: `data/` with links to the images, `results/`, the record, and
+later `report.qmd`. Set-up only finds the files by their names; nothing is
+installed or read yet.
 
 The Guide has ten steps (names: Juanjose's choice, question 476). A step whose measure wasn't
 chosen says so in one line and is skipped.
 
 1. **Your images.**
-   - Finds the microscope files in the folder and below it (section 3) and
-     lists each with its format, size, series (the scenes or positions
-     inside one file), channels, z-slices, pixel size and bit depth: "48
-     files, 4 channels, 1024 × 1024 at 0.31 µm per pixel, 12 to 18 slices;
-     3 files set aside."
-   - Sets aside, with reasons: pictures exported for display, thumbnails,
-     unreadable files, and fields whose channels differ from the rest.
+   - Finds the microscope files in the folder and below it (section 3) by
+     their names. The first time, when `sandhill-imaging` isn't there yet,
+     its review is shown here, after the files are found and before any is
+     read, as FASTQ's Count the reads shows `sandhill-rnaseq`'s (Juanjose's
+     choice, question 485).
+   - Then reads them and lists each with its format, size, series (the
+     scenes or positions inside one file), channels, z-slices, pixel size
+     and bit depth: "48 files, 4 channels, 1024 × 1024 at 0.31 µm per pixel,
+     12 to 18 slices; 3 files set aside."
+   - Sets aside, with reasons: thumbnails, fields whose channels differ from
+     the rest, and:
+     - **pictures saved for display** when the microscope's own file for
+       the same field is there; when they are the only copy they are kept
+       with a warning, for counts and areas only (Juanjose's choice,
+       question 481);
+     - **files no reader opens in phase 1** (Imaris `.ims`, Olympus `.vsi`,
+       compressed `.oir`), each with the reason and how to export it as
+       OME-TIFF from the microscope's software; Bio-Formats stays in phase
+       3, on request (Juanjose's choice, question 482).
+   - **Z-stacks:** a card here says how the stacks are projected and warns
+     about stacks thicker than about 10 µm, with Use the Sharpest Slice
+     (section 3; Juanjose's choice, question 483).
    - **Which field belongs to which sample:** guessed from sub-folders or
      names (`WT1_field03.czi` gives WT1), or read from a sheet, and always
      confirmed in a table, as Your reads does for FASTQ files.
@@ -267,7 +289,9 @@ chosen says so in one line and is skipped.
      same table: measured, never counted as samples.
    - **How the fields were chosen,** for the methods: at random or by a
      fixed pattern; by eye on the nuclei only; by eye on the staining (one
-     quiet line says this can favour a group); not recorded.
+     quiet line says this can favour a group); not recorded. Optional: it
+     starts at "Not recorded", never stops the step, and the methods then
+     say it wasn't recorded (Juanjose's choice, question 484).
    - Stops when nothing is readable. A missing pixel size (plain TIFFs often
      lose it) is asked once, and the report says it was typed in.
    - Writes `results/images/fields.tsv` (one row per field: file, series,
@@ -279,9 +303,11 @@ chosen says so in one line and is skipped.
    cultures), Marker or Not used. For each marker, what to measure:
    **Positive cells** (in the nucleus or the whole cell), **Positive area**,
    and for a vessel marker **Vessels**, with a **coverage** marker (section
-   5). Checked: the same channels in the same order in every field (matched
-   by name and wavelength, else asked), and a Nuclei channel when cells are
-   counted.
+   5). That choice joins the same table in phases 2 and 3, with the steps
+   that use it; phase 1 asks only what each channel is for (Juanjose's
+   choice, question 487). Checked: the same channels in the same order in
+   every field (matched by name and wavelength, else asked), and a Nuclei
+   channel when cells are counted.
 3. **Your samples.** The existing step, with each sample's number of fields
    beside it. It asks once what one sample is (an animal, a person, or an
    independent experiment: cells grown and stained on another day), for
@@ -324,15 +350,17 @@ only read the originals.
 | Zeiss `.czi` | ZEN | czifile 2026.11.26 (BSD-3), with imagecodecs 2026.11.11 (BSD-3) for its compression | ZEN's description: channels, wavelengths, exposure, laser attenuation, gain, objective | multi-file and topography pictures |
 | Leica `.lif`, `.lof`, `.xlef` | LAS X | liffile 2026.11.12 (BSD-3) | channels, pixel size, tile positions, Leica's settings | tile scans come as separate tiles, as the tiles rule below wants |
 | Nikon `.nd2` | NIS-Elements | nd2 0.12 (BSD-3), without Nikon's software | channels, wavelengths, objective, pinhole, real bit depth, z-step, stage positions; exposure and binning as text | gain and laser power only as text |
-| Olympus/Evident `.oir` | FluoView FV3000, FV4000 | oirfile 2026.10.22 (BSD-3) | channels and wavelength ranges, pixel size, z-step, bit depth; laser and detector settings in its description | young (first release March 2026), made without Olympus's specification and tried on few files; no compressed pictures; Bio-Formats is the fallback (Juanjose's choice, question 472) |
+| Olympus/Evident `.oir` | FluoView FV3000, FV4000 | oirfile 2026.10.22 (BSD-3) | channels and wavelength ranges, pixel size, z-step, bit depth; laser and detector settings in its description | young (first release March 2026), made without Olympus's specification and tried on few files; no compressed pictures; Bio-Formats is the fallback from phase 3 (Juanjose's choice, question 472); until then a compressed file is set aside with how to export it as OME-TIFF (question 482) |
 | Olympus `.oib`, `.oif` | FluoView FV1000 | oiffile 2026.10.15 (BSD-3) | the settings files | tried on FV1000 files only |
 | OME-Zarr | conversions, public archives | zarr 3.4.2 (MIT), ome-zarr 0.21.0 (BSD-2) | the OME description | versions up to 0.5; 0.6 (2026-09-14) later |
 
 All are on conda-forge for Apple silicon and x86-64 Linux (**read**).
 Sandhill's own small layer puts what each reader gives into one form.
 Olympus `.vsi` slide-scanner files wait for the slides (section 12).
-Pictures saved for display (JPEG, PNG, 8-bit colour TIFF) are read for
-counts and areas only (section 7). A **field** is one series, scene or
+Pictures saved for display (JPEG, PNG, 8-bit colour TIFF) are set aside
+when the microscope's own file is there, and read for counts and areas
+only, with a warning, when they are the only copy (section 7; Juanjose's
+choice, question 481). A **field** is one series, scene or
 position of a file at one time point, or several single-channel files
 joined by name (section 2); a file with time points uses the first and says
 so.
@@ -357,10 +385,13 @@ unknown, never as zero.
   light; the maximum keeps only the brightest slice, noise included, so it
   isn't proportional to the stain.
 - Stacks with different numbers of slices or steps can't be summed alike:
-  the step offers the same number of slices around each stack's sharpest.
+  Your images offers the same number of slices around each stack's
+  sharpest, as many as the thinnest stack has, as drawn (Juanjose's
+  choice, question 483). The image view names the slices summed.
 - A stack thicker than about 10 µm (one and a half nuclei) gets a warning
   that projecting merges cells lying at different depths and enlarges
-  vessels, with the sharpest single slice offered instead.
+  vessels, with the sharpest single slice offered instead, in Your images;
+  the image view repeats the warning for such a field.
 - Measuring in 3D is left for later.
 
 ### Tiles and positions (Juanjose's choice, question 468)
@@ -594,14 +625,14 @@ data in phase 1.
 
 | Check | How | Mark | What Sandhill offers |
 |---|---|---|---|
-| Pictures saved for display | 8-bit colour (three colours in one picture), JPEG compression, a display colour table baked in, no microscope settings | any | Stops intensity measures for those files with the reason ("These look like pictures saved for display; brightness measures need the microscope's own files"); counts and areas go on with a warning |
+| Pictures saved for display | 8-bit colour (three colours in one picture), JPEG compression, a display colour table baked in, no microscope settings | any | Set aside in Your images when the microscope's own file is there. When they are the only copy: stops intensity measures for those files with the reason ("These look like pictures saved for display; brightness measures need the microscope's own files"); counts and areas go on with a warning (Juanjose's choice, question 481) |
 | Saturated pixels | share of a channel's pixels, inside the tissue, on the top step of its real bit depth (4,095 for a 12-bit camera stored in 16 bits) | more than 1 in 1,000 pixels | Says that channel's intensities are underestimated in those fields; positive counts are usually still fair |
 | Dim pictures | the brightest 0.1% of pixels use less than a sixteenth of the range | — | A note only: noise weighs more |
 | Out of focus | a blur score per field on the nuclei channel: the slope of its power spectrum (CellProfiler's PowerLogLogSlope, which its manual recommends "for blur detection in most cases", **read**), compared with the experiment's other fields | well below the rest (the median minus 3 median absolute deviations) | Shows the blurred field beside the sharpest; Leave Out a Field… |
-| Uneven illumination | the smoothed background of the corners against the middle | a corner under 70% of the middle | Correct All Fields the Same Way (a flat-field estimated from the experiment's own fields; phase 3) |
+| Uneven illumination | the smoothed background of the corners against the middle | a corner under 70% of the middle | Phases 1 and 2: a warning naming the fields, with Leave Out a Field…, saying the correction comes with Positive areas (Juanjose's choice, question 492). Phase 3: Correct All Fields the Same Way (a flat-field estimated from the experiment's own fields) |
 | Background | each field's background level per channel | above twice the experiment's median, or groups differing by more than half | Says intensities may differ for that reason; shows the values per group |
-| Bleed-through | with single-stained controls: the share of a dye's light seen in the other channels; without: cells whose brightness in two channels rises and falls together everywhere | above 5%; or a correlation above 0.8 | Says which pair; without controls it says the controls would settle it (correction: phase 3) |
-| Autofluorescence | objects bright in every marker channel at once, and in an unstained channel when one was imaged (red blood cells, lipofuscin, elastin) | at least 1% of a sample's objects | Leave Out Objects Bright in Every Channel, a switch, off at first and suggested above the mark, as single-cell's Remove red blood cells is; the step shows examples first, since a cell can truly carry every marker |
+| Bleed-through | with single-stained controls: the share of a dye's light seen in the other channels; without: cells whose brightness in two channels rises and falls together everywhere | above 5%; or a correlation above 0.8 | Says which pair; without controls it says the controls would settle it (correction: phase 3). Not in phase 1: without controls it needs cells, so it runs in Check the cells, phase 2 (Juanjose's choice, question 493); with controls, phase 3 |
+| Autofluorescence | objects bright in every marker channel at once, and in an unstained channel when one was imaged (red blood cells, lipofuscin, elastin) | at least 1% of a sample's objects | Leave Out Objects Bright in Every Channel, a switch, off at first and suggested above the mark, as single-cell's Remove red blood cells is; the step shows examples first, since a cell can truly carry every marker. Flagged with examples from phase 1, and the switch is set there too; it acts once cells are found, in phase 2 (Juanjose's choice, question 494) |
 | Same settings across groups | per channel: objective, pixel size, bit depth, binning, exposure, laser power, gain, offset, pinhole, averaging, z-step, from the files | any difference | Lists them; a difference that follows the groups is a strong warning ("Every treated field used 200 ms for CD31 and every control 100 ms; their brightness can't be compared"), and intensity comparisons carry it in the report. Plain TIFFs without settings ask for a tick: "I used the same settings for every field" |
 | Channel order | channel names and wavelengths per file | any mismatch | Asks which channel is which, file by file |
 | Balance | fields and cells per sample | one sample with under a third of the median | A note; the per-sample pooling (section 6) weighs it fairly |
@@ -609,20 +640,28 @@ data in phase 1.
 ## 8. On screen
 
 This section says what the screens must do; phase 1's screens are drawn in
-`docs/design/ui/immunofluorescence/screens-page.html` (2026-12-01, with
-questions 480 to 494 for Juanjose). **Today's preview** (`app/src/media/`) shows one
+`docs/design/ui/immunofluorescence/screens-page.html` and were approved by
+Juanjose on 2026-12-01, with his answers to its questions 480 to 494.
+**Today's preview** (`app/src/media/`) shows one
 picture, fitted or zoomed, from a whole-file copy on the Mac. **New:**
 
 - **An image view with channels,** in the Guide's pages and as a tab of its
-  own:
+  own: a small view in the step pages where it helps (Channels and Image
+  quality in phase 1), with Open in a Tab for the full view (Juanjose's
+  choice, question 488):
   - each channel in its colour, switched on and off, with its own
-    brightness range, set from the field's darkest and brightest 0.1% and
-    draggable, under a line saying "Brightness here is for looking only; it
-    never changes the numbers";
+    brightness range, draggable, under a line saying "Brightness here is
+    for looking only; it never changes the numbers". In an analysis the
+    range is the same for every field, set from all fields' darkest and
+    brightest 0.1%, so a dim field looks dim; Auto fits one field when
+    wanted, and a file opened from Files outside an analysis starts from
+    its own range (Juanjose's choice, question 489);
   - the raw value of every channel under the pointer, the field's name,
     sample and group (hidden while thresholds are set), and a scale bar in
     µm;
-  - a slider through a stack's z-slices, beside the projection used;
+  - a slider through a stack's z-slices, beside the projection used, the
+    slices summed for brightness, and the thickness warning when it
+    applies (section 3);
   - the outlines: positive cells in the marker's colour, negative in grey,
     left-out ones dashed; vessels and their coverage rings;
   - colours from the wavelength at first, with green and magenta suggested
@@ -631,6 +670,14 @@ picture, fitted or zoomed, from a whole-file copy on the Mac. **New:**
 - **Moving between images:** a strip of the fields grouped by sample; ← and
   → for the next field, ↑ and ↓ for the next sample, Next Flagged, and a
   filter (all, flagged, left out, one sample, one group).
+- **From Files, outside an analysis** (Juanjose's choice, question 477):
+  `.czi`, `.lif`, `.nd2`, `.oir`, OME-TIFF, ImageJ hyperstacks and 12- or
+  16-bit or multi-channel TIFFs open in the image view; 8-bit colour TIFFs
+  and other plain pictures keep today's preview (Juanjose's choice,
+  question 490). Without `sandhill-imaging`, the file's tab says so and
+  offers Make sandhill-imaging…, whose review is shown in that same tab;
+  the picture opens there once it is made (Juanjose's choice, question
+  491).
 - **The check sheet:** random patches from every sample with their
   outlines, side by side, so a few minutes of looking covers the whole
   experiment.
@@ -706,7 +753,11 @@ builds when phase 1 is built.
 ### `sandhill-imaging`, made on request as `sandhill-omicverse` is
 
 Exact conda-forge builds for Apple silicon and x86-64 Linux (PyPI where
-conda-forge lacks a version), with Python 3.12:
+conda-forge lacks a version), with Python 3.12. It is made in two steps
+(Juanjose's choice, question 486): phase 1 installs everything above
+PyTorch in the table, the readers and the tools for checking the pictures;
+Find the cells adds PyTorch, instanseg-torch and InstanSeg's model in phase
+2, after a review of its own, as scCODA is added to `sandhill-omicverse`.
 
 | Part | Version | Licence | For |
 |---|---|---|---|
@@ -724,7 +775,8 @@ imagecodecs bundles codecs under their own licences (**read**): CZI's JPEG
 XR decoder is Microsoft's jxrlib (BSD-2 style); a JPEG decoder from dcm2niix
 says it "has been developed for research purposes only and is not a
 clinical tool", which disclaims medical use and doesn't limit research. The
-size is measured with the pin (**estimate**: 1 to 2 GB, most of it
+size is measured with the pin (**estimates**: about 240 MB for phase 1's
+part, about 1.4 GB once Find the cells has added its part, most of it
 PyTorch).
 
 ### Only when the person asks
@@ -918,28 +970,41 @@ Each of the first three is useful without the next and ends with Juanjose
 opening public human images (section 11) against marks written now, so the
 results can't move them.
 
-1. **Images in and checked.** First the pin: `sandhill-imaging` made and
-   measured on both platforms (download, disk, time), with its review,
-   Check and Repair and the install record. Then the new kind; Your images
-   (every format of section 3, channels in separate files joined by name,
-   samples guessed and confirmed, controls, how the fields were chosen);
-   Channels; Your samples; the display copies and
-   the image view (channels, brightness, z, moving between images, scale
-   bar, raw values); Image quality, every check of section 7 except the
-   flat-field correction and bleed-through from controls; and microscope
-   files opening from Files (Juanjose's choice, question 477). The screens are drawn and
-   approved first, separately.
+1. **Images in and checked.** First the pin: `sandhill-imaging`'s phase 1
+   part (the readers, without PyTorch; question 486) made and measured on
+   both platforms (download, disk, time), with its review, Check and
+   Repair and the install record. Then the new kind, with Start an
+   Analysis's reworded pages (question 480); Your images (every format of
+   section 3, channels in separate files joined by name, samples guessed
+   and confirmed, controls, how the fields were chosen, the z-stacks card,
+   and the review shown there the first time); Channels; Your samples; the
+   display copies and the image view (channels, brightness, z, moving
+   between images, scale bar, raw values), small in Channels and Image
+   quality and as a tab; Image quality, every check of section 7 except
+   bleed-through (question 493) and the flat-field correction, with
+   uneven light as a warning (question 492) and the autofluorescence switch
+   set for phase 2 (question 494); and microscope files opening from Files
+   (Juanjose's choice, question 477; questions 490 and 491). The screens
+   were drawn and approved first, separately (Juanjose, 2026-12-01,
+   questions 480 to 494).
    *Juanjose opens:* the `.czi`, `.nd2`, `.lif` and `.oir` sets, and five
    of BBBC006's planes.
 2. **Cells and markers.** First, InstanSeg's model notes read (section 4).
    Then Find the cells (InstanSeg, the classical way, Cellpose on request),
-   Check the cells (outlines, check sheet, fixes, Count a Few by Hand),
-   Positive cells (thresholds, double-positive), Compare groups in R, and
+   which adds PyTorch, instanseg-torch and InstanSeg's model to
+   `sandhill-imaging` after their review (question 486), Check the cells
+   (outlines, check sheet, fixes, Count a Few by Hand, bleed-through
+   without controls; question 493), the autofluorescence switch acting
+   on the cells (question 494),
+   Positive cells (thresholds, double-positive; chosen per marker in
+   Channels, question 487), Compare groups in R, and
    the Report with its methods and pictures for the paper.
    *Juanjose opens:* BBBC039 and Kromp's set for the nuclei, and S-BIAD4046
    through to the report.
 3. **Areas and vessels.** Tissue area, positive areas, the vessel measures
-   and coverage, regions drawn in Sandhill or brought from QuPath and
+   and coverage (chosen per marker in Channels, question 487), the uneven
+   light warning becoming Correct All Fields the Same Way (question 492),
+   regions drawn in Sandhill or brought from QuPath and
    measured each on its own, the flat-field correction, bleed-through from
    single-stained controls, QuPath's GeoJSON and tables in and out, and
    NVIDIA cards and Bio-Formats on request.
@@ -1024,13 +1089,17 @@ Written into the decision files, with the date, once approved.
 
 - **`docs/decisions/window.md`, Start an Analysis:** a fourth kind,
   Immunofluorescence images, from a folder of microscope files on the
-  device that holds them, with its ten steps; Your samples asks what one
-  sample is; the image view in the Guide.
+  device that holds them, with its ten steps; the pages reworded for every
+  kind ("Files from sequencing or a microscope", "What kind of data?";
+  question 480); Your samples asks what one sample is; the image view in
+  the Guide, small in the step pages with Open in a Tab (question 488).
 - **`docs/decisions/files.md`:** microscope files (`.czi`, `.lif`, `.nd2`,
-  `.oir`, OME-TIFF, multi-channel TIFF) open in Sandhill's image view,
-  read-only and without a kernel, instead of offering the default app, once
-  the environment that reads them is there; plain pictures keep today's
-  preview.
+  `.oir`, OME-TIFF, ImageJ hyperstacks, 12- or 16-bit or multi-channel
+  TIFF; question 490) open in Sandhill's image view, read-only and without
+  a kernel, instead of offering the default app, once the environment that
+  reads them is there; without it, the file's tab offers to make it, with
+  the review in that tab (question 491); 8-bit colour TIFFs and other
+  plain pictures keep today's preview.
 - **`docs/decisions/licences.md`:** the tools, readers and models that
   `sandhill-imaging` installs at the person's request, each with its
   licence (section 10); none ships inside Sandhill; test data stays outside
@@ -1349,3 +1418,50 @@ recommended choice; his answer follows each question.
     - No special rule, as in any project. Costs: a helper may open and send
       a patient's image while answering something else.
     - **Juanjose, 2026-12-01, question 478:** the recommended choice.
+
+## Juanjose's answers on the phase 1 screens (2026-12-01)
+
+Questions 480 to 494, on `docs/design/ui/immunofluorescence/screens-page.html`;
+every recommended answer, and the drawings approved as drawn:
+- **Start an Analysis is reworded for every kind:** "Files from sequencing
+  or a microscope" under Data from my own experiment, and "What kind of
+  data?" over the four kinds (Q480).
+- **Pictures saved for display** are set aside when the microscope's own
+  file is there; when they are the only copy they are kept with a warning,
+  for counts and areas only (Q481).
+- **Files no reader opens in phase 1** (`.ims`, `.vsi`, compressed `.oir`)
+  are set aside with the reason and how to export them as OME-TIFF;
+  Bio-Formats stays in phase 3 (Q482).
+- **The z-stack choice** (projection or the sharpest slice) is a card in
+  Your images (Q483).
+- **How the fields were chosen** is optional: it starts at "Not recorded"
+  and never stops the step (Q484).
+- **`sandhill-imaging`'s review** is shown the first time in Your images,
+  after the files are found by name (Q485).
+- **Phase 1 installs the readers only** (about 240 MB, estimate); Find the
+  cells adds PyTorch and InstanSeg in phase 2, after their own review
+  (Q486).
+- **Channels' "what to measure"** comes with phases 2 and 3, in the same
+  table (Q487).
+- **The image view** is small in the step pages where it helps (Channels,
+  Image quality), with Open in a Tab for the full view (Q488).
+- **Brightness is the same range for every field in an analysis,** from all
+  fields' darkest and brightest 0.1%, with Auto for one field; a file opened
+  from Files uses its own (Q489).
+- **From Files, the image view opens** OME-TIFF, ImageJ hyperstacks and 12-
+  or 16-bit or multi-channel TIFFs; 8-bit colour TIFFs keep today's preview
+  (Q490).
+- **Make sandhill-imaging… from Files** shows its review in the file's own
+  tab (Q491).
+- **Uneven light** is a warning in phase 1, with Leave Out a Field…, saying
+  the correction comes with Positive areas (Q492).
+- **Bleed-through without controls** waits for the cells: Check the cells,
+  phase 2 (Q493).
+- **The autofluorescence switch** is flagged with examples and set in phase
+  1, and acts once cells are found (Q494).
+
+The image view's z card was corrected the same day, before building: it
+names the slices summed for brightness (the same number around each
+stack's sharpest, as many as the thinnest stack has) and shows the warning
+for a stack thicker than 10 µm, which the drawing of an 11 µm stack had
+left out.

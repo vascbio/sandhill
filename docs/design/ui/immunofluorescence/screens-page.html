@@ -9,6 +9,8 @@
   /* ---- Page bits (the kit paints the page itself) ---- */
   .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
   .how b { color: var(--gx-fg); font-weight: 600; }
+  .answered { margin: 2px 0 10px; padding: 6px 10px; border-left: 3px solid var(--gx-good); border-radius: 6px; background: var(--gx-surface); font-size: 14px; line-height: 1.45; color: var(--gx-text); }
+  .answered b { color: var(--gx-fg); font-weight: 600; }
   .why { margin: 0; padding-left: 18px; } .why li { margin: 4px 0; }
   [data-draw] { width: max-content; margin: 0 auto; }
   .gx-frame > [data-draw] { width: max-content; }
@@ -334,8 +336,8 @@
   <header>
     <span class="gx-eyebrow">Sandhill · Immunofluorescence images · phase 1</span>
     <h1>Immunofluorescence phase 1: the screens</h1>
-    <p class="gx-lede">Phase 1, “Images in and checked”, drawn in the main window as it is now, at its real size (1470 × 956), in Light and Dark. Building starts after you have looked at these and answered the questions under them.</p>
-    <div class="gx-chips"><span class="gx-chip"><b>4</b> steps drawn</span><span class="gx-chip"><b>6</b> formats</span><span class="gx-chip"><b>15</b> questions</span><span class="gx-chip">human images only, made up</span></div>
+    <p class="gx-lede">Phase 1, “Images in and checked”, drawn in the main window as it is now, at its real size (1470 × 956), in Light and Dark. Approved on 2026-12-01, with all 15 questions answered as recommended; phase 1 is built from these drawings.</p>
+    <div class="gx-chips"><span class="gx-chip"><b>4</b> steps drawn</span><span class="gx-chip"><b>6</b> formats</span><span class="gx-chip"><b>15</b> questions answered</span><span class="gx-chip">approved 2026-12-01</span><span class="gx-chip">human images only, made up</span></div>
   </header>
 
   <div class="gx-callout">
@@ -373,7 +375,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q480" data-choice="reword">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Reword the two pages</h3>
       <p class="how">“Files from sequencing or a microscope” under Data from my own experiment, and “What kind of data?” over the four kinds. One path for every experiment.</p>
       <div class="gx-frame"><div data-draw="o-kindA"></div></div>
@@ -386,6 +388,7 @@
   </div></gx-wide>
   <gx-question tag="Q480" title="Start an Analysis: where does Immunofluorescence images go?">
     <p>Today’s words assume sequencing (“Files from sequencing you did”, “What did you sequence?”). One answer only: the kind sits in one place.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Reword the two pages: “Files from sequencing or a microscope”, then “What kind of data?”.</p>
     <gx-choice value="reword" recommended>A. Reword the two pages<small>A fourth kind under What kind of data?</small></gx-choice>
     <gx-choice value="own choice">B. A choice of its own<small>A fourth answer to What do you have?</small></gx-choice>
   </gx-question>
@@ -417,7 +420,7 @@
   <p class="how">Four things the plan leaves open for this step, each with a recommendation.</p>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q481" data-choice="set aside if original">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Set aside when the original is there</h3>
       <p class="how">The microscope’s file wins; display pictures that are the only copy are kept for counts and areas.</p>
       <div class="gx-frame"><div data-draw="o-dispKeep"></div></div>
@@ -430,21 +433,25 @@
   </div></gx-wide>
   <gx-question tag="Q481" title="Your images: what happens to pictures saved for display?">
     <p>The plan sets them aside in Your images (section 2) but measures their counts and areas in Image quality (section 7). One rule must win.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Set aside when the original is there; kept with a warning, for counts and areas only, when they are the only copy.</p>
     <gx-choice value="set aside if original" recommended>A. Set aside when the original is there<small>Kept with a warning, counts and areas only, when they are the only copy.</small></gx-choice>
     <gx-choice value="always set aside">B. Always set aside<small>Only the microscope’s own files are used.</small></gx-choice>
   </gx-question>
   <gx-question tag="Q482" title="Your images: what do files no reader opens get in phase 1?">
     <p>Imaris .ims, Olympus .vsi and compressed .oir files have no reader in phase 1; Bio-Formats is planned for phase 3, on request (question 472).</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> Set aside with the reason and how to export them as OME-TIFF; Bio-Formats stays in phase 3.</p>
     <gx-choice value="set aside, export" recommended>Set aside with the reason and how to export them<small>“Export as OME-TIFF” from the microscope’s software; Bio-Formats stays in phase 3.</small></gx-choice>
     <gx-choice value="Bio-Formats now">Offer Bio-Formats now<small>Moves Bio-Formats and its Java into phase 1.</small></gx-choice>
   </gx-question>
   <gx-question tag="Q483" title="Z-stacks: where are projection and the sharpest slice chosen?">
     <p>The plan says “the step offers” the slices around each stack’s sharpest and warns over 10 µm, without naming the step.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> In Your images.</p>
     <gx-choice value="Your images" recommended>In Your images<small>A card beside the files, as drawn: the choice is about how the files are read.</small></gx-choice>
     <gx-choice value="Image quality">In Image quality<small>Beside the other warnings.</small></gx-choice>
   </gx-question>
   <gx-question tag="Q484" title="How the fields were chosen: must it be answered?">
     <p>It feeds the methods only; it changes no numbers.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> Optional: it starts at “Not recorded” and never stops the step.</p>
     <gx-choice value="optional" recommended>Starts at “Not recorded” and never stops the step<small>The methods then say it wasn’t recorded.</small></gx-choice>
     <gx-choice value="required">Continue waits for an answer<small>Every report says how the fields were chosen.</small></gx-choice>
   </gx-question>
@@ -462,7 +469,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q485" data-choice="in Your images">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. In Your images</h3>
       <p class="how">The analysis is made first; its first step shows the review, as FASTQ’s Count the reads does. You see your files before deciding.</p>
       <div class="gx-frame"><div data-draw="o-revGuide"></div></div>
@@ -475,11 +482,13 @@
   </div></gx-wide>
   <gx-question tag="Q485" title="sandhill-imaging: where is its review shown the first time?">
     <p>Reading channels and settings needs the readers; listing the files by name doesn’t. One place only: the review is shown once.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. In Your images, after the files are found by name.</p>
     <gx-choice value="in Your images" recommended>A. In Your images<small>After the files are found by name.</small></gx-choice>
     <gx-choice value="in Start an Analysis">B. In Start an Analysis<small>Before Name and place.</small></gx-choice>
   </gx-question>
   <gx-question tag="Q486" title="sandhill-imaging: what does phase 1 install?">
     <p>Phase 1 never finds cells, but section 10’s list includes PyTorch and InstanSeg, most of its 1 to 2 GB.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> The readers now (about 240 MB, estimate); PyTorch and InstanSeg added in Find the cells.</p>
     <gx-choice value="readers now" recommended>The readers now; PyTorch and InstanSeg added in Find the cells<small>About 240 MB first (estimate); the rest asked in phase 2, as scCODA is added to sandhill-omicverse.</small></gx-choice>
     <gx-choice value="everything now">Everything at once<small>About 1.4 GB (estimate), one review; the “Everything at once” tab.</small></gx-choice>
   </gx-question>
@@ -496,6 +505,7 @@
   </gx-wide>
   <gx-question tag="Q487" title="Channels: is “what to measure” chosen in phase 1?">
     <p>Section 2 has a Measure choice per marker (positive cells, positive area, vessels with a coverage marker); the steps that use it come in phases 2 and 3.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> Later: it comes with phases 2 and 3, in the same table.</p>
     <gx-choice value="later" recommended>It comes with phases 2 and 3, in the same table<small>Phase 1 asks only what each channel is for.</small></gx-choice>
     <gx-choice value="now">Chosen now<small>Kept for the later steps, which don’t exist yet.</small></gx-choice>
   </gx-question>
@@ -510,7 +520,7 @@
   <p class="how">The preview’s bar (−, Fit, the zoom, Actual Size, +, the hand), with ← and → for the next field. The picture is drawn on black from the display copies. On the right, the channels: a tick box, colour, marker, and a histogram of raw values with the shown range. Under the picture, the raw value of every channel under the pointer. At the bottom, the fields grouped by sample: ↑ and ↓ move between samples, and there are Next Flagged and a filter. Outlines come with phase 2.</p>
   <gx-wide>
     <gx-tabs>
-      <section data-tab="In an analysis"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-tab"></div></div><figcaption>A field opened from the Guide, as a tab after it: the maximum projection, the same range for every field</figcaption></figure></section>
+      <section data-tab="In an analysis"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-tab"></div></div><figcaption>A field opened from the Guide, as a tab after it: the maximum projection of an 11 µm stack, with the slices summed for brightness and the thickness warning; the same range for every field</figcaption></figure></section>
       <section data-tab="A z-slice"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-slice"></div></div><figcaption>Slice 5 of 12, αSMA switched off: nuclei above and below the slice are out of focus; αSMA’s raw value still shows under the pointer, faint</figcaption></figure></section>
       <section data-tab="Flagged fields"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-flagged"></div></div><figcaption>The filter on Flagged fields; the saturated value shown in the warning colour</figcaption></figure></section>
       <section data-tab="From Files"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-files"></div></div><figcaption>A Nikon file double-clicked in Files, outside an analysis (question 477): its own channel names, no sample or group</figcaption></figure></section>
@@ -520,7 +530,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q488" data-choice="in the page">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. A small view in the step’s page</h3>
       <p class="how">Pages show a field where it helps: Channels’ preview in the colours chosen, Image quality’s flagged field beside the sharpest. Open in a Tab gives the full view.</p>
       <div class="gx-frame"><div data-draw="o-inline"></div></div>
@@ -533,21 +543,25 @@
   </div></gx-wide>
   <gx-question tag="Q488" title="The image view: inside the Guide’s pages, or only as a tab?">
     <p>The plan says “in the Guide’s pages and as a tab of its own”; this picks how much sits in the pages. One answer: the pages are laid out for one of them.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. A small view in the step’s page, with Open in a Tab for the full view.</p>
     <gx-choice value="in the page" recommended>A. A small view in the step’s page<small>Channels and Image quality, as drawn; Open in a Tab for the full view.</small></gx-choice>
     <gx-choice value="tab only">B. Only as its own tab</gx-choice>
   </gx-question>
   <gx-question tag="Q489" title="The image view: does brightness stay the same between fields?">
     <p>The plan starts each field from its own darkest and brightest 0.1%. That makes every field look alike, the trap its “Why” warns about for figures.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> The same range for every field in an analysis, with Auto for one field.</p>
     <gx-choice value="same range" recommended>The same range for every field in an analysis<small>From all fields’ 0.1%; Auto fits one field when you want it. Files outside an analysis use each file’s own.</small></gx-choice>
     <gx-choice value="each field">Each field’s own range, as the plan says</gx-choice>
   </gx-question>
   <gx-question tag="Q490" title="Files: which TIFFs open the image view?">
     <p>The image view replaces today’s preview for microscope files (question 477). Plain pictures keep the preview (section 14).</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> OME-TIFF, ImageJ hyperstacks, and 12- or 16-bit or multi-channel TIFFs; 8-bit colour TIFFs keep today’s preview.</p>
     <gx-choice value="microscope TIFFs" recommended>OME-TIFF, ImageJ hyperstacks, and 12- or 16-bit or multi-channel TIFFs<small>8-bit colour TIFFs keep today’s preview.</small></gx-choice>
     <gx-choice value="every TIFF">Every TIFF</gx-choice>
   </gx-question>
   <gx-question tag="Q491" title="Files: where does “Make sandhill-imaging…” show its review?">
     <p>From a microscope file opened outside an analysis.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> In the file’s tab.</p>
     <gx-choice value="in the tab" recommended>In the file’s tab<small>As drawn; the picture opens there once it’s made.</small></gx-choice>
     <gx-choice value="Settings">In Settings → R and Python</gx-choice>
   </gx-question>
@@ -565,12 +579,13 @@
   </gx-wide>
   <gx-question tag="Q492" title="Uneven light: what is offered before the correction exists?">
     <p>The check is in phase 1; Correct All Fields the Same Way comes in phase 3.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A warning now, with Leave Out a Field…</p>
     <gx-choice value="warn now" recommended>A warning now, with Leave Out a Field…<small>Saying the correction comes with Positive areas.</small></gx-choice>
     <gx-choice value="note only">A note only until the correction exists</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q493" data-choice="wait for cells">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Wait for the cells</h3>
       <p class="how">The plan’s check compares each cell’s brightness in two channels, so it runs in Check the cells. Image quality says so in a faint row.</p>
       <div class="gx-frame"><div data-draw="o-bleedLater"></div></div>
@@ -583,11 +598,13 @@
   </div></gx-wide>
   <gx-question tag="Q493" title="Bleed-through without controls: in phase 1, or once cells are found?">
     <p>Phase 1 includes bleed-through without controls, but its method needs cells, which phase 2 finds. One answer: it runs in one place.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Wait for the cells: Check the cells, phase 2.</p>
     <gx-choice value="wait for cells" recommended>A. Wait for the cells<small>In Check the cells, phase 2.</small></gx-choice>
     <gx-choice value="pixels now">B. From the pixels now</gx-choice>
   </gx-question>
   <gx-question tag="Q494" title="Autofluorescence: is the switch set in phase 1?">
     <p>Leave Out Objects Bright in Every Channel acts on cells, which phase 2 finds.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> Set now: flagged with examples in phase 1, the switch acting once cells are found.</p>
     <gx-choice value="set now" recommended>Flag and show examples now; the switch is set now and acts once cells are found<small>As drawn.</small></gx-choice>
     <gx-choice value="switch later">Flag and show examples now; the switch comes with Find the cells</gx-choice>
   </gx-question>
