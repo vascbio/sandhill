@@ -1,0 +1,149 @@
+//! The small view in the Guide's step pages (question 488; the drawings'
+//! `miniView`): a field `width` points wide, its channels mixed at the
+//! analysis's ranges, a scale bar, on black; with `crop`, a close-up of
+//! those full-resolution pixels.
+
+use nsh_core::prelude::*;
+use sandhill_proto::{ImageLayer, ImageSource};
+
+use super::geometry;
+use super::paint::{self, black};
+use super::tiles::{Priority, TileKey};
+use crate::look;
+use crate::workbench::Workbench;
+
+/// Where a small view looks: the part of the field shown (x, y, w, h in
+/// full-resolution pixels), its zoom and its height for `width` points.
+pub fn frame(field: (u32, u32), width: f32, crop: Option<[u32; 4]>) -> ([f64; 4], f64, f32) {
+    let (fw, fh) = (f64::from(field.0.max(1)), f64::from(field.1.max(1)));
+    let [x, y, w, h] = match crop {
+        // Kept its size, slid inside the field.
+        Some([x, y, w, h]) => {
+            let w = f64::from(w.max(1)).min(fw);
+            let h = f64::from(h.max(1)).min(fh);
+            [f64::from(x).min(fw - w), f64::from(y).min(fh - h), w, h]
+        }
+        None => [0.0, 0.0, fw, fh],
+    };
+    let zoom = f64::from(width) / w;
+    ([x, y, w, h], zoom, (h * zoom) as f32)
+}
+
+/// A picture of `source` `width` points wide (see the module's words).
+pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<[u32; 4]>) -> View {
+    let images = wb.images.clone();
+    images.ensure_open(wb, &source);
+    let (want_images, want_source, want_wb) = (images.clone(), source.clone(), wb.clone());
+    effect(move || {
+        let Some(opened) = want_images.opened_for(&want_source) else {
+            return;
+        };
+        let f = &opened.field;
+        let (part, zoom, _) = frame((f.width, f.height), width, crop);
+        let coarse = opened.coarse();
+        let level = geometry::level_for(zoom, coarse);
+        let shown = (part[0], part[1], part[0] + part[2], part[1] + part[3]);
+        let n = f.channels.len() as u32;
+        let mut keys = Vec::new();
+        for at in geometry::all_tiles(f.width, f.height, opened.tile, coarse) {
+            for c in 0..n {
+                keys.push(TileKey::new(&opened.key, ImageLayer::Finding, c, at));
+            }
+        }
+        if level < coarse {
+            for at in geometry::tiles_in(f.width, f.height, opened.tile, level, shown) {
+                for c in 0..n {
+                    keys.push(TileKey::new(&opened.key, ImageLayer::Finding, c, at));
+                }
+            }
+        }
+        let handle = want_images.tiles.want(&want_wb, Priority::Small, keys);
+        cleanup(move || drop(handle));
+    });
+    let size_images = images.clone();
+    let size_source = source.clone();
+    let height = computed(move || {
+        let opened = size_images.opened_for(&size_source);
+        match (opened, crop) {
+            (Some(o), _) => frame((o.field.width, o.field.height), width, crop).2,
+            (None, Some([_, _, w, h])) => width * h.max(1) as f32 / w.max(1) as f32,
+            (None, None) => width,
+        }
+    });
+    let draw = dynamic(move || {
+        let opened = images.opened_for(&source)?;
+        let f = &opened.field;
+        let (part, zoom, h) = frame((f.width, f.height), width, crop);
+        let n = f.channels.len();
+        let on = vec![true; n];
+        let ranges: Vec<_> = (0..n)
+            .map(|c| {
+                let own = f.ranges.get(c).copied().unwrap_or_default();
+                opened
+                    .shared
+                    .get(c)
+                    .copied()
+                    .filter(|r| r.high > r.low)
+                    .unwrap_or(own)
+            })
+            .collect();
+        let (left, top) = (-part[0] * zoom, -part[1] * zoom);
+        let level = geometry::level_for(zoom, opened.coarse());
+        let box_ = (f64::from(width), f64::from(h));
+        let pw = f64::from(f.width) * zoom;
+        let ph = f64::from(f.height) * zoom;
+        Some(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .size_full()
+                .child(paint::tiles_view(
+                    &images,
+                    &opened,
+                    ImageLayer::Finding,
+                    &on,
+                    &ranges,
+                    (left, top, zoom),
+                    box_,
+                    level,
+                    false,
+                ))
+                .child(paint::scale_bar(
+                    f.pixel_x_um,
+                    (left, top, pw, ph),
+                    zoom,
+                    box_,
+                    8.0,
+                )),
+        )
+    });
+    view()
+        .relative()
+        .w(px(width))
+        .h(move || px(height.get()))
+        .flex_none()
+        .overflow_hidden()
+        .rounded(px(look::CODE_RADIUS))
+        .bg(black())
+        .test_id("image-small")
+        .child(draw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame;
+
+    #[test]
+    fn a_small_view_fits_its_width_or_a_close_up() {
+        let (part, zoom, h) = frame((1024, 768), 236.0, None);
+        assert_eq!(part, [0.0, 0.0, 1024.0, 768.0]);
+        assert!((zoom - 236.0 / 1024.0).abs() < 1e-9);
+        assert_eq!(h, 177.0);
+        // A 72-pixel close-up 96 points wide, slid inside the field.
+        let (part, zoom, h) = frame((1024, 768), 96.0, Some([1000, 40, 72, 72]));
+        assert_eq!(part, [952.0, 40.0, 72.0, 72.0]);
+        assert!((zoom - 96.0 / 72.0).abs() < 1e-9);
+        assert_eq!(h, 96.0);
+    }
+}

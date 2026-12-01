@@ -21,6 +21,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
     let open = wb.open_file;
     let media = wb.media;
     let h5ad = wb.h5ad;
+    let image = wb.images.doc;
     let l = wb.layout;
     let agent_edits = wb.agents.editor_changes;
     // What the pane shows: rebuilt only when another document opens.
@@ -30,6 +31,9 @@ pub fn editor_pane(wb: &Workbench) -> View {
         Error(String),
         Preview(String),
         H5ad(String),
+        // An image tab: its view follows its tab (as it moves between an
+        // analysis's fields) without being made again.
+        Image,
         Cells(String, u64),
         Document(String),
         Opening,
@@ -48,6 +52,9 @@ pub fn editor_pane(wb: &Workbench) -> View {
         }
         if let Some(h) = h5ad.with(|h| h.as_ref().map(|h| h.rel.clone())) {
             return Shows::H5ad(h);
+        }
+        if image.with(Option::is_some) {
+            return Shows::Image;
         }
         match nb.with(|n| n.as_ref().map(|n| (n.path.clone(), n.single_editor()))) {
             Some((path, true)) => Shows::Document(path),
@@ -110,6 +117,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     }
                     Shows::Preview(_) => crate::viewers::media_view(&wb2),
                     Shows::H5ad(_) => crate::h5ad::summary(&wb2),
+                    Shows::Image => crate::images::image_view(&wb2),
                     Shows::Document(_) => crate::viewers::document_view(&wb2),
                     Shows::Cells(_, _) => cell_list(&wb2).into_element(),
                     Shows::Opening => opening(&wb2).into_element(),

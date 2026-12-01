@@ -219,6 +219,9 @@ pub struct Workbench {
     pub md_images: crate::md_images::MdImages,
     /// The open `.h5ad` file's summary.
     pub h5ad: Signal<Option<crate::h5ad::H5adDoc>>,
+    /// The image tabs: microscope files and analysis fields
+    /// (`crate::images`).
+    pub images: crate::images::Images,
     /// Markdown shows rendered rather than as source.
     pub markdown_rendered: Signal<bool>,
     /// Bumped when the Wrap button changes a file type's choice, so open
@@ -391,6 +394,7 @@ impl Workbench {
             preview: Preview::default(),
             md_images: Default::default(),
             h5ad: signal(None),
+            images: crate::images::Images::new(),
             markdown_rendered: signal(false),
             wrap_changes: signal(0),
             notebook: signal(None),
@@ -799,6 +803,7 @@ impl Workbench {
             self.tabs.set(Vec::new());
             self.parked_dirty.set(HashSet::new());
             self.inner.parked.borrow_mut().clear();
+            self.images.reset();
             self.folders.set(HashMap::new());
             self.open_folders.set(HashSet::new());
             self.kernels.set(Vec::new());
@@ -874,6 +879,7 @@ impl Workbench {
                 wb.tabs.set(Vec::new());
                 wb.parked_dirty.set(HashSet::new());
                 wb.inner.parked.borrow_mut().clear();
+                wb.images.reset();
                 wb.folders.set(HashMap::new());
                 wb.open_folders.set(HashSet::new());
                 wb.project.set(Some(info));
@@ -1026,6 +1032,8 @@ impl Workbench {
         self.dirty.set(false);
         self.media.set(None);
         self.h5ad.set(None);
+        // An image tab's document is kept for its tab while it is open.
+        self.images.close(self);
         self.markdown_rendered.set(false);
         self.preview.reset();
         self.inner.media_file.borrow_mut().take();
@@ -1348,6 +1356,7 @@ impl Workbench {
     pub fn insertion_editor(&self) -> Option<Rc<nsh_base::EditorApi>> {
         if self.media.with_untracked(Option::is_some)
             || self.h5ad.with_untracked(Option::is_some)
+            || self.images.doc.with_untracked(Option::is_some)
             || self.history.file.with_untracked(Option::is_some)
             || self.git.diff_shown.get_untracked()
             || self.guide.selected.get_untracked()
@@ -1442,6 +1451,12 @@ impl Workbench {
         if let Some(next) = next {
             self.show_tab(next);
         }
+    }
+
+    /// [`Self::open_media`] for a TIFF the image view found to be a plain
+    /// picture (`crate::images`).
+    pub(crate) fn open_media_now(&self, rel: String, path: String) {
+        self.open_media(rel, path);
     }
 
     /// Opens a picture or a PDF as a preview: a copy through the daemon,
@@ -1573,6 +1588,12 @@ impl Workbench {
         let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
             return;
         };
+        // Microscope files (TIFFs among them) and image tabs put aside
+        // open in the image view, the daemon asked first
+        // (`crate::images`; questions 477, 490 and 491).
+        if crate::images::open_from_files(self, &rel, &path) {
+            return;
+        }
         // Pictures and PDFs open as previews.
         if crate::media::is_media(&rel) {
             self.open_media(rel, path);

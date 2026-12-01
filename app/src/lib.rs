@@ -13,6 +13,9 @@ pub mod glass;
 pub mod guide;
 pub mod h5ad;
 pub mod icons;
+// The image view: microscope files and an immunofluorescence analysis's
+// fields (`images/mod.rs`).
+pub mod images;
 pub mod layout;
 pub mod locked;
 #[allow(

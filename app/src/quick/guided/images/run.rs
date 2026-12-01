@@ -358,9 +358,7 @@ impl Workbench {
                 // imaging analysis, or a microscope file opened again in
                 // its tab.
                 self.images_plan(false);
-                let analysis = self
-                    .guided_analysis()
-                    .is_some_and(|a| super::is_images(&a));
+                let analysis = self.guided_analysis().is_some_and(|a| super::is_images(&a));
                 if ok && analysis {
                     self.images_read();
                 }
