@@ -184,7 +184,9 @@ Read in the code and the decision files:
     cards only on request (question 10).
 11. **QuPath:** Sandhill reads its GeoJSON and measurement tables and writes
     GeoJSON back; it doesn't replace it (question 11).
-12. **No image leaves the device,** to an AI or anywhere else.
+12. **Sandhill itself never sends an image anywhere.** An AI helper the
+    person uses in the project can read its files, as in any project, so
+    its conversation is told to leave microscope files alone (question 15).
 13. **Five phases:** images in and checked; cells and markers; areas and
     vessels; then brightfield DAB and H&E whole slides, each with its own
     plan. The first three end with Juanjose opening public human images
@@ -250,6 +252,10 @@ chosen says so in one line and is skipped.
    - **Which field belongs to which sample:** guessed from sub-folders or
      names (`WT1_field03.czi` gives WT1), or read from a sheet, and always
      confirmed in a table, as Your reads does for FASTQ files.
+   - **Channels in separate files,** the usual layout of high-content
+     microscopes and of Fiji's image sequences (BBBC006 ships `w1` and `w2`
+     files): joined into one field by their names' endings (`_w1`, `_ch00`,
+     `_c1`), guessed and confirmed in the same table.
    - **Controls** (no-primary, isotype, single-stained) are marked in the
      same table: measured, never counted as samples.
    - **How the fields were chosen,** for the methods: at random or by a
@@ -320,8 +326,9 @@ Sandhill's own small layer puts what each reader gives into one form.
 Olympus `.vsi` slide-scanner files wait for the slides (section 12).
 Pictures saved for display (JPEG, PNG, 8-bit colour TIFF) are read for
 counts and areas only (section 7). A **field** is one series, scene or
-position of a file at one time point; a file with time points uses the
-first and says so.
+position of a file at one time point, or several single-channel files
+joined by name (section 2); a file with time points uses the first and says
+so.
 
 ### The settings kept
 
@@ -786,14 +793,26 @@ pictures (section 13), and nothing here enters Sandhill's repository.
 | [S-BIAD1501](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1501) | human Hs578T and MDA-MB-231 cells, SRSF7-GFP and Hoechst | `.nd2`, 11 files of about 19 MB | CC0 | phase 1 |
 | [idr0164](https://idr.openmicroscopy.org/study/idr0164/) | human embryonic and fetal tissue; a `.lif` with DAPI, ARX and ZIC1 | `.lif`, about 690 MB | CC BY 4.0 | phase 1; double-positive cells, judged by eye, in phase 2 |
 | [S-BIAD1362](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD1362) | human dermal fibroblasts, HEK and BEAS-2B cells (the record names only Homo sapiens), some infected with Sendai virus | `.oir`, 7 files (one of 44 MB) | CC BY 4.0 | phase 1; each file's cell line checked first |
-| [S-BIAD2132](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD2132) | Human Protein Atlas multiplexed arrays of about 45 normal human tissues: 46 markers including CD31 and SMA, with DAPI, at 0.5 µm per pixel | one PNG per marker per slide; slide G's DAPI, CD31 and SMA: 335, 92 and 152 MB | CC BY 4.0 | phase 3's vessel gate |
-| [idr0161](https://idr.openmicroscopy.org/study/idr0161/), IBEX_05 | human thymus: Hoechst, CD31 and αSMA among many cycles | OME-TIFF, the smallest of 8 (7.3 to 29 GB) | CC BY 4.0 (the BioImage Archive's copy says CC0) | phase 3: a large OME-TIFF, vessels in a second tissue |
+| [idr0161](https://idr.openmicroscopy.org/study/idr0161/), IBEX_05 | human thymus section imaged in many cycles: Hoechst, CD31 (cycle 2) and αSMA (cycle 9) among many channels; one Hoechst, CD31 and αSMA are used, the rest marked Not used | OME-TIFF, the smallest of 8 (7.3 to 29 GB) | CC BY 4.0 (the BioImage Archive's copy says CC0) | phase 3's vessel gate, and a large file read part by part |
 
-About 13 GB in all (**estimate**), most of it BBBC006's planes and the
+About 12 GB in all (**estimate**), most of it BBBC006's planes and the
 thymus file.
 
-**Set aside:** OME's own sample folders (CC BY 4.0, but none confirmed
-human); the MCMICRO exemplars, the ORION images and the 2018 t-CyCIF images
+**Gates need images the finder never learned from.** InstanSeg's own
+dataset table lists BSST265, which is Kromp's set, and StarDist's model
+learned from the 2018 Data Science Bowl images, gathered partly from public
+collections. So phase 2 checks the finder's training data first; a gate set
+found in it is recorded, its numbers don't count, and another held-out
+human set takes its place.
+
+**Set aside:** the Human Protein Atlas's multiplexed arrays,
+[S-BIAD2132](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD2132)
+(about 45 normal human tissues with CD31, SMA and DAPI among 46 markers, at
+0.5 µm per pixel, CC BY 4.0): each slide is a whole tissue array stored as
+one untiled PNG per marker (92 to 335 MB), so it needs arrays split into
+cores, which these phases don't build; a candidate for later. Also OME's
+own sample folders (CC BY 4.0, but none confirmed human); the MCMICRO
+exemplars, the ORION images and the 2018 t-CyCIF images
 (no image licence found; t-CyCIF also holds a mouse xenograft); human lymph
 node IBEX images (Imaris `.ims`, which no reader here opens); the Human
 Protein Atlas's cell images (JPEG only, useless for brightness);
@@ -894,8 +913,9 @@ results can't move them.
 1. **Images in and checked.** First the pin: `sandhill-imaging` made and
    measured on both platforms (download, disk, time), with its review,
    Check and Repair and the install record. Then the new kind; Your images
-   (every format of section 3, samples guessed and confirmed, controls, how
-   the fields were chosen); Channels; Your samples; the display copies and
+   (every format of section 3, channels in separate files joined by name,
+   samples guessed and confirmed, controls, how the fields were chosen);
+   Channels; Your samples; the display copies and
    the image view (channels, brightness, z, moving between images, scale
    bar, raw values); Image quality, every check of section 7 except the
    flat-field correction and bleed-through from controls; and microscope
@@ -911,11 +931,11 @@ results can't move them.
    *Juanjose opens:* BBBC039 and Kromp's set for the nuclei, and S-BIAD4046
    through to the report.
 3. **Areas and vessels.** Tissue area, positive areas, the vessel measures
-   and coverage, the flat-field correction, bleed-through from
+   and coverage, regions drawn in Sandhill or brought from QuPath and
+   measured each on its own, the flat-field correction, bleed-through from
    single-stained controls, QuPath's GeoJSON and tables in and out, and
    NVIDIA cards and Bio-Formats on request.
-   *Juanjose opens:* the Human Protein Atlas arrays (S-BIAD2132) and the
-   thymus OME-TIFF (idr0161).
+   *Juanjose opens:* the thymus OME-TIFF (idr0161).
 4. **Brightfield DAB,** after a plan of its own (section 12).
 5. **H&E whole slides,** after a plan of its own (section 12).
 
@@ -937,6 +957,8 @@ and the numbers go to Juanjose.
   marked unknown.
 
 **Phase 2**
+- First, the finder's training data is checked for BBBC039 and Kromp's set
+  (section 11); a set found there doesn't count for the gate.
 - Nuclei, on BBBC039's test fields: InstanSeg finds at least 90% of the
   hand-drawn nuclei, and at least 90% of its nuclei match one, a match
   being an overlap of at least half (IoU 0.5). Caicedo and others' 2019
@@ -951,11 +973,14 @@ and the numbers go to Juanjose.
   samples; Juanjose judges the result against the study's own description.
 
 **Phase 3**
-- Vessels, on five cores of S-BIAD2132 that Juanjose counts by hand before
-  seeing Sandhill's numbers: Sandhill's count within 15% of his on each
-  core; coverage judged by eye on the same cores.
+- Vessels, in five squares of 0.5 × 0.5 mm drawn on the thymus file, which
+  Juanjose counts by hand before seeing Sandhill's numbers: Sandhill's count
+  within 15% of his in each square; coverage judged by eye in the same
+  squares.
 - The thymus OME-TIFF opens, pans and zooms through its tiles on a 16 GB
-  Mac, and its measures run in blocks without running out of memory.
+  Mac, and its measures run in blocks without running out of memory. If the
+  file turns out not to be tiled, the display copy's pyramid is made from
+  it once, and the time and space that takes are recorded.
 - A QuPath round trip on a BBBC039 field: Sandhill's cells exported, opened
   in QuPath 0.7.0 and read back, with no cell lost or moved.
 
@@ -1008,9 +1033,10 @@ Written into the decision files, with the date, once approved.
   and Delete asked in their row; NVIDIA's libraries on servers only when
   asked.
 - **`docs/decisions/agents.md`:** a conversation in an imaging analysis
-  starts with the per-sample and per-field tables as @ chips. Sandhill never
-  sends a microscope image to an AI or any other service; a person may still
-  attach a picture of their own.
+  starts with the per-sample and per-field tables as @ chips, and is told to
+  leave microscope files and their display copies alone unless the person
+  asks; Sandhill's own tools for agents never hand them over (question 15).
+  Sandhill itself never sends an image anywhere.
 - **`docs/decisions/look.md`:** channel colours are data colours, never the
   accent (settled with the drawings).
 - **Unchanged:** inputs linked, never copied; folder trust and the lock;
@@ -1039,9 +1065,12 @@ Written into the decision files, with the date, once approved.
   most in older tissue. The check finds bright-in-every-channel objects; it
   can't find autofluorescence in one channel only.
 - **Big images and memory:** tile scans of several GB are read and measured
-  part by part; phase 1 measures memory on the largest human test image.
-- **Privacy:** human images and their names can identify people. Nothing
-  leaves the device; the report uses the sample names from Your samples.
+  part by part; phase 3 measures memory on the thymus file.
+- **Privacy:** human images and their names can identify people. Sandhill
+  sends nothing anywhere, and the report uses the sample names from Your
+  samples; but an AI helper working in the project can open its files, as
+  in any project, so its conversation is told to leave microscope files
+  alone (question 15).
 - **The explanations and marks must be right:** Juanjose reads every step
   text, What to look at and warning before each phase ships.
 
@@ -1122,7 +1151,11 @@ started.
 - cuDNN's and MKL's full terms, and QuPath 0.7.0's release notes;
 - the images themselves: bit depths their pages don't state, and
   S-BIAD4046's real pixel size, until phase 1;
-- Caicedo and others' numbers on BBBC039 (read before phase 2's gate);
+- Caicedo and others' numbers on BBBC039 (read before phase 2's gate), and
+  whether InstanSeg learned from BBBC039 or Kromp's set (its dataset table
+  lists Kromp's);
+- whether the thymus OME-TIFF is tiled, so that it can be read part by
+  part;
 - another human `.oir` set, and data licences for the MCMICRO, ORION and
   2018 t-CyCIF images (none found).
 
@@ -1249,12 +1282,13 @@ Each with its choices, what each costs, and a recommendation.
     - No QuPath link. Costs: no route for drawing missing cells.
 
 12. **Which public human images do you open?**
-    - **Recommended: the nine sets of section 11, about 13 GB by hand: four
-      small vendor sets and five BBBC006 planes for phase 1; BBBC039,
-      Kromp's set and S-BIAD4046 for phase 2; the Human Protein Atlas
-      arrays and the thymus OME-TIFF for phase 3.** Costs: your hand counts
-      on five cores for the vessel gate; the only public human `.oir` files
-      found are from one virus study.
+    - **Recommended: the eight sets of section 11, about 12 GB by hand:
+      four small vendor sets and five BBBC006 planes for phase 1; BBBC039,
+      Kromp's set and S-BIAD4046 for phase 2; the thymus OME-TIFF for phase
+      3.** Costs: your hand counts in five squares for the vessel gate; the
+      only public human `.oir` files found are from one virus study; a
+      second vessel tissue waits until tissue arrays are supported
+      (S-BIAD2132).
     - The same without the `.oir` set, checking `.oir` on human files of
       your own.
     - Also the HTAN colon adenocarcinoma (CD31 and smooth muscle actin,
@@ -1275,3 +1309,18 @@ Each with its choices, what each costs, and a recommendation.
       `sandhill-imaging` is there; without it, one line offers to make it.**
       Costs: files.md's rule for these kinds changes.
     - Only inside an analysis. Costs: no look at a file before starting one.
+
+15. **What may an AI helper see in an imaging analysis?**
+    - **Recommended: the tables and figures, as @ chips; its conversation is
+      told not to open microscope files or their display copies unless the
+      person asks, and Sandhill's own tools for agents never return them;
+      the person can still attach a picture.** Costs: an instruction, not a
+      lock: Claude Code or Codex could still open a file when asked to.
+      Gives: help with the numbers without a patient's image leaving by
+      accident, which matters most for H&E later, whose label pictures can
+      name patients.
+    - Also block the helpers from reading microscope files at all. Costs:
+      more machinery, and a person who wants a helper to look at a picture
+      can't.
+    - No special rule, as in any project. Costs: a helper may open and send
+      a patient's image while answering something else.
