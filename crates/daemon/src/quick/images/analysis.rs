@@ -11,12 +11,25 @@ use serde_json::json;
 use super::super::guided;
 use super::files::{export, find, original, parts, sample_guess};
 
-pub(crate) fn create(parent: &str, name: &str, root: &Path) -> Result<PathBuf> {
+pub(crate) fn create(
+    parent: &str,
+    name: &str,
+    root: &Path,
+    sheet: Option<&str>,
+) -> Result<PathBuf> {
     let sources = find(root)?;
     ensure!(
         !sources.is_empty(),
         "No microscope images were found in this folder."
     );
+    // The sample sheet, read in Your samples, is linked beside the images.
+    let sheet = sheet
+        .map(|sheet| -> Result<PathBuf> {
+            let path = super::super::folder::table_path(sheet)?.canonicalize()?;
+            ensure!(path.is_file(), "The sample sheet isn't a file.");
+            Ok(path)
+        })
+        .transpose()?;
     let state = GuidedImaging {
         sources: sources.clone(),
         ..Default::default()
@@ -36,6 +49,28 @@ pub(crate) fn create(parent: &str, name: &str, root: &Path) -> Result<PathBuf> {
                 source: image.source.clone(),
                 bytes: Some(image.bytes),
                 sha256: String::new(),
+                sample: None,
+                downloaded: None,
+            });
+        }
+        if let Some(sheet) = &sheet {
+            let file_name = sheet
+                .file_name()
+                .context("The sample sheet has no file name.")?
+                .to_string_lossy()
+                .into_owned();
+            let link = data.join(&file_name);
+            ensure!(
+                link.symlink_metadata().is_err(),
+                "The sample sheet has the same name as an image. Rename one of them first."
+            );
+            symlink(sheet, &link)?;
+            inputs.push(GuidedInput {
+                role: GuidedInputRole::SampleSheet,
+                file: format!("data/{file_name}"),
+                source: sheet.to_string_lossy().into_owned(),
+                bytes: None,
+                sha256: guided::file_sha256(&link)?,
                 sample: None,
                 downloaded: None,
             });

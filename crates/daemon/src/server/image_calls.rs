@@ -23,6 +23,7 @@ impl Daemon {
                 parent,
                 name,
                 folder,
+                sheet,
             } => {
                 self.guided_create(
                     GuidedKind::Immunofluorescence,
@@ -30,7 +31,7 @@ impl Daemon {
                     parent,
                     name,
                     vec![folder],
-                    None,
+                    sheet,
                 )
                 .await
             }

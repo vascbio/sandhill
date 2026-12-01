@@ -1447,6 +1447,10 @@ pub enum Call {
         parent: String,
         name: String,
         folder: String,
+        /// An optional sample sheet on the same device, linked into `data/`
+        /// for Your samples.
+        #[serde(default)]
+        sheet: Option<String>,
     },
     ReadImages {
         project: String,

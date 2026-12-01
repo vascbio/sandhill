@@ -1846,7 +1846,7 @@ revision. Reload after a stale-revision error.
 | Method | Parameters | Result |
 |---|---|---|
 | `find_images` | `folder` | List of `{source, relative, format, bytes}`, from names and file sizes only |
-| `create_imaging` | `parent`, `name`, `folder` | Trusted project path with links in `data/` |
+| `create_imaging` | `parent`, `name`, `folder`, optional `sheet` | Trusted project path with links in `data/` |
 | `plan_imaging_tools` | None | `ReadsToolsReview` plus `licences`, `measurement` and optional `scheduler` |
 | `run_imaging_tools` | `review` | `QuickInstalling` |
 | `read_images` | `project`, optional `allow_scheduler_node` (default false) | `QuickInstalling` for the reader job |
@@ -1879,7 +1879,10 @@ scheduler commands. Ask whether the user is allowed to run there before
 sending `allow_scheduler_node: true` for a reader or quality job.
 
 **Your images.** `find_images` does not open readers or install tools. The
-Guide links the files from their original folders. `read_images` records
+Guide links the files from their original folders. An optional `sheet` given to
+`create_imaging` (a table on the same device) is linked into `data/` as the
+`sample_sheet` input, beside the images; Your samples reads it with
+`read_image_sample_sheet`. `read_images` records
 SHA-256 values, the files and scenes that open, and reasons for setting
 others aside. The job log shows which files it is reading. Even if no
 fields open and the job fails, use `guided_read` to show the saved reasons

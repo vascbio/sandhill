@@ -250,6 +250,7 @@ for c in range(3):
             parent: root.to_string_lossy().into(),
             name: "Images from the microscope".into(),
             folder: originals.to_string_lossy().into(),
+            sheet: None,
         })
         .await
         .unwrap();
@@ -670,4 +671,78 @@ async fn imaging_install_records_and_repairs_the_isolated_prefix() {
     let review: ImagingReview = client.call(Call::PlanImagingTools).await.unwrap();
     assert_eq!(review.tools.plan.state, ReadsToolsState::Ready);
     assert!(review.tools.installed.is_some() && python.is_file());
+}
+
+#[tokio::test]
+async fn the_start_pages_sample_sheet_is_linked_beside_the_images() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let originals = root.join("originals");
+    fs::create_dir(&originals).unwrap();
+    // Found by their names only: nothing is read, so no reader is needed.
+    fs::write(originals.join("P01_T_field01.czi"), b"not read yet").unwrap();
+    fs::write(originals.join("P01_N_field01.czi"), b"not read yet").unwrap();
+    let sheet = root.join("samples.csv");
+    fs::write(&sheet, "Sample,tissue\nP01_T,Tumour\nP01_N,Normal\n").unwrap();
+    let (client, _daemon) = daemon(&root, false).await;
+    let project: String = client
+        .call(Call::CreateImaging {
+            parent: root.to_string_lossy().into(),
+            name: "With a sheet".into(),
+            folder: originals.to_string_lossy().into(),
+            sheet: Some(sheet.to_string_lossy().into()),
+        })
+        .await
+        .unwrap();
+    let guide = read(&client, &project).await;
+    let linked = guide
+        .inputs
+        .iter()
+        .find(|input| input.role == GuidedInputRole::SampleSheet)
+        .expect("the sheet is recorded");
+    assert_eq!(linked.file, "data/samples.csv");
+    assert_eq!(linked.sha256.len(), 64);
+    assert!(
+        Path::new(&project)
+            .join("data/samples.csv")
+            .symlink_metadata()
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(
+        guide
+            .inputs
+            .iter()
+            .filter(|input| input.role == GuidedInputRole::MicroscopeImage)
+            .count(),
+        2
+    );
+    // The sheet reads as Your samples' rows on the same device.
+    let rows: Vec<ImageSample> = client
+        .call(Call::ReadImageSampleSheet {
+            path: Path::new(&project)
+                .join(&linked.file)
+                .to_string_lossy()
+                .into(),
+            worksheet: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0].factors.get("tissue").map(String::as_str),
+        Some("Tumour")
+    );
+    // A sheet that isn't a table is refused before anything is made.
+    let wrong = client
+        .call::<String>(Call::CreateImaging {
+            parent: root.to_string_lossy().into(),
+            name: "Wrong sheet".into(),
+            folder: originals.to_string_lossy().into(),
+            sheet: Some(root.join("missing.csv").to_string_lossy().into()),
+        })
+        .await;
+    assert!(wrong.is_err());
+    assert!(!root.join("Wrong sheet").exists());
 }

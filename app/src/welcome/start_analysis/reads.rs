@@ -211,17 +211,14 @@ pub fn choose_from(fastq: bool) {
 
 /// "Count on:", built like GEO's "Download on:": This Mac first, then the
 /// servers; plain words when there is only this Mac.
-fn device_row(
+pub(super) fn device_row(
+    label: &str,
+    id: &str,
     host: &str,
     hosts: Vec<String>,
-    atac: bool,
     choose: impl Fn(String) + Clone + 'static,
 ) -> View {
-    let mut picker = row().gap(px(look::GAP_6)).child(text(if atac {
-        "Find the peaks on:"
-    } else {
-        "Count on:"
-    }));
+    let mut picker = row().gap(px(look::GAP_6)).child(text(label.to_string()));
     if hosts.is_empty() {
         return picker.child(muted("no server connected."));
     }
@@ -231,7 +228,7 @@ fn device_row(
     for h in hosts {
         let picked = h == host;
         let choose = choose.clone();
-        let id = format!("analysis-count-on-{h}");
+        let id = format!("{id}-{h}");
         picker = picker.child(
             widgets::enabled(
                 widgets::button(
@@ -298,7 +295,7 @@ pub fn choose_host(w: &Welcome, host: String) {
 }
 
 /// "lab-server isn't connected." with Connect, as GEO's row says it.
-fn connection(w: &Welcome, host: &str) -> Option<View> {
+pub(super) fn connection(w: &Welcome, host: &str) -> Option<View> {
     if w.daemon(host).is_some() {
         return None;
     }
@@ -372,7 +369,13 @@ pub fn reads_page(w: &Welcome, page: View) -> View {
         .child(muted(if s.single_cell() {
             "Choose the folder holding read 1 and read 2 for each library. A sample sheet can supply the files or name the conditions."
         } else if atac { ATAC_READS } else { READS_LINE }))
-        .child(device_row(&r.host, hosts, atac, move |host| choose_host(&device_w, host)))
+        .child(device_row(
+            if atac { "Find the peaks on:" } else { "Count on:" },
+            "analysis-count-on",
+            &r.host,
+            hosts,
+            move |host| choose_host(&device_w, host),
+        ))
         .children((atac && !connected).then(|| atac_connection(move || connect_w.ask_server())))
         .children((!atac).then(|| connection(w, &r.host)).flatten())
         .child(file_line("Reads folder", r.folder.clone()))
@@ -866,19 +869,27 @@ mod tests {
             .child(
                 view()
                     .test_id("no-server")
-                    .child(device_row("", vec![], true, |_| {}))
+                    .child(device_row(
+                        "Find the peaks on:",
+                        "analysis-count-on",
+                        "",
+                        vec![],
+                        |_| {},
+                    ))
                     .child(atac_connection(|| {})),
             )
             .child(view().test_id("one-server").child(device_row(
+                "Find the peaks on:",
+                "analysis-count-on",
                 "lab-server",
                 vec!["lab-server".into()],
-                true,
                 |_| {},
             )))
             .child(view().test_id("two-servers").child(device_row(
+                "Find the peaks on:",
+                "analysis-count-on",
                 "lab-server",
                 vec!["lab-server".into(), "lab-2".into()],
-                true,
                 |_| {},
             )))
     }

@@ -51,8 +51,8 @@ pub fn create(
             Vec::new()
         }
         (GuidedKind::BulkRnaseq, _) => bail!("Choose exactly one count table for bulk RNA-seq."),
-        (GuidedKind::Immunofluorescence, [folder]) if sheet.is_none() => {
-            return super::images::create(parent, name, &crate::files::resolve(folder)?);
+        (GuidedKind::Immunofluorescence, [folder]) => {
+            return super::images::create(parent, name, &crate::files::resolve(folder)?, sheet);
         }
         (GuidedKind::Immunofluorescence, _) => bail!("Choose a folder of microscope images."),
         (GuidedKind::BulkAtacseq, _) => bail!("Start bulk ATAC-seq from FASTQ files on a server."),
