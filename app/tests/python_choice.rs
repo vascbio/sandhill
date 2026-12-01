@@ -321,7 +321,7 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     app.wait_for_within("text:What do you start from?", wait)
         .unwrap();
     app.press("id:analysis-back").unwrap();
-    app.wait_for_within("text:What did you sequence?", wait)
+    app.wait_for_within("text:What kind of data?", wait)
         .unwrap();
     app.press("id:analysis-single-cell").unwrap();
     app.wait_for_within("text:What do you start from?", wait)

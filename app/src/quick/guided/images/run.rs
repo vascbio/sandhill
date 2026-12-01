@@ -129,6 +129,8 @@ impl Workbench {
                     analysis.add_missing_steps();
                     wb.update_quick(|q| q.analysis = Some(analysis.clone()));
                     wb.images_take(&analysis);
+                    // An open image tab of this analysis reads its field again.
+                    crate::images::analysis_changed(&wb, &project);
                 }
                 Err(err) => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
             }
@@ -720,6 +722,9 @@ impl Workbench {
                 wb.images_update(|g| g.error = Some(format!("{err:#}")));
             }
             wb.images_storage();
+            if let Some(project) = wb.project_path() {
+                crate::images::analysis_changed(&wb, &project);
+            }
         });
     }
 }

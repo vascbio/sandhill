@@ -135,7 +135,7 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("id:start-set-up-row", long).unwrap();
     assert!(!app.window_ids().unwrap().iter().any(|w| w == "welcome"));
     app.press("id:analysis-own-data").unwrap();
-    app.wait_for_within("text:What did you sequence?", long)
+    app.wait_for_within("text:What kind of data?", long)
         .unwrap();
     // Back goes to the question; the kind leads to the files.
     app.press("id:analysis-back").unwrap();

@@ -1232,3 +1232,9 @@ pub fn fields_named(imaging: &GuidedImaging, ids: &[String]) -> Option<String> {
     }
     Some(line)
 }
+
+/// A number with a true minus sign: "−2.91".
+pub fn signed(value: f64, places: usize) -> String {
+    let n = number(value.abs(), places);
+    if value < 0.0 { format!("−{n}") } else { n }
+}

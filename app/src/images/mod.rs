@@ -721,6 +721,8 @@ pub fn open_field(wb: &Workbench, project: String, field: String) {
             if wb2.images.doc.get_untracked().as_ref() != Some(&doc) {
                 show_doc(&wb2, doc.clone());
             }
+            // Its tab comes in front of the Guide, as a press on it does.
+            wb2.guide.selected.set(false);
             doc.project.set(Some(project.clone()));
             doc.set_record(Some(imaging));
             go_field(&wb2, &doc, &field);

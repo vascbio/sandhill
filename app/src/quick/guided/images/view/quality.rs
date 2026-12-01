@@ -408,7 +408,7 @@ fn focus(page: &Page, a: &Actions, quality: &ImageQuality) -> Option<View> {
     let p = gp();
     let check = quality.checks.iter().find(|c| c.id == "focus")?;
     let finding = check.findings.first()?;
-    let score = |v: Option<f64>| v.map(|v| words::number(v, 2)).unwrap_or_default();
+    let score = |v: Option<f64>| v.map(|v| words::signed(v, 2)).unwrap_or_default();
     let sharp = finding.example_field.clone();
     let blurred = column()
         .gap(px(look::GAP_4))
@@ -458,7 +458,7 @@ fn focus(page: &Page, a: &Actions, quality: &ImageQuality) -> Option<View> {
                 "The blur score is the slope of the nuclei channel’s power spectrum (CellProfiler’s PowerLogLogSlope). Flagged: well below the experiment’s other fields (their median, less 3 median absolute deviations{}).",
                 finding
                     .limit
-                    .map(|l| format!(", here {}", words::number(l, 2)))
+                    .map(|l| format!(", here {}", words::signed(l, 2)))
                     .unwrap_or_default()
             )))
             .child(
