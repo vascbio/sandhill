@@ -310,8 +310,9 @@ pub fn page(w: &Welcome) -> AnyElement {
 /// I'd like to have it"): Finder's sidebar at the mark, today's glass;
 /// solid at the left end, as Glass off; more see-through than Finder at
 /// the right. Each step applies at once in every window (`look::wall`,
-/// `look::glass_surface`, `look::side_pane`); the page isn't drawn again
-/// while the thumb moves. Faded and still while Glass is off.
+/// `look::glass_surface`, `look::side_pane`), and the level is saved where
+/// the move ends: a save draws this page again, which would end a drag.
+/// Faded and still while Glass is off.
 fn see_through_row() -> AnyElement {
     widgets::settings_row(
         "See-through",
@@ -326,7 +327,15 @@ fn see_through_row() -> AnyElement {
             ("Solid", "Clear"),
             prefs::glass_saved(),
             "See-through",
-            |level| prefs::save_see_through(level.round() as u8),
+            |level, ended| {
+                let level = level.round() as u8;
+                if ended {
+                    prefs::save_see_through(level);
+                    look::see_through_moving(None);
+                } else {
+                    look::see_through_moving(Some(level));
+                }
+            },
         )
         .test_id("general-see-through"),
     )

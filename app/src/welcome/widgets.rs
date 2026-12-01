@@ -154,9 +154,10 @@ const SLIDER_H: f32 = 22.0;
 /// A slider beside the small switch, in its colours: a 4-point rail (the
 /// switch's off track), the accent from its start to the thumb, a raised
 /// 16-point thumb, and a short mark under the rail at `mark` (a default).
-/// It keeps its own value while dragged and tells `change` each step;
-/// `ends` name its two ends either side. Faded and still while `usable` is
-/// false.
+/// It keeps its own value while dragged and tells `change` each step
+/// (`false`), then where the change ended (`true`: the pointer lifted, a
+/// key or a press on the rail done); `ends` name its two ends either side.
+/// Faded and still while `usable` is false.
 #[allow(clippy::too_many_arguments)]
 pub fn slider(
     value: f32,
@@ -166,8 +167,10 @@ pub fn slider(
     ends: (&str, &str),
     usable: bool,
     label: &str,
-    change: impl Fn(f32) + 'static,
+    change: impl Fn(f32, bool) + 'static,
 ) -> View {
+    let change = std::rc::Rc::new(change);
+    let ended = change.clone();
     let p = wp();
     let rail = AdaptiveColor::new(hex(0xE5E5E5), hex(0x262626).alpha(0.8));
     let thumb = AdaptiveColor::new(hex(0xFFFFFF), hex(0xFAFAFA));
@@ -183,7 +186,8 @@ pub fn slider(
         .indicator_style(move |s| s.h(px(SLIDER_RAIL)).rounded_full().bg(rail))
         .range_style(move |s| s.rounded_full().bg(p.accent))
         .thumb_style(move |s| look::raise(s.size(px(SLIDER_THUMB)).rounded_full().bg(thumb)))
-        .on_change(move |v: &nsh_base::SliderValue| change(v.start() as f32));
+        .on_change(move |v: &nsh_base::SliderValue| change(v.start() as f32, false))
+        .on_change_end(move |v: &nsh_base::SliderValue| ended(v.start() as f32, true));
     let marked = mark
         .filter(|m| high > low && (low..=high).contains(m))
         .map(|m| {

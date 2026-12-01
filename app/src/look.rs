@@ -72,10 +72,26 @@ pub fn glass_on() -> bool {
     live().glass
 }
 
+thread_local! {
+    /// General's See-through while its slider moves, before the level is
+    /// saved where the move ends: saving bumps the settings' version,
+    /// which draws General's page again and would end the drag.
+    static SEE_THROUGH_MOVING: Signal<Option<u8>> =
+        Owner::detached().run(|| signal(None));
+}
+
 /// General's See-through (live): 0 solid, 50 Finder's sidebar (the
-/// default), 100 the most see-through.
+/// default), 100 the most see-through; while its slider moves, where it is.
 pub fn see_through() -> u8 {
-    live().see_through
+    SEE_THROUGH_MOVING
+        .with(|s| s.get())
+        .unwrap_or_else(|| live().see_through)
+}
+
+/// General's See-through slider moving through `level` (`None` once the
+/// level it ended at is saved): every window's glass follows at once.
+pub fn see_through_moving(level: Option<u8>) {
+    SEE_THROUGH_MOVING.with(|s| s.set(level));
 }
 
 /// The code font: the one picked on General, else SF Mono (live).
