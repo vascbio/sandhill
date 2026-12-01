@@ -64,9 +64,12 @@ He approved the plan with these answers, each the proposed one:
 - **Q435**: server projects whose device has Connect automatically off
   **reopen as tabs, waiting**, and connect only when that device is chosen
   (or its Connect is pressed).
-- **Q436**: the plan is **approved**, with its new words. The drawings'
-  stronger hairline for the Start page's boxes and choices in Dark
-  (#333333 for look.rs's #262626) is built as drawn.
+- **Q436**: the plan is **approved**, with its new words.
+
+Not one of his answers: the drawings he approved give the Start page's
+boxes and choices a stronger hairline in Dark (#333333 for look.rs's
+#262626), which the plan left for him to judge; it is built as drawn
+(`look::start_line`) until he says otherwise.
 
 ## In short
 
