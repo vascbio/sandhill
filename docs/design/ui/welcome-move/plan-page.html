@@ -23,7 +23,7 @@
      Dark first; the light set under [data-gx-theme=light]. Glass flattened. ---- */
   .sx { --bg: #1e1e1e; --side: #2b2b2d; --float: #1c1c1c; --fedge: rgba(255,255,255,.09);
     --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5);
-    --text: #fafafa; --mu: #a3a3a3; --fa: #6b6b6b; --line: #262626; --line2: #333333;
+    --text: #fafafa; --mu: #a3a3a3; --fa: #6b6b6b; --line: #262626; --line2: var(--line);
     --ac: #8dacd5; --onac: #142844; --ok: #4ade80; --warn: #facc15; --err: #f87171; --busy: #22d3ee;
     --cap: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12);
     --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --ink10: rgba(250,250,250,.10); --ink18: rgba(250,250,250,.18);
@@ -35,7 +35,7 @@
     text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; text-size-adjust: none; }
   [data-gx-theme=light] .sx { --bg: #ffffff; --side: #ececee; --float: #ffffff; --fedge: rgba(0,0,0,.08);
     --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14);
-    --text: #0a0a0a; --mu: #737373; --fa: #a3a3a3; --line: #e5e5e5; --line2: #e5e5e5;
+    --text: #0a0a0a; --mu: #737373; --fa: #a3a3a3; --line: #e5e5e5; --line2: var(--line);
     --ac: #142844; --onac: #ffffff; --ok: #22c55e; --warn: #eab308; --err: #ef4444; --busy: #06b6d4;
     --cap: rgba(10,10,10,.055); --capon: #ffffff; --raised: #ffffff;
     --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --ink10: rgba(10,10,10,.10); --ink18: rgba(10,10,10,.18);
@@ -170,6 +170,10 @@
   .s-sside { width: 380px; flex: none; display: flex; flex-direction: column; gap: 12px; }
   .s-rside { flex: 1; min-width: 0; max-width: 640px; display: flex; flex-direction: column; gap: 12px; }
   .s-sside > *, .s-rside > * { flex: none; }
+  /* The Start page's boxes and choices only: one step stronger than look.rs's line in Dark,
+     which barely shows on the middle's #1E1E1E (a look detail for Juanjose to judge). */
+  .s-start, .sx.sp, .sx .sp { --line2: #333333; }
+  [data-gx-theme=light] .s-start, [data-gx-theme=light] .sx.sp, [data-gx-theme=light] .sx .sp { --line2: #e5e5e5; }
   .s-brand { display: flex; align-items: center; gap: 12px; padding-bottom: 6px; }
   .s-brand .crane { width: 44px; height: 44px; }
   .s-head { display: flex; flex-direction: column; gap: 6px; }
@@ -192,7 +196,7 @@
   .s-rb { width: 23px; height: 23px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
   .s-rb.pk { color: var(--text); }
   .s-xb { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; margin: 0 2px; }
-  .s-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: 6px; border: 1px solid var(--line2); background: var(--plain); font-size: 13px; line-height: 18px; white-space: nowrap; flex: none; color: var(--text); }
+  .s-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--plain); font-size: 13px; line-height: 18px; white-space: nowrap; flex: none; color: var(--text); }
   .s-btn.wl { height: 29px; padding: 0 14px; } .s-btn.cd { height: 25px; padding: 0 12px; } .s-btn.rw { height: 19px; padding: 0 8px; }
   .s-btn.pri { background: var(--ac); border-color: var(--ac); color: var(--onac); }
   .s-foot { margin-top: auto; }
@@ -209,7 +213,7 @@
   .s-mrow .k { margin-left: auto; padding-left: 16px; color: var(--fa); font-variant-numeric: tabular-nums; flex: none; }
   .s-mrow .tail { margin-left: auto; padding-left: 12px; display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 12px; color: var(--mu); }
   .s-mhd { padding: 5px 6px 1px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--mu); }
-  .s-msep { height: 1px; margin: 3px 6px; background: var(--line2); flex: none; }
+  .s-msep { height: 1px; margin: 3px 6px; background: var(--line); flex: none; }
   .s-ring { display: inline-flex; align-items: center; gap: 4px; width: 50%; padding: 4px 8px; }
   .s-ring svg { flex: none; }
   .s-ring b { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -244,7 +248,7 @@
   .th .sd { background: var(--side); }
   .th .bar { height: 6px; border-radius: 3px; background: var(--ink18); }
   .th .bar.t { height: 8px; background: var(--mu); opacity: .55; }
-  .th .bx { border: 1px solid var(--line2); border-radius: 5px; height: 14px; }
+  .th .bx { border: 1px solid var(--ink18); border-radius: 5px; height: 14px; }
   .th .bx.row { height: 11px; border-radius: 0; border-width: 0 0 1px 0; }
   .th .lbl { font-size: 10px; line-height: 12px; color: var(--mu); }
   .th .stack { display: flex; flex-direction: column; gap: 5px; }
@@ -269,7 +273,7 @@
     <div class="gx-card"><h3>This Mac menu</h3><p>Every device to switch to, then <b>Connect to Server…</b>, above what it has today: the rings, the device, its kernels, Restart and Disconnect.</p></div>
     <div class="gx-card"><h3>Settings window</h3><p>Today's Welcome, renamed: General, Agents, <b>R and Python</b>, Resources and Storage, Trusted Folders, then <b>Devices</b> (each device's page). ⌘, opens it; closing it never quits.</p></div>
   </div>
-  <p class="how">The light and dark switch beside the page's title flips every drawing. The full plan, with every Welcome row, link and settled decision: <a href="../../welcome-to-main-window-plan.md">docs/design/welcome-to-main-window-plan.md</a>.</p>
+  <p class="how">The light and dark switch beside the page's title flips every drawing. The full plan, with every Welcome row, link and settled decision, is <code>docs/design/welcome-to-main-window-plan.md</code> in Sandhill's folder.</p>
 
   <!-- =================================================================== -->
   <h2>1. The Start page</h2>
@@ -314,7 +318,7 @@
         </div>
       </div>
     </div></div>
-    <figcaption>The Start page alone on This Mac. The side columns step aside, and the page sits on the middle column's surface. The title bar keeps the window's buttons, the device's capsule (its menu switches device) and ☰; +, search and the column buttons come back with a project. A row under the pointer shows ⋯, the star and ×, as in Welcome today. A study in GEO, a table or your own data continue on the page, which widens for their steps. In Dark the boxes' hairline is one step stronger than Welcome's (#333333 for #262626), which barely shows on the middle's #1E1E1E.</figcaption></figure>
+    <figcaption>The Start page alone on This Mac. The side columns step aside, and the page sits on the middle column's surface. The title bar keeps the window's buttons, the device's capsule (its menu switches device) and ☰; +, search and the column buttons come back with a project. A row under the pointer shows ⋯, the star and ×, as in Welcome today. A study in GEO, a table or your own data continue on the page, which widens for their steps. In Dark the Start page's boxes and choices take a hairline one step stronger than look.rs's (#333333 for #262626, which barely shows on the middle's #1E1E1E); menus, buttons and the Settings window keep today's.</figcaption></figure>
   </gx-wide>
 
   <gx-wide><div class="gx-options" style="--gx-option-min:380px">
@@ -387,7 +391,7 @@
       <span class="gx-ribbon">Recommended</span>
       <h3>A. The crane above</h3>
       <p class="how">The crane, "Sandhill", its version and the line under it, which Welcome shows at the foot of its sidebar today, greet you at the top of the Start side.</p>
-      <div class="gx-frame"><div class="sx" style="width:380px;padding:16px;background:var(--bg);border-radius:12px;box-shadow:var(--wsh);display:flex;flex-direction:column;gap:12px">
+      <div class="gx-frame"><div class="sx sp" style="width:380px;padding:16px;background:var(--bg);border-radius:12px;box-shadow:var(--wsh);display:flex;flex-direction:column;gap:12px">
         <div class="s-brand"><span class="crane"></span><div><p><span class="sb" style="font-size:17px;line-height:22px">Sandhill</span> <span class="lb mu">0.1.0</span></p><p class="sm mu">Elegance in discovery.</p></div></div>
         <div class="s-head"><p class="s-h">Start an Analysis</p><p class="s-hd">Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.</p></div>
       </div></div>
@@ -395,7 +399,7 @@
     <section data-question="Q430" data-choice="no crane">
       <h3>B. No crane</h3>
       <p class="how">The page starts with Start an Analysis. The crane stays at the foot of the Settings window's sidebar only.</p>
-      <div class="gx-frame"><div class="sx" style="width:380px;padding:16px;background:var(--bg);border-radius:12px;box-shadow:var(--wsh);display:flex;flex-direction:column;gap:12px">
+      <div class="gx-frame"><div class="sx sp" style="width:380px;padding:16px;background:var(--bg);border-radius:12px;box-shadow:var(--wsh);display:flex;flex-direction:column;gap:12px">
         <div class="s-head"><p class="s-h">Start an Analysis</p><p class="s-hd">Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.</p></div>
         <p class="sb">What do you have?</p>
       </div></div>
@@ -520,7 +524,7 @@
           </div>
           <div class="s-col s-right" style="width:330px">
             <div class="s-track"><span><i class="i i-chat"></i></span><span class="on"><i class="i i-chart"></i></span><span><i class="i i-viewer"></i></span><span><i class="i i-help"></i></span></div>
-            <div style="margin:44px 12px 0 12px;align-self:flex-end;width:296px;height:236px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px var(--line2);overflow:hidden">
+            <div style="margin:44px 12px 0 12px;align-self:flex-end;width:296px;height:236px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px var(--line);overflow:hidden">
               <svg width="296" height="236" viewBox="0 0 296 236" aria-hidden="true">
                 <line x1="34" y1="18" x2="34" y2="206" stroke="#000" stroke-width="1"/><line x1="34" y1="206" x2="282" y2="206" stroke="#000" stroke-width="1"/>
                 <path d="M78 196 C 60 160, 52 120, 70 92 C 76 80, 74 60, 78 34 C 82 60, 80 80, 86 92 C 104 120, 96 160, 78 196 Z" fill="#1f77b4" fill-opacity=".85"/>
@@ -591,7 +595,7 @@
           <span style="width:4px"></span>
           <span class="s-ib"><i class="i s16 i-add"></i></span>
         </div>
-        <div style="padding:14px 16px;display:flex;flex-direction:column;gap:8px">
+        <div class="sp" style="padding:14px 16px;display:flex;flex-direction:column;gap:8px">
           <p class="s-h">Start an Analysis</p>
           <div class="s-choice"><div class="t"><b>Data from my own experiment</b><span class="sm mu">Files from sequencing you did: Sandhill takes you through the analysis.</span></div><i class="i s12 i-chev mu"></i></div>
         </div>
