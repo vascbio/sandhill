@@ -41,7 +41,9 @@ fn extension(path: &str) -> String {
         .to_ascii_lowercase()
 }
 
-async fn download(port: u16, path: String, svg: bool) -> Result<MediaFile> {
+/// Asks the daemon's page server for `path`: the response, read up to its
+/// body, and the body's length.
+async fn request(port: u16, path: &str) -> Result<(BufReader<tokio::net::TcpStream>, u64)> {
     ensure!(
         path.starts_with('/') && !path.contains(['\r', '\n']),
         "invalid preview address"
@@ -81,6 +83,47 @@ async fn download(port: u16, path: String, svg: bool) -> Result<MediaFile> {
         }
     }
     let length = length.context("the daemon did not provide the preview file size")?;
+    Ok((reader, length))
+}
+
+/// A small file the daemon serves (an image view's tile), read into
+/// memory on the daemon link's runtime: exactly `expected` bytes, or an
+/// error.
+pub async fn fetch_bytes(url: PageUrl, expected: u64) -> Result<Vec<u8>> {
+    ensure!(
+        expected <= MAX_MEDIA_BYTES,
+        "this tile is too large to read"
+    );
+    crate::daemon::runtime()
+        .spawn(async move {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(120),
+                body(url.port, url.path, expected),
+            )
+            .await
+            .context("the transfer timed out")?
+        })
+        .await?
+}
+
+/// [`fetch_bytes`]'s transfer.
+async fn body(port: u16, path: String, expected: u64) -> Result<Vec<u8>> {
+    let (reader, length) = request(port, &path).await?;
+    ensure!(
+        length == expected,
+        "the daemon sent {length} bytes where {expected} were expected"
+    );
+    let mut bytes = Vec::with_capacity(expected as usize);
+    reader.take(length + 1).read_to_end(&mut bytes).await?;
+    ensure!(
+        bytes.len() as u64 == expected,
+        "the transfer was incomplete or the file changed; open it again"
+    );
+    Ok(bytes)
+}
+
+async fn download(port: u16, path: String, svg: bool) -> Result<MediaFile> {
+    let (reader, length) = request(port, &path).await?;
     let limit = if svg { MAX_SVG_BYTES } else { MAX_MEDIA_BYTES };
     ensure!(
         length <= limit,
@@ -227,6 +270,21 @@ mod tests {
         let cache_path = cached.0.clone();
         drop(cached);
         assert!(!cache_path.exists());
+    }
+
+    /// An image view's tile comes into memory whole, or not at all.
+    #[tokio::test]
+    async fn tiles_are_read_into_memory_at_their_expected_size() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("tile.bin");
+        let bytes: Vec<u8> = (0..16_u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let pages = sandhill_daemon::pages::Pages::open(tmp.path()).unwrap();
+        let url = pages.serve(&path).await.unwrap();
+        let read = super::body(url.port, url.path.clone(), 16).await.unwrap();
+        assert_eq!(read, bytes);
+        let error = super::body(url.port, url.path, 24).await.err().unwrap();
+        assert!(error.to_string().contains("expected"), "{error:#}");
     }
 
     #[tokio::test]

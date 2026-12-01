@@ -98,6 +98,9 @@
 //!   the AI pane in this project window;
 //! - `quick ...`: Explore a Table's session and Guide (`crate::quick::checks`);
 //! - `guide COMMAND`: the Guide's (`crate::guide::checks`);
+//! - `image COMMAND`: the image view's (`field`, `channel`, `range`,
+//!   `auto`, `same`, `z`, `next`, `filter`, `zoom`, `pointer`, `series`,
+//!   `make`, `cancel`, `state`...: `crate::images::checks`);
 //! - the editor's commands (`crate::editor::checks`): find, replace,
 //!   placing the caret and typing in an editor, completion and hover.
 //!
@@ -312,6 +315,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "latency"
             | "samples"
             | "device-menu"
+            | "image"
     );
     // Window N among the projects still open: a closed project's
     // workbench is gone, and a command sent to it would never finish.
@@ -401,6 +405,10 @@ async fn run(dir: &std::path::Path, line: &str) {
             Err(err) => log(dir, &format!("{line}: {err}")),
         },
         "samples" => match crate::quick::samples::view::check(&wb(), &arg) {
+            Ok(said) => log(dir, &format!("did: {line}{said}")),
+            Err(err) => log(dir, &format!("{line}: {err}")),
+        },
+        "image" => match crate::images::checks::run(&wb(), &arg) {
             Ok(said) => log(dir, &format!("did: {line}{said}")),
             Err(err) => log(dir, &format!("{line}: {err}")),
         },

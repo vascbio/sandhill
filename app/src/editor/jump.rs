@@ -84,6 +84,8 @@ enum Kind {
     None,
     Preview,
     H5ad,
+    /// An image tab (`crate::images`): its place and zoom fill the bar.
+    Image,
     Document,
     Notebook,
 }
@@ -230,11 +232,14 @@ fn needs(parts: &Parts, kernel: &str, length: &str) -> Needs {
 pub fn bar(wb: &Workbench) -> View {
     let p = palette();
     let (nb, media, h5ad, open) = (wb.notebook, wb.media, wb.h5ad, wb.open_file);
+    let image = wb.images.doc;
     let kind = computed(move || {
         if media.with(Option::is_some) {
             Kind::Preview
         } else if h5ad.with(Option::is_some) {
             Kind::H5ad
+        } else if image.with(Option::is_some) {
+            Kind::Image
         } else {
             match nb.with(|n| n.as_ref().map(|n| n.single_editor())) {
                 Some(true) => Kind::Document,
@@ -260,7 +265,10 @@ pub fn bar(wb: &Workbench) -> View {
             return Fold::None;
         }
         let parts = parts.get();
-        if matches!(parts.kind, Kind::Preview | Kind::H5ad | Kind::None) {
+        if matches!(
+            parts.kind,
+            Kind::Preview | Kind::H5ad | Kind::Image | Kind::None
+        ) {
             return Fold::None;
         }
         fold(width, &needs(&parts, &kernel.get(), &length.get()))
@@ -317,6 +325,11 @@ fn contents(wb: &Workbench, parts: &Parts, folded: Fold) -> AnyElement {
     if parts.kind == Kind::None {
         return view().flex_1().into_element();
     }
+    // An image tab's bar is its own, from its start (the drawings'
+    // `ivbar`).
+    if parts.kind == Kind::Image {
+        return crate::images::bar::bar(wb).into_element();
+    }
     let mut row = view()
         .flex_1()
         .min_w(px(0.0))
@@ -352,7 +365,7 @@ fn contents(wb: &Workbench, parts: &Parts, folded: Fold) -> AnyElement {
             }
             row = row.child(viewers::colouring_button(wb));
         }
-        Kind::None => {}
+        Kind::None | Kind::Image => {}
     }
     let (dirty, save) = (wb.dirty, wb.clone());
     row = row.child(if folded >= Fold::SaveIcon {
