@@ -221,7 +221,11 @@ pub fn sample_groups(imaging: &GuidedImaging) -> Vec<(String, ImageRole, Vec<&Im
 pub fn header_chips(analysis: &GuidedAnalysis) -> Option<Vec<(&'static str, String)>> {
     let imaging = analysis.imaging.as_deref()?;
     let mut chips = vec![("folder", words::folder_chip(imaging))];
-    if let Some(table) = &imaging.table {
+    if let Some(table) = imaging
+        .table
+        .as_ref()
+        .filter(|_| !imaging.fields.is_empty())
+    {
         chips.push(("table", words::file_name(&table.file).to_string()));
     }
     Some(chips)

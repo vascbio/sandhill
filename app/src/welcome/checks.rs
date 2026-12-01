@@ -128,6 +128,11 @@ pub async fn run(line: &str) -> Result<String, String> {
             Welcome::start_view().open_projects_at(host, vec![path]);
             return Ok(String::new());
         }
+        // Start an Analysis on the main window's Start page, without
+        // Welcome (the page draws Welcome's own state).
+        cmd if cmd.starts_with("analysis-") && Welcome::current().is_none() => {
+            return super::start_analysis::check(&Welcome::start_view(), cmd, arg);
+        }
         _ => {}
     }
     let w = Welcome::current().ok_or("Welcome is not open")?;

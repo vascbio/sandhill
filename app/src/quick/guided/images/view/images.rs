@@ -70,8 +70,11 @@ pub fn images_body(page: &Page, a: &Actions) -> View {
     if let Some(error) = &page.g.error {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
+    // A read that found nothing says why in the reasons below, not as a
+    // failure.
+    let none_read = page.imaging.fields.is_empty() && !page.imaging.aside.is_empty();
     if let Some((work, log)) = &page.g.failed
-        && matches!(work, Work::Tools | Work::Read)
+        && (*work == Work::Tools || *work == Work::Read && !none_read)
     {
         body = body.child(failed(*work, log, a));
     }
@@ -303,17 +306,15 @@ fn set_aside(imaging: &GuidedImaging) -> View {
                 .gap(px(look::GAP_6))
                 .child(view().mt(px(look::GAP_2)).flex_none().child(mark(kind)))
                 .child(
-                    view()
+                    text(words::file_name(&aside.file).to_string())
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::small() - 0.5))
+                        .flex_none(),
+                )
+                .child(
+                    line(format!("· {}", words::aside_reason(aside)), p.muted)
                         .flex_1()
-                        .min_w(px(0.0))
-                        .flex_row()
-                        .flex_wrap()
-                        .child(
-                            text(words::file_name(&aside.file).to_string())
-                                .font_family(look::mono_family)
-                                .text_size(move || px(look::small() - 0.5)),
-                        )
-                        .child(line(format!(" · {}", words::aside_reason(aside)), p.muted)),
+                        .min_w(px(0.0)),
                 ),
         );
     }

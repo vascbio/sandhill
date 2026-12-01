@@ -813,15 +813,19 @@ fn frame(s: &Shown) -> View {
             .min_w(px(0.0))
             .min_h(px(0.0))
             .child(
-                scroll().flex_1().min_h(px(0.0)).child(
-                    if python {
-                        sc::python::view::step_body(s, &step)
-                    } else {
-                        step_body(s, &step)
-                    }
-                    .px(px(look::PANE_PAD_X))
-                    .py(px(look::PANE_PAD_Y)),
-                ),
+                scroll()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .element_ref(&s.wb.guide.page)
+                    .child(
+                        if python {
+                            sc::python::view::step_body(s, &step)
+                        } else {
+                            step_body(s, &step)
+                        }
+                        .px(px(look::PANE_PAD_X))
+                        .py(px(look::PANE_PAD_Y)),
+                    ),
             )
             .child(footer(s, &step)),
         None => view().flex_1().children(

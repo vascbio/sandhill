@@ -98,7 +98,7 @@ pub fn quality_body(page: &Page, a: &Actions) -> View {
         body = body.child(plain_tiffs(page, a));
     }
     match page.g.detail {
-        Some(Detail::Settings) => body = body.child(settings_by_group(quality)),
+        Some(Detail::Settings) => body = body.child(settings_by_group(page, quality)),
         Some(Detail::Focus) => {
             if let Some(v) = focus(page, a, quality) {
                 body = body.child(v);
@@ -162,7 +162,15 @@ fn rows(page: &Page, a: &Actions, quality: &ImageQuality) -> View {
         };
         let later = check.status == ImageCheckStatus::Later;
         let name = t(words::check_name(&check.id)).font_weight(FontWeight::SEMIBOLD);
-        let found = t(check.text.clone()).flex_1().min_w(px(0.0));
+        let named = (check.status != ImageCheckStatus::Passed
+            && check.status != ImageCheckStatus::Later)
+            .then(|| words::fields_named(page.imaging, &check.fields))
+            .flatten();
+        let found = view()
+            .flex_1()
+            .min_w(px(0.0))
+            .child(t(check.text.clone()))
+            .children(named.map(|n| line(format!("In {n}."), p.muted)));
         let mut r = view()
             .flex_row()
             .items_start()
@@ -182,11 +190,7 @@ fn rows(page: &Page, a: &Actions, quality: &ImageQuality) -> View {
             } else {
                 name
             }))
-            .child(if later {
-                found.text_color(p.muted)
-            } else {
-                found
-            })
+            .child(if later { found.opacity(0.75) } else { found })
             .child(buttons(page, a, check));
         if ix > 0 {
             r = r.border_t_1().border_t_color(p.line);
@@ -311,7 +315,7 @@ fn leave_out_row(page: &Page, a: &Actions, field_id: &str, reason: Signal<String
 }
 
 /// "The microscope’s settings by group, from the files".
-fn settings_by_group(quality: &ImageQuality) -> View {
+fn settings_by_group(page: &Page, quality: &ImageQuality) -> View {
     let p = gp();
     let groups: Vec<String> = quality
         .settings_by_group
@@ -325,14 +329,36 @@ fn settings_by_group(quality: &ImageQuality) -> View {
     const VALUE: f32 = 170.0;
     let mut header = table_row(true, false).child(cell(Some(SETTING), head("Setting".into())));
     for g in &groups {
-        header = header.child(cell(Some(VALUE), head(g.clone())));
+        // "Normal (12 fields)": the most fields any setting was read in.
+        let fields = quality
+            .settings_by_group
+            .iter()
+            .filter_map(|s| s.values.get(g).map(|v| v.values().sum::<u32>()))
+            .max()
+            .unwrap_or(0);
+        header = header.child(cell(
+            Some(VALUE),
+            head(format!(
+                "{g} ({})",
+                words::n(fields as usize, "field", "fields")
+            )),
+        ));
     }
     header = header.child(cell(Some(24.0), view()));
     let mut b = table_box().child(header);
     for (ix, s) in quality.settings_by_group.iter().enumerate() {
         let name = match s.channel {
-            Some(c) => format!("{} · channel {}", s.setting, c + 1),
-            None => s.setting.clone(),
+            Some(c) => {
+                let marker = page
+                    .imaging
+                    .channel_map
+                    .get(c as usize)
+                    .map(|m| m.marker.trim().to_string())
+                    .filter(|m| !m.is_empty())
+                    .unwrap_or_else(|| format!("channel {}", c + 1));
+                format!("{} · {marker}", words::setting_name(&s.setting))
+            }
+            None => words::setting_name(&s.setting),
         };
         let mut r =
             table_row(false, ix % 2 == 1).child(cell(Some(SETTING), t(name).text_color(p.muted)));
@@ -341,10 +367,16 @@ fn settings_by_group(quality: &ImageQuality) -> View {
                 .values
                 .get(g)
                 .map(|v| {
-                    v.iter()
-                        .map(|(value, n)| format!("{value} ({n})"))
-                        .collect::<Vec<_>>()
-                        .join(", ")
+                    if v.len() == 1 {
+                        v.keys()
+                            .map(|value| words::setting_value(value))
+                            .collect::<String>()
+                    } else {
+                        v.iter()
+                            .map(|(value, n)| format!("{} ({n})", words::setting_value(value)))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }
                 })
                 .unwrap_or_else(|| "unknown".into());
             r = r.child(cell(Some(VALUE), t(values)));

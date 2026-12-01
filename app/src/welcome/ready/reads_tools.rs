@@ -28,6 +28,9 @@ pub(super) enum Which {
     Rnaseq,
     Cells,
     Nextflow,
+    /// sandhill-imaging: the readers for microscope files (Juanjose,
+    /// 2026-12-01, questions 472 and 486).
+    Imaging,
 }
 
 impl Which {
@@ -36,6 +39,7 @@ impl Which {
             Which::Rnaseq => "sandhill-rnaseq",
             Which::Cells => "Single-cell add-on",
             Which::Nextflow => "sandhill-nextflow",
+            Which::Imaging => "sandhill-imaging",
         }
     }
 
@@ -45,6 +49,7 @@ impl Which {
             Which::Rnaseq => &["salmon", "fastp", "multiqc"],
             Which::Cells => &["simpleaf", "alevin-fry", "piscem", "r-matrix", "matrix"],
             Which::Nextflow => &["nextflow", "openjdk", "java"],
+            Which::Imaging => &["python", "tifffile", "czifile", "nd2"],
         }
     }
 }
@@ -54,6 +59,7 @@ struct Found {
     rnaseq: Option<Result<ReadsToolsReview, String>>,
     cells: Option<Result<ReadsToolsReview, String>>,
     nextflow: Option<Result<ReadsToolsReview, String>>,
+    imaging: Option<Result<ReadsToolsReview, String>>,
 }
 
 /// What Welcome knows of each device's tool sets. Cheap to copy.
@@ -101,6 +107,9 @@ pub fn offer_line(which: Which, device: &str) -> String {
         Which::Nextflow => format!(
             "For the full pipeline on servers, nf-core/rnaseq: Nextflow and Java, at the versions Sandhill tested. Made the first time you run the full pipeline, or now. Nextflow and Java already on {device} stay as they are."
         ),
+        Which::Imaging => format!(
+            "For immunofluorescence images: Python and the readers for microscope files (Zeiss, Leica, Nikon, Olympus and OME-TIFF), at the versions Sandhill tested. Made the first time Your images reads, or now. Python already on {device} stays as it is."
+        ),
     }
 }
 
@@ -146,6 +155,15 @@ pub fn review_head(which: Which, review: &ReadsToolsReview) -> String {
             parts.join(", ")
         }
         Which::Cells => unreachable!("single-cell review handled above"),
+        Which::Imaging => [
+            ("Python", &["python"][..]),
+            ("tifffile", &["tifffile"][..]),
+            ("czifile", &["czifile"][..]),
+        ]
+        .iter()
+        .filter_map(|(label, names)| version(review, names).map(|v| format!("{label} {v}")))
+        .collect::<Vec<_>>()
+        .join(", "),
         Which::Nextflow => {
             let mut parts = Vec::new();
             if let Some(v) = version(review, &["nextflow"]) {
@@ -175,6 +193,9 @@ pub fn why(which: Which) -> &'static str {
         Which::Rnaseq => "Why: counting reads for bulk RNA-seq.",
         Which::Cells => "Simpleaf counts molecules from paired reads. Sandhill finds the cells.",
         Which::Nextflow => "Why: running the full pipeline, nf-core/rnaseq.",
+        Which::Imaging => {
+            "Why: reading microscope files and checking the pictures, for the immunofluorescence Guide."
+        }
     }
 }
 
@@ -205,6 +226,7 @@ pub fn ready_line(which: Which) -> &'static str {
         Which::Rnaseq => "Ready for counting reads",
         Which::Cells => "Ready for counting single-cell reads",
         Which::Nextflow => "Ready for the full pipeline",
+        Which::Imaging => "Ready for immunofluorescence images",
     }
 }
 
@@ -224,6 +246,17 @@ pub fn ready_for(which: Which, review: &ReadsToolsReview) -> String {
             Some(v) => format!("The full pipeline, nf-core/rnaseq 3.28.0 (Nextflow {v})"),
             None => "The full pipeline, nf-core/rnaseq 3.28.0".into(),
         },
+        Which::Imaging => {
+            let parts: Vec<String> = ["tifffile", "czifile", "nd2"]
+                .iter()
+                .filter_map(|n| version(review, &[n]).map(|v| format!("{n} {v}")))
+                .collect();
+            if parts.is_empty() {
+                "Immunofluorescence images, guided".into()
+            } else {
+                format!("Immunofluorescence images, guided ({})", parts.join(", "))
+            }
+        }
     }
 }
 
@@ -327,6 +360,9 @@ impl Welcome {
         let cells = daemon.call::<ReadsToolsReview>(Call::PlanCellReadsTools);
         let nextflow =
             (host != LOCAL).then(|| daemon.call::<ReadsToolsReview>(Call::PlanPipelineTools));
+        // The imaging review carries more (licences, the measurement); its
+        // tool set reads as the others'.
+        let imaging = daemon.call::<ReadsToolsReview>(Call::PlanImagingTools);
         let (q, host) = (q.clone(), host.to_string());
         lasting(async move {
             let rnaseq = rnaseq.await.map_err(|e| format!("{e:#}"));
@@ -335,6 +371,7 @@ impl Welcome {
                 Some(call) => Some(call.await.map_err(|e| format!("{e:#}"))),
                 None => None,
             };
+            let imaging = Some(imaging.await.map_err(|e| format!("{e:#}")));
             q.reading.borrow_mut().remove(&host);
             q.found.update(|f| {
                 f.insert(
@@ -343,6 +380,7 @@ impl Welcome {
                         rnaseq: Some(rnaseq),
                         cells: Some(cells),
                         nextflow,
+                        imaging,
                     },
                 );
             });
@@ -372,6 +410,7 @@ impl Welcome {
                                 Which::Rnaseq => found.rnaseq.as_ref(),
                                 Which::Cells => found.cells.as_ref(),
                                 Which::Nextflow => found.nextflow.as_ref(),
+                                Which::Imaging => found.imaging.as_ref(),
                             }?;
                             review.as_ref().ok().map(|r| r.plan.state)
                         })
@@ -407,6 +446,11 @@ impl Welcome {
                 "Making sandhill-nextflow",
                 "sandhill-nextflow is ready.",
             ),
+            Which::Imaging => (
+                Call::RunImagingTools { review },
+                "Making sandhill-imaging",
+                "sandhill-imaging is ready.",
+            ),
         };
         self.quick_start_install(
             call,
@@ -433,6 +477,7 @@ pub(super) fn rows(w: &Welcome, busy: bool) -> Option<View> {
         (Which::Rnaseq, found.rnaseq.as_ref()),
         (Which::Cells, found.cells.as_ref()),
         (Which::Nextflow, found.nextflow.as_ref()),
+        (Which::Imaging, found.imaging.as_ref()),
     ] {
         let Some(Ok(review)) = review else {
             continue;

@@ -244,11 +244,21 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 .is_some_and(|a| a.kind == sandhill_proto::GuidedKind::SingleCell);
             match id {
                 GuidedStepId::Samples if single_cell => wb.sc_continue_samples(),
+                GuidedStepId::Samples
+                    if wb
+                        .guided_analysis()
+                        .is_some_and(|a| crate::quick::guided::images::is_images(&a)) =>
+                {
+                    wb.images_save_samples()
+                }
                 GuidedStepId::Samples => wb.guided_continue_samples(),
                 GuidedStepId::Reads => wb.reads_continue_from_reads(),
+                GuidedStepId::Images => wb.images_confirm(Some(GuidedStepId::Channels)),
+                GuidedStepId::Channels => wb.images_save_channels(),
                 _ => wb.guided_open_next(id),
             }
         }
+        cmd if cmd.starts_with("images-") => return images(wb, cmd, arg),
         cmd if cmd.starts_with("reads-") => return reads(wb, cmd, arg),
         cmd if cmd.starts_with("pipeline-") => return pipeline(wb, cmd, arg),
         // A Python analysis's Quality check: Change… shows its cutoffs.
@@ -336,6 +346,13 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         "start-again-confirm" => wb.start_again(),
         "start-an-analysis" => wb.guide_start_an_analysis(),
         "use-server" => wb.reads_use_server(),
+        "scroll" => {
+            let y: f32 = arg.parse().map_err(|_| format!("no offset {arg:?}"))?;
+            wb.guide.page.scroll_to(
+                nsh_core::prelude::point(nsh_core::prelude::px(0.0), nsh_core::prelude::px(y)),
+                false,
+            );
+        }
         "state" => return Ok(Some(state(wb))),
         other => return Err(format!("unknown Guide command {other:?}")),
     }
@@ -709,6 +726,263 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
             )));
         }
         other => return Err(format!("unknown Guide command {other:?}")),
+    }
+    Ok(None)
+}
+
+/// The immunofluorescence steps' commands (`quick::guided::images`), each
+/// doing what its click or typed text does:
+/// - Your images: `images-make` (the review's Make sandhill-imaging),
+///   `images-command` and `images-all` (Show the Command, Show All),
+///   `images-read` (Read Again), `images-confirm` (Confirm the Samples),
+///   `images-choice N` (how the fields were chosen, from 0),
+///   `images-projection projection|sharpest`, `images-each on|off` (By
+///   sample or Each field), `images-rename N NAME`, `images-role N
+///   sample|no-primary|isotype|single-stained`, `images-use N on|off`,
+///   `images-pixel UM`, `images-delete-ask`, `images-delete-cancel`,
+///   `images-delete`, `images-stop-ask`, `images-stop`;
+/// - Channels: `images-marker N NAME`, `images-use-as N
+///   nuclei|edge|marker|none`, `images-colour N #RRGGBB|auto`,
+///   `images-channels` (Continue);
+/// - Your samples: `images-unit animal|person|experiment`, `images-keep N
+///   on|off`, `images-group N|none`, `images-pairs N|none`,
+///   `images-factor-add`, `images-factor N NAME`, `images-value ROW COL
+///   VALUE`, `images-samples` (Continue);
+/// - Image quality: `images-check` (Check the Images), `images-detail
+///   settings|focus|autofluorescence|none`, `images-leave-ask FIELD`,
+///   `images-leave FIELD REASON`, `images-restore FIELD`, `images-switch
+///   on|off` (Leave Out Objects Bright in Every Channel), `images-same
+///   on|off` (I used the same settings for every field);
+/// - `images-open FIELD`: a field in the image view; `images-state`: logs
+///   the step, the jobs and the record's revision.
+fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
+    use crate::quick::guided::images::Detail;
+    use sandhill_proto::{
+        FieldChoice, ImageChannelUse, ImageProjection, ImageRole, ImageSampleUnit,
+    };
+    let (first, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+    let index = |s: &str| {
+        s.parse::<usize>()
+            .map_err(|_| format!("{s:?} isn't a number"))
+    };
+    let on = |s: &str| match s {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(format!("on or off, not {s:?}")),
+    };
+    let optional = |s: &str| {
+        if s == "none" {
+            Ok(None)
+        } else {
+            index(s).map(Some)
+        }
+    };
+    let g = wb.guide.images;
+    match cmd {
+        "images-make" => wb.images_make(),
+        "images-command" => g.update(|g| g.show_command = !g.show_command),
+        "images-all" => g.update(|g| g.show_all = !g.show_all),
+        "images-read" => wb.images_read(),
+        "images-confirm" => wb.images_confirm(None),
+        "images-choice" => {
+            let choice = [
+                FieldChoice::RandomOrFixed,
+                FieldChoice::ByNuclei,
+                FieldChoice::ByStaining,
+                FieldChoice::NotRecorded,
+            ]
+            .get(index(arg)?)
+            .copied()
+            .ok_or("a choice from 0 to 3")?;
+            wb.images_edit(|d| d.field_choice = choice);
+        }
+        "images-projection" => {
+            let projection = match arg {
+                "sharpest" => ImageProjection::Sharpest,
+                _ => ImageProjection::Projection,
+            };
+            wb.images_edit(|d| d.projection = projection);
+        }
+        "images-each" => {
+            let each = on(arg)?;
+            g.update(|g| {
+                if let Some(d) = g.draft.as_mut() {
+                    d.each_field = each;
+                }
+            });
+        }
+        "images-rename" => {
+            let ix = index(first)?;
+            g.with_untracked(|g| {
+                g.draft
+                    .as_ref()
+                    .and_then(|d| d.rows.get(ix))
+                    .map(|r| r.name.set(rest.to_string()))
+            })
+            .ok_or(format!("no sample row {ix}"))?;
+        }
+        "images-role" => {
+            let ix = index(first)?;
+            let role = match rest {
+                "no-primary" => ImageRole::NoPrimary,
+                "isotype" => ImageRole::Isotype,
+                "single-stained" => ImageRole::SingleStained,
+                _ => ImageRole::Sample,
+            };
+            g.with_untracked(|g| {
+                g.draft
+                    .as_ref()
+                    .and_then(|d| d.rows.get(ix))
+                    .map(|r| r.role_now.set(role))
+            })
+            .ok_or(format!("no sample row {ix}"))?;
+        }
+        "images-use" => wb.images_use_sample(index(first)?, on(rest)?),
+        "images-pixel" => {
+            g.with_untracked(|g| g.draft.as_ref().map(|d| d.pixel.set(arg.to_string())));
+        }
+        "images-delete-ask" => g.update(|g| g.delete_asked = true),
+        "images-delete-cancel" => g.update(|g| g.delete_asked = false),
+        "images-delete" => wb.images_delete_displays(),
+        "images-stop-ask" => g.update(|g| {
+            if let Some(r) = g.running.as_mut() {
+                r.stop_asked = true;
+            }
+        }),
+        "images-stop" => wb.images_stop(),
+        "images-marker" => {
+            let ix = index(first)?;
+            g.with_untracked(|g| {
+                g.channels
+                    .as_ref()
+                    .and_then(|rows| rows.get(ix))
+                    .map(|r| r.marker.set(rest.to_string()))
+            })
+            .ok_or(format!("no channel {ix}"))?;
+        }
+        "images-use-as" => {
+            let use_as = match rest {
+                "nuclei" => ImageChannelUse::Nuclei,
+                "edge" => ImageChannelUse::CellEdge,
+                "none" => ImageChannelUse::NotUsed,
+                _ => ImageChannelUse::Marker,
+            };
+            wb.images_edit_channel(index(first)?, |r| r.use_as = use_as);
+        }
+        "images-colour" => {
+            let colour = (rest != "auto").then(|| rest.to_string());
+            wb.images_edit_channel(index(first)?, |r| r.colour = colour);
+        }
+        "images-channels" => wb.images_save_channels(),
+        "images-unit" => {
+            let unit = match arg {
+                "animal" => ImageSampleUnit::Animal,
+                "experiment" => ImageSampleUnit::IndependentExperiment,
+                _ => ImageSampleUnit::Person,
+            };
+            wb.images_edit_samples(|d| d.unit = Some(unit));
+        }
+        "images-keep" => {
+            let (ix, keep) = (index(first)?, on(rest)?);
+            wb.images_edit_samples(|d| {
+                if let Some(r) = d.rows.get_mut(ix) {
+                    r.1 = keep;
+                }
+            });
+        }
+        "images-group" => {
+            let ix = optional(arg)?;
+            wb.images_edit_samples(|d| {
+                d.group = ix;
+                if d.pairs == ix {
+                    d.pairs = None;
+                }
+            });
+        }
+        "images-pairs" => {
+            let ix = optional(arg)?;
+            wb.images_edit_samples(|d| {
+                d.pairs = ix;
+                if d.group == ix {
+                    d.group = None;
+                }
+            });
+        }
+        "images-factor-add" => wb.images_add_factor(),
+        "images-factor" => {
+            let ix = index(first)?;
+            g.with_untracked(|g| {
+                g.samples
+                    .as_ref()
+                    .and_then(|d| d.factors.get(ix))
+                    .map(|f| f.set(rest.to_string()))
+            })
+            .ok_or(format!("no factor {ix}"))?;
+        }
+        "images-value" => {
+            let mut parts = arg.splitn(3, ' ');
+            let row = index(parts.next().unwrap_or_default())?;
+            let col = index(parts.next().unwrap_or_default())?;
+            let value = parts.next().unwrap_or_default().to_string();
+            g.with_untracked(|g| {
+                g.samples
+                    .as_ref()
+                    .and_then(|d| d.rows.get(row))
+                    .and_then(|r| r.2.get(col))
+                    .map(|v| v.set(value.clone()))
+            })
+            .ok_or(format!("no value at {row}, {col}"))?;
+        }
+        "images-samples" => wb.images_save_samples(),
+        "images-check" => wb.images_check(),
+        "images-detail" => {
+            let detail = match arg {
+                "settings" => Some(Detail::Settings),
+                "focus" => Some(Detail::Focus),
+                "autofluorescence" => Some(Detail::Autofluorescence),
+                _ => None,
+            };
+            g.update(|g| g.detail = detail);
+        }
+        "images-leave-ask" => wb.images_ask_leave_out(arg.to_string()),
+        "images-leave" => wb.images_exclusion(first.to_string(), Some(rest.to_string())),
+        "images-restore" => wb.images_exclusion(arg.to_string(), None),
+        "images-switch" => {
+            let exclude = on(arg)?;
+            let confirmed = g.with_untracked(|g| {
+                g.settings_confirmed
+                    .or(g.imaging.as_ref().map(|i| i.settings.settings_confirmed))
+            });
+            wb.images_save_quality(confirmed.unwrap_or(false), exclude);
+        }
+        "images-same" => {
+            let same = on(arg)?;
+            let exclude = g.with_untracked(|g| {
+                g.exclude_autofluorescence.or(g
+                    .imaging
+                    .as_ref()
+                    .map(|i| i.settings.exclude_autofluorescence))
+            });
+            wb.images_save_quality(same, exclude.unwrap_or(false));
+        }
+        "images-open" => wb.images_open_field(arg.to_string()),
+        "images-state" => {
+            let state = g.with_untracked(|g| {
+                format!(
+                    "images: revision {:?}, fields {}, aside {}, review {:?}, running {:?}, failed {:?}, error {:?}, sending {}",
+                    g.imaging.as_ref().map(|i| i.revision),
+                    g.imaging.as_ref().map_or(0, |i| i.fields.len()),
+                    g.imaging.as_ref().map_or(0, |i| i.aside.len()),
+                    g.review.as_ref().map(|r| r.as_ref().map(|r| r.tools.plan.state).map_err(String::clone)),
+                    g.running.as_ref().map(|r| (r.work, r.job.finished)),
+                    g.failed,
+                    g.error,
+                    g.sending,
+                )
+            });
+            return Ok(Some(state));
+        }
+        _ => return Err(format!("unknown imaging command {cmd:?}")),
     }
     Ok(None)
 }

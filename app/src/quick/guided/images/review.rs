@@ -45,7 +45,7 @@ const NAMED: [(&[&str], &str); 8] = [
     (&["czifile"], "Zeiss .czi"),
     (&["liffile"], "Leica .lif, .lof, .xlef"),
     (&["nd2"], "Nikon .nd2, without Nikon’s software"),
-    (&["oirfile", "oiffile"], "Olympus .oir, .oib, .oif"),
+    (&["oirfile", "oiffile"], "Olympus .oir"),
     (&["zarr", "ome-zarr"], "large pictures, read level by level"),
     (&["scipy", "scikit-image"], "the quality checks"),
 ];
@@ -111,6 +111,11 @@ pub fn named_lines(review: &ImagingReview) -> Vec<(String, String)> {
                 .filter_map(|n| named_version(review, n))
                 .collect();
             let what = crate::quick::guided::reads::pipeline::words::listed(&versions);
+            let purpose = if present.contains(&"oiffile") {
+                format!("{purpose}, .oib, .oif")
+            } else {
+                (*purpose).to_string()
+            };
             let what = if purpose.is_empty() {
                 what
             } else {

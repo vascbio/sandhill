@@ -466,7 +466,8 @@ pub fn aside_unreadable(aside: &ImageAside) -> bool {
 
 /// A set-aside file's line after its name.
 pub fn aside_reason(aside: &ImageAside) -> String {
-    let reason = aside.reason.trim_end_matches('.');
+    let reason = plain_reason(&aside.reason);
+    let reason = reason.trim_end_matches('.');
     match &aside.export {
         Some(export) => format!("{reason}. {export}"),
         None => format!("{reason}."),
@@ -678,7 +679,7 @@ pub fn nothing_readable(imaging: &GuidedImaging) -> String {
         "Nothing here can be read.".into()
     } else {
         format!(
-            "Nothing here can be read: {}, which none of Sandhill’s readers open.",
+            "Nothing here can be read: {}, each set aside with its reason below.",
             listed(&parts)
         )
     }
@@ -699,7 +700,9 @@ pub fn has_oir(imaging: &GuidedImaging) -> bool {
 /// "405 / 461 nm", "— / 670 nm".
 pub fn light(channel: &ImageChannel) -> String {
     let nm = |v: Option<f64>| v.map_or_else(|| "—".to_string(), |v| format!("{}", v.round()));
-    match (channel.excitation_nm, channel.emission_nm) {
+    // A wavelength of 0 is a file's way of saying none.
+    let known = |v: Option<f64>| v.filter(|v| *v > 0.0);
+    match (known(channel.excitation_nm), known(channel.emission_nm)) {
         (None, None) => "unknown".into(),
         (a, b) => format!("{} / {} nm", nm(a), nm(b)),
     }
@@ -1147,4 +1150,85 @@ pub fn folder_chip(imaging: &GuidedImaging) -> String {
         file_name(&folder),
         n(imaging.sources.len(), "file", "files")
     )
+}
+
+/// A reader's own words made plain: "not a CZI file magic=b'…'" says the
+/// file can't be opened, as if damaged or copied part way.
+pub fn plain_reason(reason: &str) -> String {
+    let lower = reason.to_ascii_lowercase();
+    if lower.contains("magic=")
+        || lower.starts_with("not a ")
+        || lower.contains("unexpected end")
+        || lower.contains("truncated")
+    {
+        return "can’t be read: the file is damaged or ends early, as if copied part way. Copy it again from the microscope’s computer, then Read Again".into();
+    }
+    let mut chars = reason.chars();
+    match chars.next() {
+        Some(first) => first.to_lowercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// A recorded setting's name for people: "Exposure", "Pixel size (x)".
+pub fn setting_name(key: &str) -> String {
+    match key {
+        "bit_depth" => "Bit depth".into(),
+        "exposure" => "Exposure".into(),
+        "laser_power" => "Laser power".into(),
+        "gain" => "Detector gain".into(),
+        "offset" => "Offset".into(),
+        "pinhole" => "Pinhole".into(),
+        "averaging" => "Averaging".into(),
+        "pixel_time" => "Pixel time".into(),
+        "binning" => "Binning".into(),
+        "objective" => "Objective".into(),
+        "microscope" => "Microscope".into(),
+        "pixel_x_um" => "Pixel size (x)".into(),
+        "pixel_y_um" => "Pixel size (y)".into(),
+        "z_step_um" => "Z-step".into(),
+        "background" => "Background".into(),
+        other => {
+            let words = other.replace('_', " ");
+            let mut chars = words.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().chain(chars).collect(),
+                None => String::new(),
+            }
+        }
+    }
+}
+
+/// A recorded value tidied: "0.310000 µm" reads "0.31 µm".
+pub fn setting_value(value: &str) -> String {
+    let (num, rest) = value.split_once(' ').unwrap_or((value, ""));
+    match num.parse::<f64>() {
+        Ok(n) if num.contains('.') => {
+            let n = number(n, 3);
+            if rest.is_empty() {
+                n
+            } else {
+                format!("{n} {rest}")
+            }
+        }
+        _ => value.to_string(),
+    }
+}
+
+/// The fields a check names: "P04_T · field 3, P05_T · field 1 and 2 more".
+pub fn fields_named(imaging: &GuidedImaging, ids: &[String]) -> Option<String> {
+    if ids.is_empty() {
+        return None;
+    }
+    let shown: Vec<String> = ids
+        .iter()
+        .take(3)
+        .map(|id| field_place(imaging, id))
+        .collect();
+    let more = ids.len().saturating_sub(3);
+    let mut line = shown.join(", ");
+    if more > 0 {
+        line.push_str(&format!(" and {more} more"));
+    }
+    Some(line)
 }
