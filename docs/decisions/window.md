@@ -319,6 +319,11 @@ differs, this wins.
   is over it (always, when its
   folder is gone) that takes it off the list and leaves the folder as it
   is; a project with kernels running stays under Running until they stop.
+  The rows of projects on a server Sandhill was uninstalled from, listed
+  while it isn't connected (question 445), have no star, ⋯ or ×, which
+  need the server's link; a press opens the server's page, and Pin and
+  Remove from Recent come back once Sandhill is installed there again
+  (2026-12-01, as built in stage 5).
   The menu's Delete Folder… (Juanjose, 2026-11-21), in Recent and on a
   device's page, asks in the row, "Delete gbm?", with Cancel before the
   red Delete; the folder goes to that device's Trash with everything in
