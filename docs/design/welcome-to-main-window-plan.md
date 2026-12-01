@@ -3,7 +3,7 @@
 Juanjose, 2026-11-30. Status: approved by Juanjose on 2026-11-30 with his
 answers to questions 428 to 436 (below, "His answers to the open
 questions"); being built in the stages below, stages 1 to 4 built and
-stage 5 next once he has seen stage 4. The
+stage 5 being built. The
 settled decisions it replaces are rewritten in stage 6 (below, "Settled
 decisions it replaces").
 
@@ -93,6 +93,24 @@ After seeing stage 3 (2026-11-30):
   open. The Start page section said "when the last project on that device
   closes"; it is corrected to agree.
 - **Q442**: build stage 4, as "Starting, closing and quitting" says.
+
+After seeing stage 4 (2026-11-30):
+
+- **Q445**: projects on a server Sandhill was uninstalled from **stay in
+  the saved list and show in Recent**, as "Server projects at start"
+  says ("They stay first in Recent"): the first save at start no longer
+  drops them. Pressing one opens that server's page (in Welcome until
+  stage 5, then in Settings), where Sandhill can be installed again; it
+  never connects by itself, since connecting would install Sandhill there
+  again. They are still left out of the reopen at start.
+- **Q446**: last time's projects reopened at start each come back **with
+  the files and tabs they had at the quit**, as reopening a project from
+  Recent already promises ("Reopening it reattaches to them and restores
+  your tabs").
+- **Q447**: build stage 5, as "The Settings window" and stage 5 say, and
+  finish what earlier stages left: the File menu's Start an Analysis… and
+  Connect to Server…, and the Guide's Start Again opening a Start tab
+  instead of Welcome.
 
 ## In short
 
@@ -433,7 +451,10 @@ six showing, as the kernels do.
     and the This Mac menu offering Connect.
   - Projects on a server Sandhill was uninstalled from, or one under
     maintenance, are never reopened by themselves: connecting would install
-    Sandhill there again. They stay first in Recent.
+    Sandhill there again. They stay in the saved list and first in Recent;
+    a press opens the server's page, never connecting (question 445).
+  - Each reopened project comes back with the files and tabs it had at
+    the quit (question 446).
   - A server with Connect automatically off: question 435 (answered A:
     its projects come back as tabs, but connect only when that device is
     chosen in the This Mac menu or its Connect is pressed).
