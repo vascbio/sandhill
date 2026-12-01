@@ -247,7 +247,26 @@ impl Workbench {
         let started = daemon.call::<QuickInstalling>(Call::RunImagingTools { review: token });
         let wb = self.clone();
         self.task(async move {
-            match started.await {
+            let mut started = started.await;
+            // Another window asked for a newer review (each device keeps
+            // one): read it again and make once more with its approval.
+            if let Err(err) = &started
+                && format!("{err:#}").contains("Review sandhill-imaging")
+            {
+                match daemon.call::<ImagingReview>(Call::PlanImagingTools).await {
+                    Ok(review) => {
+                        let token = review.tools.review.clone();
+                        wb.images_update(|g| g.review = Some(Ok(review)));
+                        if let Some(token) = token {
+                            started = daemon
+                                .call::<QuickInstalling>(Call::RunImagingTools { review: token })
+                                .await;
+                        }
+                    }
+                    Err(err) => started = Err(err),
+                }
+            }
+            match started {
                 Ok(job) => {
                     wb.images_update(|g| g.sending = false);
                     wb.images_follow(Work::Tools, job.job, Some(job.log), now_ms());

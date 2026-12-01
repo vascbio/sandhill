@@ -1120,10 +1120,12 @@ pub fn markers(imaging: &GuidedImaging) -> Option<String> {
 /// The header's facts after the kind.
 pub fn header(imaging: &GuidedImaging) -> String {
     if imaging.fields.is_empty() {
-        return format!(
-            "{}, not read yet",
-            n(imaging.sources.len(), "file", "files")
-        );
+        let state = if imaging.aside.is_empty() {
+            "not read yet"
+        } else {
+            "none readable"
+        };
+        return format!("{}, {state}", n(imaging.sources.len(), "file", "files"));
     }
     let samples = imaging.samples.rows.len().max(
         sample_groups(imaging)
