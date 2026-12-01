@@ -241,21 +241,25 @@ fn the_device_menu_measures_and_lists_the_device() {
     app.press("id:log-close").unwrap();
     app.wait_for_gone("id:log-card", long).unwrap();
 
+    // The project, opened with or without Python: the menu's connection
+    // below is the project's own (a Start page follows Sandhill's own link
+    // to the device, where This Mac's isn't dropped).
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("text:first.ipynb", long).unwrap();
+    app.wait_for_within("id:trust-folder", long).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+    if app
+        .wait_for_within("id:settings-cancel", Duration::from_secs(5))
+        .is_ok()
+    {
+        app.press("id:settings-cancel").unwrap();
+    }
+
     // A running kernel shows under KERNELS, with the document using it.
     let mut original = None;
     if python {
-        app.on_pick_paths(vec![project.clone()]).unwrap();
-        app.press_key("mod+o").unwrap();
-        app.wait_for_within("text:first.ipynb", long).unwrap();
-        app.wait_for_within("id:trust-folder", long).unwrap();
-        app.press("id:trust-folder").unwrap();
-        app.wait_for_gone("id:trust-folder", long).unwrap();
-        if app
-            .wait_for_within("id:settings-cancel", Duration::from_secs(5))
-            .is_ok()
-        {
-            app.press("id:settings-cancel").unwrap();
-        }
         app.press("text:first.ipynb").unwrap();
         app.wait_for_within("id:run-0", long).unwrap();
         app.press("id:run-0").unwrap();
