@@ -2,7 +2,8 @@
 
 Juanjose, 2026-11-30. Status: approved by Juanjose on 2026-11-30 with his
 answers to questions 428 to 436 (below, "His answers to the open
-questions"); being built in the stages below, stages 1 and 2 first. The
+questions"); being built in the stages below, stages 1 to 3 built and
+stage 4 next. The
 settled decisions it replaces are rewritten in stage 6 (below, "Settled
 decisions it replaces").
 
@@ -81,6 +82,17 @@ After seeing stage 2 (2026-11-30):
   width (up to 720, Recent stepping aside until its Back), as stage 2
   built it.
 - **Q439**: build stage 3.
+
+After seeing stage 3 (2026-11-30):
+
+- **Q441**: when the last project on a device closes while another
+  device still has projects open, **a project on another device comes
+  forward**, as stage 3 built it and as "Closing a project" below says.
+  The Start page shows by itself only when nothing at all is open in the
+  window, or when the This Mac menu switches to a device with nothing
+  open. The Start page section said "when the last project on that device
+  closes"; it is corrected to agree.
+- **Q442**: build stage 4, as "Starting, closing and quitting" says.
 
 ## In short
 
@@ -283,11 +295,13 @@ except those about projects, which stay in the main window.
 
 ## The Start page
 
-- **When it shows**: while no project is open on the device in front of
-  the main window: at a first start, after a quit with no project open,
-  when the last project on that device closes, and when the This Mac menu
-  switches to a device with no project open. A project opened from it
-  takes its place.
+- **When it shows**: by itself only when nothing at all is open in the
+  main window: at a first start, after a quit with no project open, and
+  when the last project in the window closes. Otherwise when the This Mac
+  menu switches to a device with no project open. When the last project
+  on a device closes while another device still has projects open, one of
+  those comes forward instead (question 441, "Closing a project" below).
+  A project opened from it takes its place.
 - **Its place** (question 428, answered A): the whole window below the
   title bar, on the middle column's surface (white in Light, #1E1E1E in
   Dark). The side columns step aside while it shows, since what they hold
