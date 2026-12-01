@@ -455,10 +455,11 @@ fn without_the_readers_the_tab_offers_them_and_their_review() {
     );
     has(&app, "Make sandhill-imaging…");
     has(&app, "Open in the Default App");
-    // Its review shows in the tab; the stub until the lead's is in.
+    // Its review shows in the tab: the Guide's, read for this device
+    // (none here, without a daemon).
     app.press("id:image-make").unwrap();
     app.wait_for_within("id:image-review", LIMIT).unwrap();
-    has(&app, "The review shows here.");
+    has(&app, "Reading what sandhill-imaging needs…");
 }
 
 /// A channel the analysis marks Not used (a transmitted-light T-PMT)

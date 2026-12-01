@@ -67,10 +67,6 @@ impl Workbench {
         let Some(imaging) = analysis.imaging.as_deref().cloned() else {
             return;
         };
-        let confirmed = analysis
-            .steps
-            .first()
-            .is_some_and(|s| s.status == GuidedStatus::Done);
         let samples_saved = super::super::step(analysis, GuidedStepId::Samples)
             .is_some_and(|s| super::super::finished(s.status));
         let sheet = analysis
@@ -104,7 +100,6 @@ impl Workbench {
             }
             g.imaging = Some(imaging);
         });
-        let _ = confirmed;
         // A sample sheet chosen in Start an Analysis fills Your samples'
         // factors the first time, read where it is.
         if let Some(sheet) = sheet
