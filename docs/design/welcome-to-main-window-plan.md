@@ -67,7 +67,7 @@ Settings…; project settings stay with each project.
 | Welcome today | Its new home |
 |---|---|
 | Start → **Recent** | The main window's Start page (Recent side) and the `+` list. |
-| Start → **Start an Analysis** (and Explore a Table, which it opens) | The Start page (Start side); from the `+` list while a project is open, a Start tab (question 430). |
+| Start → **Start an Analysis** (and Explore a Table, which it opens) | The Start page (Start side); from the `+` list while a project is open, a Start tab (question 433). |
 | Start → **R and Python** | Settings window, its own row. |
 | Devices → **each device's page** | Settings window, under Devices. |
 | Devices → **Connect to Server…** | The This Mac menu, and Settings → Devices (both open the same card). |
@@ -154,15 +154,16 @@ below). Its own words naming Welcome change ("You can also set up later
 from R and Python in Settings.").
 
 The first-run set-up (today: the first time Sandhill runs, Welcome opens
-R and Python's three steps) moves with it. Question 432 asks how it is
+R and Python's three steps) moves with it. Question 431 asks how it is
 offered; proposed: the Start page shows today's row "Set up R and Python"
 / "Choose where they come from and which kits to install." with Set Up…,
 which opens the Settings window on step 1. The row stays until a choice is
 made (Set up later included).
 
-The line about installs cut off part way ("…was stopped part way" with
-Open R and Python, today at the top of every Welcome page) shows at the top
-of the Start page, and still on R and Python itself.
+The line about an install cut off part way ("… stopped part way." with
+Open R and Python, today at the top of Welcome's pages other than R and
+Python) shows at the top of the Start page; R and Python itself still
+offers to finish or undo it.
 
 ### Devices
 
@@ -203,7 +204,7 @@ stay separate, as Welcome's and the main window's are today.
 
 | Part | Where it goes |
 |---|---|
-| The crane, version and "Elegance in discovery." at the sidebar's foot | Stays at the foot of the Settings window's sidebar; question 429 asks whether the Start page shows it too. |
+| The crane, version and "Elegance in discovery." at the sidebar's foot | Stays at the foot of the Settings window's sidebar; question 430 asks whether the Start page shows it too. |
 | The title strip's theme button | Stays in the Settings window. |
 | Connect to Server card | Shown over whichever window asked (the main window from the This Mac menu; the Settings window from Devices). |
 | Rename card, Change Icon card | Over the window whose row asked. |
@@ -254,16 +255,16 @@ except those about projects, which stay in the main window.
   belongs to a project; they come back as they were when a project opens.
   B keeps the three columns, with the Start page in the middle and the
   side columns empty.
-- **Two sides** (question 435, proposed: Start on the left, Recent on the
+- **Two sides** (question 429, proposed: Start on the left, Recent on the
   right): Start is 380 points wide and Recent takes the rest, up to 640;
   the two sit centred with 40 points between them. Below 900 points of
   window width they stack, Start above Recent.
-- **The Start side**: (question 429: the crane, "Sandhill" and the
+- **The Start side**: (question 430: the crane, "Sandhill" and the
   version above it, or nothing) Start an Analysis with its line and three
   choices, then Open Folder… and "or drag folders here from Finder" (this
   Mac only). On a server, Open Folder… opens Sandhill's chooser on that
   server, titled "Open Folder on lab", as today. Before the first set-up,
-  the R and Python row (question 432).
+  the R and Python row (question 431).
 - **The Recent side**: Recent as described above, every device's projects.
 - **Headings** at the title size (17, semibold), not Welcome's 26-point
   bold page titles: the main window has no page titles elsewhere.
@@ -274,7 +275,7 @@ except those about projects, which stay in the main window.
   right. The `+`, the column buttons and search are hidden while the Start
   page is alone (the page is itself the list, and there are no columns or
   files). The title bar's colour is the middle column's surface across.
-- **The Start tab** (question 430, proposed A): while a project is open,
+- **The Start tab** (question 433, proposed A): while a project is open,
   `+` → Start an Analysis… opens the Start page as a tab after the
   device's projects: a capsule with the house and "Start", picked, with
   its ×. At most one per device. Opening a project or making an analysis
@@ -295,9 +296,9 @@ except those about projects, which stay in the main window.
   front (they are its capsules). About ten rows show; more scroll. A row:
   the project's picture, its name, its device when it isn't the one in
   front, and the live status words at the right (with the waiting mark).
-  Question 431 asks whether rows only open (proposed A: pin, ⋯, × and
+  Question 432 asks whether rows only open (proposed A: pin, ⋯, × and
   Delete stay on the Start page and in Settings) or carry the full row.
-- **Then**: Start an Analysis… (opens the Start tab, question 430) and
+- **Then**: Start an Analysis… (opens the Start tab, question 433) and
   Open Folder… ⌘O (on the device in front; on a server Sandhill's
   chooser).
 - **A press on a row** opens the project: on another device, that device
@@ -381,7 +382,7 @@ six showing, as the kernels do.
   - Projects on a server Sandhill was uninstalled from, or one under
     maintenance, are never reopened by themselves: connecting would install
     Sandhill there again. They stay first in Recent.
-  - A server with Connect automatically off: question 433 (proposed A:
+  - A server with Connect automatically off: question 435 (proposed A:
     its projects come back as tabs, but connect only when that device is
     chosen in the This Mac menu or its Connect is pressed).
   - A folder that was Restricted stays Restricted.
@@ -589,7 +590,7 @@ with the date and these words.
 | `window.md` | 238–241 | A device has one name "in Welcome, title-bar capsules, cards and menus" | In Settings, the Start page, title-bar capsules, cards and menus |
 | `window.md` | 248–249 | The selected page or device in Welcome's sidebar | In the Settings window's sidebar |
 | `window.md` | 258–259 | Resources and Storage "is a Welcome page, also from a project window's device menu, never a dialog" | A Settings page, the same |
-| `window.md` | 25, 809, 850 | Welcome keeps its own look; Signing in stays on Welcome → Agents; Welcome asks in three steps | Settings; and the first run per question 432 |
+| `window.md` | 25, 809, 850 | Welcome keeps its own look; Signing in stays on Welcome → Agents; Welcome asks in three steps | Settings; and the first run per question 431 |
 
 `CLAUDE.md`'s list of design docs gains this plan, and its "Welcome" in
 the UI rules (`welcome::widgets::button` "in Welcome") reads "in the
@@ -633,10 +634,10 @@ change is needed. Juanjose sees each stage before the next.
    main window, reopening last time's projects or the Start page; closing
    the window asks the quit question; the Dock brings the main window.
    Tests: the reopen list leaves out servers uninstalled from or under
-   maintenance (and per question 433); a quit from the window keeps the
+   maintenance (and per question 435); a quit from the window keeps the
    saved list, and a quit with nothing open gives the Start page next time;
    closing the window never closes projects one by one; the first-run
-   set-up row shows until a choice is made (question 432).
+   set-up row shows until a choice is made (question 431).
 5. **Welcome becomes the Settings window.** Its Start group goes, R and
    Python joins Settings, Devices moves under it, its title becomes
    "Settings", its close button and ⇧⌘W only hide it, ⌘, and the ☰
@@ -670,6 +671,15 @@ change is needed. Juanjose sees each stage before the next.
   Welcome.", question 392) changes, as do seven others below.
 - **The check aid's recipes** use `welcome …` commands and the window
   title; they keep working under the old name until stage 6.
+- **Lines on the middle's dark surface.** The groups' hairline
+  (`look::group()`, #262626 in Dark) barely shows on the middle column's
+  #1E1E1E, where the Start page sits; Welcome's page is #0A0A0A. The
+  drawings use #333333 for the Start page's boxes and choices in Dark, one
+  step stronger (Light is unchanged, #E5E5E5). This is a look detail for
+  Juanjose to judge in the drawings; the plan builds whatever he picks.
+- **Two cogs in the ☰ menu**: Settings… and Project settings… both take
+  the settings icon. Both mean settings, so "one icon, one meaning" holds,
+  but they sit four rows apart.
 
 ## New on-screen words
 
@@ -683,7 +693,7 @@ listed.
 | This Mac menu | Open on Another Device… | Connect to Server… (Welcome's words) |
 | This Mac menu, heading over the device rows | (none) | Devices (Welcome's word) |
 | This Mac menu, a device row's state | (only devices with projects) | Not connected, Connecting…, Connection failed (Welcome's words) |
-| Start tab's capsule (question 430) | (none) | Start |
+| Start tab's capsule (question 433) | (none) | Start |
 | `+` list heading | (none) | Recent |
 | File menu | (none) | Start an Analysis…, Connect to Server… |
 | AI pane, signed out | …start a conversation: Settings, then Agents in Welcome. | …start a conversation: Settings, then Agents. |
@@ -710,28 +720,28 @@ His four answers leave these open. Each has a proposed answer.
 - **Q428. The side columns while the Start page shows.** A (proposed):
   they step aside and the Start page uses the whole window. B: the three
   columns stay, the Start page in the middle, the side columns empty.
-- **Q429. The crane on the Start page.** A (proposed): the crane,
+- **Q429. The Start page's sides.** A (proposed): Start on the left,
+  Recent on the right. B: Recent on the left, Start on the right.
+- **Q430. The crane on the Start page.** A (proposed): the crane,
   "Sandhill" and the version above Start an Analysis. B: none; the crane
   stays only in the Settings window.
-- **Q430. Start an Analysis… while a project is open.** A (proposed): a
-  Start tab after the device's projects, which becomes the analysis. B: a
-  card over the window, holding the whole flow.
-- **Q431. What the `+` list's rows do.** A (proposed): they open; pin, ⋯,
-  × and Delete stay on the Start page and in Settings. B: each row has the
-  star, ⋯ and × as on the Start page.
-- **Q432. The first-run R and Python set-up.** A (proposed): a "Set up R
+- **Q431. The first-run R and Python set-up.** A (proposed): a "Set up R
   and Python" row on the Start page, opening Settings on step 1. B: the
   Settings window opens by itself on the set-up, once.
-- **Q433. Server projects at start when the server's Connect
-  automatically is off.** A (proposed): they come back as tabs, waiting,
-  and connect when that device is chosen. B: they stay closed, first in
-  Recent.
+- **Q432. What the `+` list's rows do.** A (proposed): they open; pin, ⋯,
+  × and Delete stay on the Start page and in Settings. B: each row has the
+  star, ⋯ and × as on the Start page.
+- **Q433. Start an Analysis… while a project is open.** A (proposed): a
+  Start tab after the device's projects, which becomes the analysis. B: a
+  card over the window, holding the whole flow.
 - **Q434. More than one main window.** A (proposed): one main window, as
   settled on 2026-11-12; New Window goes from the Window menu. B: New
   Window opens another main window on its Start page; closing one that
   isn't the last only closes it.
-- **Q435. The Start page's sides.** A (proposed): Start on the left,
-  Recent on the right. B: Recent on the left, Start on the right.
+- **Q435. Server projects at start when the server's Connect
+  automatically is off.** A (proposed): they come back as tabs, waiting,
+  and connect when that device is chosen. B: they stay closed, first in
+  Recent.
 - **Q436. Approve this plan?** Approve, or change it (say how in the
   note); approving also approves the new words above.
 
