@@ -1139,9 +1139,12 @@ function chanRow(c, i, on, max, bits, nameOnly) {
 function zSec(o) {
   if (!o.stack) return '';
   var slice = o.slice != null;
+  /* 12 slices 1.0 µm apart span 11 µm, over the 10 µm warning (question 467); every stack sums the 8 slices around its
+     sharpest, the thinnest stack's count (Your images' Z-stacks card), here slices 3 to 10 around slice 6 */
+  var thick = '<span class="warn">Thicker than 10 µm: projecting can merge cells lying at different depths. Your images offers the sharpest slice instead.</span>';
   return '<div class="ivsec"><div class="hd">Z<span class="flex"></span><span class="pills"><span class="pill' + (slice ? '' : ' on') + '">Projection</span><span class="pill' + (slice ? ' on' : '') + '">Slice</span></span></div>' +
-    (slice ? '<div class="slider"><span class="tr2"></span><span class="fill" style="width:' + (o.slice / 11 * 100).toFixed(0) + '%"></span><span class="kn" style="left:' + (o.slice / 11 * 100).toFixed(0) + '%"></span></div><span>Slice ' + (o.slice + 1) + ' of 12 · ' + (o.slice * 1.0).toFixed(1) + ' µm from the top</span><span class="mu">The sharpest is slice 6.</span>'
-      : '<span>Maximum projection of 12 slices (11 µm)</span><span class="mu">Cells and areas are found on it; brightness is measured on the sum of 8 slices.</span>') + '</div>';
+    (slice ? '<div class="slider"><span class="tr2"></span><span class="fill" style="width:' + (o.slice / 11 * 100).toFixed(0) + '%"></span><span class="kn" style="left:' + (o.slice / 11 * 100).toFixed(0) + '%"></span></div><span>Slice ' + (o.slice + 1) + ' of 12 · ' + (o.slice * 1.0).toFixed(1) + ' µm from the top</span><span class="mu">The sharpest is slice 6; brightness is the sum of slices 3 to 10.</span>'
+      : '<span>Maximum projection of 12 slices (11 µm)</span><span class="mu">Cells and areas are found on it. Brightness is measured on the sum of slices 3 to 10, the 8 around the sharpest: every stack sums 8, as many as the thinnest has.</span>') + thick + '</div>';
 }
 function ivSide(o) {
   var chans = (o.chans || CH.slice(0, 3)).map(function (c, i) { return chanRow(c, i, !(o.off && o.off[i]), o.max || 4095, 12, o.nameOnly); }).join('');
