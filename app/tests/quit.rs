@@ -76,7 +76,9 @@ fn quit_from_the_card_with_clean_and_edited_tabs() {
         app.wait_for_within("id:trust-folder", wait).unwrap();
         app.press("text:Open in Restricted Mode").unwrap();
         for (file, text) in files {
-            let name = format!("text:{file}");
+            // The tree's row: the second time round, the project comes back
+            // with its tabs (question 446), whose names are pressable too.
+            let name = format!("id:file-{file}");
             app.wait_for_within(&name, wait).unwrap();
             app.press(&name).unwrap();
             app.wait_for_within(&format!("text:{text}"), wait).unwrap();

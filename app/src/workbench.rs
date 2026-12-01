@@ -286,6 +286,10 @@ struct Inner {
     /// A Start page's: no link of its own, the app's list of devices'
     /// instead ([`Workbench::follow_list`]).
     follows_list: std::cell::Cell<bool>,
+    /// The open project's tabs were put back as its state saved them
+    /// (question 446): only then are changes to them saved, so the
+    /// emptying as a project opens or the window is emptied is never saved.
+    tabs_restored: std::cell::Cell<bool>,
     /// A folder chosen before the daemon was reached.
     pending_folder: RefCell<Option<String>>,
     /// Each cell's current text, as its editor last reported it.
@@ -414,6 +418,7 @@ impl Workbench {
                 owner: Owner::current(),
                 daemon: RefCell::default(),
                 follows_list: std::cell::Cell::new(false),
+                tabs_restored: std::cell::Cell::new(false),
                 pending_folder: RefCell::default(),
                 sources: RefCell::default(),
                 saved: RefCell::default(),
@@ -485,6 +490,116 @@ impl Workbench {
         crate::missing_packages::watch(self);
         let live = self.clone();
         effect(move || live.agents.refresh_start(&live));
+        // The tabs and the one shown, saved in the project's state as they
+        // change, so the project comes back with them (question 446).
+        let tabs = self.clone();
+        effect(move || {
+            let open = tabs.tabs.get();
+            let shown = tabs.open_file.get();
+            untracked(|| tabs.remember_tabs(open, shown));
+        });
+    }
+
+    /// Saves the tabs and the one shown in the project's state
+    /// (`state["editor"]`), once they were put back as it opened.
+    fn remember_tabs(&self, open: Vec<String>, shown: Option<String>) {
+        if !self.inner.tabs_restored.get() {
+            return;
+        }
+        let editor = editor_state(&open, shown.as_deref());
+        let mut state = None;
+        self.project.update(|p| {
+            let Some(p) = p else { return };
+            if p.state["editor"] == editor {
+                return;
+            }
+            if !p.state.is_object() {
+                p.state = serde_json::json!({});
+            }
+            p.state["editor"] = editor;
+            state = Some((p.path.clone(), p.state.clone()));
+        });
+        if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {
+            daemon.fire(Call::SaveProjectState { path, state });
+        }
+    }
+
+    /// Puts back the tabs the project's state saved (question 446 of
+    /// `docs/design/welcome-to-main-window-plan.md`), those still there and
+    /// of a kind that opens in the editor by itself, and shows the one
+    /// shown then. Tabs come back as names; each opens when picked.
+    fn restore_tabs(&self, saved: &Value) {
+        let (tabs, shown) = saved_tabs(saved);
+        let tabs: Vec<String> = tabs.into_iter().filter(|t| restorable(t)).collect();
+        let (Some(daemon), Some(root)) = (self.daemon(), self.project_path()) else {
+            self.inner.tabs_restored.set(true);
+            return;
+        };
+        if tabs.is_empty() {
+            self.inner.tabs_restored.set(true);
+            return;
+        }
+        let wb = self.clone();
+        let generation = self.inner.generation.get();
+        self.task(async move {
+            // Each folder holding a tab, read once: a file gone since is
+            // left out rather than shown as an error.
+            let mut folders: HashMap<String, HashSet<String>> = HashMap::new();
+            let mut present = Vec::new();
+            for rel in tabs {
+                let (folder, name) = match rel.rsplit_once('/') {
+                    Some((folder, name)) => (folder.to_string(), name.to_string()),
+                    None => (String::new(), rel.clone()),
+                };
+                if !folders.contains_key(&folder) {
+                    let path = if folder.is_empty() {
+                        root.clone()
+                    } else {
+                        format!("{}/{folder}", root.trim_end_matches('/'))
+                    };
+                    let names = daemon
+                        .call::<Vec<DirEntry>>(Call::ListDir {
+                            path,
+                            sizes: false,
+                            marks: false,
+                        })
+                        .await
+                        .map(|entries| {
+                            entries
+                                .into_iter()
+                                .filter(|e| e.kind == EntryKind::File)
+                                .map(|e| e.name)
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    folders.insert(folder.clone(), names);
+                }
+                if folders[&folder].contains(&name) {
+                    present.push(rel);
+                }
+            }
+            if wb.inner.generation.get() != generation
+                || wb.project_path().as_deref() != Some(root.as_str())
+            {
+                return;
+            }
+            wb.inner.tabs_restored.set(true);
+            // Before any opened while they were looked for.
+            wb.tabs.update(|open| {
+                let mut all = present.clone();
+                for t in open.drain(..) {
+                    if !all.contains(&t) {
+                        all.push(t);
+                    }
+                }
+                *open = all;
+            });
+            if let Some(shown) = shown.filter(|s| present.contains(s))
+                && wb.open_file.with_untracked(Option::is_none)
+            {
+                wb.open_file(shown);
+            }
+        });
     }
 
     /// A Start page's workbench (stage 3 of
@@ -652,6 +767,8 @@ impl Workbench {
     /// Empties the window after Disconnect, as today's `forget_connection`:
     /// no project, document, tree, kernels or pane contents until Connect.
     pub(crate) fn empty_window(&self) {
+        // Nothing of the emptying is saved as the project's tabs.
+        self.inner.tabs_restored.set(false);
         batch(|| {
             self.bottom.reset(self);
             self.side.reset();
@@ -721,6 +838,10 @@ impl Workbench {
                     wb.kernels.set(k);
                 }
             }
+            // The tabs it had, put back once it has opened; until then
+            // the tabs emptied here are not saved.
+            let kept_tabs = info.state["editor"].clone();
+            wb.inner.tabs_restored.set(false);
             batch(|| {
                 wb.asking_trust.set(!info.trusted);
                 wb.trust_error.set(None);
@@ -745,8 +866,13 @@ impl Workbench {
             wb.bottom.opened(&wb);
             // An explored table or a guided analysis has a Guide.
             wb.quick_opened();
+            // Reconnect puts back the document it had; otherwise the
+            // tabs saved in the project's state come back.
             if let Some(file) = reopen {
+                wb.inner.tabs_restored.set(true);
                 wb.open_file(file);
+            } else {
+                wb.restore_tabs(&kept_tabs);
             }
         });
     }
@@ -2605,9 +2731,76 @@ pub fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+/// The editor's tabs as kept in a project's state (`state["editor"]`):
+/// each one's path in the project, in their order, and the one shown.
+pub(crate) fn editor_state(tabs: &[String], shown: Option<&str>) -> Value {
+    serde_json::json!({ "tabs": tabs, "shown": shown })
+}
+
+/// The tabs and the one shown, from [`editor_state`]'s value; nothing from
+/// anything else.
+pub(crate) fn saved_tabs(editor: &Value) -> (Vec<String>, Option<String>) {
+    let tabs: Vec<String> = editor["tabs"]
+        .as_array()
+        .map(|all| {
+            let mut tabs: Vec<String> = Vec::new();
+            for t in all.iter().filter_map(Value::as_str) {
+                if !t.is_empty() && !t.starts_with('/') && !tabs.iter().any(|x| x == t) {
+                    tabs.push(t.to_string());
+                }
+            }
+            tabs
+        })
+        .unwrap_or_default();
+    let shown = editor["shown"]
+        .as_str()
+        .filter(|s| tabs.iter().any(|t| t == s))
+        .map(str::to_string);
+    (tabs, shown)
+}
+
+/// Whether a tab comes back by itself as its project opens: not a table
+/// (it asks how to open), a web page (it opens in the Viewer) nor a file
+/// another app opens.
+pub(crate) fn restorable(rel: &str) -> bool {
+    notebook::format_of(rel) != Some(notebook::Format::Delimited)
+        && !crate::panes::viewer::is_html(rel)
+        && (crate::media::is_media(rel) || !notebook::is_binary(rel))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_tabs_kept_come_back_in_order_with_the_one_shown() {
+        let tabs: Vec<String> = ["analysis.R", "notes/readme.md", "plot.png"]
+            .map(String::from)
+            .to_vec();
+        let kept = editor_state(&tabs, Some("notes/readme.md"));
+        assert_eq!(
+            saved_tabs(&kept),
+            (tabs.clone(), Some("notes/readme.md".to_string()))
+        );
+        // Nothing shown, nothing kept, or something else entirely.
+        assert_eq!(saved_tabs(&editor_state(&tabs, None)).1, None);
+        assert_eq!(saved_tabs(&Value::Null), (Vec::new(), None));
+        // An older state's absolute paths and repeats are left out, and a
+        // shown one not among the tabs isn't shown.
+        let odd = serde_json::json!({"tabs": ["/w/a/x.qmd", "a.R", "a.R"], "shown": "b.R"});
+        assert_eq!(saved_tabs(&odd), (vec!["a.R".to_string()], None));
+    }
+
+    #[test]
+    fn tables_web_pages_and_other_apps_files_dont_come_back_by_themselves() {
+        assert!(restorable("analysis.R"));
+        assert!(restorable("report.qmd"));
+        assert!(restorable("figures/plot.png"));
+        assert!(!restorable("data/counts.csv"));
+        assert!(!restorable("data/counts.tsv"));
+        assert!(!restorable("report.html"));
+        assert!(!restorable("slides.pptx"));
+    }
 
     fn entry(name: &str, dir: bool) -> DirEntry {
         DirEntry {
