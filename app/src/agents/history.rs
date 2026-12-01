@@ -310,7 +310,10 @@ mod tests {
 
     #[test]
     fn waiting_conversations_come_first_then_today_then_earlier() {
-        let now = Local::now().timestamp_millis();
+        let now = Local
+            .with_ymd_and_hms(2026, 11, 26, 15, 0, 0)
+            .unwrap()
+            .timestamp_millis();
         let asks = vec![
             json!({"turn": "t", "kind": "prompt", "text": "Install it", "at_ms": 1}),
             json!({"turn": "t", "kind": "step", "id": "s", "tool": "Bash", "input": {"command": "x"}, "at_ms": 2}),
@@ -355,6 +358,25 @@ mod tests {
         );
         assert_eq!(groups[1].1[0].about, "analysis.qmd");
         assert_eq!(groups[2].1[1].about, "Console");
+    }
+
+    #[test]
+    fn a_recent_conversation_moves_to_earlier_at_midnight() {
+        let after_midnight = Local
+            .with_ymd_and_hms(2026, 11, 26, 0, 5, 0)
+            .unwrap()
+            .timestamp_millis();
+        let before_midnight = after_midnight - 10 * 60_000;
+        let all = [summary(
+            "a",
+            after_midnight - 14 * 60_000,
+            false,
+            None,
+            vec![],
+        )];
+
+        assert_eq!(groups(&all, "", before_midnight)[0].0, Group::Today);
+        assert_eq!(groups(&all, "", after_midnight)[0].0, Group::Earlier);
     }
 
     #[test]
