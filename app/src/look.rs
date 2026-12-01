@@ -752,12 +752,15 @@ const WALL_A: f32 = 166.0 / 255.0;
 /// The Settings window's sidebar's alpha over the wall with Glass on, at
 /// Finder's See-through.
 const GLASS_A: f32 = 0.62;
-/// Both at the most see-through. With two walls under the side columns
-/// (the shell's and the project's), and the Settings sidebar over one
-/// wall, a third of each lets about half of the blur through: more than
-/// Finder's sidebar, with text still readable over a busy desktop.
-const WALL_CLEAR: f32 = 0.30;
-const GLASS_CLEAR: f32 = 0.30;
+/// Both at the most see-through, where the sidebar material is gone: two
+/// walls under the side columns (the shell's and the project's), and the
+/// Settings sidebar over one wall, at half each leave a quarter of the
+/// untinted blur showing, its colours stronger than through Finder's
+/// sidebar. It stops there: muted text keeps about 2.5:1 over a black
+/// desktop in Light and 2.9:1 over a white one in Dark (Finder's sidebar
+/// about 3:1); at a third each it fell to 1.3:1 (2026-12-01).
+const WALL_CLEAR: f32 = 0.5;
+const GLASS_CLEAR: f32 = 0.5;
 
 /// What General's See-through does to Sandhill's glass at one level (0 to
 /// 100; Juanjose, 2026-12-01: "Yes, I'd like to have it"). Finder's

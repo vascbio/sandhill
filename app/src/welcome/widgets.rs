@@ -182,7 +182,14 @@ pub fn slider(
         .default_value(nsh_base::SliderValue::Single(f64::from(value)))
         .disabled(!usable)
         .accessibility_label(label.to_string())
-        .track_style(|s| s.w(px(SLIDER_W)).h(px(SLIDER_H)).justify_center())
+        // The rail half a thumb inside the track, so the thumb at either
+        // end stays clear of the end's name.
+        .track_style(|s| {
+            s.w(px(SLIDER_W))
+                .h(px(SLIDER_H))
+                .px(px(SLIDER_THUMB / 2.0))
+                .justify_center()
+        })
         .indicator_style(move |s| s.h(px(SLIDER_RAIL)).rounded_full().bg(rail))
         .range_style(move |s| s.rounded_full().bg(p.accent))
         .thumb_style(move |s| look::raise(s.size(px(SLIDER_THUMB)).rounded_full().bg(thumb)))
@@ -193,7 +200,9 @@ pub fn slider(
         .map(|m| {
             view()
                 .absolute()
-                .left(px(SLIDER_W * (m - low) / (high - low) - 0.5))
+                .left(px(SLIDER_THUMB / 2.0
+                    + (SLIDER_W - SLIDER_THUMB) * (m - low) / (high - low)
+                    - 0.5))
                 .top(px((SLIDER_H + SLIDER_RAIL) / 2.0 + 2.0))
                 .w(px(1.0))
                 .h(px(4.0))

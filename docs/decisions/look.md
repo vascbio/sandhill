@@ -73,10 +73,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   at the end, the window looks as with Glass off. Toward Clear, the
   sidebar material fades and the window's own colour thins, so
   Sandhill's glass under it (the Mac's blur with its tint taken out,
-  `glass.rs`) shows more; at the end about half of the blur shows
-  through, more than Finder's, and it stops there so text stays readable
-  over a busy desktop. The blur's strength stays the Mac's: no private
-  AppKit calls. It applies wherever Sandhill's glass shows: the main
+  `glass.rs`) shows more; at the end the material is gone and the
+  window's colour covers three quarters of that blur, so the colours
+  behind show more strongly than through Finder's sidebar. It stops
+  there: further, the muted text no longer read over a black desktop in
+  Light or a white one in Dark (1.3:1 at a third; about 2.5:1 at the
+  end, Finder's sidebar about 3:1). The blur's strength stays the Mac's:
+  no private AppKit calls. Above the default a window behind others
+  shows the glass too, where Finder's sidebar turns opaque grey. It applies wherever Sandhill's glass shows: the main
   window's side columns and title bar and the Settings window's sidebar;
   the middle column stays solid, and popups and cards keep their own
   surfaces. It changes as the slider moves, follows Light and Dark, and is
