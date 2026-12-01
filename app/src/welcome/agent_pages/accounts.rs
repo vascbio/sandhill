@@ -9,10 +9,7 @@ use crate::{
     agents::{self, AgentTerminal},
     icons::agent as agent_mark,
     look, settings,
-    welcome::{
-        Welcome,
-        widgets::{self, wp},
-    },
+    welcome::widgets::{self, wp},
 };
 
 #[derive(Clone, PartialEq)]
@@ -25,7 +22,7 @@ pub(crate) struct Login {
     ended: Signal<Option<bool>>,
 }
 
-pub(crate) fn login_event(w: &Welcome, host: &str, event: &TerminalEvent) {
+pub(crate) fn login_event(w: &crate::devices::Devices, host: &str, event: &TerminalEvent) {
     let Some(login) = w
         .agent_login
         .get_untracked()
@@ -54,7 +51,7 @@ pub(crate) fn login_event(w: &Welcome, host: &str, event: &TerminalEvent) {
     }
 }
 
-fn refresh_open_projects(w: &Welcome, host: &str) {
+fn refresh_open_projects(w: &crate::devices::Devices, host: &str) {
     for (wb, device, _) in w.projects_open() {
         if device == host {
             wb.agents.catalogue(&wb);

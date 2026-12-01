@@ -618,20 +618,6 @@ fn device_daemon(w: &Welcome, host: &str) -> Option<Rc<Daemon>> {
     })
 }
 
-impl Welcome {
-    /// After a device's work was stopped: Welcome shows it stopped, and
-    /// doesn't reconnect by itself.
-    pub fn forget_host(&self, host: &str) {
-        self.inner.daemons.borrow_mut().remove(host);
-        let link = if prefs::server_uninstalled(host) {
-            Link::Disconnected
-        } else {
-            Link::Failed("Stopped. Use Connect to start again.".into())
-        };
-        self.set_machine(host, link);
-    }
-}
-
 pub fn resources_stopped(value: &Value) -> bool {
     value["stopped"].as_bool() == Some(true)
         && value["remaining"].as_array().is_some_and(Vec::is_empty)

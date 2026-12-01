@@ -139,22 +139,23 @@ fn open_workbenches() -> Vec<Workbench> {
     })
 }
 
-/// Every connected device, Welcome's and the main window's, once each.
+/// Every connected device, the app's list's links (`crate::devices`) and
+/// the main window's, once each.
 fn connected() -> Vec<(String, Rc<Daemon>)> {
-    let mut out: Vec<(String, Rc<Daemon>)> = Vec::new();
-    let mut add = |host: String, daemon: Rc<Daemon>| {
+    let projects = open_workbenches()
+        .into_iter()
+        .filter_map(|wb| wb.daemon().map(|daemon| (wb.host.clone(), daemon)))
+        .collect();
+    every_device(crate::devices::devices().connected_daemons(), projects)
+}
+
+/// The list's links, then the projects' for devices the list has none
+/// to: each device once, by the first link found for it.
+pub fn every_device<T>(list: Vec<(String, T)>, projects: Vec<(String, T)>) -> Vec<(String, T)> {
+    let mut out: Vec<(String, T)> = Vec::new();
+    for (host, link) in list.into_iter().chain(projects) {
         if !out.iter().any(|(h, _)| *h == host) {
-            out.push((host, daemon));
-        }
-    };
-    if let Some(w) = welcome::Welcome::current() {
-        for (host, daemon) in w.connected_daemons() {
-            add(host, daemon);
-        }
-    }
-    for wb in open_workbenches() {
-        if let Some(daemon) = wb.daemon() {
-            add(wb.host.clone(), daemon);
+            out.push((host, link));
         }
     }
     out
@@ -233,8 +234,8 @@ pub fn answer(answer: Answer) {
     }
     if matches!(answer, Answer::Stop | Answer::Force)
         && let Some(host) = s.targets.get_untracked().into_iter().find(|h| {
-            welcome::Welcome::current()
-                .and_then(|w| w.machine(h))
+            crate::devices::devices()
+                .machine(h)
                 .is_some_and(|m| m.link == welcome::Link::Connecting)
         })
     {
@@ -485,7 +486,33 @@ fn card_view(s: &State) -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Phase, device_list, key_answer};
+    use super::{Answer, Phase, device_list, every_device, key_answer};
+
+    #[test]
+    fn the_question_finds_every_connected_device_once() {
+        // The list of devices links This Mac and lab; a project in the main
+        // window is on lab too (its own link), another on cluster, which
+        // the list hasn't linked (Connect automatically off).
+        let list = vec![("local".to_string(), "list"), ("lab".to_string(), "list")];
+        let projects = vec![
+            ("lab".to_string(), "project"),
+            ("cluster".to_string(), "project"),
+            ("cluster".to_string(), "project 2"),
+        ];
+        assert_eq!(
+            every_device(list, projects),
+            [
+                ("local".to_string(), "list"),
+                ("lab".to_string(), "list"),
+                ("cluster".to_string(), "project"),
+            ]
+        );
+        // With Welcome never opened, only the projects' links.
+        assert_eq!(
+            every_device(Vec::new(), vec![("lab".to_string(), 1)]),
+            [("lab".to_string(), 1)]
+        );
+    }
 
     #[test]
     fn default_and_dismiss_keys_never_stop_background_services() {

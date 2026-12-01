@@ -17,7 +17,7 @@ use crate::{
     },
 };
 
-pub(super) use accounts::{Login, login_event};
+pub(crate) use accounts::{Login, login_event};
 
 #[derive(Clone)]
 struct Device {

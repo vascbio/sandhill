@@ -1,7 +1,10 @@
 //! Welcome: a glass device sidebar and a solid, settings-style page column,
 //! ported during phase 5 of
-//! `docs/design/done/nsh-rewrite-plan.md`. Disconnecting only releases
-//! Welcome's own link, never work on a device.
+//! `docs/design/done/nsh-rewrite-plan.md`. Its device links, what each
+//! device lists and the long work its pages start are the app's list of
+//! devices' (`crate::devices`, stage 1 of
+//! `docs/design/welcome-to-main-window-plan.md`); Welcome is a view over
+//! it. Disconnecting only releases that link, never work on a device.
 //!
 //! Welcome is its own window (`docs/decisions/window.md`): the one the app
 //! starts on, 1036 wide and half the display high, never smaller than
@@ -12,11 +15,11 @@
 //! The guided-work pages (Start an Analysis, Explore a Table, R and Python)
 //! are phase 6's; Start an Analysis is `start_analysis`.
 
-mod agent_pages;
+pub(crate) mod agent_pages;
 pub mod checks;
 mod devices;
 pub mod folder_dialog;
-mod footprint;
+pub(crate) mod footprint;
 mod footprint_reads;
 mod general;
 pub mod install_confirm;
@@ -26,7 +29,7 @@ pub use crate::settings as prefs;
 pub mod project_settings;
 pub(crate) mod projects;
 pub mod ready;
-mod resources;
+pub(crate) mod resources;
 pub mod start_analysis;
 mod trusted;
 pub mod widgets;
@@ -40,11 +43,9 @@ use nsh_core::element::desktop::{self, WindowRef};
 use nsh_core::prelude::*;
 
 use crate::welcome::widgets::Tip as _;
-use sandhill_proto::{
-    Call, PingReply, ProjectInfo, SessionInfo, SessionStatus, TerminalInfo, TrustedFolder,
-};
+use sandhill_proto::{Call, ProjectInfo, SessionInfo, SessionStatus, TerminalInfo, TrustedFolder};
 
-use crate::daemon::Daemon;
+pub use crate::devices::{Devices, Link, Machine};
 use crate::icons::icon;
 use crate::look;
 use crate::workbench::Workbench;
@@ -110,44 +111,6 @@ impl Page {
     }
 }
 
-/// A device's link from Welcome.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Link {
-    Disconnected,
-    Connecting,
-    Failed(String),
-    Ready,
-}
-
-/// A device's connection (kept while Welcome is open), its recent
-/// projects, running kernels and conversations.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Machine {
-    pub link: Link,
-    pub attempt: u64,
-    pub home: Option<String>,
-    pub recent: Option<Result<Vec<ProjectInfo>, String>>,
-    pub sessions: Vec<SessionInfo>,
-    pub terminals: Vec<TerminalInfo>,
-}
-
-impl Machine {
-    fn new(link: Link, attempt: u64) -> Self {
-        Machine {
-            link,
-            attempt,
-            home: None,
-            recent: None,
-            sessions: Vec::new(),
-            terminals: Vec::new(),
-        }
-    }
-
-    pub fn ready(&self) -> bool {
-        self.link == Link::Ready
-    }
-}
-
 /// A dialog over Welcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
@@ -175,19 +138,20 @@ pub enum Menu {
     },
 }
 
-/// Welcome's state. Cheap to copy: signals are handles and the rest is
-/// shared.
+/// Welcome's own state: a view over the app's list of devices
+/// ([`crate::devices`]), which it reads through (`Deref`). Its page, the
+/// device chosen in it, its dialogs, menus and problems are its own; links,
+/// what each device lists, pins and long work are the list's. Cheap to
+/// copy: signals are handles and the rest is shared.
 #[derive(Clone)]
 pub struct Welcome {
-    pub servers: Signal<Vec<String>>,
-    pub auto_connect: Signal<BTreeMap<String, bool>>,
-    pub pinned: Signal<prefs::ProjectPins>,
+    /// The app's list of devices.
+    pub devices: Devices,
     /// The device chosen in Welcome: its row, and the device every page
     /// about one device shows (Agents and its tabs, R and Python, Sandhill's
     /// Files), with the same device tabs on each (Juanjose, 2026-11-27).
     pub selected_host: Signal<String>,
     pub page: Signal<Page>,
-    pub machines: Signal<HashMap<String, Machine>>,
     pub dialog: Signal<Option<Dialog>>,
     pub menu: Signal<Option<Menu>>,
     /// A project folder being deleted, asked in its row: host and folder.
@@ -197,13 +161,6 @@ pub struct Welcome {
     /// Settings → Trusted Folders: each connected device's list, or why it
     /// could not be read.
     pub trusted: Signal<HashMap<String, Result<Vec<TrustedFolder>, String>>>,
-    /// Bumped when a name, icon or setting changes, so what shows it draws
-    /// again.
-    pub tick: Signal<u64>,
-    /// Recent's words for a full pipeline, by device and project, and when
-    /// each was last asked for.
-    pub pipeline_words: Signal<HashMap<String, (String, bool)>>,
-    pipeline_asked: Rc<std::cell::RefCell<HashMap<String, std::time::Instant>>>,
     /// The Connect to Server field, its problem, and the server being
     /// connected.
     pub server_text: Signal<String>,
@@ -211,28 +168,23 @@ pub struct Welcome {
     pub connecting_server: Signal<Option<String>>,
     /// The rename field.
     pub rename_text: Signal<String>,
-    /// The project windows open now (host, folder), as they report it.
-    pub open: Signal<Vec<(String, String)>>,
     /// Server folder dialog, when one is open.
     pub folder: Signal<Option<folder_dialog::FolderDialog>>,
-    pub resources: resources::Resources,
-    pub footprint: footprint::FootprintPage,
     pub general: general::GeneralState,
-    /// Start → R and Python.
-    pub ready: ready::Ready,
-    /// Start an Analysis → A study in GEO.
-    pub geo: start_analysis::geo::Geo,
-    pub(crate) agent_login: Signal<Option<agent_pages::Login>>,
-    /// Start an Analysis → Explore a Table (`crate::quick::welcome`).
-    pub explore: crate::quick::welcome::ExploreState,
     pub content_scroll: ElementRef,
     inner: Rc<Inner>,
 }
 
+impl std::ops::Deref for Welcome {
+    type Target = Devices;
+
+    fn deref(&self) -> &Devices {
+        &self.devices
+    }
+}
+
 struct Inner {
     owner: Owner,
-    daemons: RefCell<HashMap<String, (u64, Rc<Daemon>)>>,
-    attempt: Cell<u64>,
     server_attempt: Cell<u64>,
     problem_generation: Cell<u64>,
     /// The user picked a page, so Welcome no longer moves by itself.
@@ -244,47 +196,33 @@ thread_local! {
     /// The page Welcome's window opens on, and the device it is about,
     /// when a link asks for one before the window is open.
     static OPEN_PAGE: RefCell<Option<(Page, Option<String>)>> = const { RefCell::new(None) };
-    /// The Welcome window, and its state while it is built.
+    /// The Welcome window, and its state while it is open.
     static WINDOW: RefCell<Option<(WindowRef, Welcome)>> = const { RefCell::new(None) };
-    /// Every project window's workbench, as it opened.
-    static PROJECTS: RefCell<Vec<Workbench>> = const { RefCell::new(Vec::new()) };
+    /// Welcome's state, made the first time its window opens and kept, as
+    /// the list of devices is, should the window open again.
+    static STATE: std::cell::OnceCell<Welcome> = const { std::cell::OnceCell::new() };
 }
 
 impl Welcome {
-    fn new() -> Self {
+    fn new(devices: Devices) -> Self {
         Welcome {
-            servers: signal(prefs::servers()),
-            auto_connect: signal(prefs::server_auto_connect()),
-            pinned: signal(prefs::pinned_projects()),
+            devices,
             selected_host: signal(sandhill_link::LOCAL.to_string()),
             page: signal(Page::Projects),
-            machines: signal(HashMap::new()),
             dialog: signal(None),
             menu: signal(None),
             deleting: signal(None),
             problem: signal(None),
             trusted: signal(HashMap::new()),
-            tick: signal(0),
-            pipeline_words: signal(HashMap::new()),
-            pipeline_asked: Rc::default(),
             server_text: signal(String::new()),
             server_problem: signal(None),
             connecting_server: signal(None),
             rename_text: signal(String::new()),
-            open: signal(open_projects()),
             folder: signal(None),
-            resources: resources::Resources::new(),
-            footprint: footprint::FootprintPage::new(),
             general: general::GeneralState::new(),
-            ready: ready::Ready::new(),
-            geo: start_analysis::geo::Geo::new(),
-            agent_login: signal(None),
-            explore: crate::quick::welcome::ExploreState::new(),
             content_scroll: element_ref(),
             inner: Rc::new(Inner {
                 owner: Owner::current(),
-                daemons: RefCell::default(),
-                attempt: Cell::default(),
                 server_attempt: Cell::default(),
                 problem_generation: Cell::default(),
                 page_chosen: Cell::default(),
@@ -293,8 +231,18 @@ impl Welcome {
         }
     }
 
-    /// Runs work for the lifetime of Welcome, including after a row or
-    /// menu that started it has been redrawn.
+    /// Welcome's state, made once under an owner of its own: work a page
+    /// started (and the signals it reports to) outlasts the window, should
+    /// it close.
+    fn shared() -> Welcome {
+        STATE.with(|s| {
+            s.get_or_init(|| Owner::detached().run(|| Welcome::new(crate::devices::devices())))
+                .clone()
+        })
+    }
+
+    /// Runs work for the lifetime of Welcome's state, including after a
+    /// row or menu that started it has been redrawn.
     fn task(&self, future: impl std::future::Future<Output = ()> + 'static) {
         self.inner.owner.run(|| spawn(future));
     }
@@ -304,61 +252,11 @@ impl Welcome {
         WINDOW.with(|w| w.borrow().as_ref().map(|(_, s)| s.clone()))
     }
 
-    pub fn bump(&self) {
-        self.tick.update(|t| *t += 1);
-    }
-
-    /// This Mac first, then saved servers alphabetically.
-    pub fn hosts(&self) -> Vec<String> {
-        ordered_hosts(&self.servers.get())
-    }
-
-    pub fn hosts_untracked(&self) -> Vec<String> {
-        ordered_hosts(&self.servers.get_untracked())
-    }
-
-    /// Only live device connections.
-    pub fn connected_daemons(&self) -> Vec<(String, Rc<Daemon>)> {
-        let ready: Vec<String> = self.machines.with_untracked(|m| {
-            m.iter()
-                .filter(|(_, m)| m.ready())
-                .map(|(h, _)| h.clone())
-                .collect()
-        });
-        ready
-            .into_iter()
-            .filter_map(|h| self.daemon(&h).map(|d| (h, d)))
-            .collect()
-    }
-
-    pub fn daemon(&self, host: &str) -> Option<Rc<Daemon>> {
-        let attempt = self
-            .machines
-            .with_untracked(|m| m.get(host).filter(|m| m.ready()).map(|m| m.attempt))?;
-        self.inner
-            .daemons
-            .borrow()
-            .get(host)
-            .filter(|(a, _)| *a == attempt)
-            .map(|(_, d)| d.clone())
-    }
-
-    fn next_attempt(&self) -> u64 {
-        let n = self.inner.attempt.get() + 1;
-        self.inner.attempt.set(n);
-        n
-    }
-
-    fn set_machine(&self, host: &str, link: Link) -> u64 {
-        let attempt = self.next_attempt();
-        self.machines.update(|m| {
-            m.insert(host.to_string(), Machine::new(link, attempt));
-        });
-        attempt
-    }
-
-    pub fn machine(&self, host: &str) -> Option<Machine> {
-        self.machines.with(|m| m.get(host).cloned())
+    /// Where work this page started says a problem: here, while it is
+    /// still the same visit.
+    pub fn reporter(&self) -> crate::devices::Report {
+        let (w, generation) = (self.clone(), self.problem_generation());
+        Rc::new(move |message| w.report(generation, message))
     }
 
     // ---- Problems ------------------------------------------------------
@@ -452,70 +350,6 @@ impl Welcome {
         self.show_page_on(Page::Device, host);
     }
 
-    /// Reads each connected device's projects and kernels again.
-    pub fn refresh(&self) {
-        let hosts: Vec<String> = self
-            .machines
-            .with_untracked(|m| m.keys().cloned().collect());
-        for host in hosts {
-            self.fetch(host);
-        }
-    }
-
-    /// Reads a connected device's home, recent projects, kernels and
-    /// conversations.
-    pub fn fetch(&self, host: String) {
-        let Some(daemon) = self.daemon(&host) else {
-            return;
-        };
-        let Some(attempt) = self.machine_attempt(&host) else {
-            return;
-        };
-        let ping = daemon.call::<PingReply>(Call::Ping);
-        let recent = daemon.call::<Vec<ProjectInfo>>(Call::ListRecentProjects);
-        let sessions = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
-        let terminals = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
-        let w = self.clone();
-        // Welcome's owner: a sidebar row asks as the page changes, which
-        // draws the row again (`crate::tasks`).
-        self.task(async move {
-            let (ping, recent, sessions, terminals) =
-                (ping.await, recent.await, sessions.await, terminals.await);
-            let nothing_recent = host == sandhill_link::LOCAL
-                && prefs::quick_sessions().is_empty()
-                && recent.as_ref().is_ok_and(|list| list.is_empty());
-            let mut current = false;
-            w.machines.update(|m| {
-                if let Some(machine) = m.get_mut(&host)
-                    && machine.attempt == attempt
-                    && machine.ready()
-                {
-                    current = true;
-                    if let Ok(ping) = ping {
-                        machine.home = Some(ping.home);
-                    }
-                    machine.recent = Some(recent.map_err(|err| format!("{err:#}")));
-                    machine.sessions = sessions.unwrap_or_default();
-                    machine.terminals = terminals.unwrap_or_default();
-                }
-            });
-            // With nothing recent on this Mac, Welcome opens on Start an
-            // Analysis (Juanjose, 2026-11-21).
-            if current
-                && nothing_recent
-                && !w.inner.page_chosen.get()
-                && w.page.get_untracked() == Page::Projects
-            {
-                w.page.set(Page::Analysis);
-            }
-        });
-    }
-
-    fn machine_attempt(&self, host: &str) -> Option<u64> {
-        self.machines
-            .with_untracked(|m| m.get(host).map(|m| m.attempt))
-    }
-
     /// Settings → Trusted Folders: reads every connected device's list.
     fn read_trusted(&self) {
         self.trusted.set(HashMap::new());
@@ -536,20 +370,6 @@ impl Welcome {
     }
 
     // ---- Projects ------------------------------------------------------
-
-    /// The projects open in project windows: (window's workbench, host,
-    /// folder).
-    pub fn projects_open(&self) -> Vec<(Workbench, String, String)> {
-        PROJECTS.with(|p| {
-            p.borrow()
-                .iter()
-                .filter_map(|wb| {
-                    wb.project_path()
-                        .map(|path| (wb.clone(), wb.host.clone(), path))
-                })
-                .collect()
-        })
-    }
 
     /// Opens folders as projects, each in a project window (`open_from_start`).
     pub fn open_projects_at(&self, host: String, paths: Vec<String>) {
@@ -690,21 +510,6 @@ impl Welcome {
             }),
         );
         self.folder.set(Some(dialog));
-    }
-
-    pub fn set_pin(&self, host: &str, path: &str, pinned: bool) {
-        self.pinned.update(|pins| {
-            let set = pins.entry(host.to_string()).or_default();
-            if pinned {
-                set.insert(path.to_string());
-            } else {
-                set.remove(path);
-            }
-            if set.is_empty() {
-                pins.remove(host);
-            }
-        });
-        prefs::save_pinned_projects(&self.pinned.get_untracked());
     }
 }
 
@@ -965,87 +770,6 @@ pub fn cell_reads_word(state: &sandhill_proto::ReadsRunState) -> Option<(String,
     }
 }
 
-impl Welcome {
-    pub fn recent_cell_reads(&self, host: &str, path: &str) -> Option<(String, bool)> {
-        let key = format!("reads\n{host}\n{path}");
-        let running = self.machines.with_untracked(|machines| {
-            machines.get(host).is_some_and(|machine| {
-                machine.terminals.iter().any(|job| {
-                    job.running
-                        && job.title == "Count the reads"
-                        && job.project.as_deref() == Some(path)
-                })
-            })
-        });
-        let prior = self.pipeline_words.with(|words| words.get(&key).cloned());
-        let was_running = prior
-            .as_ref()
-            .is_some_and(|(word, _)| word.starts_with("Counting:"));
-        let stale = self.pipeline_asked.borrow().get(&key).is_none_or(|at| {
-            (running || was_running) && at.elapsed() > std::time::Duration::from_secs(5)
-        });
-        if stale && let Some(daemon) = self.daemon(host) {
-            self.pipeline_asked
-                .borrow_mut()
-                .insert(key.clone(), std::time::Instant::now());
-            let call =
-                daemon.call::<sandhill_proto::ReadsRunState>(sandhill_proto::Call::ReadsState {
-                    project: path.to_owned(),
-                });
-            let words = self.pipeline_words;
-            crate::tasks::lasting(async move {
-                if let Ok(state) = call.await {
-                    words.update(|values| {
-                        if let Some(word) = cell_reads_word(&state) {
-                            values.insert(key, word);
-                        } else {
-                            values.remove(&key);
-                        }
-                    });
-                }
-            });
-        }
-        prior
-    }
-
-    /// Recent's words for a project's full pipeline, read once, and again
-    /// every 20 seconds while its job runs; the row draws again when they
-    /// come (a tracked read).
-    pub fn pipeline_line(&self, host: &str, path: &str, running: bool) -> Option<(String, bool)> {
-        let key = format!("{host}\n{path}");
-        let stale = self
-            .pipeline_asked
-            .borrow()
-            .get(&key)
-            .is_none_or(|at| running && at.elapsed() > std::time::Duration::from_secs(20));
-        if stale && let Some(daemon) = self.daemon(host) {
-            self.pipeline_asked
-                .borrow_mut()
-                .insert(key.clone(), std::time::Instant::now());
-            let call = daemon.call::<sandhill_proto::PipelineRunState>(
-                sandhill_proto::Call::PipelineState {
-                    project: path.to_string(),
-                },
-            );
-            let words = self.pipeline_words;
-            let key2 = key.clone();
-            crate::tasks::lasting(async move {
-                if let Ok(state) = call.await {
-                    words.update(|w| match pipeline_word(&state) {
-                        Some(word) => {
-                            w.insert(key2, word);
-                        }
-                        None => {
-                            w.remove(&key2);
-                        }
-                    });
-                }
-            });
-        }
-        self.pipeline_words.with(|w| w.get(&key).cloned())
-    }
-}
-
 /// What runs in each project folder: its live kernels and its running
 /// agents (not shells or jobs).
 pub fn project_work(
@@ -1108,42 +832,23 @@ pub fn opened_ago(ms: i64, now: chrono::DateTime<chrono::Local>) -> String {
 
 // ---- Windows -----------------------------------------------------------
 
-/// The project windows open now, by host and folder.
-fn open_projects() -> Vec<(String, String)> {
-    PROJECTS.with(|p| {
-        p.borrow()
-            .iter()
-            .filter_map(|wb| wb.project_path().map(|path| (wb.host.clone(), path)))
-            .collect()
-    })
-}
-
-fn projects_changed() {
-    if let Some(w) = Welcome::current() {
-        w.open.set(open_projects());
-    }
-}
-
-/// Called by each project window as it opens: Welcome lists its project
-/// as Open, and brings itself back when the last one closes.
+/// Called by each project window as it opens: the list of devices counts
+/// its project as Open, and Welcome comes back when the last one closes.
 pub fn project_window_opened(wb: &Workbench) {
-    PROJECTS.with(|p| p.borrow_mut().push(wb.clone()));
-    let project = wb.project;
-    effect(move || {
-        let _ = project.get();
-        untracked(projects_changed);
-    });
-    let gone = wb.clone();
-    cleanup(move || {
-        PROJECTS.with(|p| {
-            p.borrow_mut()
-                .retain(|w| !Rc::ptr_eq(&w.window, &gone.window))
-        });
-        projects_changed();
-        if PROJECTS.with(|p| p.borrow().is_empty()) {
-            show();
-        }
-    });
+    crate::devices::project_opened(wb, show);
+}
+
+/// A device's projects were read: with nothing recent on this Mac, Welcome
+/// opens on Start an Analysis (Juanjose, 2026-11-21), unless a page was
+/// chosen.
+pub(crate) fn fetched(nothing_recent: bool) {
+    if let Some(w) = Welcome::current()
+        && nothing_recent
+        && !w.inner.page_chosen.get()
+        && w.page.get_untracked() == Page::Projects
+    {
+        w.page.set(Page::Analysis);
+    }
 }
 
 /// Opens a project in the main window, or brings it forward; Welcome then
@@ -1263,7 +968,7 @@ pub fn opening_height() -> i32 {
 /// Closing Welcome (its red button, Close Window): with a project open it
 /// hides; with none, the app quits, asking first (`docs/decisions/window.md`).
 pub fn close_pressed() {
-    if PROJECTS.with(|p| p.borrow().is_empty()) {
+    if crate::devices::no_projects() {
         crate::quit::request();
     } else {
         hide();
@@ -1283,7 +988,7 @@ fn welcome_size() -> nsh_core::geometry::Size<Points> {
 /// Welcome's window: the app's first window, or one opened beside a
 /// project window.
 pub fn welcome_window() -> impl IntoElement {
-    let w = Welcome::new();
+    let w = Welcome::shared();
     provide_context(w.clone());
     let this_window = desktop::current_window();
     crate::screens::follow(&this_window);
@@ -1315,20 +1020,10 @@ pub fn welcome_window() -> impl IntoElement {
     // The first time Sandhill runs, where R and Python come from.
     ready::offer_first_setup(&w);
 
-    // Each device it should, connected as Welcome opens and as servers are
-    // added.
-    let connect = w.clone();
-    effect(move || {
-        let hosts = connect.hosts();
-        let auto = connect.auto_connect.get_untracked();
-        untracked(|| {
-            for host in hosts {
-                if auto_connect_host(&host, &auto) && !prefs::server_uninstalled(&host) {
-                    connect.connect_machine(&host, false);
-                }
-            }
-        });
-    });
+    // The list of devices connects each device it should, as Welcome first
+    // opens and as servers are added, and keeps its links after Welcome
+    // closes.
+    w.devices.start();
 
     let p = wp();
     // Glass as the project windows have it (`glass.rs`): the Mac's blur,
@@ -1950,6 +1645,62 @@ mod tests {
         assert_eq!(opened_ago(ms(11, 1, 23), now), "opened yesterday");
         assert_eq!(opened_ago(ms(10, 30, 23), now), "opened 3 days ago");
         assert!(opened_ago(ms(10, 12, 0), now).starts_with("opened Oct"));
+    }
+
+    /// A Welcome window over a list of devices of the test's own (no
+    /// settings read, nothing connected), closed for real while a link is
+    /// being made and work runs on the list (as an install, a stop or a
+    /// sign-in do). Then what is left.
+    #[component]
+    fn WelcomeCloses() -> impl IntoElement {
+        let devices = Owner::detached().run(|| {
+            Devices::with_settings(vec!["lab".into()], BTreeMap::new(), Default::default())
+        });
+        let (open, done, attempt) = (signal(true), signal(false), signal(None::<u64>));
+        let window = devices.clone();
+        let after = devices.clone();
+        spawn(async move {
+            timer(std::time::Duration::from_millis(50)).await;
+            open.set(false);
+        });
+        view()
+            .child(when(
+                move || open.get(),
+                move || {
+                    // Welcome's window: a view made in the window's owner.
+                    let w = Welcome::new(window.clone());
+                    attempt.set(Some(w.set_machine("lab", Link::Connecting)));
+                    w.devices.task(async move {
+                        timer(std::time::Duration::from_millis(300)).await;
+                        done.set(true);
+                    });
+                    text("Welcome open")
+                },
+            ))
+            .child(dynamic(move || {
+                let kept = after.machine("lab").is_some_and(|m| {
+                    Some(m.attempt) == attempt.get() && m.link == Link::Connecting
+                });
+                text(format!(
+                    "closed {} · work done {} · link kept {kept}",
+                    !open.get(),
+                    done.get()
+                ))
+            }))
+    }
+
+    #[test]
+    fn closing_welcome_keeps_the_lists_links_and_work() {
+        let mut config =
+            nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<WelcomeCloses>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = size(px(600.0), px(200.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for_within(
+            "text:closed true · work done true · link kept true",
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
     }
 
     #[test]

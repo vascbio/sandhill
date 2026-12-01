@@ -6,6 +6,7 @@ pub mod cells;
 pub mod checks;
 pub mod daemon;
 pub mod device_menu;
+pub mod devices;
 pub mod documents;
 pub mod editor;
 pub mod glass;

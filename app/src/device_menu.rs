@@ -590,14 +590,16 @@ fn watch(wb: &Workbench) {
 // ---- The connection's actions -------------------------------------------------
 
 /// Whether a device may be reached now: not while quitting, nor while
-/// Resources and Storage stops it.
+/// Resources and Storage stops it (the app's list of devices holds that
+/// guard, `crate::devices`).
 fn may_connect(host: &str) -> bool {
-    !crate::quit::quitting()
-        && crate::welcome::Welcome::current().is_none_or(|w| w.resources.allow(host))
+    !crate::quit::quitting() && crate::devices::devices().resources.allow(host)
 }
 
+/// A device not to be reached by itself: Sandhill was uninstalled from it,
+/// or Resources and Storage stopped it.
 fn blocked(host: &str) -> bool {
-    crate::welcome::Welcome::current().is_some_and(|w| w.resources.blocked(host))
+    crate::devices::devices().resources.blocked(host)
 }
 
 /// `then` once the open document is saved, when it has unsaved changes
