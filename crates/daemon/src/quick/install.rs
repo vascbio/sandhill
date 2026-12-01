@@ -353,6 +353,7 @@ pub(crate) enum Job {
     Packages(PackagePlan),
     Runtime(RuntimePlan),
     ReadsTools(sandhill_proto::ReadsToolsPlan),
+    Images(super::images::Work, PathBuf),
     ReadsReference(super::reads::reference::transfer::Download),
     ScsaDatabase(PathBuf),
     PathwayLibrary(PathBuf, ScPathwayLibrary),
@@ -407,6 +408,7 @@ pub(crate) fn launch(
         &job,
         Job::OwnSetup(_)
             | Job::ReadsTools(_)
+            | Job::Images(..)
             | Job::ReadsReference(_)
             | Job::RemoveOwn(..)
             | Job::Environment(_)
@@ -506,6 +508,9 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     if let Job::ReadsReference(reference) = &job {
         return super::reads::reference::transfer::fetch(record_path, reference);
     }
+    if let Job::Images(task, project) = &job {
+        return super::images::work(record_path, project, *task);
+    }
     let _lock = match record::lock(record_path, false) {
         Ok(lock) => lock,
         Err(_) => {
@@ -524,7 +529,7 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     match job {
         Job::Packages(plan) => super::package_plan::run(record_path, &plan),
         Job::Runtime(plan) => runtime_plan::run(record_path, &plan),
-        Job::ReadsTools(_) | Job::ReadsReference(_) => {
+        Job::ReadsTools(_) | Job::ReadsReference(_) | Job::Images(..) => {
             unreachable!("handled before taking the install-record lock")
         }
         Job::ScsaDatabase(project) => super::scsa::download(&project),

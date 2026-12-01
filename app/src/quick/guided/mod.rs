@@ -829,6 +829,7 @@ mod tests {
             kind: GuidedKind::BulkRnaseq,
             name: "Treated vs control".into(),
             inputs: Vec::new(),
+            imaging: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()
@@ -956,6 +957,7 @@ mod tests {
             kind: GuidedKind::BulkRnaseq,
             name: "Treated vs control".into(),
             inputs: Vec::new(),
+            imaging: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()
@@ -1070,6 +1072,7 @@ mod tests {
             kind: GuidedKind::BulkRnaseq,
             name: "Treated vs control".into(),
             inputs: Vec::new(),
+            imaging: None,
             geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()

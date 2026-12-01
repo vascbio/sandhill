@@ -174,6 +174,7 @@ fn analysis_with(compare: Option<GuidedStep>, organism: &str) -> GuidedAnalysis 
         language: GuidedLanguage::Python,
         name: "kang".into(),
         inputs: Vec::new(),
+        imaging: None,
         geo_symbol_package: None,
         steps,
         report_file: None,

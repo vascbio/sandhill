@@ -180,3 +180,12 @@ where an older plan differs, this wins.
   and a kept session hold links to them; a moved or deleted original is
   named in the Guide with Locate…, which takes only the same file (same
   SHA-256). Analyses made before keep their copies.
+
+- Immunofluorescence (Juanjose, 2026-12-01, questions 464, 471, 485, 486
+  and 491): sandhill-imaging is a dedicated environment made on request on
+  the device holding the images. Its install is recorded and offers Check
+  and Repair. Readers and quality checks run there. The connection carries
+  only display tiles and results for the image view. Project display copies
+  live inside the analysis, with their storage size and a confirmed Delete.
+  Originals remain linked on their device. Image jobs continue when the app
+  closes.

@@ -27,6 +27,8 @@ pub struct GuidedAnalysis {
     pub inputs: Vec<GuidedInput>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<GuidedReads>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imaging: Option<Box<crate::GuidedImaging>>,
     /// The Bioconductor package that supplied symbols for downloaded GEO
     /// counts, if used. A downloaded GEO annotation is recorded in `inputs`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -131,6 +133,7 @@ pub enum GuidedKind {
     BulkRnaseq,
     /// Bulk ATAC-seq from FASTQ on a connected server.
     BulkAtacseq,
+    Immunofluorescence,
     /// Single-cell RNA-seq with Seurat from Cell Ranger output (phase 3,
     /// Juanjose, 2026-11-21; `docs/design/guided-analysis-plan.md`, section 4).
     SingleCell,
@@ -275,6 +278,18 @@ impl GuidedKind {
                 GuidedStepId::Pathways,
                 GuidedStepId::Report,
             ],
+            Self::Immunofluorescence => &[
+                GuidedStepId::Images,
+                GuidedStepId::Channels,
+                GuidedStepId::Samples,
+                GuidedStepId::ImageQuality,
+                GuidedStepId::FindCells,
+                GuidedStepId::CheckCells,
+                GuidedStepId::PositiveCells,
+                GuidedStepId::PositiveAreas,
+                GuidedStepId::CompareGroups,
+                GuidedStepId::Report,
+            ],
             Self::BulkAtacseq => &[
                 GuidedStepId::Reads,
                 GuidedStepId::FindPeaks,
@@ -297,6 +312,7 @@ impl GuidedKind {
         match self {
             Self::BulkRnaseq => "Bulk RNA-seq",
             Self::BulkAtacseq => "Bulk ATAC-seq",
+            Self::Immunofluorescence => "Immunofluorescence images",
             Self::SingleCell => "Single-cell RNA-seq",
         }
     }
@@ -374,6 +390,7 @@ pub enum GuidedInputRole {
     SeriesMatrix,
     GeneAnnotation,
     Fastq,
+    MicroscopeImage,
     /// One sample's filtered Cell Ranger matrix (never its BAM or raw
     /// matrix).
     CellRanger,
@@ -420,6 +437,9 @@ impl GuidedMissingInput {
             GuidedInputRole::GeneAnnotation => {
                 format!("The gene annotation isn't at {source} any more.")
             }
+            GuidedInputRole::MicroscopeImage => {
+                format!("The image file isn't at {source} any more.")
+            }
             GuidedInputRole::Fastq => format!("The read file isn't at {source} any more."),
             GuidedInputRole::CellRanger => match &self.sample {
                 Some(sample) => format!("The matrix for {sample} isn't at {source} any more."),
@@ -436,6 +456,14 @@ pub enum GuidedStepId {
     CountReads,
     FindPeaks,
     ReadQuality,
+    Images,
+    Channels,
+    ImageQuality,
+    FindCells,
+    CheckCells,
+    PositiveCells,
+    PositiveAreas,
+    CompareGroups,
     /// Which samples belong to which group, and batches.
     Samples,
     /// Bulk: library sizes, count distribution, PCA and sample correlation;
@@ -469,6 +497,14 @@ impl GuidedStepId {
             Self::CountReads => "Count the reads",
             Self::FindPeaks => "Find the peaks",
             Self::ReadQuality => "Read quality",
+            Self::Images => "Your images",
+            Self::Channels => "Channels",
+            Self::ImageQuality => "Image quality",
+            Self::FindCells => "Find the cells",
+            Self::CheckCells => "Check the cells",
+            Self::PositiveCells => "Positive cells",
+            Self::PositiveAreas => "Positive areas",
+            Self::CompareGroups => "Compare groups",
             Self::Samples => "Your samples",
             Self::Quality => "Quality check",
             Self::Normalise => "Normalise",

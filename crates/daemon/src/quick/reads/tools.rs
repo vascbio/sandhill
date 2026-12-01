@@ -48,6 +48,7 @@ pub(in crate::quick) struct Spec {
     differs: &'static str,
     repair_step: &'static str,
     install_step: &'static str,
+    probe: Option<fn(&Path) -> bool>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +61,10 @@ struct Pins {
     download_bytes: u64,
     installed_bytes: u64,
     packages: Vec<String>,
+    #[serde(default)]
+    seconds: f64,
+    #[serde(default)]
+    estimated: bool,
 }
 
 static RNASEQ_PINS: LazyLock<Manifest> = LazyLock::new(|| {
@@ -86,6 +91,8 @@ static CELL_PINS: LazyLock<Manifest> = LazyLock::new(|| Manifest {
                     download_bytes: base.download_bytes + add.download_bytes,
                     installed_bytes: base.installed_bytes + add.installed_bytes,
                     packages: base.packages.iter().chain(&add.packages).cloned().collect(),
+                    seconds: 0.0,
+                    estimated: false,
                 },
             )
         })
@@ -121,6 +128,7 @@ pub(in crate::quick) static RNASEQ: Spec = Spec {
     differs: "The installed read-counting tools differ from the review.",
     repair_step: "Repair the dedicated read-counting tools",
     install_step: "Install the pinned tools and their dependencies",
+    probe: None,
 };
 
 pub(in crate::quick) static CELL: Spec = Spec {
@@ -183,10 +191,50 @@ pub(in crate::quick) static NEXTFLOW: Spec = Spec {
     differs: "The installed Nextflow and Java differ from the review.",
     repair_step: "Repair Nextflow and Java",
     install_step: "Install the pinned Nextflow, Java and their dependencies",
+    probe: None,
+};
+
+static IMAGING_PINS: LazyLock<Manifest> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../assets/quick/sandhill-imaging.json"))
+        .expect("the shipped microscope reader pins")
+});
+
+pub(in crate::quick) static IMAGING: Spec = Spec {
+    name: "sandhill-imaging",
+    directory: "imaging-tools",
+    manifest: &IMAGING_PINS,
+    addon: false,
+    requested: &[
+        ("Python", "python", "bin/python"),
+        ("NumPy", "numpy", "bin/python"),
+        ("SciPy", "scipy", "bin/python"),
+        ("tifffile", "tifffile", "bin/python"),
+        ("imagecodecs", "imagecodecs", "bin/python"),
+        ("czifile", "czifile", "bin/python"),
+        ("liffile", "liffile", "bin/python"),
+        ("nd2", "nd2", "bin/python"),
+        ("oirfile", "oirfile", "bin/python"),
+        ("Zarr", "zarr", "bin/python"),
+        ("Pillow", "pillow", "bin/python"),
+    ],
+    reason: "Read and check immunofluorescence images",
+    purpose: "Microscope image readers",
+    noun: "the microscope image readers",
+    unsupported: "The readers are offered on Apple silicon and Intel or AMD Linux.",
+    in_use: "A job is using or setting up the image readers.",
+    taken: "A different environment is using the sandhill-imaging folder.",
+    no_space_check: "Sandhill couldn't check free space for the image readers.",
+    setting_up: "Setting up sandhill-imaging.",
+    ready: "Ready to read microscope images.",
+    install_failed: "Micromamba couldn't install the image readers. Open the job log for details.",
+    differs: "The installed readers differ from the review or couldn't read a test image.",
+    repair_step: "Repair the microscope image readers",
+    install_step: "Install the pinned readers and their dependencies",
+    probe: Some(crate::quick::images::probe),
 };
 
 /// Every pinned environment, for Sandhill's Files and removal.
-pub(in crate::quick) static ALL: [&Spec; 2] = [&RNASEQ, &NEXTFLOW];
+pub(in crate::quick) static ALL: [&Spec; 3] = [&RNASEQ, &NEXTFLOW, &IMAGING];
 
 fn platform() -> &'static str {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
@@ -228,6 +276,24 @@ fn own_path(path: &Path) -> bool {
 }
 
 impl Spec {
+    pub(in crate::quick) fn measurements(&self) -> Option<(u64, u64, f64, bool)> {
+        self.pins().map(|pins| {
+            (
+                pins.download_bytes,
+                pins.installed_bytes,
+                pins.seconds,
+                pins.estimated,
+            )
+        })
+    }
+
+    pub(in crate::quick) fn _installed(&self, environment: &Path) -> bool {
+        self.pins().is_some_and(|pins| {
+            let prefix = self.prefix(environment);
+            self.owned_directory(environment) && self.check(&prefix, pins)
+        })
+    }
+
     fn pins(&self) -> Option<&'static Pins> {
         let manifest: &'static Manifest = self.manifest;
         manifest.platforms.get(platform())
@@ -356,6 +422,7 @@ impl Spec {
                 (!self.addon || RNASEQ.binaries(prefix))
                     && record::conda_builds(prefix).is_ok_and(|installed| installed == builds(pins))
             }
+            && self.probe.is_none_or(|probe| probe(prefix))
     }
 
     /// A pinned package's version, e.g. Salmon's or Nextflow's.
@@ -499,6 +566,17 @@ impl Spec {
             .filter(|_| plan.state == ReadsToolsState::NeedsRepair)
             .map(|pins| self.differences(path, pins))
             .unwrap_or_default();
+        let mut differences = differences;
+        if differences.is_empty()
+            && plan.state == ReadsToolsState::NeedsRepair
+            && self.probe.is_some()
+        {
+            differences.push(ReadsToolDifference {
+                name: "Reader check".into(),
+                expected: Some("The readers can import and read a TIFF.".into()),
+                installed: None,
+            });
+        }
         let pinned_packages = self
             .pins()
             .into_iter()

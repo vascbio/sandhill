@@ -40,6 +40,7 @@ mod connections;
 mod document_calls;
 mod file_history;
 mod help_calls;
+mod image_calls;
 mod install_calls;
 mod package_calls;
 mod package_scan;
@@ -107,6 +108,9 @@ pub struct Daemon {
     reads_gate: tokio::sync::Mutex<()>,
     pipeline_reviews: Mutex<HashMap<PathBuf, sandhill_proto::PipelinePlan>>,
     pipeline_deletes: Mutex<HashMap<PathBuf, sandhill_proto::PipelineDeletePlan>>,
+    imaging_tools_review: Mutex<Option<(String, sandhill_proto::ReadsToolsPlan)>>,
+    imaging_tools_gate: tokio::sync::Mutex<()>,
+    image_readers: tokio::sync::Semaphore,
     pipeline_tools_review: Mutex<Option<(String, sandhill_proto::ReadsToolsPlan)>>,
     pathway_download_reviews: Mutex<HashSet<(PathBuf, sandhill_proto::ScPathwayLibrary)>>,
     pub(crate) maintenance: AtomicBool,
@@ -190,6 +194,9 @@ impl Daemon {
             reads_gate: tokio::sync::Mutex::new(()),
             pipeline_reviews: Mutex::default(),
             pipeline_deletes: Mutex::default(),
+            imaging_tools_review: Mutex::default(),
+            imaging_tools_gate: tokio::sync::Mutex::default(),
+            image_readers: tokio::sync::Semaphore::new(4),
             pipeline_tools_review: Mutex::default(),
             pathway_download_reviews: Mutex::default(),
             next_connection: AtomicU64::new(1),
@@ -545,6 +552,23 @@ impl Daemon {
             }
             Call::PipelineWorkFolder => self.pipeline_work_folder().await?,
             Call::SetPipelineWorkFolder { folder } => self.set_pipeline_work_folder(folder).await?,
+            call @ (Call::PlanImagingTools
+            | Call::RunImagingTools { .. }
+            | Call::FindImages { .. }
+            | Call::CreateImaging { .. }
+            | Call::ReadImages { .. }
+            | Call::SaveImages { .. }
+            | Call::SaveImageChannels { .. }
+            | Call::ReadImageSampleSheet { .. }
+            | Call::SaveImageSamples { .. }
+            | Call::CheckImages { .. }
+            | Call::SaveImageQuality { .. }
+            | Call::SetImageExclusion { .. }
+            | Call::OpenImage { .. }
+            | Call::ReadImageTile { .. }
+            | Call::ReadImagePixel { .. }
+            | Call::ImageDisplayStorage { .. }
+            | Call::DeleteImageDisplays { .. }) => self.image_call(call).await?,
             Call::PlanPipelineTools => self.plan_pipeline_tools().await?,
             Call::RunPipelineTools { review } => self.run_pipeline_tools(review).await?,
             Call::PipelineStorage => self.pipeline_storage().await?,
@@ -684,7 +708,7 @@ impl Daemon {
                 file,
                 replacement,
             } => self.guided_locate(project, file, replacement).await?,
-            Call::GuidedSave { project, analysis } => self.guided_save(project, analysis).await?,
+            Call::GuidedSave { project, analysis } => self.guided_save(project, *analysis).await?,
             Call::GuidedReport { project, render } => self.guided_report(project, render).await?,
             Call::StartSession {
                 kernel,

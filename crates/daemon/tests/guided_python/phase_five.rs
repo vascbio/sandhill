@@ -54,7 +54,7 @@ impl TestDaemon {
         let _: Value = self
             .call(Call::GuidedSave {
                 project: project.into(),
-                analysis,
+                analysis: Box::new(analysis),
             })
             .await
             .unwrap();

@@ -161,8 +161,10 @@ impl Workbench {
         let Some(analysis) = self.guided_analysis() else {
             return;
         };
-        let saved =
-            daemon.call_in_order::<serde_json::Value>(Call::GuidedSave { project, analysis });
+        let saved = daemon.call_in_order::<serde_json::Value>(Call::GuidedSave {
+            project,
+            analysis: Box::new(analysis),
+        });
         let wb = self.clone();
         self.task(async move {
             if let Err(err) = saved.await {

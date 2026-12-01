@@ -1047,7 +1047,7 @@ async fn a_legacy_r_record_opens_and_can_start_again_without_moving_results() {
     let error = daemon
         .call::<()>(Call::GuidedSave {
             project: next.clone(),
-            analysis: changed,
+            analysis: Box::new(changed),
         })
         .await
         .unwrap_err();

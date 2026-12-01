@@ -73,7 +73,17 @@ impl Shown {
 /// What a step is for, on its line before it runs.
 fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
-        GuidedStepId::Reads | GuidedStepId::CountReads | GuidedStepId::FindPeaks => "",
+        GuidedStepId::Reads
+        | GuidedStepId::CountReads
+        | GuidedStepId::FindPeaks
+        | GuidedStepId::Images
+        | GuidedStepId::Channels
+        | GuidedStepId::ImageQuality
+        | GuidedStepId::FindCells
+        | GuidedStepId::CheckCells
+        | GuidedStepId::PositiveCells
+        | GuidedStepId::PositiveAreas
+        | GuidedStepId::CompareGroups => "",
         GuidedStepId::ReadQuality if single_cell => "how the cells were found",
         GuidedStepId::ReadQuality => reads::quality::PURPOSE,
         GuidedStepId::Samples if single_cell => "cells, genes and conditions",
@@ -98,7 +108,15 @@ pub(crate) fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
         | GuidedStepId::Reads
         | GuidedStepId::CountReads
         | GuidedStepId::FindPeaks
-        | GuidedStepId::ReadQuality => "",
+        | GuidedStepId::ReadQuality
+        | GuidedStepId::Images
+        | GuidedStepId::Channels
+        | GuidedStepId::ImageQuality
+        | GuidedStepId::FindCells
+        | GuidedStepId::CheckCells
+        | GuidedStepId::PositiveCells
+        | GuidedStepId::PositiveAreas
+        | GuidedStepId::CompareGroups => "",
         GuidedStepId::Samples if single_cell => {
             "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
         }
@@ -1855,7 +1873,15 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
         | Step::Reads
         | Step::CountReads
         | Step::FindPeaks
-        | Step::ReadQuality => (&[], &[]),
+        | Step::ReadQuality
+        | Step::Images
+        | Step::Channels
+        | Step::ImageQuality
+        | Step::FindCells
+        | Step::CheckCells
+        | Step::PositiveCells
+        | Step::PositiveAreas
+        | Step::CompareGroups => (&[], &[]),
     }
 }
 
@@ -2296,7 +2322,18 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
     }
     type Run = fn(&Workbench);
     let (label, run, invalid): (&str, Run, bool) = match step.id {
-        Step::Reads | Step::CountReads | Step::FindPeaks | Step::ReadQuality => return None,
+        Step::Reads
+        | Step::CountReads
+        | Step::FindPeaks
+        | Step::ReadQuality
+        | Step::Images
+        | Step::Channels
+        | Step::ImageQuality
+        | Step::FindCells
+        | Step::CheckCells
+        | Step::PositiveCells
+        | Step::PositiveAreas
+        | Step::CompareGroups => return None,
         // Python's runs: Run is off while Change… is open or a choice
         // doesn't read.
         Step::Quality if python => (

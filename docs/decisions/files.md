@@ -71,3 +71,13 @@ wins.
   follow renames. The defaults are 30 days, 100 versions per file, 2 MB
   per version and 500 MB on each computer. Identical text is stored once.
   Uninstall removes history only when asked to delete backend data.
+
+- Microscope files (Juanjose, 2026-12-01, questions 477, 490 and 491):
+  `.czi`, `.lif`, `.nd2`, `.oir`, OME-TIFF, ImageJ hyperstacks, and
+  12- or 16-bit or multi-channel TIFFs open read-only in the image view
+  without a kernel. If the readers are missing, the tab offers Make
+  sandhill-imaging… with its review. Plain pictures, including 8-bit colour
+  TIFFs, use the regular preview. For guided imaging the inputs are linked
+  on their device. Display copies are set aside when an original is present.
+  On their own they can be used for counts and areas (481). If a reader
+  cannot open a file, show the reason and how to export as OME-TIFF (482).

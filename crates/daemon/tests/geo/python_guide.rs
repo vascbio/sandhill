@@ -132,7 +132,7 @@ async fn step(
     let _: Value = client
         .call(Call::GuidedSave {
             project: project.into(),
-            analysis,
+            analysis: Box::new(analysis),
         })
         .await
         .unwrap();

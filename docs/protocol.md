@@ -1832,6 +1832,158 @@ checks, study notes, the TSV path, and two report paths. Fractions are
   `results/pipeline/bwa/merged_library/ataqv/narrow_peak/html/index.html`.
   Open the ataqv page with its relative assets in the same folder.
 
+### Immunofluorescence images
+
+The `immunofluorescence` Guide runs on the daemon that holds the images.
+Its step IDs, in order, are `images`, `channels`, `samples`, `image-quality`,
+`find-cells`, `check-cells`, `positive-cells`, `positive-areas`, `compare-groups`
+and `report`. The last six are names for later phases. Use `guided_read`
+for the current `GuidedAnalysis` and its `imaging` object on reopening or after
+a job. Image edits go through the calls below. A save takes the current
+`imaging.revision` and returns the updated `GuidedImaging` with its new
+revision. Reload after a stale-revision error.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `find_images` | `folder` | List of `{source, relative, format, bytes}`, from names and file sizes only |
+| `create_imaging` | `parent`, `name`, `folder` | Trusted project path with links in `data/` |
+| `plan_imaging_tools` | None | `ReadsToolsReview` plus `licences`, `measurement` and optional `scheduler` |
+| `run_imaging_tools` | `review` | `QuickInstalling` |
+| `read_images` | `project`, optional `allow_scheduler_node` (default false) | `QuickInstalling` for the reader job |
+| `save_images` | `project`, `revision`, `assignments`, `projection`, `field_choice`, optional `manual_pixel_um` | `GuidedImaging` |
+| `save_image_channels` | `project`, `revision`, `markers` | `GuidedImaging` |
+| `read_image_sample_sheet` | `path`, optional `worksheet` for Excel | List of `ImageSample` rows from a table on this device |
+| `save_image_samples` | `project`, `revision`, `samples` | `GuidedImaging` |
+| `check_images` | `project`, optional `allow_scheduler_node` (default false) | `QuickInstalling` for Image quality |
+| `save_image_quality` | `project`, `revision`, `settings_confirmed`, `exclude_autofluorescence` | `GuidedImaging` |
+| `set_image_exclusion` | `project`, `revision`, `field`, `reason` (string to leave out, null to restore) | `GuidedImaging` |
+| `open_image` | `source` | `ImageOpen` |
+| `read_image_tile` | `source`, `layer`, `channel`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding}` |
+| `read_image_pixel` | `source`, `layer`, `x`, `y` | List of raw numbers, in the image view's channel order |
+| `image_display_storage` | `project` | `{bytes}` for the project's display cache |
+| `delete_image_displays` | `project` | `{bytes}` deleted from the cache after the user's confirmation |
+
+**The tools.** Show the review before the first read or for Check and Repair.
+`licences` maps pinned package names to their licence text identifiers.
+`measurement` is `{download_bytes, installed_bytes, seconds, estimated}`
+for this platform, or null on unsupported platforms. The download bytes in
+the installation plan include the package installer if needed. Check is
+another `plan_imaging_tools`. It compares the pinned builds and tries the
+readers on a small TIFF. A `not_installed` or `needs_repair` plan with no
+problems has a token. `run_imaging_tools` uses that token once and records
+the install as `sandhill-imaging` when it succeeds. Use the usual job and log
+calls to watch or stop it, then review again. Installing alone does not
+start a project read. Start `read_images` or call `open_image` again once
+the tools are ready. A non-null `scheduler` indicates a Linux node with
+scheduler commands. Ask whether the user is allowed to run there before
+sending `allow_scheduler_node: true` for a reader or quality job.
+
+**Your images.** `find_images` does not open readers or install tools. The
+Guide links the files from their original folders. `read_images` records
+SHA-256 values, the files and scenes that open, and reasons for setting
+others aside. The job log shows which files it is reading. Even if no
+fields open and the job fails, use `guided_read` to show the saved reasons
+and export instructions. The same project cannot run two image jobs at
+once. The jobs continue with the app closed. A job cannot publish over
+edits made while it ran.
+
+`imaging` holds `revision`, `sources`, `fields`, `aside`, `channel_map`,
+`samples`, `settings`, `ranges`, `table` and `quality`. Each `aside` entry
+has `file`, optional `field` ID, `reason` and optional `export` instructions.
+The field table is `table: {file, sha256}`, at `results/images/fields.tsv`.
+`fields` contain names, sample and role, format, byte count, width, height,
+slice and time-point counts, pixel sizes and stage coordinates in µm,
+`channels`, `planes`, `serial_settings`, `display_only`, `thumbnail`,
+`warnings`, `exclusion`, `sharpest`, `sum_first`, `sum_count` and field
+`ranges`. An absent acquisition setting is unknown. Each channel supplies
+name, dye, excitation and emission wavelengths in nm, suggested colour,
+significant `bit_depth` if known, `stored_bits` and acquisition `settings`.
+`planes` give the project-relative source file, zero-based series and channel,
+reader version and SHA-256. More than one source file in a field means its
+channels were joined by name. Input time series use time point zero.
+`display_only: true` allows counts and areas. Brightness measures need an
+original. `exclusion` contains a reason for an omitted field, including
+overlapping tiles set aside at import.
+
+An assignment is `{field, sample, role}`, where `role` is `sample`,
+`no_primary`, `isotype` or `single_stained`. Omitted assignments keep
+the guesses or the last saved choice. Send `projection` or `sharpest`
+as the projection choice. `sharpest` and `sum_first` in a field start at
+zero. The sum is over `sum_count` slices from `sum_first`, centred as
+closely as possible on the sharpest slice and kept inside the stack. Single-plane fields keep their one slice.
+Thickness in µm is `(slices - 1) * z_step_um` when known. The `field_choice`
+values are `not_recorded`, `random_or_fixed`, `by_nuclei` and `by_staining`.
+If the files lack calibration, send `manual_pixel_um: [x, y]` once. The view
+uses it only for missing values. The field table records the effective
+calibration, and the record keeps the original unknowns and the manual
+entry.
+
+**Channels and samples.** Present one marker row for each channel of the
+first usable original sample field (the first usable field if only display
+copies are available). A marker is `{marker, use_as, colour, source_channels}`.
+The use is `nuclei`, `cell_edge`, `marker` or `not_used`. The optional colour
+overrides the suggestion. `source_channels` maps field IDs to zero-based
+source channel indices when the name or wavelength cannot match a channel.
+Put the same mapping on each field when the user applies it to several.
+The daemon does not allow a source channel to be used twice in a field.
+A different number of original sample channels is set aside in Your images.
+
+`imaging.samples` holds `unit` (`animal`, `person` or
+`independent_experiment`), optional `group_factor` and `batch_factor`,
+`rows`, `checks`, and `table`. Each row has `sample`, `fields`,
+`usable_fields`, `keep` and `factors` (column name to value). Controls are
+in the field table and do not get sample rows. Use the same rows for factor
+edits and sample-sheet results. The sheet's `Sample` column identifies the
+rows. The daemon recalculates field counts and design checks when saving.
+The sample table is `results/images/samples.tsv`.
+
+**Image view.** A `source` is `{"kind":"analysis","project":"…","field":"…"}`
+or `{"kind":"file","path":"…","series":0}`. Series are zero-based. The reply
+`kind` can be `plain_picture` (use the current preview), `needs_imaging`
+(offer Make sandhill-imaging), `unsupported` (show its `reason` and
+`export`), or `ready`. A ready reply has `fields`, `ranges`, `projection`,
+optional `group` and `tile_size` (256). For a project call, `fields` contains
+the selected field. For a standalone file, it contains readable series.
+Select another through a new source with its plane's `series`. Use the
+reply's channel order for requests. The fields also have their own `ranges`
+for Auto. Each range is `{low, high}` in raw units. Display brightness changes
+need no daemon call. Analysis ranges are shared across fields with the
+matched channels. Maximum projection percentiles use a full histogram for
+unsigned images up to 16 bits. Other ranges use a regular sample of the
+source pixels. A standalone file starts from the requested field's range.
+
+A `layer` is `{"kind":"finding"}` (maximum or selected sharpest),
+`{"kind":"brightness"}` (sum or selected sharpest) or
+`{"kind":"slice","z":0}` (original sample values). Tile x and y count tiles,
+not pixels. At level zero a tile is at full resolution. At other levels the
+sample spacing is `2^level` source pixels. Edge tiles may be smaller.
+Each tile has one channel of row-major little-endian 64-bit floats
+(`f64le`), with no display stretching. Fetch the signed `PageUrl` through
+the existing page server or tunnel. `read_image_pixel` takes full-resolution
+pixel coordinates for a precise point read. The original file stays on the
+daemon's device. Your images saves native-resolution channel projections under
+`results/images/displays` when there is room. The daemon builds zoom tiles
+as requested. Both can be regenerated from originals. Deleting them leaves
+the analysis record and tables intact.
+
+**Image quality.** Confirm the first three steps before `check_images`. Its
+log shows fields checked. When complete, `imaging.quality` has
+`fields_checked`, `checks`, `settings_by_group`,
+`needs_settings_confirmation` and `suggest_exclude_autofluorescence`.
+Check rows have `id`, `status` (`passed`, `warning`, `note` or `later`),
+`text`, field IDs and `findings`. A finding holds `field`, optional
+source `channel`, `value`, `limit`, `example_field` and example pixel
+`points` as `[x,y]`. The check IDs are `settings`, `display_copies`,
+`saturation`, `dim`, `uneven_light`, `focus`, `background`,
+`autofluorescence`, `channel_order`, `balance`, `bleed_through` and,
+if pixels could not be checked, `read_error`. Leave Out a Field uses the
+field ID. A field exclusion or upstream edit invalidates Image quality.
+Uneven light is a warning. The autofluorescence setting is saved for when
+cells are found. The bleed-through row has status `later`.
+`settings_by_group` rows have `setting`, optional marker-order `channel`,
+`values` (group to value and count) and `differs_by_group`. Only differences
+supported by recorded settings mark a comparison as group-linked.
+
 ## Windows and agents' edits
 
 A project window tells the daemon where the user is with `set_focus`:

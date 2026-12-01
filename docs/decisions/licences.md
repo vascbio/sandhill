@@ -63,3 +63,13 @@ are in `look.md`.
   Their credits, sources, checksums and the conversion are in
   `crates/daemon/assets/quick/atac/NOTICE`, carried with the reference
   files and in the app's licence folder.
+
+- Immunofluorescence readers (Juanjose, 2026-12-01, questions 472 and 486):
+  sandhill-imaging installs tifffile, czifile, liffile, nd2, oirfile and
+  imagecodecs (BSD-3-Clause) with their pinned dependencies on request.
+  The review shows licences, and the archive list and inventory are in
+  `crates/daemon/assets/quick/sandhill-imaging.json` and
+  `notices/sandhill-imaging.txt`. Package archives carry their own licences.
+  Sandhill distributes the list. PyTorch and InstanSeg have a later review.
+  The human test sets are opened by Juanjose. Repository reader tests use
+  synthetic images (475).

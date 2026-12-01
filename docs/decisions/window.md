@@ -1105,3 +1105,21 @@ differs, this wins.
   until Linux resumes on nsh's GTK 4 backend, in a plan of its own (Juanjose,
   2026-11-26). The GitHub workflow still starts only by hand. No `.deb`
   is released.
+
+### Immunofluorescence images
+
+Juanjose, 2026-12-01, questions 476 and 480 to 494. The analysis starts from
+a folder on This Mac or a connected server, with Your images, Channels,
+Your samples, Image quality, Find the cells, Check the cells, Positive
+cells, Positive areas, Compare groups and Report. Phase 1 processes the
+first four steps. Your images confirms field-to-sample and control
+assignments, optionally records how fields were chosen (484), and offers
+projection or the sharpest slice (467, 483). Your samples records what each
+sample represents and how it is grouped. Channels names markers and their
+uses (487).
+
+The view uses the same per-channel brightness range across analysis fields,
+with Auto for a single field (471, 488 and 489). Image quality keeps field
+exclusion reasons. It warns about uneven light (492), records examples and
+the autofluorescence choice (494), and leaves bleed-through for the later
+steps (493).

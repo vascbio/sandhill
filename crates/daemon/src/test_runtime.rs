@@ -269,6 +269,11 @@ impl Scope {
                 .is_some_and(|prefix| crate::own_env::inside(prefix, path))
     }
 
+    pub(crate) fn image_python(&self) -> Option<&Path> {
+        self.root.as_ref()?;
+        self.python.as_deref()
+    }
+
     pub(crate) fn default_python(&self) -> Option<&Path> {
         static HAS_IPYKERNEL: OnceLock<bool> = OnceLock::new();
         self.python.as_deref().filter(|python| {

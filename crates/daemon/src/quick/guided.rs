@@ -51,6 +51,10 @@ pub fn create(
             Vec::new()
         }
         (GuidedKind::BulkRnaseq, _) => bail!("Choose exactly one count table for bulk RNA-seq."),
+        (GuidedKind::Immunofluorescence, [folder]) if sheet.is_none() => {
+            return super::images::create(parent, name, &crate::files::resolve(folder)?);
+        }
+        (GuidedKind::Immunofluorescence, _) => bail!("Choose a folder of microscope images."),
         (GuidedKind::BulkAtacseq, _) => bail!("Start bulk ATAC-seq from FASTQ files on a server."),
         (GuidedKind::SingleCell, []) => bail!("Choose at least one filtered Cell Ranger matrix."),
         (GuidedKind::SingleCell, paths) => paths
@@ -142,9 +146,39 @@ pub(super) fn create_prepared(
     name: &str,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
 ) -> Result<PathBuf> {
+    create_project(kind, language, parent, name, None, prepare)
+}
+
+pub(super) fn create_imaging(
+    parent: &str,
+    name: &str,
+    imaging: sandhill_proto::GuidedImaging,
+    prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard)>,
+) -> Result<PathBuf> {
+    create_project(
+        GuidedKind::Immunofluorescence,
+        GuidedLanguage::R,
+        parent,
+        name,
+        Some(Box::new(imaging)),
+        |data| {
+            let (inputs, card) = prepare(data)?;
+            Ok((inputs, card, None))
+        },
+    )
+}
+
+fn create_project(
+    kind: GuidedKind,
+    language: GuidedLanguage,
+    parent: &str,
+    name: &str,
+    imaging: Option<Box<sandhill_proto::GuidedImaging>>,
+    prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard, Option<GuidedReads>)>,
+) -> Result<PathBuf> {
     anyhow::ensure!(
         kind == GuidedKind::SingleCell || language == GuidedLanguage::R,
-        "Bulk RNA-seq runs in R."
+        "Only single-cell RNA-seq can use the Python Guide."
     );
     let dest = folder::make_named(parent, name)?;
     let made = (|| {
@@ -164,6 +198,7 @@ pub(super) fn create_prepared(
             name: name.trim().to_string(),
             inputs,
             reads,
+            imaging,
             geo_symbol_package: None,
             steps: Vec::new(),
             report_file: None,
@@ -614,6 +649,9 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
             *request = kept;
         }
     }
+    if stored.kind == GuidedKind::Immunofluorescence {
+        bail!("Use the imaging requests to save this analysis.");
+    }
     if stored.reads.is_some() {
         // The background job can finish while the Guide is saving Your
         // samples. Its steps and provenance are authoritative.
@@ -625,6 +663,7 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
             name: stored.name,
             inputs: stored.inputs,
             reads: stored.reads,
+            imaging: stored.imaging,
             geo_symbol_package: stored.geo_symbol_package,
             report_file: stored.report_file,
             report_sha256: stored.report_sha256,
@@ -975,6 +1014,7 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
                 GuidedInputRole::SeriesMatrix => "the GEO series matrix",
                 GuidedInputRole::GeneAnnotation => "the GEO gene annotation",
                 GuidedInputRole::Fastq => "a FASTQ read file",
+                GuidedInputRole::MicroscopeImage => "a microscope image",
             };
             let sha = input.sha256.get(..12).unwrap_or(&input.sha256);
             format!("{role} `{}` (SHA-256 `{sha}`)", input.file)
@@ -1490,6 +1530,14 @@ fn explanation(kind: GuidedKind, language: GuidedLanguage, id: GuidedStepId) -> 
         GuidedStepId::Reads
         | GuidedStepId::CountReads
         | GuidedStepId::FindPeaks
+        | GuidedStepId::Images
+        | GuidedStepId::Channels
+        | GuidedStepId::ImageQuality
+        | GuidedStepId::FindCells
+        | GuidedStepId::CheckCells
+        | GuidedStepId::PositiveCells
+        | GuidedStepId::PositiveAreas
+        | GuidedStepId::CompareGroups
         | GuidedStepId::Report => "",
     }
 }
@@ -2362,6 +2410,7 @@ mod tests {
         steps[3].methods = Some("clusterProfiler's enrichGO.".into());
         GuidedAnalysis {
             reads: None,
+            imaging: None,
             language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,

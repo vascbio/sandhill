@@ -471,6 +471,7 @@ fn analysis(counts: &str) -> GuidedAnalysis {
             compare_in_report: false,
             atac: None,
         }),
+        imaging: None,
         geo_symbol_package: None,
         steps: Vec::new(),
         report_file: None,

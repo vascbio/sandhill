@@ -171,6 +171,10 @@ pub(crate) fn prepare(
             32_000_000_000,
             200_000_000_000,
         ),
+        GuidedKind::Immunofluorescence => {
+            anyhow::bail!("Immunofluorescence analyses use image readers.")
+        }
+
         GuidedKind::SingleCell => anyhow::bail!(
             "The full pipeline counts bulk RNA-seq reads. Single-cell reads use simpleaf."
         ),

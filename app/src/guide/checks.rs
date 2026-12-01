@@ -137,6 +137,16 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             | GuidedStepId::ReadQuality => {
                 return Err("Use the FASTQ daemon requests for this step.".into());
             }
+            GuidedStepId::Images
+            | GuidedStepId::Channels
+            | GuidedStepId::ImageQuality
+            | GuidedStepId::FindCells
+            | GuidedStepId::CheckCells
+            | GuidedStepId::PositiveCells
+            | GuidedStepId::PositiveAreas
+            | GuidedStepId::CompareGroups => {
+                return Err("Use the image daemon requests for this step.".into());
+            }
             GuidedStepId::Changed => {
                 return Err("a Python analysis has no Changed genes step".into());
             }
@@ -154,6 +164,19 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                     _,
                 ) => {
                     return Err("Use the FASTQ daemon requests for this step.".into());
+                }
+                (
+                    GuidedStepId::Images
+                    | GuidedStepId::Channels
+                    | GuidedStepId::ImageQuality
+                    | GuidedStepId::FindCells
+                    | GuidedStepId::CheckCells
+                    | GuidedStepId::PositiveCells
+                    | GuidedStepId::PositiveAreas
+                    | GuidedStepId::CompareGroups,
+                    _,
+                ) => {
+                    return Err("Use the image daemon requests for this step.".into());
                 }
                 (GuidedStepId::Samples, _) => return Err("Your samples has no Run".into()),
                 (GuidedStepId::Quality, true) => wb.sc_run_quality(),

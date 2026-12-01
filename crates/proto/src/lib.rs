@@ -35,7 +35,9 @@ pub use files::*;
 pub use geo::*;
 pub use git::*;
 pub use guided::*;
+mod imaging;
 pub use h5ad::*;
+pub use imaging::*;
 pub use install::*;
 pub use packages::*;
 pub use pipeline::*;
@@ -1434,6 +1436,87 @@ pub enum Call {
     /// Returns [ReadsToolsReview] for sandhill-nextflow, with an approval when
     /// a make or repair is available.
     PlanPipelineTools,
+    PlanImagingTools,
+    RunImagingTools {
+        review: String,
+    },
+    FindImages {
+        folder: String,
+    },
+    CreateImaging {
+        parent: String,
+        name: String,
+        folder: String,
+    },
+    ReadImages {
+        project: String,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    SaveImages {
+        project: String,
+        revision: u64,
+        assignments: Vec<ImageAssignment>,
+        projection: ImageProjection,
+        field_choice: FieldChoice,
+        manual_pixel_um: Option<[f64; 2]>,
+    },
+    SaveImageChannels {
+        project: String,
+        revision: u64,
+        markers: Vec<ImageMarker>,
+    },
+    ReadImageSampleSheet {
+        path: String,
+        #[serde(default)]
+        worksheet: Option<String>,
+    },
+    SaveImageSamples {
+        project: String,
+        revision: u64,
+        samples: ImageSamples,
+    },
+    CheckImages {
+        project: String,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    SaveImageQuality {
+        project: String,
+        revision: u64,
+        settings_confirmed: bool,
+        exclude_autofluorescence: bool,
+    },
+    SetImageExclusion {
+        project: String,
+        revision: u64,
+        field: String,
+        reason: Option<String>,
+    },
+    OpenImage {
+        source: ImageSource,
+    },
+    ReadImageTile {
+        source: ImageSource,
+        layer: ImageLayer,
+        channel: u32,
+        level: u32,
+        x: u32,
+        y: u32,
+    },
+    ReadImagePixel {
+        source: ImageSource,
+        layer: ImageLayer,
+        x: u32,
+        y: u32,
+    },
+    ImageDisplayStorage {
+        project: String,
+    },
+    DeleteImageDisplays {
+        project: String,
+    },
+
     /// Starts the reviewed make or repair of sandhill-nextflow. Returns
     /// [QuickInstalling].
     RunPipelineTools {
@@ -1601,7 +1684,7 @@ pub enum Call {
     /// source and report file and hash stay as stored.
     GuidedSave {
         project: String,
-        analysis: GuidedAnalysis,
+        analysis: Box<GuidedAnalysis>,
     },
     /// Writes `report.qmd` from the analysis (a new `report-N.qmd` when the
     /// user changed it), and with `render` also its HTML with Quarto.

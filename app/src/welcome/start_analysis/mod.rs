@@ -138,7 +138,7 @@ impl Setup {
         match self.kind.get_untracked() {
             GuidedKind::BulkRnaseq => self.counts.get_untracked().into_iter().collect(),
             GuidedKind::SingleCell => self.samples.get_untracked(),
-            GuidedKind::BulkAtacseq => Vec::new(),
+            GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => Vec::new(),
         }
     }
 
@@ -146,7 +146,7 @@ impl Setup {
         match self.kind.get() {
             GuidedKind::BulkRnaseq => self.counts.with(Option::is_some),
             GuidedKind::SingleCell => self.samples.with(|s| !s.is_empty()),
-            GuidedKind::BulkAtacseq => false,
+            GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => false,
         }
     }
 
@@ -207,7 +207,9 @@ impl Setup {
     pub fn language_made(&self) -> GuidedLanguage {
         match self.kind.get_untracked() {
             GuidedKind::SingleCell => self.language.get_untracked(),
-            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq => GuidedLanguage::R,
+            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => {
+                GuidedLanguage::R
+            }
         }
     }
 
@@ -215,7 +217,9 @@ impl Setup {
     fn before_files(&self) -> Stage {
         match self.kind.get_untracked() {
             GuidedKind::SingleCell => Stage::Language,
-            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq => Stage::From,
+            GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => {
+                Stage::From
+            }
         }
     }
 
@@ -364,7 +368,7 @@ fn add_samples_to(
 fn place_for(kind: GuidedKind, first: &str) -> (Option<String>, String) {
     let path = Path::new(first);
     let (parent, stem) = match kind {
-        GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq => {
+        GuidedKind::BulkRnaseq | GuidedKind::BulkAtacseq | GuidedKind::Immunofluorescence => {
             let name = base_name(first);
             (
                 path.parent(),

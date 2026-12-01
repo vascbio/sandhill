@@ -1,0 +1,214 @@
+//! Read-only microscope image processing on the device holding the originals.
+
+mod analysis;
+mod files;
+mod quality;
+mod view;
+
+use std::ffi::OsStr;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use anyhow::{Context, Result, bail, ensure};
+use sandhill_proto::{ImagingMeasurement, ImagingReview};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::reads::tools::IMAGING;
+
+pub(crate) use analysis::{
+    create, save_channels, save_images, save_quality, save_samples, set_exclusion,
+};
+pub(crate) use files::{find, sample_sheet};
+pub(crate) use view::{TileRequest, delete_storage, open, pixel, storage, tile};
+
+const PYTHON: &str = concat!(
+    include_str!("../../../assets/quick/images/readers.py"),
+    "\n",
+    include_str!("../../../assets/quick/images/work.py"),
+);
+
+pub(crate) const TOOLS_JOB: &str = "Make or repair sandhill-imaging";
+
+pub(crate) fn review(record: &Path) -> Result<ImagingReview> {
+    let tools = IMAGING.review(record)?;
+    let licences = tools
+        .pinned_packages
+        .iter()
+        .filter_map(|package| {
+            let prefix = format!("{} {} | ", package.name, package.version.as_deref()?);
+            include_str!("../../../../../notices/sandhill-imaging.txt")
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix))
+                .map(|licence| (package.name.clone(), licence.to_owned()))
+        })
+        .collect();
+    let measurement =
+        IMAGING
+            .measurements()
+            .map(
+                |(download_bytes, installed_bytes, seconds, estimated)| ImagingMeasurement {
+                    download_bytes,
+                    installed_bytes,
+                    seconds,
+                    estimated,
+                },
+            );
+    Ok(ImagingReview {
+        tools,
+        licences,
+        measurement,
+        scheduler: scheduler(),
+    })
+}
+
+pub(crate) fn scheduler() -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let search = crate::kernelspecs::Search::from_env();
+    ["sbatch", "qsub", "bsub"]
+        .into_iter()
+        .find(|tool| super::install::on_path(&search, tool).is_some())
+        .map(str::to_owned)
+}
+
+pub(in crate::quick) fn probe(prefix: &Path) -> bool {
+    let mut command = Command::new(prefix.join("bin/python"));
+    command.current_dir(prefix);
+    run_python(command, &json!({"task":"probe"})).is_ok_and(|value: bool| value)
+}
+
+fn interpreter() -> Result<Option<(PathBuf, Option<std::fs::File>)>> {
+    // Integration tests supply their own isolated interpreter explicitly.
+    if let Some(scope) = crate::test_runtime::Scope::current()
+        && let Some(python) = scope.image_python()
+    {
+        return Ok(Some((python.to_path_buf(), None)));
+    }
+    let env = IMAGING.environment()?;
+    let program = IMAGING.prefix(&env).join("bin/python");
+    if !IMAGING.owned_directory(&env) || !crate::own_env::executable(&program) {
+        return Ok(None);
+    }
+    let lease = IMAGING
+        .lease(&env, true, false)
+        .context("The microscope readers are being repaired.")?;
+    ensure!(
+        crate::own_env::executable(&program),
+        "Make sandhill-imaging to read these images."
+    );
+    Ok(Some((program, Some(lease))))
+}
+
+fn run<T: for<'a> Deserialize<'a>>(record: &Path, cwd: &Path, args: &Value) -> Result<T> {
+    let (python, _lease) = interpreter()?.context("Make sandhill-imaging to read these images.")?;
+    let mut command = Command::new(python);
+    command.current_dir(cwd);
+    if let Some(lock) = super::own_lock::current(record)
+        && let Some(image_command) = lock.wrap(&command, &[], super::own_lock::Run::Host)
+    {
+        command = image_command;
+    }
+    run_python(command, args)
+}
+
+fn run_python<T: for<'a> Deserialize<'a>>(mut command: Command, args: &Value) -> Result<T> {
+    let scratch = tempfile::tempdir()?;
+    command
+        .args(["-IB", "-c", PYTHON])
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("OMP_NUM_THREADS", "1")
+        .env("OPENBLAS_NUM_THREADS", "1")
+        .env("MPLCONFIGDIR", scratch.path())
+        .env("TMPDIR", scratch.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .context("Couldn't start the microscope image reader.")?;
+    let mut sink = child
+        .stdin
+        .take()
+        .context("The reader's input couldn't be opened.")?;
+    let sent = serde_json::to_writer(&mut sink, args)
+        .and_then(|()| sink.flush().map_err(serde_json::Error::io));
+    drop(sink);
+    let output = child.wait_with_output()?;
+    ensure!(
+        output.status.success(),
+        "The microscope image reader stopped: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    sent?;
+    let value: Value = serde_json::from_slice(&output.stdout)
+        .context("Couldn't read the image reader's reply.")?;
+    if let Some(error) = value.get("error").and_then(Value::as_str) {
+        bail!("{error}");
+    }
+    Ok(serde_json::from_value(value)?)
+}
+
+#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
+pub(crate) enum Work {
+    Read,
+    Quality,
+}
+
+impl Work {
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::Read => "Read microscope images",
+            Self::Quality => "Check microscope images",
+        }
+    }
+}
+
+pub(crate) fn work(record: &Path, project: &Path, task: Work) -> Result<()> {
+    match task {
+        Work::Read => analysis::read_inputs(record, project),
+        Work::Quality => quality::check(record, project),
+    }
+}
+
+pub(crate) fn can_run(project: &Path, work: Work) -> Result<()> {
+    let stored = analysis::read(project)?;
+    if matches!(work, Work::Quality) {
+        ensure!(
+            stored.steps[..3].iter().all(|step| matches!(
+                step.status,
+                sandhill_proto::GuidedStatus::Done | sandhill_proto::GuidedStatus::Warning
+            )),
+            "Confirm Your images, Channels, and Your samples before checking the images."
+        );
+    }
+    ensure!(
+        interpreter()?.is_some(),
+        "Make sandhill-imaging to read these images."
+    );
+    Ok(())
+}
+
+pub(crate) fn temp_files(root: &Path) -> Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    match std::fs::DirBuilder::new().mode(0o700).create(root) {
+        Ok(()) => (),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(err) => return Err(err.into()),
+    }
+    ensure!(
+        root.symlink_metadata()?.is_dir(),
+        "The image cache points outside its folder."
+    );
+    Ok(())
+}
+
+fn extension(path: &Path) -> String {
+    path.extension()
+        .and_then(OsStr::to_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}

@@ -197,7 +197,7 @@ async fn sccoda_tests_kang_shares_offline_and_repeats_with_the_same_seed() {
     let _: Value = daemon
         .call(Call::GuidedSave {
             project: project.clone(),
-            analysis,
+            analysis: Box::new(analysis),
         })
         .await
         .unwrap();

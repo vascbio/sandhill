@@ -520,6 +520,7 @@ mod tests {
                     Some("pbmc2"),
                 ),
             ],
+            imaging: None,
             geo_symbol_package: None,
             steps: GuidedKind::SingleCell
                 .steps()

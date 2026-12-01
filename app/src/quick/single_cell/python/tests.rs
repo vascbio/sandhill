@@ -457,6 +457,7 @@ fn analysis(steps: Vec<GuidedStep>) -> GuidedAnalysis {
         language: GuidedLanguage::Python,
         name: "kang-pbmc".into(),
         inputs: Vec::new(),
+        imaging: None,
         geo_symbol_package: None,
         steps,
         report_file: None,

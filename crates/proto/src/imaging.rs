@@ -1,0 +1,312 @@
+//! Phase 1 of the immunofluorescence image Guide.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::{PageUrl, ReadsToolsReview};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImagingReview {
+    #[serde(flatten)]
+    pub tools: ReadsToolsReview,
+    pub licences: BTreeMap<String, String>,
+    pub measurement: Option<ImagingMeasurement>,
+    pub scheduler: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImagingMeasurement {
+    pub download_bytes: u64,
+    pub installed_bytes: u64,
+    pub seconds: f64,
+    pub estimated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageCandidate {
+    /// Absolute source path on this daemon's device.
+    pub source: String,
+    pub relative: String,
+    pub format: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GuidedImaging {
+    pub revision: u64,
+    pub sources: Vec<ImageCandidate>,
+    pub fields: Vec<ImageField>,
+    pub aside: Vec<ImageAside>,
+    pub channel_map: Vec<ImageMarker>,
+    pub samples: ImageSamples,
+    pub settings: ImageSettings,
+    pub ranges: Vec<ImageRange>,
+    pub table: Option<ImageTable>,
+    pub quality: Option<ImageQuality>,
+}
+
+pub const IMAGE_FIELDS: &str = "results/images/fields.tsv";
+pub const IMAGE_SAMPLES: &str = "results/images/samples.tsv";
+pub const IMAGE_TILE_SIZE: u32 = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageTable {
+    pub file: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageAside {
+    pub file: String,
+    pub field: Option<String>,
+    pub reason: String,
+    pub export: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageRole {
+    #[default]
+    Sample,
+    NoPrimary,
+    Isotype,
+    SingleStained,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageField {
+    pub id: String,
+    pub name: String,
+    pub sample: String,
+    pub role: ImageRole,
+    pub format: String,
+    pub bytes: u64,
+    pub width: u32,
+    pub height: u32,
+    pub slices: u32,
+    pub time_points: u32,
+    pub pixel_x_um: Option<f64>,
+    pub pixel_y_um: Option<f64>,
+    pub z_step_um: Option<f64>,
+    pub stage_x_um: Option<f64>,
+    pub stage_y_um: Option<f64>,
+    pub channels: Vec<ImageChannel>,
+    /// One source per channel, in file order, even when files are joined.
+    pub planes: Vec<ImagePlane>,
+    pub serial_settings: BTreeMap<String, String>,
+    pub display_only: bool,
+    pub thumbnail: bool,
+    pub warnings: Vec<String>,
+    pub exclusion: Option<String>,
+    pub sharpest: u32,
+    /// Zero-based first slice; the count includes the first slice.
+    pub sum_first: u32,
+    pub sum_count: u32,
+    pub ranges: Vec<ImageRange>,
+}
+
+impl ImageField {
+    pub fn thickness_um(&self) -> Option<f64> {
+        self.z_step_um
+            .map(|z| z * f64::from(self.slices.saturating_sub(1)))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageChannel {
+    pub name: Option<String>,
+    pub dye: Option<String>,
+    pub excitation_nm: Option<f64>,
+    pub emission_nm: Option<f64>,
+    pub colour: Option<String>,
+    pub bit_depth: Option<u8>,
+    pub stored_bits: u8,
+    /// Values with original units when available. Missing values are absent.
+    pub settings: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImagePlane {
+    pub file: String,
+    pub series: u32,
+    pub channel: u32,
+    pub reader_version: String,
+    pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modified: Option<[i64; 2]>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImageRange {
+    pub low: f64,
+    pub high: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageProjection {
+    #[default]
+    Projection,
+    Sharpest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldChoice {
+    #[default]
+    NotRecorded,
+    RandomOrFixed,
+    ByNuclei,
+    ByStaining,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImageSettings {
+    pub projection: ImageProjection,
+    pub field_choice: FieldChoice,
+    pub manual_pixel_um: Option<[f64; 2]>,
+    pub settings_confirmed: bool,
+    pub exclude_autofluorescence: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageAssignment {
+    pub field: String,
+    pub sample: String,
+    pub role: ImageRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageMarker {
+    pub marker: String,
+    pub use_as: ImageChannelUse,
+    pub colour: Option<String>,
+    /// Each field's zero-based source channel index. Omit a field to match
+    /// by the first compatible field's channel name or wavelength.
+    #[serde(default)]
+    pub source_channels: BTreeMap<String, u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageChannelUse {
+    Nuclei,
+    CellEdge,
+    Marker,
+    NotUsed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageSampleUnit {
+    Animal,
+    Person,
+    IndependentExperiment,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImageSamples {
+    pub unit: Option<ImageSampleUnit>,
+    pub group_factor: Option<String>,
+    pub batch_factor: Option<String>,
+    pub rows: Vec<ImageSample>,
+    pub checks: Vec<String>,
+    pub table: Option<ImageTable>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageSample {
+    pub sample: String,
+    pub fields: u32,
+    pub usable_fields: u32,
+    pub keep: bool,
+    pub factors: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageQuality {
+    pub fields_checked: u32,
+    pub checks: Vec<ImageCheck>,
+    pub settings_by_group: Vec<ImageSettingComparison>,
+    pub needs_settings_confirmation: bool,
+    pub suggest_exclude_autofluorescence: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageCheck {
+    pub id: String,
+    pub status: ImageCheckStatus,
+    pub text: String,
+    pub fields: Vec<String>,
+    pub findings: Vec<ImageFinding>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageCheckStatus {
+    Passed,
+    Warning,
+    Note,
+    Later,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageFinding {
+    pub field: String,
+    pub channel: Option<u32>,
+    pub value: Option<f64>,
+    pub limit: Option<f64>,
+    pub example_field: Option<String>,
+    pub points: Vec<[u32; 2]>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageSettingComparison {
+    pub setting: String,
+    pub channel: Option<u32>,
+    pub values: BTreeMap<String, BTreeMap<String, u32>>,
+    pub differs_by_group: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ImageSource {
+    Analysis { project: String, field: String },
+    File { path: String, series: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ImageLayer {
+    Finding,
+    Brightness,
+    Slice { z: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ImageOpen {
+    PlainPicture,
+    NeedsImaging,
+    Unsupported {
+        reason: String,
+        export: String,
+    },
+    Ready {
+        fields: Vec<ImageField>,
+        ranges: Vec<ImageRange>,
+        projection: ImageProjection,
+        group: Option<String>,
+        tile_size: u32,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageTile {
+    pub url: PageUrl,
+    pub width: u32,
+    pub height: u32,
+    /// "u32le" or "f64le", row-major. No display stretch is applied.
+    pub encoding: String,
+}

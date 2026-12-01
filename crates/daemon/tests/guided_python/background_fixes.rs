@@ -81,7 +81,7 @@ async fn python_report_has_one_paragraph_per_step_and_one_runtime_description() 
     let _: Value = daemon
         .call(Call::GuidedSave {
             project: project.clone(),
-            analysis,
+            analysis: Box::new(analysis),
         })
         .await
         .unwrap();

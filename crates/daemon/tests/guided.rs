@@ -1057,7 +1057,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     client
         .call::<Value>(Call::GuidedSave {
             project: folder.clone(),
-            analysis: analysis.clone(),
+            analysis: Box::new(analysis.clone()),
         })
         .await
         .unwrap();
@@ -1517,7 +1517,7 @@ impl<'a> ScProject<'a> {
         self.client
             .call::<Value>(Call::GuidedSave {
                 project: self.folder.clone(),
-                analysis,
+                analysis: Box::new(analysis),
             })
             .await
             .unwrap();
@@ -2143,7 +2143,7 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     client
         .call::<Value>(Call::GuidedSave {
             project: project.folder.clone(),
-            analysis,
+            analysis: Box::new(analysis),
         })
         .await
         .unwrap();

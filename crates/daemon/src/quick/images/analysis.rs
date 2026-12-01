@@ -1,0 +1,1162 @@
+use std::collections::{BTreeMap, HashSet};
+use std::fs::{self, File, OpenOptions};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, symlink};
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, ensure};
+use sandhill_proto::*;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::super::guided;
+use super::files::{export, find, original, parts, sample_guess};
+
+pub(crate) fn create(parent: &str, name: &str, root: &Path) -> Result<PathBuf> {
+    let sources = find(root)?;
+    ensure!(
+        !sources.is_empty(),
+        "No microscope images were found in this folder."
+    );
+    let state = GuidedImaging {
+        sources: sources.clone(),
+        ..Default::default()
+    };
+    guided::create_imaging(parent, name, state, |data| {
+        let mut inputs = Vec::new();
+        for image in &sources {
+            let relative = Path::new(&image.relative);
+            let link = data.join(relative);
+            if let Some(parent) = link.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            symlink(&image.source, link)?;
+            inputs.push(GuidedInput {
+                role: GuidedInputRole::MicroscopeImage,
+                file: format!("data/{}", image.relative),
+                source: image.source.clone(),
+                bytes: Some(image.bytes),
+                sha256: String::new(),
+                sample: None,
+                downloaded: None,
+            });
+        }
+        Ok((inputs, QuickCard::default()))
+    })
+}
+
+pub(super) fn read(project: &Path) -> Result<GuidedAnalysis> {
+    let analysis = guided::read(project)?;
+    ensure!(
+        analysis.kind == GuidedKind::Immunofluorescence && analysis.imaging.is_some(),
+        "This isn't an immunofluorescence analysis."
+    );
+    Ok(analysis)
+}
+
+pub(super) fn imaging(analysis: &GuidedAnalysis) -> &GuidedImaging {
+    analysis.imaging.as_ref().expect("read imaging analysis")
+}
+
+pub(super) fn imaging_mut(analysis: &mut GuidedAnalysis) -> &mut GuidedImaging {
+    analysis.imaging.as_mut().expect("read imaging analysis")
+}
+
+pub(super) fn worker_lock(project: &Path) -> Result<File> {
+    let folder = project.join(".sandhill");
+    ensure!(
+        folder.symlink_metadata()?.is_dir(),
+        "The analysis record folder has moved."
+    );
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(folder.join("images-work.lock"))?;
+    file.try_lock()
+        .context("An image job is already running here.")?;
+    Ok(file)
+}
+
+pub(super) fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {
+    ensure!(
+        imaging(analysis).revision == expected,
+        "The image analysis changed. Read it again before saving."
+    );
+    Ok(())
+}
+
+pub(super) fn advance(project: &Path, mut analysis: GuidedAnalysis) -> Result<GuidedImaging> {
+    let state = imaging_mut(&mut analysis);
+    state.revision += 1;
+    guided::save_record(project, &analysis)?;
+    Ok(*analysis.imaging.expect("read imaging analysis"))
+}
+
+pub(super) fn downstream(analysis: &mut GuidedAnalysis, index: usize) {
+    for step in &mut analysis.steps[index + 1..] {
+        if step.status != GuidedStatus::NotRun {
+            step.status = GuidedStatus::OutOfDate;
+        }
+    }
+    imaging_mut(analysis).quality = None;
+}
+
+pub(super) fn results(project: &Path) -> Result<PathBuf> {
+    let base = project.join("results");
+    super::temp_files(&base)?;
+    let images = base.join("images");
+    super::temp_files(&images)?;
+    Ok(images)
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+pub(super) struct Highlight {
+    focus: Vec<Option<f64>>,
+    range: ImageRange,
+    values: Vec<f64>,
+    histogram: Option<Vec<(f64, f64)>>,
+    slice_values: Vec<Vec<f64>>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct ScanEntry {
+    series: u32,
+    #[serde(default)]
+    pub(super) plain: bool,
+    #[serde(default)]
+    version: String,
+    #[serde(default)]
+    pub(super) error: Option<String>,
+    #[serde(default)]
+    pub(super) format: Option<String>,
+    #[serde(default)]
+    pub(super) highlights: Vec<Highlight>,
+    #[serde(flatten)]
+    pub(super) metadata: serde_json::Value,
+}
+
+impl ScanEntry {
+    pub(super) fn field(
+        &self,
+        input: &GuidedInput,
+        candidate: &ImageCandidate,
+        id: String,
+        modified: Option<[i64; 2]>,
+    ) -> Result<ImageField> {
+        let (_, name_channel, is_display, thumbnail) = parts(&candidate.relative);
+        let (stem, _, _, _) = parts(&candidate.relative);
+        let (sample, role) = sample_guess(&stem);
+        let mut metadata = self.metadata.clone();
+        let title = metadata["name"].as_str().filter(|name| !name.is_empty());
+        metadata["name"] = match title {
+            Some(title) if !candidate.relative.contains(title) => {
+                json!(format!("{stem} · {title}"))
+            }
+            _ => json!(stem),
+        };
+        let channels = metadata["channels"]
+            .as_array_mut()
+            .context("No channels were found.")?;
+        if channels.len() == 1
+            && let Some((label, _)) = name_channel
+            && channels[0]["name"].is_null()
+        {
+            channels[0]["name"] = json!(label);
+        }
+        let planes: Vec<_> = channels
+            .iter()
+            .enumerate()
+            .map(|(channel, _)| ImagePlane {
+                file: input.file.clone(),
+                series: self.series,
+                channel: channel as u32,
+                reader_version: self.version.clone(),
+                sha256: input.sha256.clone(),
+                modified,
+            })
+            .collect();
+        metadata["id"] = json!(id);
+        metadata["sample"] = json!(sample);
+        metadata["role"] = json!(role);
+        metadata["format"] = json!(self.format.as_ref().unwrap_or(&candidate.format));
+        metadata["bytes"] = json!(input.bytes.unwrap_or(candidate.bytes));
+        metadata["display_only"] =
+            json!(is_display || metadata["display_only"].as_bool().unwrap_or(false));
+        metadata["thumbnail"] =
+            json!(thumbnail || metadata["thumbnail"].as_bool().unwrap_or(false));
+        metadata["planes"] = json!(planes);
+        metadata["warnings"] = json!([]);
+        metadata["sharpest"] = json!(0);
+        metadata["sum_first"] = json!(0);
+        metadata["sum_count"] = metadata["slices"].clone();
+        metadata["ranges"] = json!(self.highlights.iter().map(|h| h.range).collect::<Vec<_>>());
+        let mut field: ImageField = serde_json::from_value(metadata)?;
+        if field.time_points > 1 {
+            field
+                .warnings
+                .push("This file has time points. Sandhill uses the first.".into());
+        }
+        if field.display_only {
+            field.warnings.push("This looks like a picture saved for display. It can be used for counts and areas only.".into());
+        }
+        if field
+            .thickness_um()
+            .is_some_and(|thickness| thickness > 10.0)
+        {
+            field.warnings.push(
+                "Thicker than 10 µm. Projecting can merge cells lying at different depths.".into(),
+            );
+        }
+        Ok(field)
+    }
+}
+
+pub(super) fn inspect(
+    record: &Path,
+    path: &Path,
+    prepared: Option<&Path>,
+) -> Result<Vec<ScanEntry>> {
+    super::run(
+        record,
+        path.parent().context("The image folder is missing.")?,
+        &json!({"task":"inspect","path":path,"display_stem":prepared}),
+    )
+}
+
+const HIGHLIGHTS: &str = ".sandhill/image-range-samples.json.gz";
+
+type Highlights = BTreeMap<String, Vec<Highlight>>;
+
+fn put_aside(
+    aside: &mut Vec<ImageAside>,
+    input: &GuidedInput,
+    field: Option<String>,
+    reason: String,
+    how: bool,
+) {
+    aside.push(ImageAside {
+        file: input.file.clone(),
+        field,
+        reason,
+        export: how.then(|| export(Path::new(&input.source))),
+    });
+}
+
+pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
+    let _worker = worker_lock(project)?;
+    let mut analysis = read(project)?;
+    let expected = imaging(&analysis).revision;
+    let sources = imaging(&analysis).sources.clone();
+    let mut fields = Vec::new();
+    let mut highlights = Highlights::new();
+    let mut aside = Vec::new();
+    let mut stems = BTreeMap::new();
+    let count = sources.len();
+    let display = super::view::display_folder(project)?;
+    super::temp_files(&display)?;
+    for (index, (candidate, input)) in sources.iter().zip(&mut analysis.inputs).enumerate() {
+        println!(
+            "File {} of {count} · reading {}",
+            index + 1,
+            candidate.relative
+        );
+        let (stem, named_channel, _, thumbnail) = parts(&candidate.relative);
+        let mut modified = None;
+        let inspection = (|| -> Result<Vec<ScanEntry>> {
+            let path = original(project, input)?;
+            let metadata = path.metadata()?;
+            input.bytes = Some(metadata.len());
+            modified = Some([metadata.mtime(), metadata.mtime_nsec()]);
+            input.sha256 = guided::file_sha256(&path)?;
+            ensure!(
+                !matches!(candidate.format.as_str(), "ims" | "vsi"),
+                "This format has no reader in Images in and checked."
+            );
+            if thumbnail {
+                put_aside(
+                    &mut aside,
+                    input,
+                    None,
+                    "Thumbnail or preview.".into(),
+                    false,
+                );
+                return Ok(Vec::new());
+            }
+            let stem = display.join(&input.sha256);
+            let entries = inspect(record, &path, Some(&stem))?;
+            let current = path.metadata()?;
+            ensure!(
+                modified == Some([current.mtime(), current.mtime_nsec()])
+                    && current.len() == metadata.len(),
+                "This file changed while it was being read. Try reading the images again."
+            );
+            ensure!(!entries.is_empty(), "No image series could be read.");
+            Ok(entries)
+        })();
+        match inspection {
+            Ok(entries) => {
+                for entry in entries {
+                    let id = format!("f{}-{}", index + 1, entry.series + 1);
+                    if let Some(error) = &entry.error {
+                        put_aside(&mut aside, input, Some(id), error.clone(), true);
+                        continue;
+                    }
+                    match entry.field(input, candidate, id.clone(), modified) {
+                        Ok(field) if !field.thumbnail => {
+                            stems.insert(
+                                id.clone(),
+                                (stem.to_ascii_lowercase(), named_channel.clone()),
+                            );
+                            highlights.insert(id, entry.highlights);
+                            fields.push(field);
+                        }
+                        Ok(_) => put_aside(
+                            &mut aside,
+                            input,
+                            Some(id),
+                            "Thumbnail or preview.".into(),
+                            false,
+                        ),
+                        Err(error) => {
+                            put_aside(&mut aside, input, Some(id), error.to_string(), true)
+                        }
+                    }
+                }
+            }
+            Err(error) => put_aside(&mut aside, input, None, error.to_string(), true),
+        }
+    }
+    let input_for = |file: &str| {
+        analysis
+            .inputs
+            .iter()
+            .find(|input| input.file == file)
+            .expect("known input")
+    };
+    let originals: HashSet<_> = fields
+        .iter()
+        .filter(|field| !field.display_only)
+        .map(|field| &stems[&field.id].0)
+        .collect();
+    fields.retain(|field| {
+        if field.display_only && originals.contains(&stems[&field.id].0) {
+            let source = input_for(&field.planes[0].file);
+            put_aside(
+                &mut aside,
+                source,
+                Some(field.id.clone()),
+                "The microscope original for this field was found.".into(),
+                false,
+            );
+            return false;
+        }
+        true
+    });
+    let mut groups: BTreeMap<String, Vec<ImageField>> = BTreeMap::new();
+    let mut single = Vec::new();
+    for field in fields {
+        let (stem, channel) = &stems[&field.id];
+        if channel.is_some() && !field.display_only && field.channels.len() == 1 {
+            groups
+                .entry(format!("{stem}/{}", field.planes[0].series))
+                .or_default()
+                .push(field);
+        } else {
+            single.push(field);
+        }
+    }
+    for (_, mut group) in groups {
+        group.sort_by_key(|field| stems[&field.id].1.as_ref().map(|(_, index)| *index));
+        let mut joined = group.remove(0);
+        let mut indices = HashSet::from([stems[&joined.id].1.as_ref().map(|(_, index)| *index)]);
+        for mut field in group {
+            if (joined.width, joined.height, joined.slices)
+                != (field.width, field.height, field.slices)
+                || [joined.pixel_x_um, joined.pixel_y_um, joined.z_step_um]
+                    != [field.pixel_x_um, field.pixel_y_um, field.z_step_um]
+                || !indices.insert(stems[&field.id].1.as_ref().map(|(_, index)| *index))
+            {
+                put_aside(&mut aside, input_for(&field.planes[0].file), Some(field.id), "The separate channel files have different sizes, settings or duplicate channel names.".into(), false);
+            } else {
+                joined.bytes += field.bytes;
+                joined.channels.append(&mut field.channels);
+                joined.planes.append(&mut field.planes);
+                if let Some(mut extra) = highlights.remove(&field.id) {
+                    highlights
+                        .entry(joined.id.clone())
+                        .or_default()
+                        .append(&mut extra);
+                }
+            }
+        }
+        single.push(joined);
+    }
+    single.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    // Different named/order-compatible channel layouts can be resolved in
+    // Channels. A different number of original channels cannot be mapped.
+    let mut counts = BTreeMap::<usize, usize>::new();
+    for field in single
+        .iter()
+        .filter(|field| !field.display_only && field.role == ImageRole::Sample)
+    {
+        *counts.entry(field.channels.len()).or_default() += 1;
+    }
+    if let Some((usual, _)) = counts
+        .into_iter()
+        .max_by_key(|(count, frequency)| (*frequency, *count))
+    {
+        single.retain(|field| {
+            if field.role == ImageRole::Sample
+                && !field.display_only
+                && field.channels.len() != usual
+            {
+                put_aside(
+                    &mut aside,
+                    input_for(&field.planes[0].file),
+                    Some(field.id.clone()),
+                    "This field has a different number of channels from the other files.".into(),
+                    false,
+                );
+                return false;
+            }
+            true
+        });
+    }
+    let mut kept: Vec<ImageField> = Vec::new();
+    for mut field in single {
+        if kept.iter().any(|other| overlaps(&field, other)) {
+            field.exclusion = Some("This tile overlaps another field from the same image. Stitch the tiles in the microscope software before measuring them together.".into());
+            field
+                .warnings
+                .push(field.exclusion.as_deref().unwrap_or_default().into());
+        }
+        kept.push(field);
+    }
+    // Keep prior names, controls, and exclusions when the same field is read again.
+    let prior = imaging(&analysis);
+    for new in &mut kept {
+        if let Some(old) = prior
+            .fields
+            .iter()
+            .find(|old| old.id == new.id && old.planes == new.planes)
+        {
+            new.sample.clone_from(&old.sample);
+            new.role = old.role;
+            new.exclusion.clone_from(&old.exclusion);
+        }
+    }
+    {
+        let state = imaging_mut(&mut analysis);
+        state.fields = kept;
+        state.aside = aside;
+        state.channel_map.clear();
+        state.quality = None;
+        recompute(state, &highlights);
+    }
+    let _guard = guided::record_lock(project)?;
+    revision(&read(project)?, expected)?;
+    downstream(&mut analysis, 0);
+    analysis.steps[0] = GuidedStep::new(GuidedStepId::Images);
+    analysis.steps[0].sentence = Some(format!(
+        "{} fields read, {} files or series set aside.",
+        imaging(&analysis).fields.len(),
+        imaging(&analysis).aside.len()
+    ));
+    let readable = !imaging(&analysis).fields.is_empty();
+    let mut compressed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    serde_json::to_writer(&mut compressed, &highlights)?;
+    crate::files::write_atomic(&project.join(HIGHLIGHTS), &compressed.finish()?)?;
+    write_fields(project, &mut analysis)?;
+    advance(project, analysis)?;
+    ensure!(
+        readable,
+        "No image fields could be read. See Your images for reasons and export instructions."
+    );
+    Ok(())
+}
+
+fn overlaps(field: &ImageField, other: &ImageField) -> bool {
+    let close = |a: Option<f64>, b: Option<f64>, spacing: Option<f64>, size: u32, other: u32| {
+        a.zip(b).zip(spacing).is_some_and(|((a, b), spacing)| {
+            (a - b).abs() < spacing * f64::from(size.min(other)) * 0.99
+        })
+    };
+    // Stage positions from different acquisitions may reuse the same coordinates.
+    field.planes[0].file == other.planes[0].file
+        && close(
+            field.stage_x_um,
+            other.stage_x_um,
+            field.pixel_x_um,
+            field.width,
+            other.width,
+        )
+        && close(
+            field.stage_y_um,
+            other.stage_y_um,
+            field.pixel_y_um,
+            field.height,
+            other.height,
+        )
+}
+
+pub(super) fn samples_data(project: &Path) -> Result<Highlights> {
+    let compressed = File::open(project.join(HIGHLIGHTS))?;
+    let stream = flate2::read::GzDecoder::new(compressed);
+    Ok(serde_json::from_reader(std::io::BufReader::new(stream))?)
+}
+
+pub(super) fn sharpest(highlights: &[Highlight], nuclei: usize) -> u32 {
+    highlights
+        .get(nuclei)
+        .and_then(|stats| {
+            stats
+                .focus
+                .iter()
+                .enumerate()
+                .filter_map(|(z, score)| Some((z, (*score)?)))
+                .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                .map(|(z, _)| z as u32)
+        })
+        .unwrap_or(0)
+}
+
+pub(super) fn guess_nuclei(field: &ImageField) -> usize {
+    field
+        .channels
+        .iter()
+        .position(|channel| {
+            channel.name.as_deref().is_some_and(|name| {
+                let name = name.to_ascii_lowercase();
+                name.contains("dapi") || name.contains("hoechst") || name.contains("nuclei")
+            })
+        })
+        .unwrap_or(0)
+}
+
+pub(super) fn marker_channel(
+    marker: &ImageMarker,
+    template: &ImageField,
+    field: &ImageField,
+    index: usize,
+) -> Option<usize> {
+    if let Some(c) = marker.source_channels.get(&field.id) {
+        let c = *c as usize;
+        return (c < field.channels.len()).then_some(c);
+    }
+    match_channel(template, field, index)
+}
+
+pub(super) fn match_channel(
+    template: &ImageField,
+    field: &ImageField,
+    index: usize,
+) -> Option<usize> {
+    let target = template.channels.get(index)?;
+    if field.id == template.id {
+        return Some(index);
+    }
+    let mut matches = field.channels.iter().enumerate().filter(|(_, source)| {
+        target
+            .name
+            .as_ref()
+            .zip(source.name.as_ref())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+            || target
+                .emission_nm
+                .zip(source.emission_nm)
+                .is_some_and(|(a, b)| (a - b).abs() < 2.0)
+    });
+    if let Some((c, _)) = matches.next() {
+        return matches.next().is_none().then_some(c);
+    }
+    let source = field.channels.get(index)?;
+    (target.name.is_none()
+        && source.name.is_none()
+        && target.emission_nm.is_none()
+        && source.emission_nm.is_none())
+    .then_some(index)
+}
+
+pub(super) fn template(fields: &[ImageField]) -> Option<&ImageField> {
+    fields
+        .iter()
+        .find(|f| !f.display_only && f.role == ImageRole::Sample && f.exclusion.is_none())
+        .or_else(|| fields.iter().find(|f| f.exclusion.is_none()))
+}
+
+fn recompute(state: &mut GuidedImaging, highlights: &Highlights) {
+    let thinnest = state
+        .fields
+        .iter()
+        .filter(|field| field.exclusion.is_none() && !field.display_only && field.slices > 1)
+        .map(|field| field.slices)
+        .min()
+        .unwrap_or(1);
+    let template = template(&state.fields).cloned();
+    let nuclei = state
+        .channel_map
+        .iter()
+        .position(|marker| marker.use_as == ImageChannelUse::Nuclei);
+    for field in &mut state.fields {
+        if let Some(data) = highlights.get(&field.id) {
+            let index = nuclei
+                .and_then(|i| marker_channel(&state.channel_map[i], template.as_ref()?, field, i))
+                .unwrap_or_else(|| guess_nuclei(field));
+            field.sharpest = sharpest(data, index);
+            field.ranges = data
+                .iter()
+                .map(|h| {
+                    if state.settings.projection == ImageProjection::Sharpest {
+                        sample_range(
+                            h.slice_values
+                                .get(field.sharpest as usize)
+                                .map(Vec::as_slice)
+                                .unwrap_or_default(),
+                        )
+                    } else {
+                        h.range
+                    }
+                })
+                .collect();
+        }
+        field.sum_count = if state.settings.projection == ImageProjection::Sharpest {
+            1
+        } else {
+            thinnest.min(field.slices)
+        };
+        field.sum_first = field
+            .sharpest
+            .saturating_sub((field.sum_count - 1) / 2)
+            .min(field.slices - field.sum_count);
+    }
+    state.ranges = template
+        .map(|template| {
+            (0..template.channels.len())
+                .map(|i| {
+                    let values = state
+                        .fields
+                        .iter()
+                        .filter(|field| {
+                            field.exclusion.is_none()
+                                && (template.display_only || !field.display_only)
+                        })
+                        .flat_map(|field| {
+                            let stats = if let Some(marker) = state.channel_map.get(i) {
+                                marker_channel(marker, &template, field, i)
+                            } else {
+                                match_channel(&template, field, i)
+                            }
+                            .and_then(|c| highlights.get(&field.id)?.get(c));
+                            let Some(stats) = stats else {
+                                return Vec::new();
+                            };
+                            let values = if state.settings.projection == ImageProjection::Sharpest {
+                                stats
+                                    .slice_values
+                                    .get(field.sharpest as usize)
+                                    .map(Vec::as_slice)
+                                    .unwrap_or_default()
+                            } else if let Some(histogram) = &stats.histogram {
+                                return histogram.clone();
+                            } else {
+                                &stats.values
+                            };
+                            let weight = f64::from(field.width) * f64::from(field.height)
+                                / (values.len().max(1) as f64);
+                            values.iter().map(|v| (*v, weight)).collect()
+                        })
+                        .collect();
+                    weighted_range(values)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    update_samples(state);
+}
+
+fn sample_range(values: &[f64]) -> ImageRange {
+    weighted_range(values.iter().map(|v| (*v, 1.0)).collect())
+}
+
+fn weighted_range(mut values: Vec<(f64, f64)>) -> ImageRange {
+    values.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    let total = values.iter().map(|(_, weight)| weight).sum::<f64>();
+    let at = |quantile: f64| {
+        let mut remaining = total * quantile;
+        values
+            .iter()
+            .find(|(_, weight)| {
+                remaining -= weight;
+                remaining <= 0.0
+            })
+            .map(|(v, _)| *v)
+            .unwrap_or_default()
+    };
+    let low = at(0.001);
+    let high = at(0.999);
+    ImageRange {
+        low,
+        high: if high > low { high } else { low + 1.0 },
+    }
+}
+
+fn field_count(rows: &[ImageField], name: &str) -> (u32, u32) {
+    let fields = rows
+        .iter()
+        .filter(|field| field.sample == name && field.role == ImageRole::Sample);
+    (
+        fields.clone().count() as u32,
+        fields.filter(|field| field.exclusion.is_none()).count() as u32,
+    )
+}
+
+fn update_samples(state: &mut GuidedImaging) {
+    let mut names: Vec<_> = state
+        .fields
+        .iter()
+        .filter(|field| field.role == ImageRole::Sample)
+        .map(|field| field.sample.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    let mut previous = std::mem::take(&mut state.samples.rows)
+        .into_iter()
+        .map(|row| (row.sample.clone(), row))
+        .collect::<BTreeMap<_, _>>();
+    state.samples.rows = names
+        .into_iter()
+        .map(|sample| {
+            let (fields, usable_fields) = field_count(&state.fields, &sample);
+            let mut row = previous.remove(&sample).unwrap_or_else(|| {
+                let factors = sample
+                    .rsplit_once('_')
+                    .filter(|(id, group)| !id.is_empty() && !group.is_empty())
+                    .map(|(id, group)| {
+                        BTreeMap::from([
+                            ("group".into(), group.into()),
+                            ("sample_id".into(), id.into()),
+                        ])
+                    })
+                    .unwrap_or_default();
+                ImageSample {
+                    sample,
+                    fields,
+                    usable_fields,
+                    keep: true,
+                    factors,
+                }
+            });
+            row.fields = fields;
+            row.usable_fields = usable_fields;
+            row
+        })
+        .collect();
+    let kept = state.samples.rows.iter().filter(|row| row.keep);
+    let mut checks: Vec<String> = kept
+        .clone()
+        .filter(|row| row.usable_fields == 0)
+        .map(|row| format!("{} has no usable fields.", row.sample))
+        .collect();
+    if let Some(factor) = &state.samples.group_factor {
+        let mut groups = BTreeMap::new();
+        let mut batches = BTreeMap::<_, HashSet<_>>::new();
+        for row in kept.filter(|row| row.usable_fields > 0) {
+            if let Some(value) = row.factors.get(factor).filter(|value| !value.is_empty()) {
+                *groups.entry(value).or_insert(0) += 1;
+                if let Some(batch) = state
+                    .samples
+                    .batch_factor
+                    .as_ref()
+                    .and_then(|name| row.factors.get(name))
+                {
+                    batches.entry(batch).or_default().insert(value);
+                }
+            } else {
+                checks.push(format!("{} has no value for {factor}.", row.sample));
+            }
+        }
+        if groups.len() < 2 {
+            checks.push("There are fewer than two groups to compare.".into());
+        }
+        for (group, count) in groups.iter().filter(|(_, count)| **count < 2) {
+            checks.push(format!("{group} has only {count} usable sample."));
+        }
+        if groups.len() > 1
+            && !batches.is_empty()
+            && batches.values().all(|values| values.len() == 1)
+        {
+            checks.push("The batches follow the groups. Their effects can't be separated.".into());
+        }
+    }
+    state.samples.checks = checks;
+}
+
+pub(crate) fn save_images(
+    project: &Path,
+    expected: u64,
+    assignments: Vec<ImageAssignment>,
+    projection: ImageProjection,
+    field_choice: FieldChoice,
+    manual_pixel_um: Option<[f64; 2]>,
+) -> Result<GuidedImaging> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let state = imaging_mut(&mut analysis);
+    ensure!(!state.fields.is_empty(), "No image fields could be read.");
+    let mut assigned = HashSet::new();
+    for assignment in assignments {
+        ensure!(
+            assigned.insert(assignment.field.clone()),
+            "A field can be assigned only once."
+        );
+        let field = state
+            .fields
+            .iter_mut()
+            .find(|field| field.id == assignment.field)
+            .context("Unknown image field.")?;
+        let name = assignment.sample.trim();
+        ensure!(
+            !name.is_empty() && !name.contains(char::is_control),
+            "Give every field a sample or control name."
+        );
+        field.sample = name.into();
+        field.role = assignment.role;
+    }
+    if let Some(size) = manual_pixel_um {
+        ensure!(
+            size.iter().all(|n| n.is_finite() && *n > 0.0),
+            "Pixel size must be a positive value in µm."
+        );
+    }
+    ensure!(
+        manual_pixel_um.is_some()
+            || !state.fields.iter().any(
+                |f| f.exclusion.is_none() && (f.pixel_x_um.is_none() || f.pixel_y_um.is_none())
+            ),
+        "Enter the pixel size in µm for images that don't record it."
+    );
+    state.settings.manual_pixel_um = manual_pixel_um;
+    state.settings.projection = projection;
+    state.settings.field_choice = field_choice;
+    recompute(state, &samples_data(project)?);
+    downstream(&mut analysis, 0);
+    analysis.steps[0].status = GuidedStatus::Done;
+    analysis.steps[0].methods = Some(format!(
+        "Field selection: {}.",
+        match field_choice {
+            FieldChoice::NotRecorded => "not recorded",
+            FieldChoice::RandomOrFixed => "random or a fixed pattern",
+            FieldChoice::ByNuclei => "by eye using nuclei",
+            FieldChoice::ByStaining => "by eye using staining",
+        }
+    ));
+    write_fields(project, &mut analysis)?;
+    advance(project, analysis)
+}
+
+pub(crate) fn save_channels(
+    project: &Path,
+    expected: u64,
+    markers: Vec<ImageMarker>,
+) -> Result<GuidedImaging> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    ensure!(
+        analysis.steps[0].status == GuidedStatus::Done,
+        "Confirm Your images first."
+    );
+    let state = imaging_mut(&mut analysis);
+    let template = template(&state.fields).context("No fields are available.")?;
+    ensure!(
+        markers.len() == template.channels.len(),
+        "Give each channel a use."
+    );
+    ensure!(
+        markers
+            .iter()
+            .filter(|marker| marker.use_as == ImageChannelUse::Nuclei)
+            .count()
+            <= 1,
+        "Choose at most one nuclei channel."
+    );
+    let mut names = HashSet::new();
+    for marker in &markers {
+        ensure!(
+            marker.use_as == ImageChannelUse::NotUsed
+                || (!marker.marker.trim().is_empty()
+                    && names.insert(marker.marker.trim().to_lowercase())),
+            "Enter a different name for each channel in use."
+        );
+        ensure!(
+            marker
+                .source_channels
+                .keys()
+                .all(|id| state.fields.iter().any(|field| &field.id == id)),
+            "Unknown field in a channel assignment."
+        );
+    }
+    for field in state
+        .fields
+        .iter()
+        .filter(|f| f.exclusion.is_none() && !f.display_only)
+    {
+        let mut mapped = HashSet::new();
+        for (i, marker) in markers.iter().enumerate() {
+            if let Some(source) = marker_channel(marker, template, field, i) {
+                ensure!(
+                    mapped.insert(source),
+                    "A channel in {} was mapped twice.",
+                    field.name
+                );
+            } else if field.role == ImageRole::Sample && marker.use_as != ImageChannelUse::NotUsed {
+                anyhow::bail!("Say which channel in {} is {}.", field.name, marker.marker);
+            }
+        }
+    }
+    state.channel_map = markers;
+    recompute(state, &samples_data(project)?);
+    downstream(&mut analysis, 1);
+    analysis.steps[1].status = GuidedStatus::Done;
+    write_fields(project, &mut analysis)?;
+    advance(project, analysis)
+}
+
+pub(crate) fn save_samples(
+    project: &Path,
+    expected: u64,
+    mut samples: ImageSamples,
+) -> Result<GuidedImaging> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    ensure!(
+        analysis.steps[1].status == GuidedStatus::Done,
+        "Confirm Channels first."
+    );
+    let state = imaging_mut(&mut analysis);
+    let wanted: HashSet<_> = state.samples.rows.iter().map(|row| &row.sample).collect();
+    let supplied: HashSet<_> = samples.rows.iter().map(|row| &row.sample).collect();
+    ensure!(
+        wanted == supplied && supplied.len() == samples.rows.len(),
+        "Use one row for each assigned sample."
+    );
+    ensure!(samples.unit.is_some(), "Choose what one sample is.");
+    samples.table = None;
+    state.samples = samples;
+    update_samples(state);
+    write_samples(project, state)?;
+    downstream(&mut analysis, 2);
+    analysis.steps[2].outputs = vec![IMAGE_SAMPLES.into()];
+    analysis.steps[2].status = if imaging(&analysis).samples.checks.is_empty() {
+        GuidedStatus::Done
+    } else {
+        GuidedStatus::Warning
+    };
+    advance(project, analysis)
+}
+
+pub(crate) fn save_quality(
+    project: &Path,
+    expected: u64,
+    settings_confirmed: bool,
+    exclude_autofluorescence: bool,
+) -> Result<GuidedImaging> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let state = imaging_mut(&mut analysis);
+    ensure!(state.quality.is_some(), "Run Image quality first.");
+    state.settings.settings_confirmed = settings_confirmed;
+    state.settings.exclude_autofluorescence = exclude_autofluorescence;
+    for step in &mut analysis.steps[4..] {
+        if step.status != GuidedStatus::NotRun {
+            step.status = GuidedStatus::OutOfDate;
+        }
+    }
+    advance(project, analysis)
+}
+
+pub(crate) fn set_exclusion(
+    project: &Path,
+    expected: u64,
+    id: &str,
+    reason: Option<String>,
+) -> Result<GuidedImaging> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let state = imaging_mut(&mut analysis);
+    let field = state
+        .fields
+        .iter()
+        .position(|field| field.id == id)
+        .context("Unknown image field.")?;
+    let reason = reason.map(|text| text.trim().to_string());
+    ensure!(
+        reason.as_ref().is_none_or(|text| !text.is_empty()),
+        "Enter a reason for leaving the field out."
+    );
+    if reason.is_none() {
+        ensure!(
+            !state.fields.iter().enumerate().any(|(other, other_field)| {
+                other != field
+                    && other_field.exclusion.is_none()
+                    && overlaps(&state.fields[field], other_field)
+            }),
+            "Leave out the overlapping field first or use a stitched original."
+        );
+    }
+    state.fields[field].exclusion = reason;
+    recompute(state, &samples_data(project)?);
+    if state.samples.table.is_some() {
+        write_samples(project, state)?;
+    }
+    downstream(&mut analysis, 2);
+    write_fields(project, &mut analysis)?;
+    advance(project, analysis)
+}
+
+fn tsv(value: &str) -> String {
+    if value.contains(['\t', '\n', '\r', '"']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.into()
+    }
+}
+
+fn rows_text(headers: &[&str], rows: impl IntoIterator<Item = Vec<String>>) -> String {
+    let mut text = headers
+        .iter()
+        .map(|name| tsv(name))
+        .collect::<Vec<_>>()
+        .join("\t");
+    text.push('\n');
+    for row in rows {
+        text.push_str(
+            &row.iter()
+                .map(|value| tsv(value))
+                .collect::<Vec<_>>()
+                .join("\t"),
+        );
+        text.push('\n');
+    }
+    text
+}
+
+fn write_fields(project: &Path, analysis: &mut GuidedAnalysis) -> Result<()> {
+    results(project)?;
+    let state = imaging_mut(analysis);
+    let headers = [
+        "field",
+        "name",
+        "sample",
+        "role",
+        "format",
+        "bytes",
+        "width",
+        "height",
+        "slices",
+        "pixel_x_um",
+        "pixel_y_um",
+        "z_step_um",
+        "channels",
+        "files_series_sha256",
+        "settings",
+        "display_only",
+        "excluded_reason",
+    ];
+    let val = |option: Option<f64>| option.map(|v| v.to_string()).unwrap_or_default();
+    let rows = state.fields.iter().map(|field| {
+        let manual = state.settings.manual_pixel_um;
+        vec![
+            field.id.clone(),
+            field.name.clone(),
+            field.sample.clone(),
+            json!(field.role).as_str().unwrap_or_default().into(),
+            field.format.clone(),
+            field.bytes.to_string(),
+            field.width.to_string(),
+            field.height.to_string(),
+            field.slices.to_string(),
+            val(field.pixel_x_um.or_else(|| manual.map(|m| m[0]))),
+            val(field.pixel_y_um.or_else(|| manual.map(|m| m[1]))),
+            val(field.z_step_um),
+            json!(field.channels).to_string(),
+            json!(field.planes).to_string(),
+            json!(field.serial_settings).to_string(),
+            field.display_only.to_string(),
+            field.exclusion.clone().unwrap_or_default(),
+        ]
+    });
+    let path = project.join(IMAGE_FIELDS);
+    crate::files::write_atomic(&path, rows_text(&headers, rows).as_bytes())?;
+    state.table = Some(ImageTable {
+        file: IMAGE_FIELDS.into(),
+        sha256: guided::file_sha256(&path)?,
+    });
+    analysis.steps[0].outputs = vec![IMAGE_FIELDS.into()];
+    Ok(())
+}
+
+fn write_samples(project: &Path, state: &mut GuidedImaging) -> Result<()> {
+    results(project)?;
+    let factors: std::collections::BTreeSet<_> = state
+        .samples
+        .rows
+        .iter()
+        .flat_map(|row| row.factors.keys())
+        .collect();
+    let mut headers = vec!["sample", "fields", "usable_fields", "keep"];
+    headers.extend(factors.iter().map(|name| name.as_str()));
+    let rows = state.samples.rows.iter().map(|row| {
+        let mut columns = vec![
+            row.sample.clone(),
+            row.fields.to_string(),
+            row.usable_fields.to_string(),
+            row.keep.to_string(),
+        ];
+        columns.extend(
+            factors
+                .iter()
+                .map(|name| row.factors.get(*name).cloned().unwrap_or_default()),
+        );
+        columns
+    });
+    let path = project.join(IMAGE_SAMPLES);
+    crate::files::write_atomic(&path, rows_text(&headers, rows).as_bytes())?;
+    state.samples.table = Some(ImageTable {
+        file: IMAGE_SAMPLES.into(),
+        sha256: guided::file_sha256(&path)?,
+    });
+    Ok(())
+}
+
+pub(super) fn source_channel(
+    project: &Path,
+    analysis: &GuidedAnalysis,
+    plane: &ImagePlane,
+) -> Result<serde_json::Value> {
+    let input = analysis
+        .inputs
+        .iter()
+        .find(|input| input.file == plane.file)
+        .context("The original image isn't recorded.")?;
+    let path = original(project, input)?;
+    let metadata = path.metadata()?;
+    if input.bytes != Some(metadata.len())
+        || plane
+            .modified
+            .is_some_and(|mtime| mtime != [metadata.mtime(), metadata.mtime_nsec()])
+    {
+        ensure!(
+            guided::file_sha256(&path)? == plane.sha256,
+            "The original changed since Your images read it. Read the images again."
+        );
+    }
+    let display = super::view::projection(project, plane);
+    Ok(json!({"path":path,"series":plane.series,"channel":plane.channel,"display":display}))
+}
