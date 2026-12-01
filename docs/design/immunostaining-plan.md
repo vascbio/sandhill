@@ -9,14 +9,16 @@ from a confocal or widefield microscope (question 456); brightfield DAB and
 H&E whole slides are later stages, which this plan sketches without
 designing them in full; and the plan comes first (question 457).
 
-**Status: questions answered, awaiting Juanjose's approval.** Nothing is
-built from it until he approves it, and he may still change any part of
-it. The screens are drawn in a later step, after approval.
+**Status: approved for building (Juanjose, 2026-12-01, question 479:
+"approve, draw first"); phase 1's screens are drawn first.** Building
+starts after he has looked at those drawings
+(`docs/design/ui/immunofluorescence/`), and he may still change any part
+of the plan.
 
 Juanjose answered all 15 questions on 2026-12-01 (questions 464 to 478 on
 his page), each with the recommended choice. So every recommendation in
 this plan is now its choice; his answers are recorded under each question
-at the end. He hasn't yet said the plan is approved for building.
+at the end.
 
 **Read** marks what was read in Sandhill's code or on the web on 2026-12-01
 (section 16). Sizes and times not marked read are **estimates** until
