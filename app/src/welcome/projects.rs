@@ -485,7 +485,7 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
             .left(move || px(look::PANE_PAD_X + look::icon() + look::GAP_8))
             .right(px(look::PANE_PAD_X))
             .h(px(1.0))
-            .bg(p.line)
+            .bg(widgets::box_line())
     });
     view()
         .w_full()
@@ -497,16 +497,98 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
 
 // ---- Recent ----------------------------------------------------------------
 
-/// Recent: pinned projects from every connected device, then those open,
-/// then those with live kernels or agents, then the newest few opened
-/// before. Each appears once, in the first group that has it.
-pub fn recent_page(w: &Welcome) -> AnyElement {
-    let p = wp();
-    let _ = w.tick.get();
-    let open = w.open.get();
-    let pins_all = w.pinned.get();
-    let machines = w.machines.get();
-    let explored = prefs::quick_sessions();
+/// Recent's groups, in the order they show: the tables explored first, then
+/// pinned projects from every connected device, those open, those with live
+/// kernels, agents or a pipeline, then the newest few opened before. Each
+/// project once, in the first group that has it; those open at the last
+/// quit first in their groups.
+#[derive(Clone, Default)]
+pub(crate) struct RecentGroups {
+    /// Explored tables' folders on this Mac, kept in Sandhill's settings.
+    pub tables: Vec<String>,
+    pinned: Vec<Entry>,
+    open: Vec<Entry>,
+    running: Vec<Entry>,
+    before: Vec<Entry>,
+    /// Projects with kernels or agents running, on every connected device.
+    running_count: usize,
+    /// How many projects are open in the main window.
+    open_count: usize,
+    /// Devices not connected, whose projects aren't listed.
+    pub unconnected: usize,
+}
+
+impl RecentGroups {
+    /// The groups with their titles, each non-empty one.
+    fn groups(self) -> Vec<(&'static str, Vec<Entry>)> {
+        [
+            ("Pinned", self.pinned),
+            ("Open", self.open),
+            ("Running", self.running),
+            ("Opened before", self.before),
+        ]
+        .into_iter()
+        .filter(|(_, rows)| !rows.is_empty())
+        .collect()
+    }
+
+    /// Nothing to list at all.
+    pub fn is_empty(&self) -> bool {
+        self.tables.is_empty()
+            && self.pinned.is_empty()
+            && self.open.is_empty()
+            && self.running.is_empty()
+            && self.before.is_empty()
+    }
+
+    /// The line under "Recent": "2 open · 1 running · 1 pinned · 1 table
+    /// explored", or what will show.
+    pub fn summary(&self) -> String {
+        let mut summary = Vec::new();
+        if self.open_count > 0 {
+            summary.push(format!("{} open", self.open_count));
+        }
+        if self.running_count > 0 {
+            summary.push(format!("{} running", self.running_count));
+        }
+        if !self.pinned.is_empty() {
+            summary.push(format!("{} pinned", self.pinned.len()));
+        }
+        match self.tables.len() {
+            0 => {}
+            1 => summary.push("1 table explored".into()),
+            n => summary.push(format!("{n} tables explored")),
+        }
+        if summary.is_empty() {
+            "Nothing open, running, pinned or explored yet".to_string()
+        } else {
+            summary.join(" · ")
+        }
+    }
+
+    /// The rows' (host, folder), group by group, for the check aid and
+    /// tests.
+    pub fn listed(&self) -> Vec<(&'static str, Vec<(String, String)>)> {
+        self.clone()
+            .groups()
+            .into_iter()
+            .map(|(title, rows)| (title, rows.into_iter().map(|e| (e.host, e.path)).collect()))
+            .collect()
+    }
+}
+
+/// Recent's groups ([`RecentGroups`]) from what each device in `hosts`
+/// lists (`machines`), the projects `open` in the main window, the pins,
+/// the tables `explored` on this Mac and the projects open at the last
+/// quit.
+pub(crate) fn recent_groups(
+    hosts: &[String],
+    machines: &std::collections::HashMap<String, super::Machine>,
+    open: &[(String, String)],
+    pins_all: &prefs::ProjectPins,
+    explored: &[String],
+    last_open: &[prefs::Place],
+) -> RecentGroups {
     let explored_here =
         |host: &str, path: &str| host == sandhill_link::LOCAL && explored.iter().any(|e| e == path);
     let mut pinned: Vec<Entry> = Vec::new();
@@ -514,8 +596,8 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
     let mut recently: Vec<Entry> = Vec::new();
     let mut kernels_total = 0;
     let mut unconnected = 0;
-    for host in w.hosts() {
-        let Some(machine) = machines.get(&host).filter(|m| m.ready()) else {
+    for host in hosts {
+        let Some(machine) = machines.get(host).filter(|m| m.ready()) else {
             unconnected += 1;
             continue;
         };
@@ -532,7 +614,7 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
             Some(Ok(recent)) => recent,
             _ => &[],
         };
-        let pins = pins_all.get(&host);
+        let pins = pins_all.get(host);
         let entry = |path: &str| {
             let info = recent.iter().find(|r| r.path == path);
             Entry {
@@ -541,7 +623,7 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 name: info.map_or_else(|| base_name(path).to_string(), |i| i.name.clone()),
                 opened_ms: info.map_or(0, |i| i.opened_ms),
                 exists: info.is_none_or(|i| i.exists),
-                open: open.iter().any(|(h, op)| *h == host && op == path),
+                open: open.iter().any(|(h, op)| h == host && op == path),
                 work: work.get(path).cloned().unwrap_or_default(),
                 pipeline: pipelines.contains(path),
                 pinned: pins.is_some_and(|pins| pins.contains(path)),
@@ -613,7 +695,6 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 .iter()
                 .any(|o| o.host == e.host && o.path == e.path)
     });
-    let last_open = crate::last_open_projects();
     let was_open = |e: &Entry| {
         last_open
             .iter()
@@ -624,47 +705,55 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
     running.sort_by_key(|e| !was_open(e));
     recently.sort_by_key(|e| (!was_open(e), std::cmp::Reverse(e.opened_ms)));
     recently.truncate(recent_limit);
-    let mut summary = Vec::new();
-    if !open.is_empty() {
-        summary.push(format!("{} open", open.len()));
+    RecentGroups {
+        tables: explored.to_vec(),
+        pinned,
+        open: open_rows,
+        running,
+        before: recently,
+        running_count: kernels_total,
+        open_count: open.len(),
+        unconnected,
     }
-    if kernels_total > 0 {
-        summary.push(format!("{kernels_total} running"));
-    }
-    if !pinned.is_empty() {
-        summary.push(format!("{} pinned", pinned.len()));
-    }
-    match explored.len() {
-        0 => {}
-        1 => summary.push("1 table explored".into()),
-        n => summary.push(format!("{n} tables explored")),
-    }
-    let mut column = view()
-        .w_full()
-        .gap(px(look::GAP_12))
-        .child(widgets::page_head(
-            "Recent",
-            if summary.is_empty() {
-                "Nothing open, running, pinned or explored yet".to_string()
-            } else {
-                summary.join(" · ")
-            },
-        ));
+}
+
+/// Recent's groups now, from the app's list of devices (tracked).
+pub(crate) fn recent_now(w: &Welcome) -> RecentGroups {
+    let _ = w.tick.get();
+    let open = w.open.get();
+    let pins = w.pinned.get();
+    let machines = w.machines.get();
+    recent_groups(
+        &w.hosts(),
+        &machines,
+        &open,
+        &pins,
+        &prefs::quick_sessions(),
+        crate::last_open_projects(),
+    )
+}
+
+/// Recent: pinned projects from every connected device, then those open,
+/// then those with live kernels or agents, then the newest few opened
+/// before ([`recent_groups`]). On Welcome its head is a page title and an
+/// empty list offers the next steps; on the Start page its head is at the
+/// title size and an empty list only says what will show, Start an
+/// Analysis and Open Folder… being beside it.
+pub fn recent_page(w: &Welcome) -> AnyElement {
+    let p = wp();
+    let groups = recent_now(w);
+    let summary = groups.summary();
+    let empty = groups.is_empty();
+    let unconnected = groups.unconnected;
+    let start = w.is_start();
+    let mut column = view().w_full().gap(px(look::GAP_12)).child(if start {
+        start_head("Recent", summary)
+    } else {
+        widgets::page_head("Recent", summary)
+    });
     // Explored tables are listed first (`quick_recent`).
-    let tables = crate::quick::welcome::recent(w);
-    let no_tables = tables.is_none();
-    column = column.child(tables);
-    let groups = [
-        ("Pinned", pinned),
-        ("Open", open_rows),
-        ("Running", running),
-        ("Opened before", recently),
-    ];
-    let empty = no_tables && groups.iter().all(|(_, rows)| rows.is_empty());
-    for (title, rows) in groups {
-        if rows.is_empty() {
-            continue;
-        }
+    column = column.child(crate::quick::welcome::recent(w));
+    for (title, rows) in groups.groups() {
         let count = rows.len();
         let mut list = widgets::list_box().test_id(&format!(
             "recent-group-{}",
@@ -680,7 +769,9 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 .child(list),
         );
     }
-    if empty {
+    // The Start page says what will show itself, in its own room
+    // (`start_page`).
+    if empty && !start {
         // What is missing, what will show, and the next step (idea D).
         let (start, open) = (w.clone(), w.clone());
         column = column.child(
@@ -717,6 +808,26 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
         ));
     }
     column.into_element()
+}
+
+/// A heading on the Start page: the title size, semibold, over its line
+/// (the main window has no page titles elsewhere; Welcome's are
+/// `widgets::page_head`).
+pub(crate) fn start_head(title: &str, detail: impl Into<String>) -> View {
+    let p = wp();
+    view()
+        .gap(px(look::GAP_6))
+        .child(
+            text(title.to_string())
+                .text_size(move || px(look::title()))
+                .line_height(look::title_line())
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(
+            text(detail.into())
+                .text_size(move || px(look::label()))
+                .text_color(p.muted),
+        )
 }
 
 // ---- A device's page -------------------------------------------------------
@@ -1042,7 +1153,115 @@ pub fn icon_dialog(w: &Welcome, host: String, path: String) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
-    use super::pinned_order;
+    use super::{pinned_order, recent_groups};
+
+    /// Recent's groups, as the Start page and Welcome list them: the tables
+    /// explored first, then Pinned, Open, Running and Opened before, each
+    /// project once, in the first group that has it; those open at the last
+    /// quit first; the newest eight opened before.
+    #[test]
+    fn recent_groups_tables_first_each_project_once_newest_eight() {
+        use crate::devices::{Link, Machine};
+        let local = sandhill_link::LOCAL.to_string();
+        let info = |path: &str, opened_ms: i64| sandhill_proto::ProjectInfo {
+            path: path.into(),
+            name: path.trim_start_matches('/').into(),
+            opened_ms,
+            exists: true,
+            state: serde_json::Value::Null,
+            trusted: true,
+        };
+        // This Mac: an explored table's folder, a pinned project that is
+        // open, another open, and twelve opened before (old0 the oldest).
+        let mut here = Machine::new(Link::Ready, 1);
+        let mut recent = vec![
+            info("/explored", 900),
+            info("/pinned", 800),
+            info("/open", 700),
+        ];
+        recent.extend((0..12).map(|i| info(&format!("/old{i}"), i)));
+        here.recent = Some(Ok(recent));
+        // lab: a project with a kernel running, and one opened before.
+        let mut lab = Machine::new(Link::Ready, 2);
+        lab.recent = Some(Ok(vec![info("/busy", 50), info("/quiet", 60)]));
+        lab.sessions = vec![sandhill_proto::SessionInfo {
+            id: "k".into(),
+            kernel: "ir".into(),
+            language: "r".into(),
+            cwd: "/busy".into(),
+            pid: None,
+            status: sandhill_proto::SessionStatus::Running,
+            created_ms: 1,
+            ended_ms: None,
+            last_seq: 0,
+            project: Some("/busy".into()),
+            pending_runs: 0,
+            language_version: None,
+        }];
+        let machines: std::collections::HashMap<String, Machine> =
+            [(local.clone(), here), ("lab".to_string(), lab)].into();
+        let hosts = [local.clone(), "cluster".into(), "lab".into()];
+        let open = [
+            (local.clone(), "/pinned".into()),
+            (local.clone(), "/open".into()),
+        ];
+        let pins: crate::settings::ProjectPins = [(
+            local.clone(),
+            ["/pinned".to_string(), "/explored".to_string()].into(),
+        )]
+        .into();
+        // old1 was open at the last quit: first in Opened before, though old.
+        let last = [crate::settings::Place {
+            host: local.clone(),
+            path: "/old1".into(),
+        }];
+        let groups = recent_groups(
+            &hosts,
+            &machines,
+            &open,
+            &pins,
+            &["/explored".to_string()],
+            &last,
+        );
+        let at = |host: &str, path: &str| (host.to_string(), path.to_string());
+        assert_eq!(groups.tables, ["/explored"]);
+        let mut before = vec![at(&local, "/old1"), at("lab", "/quiet")];
+        // The newest eight: old11 down, old1 counted among them.
+        before.extend((5..12).rev().map(|i| at(&local, &format!("/old{i}"))));
+        before.truncate(8);
+        assert_eq!(
+            groups.listed(),
+            [
+                ("Pinned", vec![at(&local, "/pinned")]),
+                ("Open", vec![at(&local, "/open")]),
+                ("Running", vec![at("lab", "/busy")]),
+                ("Opened before", before),
+            ]
+        );
+        assert_eq!(
+            groups.summary(),
+            "2 open · 1 running · 1 pinned · 1 table explored"
+        );
+        // cluster isn't connected: its projects aren't listed.
+        assert_eq!(groups.unconnected, 1);
+        assert!(!groups.is_empty());
+
+        // Nothing at all: what will show.
+        let none = recent_groups(
+            &hosts,
+            &Default::default(),
+            &[],
+            &Default::default(),
+            &[],
+            &[],
+        );
+        assert!(none.is_empty());
+        assert_eq!(
+            none.summary(),
+            "Nothing open, running, pinned or explored yet"
+        );
+        assert_eq!(none.unconnected, 3);
+    }
 
     fn project(name: &str, opened_ms: i64) -> sandhill_proto::ProjectInfo {
         sandhill_proto::ProjectInfo {

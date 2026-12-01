@@ -913,7 +913,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
 /// The title bar's menu (`app/src/shell/main_menu.rs`): opening a
 /// project and the middle column's panes. Outside clicks and Escape close
 /// it.
-fn main_menu(wb: &Workbench) -> AnyElement {
+pub(crate) fn main_menu(wb: &Workbench) -> AnyElement {
     let open = wb.main_menu;
     let wb = wb.clone();
     when(
@@ -923,6 +923,7 @@ fn main_menu(wb: &Workbench) -> AnyElement {
             let folder = wb.clone();
             let welcome = wb.clone();
             let project_wb = wb.clone();
+            let start_wb = wb.clone();
             on_key("escape", move |_| open.set(false));
             let row = |id: &str, symbol: Option<&str>, label: &str, keys: &str| {
                 look::menu_row(symbol, label, (!keys.is_empty()).then_some(keys), false).test_id(id)
@@ -962,24 +963,41 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                             },
                         ))
                         .child(device_row(&wb, open))
-                        .child(look::menu_separator())
+                        // The panes' rows, with a project (the Start page
+                        // alone has no panes).
                         .child(dynamic(move || {
-                            row("mm-middle", check(l.show_middle.get()), "Show editor", "")
-                                .on_press(move || {
-                                    open.set(false);
-                                    l.toggle_column(Panel::Editor);
-                                })
-                        }))
-                        .child(dynamic(move || {
-                            row(
-                                "mm-console",
-                                check(l.show_middle.get() && l.show_console.get()),
-                                "Show console",
-                                "⌘J",
-                            )
-                            .on_press(move || {
-                                open.set(false);
-                                toggle_console(l);
+                            (!crate::shell::is_start(&start_wb)).then(|| {
+                                view()
+                                    .gap(px(look::GAP_2))
+                                    .child(look::menu_separator())
+                                    .child(dynamic(move || {
+                                        row(
+                                            "mm-middle",
+                                            check(l.show_middle.get()),
+                                            "Show editor",
+                                            "",
+                                        )
+                                        .on_press(
+                                            move || {
+                                                open.set(false);
+                                                l.toggle_column(Panel::Editor);
+                                            },
+                                        )
+                                    }))
+                                    .child(dynamic(move || {
+                                        row(
+                                            "mm-console",
+                                            check(l.show_middle.get() && l.show_console.get()),
+                                            "Show console",
+                                            "⌘J",
+                                        )
+                                        .on_press(
+                                            move || {
+                                                open.set(false);
+                                                toggle_console(l);
+                                            },
+                                        )
+                                    }))
                             })
                         }))
                         // A guided project's layout and its Guide tab.

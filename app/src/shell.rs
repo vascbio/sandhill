@@ -24,7 +24,7 @@ use crate::welcome::{self, host_label};
 use crate::workbench::{Link, Workbench};
 
 /// An open project: its device, and the folder it was opened with (`None`
-/// for an empty project).
+/// for the Start page, until a project opens in it).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub id: u64,
@@ -153,8 +153,36 @@ impl Shell {
         out
     }
 
+    /// The open project `id`, as listed.
+    fn entry(&self, id: u64) -> Option<Entry> {
+        self.entries
+            .with_untracked(|e| e.iter().find(|e| e.id == id).cloned())
+    }
+
+    /// Whether entry `id` is the Start page: opened with no folder, its
+    /// workbench with no project yet (`crate::welcome::start_page`).
+    fn is_start_entry(&self, id: u64) -> bool {
+        self.entry(id).is_some_and(|e| e.folder.is_none())
+            && self
+                .workbench(id)
+                .is_none_or(|wb| wb.project.with_untracked(Option::is_none))
+    }
+
+    /// The Start page's entries.
+    fn start_entries(&self) -> Vec<u64> {
+        let ids: Vec<u64> = self
+            .entries
+            .with_untracked(|e| e.iter().map(|e| e.id).collect());
+        ids.into_iter()
+            .filter(|id| self.is_start_entry(*id))
+            .collect()
+    }
+
     /// Opens `folder` on `host` as a project, or brings it forward when it
-    /// is open. An empty project in front takes the folder instead.
+    /// is open. The Start page takes the folder on its own device; a project
+    /// opened on another device takes the Start page's place (the Start
+    /// page shows only while no project is open, stage 2 of
+    /// `docs/design/welcome-to-main-window-plan.md`).
     pub fn open(&self, host: &str, folder: &str) {
         let existing = self.entries.with_untracked(|e| {
             e.iter()
@@ -173,8 +201,20 @@ impl Shell {
             self.show(id);
             return;
         }
+        let starts = self.start_entries();
+        if let Some(start) = starts
+            .iter()
+            .copied()
+            .find(|id| self.entry(*id).is_some_and(|e| e.host == host))
+            && let Some(wb) = self.workbench(start)
+        {
+            wb.open_project(folder.to_string());
+            self.show(start);
+            return;
+        }
         let id = next_id();
         self.entries.update(|e| {
+            e.retain(|e| !starts.contains(&e.id));
             e.push(Entry {
                 id,
                 host: host.to_string(),
@@ -214,7 +254,7 @@ impl Shell {
 
     /// Closes project `id`. With unsaved changes it doesn't: the project
     /// comes to the front with its save question. The last project closing
-    /// closes the window and brings Welcome back. Whether it closed.
+    /// leaves the window on the Start page. Whether it closed.
     pub fn close(&self, id: u64) -> bool {
         self.close_then(id, false)
     }
@@ -222,6 +262,16 @@ impl Shell {
     /// [`Shell::close`]; `all` goes on closing the others once this one's
     /// question is answered (closing the window).
     fn close_then(&self, id: u64, all: bool) -> bool {
+        // The Start page alone stays: there is nothing to close (⌘W does
+        // nothing on it). Closing the window closes it too.
+        if !all
+            && self.is_start_entry(id)
+            && self
+                .entries
+                .with_untracked(|e| e.iter().all(|e| e.id == id))
+        {
+            return false;
+        }
         // Unsaved files or running kernels: asked once (window.md, as
         // today's `close_tab`).
         let answered = self.close_answered.borrow_mut().remove(&id);
@@ -258,10 +308,28 @@ impl Shell {
         let host = self
             .entries
             .with_untracked(|e| e.iter().find(|e| e.id == id).map(|e| e.host.clone()));
-        self.entries.update(|e| e.retain(|e| e.id != id));
+        // The last project closing leaves the window on the Start page, for
+        // its device (stage 2 of `docs/design/welcome-to-main-window-plan.md`;
+        // Welcome came back before). Closing the window closes it.
+        let start = (!all).then(|| Entry {
+            id: next_id(),
+            host: host
+                .clone()
+                .unwrap_or_else(|| sandhill_link::LOCAL.to_string()),
+            folder: None,
+        });
+        self.entries.update(|e| {
+            e.retain(|e| e.id != id);
+            if e.is_empty()
+                && let Some(start) = start.clone()
+            {
+                e.push(start);
+            }
+        });
         self.last_used.borrow_mut().remove(&id);
         if self.current.get_untracked() == Some(id) {
-            // Another project on the same device, else on any.
+            // Another project on the same device, else on any, else the
+            // Start page.
             let next = self
                 .recent_on(host.as_deref())
                 .or_else(|| self.recent_on(None));
@@ -517,8 +585,8 @@ pub fn close_project_unasked(wb: &Workbench) -> bool {
 }
 
 /// The main window's root. `first` is the project it opens with (the
-/// folder on the command line); without one, an empty project, so File →
-/// Open Folder… has somewhere to open (as phase 1's window had).
+/// folder on the command line); without one, the Start page
+/// (`crate::welcome::start_page`), where Open Folder… and Recent open one.
 pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement {
     let shell = Shell {
         entries: signal(Vec::new()),
@@ -640,12 +708,39 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
 
     let current = shell.current;
     let id = entry.id;
-    crate::window::project_view(&wb)
+    // An entry opened with no folder is the Start page until a project
+    // opens in it (`crate::welcome::start_page`); the project's view is made
+    // beneath it, as an empty project's was, and shows once it opens.
+    let project = wb.project;
+    let opened_empty = entry.folder.is_none();
+    let starting = computed(move || opened_empty && project.with(Option::is_none));
+    let (start_shell, start_wb) = (shell.clone(), wb.clone());
+    view()
         .absolute()
         .inset_0()
         .style_when(move || current.get() != Some(id), |s| s.hidden())
         // Projects behind the one in front are not read out either.
         .accessibility_elements_hidden(move || current.get() != Some(id))
+        .child(
+            crate::window::project_view(&wb)
+                .absolute()
+                .inset_0()
+                .style_when(move || starting.get(), |s| s.hidden())
+                .accessibility_elements_hidden(move || starting.get()),
+        )
+        .child(when(
+            move || starting.get(),
+            move || crate::welcome::start_page::page(&start_shell, &start_wb),
+        ))
+}
+
+/// Whether `wb` shows the Start page: its entry was opened with no folder
+/// and no project has opened in it yet (tracked on its project).
+pub fn is_start(wb: &Workbench) -> bool {
+    wb.project.with(Option::is_none)
+        && Shell::current_shell()
+            .and_then(|shell| shell.id_of(wb).and_then(|id| shell.entry(id)))
+            .is_some_and(|e| e.folder.is_none())
 }
 
 // ---- The title bar's middle ---------------------------------------------

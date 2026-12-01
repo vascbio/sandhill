@@ -9,8 +9,9 @@
 //! Welcome is its own window (`docs/decisions/window.md`): the one the app
 //! starts on, 1036 wide and half the display high, never smaller than
 //! 800 × 600. A project chosen here opens in a project window and Welcome
-//! hides; closing the last project window brings it back; closing Welcome
-//! with no project open quits.
+//! hides; closing the last project leaves the main window on its Start page
+//! (`start_page`, a view over the same list); closing Welcome with no
+//! project open quits.
 //!
 //! The guided-work pages (Start an Analysis, Explore a Table, R and Python)
 //! are phase 6's; Start an Analysis is `start_analysis`.
@@ -31,6 +32,7 @@ pub(crate) mod projects;
 pub mod ready;
 pub(crate) mod resources;
 pub mod start_analysis;
+pub mod start_page;
 mod trusted;
 pub mod widgets;
 
@@ -172,7 +174,21 @@ pub struct Welcome {
     pub folder: Signal<Option<folder_dialog::FolderDialog>>,
     pub general: general::GeneralState,
     pub content_scroll: ElementRef,
+    /// Where it draws: Welcome's window, or the main window's Start page.
+    pub surface: Surface,
     inner: Rc<Inner>,
+}
+
+/// Where a [`Welcome`] view draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Surface {
+    /// Welcome's own window: every page.
+    Window,
+    /// The main window's Start page (stage 2 of
+    /// `docs/design/welcome-to-main-window-plan.md`): Recent, and Start an
+    /// Analysis with its steps and Explore a Table. A link to any other
+    /// page (R and Python, Resources and Storage...) opens it in Welcome.
+    Start,
 }
 
 impl std::ops::Deref for Welcome {
@@ -201,14 +217,24 @@ thread_local! {
     /// Welcome's state, made the first time its window opens and kept, as
     /// the list of devices is, should the window open again.
     static STATE: std::cell::OnceCell<Welcome> = const { std::cell::OnceCell::new() };
+    /// The Start page's, made the first time it shows and kept, as Welcome's.
+    static START: std::cell::OnceCell<Welcome> = const { std::cell::OnceCell::new() };
 }
 
 impl Welcome {
     fn new(devices: Devices) -> Self {
+        Self::new_on(devices, Surface::Window)
+    }
+
+    fn new_on(devices: Devices, surface: Surface) -> Self {
         Welcome {
             devices,
             selected_host: signal(sandhill_link::LOCAL.to_string()),
-            page: signal(Page::Projects),
+            // The Start page opens on Start an Analysis, Recent beside it.
+            page: signal(match surface {
+                Surface::Window => Page::Projects,
+                Surface::Start => Page::Analysis,
+            }),
             dialog: signal(None),
             menu: signal(None),
             deleting: signal(None),
@@ -221,6 +247,7 @@ impl Welcome {
             folder: signal(None),
             general: general::GeneralState::new(),
             content_scroll: element_ref(),
+            surface,
             inner: Rc::new(Inner {
                 owner: Owner::current(),
                 server_attempt: Cell::default(),
@@ -239,6 +266,22 @@ impl Welcome {
             s.get_or_init(|| Owner::detached().run(|| Welcome::new(crate::devices::devices())))
                 .clone()
         })
+    }
+
+    /// The Start page's view over the list of devices, made once under an
+    /// owner of its own, as Welcome's.
+    pub(crate) fn start_view() -> Welcome {
+        START.with(|s| {
+            s.get_or_init(|| {
+                Owner::detached().run(|| Welcome::new_on(crate::devices::devices(), Surface::Start))
+            })
+            .clone()
+        })
+    }
+
+    /// Whether it draws on the main window's Start page.
+    pub fn is_start(&self) -> bool {
+        self.surface == Surface::Start
     }
 
     /// Runs work for the lifetime of Welcome's state, including after a
@@ -286,6 +329,10 @@ impl Welcome {
     /// Shows a page, with each connected device's projects, kernels and
     /// conversations read again (`show_page`).
     pub fn show_page(&self, page: Page) {
+        if self.is_start() {
+            self.show_on_start(page, None);
+            return;
+        }
         // An uninstall keeps Welcome on its report.
         if self.footprint.running() && page != Page::Footprint {
             return;
@@ -332,6 +379,10 @@ impl Welcome {
     /// Welcome: a link from a project window or its AI pane brings that
     /// window's device (Juanjose, 2026-11-27, the device rule).
     pub fn show_page_on(&self, page: Page, host: &str) {
+        if self.is_start() {
+            self.show_on_start(page, Some(host));
+            return;
+        }
         // An uninstall keeps Welcome on its report, and on its device.
         if self.footprint.running() && page != Page::Footprint {
             return;
@@ -343,6 +394,39 @@ impl Welcome {
         }
         self.selected_host.set(host.to_string());
         self.show_page(page);
+    }
+
+    /// The Start page's pages: Start an Analysis (with its steps) and
+    /// Explore a Table show on it; Recent and a device's page are Recent
+    /// beside it, so it goes back to Start an Analysis; any other page (R
+    /// and Python, Resources and Storage, Agents...) opens in Welcome, on
+    /// `host` when the link names one.
+    fn show_on_start(&self, page: Page, host: Option<&str>) {
+        let page = match page {
+            Page::Analysis | Page::Explore => page,
+            Page::Projects | Page::Device => Page::Analysis,
+            other => {
+                self.menu.set(None);
+                match host {
+                    Some(host) => show_page_on(other, host),
+                    None => show_page(other),
+                }
+                return;
+            }
+        };
+        if self.page.get_untracked() != page {
+            self.content_scroll
+                .scroll_to(point(px(0.0), px(0.0)), false);
+        }
+        if page != Page::Analysis {
+            start_analysis::geo::leave(self);
+        }
+        self.refresh();
+        batch(|| {
+            self.page.set(page);
+            self.menu.set(None);
+            self.clear_problem();
+        });
     }
 
     /// Shows a device's page.
@@ -413,7 +497,9 @@ impl Welcome {
     /// chooser on a server, once it is connected.
     pub fn pick_folder(&self, host: String) {
         self.selected_host.set(host.clone());
-        if self.page.get_untracked() != Page::Device {
+        // Welcome shows the device's page; the Start page stays as it is,
+        // its Open Folder… being on it.
+        if !self.is_start() && self.page.get_untracked() != Page::Device {
             self.show_page(Page::Device);
         }
         if self.daemon(&host).is_none() {
@@ -833,9 +919,18 @@ pub fn opened_ago(ms: i64, now: chrono::DateTime<chrono::Local>) -> String {
 // ---- Windows -----------------------------------------------------------
 
 /// Called by each project window as it opens: the list of devices counts
-/// its project as Open, and Welcome comes back when the last one closes.
+/// its project as Open. Closing the last project leaves the main window on
+/// its Start page (`crate::shell`); Welcome no longer comes back.
 pub fn project_window_opened(wb: &Workbench) {
-    crate::devices::project_opened(wb, show);
+    crate::devices::project_opened(wb, || {});
+}
+
+/// The Start page's Set Up…: Welcome on R and Python's set-up, at its
+/// first step (question 431).
+pub(crate) fn set_up_r_and_python() {
+    let w = Welcome::shared();
+    show();
+    ready::begin_first_setup(&w);
 }
 
 /// A device's projects were read: with nothing recent on this Mac, Welcome

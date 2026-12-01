@@ -1509,6 +1509,26 @@ fn lock_rows(w: &Welcome, lock: &LockStatus) -> Vec<AnyElement> {
     rows
 }
 
+/// The Start page's "Set up R and Python" row shows (question 431,
+/// Juanjose, 2026-11-30): This Mac's R and Python were read, no choice of
+/// where they come from is made, and Set up later wasn't chosen. Tracked.
+pub(crate) fn first_setup_waits(w: &Welcome) -> bool {
+    let q = &w.ready;
+    // Set up later (or Cancel) ends the set-up's flow: read again then.
+    q.environment.flow.with(|_| ());
+    if q.host.get() != sandhill_link::LOCAL || prefs::read()[DEFERRED].as_bool().unwrap_or(false) {
+        return false;
+    }
+    q.readiness
+        .with(|r| matches!(r, Some(Ok(found)) if found.prefs.mode.is_none()))
+}
+
+/// The row's Set Up…: R and Python's set-up from its first step, as the
+/// first run offers it.
+pub(crate) fn begin_first_setup(w: &Welcome) {
+    w.quick_begin_setup(None, None, None);
+}
+
 #[cfg(test)]
 mod tests {
     use super::{detected, existing_changes, suggested};

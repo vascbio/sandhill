@@ -158,8 +158,7 @@ fn the_device_menu_measures_and_lists_the_device() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", long)
-        .unwrap();
+    app.wait_for_within("id:start-page", long).unwrap();
 
     // The menu: this Mac's row, Open on Another Device…, USAGE and its
     // rings once measured, the header, the actions and the version.

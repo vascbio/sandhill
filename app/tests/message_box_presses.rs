@@ -105,8 +105,7 @@ fn presses_land_while_reports_stream_in() {
     let wait = Duration::from_secs(45);
     // A press that lands shows within this; a lost one never does.
     let soon = Duration::from_secs(4);
-    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", wait)
-        .unwrap();
+    app.wait_for_within("id:start-page", wait).unwrap();
     app.on_pick_paths(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", wait).unwrap();

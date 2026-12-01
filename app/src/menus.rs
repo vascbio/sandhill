@@ -260,8 +260,14 @@ fn set_welcome_menus() {
 }
 
 /// File → Open Folder…: the system's folder dialog, then the folder as a
-/// project of the main window (into the empty project in front, if any).
+/// project of the main window; on the Start page, Open Folder… on its device.
 pub fn open_folder(wb: &Workbench) {
+    // On the Start page: Open Folder… on its device (Sandhill's chooser on
+    // a server), as its own button does.
+    if crate::shell::is_start(wb) {
+        crate::welcome::start_page::open_folder(&wb.host);
+        return;
+    }
     let wb = wb.clone();
     // The project window's owner: the menus are made again as projects
     // and focus change (`crate::tasks`).

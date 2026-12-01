@@ -86,6 +86,9 @@
 //!   Your samples' menus and panels (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
+//! - `start COMMAND`: one of the main window's Start page's (`state`, `row`,
+//!   `menu`, `pin`, `choice`, `back`, `open-folder`, `drop`, `set-up`,
+//!   `close`: `src/welcome/start_page.rs`);
 //! - `agent new|history|models|dismiss|draft|attach|mention|send|status`:
 //!   the AI pane in this project window;
 //! - `quick ...`: Explore a Table's session and Guide (`crate::quick::checks`);
@@ -257,6 +260,14 @@ async fn run(dir: &std::path::Path, line: &str) {
     // Welcome's own commands (`welcome page general`...).
     if cmd == "welcome" {
         match crate::welcome::checks::run(&arg).await {
+            Ok(said) => log(dir, &format!("did: {line}{said}")),
+            Err(err) => log(dir, &format!("{line}: {err}")),
+        }
+        return;
+    }
+    // The main window's Start page (`start state`, `start row HOST PATH`...).
+    if cmd == "start" {
+        match crate::welcome::start_page::check(&arg).await {
             Ok(said) => log(dir, &format!("did: {line}{said}")),
             Err(err) => log(dir, &format!("{line}: {err}")),
         }

@@ -349,7 +349,6 @@ pub(super) fn authors_page(w: &Welcome) -> View {
         let Some(study) = d.study() else {
             return view().child(back_button(w, Stage::Lookup, true));
         };
-        let p = wp();
         let connected = w.daemon(&d.host).is_some();
         let sample_files = files_by_sample(&study.author_files);
         let samples_with_files = sample_files.len();
@@ -435,7 +434,7 @@ pub(super) fn authors_page(w: &Welcome) -> View {
                     .w_full()
                     .rounded(px(look::CONTROL_RADIUS))
                     .border_1()
-                    .border_color(p.line)
+                    .border_color(crate::welcome::widgets::box_line())
                     .overflow_hidden()
                     .child(
                         scroll()
@@ -701,7 +700,7 @@ fn match_table(w: &Welcome, preview: &AuthorPreview, samples: &[GeoSample]) -> V
             .px(px(look::GAP_8))
             .py(px(look::GAP_4))
             .border_b_1()
-            .border_b_color(p.line)
+            .border_b_color(crate::welcome::widgets::box_line())
     };
     let column = || view().w(relative(0.32)).flex_none().min_w(px(0.0));
     let header = line()
@@ -797,7 +796,7 @@ fn match_table(w: &Welcome, preview: &AuthorPreview, samples: &[GeoSample]) -> V
         .w_full()
         .rounded(px(look::CONTROL_RADIUS))
         .border_1()
-        .border_color(p.line)
+        .border_color(crate::welcome::widgets::box_line())
         .overflow_hidden()
         .text_size(move || px(look::small()))
         .test_id("geo-match-table")

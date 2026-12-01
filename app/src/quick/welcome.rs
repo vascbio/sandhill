@@ -238,13 +238,18 @@ fn offer_row(title: &str, detail: &str) -> AnyElement {
 /// from them.
 pub fn page(w: &Welcome) -> AnyElement {
     let back = w.clone();
+    let (title, line) = (
+        "Explore a Table",
+        "Look at a table of results, counts or enrichment terms and make the usual plots, without setting up a project.",
+    );
     let mut page = view()
         .w_full()
         .gap(px(look::GAP_12))
-        .child(widgets::page_head(
-            "Explore a Table",
-            "Look at a table of results, counts or enrichment terms and make the usual plots, without setting up a project.",
-        ));
+        .child(if w.is_start() {
+            crate::welcome::projects::start_head(title, line)
+        } else {
+            widgets::page_head(title, line)
+        });
     if let Some(line) = not_ready_line(w) {
         page = page.child(line);
     }
@@ -348,7 +353,7 @@ fn drop_area(w: &Welcome) -> AnyElement {
             .p(px(look::PANE_PAD_X))
             .rounded(px(look::RADIUS))
             .border_1()
-            .border_color(p.line)
+            .border_color(widgets::box_line())
             .into_element();
         }
         let opening = e.opening.get();
@@ -362,7 +367,7 @@ fn drop_area(w: &Welcome) -> AnyElement {
             .rounded(px(look::RADIUS))
             .border_2()
             .border_dashed()
-            .border_color(p.line)
+            .border_color(widgets::box_line())
             .bg(move || {
                 if hovered.get() {
                     p.accent_a(0.12)
@@ -552,7 +557,12 @@ pub fn recent(w: &Welcome) -> Option<View> {
             item = item.child(buttons);
         }
         if i + 1 < count {
-            item = item.child(view().h(px(1.0)).mx(px(look::PANE_PAD_X)).bg(p.line));
+            item = item.child(
+                view()
+                    .h(px(1.0))
+                    .mx(px(look::PANE_PAD_X))
+                    .bg(widgets::box_line()),
+            );
         }
         list = list.child(item);
     }

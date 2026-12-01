@@ -116,11 +116,8 @@ pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
     config.environment.os = Os::MacOs;
     config.viewport = size(px(1650.0), px(962.0));
     let mut app = Headless::start(config).unwrap();
-    app.wait_for_within(
-        "text:File → Open Folder… (⌘O) to open a project.",
-        Duration::from_secs(120),
-    )
-    .unwrap();
+    app.wait_for_within("id:start-page", Duration::from_secs(120))
+        .unwrap();
     app.on_pick_paths(vec![PathBuf::from(project)]).unwrap();
     app.press_key("mod+o").unwrap();
     app

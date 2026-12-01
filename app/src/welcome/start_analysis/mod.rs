@@ -651,7 +651,7 @@ fn choice_with(
         .py(px(look::GAP_8))
         .rounded(px(look::RADIUS))
         .border_1()
-        .border_color(p.line)
+        .border_color(widgets::box_line())
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .role(AccessibilityRole::Button)
@@ -722,13 +722,20 @@ pub fn page(w: &Welcome) -> AnyElement {
     let p = wp();
     let s = setup();
     let geo_shows = geo::active();
+    // On the Start page at the title size: the main window has no page
+    // titles elsewhere.
+    let (title, line) = (
+        "Start an Analysis",
+        "Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.",
+    );
     let mut page = view()
         .w_full()
         .gap(px(look::GAP_12))
-        .child(widgets::page_head(
-            "Start an Analysis",
-            "Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.",
-        ));
+        .child(if w.is_start() {
+            super::projects::start_head(title, line)
+        } else {
+            widgets::page_head(title, line)
+        });
     // R and Python's check, for "This Mac needs a few things", hidden for
     // a study read on a server.
     untracked(|| super::ready::check(w));
@@ -739,11 +746,19 @@ pub fn page(w: &Welcome) -> AnyElement {
                 .items_center()
                 .px(px(look::PANE_PAD_X))
                 .gap(px(look::GAP_8))
-                .child(
-                    widgets::line("This Mac needs a few things before an analysis can run.")
-                        .text_color(p.warn)
-                        .flex_1(),
-                )
+                .child({
+                    let line = "This Mac needs a few things before an analysis can run.";
+                    // On the Start page's narrower side it wraps rather
+                    // than be cut short.
+                    if w.is_start() {
+                        text(line)
+                    } else {
+                        widgets::line(line)
+                    }
+                    .text_color(p.warn)
+                    .flex_1()
+                    .min_w(px(0.0))
+                })
                 .child(button(
                     "Open R and Python",
                     "analysis-get-ready",
@@ -802,7 +817,8 @@ fn kinds(mut page: View, choose: impl Fn(GuidedKind) + Clone + 'static) -> View 
 fn question(w: &Welcome, page: View) -> View {
     let s = setup();
     let (folder, geo_w) = (w.clone(), w.clone());
-    page.child(heading("What do you have?"))
+    let page = page
+        .child(heading("What do you have?"))
         .child(choice(
             "analysis-own-data",
             "Data from my own experiment",
@@ -815,19 +831,26 @@ fn question(w: &Welcome, page: View) -> View {
             "A table someone gave me",
             "Results, counts or enrichment terms: look at it and make the usual plots.",
             explore_a_table(w),
-        ))
-        .child(choice(
+        ));
+    // On the Start page a project folder is Open Folder…, beside the
+    // choices, so the question has three (Juanjose, 2026-11-30, the Welcome
+    // move's plan); Welcome keeps the fourth until its Start group goes.
+    let page = if w.is_start() {
+        page
+    } else {
+        page.child(choice(
             "analysis-a-folder",
             "A project folder",
             "Open it as a project, with everything Sandhill has.",
             move || folder.pick_folder(LOCAL.to_string()),
         ))
-        .child(choice(
-            "analysis-geo",
-            "A study in GEO",
-            "Enter its GSE number and Sandhill downloads its counts and sets up the analysis.",
-            move || geo::start(&geo_w),
-        ))
+    };
+    page.child(choice(
+        "analysis-geo",
+        "A study in GEO",
+        "Enter its GSE number and Sandhill downloads its counts and sets up the analysis.",
+        move || geo::start(&geo_w),
+    ))
 }
 
 /// "A table someone gave me": Welcome's Explore a Table page.
@@ -1077,7 +1100,7 @@ fn compare_box(open: bool) -> View {
             look::icon_small,
             p.muted,
         ));
-    let group = look::group().child(head);
+    let group = widgets::list_box().child(head);
     if open {
         group.child(compare_table())
     } else {
@@ -1104,7 +1127,7 @@ fn compare_table() -> View {
             .gap(px(look::GAP_12))
             .py(px(look::GAP_4))
             .border_t(px(1.0))
-            .border_t_color(p.line)
+            .border_t_color(widgets::box_line())
             .child(a)
             .child(b)
             .child(c)

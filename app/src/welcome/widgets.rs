@@ -246,9 +246,26 @@ pub fn note(s: impl Into<String>) -> View {
         .child(text(s.into()).text_color(p.muted))
 }
 
-/// A list's box: the page's group of rows (`look::group()`).
+/// Drawing for the main window's Start page: provided over it, so the
+/// boxes and choices drawn there (Recent, Start an Analysis and its steps)
+/// take its stronger line ([`box_line`]).
+#[derive(Clone, Copy)]
+pub struct OnStartPage;
+
+/// The hairline of a box or a choice: `look::start_line` on the Start
+/// page, else the line. Buttons, menus and dialogs keep the line.
+pub fn box_line() -> AdaptiveColor {
+    if use_context::<OnStartPage>().is_some() {
+        look::start_line()
+    } else {
+        wp().line
+    }
+}
+
+/// A list's box: the page's group of rows (`look::group()`), its edge
+/// in [`box_line`].
 pub fn list_box() -> View {
-    look::group()
+    look::group().border_color(box_line())
 }
 
 /// A small heading over a group (`Pinned`, `Open`...).
@@ -264,12 +281,12 @@ pub fn group_title(s: &str) -> Text {
 /// A settings group (`look::settings_group`): a small heading over a box of
 /// rows with lines between them.
 pub fn settings_group(title: &str, rows: Vec<AnyElement>) -> View {
-    let p = wp();
-    let mut body = look::group();
+    let line = box_line();
+    let mut body = list_box();
     for (i, row) in rows.into_iter().enumerate() {
         let mut cell = view().w_full();
         if i > 0 {
-            cell = cell.border_t(px(1.0)).border_t_color(p.line);
+            cell = cell.border_t(px(1.0)).border_t_color(line);
         }
         body = body.child(cell.child(row));
     }

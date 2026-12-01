@@ -415,7 +415,7 @@ fn study_card(w: &Welcome, d: &GeoData, study: &GeoStudy, single_cell: bool) -> 
         .p(px(look::PANE_PAD_X))
         .rounded(px(look::RADIUS))
         .border_1()
-        .border_color(p.line)
+        .border_color(crate::welcome::widgets::box_line())
         .test_id("geo-study")
         .child(heading(&format!("{}: {}", study.accession, study.title)));
     if !study.organism.is_empty() {
@@ -649,7 +649,7 @@ fn sample_table(w: &Welcome, d: &GeoData, study: &GeoStudy, names: &HashMap<&str
             .flex_none()
             .h(move || px(look::row()))
             .border_b_1()
-            .border_b_color(p.line)
+            .border_b_color(crate::welcome::widgets::box_line())
     };
     let mut header = line()
         .bg(p.ink(look::ROW_HOVER))
@@ -727,7 +727,7 @@ fn sample_table(w: &Welcome, d: &GeoData, study: &GeoStudy, names: &HashMap<&str
         .max_w(px(width + 2.0))
         .rounded(px(look::CONTROL_RADIUS))
         .border_1()
-        .border_color(p.line)
+        .border_color(crate::welcome::widgets::box_line())
         .overflow_hidden()
         .test_id("geo-samples")
         .child(

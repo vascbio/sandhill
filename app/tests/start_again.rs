@@ -165,8 +165,7 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     config.viewport = size(px(1650.0), px(962.0));
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
-    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", wait)
-        .unwrap();
+    app.wait_for_within("id:start-page", wait).unwrap();
 
     // A bulk analysis's menu has no Start Again.
     app.on_pick_paths(vec![PathBuf::from(&bulk)]).unwrap();

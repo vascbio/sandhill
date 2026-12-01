@@ -177,8 +177,7 @@ fn the_model_popup_has_a_page_per_agent_and_a_row_of_dots_per_model() {
 
     let mut app = Headless::start(config::<sandhill::App>()).unwrap();
     let wait = Duration::from_secs(45);
-    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", wait)
-        .unwrap();
+    app.wait_for_within("id:start-page", wait).unwrap();
     app.on_pick_paths(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", wait).unwrap();

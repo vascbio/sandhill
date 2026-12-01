@@ -709,13 +709,17 @@ pub fn start(w: &Welcome) {
 
 /// Whether a GEO stage shows (reactive).
 pub fn active() -> bool {
-    Welcome::current().is_some_and(|w| w.geo.stage() != Stage::Off)
+    // The app's list of devices holds the study's state, so Welcome and
+    // the Start page show the same one.
+    crate::devices::devices().geo.stage() != Stage::Off
 }
 
 /// Whether the GEO part works on a server, where this Mac's R and Python
 /// don't matter.
 pub fn on_server() -> bool {
-    Welcome::current().is_some_and(|w| w.geo.read(|d| d.stage != Stage::Off && !d.is_local()))
+    crate::devices::devices()
+        .geo
+        .read(|d| d.stage != Stage::Off && !d.is_local())
 }
 
 /// The GEO stages, drawn under Start an Analysis's title.

@@ -309,8 +309,7 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
     config.viewport = size(px(1650.0), px(962.0));
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
-    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", wait)
-        .unwrap();
+    app.wait_for_within("id:start-page", wait).unwrap();
     app.on_pick_paths(vec![PathBuf::from(&project)]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:guide-header", wait).unwrap();
