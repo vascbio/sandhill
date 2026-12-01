@@ -398,6 +398,27 @@ for c in range(3):
     let table = state.table.as_ref().unwrap();
     assert!(Path::new(&project).join(&table.file).is_file() && table.sha256.len() == 64);
 
+    // How the fields were chosen feeds only the methods: Channels and Your
+    // samples keep their states.
+    let before = read(&client, &project).await;
+    let settings = before.imaging.as_ref().unwrap().settings.clone();
+    let state: GuidedImaging = client
+        .call(Call::SaveImages {
+            project: project.clone(),
+            revision: state.revision,
+            assignments: Vec::new(),
+            projection: settings.projection,
+            field_choice: FieldChoice::ByStaining,
+            manual_pixel_um: settings.manual_pixel_um,
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.settings.field_choice, FieldChoice::ByStaining);
+    let after = read(&client, &project).await;
+    assert_eq!(before.steps[1].status, GuidedStatus::Done);
+    assert_eq!(after.steps[1].status, before.steps[1].status);
+    assert_eq!(after.steps[2].status, before.steps[2].status);
+
     let opened: ImageOpen = client
         .call(Call::OpenImage {
             source: image.clone(),
@@ -584,6 +605,12 @@ for c in range(3):
         (selected.sum_first, selected.sum_count),
         (selected.sharpest, 1)
     );
+    // The projection changes what is measured: the later steps go out of
+    // date.
+    assert_eq!(
+        read(&client, &project).await.steps[1].status,
+        GuidedStatus::OutOfDate
+    );
     let sharpest: Vec<f64> = client
         .call(request(ImageLayer::Slice {
             z: selected.sharpest,
@@ -745,4 +772,59 @@ async fn the_start_pages_sample_sheet_is_linked_beside_the_images() {
         .await;
     assert!(wrong.is_err());
     assert!(!root.join("Wrong sheet").exists());
+}
+
+#[tokio::test]
+async fn a_size_or_wavelength_of_zero_reads_as_unknown() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    let modules = common::python_command(&python)
+        .args(["-c", "import numpy, tifffile, imagecodecs, zarr"])
+        .output()
+        .unwrap();
+    if !modules.status.success() {
+        eprintln!("skipping imaging: install the TIFF readers in the isolated test environment");
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    // Some archives' files say 0 where the microscope didn't record a size.
+    let write = r#"
+import sys
+import numpy as np
+import tifffile
+pixels = (np.arange(2 * 24 * 32, dtype=np.uint16).reshape(2, 24, 32) % 4000)
+tifffile.imwrite(sys.argv[1], pixels, metadata={
+    'axes': 'CYX', 'PhysicalSizeX': 0.0, 'PhysicalSizeY': 0.0,
+    'Channel': {'Name': ['DAPI', 'Marker'], 'EmissionWavelength': [0.0, 520.0]}})
+"#;
+    let path = root.join("zero.ome.tif");
+    let made = common::python_command(&python)
+        .args(["-c", write])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let (client, _daemon) = daemon(&root, true).await;
+    let opened: ImageOpen = client
+        .call(Call::OpenImage {
+            source: ImageSource::File {
+                path: path.to_string_lossy().into(),
+                series: 0,
+            },
+        })
+        .await
+        .unwrap();
+    let ImageOpen::Ready { fields, .. } = opened else {
+        panic!("{opened:?}")
+    };
+    assert_eq!(fields[0].pixel_x_um, None);
+    assert_eq!(fields[0].pixel_y_um, None);
+    assert_eq!(fields[0].channels[0].emission_nm, None);
+    assert_eq!(fields[0].channels[1].emission_nm, Some(520.0));
 }

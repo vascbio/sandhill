@@ -362,7 +362,7 @@ pub fn confirmed(imaging: &GuidedImaging) -> String {
 fn pixel_words(fields: &[&ImageField], manual: Option<[f64; 2]>) -> Option<String> {
     let sizes: BTreeSet<String> = fields
         .iter()
-        .filter_map(|f| f.pixel_x_um.or(manual.map(|m| m[0])))
+        .filter_map(|f| known(f.pixel_x_um).or(manual.map(|m| m[0])))
         .map(|um| number(um, 2))
         .collect();
     match sizes.len() {
@@ -687,7 +687,7 @@ pub fn nothing_readable(imaging: &GuidedImaging) -> String {
 
 /// The record lacks a pixel size for a field in use.
 pub fn needs_pixel(imaging: &GuidedImaging) -> bool {
-    usable(imaging).any(|f| f.pixel_x_um.is_none() || f.pixel_y_um.is_none())
+    usable(imaging).any(|f| known(f.pixel_x_um).is_none() || known(f.pixel_y_um).is_none())
 }
 
 /// Any field read with the young `.oir` reader.
@@ -1239,4 +1239,9 @@ pub fn fields_named(imaging: &GuidedImaging, ids: &[String]) -> Option<String> {
 pub fn signed(value: f64, places: usize) -> String {
     let n = number(value.abs(), places);
     if value < 0.0 { format!("−{n}") } else { n }
+}
+
+/// A size a file gives as 0 (or less) is unknown, never 0.
+pub fn known(value: Option<f64>) -> Option<f64> {
+    value.filter(|v| *v > 0.0)
 }

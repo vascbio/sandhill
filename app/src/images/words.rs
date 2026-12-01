@@ -153,7 +153,7 @@ pub fn facts(field: &ImageField, group: Option<&str>, in_analysis: bool) -> Stri
     if let Some(group) = group.filter(|g| !g.is_empty()) {
         parts.push(group.to_string());
     }
-    if let Some(um) = field.pixel_x_um {
+    if let Some(um) = field.pixel_x_um.filter(|um| *um > 0.0) {
         parts.push(format!("{} µm per pixel", short(um)));
     }
     if let Some(b) = field.channels.iter().map(bits).max() {
@@ -297,7 +297,7 @@ pub fn this_field(field: &ImageField, path: &str, series: usize, count: usize) -
         grouped(u64::from(field.height)),
     )];
     let mut second = Vec::new();
-    second.push(match field.pixel_x_um {
+    second.push(match field.pixel_x_um.filter(|um| *um > 0.0) {
         Some(um) => format!("{} µm per pixel", short(um)),
         None => "pixel size unknown".into(),
     });

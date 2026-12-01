@@ -1916,6 +1916,9 @@ zero. The sum is over `sum_count` slices from `sum_first`, centred as
 closely as possible on the sharpest slice and kept inside the stack. Single-plane fields keep their one slice.
 Thickness in µm is `(slices - 1) * z_step_um` when known. The `field_choice`
 values are `not_recorded`, `random_or_fixed`, `by_nuclei` and `by_staining`.
+On a confirmed Your images, a save that changes only `field_choice` keeps the
+later steps as they are (it feeds only the methods); a change of assignments,
+projection or the manual pixel size puts them out of date.
 If the files lack calibration, send `manual_pixel_um: [x, y]` once. The view
 uses it only for missing values. The field table records the effective
 calibration, and the record keeps the original unknowns and the manual

@@ -46,9 +46,14 @@ def local_xml(xml):
     return root
 
 
+def positive(value):
+    """A size or wavelength a file gives as 0 (or less) is unknown, never 0."""
+    return value if value is not None and value > 0 else None
+
+
 def channel(name=None, dye=None, excitation=None, emission=None, bit_depth=None, **settings):
-    emission = number(emission)
-    excitation = number(excitation)
+    emission = positive(number(emission))
+    excitation = positive(number(excitation))
     wave = emission or excitation
     colour = None
     if wave is not None:
@@ -117,6 +122,7 @@ def axis_step(coords, axis, unit):
 def image(dims, shape, dtype, read, *, name=None, channels=(), pixel=(None, None, None),
           stage=(None, None), settings=None, display=False, thumbnail=False):
     sizes = dict(zip(dims, shape, strict=True))
+    pixel = tuple(positive(value) for value in pixel)
     width, height = int(sizes.get("X", 0)), int(sizes.get("Y", 0))
     if not width or not height:
         raise ValueError("This series is missing a two-dimensional image.")

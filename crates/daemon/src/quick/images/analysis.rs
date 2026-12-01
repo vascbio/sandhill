@@ -839,6 +839,21 @@ pub(crate) fn save_images(
     let _guard = guided::record_lock(project)?;
     let mut analysis = read(project)?;
     revision(&analysis, expected)?;
+    // What the later steps depend on, before this save: a change of how
+    // the fields were chosen alone feeds only the methods.
+    let confirmed = analysis.steps[0].status == GuidedStatus::Done;
+    let before = {
+        let state = imaging(&analysis);
+        (
+            state
+                .fields
+                .iter()
+                .map(|f| (f.id.clone(), f.sample.clone(), f.role))
+                .collect::<Vec<_>>(),
+            state.settings.projection,
+            state.settings.manual_pixel_um,
+        )
+    };
     let state = imaging_mut(&mut analysis);
     ensure!(!state.fields.is_empty(), "No image fields could be read.");
     let mut assigned = HashSet::new();
@@ -876,8 +891,19 @@ pub(crate) fn save_images(
     state.settings.manual_pixel_um = manual_pixel_um;
     state.settings.projection = projection;
     state.settings.field_choice = field_choice;
+    let after = (
+        state
+            .fields
+            .iter()
+            .map(|f| (f.id.clone(), f.sample.clone(), f.role))
+            .collect::<Vec<_>>(),
+        state.settings.projection,
+        state.settings.manual_pixel_um,
+    );
     recompute(state, &samples_data(project)?);
-    downstream(&mut analysis, 0);
+    if !(confirmed && before == after) {
+        downstream(&mut analysis, 0);
+    }
     analysis.steps[0].status = GuidedStatus::Done;
     analysis.steps[0].methods = Some(format!(
         "Field selection: {}.",

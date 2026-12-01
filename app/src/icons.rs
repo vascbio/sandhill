@@ -250,20 +250,6 @@ pub fn file_icon(path: &str) -> String {
     let icon = parts
         .last()
         .and_then(|ext| r.extensions.get(*ext))
-        .or_else(|| {
-            // Microscope files show the picture icon, as TIFFs do (the
-            // image view, 2026-12-01). The catalogue should take these at
-            // its next rebuild (`docs/design/ui/icons/catalog.json`).
-            parts
-                .last()
-                .filter(|ext| {
-                    matches!(
-                        **ext,
-                        "czi" | "lif" | "nd2" | "oir" | "oib" | "oif" | "ims" | "vsi"
-                    )
-                })
-                .and_then(|_| r.extensions.get("tif"))
-        })
         .unwrap_or(&r.fallback);
     format!("bio/{icon}")
 }

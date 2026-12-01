@@ -538,8 +538,7 @@ fn each_field(page: &Page) -> View {
     for (ix, f) in page.imaging.fields.iter().enumerate() {
         let file = f.planes.first().map(|p| p.file.clone()).unwrap_or_default();
         let series = f.planes.first().map_or(0, |p| p.series) + 1;
-        let um = f
-            .pixel_x_um
+        let um = words::known(f.pixel_x_um)
             .or(page.imaging.settings.manual_pixel_um.map(|m| m[0]))
             .map_or_else(|| "unknown".to_string(), |v| words::number(v, 3));
         let bits = f
@@ -757,15 +756,42 @@ pub fn images_footer(page: &Page, a: &Actions) -> View {
     let read_again = small_button("Read Again", Kind::Plain, !busy, move || read())
         .test_id("guided-footer-read-again");
     if confirmed {
-        let open = a.open.clone();
+        // A name or role changed since the samples were confirmed: Continue
+        // saves it first.
+        let rows: Vec<_> = page
+            .g
+            .draft
+            .as_ref()
+            .map(|d| {
+                d.rows
+                    .iter()
+                    .map(|r| (r.name, r.was.clone(), r.role_now, r.role))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let changed = move || {
+            rows.iter().any(|(name, was, now, role)| {
+                name.get_untracked().trim() != was || now.get_untracked() != *role
+            })
+        };
+        let (open, confirm) = (a.open.clone(), a.confirm.clone());
         return bar(
             Mark::Ok,
             "Ready to continue".into(),
             vec![
                 read_again,
-                small_button("Continue", Kind::Primary, !busy, move || {
-                    open(sandhill_proto::GuidedStepId::Channels)
-                })
+                small_button(
+                    "Continue",
+                    Kind::Primary,
+                    !busy && !pixel_missing,
+                    move || {
+                        if changed() {
+                            confirm(Some(sandhill_proto::GuidedStepId::Channels));
+                        } else {
+                            open(sandhill_proto::GuidedStepId::Channels);
+                        }
+                    },
+                )
                 .test_id("guided-continue"),
             ],
         );
