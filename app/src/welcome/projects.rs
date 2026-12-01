@@ -561,6 +561,9 @@ pub(crate) struct RecentGroups {
     open_count: usize,
     /// Devices not connected, whose projects aren't listed.
     pub unconnected: usize,
+    /// Some projects of devices not connected are listed all the same:
+    /// those open at the last quit on a server left alone (question 445).
+    pub some_listed: bool,
 }
 
 impl RecentGroups {
@@ -778,6 +781,7 @@ pub(crate) fn recent_groups(
     recently.sort_by_key(|e| (!was_open(e), std::cmp::Reverse(e.opened_ms)));
     recently.truncate(recent_limit);
     // Open at the last quit, on a server left alone: first.
+    let some_listed = !away.is_empty();
     recently.splice(0..0, away);
     RecentGroups {
         tables: explored.to_vec(),
@@ -788,6 +792,7 @@ pub(crate) fn recent_groups(
         running_count: kernels_total,
         open_count: open.len(),
         unconnected,
+        some_listed,
     }
 }
 
@@ -898,6 +903,7 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
     let summary = groups.summary();
     let empty = groups.is_empty();
     let unconnected = groups.unconnected;
+    let groups_listed = groups.some_listed;
     let start = w.is_start();
     let mut column = view().w_full().gap(px(look::GAP_12)).child(if start {
         start_head("Recent", summary)
@@ -950,17 +956,32 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
             .test_id("recent-empty"),
         );
     }
-    if unconnected > 0 {
-        column = column.child(widgets::small(
-            if unconnected == 1 {
-                "Projects on 1 device that isn't connected are not shown.".to_string()
-            } else {
-                format!("Projects on {unconnected} devices that aren't connected are not shown.")
-            },
-            p.muted,
-        ));
+    if let Some(line) = unconnected_line(unconnected, groups_listed) {
+        column = column.child(widgets::small(line, p.muted).test_id("recent-unconnected"));
     }
     column.into_element()
+}
+
+/// The line under Recent's rows about devices that aren't connected:
+/// "Other projects on …" once some of theirs are listed all the same
+/// (Juanjose, 2026-12-01, question 450 of
+/// `docs/design/done/welcome-to-main-window-plan.md`). None with every
+/// device connected.
+pub(crate) fn unconnected_line(unconnected: usize, some_listed: bool) -> Option<String> {
+    let other = if some_listed {
+        "Other projects"
+    } else {
+        "Projects"
+    };
+    match unconnected {
+        0 => None,
+        1 => Some(format!(
+            "{other} on 1 device that isn't connected are not shown."
+        )),
+        n => Some(format!(
+            "{other} on {n} devices that aren't connected are not shown."
+        )),
+    }
 }
 
 /// A heading on the Start page: the title size, semibold, over its line
@@ -1313,6 +1334,27 @@ mod tests {
     /// projects open on the device in front (they are its capsules); those
     /// open on another device stay.
     #[test]
+    fn the_line_says_other_projects_once_some_of_those_devices_are_listed() {
+        assert_eq!(super::unconnected_line(0, false), None);
+        assert_eq!(
+            super::unconnected_line(1, false).as_deref(),
+            Some("Projects on 1 device that isn't connected are not shown.")
+        );
+        assert_eq!(
+            super::unconnected_line(2, false).as_deref(),
+            Some("Projects on 2 devices that aren't connected are not shown.")
+        );
+        assert_eq!(
+            super::unconnected_line(1, true).as_deref(),
+            Some("Other projects on 1 device that isn't connected are not shown.")
+        );
+        assert_eq!(
+            super::unconnected_line(2, true).as_deref(),
+            Some("Other projects on 2 devices that aren't connected are not shown.")
+        );
+    }
+
+    #[test]
     fn the_last_quits_projects_on_a_server_left_alone_come_first() {
         use crate::devices::{Link, Machine};
         let info = |path: &str, opened_ms: i64| sandhill_proto::ProjectInfo {
@@ -1365,6 +1407,8 @@ mod tests {
         );
         // Both are still counted as not connected.
         assert_eq!(groups.unconnected, 2);
+        // So the line under the rows says "Other projects…".
+        assert!(groups.some_listed);
         // In the `+` list too, whatever device is in front.
         assert_eq!(groups.plus_listed("local")[0], at("cluster", "/srv/rnaseq"));
     }

@@ -3,9 +3,8 @@
 Juanjose, 2026-11-30. Status: approved by Juanjose on 2026-11-30 with his
 answers to questions 428 to 436 (below, "His answers to the open
 questions"); being built in the stages below, stages 1 to 5 built and
-stage 6 next once he has seen stage 5. The
-settled decisions it replaces are rewritten in stage 6 (below, "Settled
-decisions it replaces").
+stage 6 being done. The settled decisions it replaces are rewritten in
+stage 6 (below, "Settled decisions it replaces").
 
 The drawings, in Light and Dark, with the questions:
 [docs/design/ui/welcome-move/plan-page.html](ui/welcome-move/plan-page.html).
@@ -111,6 +110,17 @@ After seeing stage 4 (2026-11-30):
   finish what earlier stages left: the File menu's Start an Analysis… and
   Connect to Server…, and the Guide's Start Again opening a Start tab
   instead of Welcome.
+
+After seeing stage 5 (2026-12-01):
+
+- **Q450**: when Recent lists some projects of devices that aren't
+  connected (those open at the last quit on a server Sandhill was
+  uninstalled from, question 445), the line under the rows reads **"Other
+  projects on 2 devices that aren't connected are not shown."** (the
+  count as before); otherwise it stays as it was.
+- **Q451**: do stage 6: the settled decisions rewritten, `CLAUDE.md`'s
+  lines the move made wrong fixed, and this plan moved to
+  `docs/design/done/`.
 
 ## In short
 
@@ -780,6 +790,7 @@ listed.
 | A server's page, Disconnect refused | Close projects on this server before disconnecting Welcome. | Close projects on this server before disconnecting. |
 | A server's right-click Disconnect tip | Disconnect Welcome only. Server work keeps running. | Disconnect from this server. Its work keeps running. |
 | A server's page, not connected | …keep running while Welcome is disconnected. | …keep running while Sandhill is disconnected. |
+| Recent, under the rows, when some projects of devices not connected are listed (question 450) | Projects on 2 devices that aren't connected are not shown. | Other projects on 2 devices that aren't connected are not shown. |
 
 The Start page itself uses only words Sandhill shows today (Start an
 Analysis and its line and choices, Open Folder…, "or drag folders here from
