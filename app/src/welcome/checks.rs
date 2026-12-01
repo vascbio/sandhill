@@ -2,7 +2,7 @@
 //! doing what a click or a typed line does: `settings page general`,
 //! `settings device lab`, `settings rename local Desk`... (`welcome …` is
 //! another name for them: the window was Welcome before stage 5 of
-//! `docs/design/welcome-to-main-window-plan.md`). It is found by its title,
+//! `docs/design/done/welcome-to-main-window-plan.md`). It is found by its title,
 //! "Settings".
 //!
 //! - `press-close`: its close button, as AppKit presses it (it hides);
@@ -93,7 +93,7 @@ pub async fn run(line: &str) -> Result<String, String> {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim();
     // These work whether Welcome was ever open: since stage 4 of
-    // `docs/design/welcome-to-main-window-plan.md` Sandhill starts on the
+    // `docs/design/done/welcome-to-main-window-plan.md` Sandhill starts on the
     // main window, and Welcome opens only when asked.
     match cmd {
         // The house button's.

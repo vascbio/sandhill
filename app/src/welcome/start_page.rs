@@ -1,5 +1,5 @@
 //! The main window's Start page (stage 2 of
-//! `docs/design/welcome-to-main-window-plan.md`, drawn in
+//! `docs/design/done/welcome-to-main-window-plan.md`, drawn in
 //! `docs/design/ui/welcome-move/`): what the main window shows while no
 //! project is open, in place of an empty project. It uses the whole window
 //! below the title bar, on the middle column's surface (question 428): Start

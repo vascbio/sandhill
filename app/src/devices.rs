@@ -1,5 +1,5 @@
 //! One list of devices for the whole app (stage 1 of
-//! `docs/design/welcome-to-main-window-plan.md`): Sandhill's own link to
+//! `docs/design/done/welcome-to-main-window-plan.md`): Sandhill's own link to
 //! each device, what each one lists (its recent projects, kernels and
 //! conversations), the pins, the projects open in the main window, the
 //! maintenance guard, and the long work started from Welcome (installs,

@@ -1,4 +1,4 @@
-//! Stage 4 of `docs/design/welcome-to-main-window-plan.md` on nsh's
+//! Stage 4 of `docs/design/done/welcome-to-main-window-plan.md` on nsh's
 //! headless driver: Sandhill starts on the main window, reopening the
 //! projects open at the last quit, each on its device, the one in front
 //! then in front again; a server Sandhill was uninstalled from is left out

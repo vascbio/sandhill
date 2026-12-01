@@ -6,7 +6,7 @@
 //! Cancel; Start Again in Python makes the new analysis beside the first,
 //! with the same sample and no results, and opens it. A bulk analysis has
 //! no such row. The Guide's other ways to start again open in the main
-//! window (stage 5 of `docs/design/welcome-to-main-window-plan.md`): Start
+//! window (stage 5 of `docs/design/done/welcome-to-main-window-plan.md`): Start
 //! an Analysis… a Start tab on the analysis's device, Use a Server… the
 //! Connect to Server card; Welcome (now Settings) doesn't open.
 //!

@@ -9,7 +9,7 @@
 //! after the devices): USAGE (a ring each for CPU, memory, GPUs and disk;
 //! selecting one opens its details in the menu's place), every device (how
 //! many projects, or its state, a dot for attention, the one in front
-//! ticked; stage 3 of `docs/design/welcome-to-main-window-plan.md`), Connect
+//! ticked; stage 3 of `docs/design/done/welcome-to-main-window-plan.md`), Connect
 //! to Server…, the device and its connection, its
 //! running kernels with what uses them and Shut down (the left column's
 //! Kernels tab until 2026-11-29), the connection's actions,
@@ -481,7 +481,7 @@ pub fn group_devices(projects: &[(String, bool)]) -> Vec<OpenDevice> {
 }
 
 /// A row of the menu's devices (stage 3 of
-/// `docs/design/welcome-to-main-window-plan.md`): every device, This Mac
+/// `docs/design/done/welcome-to-main-window-plan.md`): every device, This Mac
 /// first, then each saved server, A to Z.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviceRow {
@@ -676,7 +676,7 @@ fn after_saving(wb: &Workbench, then: impl FnOnce() + 'static) {
 /// Connects again, reopening the project and the document open now.
 pub fn reconnect(wb: &Workbench) {
     // A Start page: Sandhill's own link to the device, which Recent and the
-    // Start page read (stage 3 of `docs/design/welcome-to-main-window-plan.md`).
+    // Start page read (stage 3 of `docs/design/done/welcome-to-main-window-plan.md`).
     if wb.follows_list() {
         if !crate::quit::quitting() {
             crate::devices::devices().reconnect(&wb.host, None);
@@ -990,7 +990,7 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
 /// Devices: every device, This Mac first, then each saved server A to Z,
 /// each with "· 2 projects" when projects are open there, or its state when
 /// it isn't connected; a dot when one of its projects needs you; the one in
-/// front ticked (stage 3 of `docs/design/welcome-to-main-window-plan.md`).
+/// front ticked (stage 3 of `docs/design/done/welcome-to-main-window-plan.md`).
 /// With many servers they scroll, about six showing.
 fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
     let p = palette();

@@ -2,12 +2,13 @@
 
 Juanjose, 2026-11-30. Status: approved by Juanjose on 2026-11-30 with his
 answers to questions 428 to 436 (below, "His answers to the open
-questions"); being built in the stages below, stages 1 to 5 built and
-stage 6 being done. The settled decisions it replaces are rewritten in
-stage 6 (below, "Settled decisions it replaces").
+questions"); built in the six stages below, the last on 2026-12-01, and
+moved to `docs/design/done/`. The settled decisions it replaced (below,
+"Settled decisions it replaces") are rewritten in `docs/decisions/`,
+which win where this plan differs.
 
 The drawings, in Light and Dark, with the questions:
-[docs/design/ui/welcome-move/plan-page.html](ui/welcome-move/plan-page.html).
+[docs/design/ui/welcome-move/plan-page.html](../ui/welcome-move/plan-page.html).
 
 ## Why
 

@@ -71,7 +71,7 @@ pub(crate) fn last_open_projects() -> &'static [settings::Place] {
 }
 
 /// The app's root: it opens the main window (stage 4 of
-/// `docs/design/welcome-to-main-window-plan.md`), reopening the projects
+/// `docs/design/done/welcome-to-main-window-plan.md`), reopening the projects
 /// open at the last quit with the folder named on the command line in
 /// front, or on the Start page when there are none. The Settings window
 /// (Welcome's, stage 5) opens only when asked. Since nsh 0.7 the root

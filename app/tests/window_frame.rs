@@ -860,7 +860,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
 
     // The ☰ menu's Settings… brings the Settings window up (Welcome, as
     // the title bar's house button did, until stage 5 of
-    // `docs/design/welcome-to-main-window-plan.md`).
+    // `docs/design/done/welcome-to-main-window-plan.md`).
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:main-menu-list", long).unwrap();
     let open = bounds(&app, "id:mm-open");

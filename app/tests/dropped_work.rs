@@ -3,7 +3,7 @@
 //! ends a task with the owner it was started under, and a press runs under
 //! that part. Each case here hung, did nothing or showed old data before:
 //! - Open Folder… on This Mac's page in Settings opens the folder chosen
-//!   (before stage 5 of `docs/design/welcome-to-main-window-plan.md`,
+//!   (before stage 5 of `docs/design/done/welcome-to-main-window-plan.md`,
 //!   from Welcome's empty Recent, which the press drew away);
 //! - This Mac's page, chosen from another page, reads its projects again
 //!   (Recent's, before Recent moved to the main window);

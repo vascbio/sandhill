@@ -1,5 +1,5 @@
 //! The main window's rules for its open projects and Start pages (stages
-//! 2 to 4 of `docs/design/welcome-to-main-window-plan.md`), as plain
+//! 2 to 4 of `docs/design/done/welcome-to-main-window-plan.md`), as plain
 //! functions over the list of entries, so they are tested on their own.
 //!
 //! An entry with no folder is a device's Start page: alone while no project

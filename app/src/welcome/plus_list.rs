@@ -1,5 +1,5 @@
 //! The title bar's `+` list (stage 3 of
-//! `docs/design/welcome-to-main-window-plan.md`, drawn in
+//! `docs/design/done/welcome-to-main-window-plan.md`, drawn in
 //! `docs/design/ui/welcome-move/`): a menu on the floating surface under
 //! `+`, 380 wide, with Recent's projects (the tables explored first, then
 //! Pinned, Open, Running and Opened before) but those open on the device in

@@ -477,7 +477,7 @@ impl Workbench {
 
     /// A server project reopened at start while its device's Connect
     /// automatically is off (question 435 of
-    /// `docs/design/welcome-to-main-window-plan.md`): everything
+    /// `docs/design/done/welcome-to-main-window-plan.md`): everything
     /// [`Self::connect`] starts but the link, so it waits, not connected,
     /// as after Disconnect. Choosing its device in the This Mac menu, or
     /// the menu's Connect, connects it and opens `folder`
@@ -543,7 +543,7 @@ impl Workbench {
     }
 
     /// Puts back the tabs the project's state saved (question 446 of
-    /// `docs/design/welcome-to-main-window-plan.md`), those still there, and
+    /// `docs/design/done/welcome-to-main-window-plan.md`), those still there, and
     /// shows the one shown then when it is of a kind that opens in the
     /// editor by itself. Tabs come back as names; each opens when picked,
     /// a table then asking how, as when it was first opened.
@@ -622,7 +622,7 @@ impl Workbench {
     }
 
     /// A Start page's workbench (stage 3 of
-    /// `docs/design/welcome-to-main-window-plan.md`): no link of its own,
+    /// `docs/design/done/welcome-to-main-window-plan.md`): no link of its own,
     /// the app's list of devices' to this device instead (`crate::devices`),
     /// which Recent and the Start page read. Its link, device, system and
     /// kernels follow the list's as `link_up` would set them, so the device

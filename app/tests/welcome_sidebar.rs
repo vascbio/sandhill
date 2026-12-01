@@ -1,5 +1,5 @@
 //! The Settings window's sidebar (Welcome's until stage 5 of
-//! `docs/design/welcome-to-main-window-plan.md`, "The Settings window"),
+//! `docs/design/done/welcome-to-main-window-plan.md`, "The Settings window"),
 //! on nsh's headless driver against a test-owned sandhilld and a temporary
 //! home, with This Mac and one saved server, lab-gpu, that isn't connected:
 //! - General, Agents, R and Python, Resources and Storage, Trusted Folders,

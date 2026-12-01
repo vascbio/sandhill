@@ -1,5 +1,5 @@
 //! The main window's Start page (stage 2 of
-//! `docs/design/welcome-to-main-window-plan.md`) on nsh's headless driver:
+//! `docs/design/done/welcome-to-main-window-plan.md`) on nsh's headless driver:
 //! the main window opens on it instead of an empty project, Start on the
 //! left and Recent on the right, stacked in a narrow window; Open Folder…
 //! opens on the device in front; closing the last project leaves the window

@@ -982,7 +982,7 @@ pub fn start_line() -> AdaptiveColor {
     both(0xE5E5E5, 0x333333)
 }
 
-/// The Start page's sides (`docs/design/welcome-to-main-window-plan.md`):
+/// The Start page's sides (`docs/design/done/welcome-to-main-window-plan.md`):
 /// Start's width, Recent's widest, the room between them, the window width
 /// below which they stack, Start above Recent, and the widest a step of
 /// Start an Analysis takes when it spans the page (Welcome's page column).

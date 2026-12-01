@@ -3,10 +3,10 @@
 //! `docs/design/done/nsh-rewrite-plan.md`. Its device links, what each
 //! device lists and the long work its pages start are the app's list of
 //! devices' (`crate::devices`, stage 1 of
-//! `docs/design/welcome-to-main-window-plan.md`); Welcome is a view over
+//! `docs/design/done/welcome-to-main-window-plan.md`); Welcome is a view over
 //! it. Disconnecting only releases that link, never work on a device.
 //!
-//! Since stage 5 of `docs/design/welcome-to-main-window-plan.md` the
+//! Since stage 5 of `docs/design/done/welcome-to-main-window-plan.md` the
 //! window is the Settings window, titled "Settings" (its code keeps
 //! Welcome's name): General, Agents, R and Python, Resources and Storage,
 //! Trusted Folders, then Devices. Sandhill starts on the main window; ⌘,,
@@ -66,7 +66,7 @@ pub const CONTENT_PAD: f32 = 28.0;
 pub const WELCOME_WIDTH: f32 = SIDEBAR_WIDTH + CONTENT_WIDTH + 2.0 * CONTENT_PAD;
 /// The Settings window's title, which the Window menu and Mission Control
 /// show (Welcome to Sandhill before stage 5 of
-/// `docs/design/welcome-to-main-window-plan.md`); the check aid finds the
+/// `docs/design/done/welcome-to-main-window-plan.md`); the check aid finds the
 /// window by it.
 pub const SETTINGS_TITLE: &str = "Settings";
 
@@ -194,7 +194,7 @@ pub enum Surface {
     /// Welcome's own window: every page.
     Window,
     /// The main window's Start page (stage 2 of
-    /// `docs/design/welcome-to-main-window-plan.md`): Recent, and Start an
+    /// `docs/design/done/welcome-to-main-window-plan.md`): Recent, and Start an
     /// Analysis with its steps and Explore a Table. A link to any other
     /// page (R and Python, Resources and Storage...) opens it in Welcome.
     Start,
@@ -1065,7 +1065,7 @@ fn hide() {
 /// Closing the Settings window (its red button, File → Close Window ⇧⌘W):
 /// it hides, and whatever it was doing goes on (an install, Resources' stop
 /// or clean, an uninstall's report, a sign-in). It never quits Sandhill,
-/// nor asks to (stage 5 of `docs/design/welcome-to-main-window-plan.md`).
+/// nor asks to (stage 5 of `docs/design/done/welcome-to-main-window-plan.md`).
 pub fn close_pressed() {
     hide();
 }
@@ -1235,7 +1235,7 @@ fn sidebar(w: &Welcome) -> View {
 }
 
 /// The Settings window's rows (stage 5 of
-/// `docs/design/welcome-to-main-window-plan.md`, "The Settings window"):
+/// `docs/design/done/welcome-to-main-window-plan.md`, "The Settings window"):
 /// General, Agents, R and Python, Resources and Storage and Trusted
 /// Folders with no heading, then Devices (each device, Connect to
 /// Server…): eight rows with two devices. Recent and Start an Analysis

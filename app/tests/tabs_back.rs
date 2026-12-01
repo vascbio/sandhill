@@ -1,4 +1,4 @@
-//! Question 446 of `docs/design/welcome-to-main-window-plan.md` on nsh's
+//! Question 446 of `docs/design/done/welcome-to-main-window-plan.md` on nsh's
 //! headless driver: a project comes back with the files it had open and
 //! the one shown, as Recent's footnote promises ("Reopening it reattaches
 //! to them and restores your tabs"); a file gone since is left out. A

@@ -1,4 +1,4 @@
-//! Stage 3 of `docs/design/welcome-to-main-window-plan.md` on nsh's headless
+//! Stage 3 of `docs/design/done/welcome-to-main-window-plan.md` on nsh's headless
 //! driver: the This Mac menu lists every device with its count or state and
 //! offers Connect to Server… over the main window; the title bar's `+` list
 //! leaves out the projects open on the device in front, keeps Recent's

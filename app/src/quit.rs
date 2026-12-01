@@ -190,7 +190,7 @@ pub fn request() {
         s.phase.set(Phase::Asking);
     });
     // Always in the main window, brought forward (stage 5 of
-    // `docs/design/welcome-to-main-window-plan.md`: never in Settings). It is
+    // `docs/design/done/welcome-to-main-window-plan.md`: never in Settings). It is
     // always open; were it not, it opens on its Start page to ask.
     if !crate::shell::focus_main() {
         desktop::open_window(crate::shell::window_spec(Vec::new(), 0));

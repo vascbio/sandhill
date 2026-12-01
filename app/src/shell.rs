@@ -55,7 +55,7 @@ pub struct Shell {
     /// column).
     pub device_menu_at_main: Signal<bool>,
     /// The title bar's `+` list is open (stage 3 of
-    /// `docs/design/welcome-to-main-window-plan.md`).
+    /// `docs/design/done/welcome-to-main-window-plan.md`).
     pub plus: Signal<bool>,
     workbenches: Rc<RefCell<HashMap<u64, Workbench>>>,
     last_used: Rc<RefCell<HashMap<u64, u64>>>,
@@ -141,7 +141,7 @@ impl Shell {
 
     /// A device chosen in the This Mac menu: its entry used last comes back,
     /// else its Start page (stage 3 of
-    /// `docs/design/welcome-to-main-window-plan.md`).
+    /// `docs/design/done/welcome-to-main-window-plan.md`).
     pub fn show_device(&self, host: &str) {
         let (list, front) = {
             let used = self.last_used.borrow();
@@ -462,7 +462,7 @@ impl Shell {
 
 /// Closing the main window (its red button, File → Close Window ⇧⌘W): the
 /// quit question at once, as ⌘Q asks it (stage 4 of
-/// `docs/design/welcome-to-main-window-plan.md`). Its projects stay open
+/// `docs/design/done/welcome-to-main-window-plan.md`). Its projects stay open
 /// behind it, so the list saved for the next start is kept; Cancel leaves
 /// everything as it was. Closing them one by one would rewrite that list
 /// until it was empty.
@@ -773,7 +773,7 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
         // A device's Start page (or tab): no project and no link of its
         // own; its workbench follows the app's list of devices' link to the
         // device, which its This Mac menu acts on (stage 3 of
-        // `docs/design/welcome-to-main-window-plan.md`). Drawn while in
+        // `docs/design/done/welcome-to-main-window-plan.md`). Drawn while in
         // front: the Start page's view is one for the app.
         wb.follow_list();
         crate::checks::start(&wb);
@@ -1036,7 +1036,7 @@ fn device_menu(shell: &Shell, wb: &Workbench) -> View {
 }
 
 /// The capsules of `wb`'s device: its projects and its Start tab (stage 3
-/// of `docs/design/welcome-to-main-window-plan.md`), then the `+` that opens
+/// of `docs/design/done/welcome-to-main-window-plan.md`), then the `+` that opens
 /// the `+` list (`render_project_tabs`).
 pub fn project_capsules(wb: &Workbench) -> AnyElement {
     let Some(shell) = Shell::current_shell() else {

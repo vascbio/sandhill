@@ -1,4 +1,4 @@
-//! Stage 4 of `docs/design/welcome-to-main-window-plan.md` on nsh's
+//! Stage 4 of `docs/design/done/welcome-to-main-window-plan.md` on nsh's
 //! headless driver: a start after a quit with nothing open (the saved list
 //! empty), before R and Python's first set-up, is the main window on its
 //! Start page with the "Set up R and Python" row; Welcome doesn't open by

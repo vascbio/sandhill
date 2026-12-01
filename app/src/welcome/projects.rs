@@ -42,7 +42,7 @@ struct Entry {
     pinned: bool,
     /// Open at the last quit on a server Sandhill was uninstalled from (or
     /// one under maintenance), so not reopened (question 445 of
-    /// `docs/design/welcome-to-main-window-plan.md`): listed though its
+    /// `docs/design/done/welcome-to-main-window-plan.md`): listed though its
     /// device isn't connected, and a press opens the server's page.
     away: bool,
 }
@@ -814,7 +814,7 @@ pub(crate) fn recent_now(w: &Welcome) -> RecentGroups {
 }
 
 /// One of the title bar's `+` list's rows (stage 3 of
-/// `docs/design/welcome-to-main-window-plan.md`): a project, or a table
+/// `docs/design/done/welcome-to-main-window-plan.md`): a project, or a table
 /// explored, with its live words.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PlusRow {

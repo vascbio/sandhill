@@ -1,5 +1,5 @@
 //! The Settings window (Welcome until stage 5 of
-//! `docs/design/welcome-to-main-window-plan.md`) on nsh's headless driver,
+//! `docs/design/done/welcome-to-main-window-plan.md`) on nsh's headless driver,
 //! with no window: Sandhill starts on the main window, and the ☰ menu's
 //! Settings… opens Settings on General; a folder opened from This Mac's
 //! page opens in the main window, lists there and can be pinned; General's

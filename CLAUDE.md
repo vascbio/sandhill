@@ -52,7 +52,7 @@ its date.
 - `docs/decisions/look.md`: glass, colours, tabs and capsules, popups and
   dropdowns, icons, the crane, fonts, agent marks.
 - `docs/decisions/window.md`: the three columns, pane sizes, the title
-  bar, windows, Welcome, choosing folders.
+  bar, windows, the Start page, the Settings window, choosing folders.
 - `docs/decisions/editor-and-kernels.md`: the editor, notebook cells and
   outputs, kernels and the Console, Plots, completion, documentation and
   Help, the data explorer.
@@ -73,8 +73,9 @@ its date.
   `look::code()`, `look::row()`...) because General can change them; never
   copy their numbers. See the light and dark examples in
   [Sandhill UI rules](docs/design/ui/consistency.html).
-- Use Sandhill's Button for labelled actions (`window::button` in project
-  windows and `welcome::widgets::button` in Welcome). For a destructive
+- Use Sandhill's Button for labelled actions (`window::button` in the main
+  window, its Start page included, and `welcome::widgets::button` in the
+  Settings window). For a destructive
   action on one item, ask “Verb name?” in its row, with Cancel before the red verb button.
   The row keeps its height, one line says what will happen, and Escape is Cancel.
   Keep a card for actions that affect a whole file, project or the app.

@@ -360,7 +360,7 @@ fn choose_appearance(theme: Option<&str>) {
 }
 
 /// The ☰ menu's Settings…: the Settings window on General, as ⌘, opens
-/// it (stage 5 of `docs/design/welcome-to-main-window-plan.md`; Welcome
+/// it (stage 5 of `docs/design/done/welcome-to-main-window-plan.md`; Welcome
 /// and its house before).
 pub fn show_settings(_wb: &Workbench) {
     crate::welcome::show_page(crate::welcome::Page::General);
@@ -953,7 +953,7 @@ pub(crate) fn main_menu(wb: &Workbench) -> AnyElement {
                             ),
                         )
                         // Settings… with the cog, in Welcome's place (stage
-                        // 5 of `docs/design/welcome-to-main-window-plan.md`):
+                        // 5 of `docs/design/done/welcome-to-main-window-plan.md`):
                         // the Settings window on General. Its id stays.
                         .child(
                             row("mm-welcome", Some("settings"), "Settings…", "").on_press(

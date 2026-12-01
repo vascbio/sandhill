@@ -86,7 +86,7 @@ fn set_menus(wb: &Workbench) {
                 // The Start page, or a Start tab beside the device's
                 // projects, on the device in front; then the card that adds
                 // a server (stage 5 of
-                // `docs/design/welcome-to-main-window-plan.md`).
+                // `docs/design/done/welcome-to-main-window-plan.md`).
                 MenuItem::new("Start an Analysis…")
                     .on_select(move || crate::welcome::start_page::start_an_analysis(&start.host)),
                 MenuItem::new("Connect to Server…")
@@ -272,7 +272,7 @@ fn set_welcome_menus() {
 /// the device in front.
 pub fn open_folder(wb: &Workbench) {
     // Open Folder… on the device in front (stage 3 of
-    // `docs/design/welcome-to-main-window-plan.md`): this Mac's folder
+    // `docs/design/done/welcome-to-main-window-plan.md`): this Mac's folder
     // window, or Sandhill's chooser on a server, as the Start page's
     // button and the `+` list do.
     crate::welcome::start_page::open_folder(&wb.host);

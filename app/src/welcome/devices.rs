@@ -115,7 +115,7 @@ impl Welcome {
                             w.close_dialog();
                             // From the main window: the server comes to the
                             // front, on its Start page (stage 3 of
-                            // `docs/design/welcome-to-main-window-plan.md`).
+                            // `docs/design/done/welcome-to-main-window-plan.md`).
                             if w.is_start()
                                 && let Some(shell) = crate::shell::Shell::current_shell()
                             {
