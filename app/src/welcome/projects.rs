@@ -484,6 +484,20 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
         // itself. Its star, ⋯ and × need the server's link.
         let host = e.host.clone();
         row = row
+            // Room for the ⋯, star and × the other rows keep, so the
+            // words line up with theirs.
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .flex_none()
+                    .gap(px(look::GAP_8))
+                    .opacity(0.0)
+                    .accessibility_elements_hidden(|| true)
+                    .child(look::picked_icon_button("more", false, || false))
+                    .child(look::picked_icon_button("star", false, || false))
+                    .child(look::close_button()),
+            )
             .cursor_pointer()
             .on_press(move || super::show_device(&host));
     } else {
