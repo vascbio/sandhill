@@ -350,7 +350,8 @@ differs, this wins.
   Juanjose named it as Sandhill → Settings… and ⌘, which open it,
   question 190) starts with
   General, this Mac's choices for every project: the theme (System, Light,
-  Dark), notebooks' runs in the Console and plots in Plots, suggesting the
+  Dark), Glass and how see-through it is (look.md's Glass, colours and
+  tabs, 2026-12-01), notebooks' runs in the Console and plots in Plots, suggesting the
   next cell, following the AI's edits, wrapping long lines per kind of
   file, the Files sort order, and whether plot windows' settings column and
   the Data Explorer's column panel show at first. ⌘, and Sandhill →

@@ -27,7 +27,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   stage 2 of 2026-11-28 that gave them Welcome's look): the left and right
   columns are Finder's sidebar, AppKit's own sidebar material (it blurs
   what is behind the window and follows Light and Dark, whether the window
-  is in front, Reduce Transparency and Increase Contrast); the middle (the
+  is in front, Reduce Transparency and Increase Contrast; how see-through,
+  General's See-through, below, from 2026-12-01); the middle (the
   editor and the Console) is Finder's file list,
   `NSColor.controlBackgroundColor` (white in Light, #1E1E1E in Dark). With
   Glass off the side columns are AppKit's opaque sidebar, as Finder shows
@@ -60,7 +61,28 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   2026-11-24): it matches the previous app over light desktops and is about 10%
   lighter over dark ones, because GPUI blended see-through colours
   differently; it is not darkened to match.
-  Preserve glass opacity and fonts; file/folder icons use their families' colours (Icons,
+  How see-through the glass is can be set on Settings → General, under
+  Glass (Juanjose, 2026-12-01, asked whether the blur or the
+  transparency could be adjusted, and answered "Yes, I'd like to have
+  it" when told the Mac offers apps no public way to change the blur's
+  strength, only how see-through it is, and that this departs from
+  matching Finder's sidebar): the See-through slider. Its default, the
+  mark in the middle, stays Finder's sidebar, today's glass exactly; the
+  slider changes how see-through it is, both ways. Toward Solid,
+  AppKit's opaque sidebar (Glass off's) is laid over the material until,
+  at the end, the window looks as with Glass off. Toward Clear, the
+  sidebar material fades and the window's own colour thins, so
+  Sandhill's glass under it (the Mac's blur with its tint taken out,
+  `glass.rs`) shows more; at the end about half of the blur shows
+  through, more than Finder's, and it stops there so text stays readable
+  over a busy desktop. The blur's strength stays the Mac's: no private
+  AppKit calls. It applies wherever Sandhill's glass shows: the main
+  window's side columns and title bar and the Settings window's sidebar;
+  the middle column stays solid, and popups and cards keep their own
+  surfaces. It changes as the slider moves, follows Light and Dark, and is
+  saved on this Mac as Glass is; with Glass off the slider is faded and
+  can't be moved.
+  Keep fonts, and the glass's opacity at See-through's default; file/folder icons use their families' colours (Icons,
   below), other icons their source colours. Code syntax keeps
   Xcode's Default colours, and its italic rules while General's italic
   switch is on (off by default; Fonts, below). nsh's controls and

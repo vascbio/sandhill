@@ -144,6 +144,69 @@ pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'stat
     }
 }
 
+/// The slider's track width, rail thickness and thumb.
+const SLIDER_W: f32 = 168.0;
+const SLIDER_RAIL: f32 = 4.0;
+const SLIDER_THUMB: f32 = 16.0;
+/// The track's height: room for the thumb, and the mark under the rail.
+const SLIDER_H: f32 = 22.0;
+
+/// A slider beside the small switch, in its colours: a 4-point rail (the
+/// switch's off track), the accent from its start to the thumb, a raised
+/// 16-point thumb, and a short mark under the rail at `mark` (a default).
+/// It keeps its own value while dragged and tells `change` each step;
+/// `ends` name its two ends either side. Faded and still while `usable` is
+/// false.
+#[allow(clippy::too_many_arguments)]
+pub fn slider(
+    value: f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    mark: Option<f32>,
+    ends: (&str, &str),
+    usable: bool,
+    label: &str,
+    change: impl Fn(f32) + 'static,
+) -> View {
+    let p = wp();
+    let rail = AdaptiveColor::new(hex(0xE5E5E5), hex(0x262626).alpha(0.8));
+    let thumb = AdaptiveColor::new(hex(0xFFFFFF), hex(0xFAFAFA));
+    let (low, high) = (*range.start(), *range.end());
+    let track = nsh_base::slider()
+        .min(f64::from(low))
+        .max(f64::from(high))
+        .step(f64::from(step))
+        .default_value(nsh_base::SliderValue::Single(f64::from(value)))
+        .disabled(!usable)
+        .accessibility_label(label.to_string())
+        .track_style(|s| s.w(px(SLIDER_W)).h(px(SLIDER_H)).justify_center())
+        .indicator_style(move |s| s.h(px(SLIDER_RAIL)).rounded_full().bg(rail))
+        .range_style(move |s| s.rounded_full().bg(p.accent))
+        .thumb_style(move |s| look::raise(s.size(px(SLIDER_THUMB)).rounded_full().bg(thumb)))
+        .on_change(move |v: &nsh_base::SliderValue| change(v.start() as f32));
+    let marked = mark
+        .filter(|m| high > low && (low..=high).contains(m))
+        .map(|m| {
+            view()
+                .absolute()
+                .left(px(SLIDER_W * (m - low) / (high - low) - 0.5))
+                .top(px((SLIDER_H + SLIDER_RAIL) / 2.0 + 2.0))
+                .w(px(1.0))
+                .h(px(4.0))
+                .bg(p.faint)
+        });
+    let end = |s: &str| small(s.to_string(), p.muted).flex_shrink_0();
+    let row = view()
+        .flex_row()
+        .items_center()
+        .flex_shrink_0()
+        .gap(px(look::GAP_8))
+        .child(end(ends.0))
+        .child(view().relative().child(marked).child(track))
+        .child(end(ends.1));
+    if usable { row } else { row.opacity(0.5) }
+}
+
 /// Kit's checkbox with its label after it.
 pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
     let p = wp();

@@ -218,6 +218,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                         glass_w.bump();
                     },
                 ),
+                see_through_row(),
             ],
         ))
         .child(fonts_group(w))
@@ -303,6 +304,33 @@ pub fn page(w: &Welcome) -> AnyElement {
             ],
         ))
         .into_element()
+}
+
+/// How see-through the glass is, under Glass (Juanjose, 2026-12-01: "Yes,
+/// I'd like to have it"): Finder's sidebar at the mark, today's glass;
+/// solid at the left end, as Glass off; more see-through than Finder at
+/// the right. Each step applies at once in every window (`look::wall`,
+/// `look::glass_surface`, `look::side_pane`); the page isn't drawn again
+/// while the thumb moves. Faded and still while Glass is off.
+fn see_through_row() -> AnyElement {
+    widgets::settings_row(
+        "See-through",
+        Some("How much of what is behind the window shows through the glass. The mark is Finder's sidebar, the default."),
+    )
+    .child(
+        widgets::slider(
+            f32::from(prefs::see_through()),
+            0.0..=f32::from(prefs::SEE_THROUGH_MOST),
+            5.0,
+            Some(f32::from(prefs::SEE_THROUGH_DEFAULT)),
+            ("Solid", "Clear"),
+            prefs::glass_saved(),
+            "See-through",
+            |level| prefs::save_see_through(level.round() as u8),
+        )
+        .test_id("general-see-through"),
+    )
+    .into_element()
 }
 
 fn file_history_group(w: &Welcome) -> View {

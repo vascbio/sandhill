@@ -24,6 +24,7 @@ struct Live {
     version: u64,
     typography: crate::settings::Typography,
     glass: bool,
+    see_through: u8,
 }
 
 fn live() -> Live {
@@ -38,6 +39,7 @@ fn live() -> Live {
                 version,
                 typography: crate::settings::typography(),
                 glass: crate::settings::glass(),
+                see_through: crate::settings::see_through(),
             });
         }
         cell.clone().expect("just made")
@@ -68,6 +70,12 @@ pub fn ui_size() -> f32 {
 /// Whether the window has glass now (General's Glass, live).
 pub fn glass_on() -> bool {
     live().glass
+}
+
+/// General's See-through (live): 0 solid, 50 Finder's sidebar (the
+/// default), 100 the most see-through.
+pub fn see_through() -> u8 {
+    live().see_through
 }
 
 /// The code font: the one picked on General, else SF Mono (live).
@@ -528,6 +536,46 @@ pub const UI_FONT: &str = "system-ui";
 pub const MONO_FONT: &str = "ui-monospace";
 
 #[cfg(test)]
+mod see_through_tests {
+    use super::{GLASS_A, GlassMix, WALL_A, glass_mix};
+
+    /// Finder's sidebar at the default is today's glass exactly; 0 is Glass
+    /// off's solid; 100 is the most see-through; each step between moves
+    /// one way only.
+    #[test]
+    fn the_default_is_todays_glass_and_the_ends_are_solid_and_clearest() {
+        assert_eq!(
+            glass_mix(50),
+            GlassMix {
+                solid: 0.0,
+                material: 1.0,
+                wall: 166.0 / 255.0,
+                glass: 0.62,
+            }
+        );
+        assert_eq!(
+            glass_mix(0),
+            GlassMix {
+                solid: 1.0,
+                material: 1.0,
+                wall: 1.0,
+                glass: 1.0,
+            }
+        );
+        let clearest = glass_mix(100);
+        assert_eq!((clearest.solid, clearest.material), (0.0, 0.0));
+        assert!(clearest.wall < WALL_A && clearest.glass < GLASS_A);
+        assert!(clearest.wall > 0.0 && clearest.glass > 0.0, "never bare");
+        assert_eq!(glass_mix(255), clearest, "above 100 is 100");
+        for level in 0..100u8 {
+            let (a, b) = (glass_mix(level), glass_mix(level + 1));
+            assert!(b.solid <= a.solid && b.material <= a.material, "{level}");
+            assert!(b.wall <= a.wall && b.glass <= a.glass, "{level}");
+        }
+    }
+}
+
+#[cfg(test)]
 mod icon_role_tests {
     use super::icon_line_at;
 
@@ -682,13 +730,69 @@ pub struct Palette {
     text_rgb: (Hsla, Hsla),
 }
 
+/// The `wall` colour's alpha over the blur with Glass on, at Finder's
+/// See-through (the default; 166 of 255 since the GPUI app).
+const WALL_A: f32 = 166.0 / 255.0;
+/// The Settings window's sidebar's alpha over the wall with Glass on, at
+/// Finder's See-through.
+const GLASS_A: f32 = 0.62;
+/// Both at the most see-through. With two walls under the side columns
+/// (the shell's and the project's), and the Settings sidebar over one
+/// wall, a third of each lets about half of the blur through: more than
+/// Finder's sidebar, with text still readable over a busy desktop.
+const WALL_CLEAR: f32 = 0.30;
+const GLASS_CLEAR: f32 = 0.30;
+
+/// What General's See-through does to Sandhill's glass at one level (0 to
+/// 100; Juanjose, 2026-12-01: "Yes, I'd like to have it"). Finder's
+/// sidebar at 50, the default, is today's glass exactly. Toward 0 AppKit's
+/// opaque sidebar, Glass off's, is laid over it, until it is solid. Toward
+/// 100 the sidebar material fades and the window's own colours thin, so
+/// Sandhill's glass under the material (`glass.rs`: the Mac's blur with
+/// its tint taken out) shows more. The blur's strength is the Mac's
+/// throughout: AppKit offers no public way to change it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassMix {
+    /// The opaque sidebar's share over the side columns' material: 0 at
+    /// Finder's and above, 1 at solid.
+    pub solid: f32,
+    /// The side columns' material's opacity: 1 at Finder's and below, 0
+    /// at the most see-through.
+    pub material: f32,
+    /// The `wall` colour's alpha over the blur.
+    pub wall: f32,
+    /// The Settings window's sidebar's alpha over the wall.
+    pub glass: f32,
+}
+
+/// [`GlassMix`] at `level` (above 100 is 100).
+pub fn glass_mix(level: u8) -> GlassMix {
+    let finders = f32::from(crate::settings::SEE_THROUGH_DEFAULT);
+    let most = f32::from(crate::settings::SEE_THROUGH_MOST);
+    let level = f32::from(level).min(most);
+    let toward = |from: f32, to: f32, t: f32| from + (to - from) * t;
+    if level <= finders {
+        let t = (finders - level) / finders;
+        GlassMix {
+            solid: t,
+            material: 1.0,
+            wall: toward(WALL_A, 1.0, t),
+            glass: toward(GLASS_A, 1.0, t),
+        }
+    } else {
+        let t = (level - finders) / (most - finders);
+        GlassMix {
+            solid: 0.0,
+            material: 1.0 - t,
+            wall: toward(WALL_A, WALL_CLEAR, t),
+            glass: toward(GLASS_A, GLASS_CLEAR, t),
+        }
+    }
+}
+
 impl Palette {
     pub fn new(glass: bool) -> Self {
-        let (wall_a, glass_a) = if glass {
-            (166.0 / 255.0, 0.62)
-        } else {
-            (1.0, 1.0)
-        };
+        let (wall_a, glass_a) = if glass { (WALL_A, GLASS_A) } else { (1.0, 1.0) };
         Palette {
             bg: both(0xFFFFFF, 0x0A0A0A),
             panel: both(0xFAFAFA, 0x0A0A0A),
@@ -735,16 +839,32 @@ impl Palette {
     }
 }
 
-/// The window's own colour over the blur (opaque with Glass off), live.
+/// The window's own colour over the blur (opaque with Glass off), live,
+/// as General's See-through has it.
 pub fn wall() -> AdaptiveColor {
-    Palette::new(glass_on()).wall
+    let glass = glass_on();
+    let wall = Palette::new(glass).wall;
+    if glass {
+        let a = glass_mix(see_through()).wall;
+        wall.map(|c| c.alpha(a))
+    } else {
+        wall
+    }
 }
 
-/// Welcome's sidebar's translucent surface over the window's glass (opaque
-/// with Glass off), live. The project window's side columns use Finder's
-/// sidebar instead ([`side_pane`]).
+/// The Settings window's sidebar's translucent surface over the window's
+/// glass (opaque with Glass off), live, as General's See-through has it.
+/// The project window's side columns use Finder's sidebar instead
+/// ([`side_pane`]).
 pub fn glass_surface() -> AdaptiveColor {
-    Palette::new(glass_on()).glass
+    let glass = glass_on();
+    let surface = Palette::new(glass).glass;
+    if glass {
+        let a = glass_mix(see_through()).glass;
+        surface.map(|c| c.alpha(a))
+    } else {
+        surface
+    }
 }
 
 /// The palette (its `wall` and `glass` as at start-up: what follows Glass
@@ -786,24 +906,47 @@ pub fn clear() -> AdaptiveColor {
 /// A side column's surface, flat, as Finder's sidebar (Juanjose,
 /// 2026-11-29: "left and right column of sandhill the same left background
 /// pane settings of finder", replacing Welcome's sidebar and page of
-/// 2026-11-28): the sidebar material while Glass is on, with no colour of
-/// its own over it; with Glass off, AppKit's opaque sidebar as Finder
-/// shows it with Reduce Transparency, lighter while the window is in
-/// front (`front`).
+/// 2026-11-28): the sidebar material while Glass is on, as General's
+/// See-through has it ([`GlassMix`]: at its default, with no colour of its
+/// own over it); with Glass off, AppKit's opaque sidebar as Finder shows
+/// it with Reduce Transparency, lighter while the window is in front
+/// (`front`).
+///
+/// The material is a view of its own under the column's contents, so
+/// See-through can fade it without fading them.
 pub fn side_pane(front: impl Fn() -> bool + 'static) -> View {
     let p = palette();
+    let front = std::rc::Rc::new(front);
+    let opaque = {
+        let front = front.clone();
+        move || if front() { p.sidebar } else { p.sidebar_behind }
+    };
+    let over = opaque.clone();
     view()
-        .macos_backdrop(move || glass_on().then(sidebar_material))
-        .bg(move || {
-            if glass_on() {
-                clear()
-            } else if front() {
-                p.sidebar
-            } else {
-                p.sidebar_behind
-            }
-        })
+        .relative()
+        .bg(move || if glass_on() { clear() } else { opaque() })
         .overflow_hidden()
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .pointer_events(PointerEvents::None)
+                .macos_backdrop(move || glass_on().then(sidebar_material))
+                .bg(move || {
+                    if glass_on() {
+                        over().opacity(glass_mix(see_through()).solid)
+                    } else {
+                        clear()
+                    }
+                })
+                .opacity(move || {
+                    if glass_on() {
+                        glass_mix(see_through()).material
+                    } else {
+                        1.0
+                    }
+                }),
+        )
 }
 
 fn layer(color: Hsla, y: f32, blur: f32, spread: f32, inset: bool) -> BoxShadow {

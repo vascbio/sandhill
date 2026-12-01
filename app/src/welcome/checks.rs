@@ -32,8 +32,9 @@
 //! - `theme light|dark|system`: General's theme (whether Welcome is
 //!   open or not); `toggle-theme`: the title strip's button;
 //! - `flag KEY on|off`: one of General's switches;
-//! - `fonts`: General's code font list; `glass on|off`; `sizes UI CODE`:
-//!   General's interface and code sizes;
+//! - `fonts`: General's code font list; `glass on|off`; `see-through N`:
+//!   General's See-through slider at N (0 solid, 50 Finder's, 100 the most
+//!   see-through); `sizes UI CODE`: General's interface and code sizes;
 //! - `code-font NAME|system`: General's code font; `italic on|off`,
 //!   `ligatures on|off`: its Italic in syntax highlighting and Ligatures;
 //! - `resources-host HOST`, `resources-select CATEGORY`,
@@ -107,6 +108,18 @@ pub async fn run(line: &str) -> Result<String, String> {
                 "dark" => Some("dark"),
                 _ => None,
             });
+            return Ok(String::new());
+        }
+        // `see-through N`: General's See-through slider at N (0 to 100),
+        // applying in every window; General shows it when open.
+        "see-through" => {
+            let level: u8 = arg
+                .parse()
+                .map_err(|_| format!("see-through {arg}: give 0 to 100"))?;
+            prefs::save_see_through(level);
+            if let Some(w) = Welcome::current() {
+                w.bump();
+            }
             return Ok(String::new());
         }
         // Without Welcome, as the Start page's Recent row opens it.

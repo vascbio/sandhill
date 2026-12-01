@@ -402,6 +402,32 @@ pub fn save_glass(on: bool) {
     write("glass", json!(on));
 }
 
+/// General's See-through at its default: Finder's sidebar, today's glass
+/// (Juanjose, 2026-12-01: "Yes, I'd like to have it").
+pub const SEE_THROUGH_DEFAULT: u8 = 50;
+/// General's See-through at its most see-through; 0 is solid.
+pub const SEE_THROUGH_MOST: u8 = 100;
+
+/// How see-through the glass is, as saved (General's slider), 0 (solid,
+/// as Glass off) to 100; [`SEE_THROUGH_DEFAULT`] when nothing usable is
+/// saved.
+pub fn see_through() -> u8 {
+    see_through_of(&read()["glassSeeThrough"])
+}
+
+fn see_through_of(saved: &Value) -> u8 {
+    saved
+        .as_f64()
+        .filter(|n| n.is_finite())
+        .map_or(SEE_THROUGH_DEFAULT, |n| {
+            n.round().clamp(0.0, f64::from(SEE_THROUGH_MOST)) as u8
+        })
+}
+
+pub fn save_see_through(level: u8) {
+    write("glassSeeThrough", json!(level.min(SEE_THROUGH_MOST)));
+}
+
 /// The choices for every project that General shows, with today's
 /// defaults (`app/src/prefs.rs`).
 #[derive(Clone, Debug, PartialEq)]
@@ -1075,8 +1101,34 @@ mod tests {
             save_editor_soft_wrap("python", true);
             assert!(editor_soft_wrap("python"));
             assert!(glass_saved());
+            assert_eq!(see_through(), SEE_THROUGH_DEFAULT);
             assert_eq!(typography().code_size, DEFAULT_SIZE);
         });
+    }
+
+    #[test]
+    fn see_through_is_saved_and_read_within_its_range() {
+        with_home(|_| {
+            assert_eq!(see_through(), 50, "Finder's sidebar when nothing is saved");
+            save_see_through(80);
+            assert_eq!(see_through(), 80);
+            save_see_through(0);
+            assert_eq!(see_through(), 0);
+            save_see_through(250);
+            assert_eq!(see_through(), 100, "saved no higher than the most");
+            assert!(glass_saved(), "Glass itself stays as it was");
+        });
+        // What a hand-edited file may hold.
+        for (saved, read) in [
+            (json!(-20), 0),
+            (json!(130), 100),
+            (json!(62.6), 63),
+            (json!("70"), 50),
+            (json!(null), 50),
+            (json!(true), 50),
+        ] {
+            assert_eq!(see_through_of(&saved), read, "{saved}");
+        }
     }
 
     fn fonts_file(home: &Path, fonts: Value) {
