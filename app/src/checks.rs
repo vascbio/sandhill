@@ -42,9 +42,10 @@
 //!   `page N`: a PDF's page N (from 1); `hand`: the hand tool on or off;
 //! - `save`: File → Save;
 //! - `scroll Y`: scroll the cells to Y points from their top;
-//! - `window`: Window → New Window (Welcome); `close`: close the
-//!   project (its capsule's ×); `projects`: log the main window's projects,
-//!   the one in front starred;
+//! - `window`: Welcome (Window → New Window opened it before one main
+//!   window, question 434); `close`: close the project (its capsule's
+//!   ×); `projects`: log the main window's projects, the one in front
+//!   starred and those reopened waiting marked `(waiting)`;
 //! - `@N command`: the command in window N (the projects still open, in
 //!   the order they opened);
 //! - `shot NAME`: save a picture of each of the app's windows as
@@ -85,6 +86,7 @@
 //!   `samples combine`, `samples new`, `samples done`, `samples state`:
 //!   Your samples' menus and panels (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
+//!   `close-window`: the main window's red button (the same question);
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
 //! - `start COMMAND`: one of the main window's Start page's (`state`, `row`,
 //!   `menu`, `pin`, `choice`, `back`, `open-folder`, `drop`, `set-up`,
@@ -495,7 +497,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             let y: f32 = arg.parse().unwrap_or(0.0);
             wb().cells_scroll.scroll_to(point(px(0.0), px(y)), false);
         }
-        "window" => crate::menus::new_window(),
+        "window" => crate::welcome::show(),
         // Closes window N's project (its capsule's ×).
         "close" => {
             crate::shell::close_project(&wb());
@@ -514,7 +516,9 @@ async fn run(dir: &std::path::Path, line: &str) {
                                 .and_then(|w| w.project_path())
                                 .or_else(|| e.folder.clone())
                                 .unwrap_or_default();
-                            format!("{mark}{}:{path}", e.host)
+                            // Reopened waiting (question 435).
+                            let waiting = if s.waits(e.id) { " (waiting)" } else { "" };
+                            format!("{mark}{}:{path}{waiting}", e.host)
                         })
                         .collect::<Vec<_>>()
                         .join(" ")
@@ -606,6 +610,7 @@ async fn run(dir: &std::path::Path, line: &str) {
         "quit" => nsh_core::element::desktop::quit(),
         // ⌘Q's question, and its answers.
         "quit-ask" => crate::quit::request(),
+        "close-window" => crate::shell::close_pressed(),
         "quit-answer" => crate::quit::answer(match arg.as_str() {
             "keep" => crate::quit::Answer::Keep,
             "stop" => crate::quit::Answer::Stop,

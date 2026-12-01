@@ -15,7 +15,8 @@
 //!   `server-dialog`: only opens it;
 //! - `pin HOST PATH`, `forget HOST PATH`, `delete-ask HOST PATH`,
 //!   `delete HOST PATH`, `icon HOST PATH ICON`, `icon-dialog HOST PATH`;
-//! - `open HOST PATH`: a project row's click;
+//! - `open HOST PATH`: a project row's click (the Start page's while
+//!   Welcome isn't open);
 //! - `chooser HOST`: Sandhill's folder chooser on HOST (servers' Open
 //!   Folder…); `chooser-go PATH`, `chooser-pick`, `chooser-cancel`,
 //!   `chooser-hidden`, `chooser-new NAME`: its path field, Open, Cancel,
@@ -24,8 +25,8 @@
 //!   an entry clicked once; `chooser-state`: logs the folder, the picked
 //!   entry and what Open would hand back;
 //! - `untrust HOST PATH`: a trusted folder's ×;
-//! - `theme light|dark|system`: General's theme; `toggle-theme`: the
-//!   title strip's button;
+//! - `theme light|dark|system`: General's theme (whether Welcome is
+//!   open or not); `toggle-theme`: the title strip's button;
 //! - `flag KEY on|off`: one of General's switches;
 //! - `fonts`: General's code font list; `glass on|off`; `sizes UI CODE`:
 //!   General's interface and code sizes;
@@ -87,10 +88,30 @@ fn two(arg: &str) -> Result<(String, String), String> {
 pub async fn run(line: &str) -> Result<String, String> {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim();
-    // The house button's: works whether Welcome was ever open.
-    if cmd == "show" {
-        super::show();
-        return Ok(String::new());
+    // These work whether Welcome was ever open: since stage 4 of
+    // `docs/design/welcome-to-main-window-plan.md` Sandhill starts on the
+    // main window, and Welcome opens only when asked.
+    match cmd {
+        // The house button's.
+        "show" => {
+            super::show();
+            return Ok(String::new());
+        }
+        "theme" => {
+            Welcome::shared().choose_appearance(match arg {
+                "light" => Some("light"),
+                "dark" => Some("dark"),
+                _ => None,
+            });
+            return Ok(String::new());
+        }
+        // Without Welcome, as the Start page's Recent row opens it.
+        "open" if Welcome::current().is_none() => {
+            let (host, path) = two(arg)?;
+            Welcome::start_view().open_projects_at(host, vec![path]);
+            return Ok(String::new());
+        }
+        _ => {}
     }
     let w = Welcome::current().ok_or("Welcome is not open")?;
     match cmd {

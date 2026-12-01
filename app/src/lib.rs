@@ -57,16 +57,25 @@ use tracing_subscriber::EnvFilter;
 /// The folder named on the command line.
 static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 
-/// The saved list is a snapshot for sorting Recent throughout this launch.
-static LAST_OPEN_PROJECTS: OnceLock<Vec<settings::Place>> = OnceLock::new();
+/// The projects open at the last quit, read once as Sandhill starts,
+/// before the main window saves its own: reopened (`App`), and first in
+/// Recent throughout this launch.
+static LAST_OPEN: OnceLock<settings::Places> = OnceLock::new();
 
-pub(crate) fn last_open_projects() -> &'static [settings::Place] {
-    LAST_OPEN_PROJECTS.get().map_or(&[], Vec::as_slice)
+fn last_open() -> &'static settings::Places {
+    LAST_OPEN.get_or_init(settings::last_open_places)
 }
 
-/// The app's root when a folder is given: it opens the main window, on that
-/// folder (an empty project without one). Since nsh 0.7 the root itself is
-/// an invisible host: only windows the app opens show.
+pub(crate) fn last_open_projects() -> &'static [settings::Place] {
+    &last_open().tabs
+}
+
+/// The app's root: it opens the main window (stage 4 of
+/// `docs/design/welcome-to-main-window-plan.md`), reopening the projects
+/// open at the last quit with the folder named on the command line in
+/// front, or on the Start page when there are none. Welcome opens only when
+/// asked. Since nsh 0.7 the root itself is an invisible host: only windows
+/// the app opens show.
 #[component]
 pub fn App() -> impl IntoElement {
     let folder = FOLDER.get().cloned().flatten();
@@ -74,15 +83,15 @@ pub fn App() -> impl IntoElement {
     // windows (inert without SANDHILL_CHECKS).
     checks::start_reader();
     glass::follow_setting();
-    desktop::open_window(shell::window_spec(Some((
-        sandhill_link::LOCAL.to_string(),
-        folder,
-    ))));
+    let (tabs, front) = shell::at_start(last_open(), folder.as_deref());
+    desktop::open_window(shell::window_spec(tabs, front));
     desktop::on_reopen(reopen);
     view()
 }
 
-/// The app's root for an ordinary launch: it opens Welcome alone.
+/// Welcome alone, as Sandhill started before stage 4: kept as the root of
+/// the tests of Welcome's own pages until Welcome becomes the Settings
+/// window (stage 5).
 #[component]
 pub fn WelcomeApp() -> impl IntoElement {
     checks::start_reader();
@@ -92,12 +101,13 @@ pub fn WelcomeApp() -> impl IntoElement {
     view()
 }
 
-/// A click on the Dock icon: the main window comes forward if it is open,
-/// else Welcome. nsh 0.6 brought its launch window forward itself; nsh 0.7
+/// A click on the Dock icon: the main window comes forward, un-minimized.
+/// It is always open (closing it quits), but if it isn't, it opens on the
+/// Start page. nsh 0.6 brought its launch window forward itself; nsh 0.7
 /// leaves it to the app.
 fn reopen() {
     if !shell::focus_main() {
-        welcome::show();
+        desktop::open_window(shell::window_spec(Vec::new(), 0));
     }
 }
 
@@ -129,17 +139,14 @@ pub fn run() -> std::process::ExitCode {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or(p)
     });
-    let starts_on_welcome = folder.is_none();
     let _ = FOLDER.set(folder);
-    let _ = LAST_OPEN_PROJECTS.set(settings::last_open_projects());
+    // Read before the main window saves its own list.
+    let _ = last_open();
     let mut options = AppOptions::default();
     options.app_id = "dev.sandhill.ide".into();
     options.title = "Sandhill".into();
-    options.size = if starts_on_welcome {
-        (welcome::WELCOME_WIDTH as i32, welcome::opening_height())
-    } else {
-        (1200, 800)
-    };
+    // The main window sizes itself (`shell::window_spec`).
+    options.size = (1200, 800);
     // Glass: the window is see-through and the app's root fills it with the
     // `wall` colour over the blur of the desktop.
     options.transparent = settings::glass();
@@ -152,10 +159,5 @@ pub fn run() -> std::process::ExitCode {
     media::native::register(&options.components);
     screens::register(&options.components);
     sandhill_terminal::register_native_terminal(&options.components);
-    let root = if starts_on_welcome {
-        Root::of::<WelcomeApp>()
-    } else {
-        Root::of::<App>()
-    };
-    run_app(AppSource::Rust(root), options)
+    run_app(AppSource::Rust(Root::of::<App>()), options)
 }

@@ -478,13 +478,14 @@ pub struct Places {
     pub current: Option<Place>,
 }
 
-/// The projects open at the last quit, for Recent.
-pub(crate) fn last_open_projects() -> Vec<Place> {
+/// The projects open at the last quit and the one in front then: reopened
+/// as Sandhill starts, and first in Recent (`crate::last_open`).
+pub(crate) fn last_open_places() -> Places {
     file("gpui-windows.json")
         .and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|v| merge_windows(windows_from(&v)))
-        .map_or_else(Vec::new, |places| places.tabs)
+        .unwrap_or_default()
 }
 
 /// Bring older lists with several windows into the one main window, in the
@@ -944,6 +945,32 @@ mod tests {
                 None => std::env::remove_var("HOME"),
             }
         }
+    }
+
+    #[test]
+    fn the_saved_projects_come_back_and_nothing_open_saves_nothing() {
+        with_home(|_| {
+            let (a, b) = (
+                Place {
+                    host: "local".into(),
+                    path: "/a".into(),
+                },
+                Place {
+                    host: "lab".into(),
+                    path: "/b".into(),
+                },
+            );
+            let open = Places {
+                tabs: vec![a, b.clone()],
+                current: Some(b),
+            };
+            save_windows(std::slice::from_ref(&open));
+            assert_eq!(last_open_places(), open);
+            // The window on its Start page alone holds no project: the
+            // list saved is empty, and the next start shows the Start page.
+            save_windows(&[Places::default()]);
+            assert_eq!(last_open_places(), Places::default());
+        });
     }
 
     #[test]

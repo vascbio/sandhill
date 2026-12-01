@@ -24,6 +24,7 @@ use crate::welcome::{self, host_label};
 use crate::workbench::{Link, Workbench};
 
 mod rules;
+pub use rules::Opening;
 
 /// An open project: its device, and the folder it was opened with (`None`
 /// for the Start page, until a project opens in it).
@@ -67,6 +68,11 @@ pub struct Shell {
     close_after: Rc<RefCell<HashMap<u64, AfterClose>>>,
     /// Projects whose close question is showing.
     close_asking: Rc<RefCell<std::collections::HashSet<u64>>>,
+    /// Server projects reopened at start, not connected, while their
+    /// device's Connect automatically is off (question 435): they connect
+    /// when the device is chosen, a project on it opens, or its Connect is
+    /// pressed ([`Shell::wake`]).
+    waiting: Rc<RefCell<std::collections::HashSet<u64>>>,
 }
 
 thread_local! {
@@ -140,6 +146,36 @@ impl Shell {
         };
         self.set_entries(list);
         self.show(front);
+        self.wake(host);
+    }
+
+    /// Whether entry `id` was reopened waiting and still waits.
+    pub fn waits(&self, id: u64) -> bool {
+        self.waiting.borrow().contains(&id)
+    }
+
+    /// Whether `wb`'s project was reopened waiting and still waits.
+    pub fn is_waiting(&self, wb: &Workbench) -> bool {
+        self.id_of(wb).is_some_and(|id| self.waits(id))
+    }
+
+    /// Connects the projects reopened waiting on `host` (question 435):
+    /// its device was chosen, a project on it opened, or its Connect was
+    /// pressed. Each opens its folder as Connect does after Disconnect.
+    pub fn wake(&self, host: &str) {
+        let ids: Vec<u64> = self
+            .entries
+            .with_untracked(|e| e.iter().filter(|e| e.host == host).map(|e| e.id).collect());
+        let woken: Vec<Workbench> = {
+            let mut waiting = self.waiting.borrow_mut();
+            ids.into_iter()
+                .filter(|id| waiting.remove(id))
+                .filter_map(|id| self.workbench(id))
+                .collect()
+        };
+        for wb in woken {
+            crate::device_menu::reconnect(&wb);
+        }
     }
 
     /// The device's Start page: a Start tab after its projects (the `+`
@@ -206,6 +242,7 @@ impl Shell {
             .with_untracked(|e| rules::open(e, host, folder, opened, next_id()));
         self.set_entries(list);
         self.show(front);
+        self.wake(host);
     }
 
     /// The projects and the one in front, as saved for the next start
@@ -238,17 +275,13 @@ impl Shell {
 
     /// Closes project `id`. With unsaved changes it doesn't: the project
     /// comes to the front with its save question. The last project closing
-    /// leaves the window on the Start page. Whether it closed.
+    /// leaves the window on the Start page. Whether it closed. Closing the
+    /// window never closes projects one by one: it asks the quit question
+    /// ([`close_pressed`]).
     pub fn close(&self, id: u64) -> bool {
-        self.close_then(id, false)
-    }
-
-    /// [`Shell::close`]; `all` goes on closing the others once this one's
-    /// question is answered (closing the window).
-    fn close_then(&self, id: u64, all: bool) -> bool {
         // A Start page alone on its device stays: there is nothing to close
-        // (⌘W does nothing on it). Closing the window closes it too.
-        if !self.entries.with_untracked(|e| rules::closes(e, id, all)) {
+        // (⌘W does nothing on it).
+        if !self.entries.with_untracked(|e| rules::closes(e, id)) {
             return false;
         }
         // Unsaved files or running kernels: asked once (window.md, as
@@ -260,7 +293,7 @@ impl Shell {
             && (wb.any_unsaved() || !kernels.is_empty())
         {
             self.show(id);
-            self.ask_close(id, &wb, kernels, all);
+            self.ask_close(id, &wb, kernels);
             return false;
         }
         if let Some(wb) = self.workbench(id)
@@ -285,15 +318,16 @@ impl Shell {
             wb.side.data.close_all();
         }
         // In front: another project on its device comes forward, else one on
-        // another device, else its device's Start page; the last project
-        // closing leaves the window on the Start page (Welcome came back
-        // before stage 2). Closing the window closes everything.
+        // another device (question 441), else its device's Start page; the
+        // last project closing leaves the window on the Start page (Welcome
+        // came back before stage 2).
         let front = self.current.get_untracked() == Some(id);
         let (list, next) = {
             let used = self.last_used.borrow();
             self.entries.with_untracked(|e| {
                 if front {
-                    rules::close(e, &used, id, all, next_id())
+                    let (list, next) = rules::close(e, &used, id, next_id());
+                    (list, Some(next))
                 } else {
                     (e.iter().filter(|e| e.id != id).cloned().collect(), None)
                 }
@@ -301,28 +335,9 @@ impl Shell {
         };
         self.set_entries(list);
         self.last_used.borrow_mut().remove(&id);
-        if front {
-            match next {
-                Some(next) => self.show(next),
-                None => self.current.set(None),
-            }
-        }
-        if self.entries.with_untracked(Vec::is_empty) {
-            self.close_window();
-        }
-        true
-    }
-
-    /// Closing the window: every project closes, asking first about
-    /// unsaved changes; then Welcome comes back.
-    pub fn close_all(&self) -> bool {
-        let ids: Vec<u64> = self
-            .entries
-            .with_untracked(|e| e.iter().map(|e| e.id).collect());
-        for id in ids {
-            if !self.close_then(id, true) {
-                return false;
-            }
+        self.waiting.borrow_mut().remove(&id);
+        if let Some(next) = next {
+            self.show(next);
         }
         true
     }
@@ -330,7 +345,7 @@ impl Shell {
     /// "Close x?": Save and Close (or Close; kernels keep running), Save,
     /// Stop Kernels and Close (or Stop Kernels and Close) when kernels
     /// run, and Cancel (Juanjose's window.md; today's `close_tab`).
-    fn ask_close(&self, id: u64, wb: &Workbench, kernels: Vec<String>, all: bool) {
+    fn ask_close(&self, id: u64, wb: &Workbench, kernels: Vec<String>) {
         let name = wb
             .project_path()
             .map(|p| crate::panes::files::names::base_name(&p).to_string())
@@ -389,13 +404,10 @@ impl Shell {
                     }
                 }
                 shell.close_answered.borrow_mut().insert(id);
-                let closed = shell.close_then(id, all);
+                let closed = shell.close(id);
                 let after = shell.close_after.borrow_mut().remove(&id);
                 if closed && let Some(after) = after {
                     after();
-                }
-                if closed && all {
-                    shell.close_all();
                 }
             };
             if wb.any_unsaved() {
@@ -412,15 +424,26 @@ impl Shell {
             }
         });
     }
+}
 
-    fn close_window(&self) {
-        let window = self.window.borrow().clone();
-        SHELL.with(|s| *s.borrow_mut() = None);
-        welcome::show();
-        if let Some(window) = window {
-            window.close();
-        }
-    }
+/// Closing the main window (its red button, File → Close Window ⇧⌘W): the
+/// quit question at once, as ⌘Q asks it (stage 4 of
+/// `docs/design/welcome-to-main-window-plan.md`). Its projects stay open
+/// behind it, so the list saved for the next start is kept; Cancel leaves
+/// everything as it was. Closing them one by one would rewrite that list
+/// until it was empty.
+pub fn close_pressed() {
+    crate::quit::request();
+}
+
+/// What the main window opens with as Sandhill starts, and which is in
+/// front ([`rules::reopen`]): the projects `saved` at the last quit (no
+/// server Sandhill was uninstalled from or that is under maintenance;
+/// waiting on one whose Connect automatically is off), then `folder`.
+pub fn at_start(saved: &crate::settings::Places, folder: Option<&str>) -> (Vec<Opening>, usize) {
+    let devices = crate::devices::devices();
+    let auto = devices.auto_connect.get_untracked();
+    rules::reopen(saved, folder, &auto, |host| devices.resources.blocked(host))
 }
 
 /// Opens a project in the main window, opening the window when it isn't
@@ -439,21 +462,21 @@ pub fn open_project(host: &str, folder: &str) {
                 p.borrow_mut()
                     .push((host.to_string(), Some(folder.to_string())))
             });
-            desktop::open_window(window_spec(None));
+            desktop::open_window(window_spec(Vec::new(), 0));
         }
     }
 }
 
-/// The main window as it opens: at launch with a folder (`lib.rs`) and
-/// whenever a project opens while it isn't open. `first` is the project it
-/// opens with (`main_window`). nsh 0.7 shows only windows the app opens
-/// itself, so the launch window is opened this way too, with the glass the
-/// app's options gave it before. The first time, it opens at a 13-inch
-/// MacBook Air's screen size, centred and never larger than the screen;
-/// after that where it was left, as big as it was (Juanjose, 2026-11-28,
-/// question 357; it opened maximized before). nsh keeps the place in its
-/// storage, under the window's id.
-pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
+/// The main window as it opens: at launch (`lib.rs`), and whenever a
+/// project opens while it isn't open. `tabs` are what it opens with, `front`
+/// the one in front (`main_window`). nsh 0.7 shows only windows the app
+/// opens itself, so the launch window is opened this way too, with the
+/// glass the app's options gave it before. The first time, it opens at a
+/// 13-inch MacBook Air's screen size, centred and never larger than the
+/// screen; after that where it was left, as big as it was (Juanjose,
+/// 2026-11-28, question 357; it opened maximized before). nsh keeps the
+/// place in its storage, under the window's id.
+pub fn window_spec(tabs: Vec<Opening>, front: usize) -> desktop::Window {
     let mut attributes = WindowAttributes::default();
     attributes.transparent = Some(crate::look::glass_on());
     let (width, height) = crate::screens::preferred()
@@ -472,7 +495,7 @@ pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
             .default_position(WindowPosition::Center)
             .restore_bounds(true)
             .attributes(attributes)
-            .content(move || main_window(first.clone())),
+            .content(move || main_window(tabs.clone(), front)),
     )
 }
 
@@ -482,6 +505,8 @@ pub fn focus_main() -> bool {
     let window = Shell::current_shell().and_then(|shell| shell.window.borrow().clone());
     match window {
         Some(window) => {
+            // `show` restores it when minimized; `focus` brings it in front.
+            window.show();
             window.focus();
             true
         }
@@ -543,10 +568,11 @@ pub fn close_project_unasked(wb: &Workbench) -> bool {
     }
 }
 
-/// The main window's root. `first` is the project it opens with (the
-/// folder on the command line); without one, the Start page
+/// The main window's root. `tabs` are what it opens with ([`at_start`]),
+/// `front` the one in front, then the projects asked for while it wasn't
+/// open, the last of them in front; with none, This Mac's Start page
 /// (`crate::welcome::start_page`), where Open Folder… and Recent open one.
-pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement {
+pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
     let shell = Shell {
         entries: signal(Vec::new()),
         current: signal(None),
@@ -561,22 +587,45 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
         close_answered: Rc::default(),
         close_after: Rc::default(),
         close_asking: Rc::default(),
+        waiting: Rc::default(),
     };
-    let mut pending: Vec<(String, Option<String>)> = PENDING.with(|p| p.take());
-    if let Some(first) = first {
-        pending.insert(0, first);
+    let (mut tabs, mut front) = (tabs, front);
+    for (host, folder) in PENDING.with(|p| p.take()) {
+        front = tabs.len();
+        tabs.push(Opening {
+            host,
+            folder,
+            waiting: false,
+        });
     }
-    if pending.is_empty() {
-        pending.push((sandhill_link::LOCAL.to_string(), None));
+    if tabs.is_empty() {
+        tabs.push(Opening::start_page());
     }
-    for (host, folder) in pending {
+    let mut entries = Vec::new();
+    let mut front_id = None;
+    for (at, tab) in tabs.into_iter().enumerate() {
         let id = next_id();
-        shell.entries.update(|e| e.push(Entry { id, host, folder }));
-        shell.show(id);
+        if tab.waiting {
+            shell.waiting.borrow_mut().insert(id);
+        }
+        if at == front {
+            front_id = Some(id);
+        }
+        entries.push(Entry {
+            id,
+            host: tab.host,
+            folder: tab.folder,
+        });
     }
+    let front_id = front_id.unwrap_or(entries[0].id);
+    shell.entries.set(entries);
+    // Only the one in front is shown: the others keep their order, as
+    // used before it.
+    shell.show(front_id);
     SHELL.with(|s| *s.borrow_mut() = Some(shell.clone()));
-    // Keep the shared list current, and retain the last open projects when
-    // quitting so Welcome can put them near the top of Recent next time.
+    // Keep the saved list current, and keep the last open projects when
+    // quitting (the windows closing don't rewrite it): they reopen at the
+    // next start, first in Recent.
     let saver = shell.clone();
     let saved: Rc<RefCell<Option<crate::settings::Places>>> = Rc::default();
     effect(move || {
@@ -606,17 +655,14 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(size(px(720.0), px(480.0))));
-    // Closing the window closes its projects first (asking about unsaved
-    // ones), then Welcome comes back.
+    // Closing the window asks the quit question at once; it stays open
+    // behind it ([`close_pressed`]).
     attributes.close_on_press = Some(false);
     let this_window = desktop::current_window();
     crate::screens::follow(&this_window);
     this_window.set(attributes);
     *shell.window.borrow_mut() = Some(this_window.clone());
-    let closing = shell.clone();
-    this_window.on_close_press(move |_| {
-        closing.close_all();
-    });
+    this_window.on_close_press(|_| close_pressed());
     cleanup(|| SHELL.with(|s| *s.borrow_mut() = None));
 
     // The menus act on the project in front.
@@ -696,7 +742,12 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
     // documentation panel for this project's editors.
     crate::editor::keys::bind(&wb);
     provide_context(crate::editor::popups::completion_look(&wb));
-    wb.connect(entry.folder.clone());
+    // Reopened at start on a server whose Connect automatically is off: it
+    // waits, not connected (question 435).
+    match entry.folder.clone() {
+        Some(folder) if shell.waiting.borrow().contains(&entry.id) => wb.wait(folder),
+        folder => wb.connect(folder),
+    }
     crate::checks::start(&wb);
     shell.tick.update(|t| *t += 1);
     body.child(crate::window::project_view(&wb).absolute().inset_0())

@@ -113,13 +113,10 @@ fn set_menus(wb: &Workbench) {
                 // An item of Sandhill's own, not AppKit's Close: nsh takes
                 // the first menu with a window action for macOS's Window
                 // menu, so a Close role here put the window list in File.
+                // As the red button: the quit question (stage 4).
                 MenuItem::new("Close Window")
                     .shortcut("shift+mod+w")
-                    .on_select(|| {
-                        if let Some(shell) = crate::shell::Shell::current_shell() {
-                            shell.close_all();
-                        }
-                    }),
+                    .on_select(crate::shell::close_pressed),
             ],
         ),
         MenuItem::submenu(
@@ -173,11 +170,10 @@ fn set_menus(wb: &Workbench) {
         MenuItem::submenu(
             "Window",
             vec![
+                // One main window (question 434): no New Window.
                 MenuItem::role(MenuRole::Minimize),
                 MenuItem::role(MenuRole::Zoom),
                 MenuItem::role(MenuRole::ToggleFullScreen),
-                MenuItem::separator(),
-                MenuItem::new("New Window").on_select(new_window),
             ],
         ),
     ]);
@@ -257,8 +253,6 @@ fn set_welcome_menus() {
             vec![
                 MenuItem::role(MenuRole::Minimize),
                 MenuItem::role(MenuRole::Zoom),
-                MenuItem::separator(),
-                MenuItem::new("New Window").on_select(new_window),
             ],
         ),
     ]);
@@ -272,10 +266,4 @@ pub fn open_folder(wb: &Workbench) {
     // window, or Sandhill's chooser on a server, as the Start page's
     // button and the `+` list do.
     crate::welcome::start_page::open_folder(&wb.host);
-}
-
-/// Window → New Window: Welcome, as today's (`show_welcome`); projects
-/// open in the one main window.
-pub fn new_window() {
-    crate::welcome::show();
 }

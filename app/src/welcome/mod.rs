@@ -1049,25 +1049,15 @@ fn hide() {
     }
 }
 
-/// Welcome's first height before the app runs: half the main display's,
-/// at least 600 (`docs/decisions/window.md`).
-pub fn opening_height() -> i32 {
-    use nsh_platform_macos::objc2::MainThreadMarker;
-    let Some(mtm) = MainThreadMarker::new() else {
-        return 800;
-    };
-    objc2_app_kit::NSScreen::mainScreen(mtm)
-        .map(|s| (s.frame().size.height / 2.0).max(600.0) as i32)
-        .unwrap_or(800)
-}
-
-/// Closing Welcome (its red button, Close Window): with a project open it
-/// hides; with none, the app quits, asking first (`docs/decisions/window.md`).
+/// Closing Welcome (its red button, Close Window): it hides while the main
+/// window is open, which since stage 4 of
+/// `docs/design/welcome-to-main-window-plan.md` is always; alone (as
+/// Welcome's own tests start it), the app quits, asking first.
 pub fn close_pressed() {
-    if crate::devices::no_projects() {
-        crate::quit::request();
-    } else {
+    if crate::shell::Shell::current_shell().is_some() {
         hide();
+    } else {
+        crate::quit::request();
     }
 }
 
