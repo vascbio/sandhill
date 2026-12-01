@@ -609,7 +609,11 @@ fn starters(file: Option<&str>, table: Option<&Value>) -> Vec<Starter> {
         text: "Explain what this project does: its data, its analysis and where it stands.".into(),
         refs: Vec::new(),
     }];
-    if let Some(file) = file {
+    // Never a microscope picture or a preview: a helper is offered no
+    // image (question 478).
+    if let Some(file) =
+        file.filter(|f| !crate::images::files::is_microscope(f) && !crate::media::is_media(f))
+    {
         let name = welcome::base_name(file).to_string();
         starters.push(Starter {
             before: "Look over".into(),
