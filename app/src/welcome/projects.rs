@@ -1063,7 +1063,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
                 text(if connecting {
                     "Connecting to this device…"
                 } else {
-                    "Connect to see this device’s projects. Kernels and other work on the server keep running while Welcome is disconnected."
+                    "Connect to see this device’s projects. Kernels and other work on the server keep running while Sandhill is disconnected."
                 })
                 .py(px(24.0))
                 .text_color(p.muted),

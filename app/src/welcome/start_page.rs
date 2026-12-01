@@ -410,13 +410,15 @@ pub fn ask_server() {
     Welcome::start_view().ask_server();
 }
 
-/// The `+` list's Start an Analysis…: the device's Start tab, on Start an
-/// Analysis.
+/// Start an Analysis… (the `+` list, the File menu, the Guide's link, a
+/// link that asked Welcome for it before stage 5): the device's Start tab,
+/// or its Start page, on Start an Analysis, the main window in front.
 pub fn start_an_analysis(host: &str) {
     let w = Welcome::start_view();
     if let Some(shell) = Shell::current_shell() {
         shell.open_start(host);
     }
+    crate::shell::focus_main();
     w.show_page(Page::Analysis);
 }
 

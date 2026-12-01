@@ -230,7 +230,7 @@ pub fn connection_button(w: &Welcome, host: &str, connect_label: &str) -> View {
     )
     .test_id("host-connection");
     if project_open {
-        b = b.tip("Close projects on this server before disconnecting Welcome.");
+        b = b.tip("Close projects on this server before disconnecting.");
     }
     let (w, host) = (w.clone(), host.to_string());
     b.on_press(move || {
@@ -277,11 +277,11 @@ pub fn device_menu(w: &Welcome, host: String, at: Point<Points>) -> AnyElement {
                 },
             )
             .tip(if blocked {
-                "Close projects on this server before disconnecting Welcome."
+                "Close projects on this server before disconnecting."
             } else if connecting {
                 "Connecting…"
             } else if connected {
-                "Disconnect Welcome only. Server work keeps running."
+                "Disconnect from this server. Its work keeps running."
             } else {
                 "Connect to this server"
             }),

@@ -2976,7 +2976,7 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
         stop: w(Workbench::pipeline_stop),
         resume: w(Workbench::pipeline_continue),
         resume_without_tracks: w(Workbench::pipeline_without_group_tracks),
-        start_again: std::rc::Rc::new(|| crate::welcome::show_page(crate::welcome::Page::Analysis)),
+        start_again: w(Workbench::guide_start_an_analysis),
         log: w(Workbench::pipeline_show_log),
         step_log: std::rc::Rc::new(move |path| step_log.pipeline_step_log(path)),
         ask_delete: std::rc::Rc::new(move |kind| ask.pipeline_ask_delete(kind)),

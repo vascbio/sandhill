@@ -1,4 +1,5 @@
-//! Start an Analysis from FASTQ files on nsh's headless driver, against a
+//! Start an Analysis from FASTQ files on the main window's Start page, on
+//! nsh's headless driver, against a
 //! test-owned sandhilld and a temporary home (Juanjose, 2026-11-27,
 //! `docs/design/fastq-bulk-plan.md`): "What do you start from?", Your
 //! reads finding the fixture's six samples, Name and place, then the Guide
@@ -126,7 +127,8 @@ fn start_from_fastq_files_and_review_the_count() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&lab).unwrap();
     // A saved server that isn't connected, for "Count on:"; set-up of R
-    // and Python put off, so Welcome opens on Start an Analysis.
+    // and Python put off. The main window opens on its Start page, on Start
+    // an Analysis.
     let app_dir = home.join(".sandhill/app");
     std::fs::create_dir_all(&app_dir).unwrap();
     std::fs::write(
@@ -178,7 +180,7 @@ fn start_from_fastq_files_and_review_the_count() {
     }
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::WelcomeApp>());
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
     config.environment.os = Os::MacOs;
     config.viewport = size(px(1400.0), px(1000.0));
     let mut app = Headless::start(config).unwrap();
@@ -209,6 +211,10 @@ fn start_from_fastq_files_and_review_the_count() {
     app.press(&format!("id:analysis-count-on-{}", sandhill_link::LOCAL))
         .unwrap();
     app.wait_for_gone(&format!("text:{SERVER} isn't connected."), long)
+        .unwrap();
+    // This Mac, while Sandhill's link to it is still being made as the
+    // main window opens, says so too, as GEO's row does.
+    app.wait_for_gone("text:This Mac isn't connected.", long)
         .unwrap();
     assert!(app.screen().matches("id:analysis-reads-continue").unwrap());
 

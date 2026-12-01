@@ -359,11 +359,11 @@ fn choose_appearance(theme: Option<&str>) {
     });
 }
 
-/// The ☰ menu's Welcome: brings Welcome up beside the project windows
-/// (`docs/decisions/window.md`; the title bar's house button until
-/// Juanjose, 2026-11-29).
-pub fn show_welcome(_wb: &Workbench) {
-    crate::welcome::show();
+/// The ☰ menu's Settings…: the Settings window on General, as ⌘, opens
+/// it (stage 5 of `docs/design/welcome-to-main-window-plan.md`; Welcome
+/// and its house before).
+pub fn show_settings(_wb: &Workbench) {
+    crate::welcome::show_page(crate::welcome::Page::General);
 }
 
 /// The title bar's mark of Restricted Mode; it asks again.
@@ -952,16 +952,17 @@ pub(crate) fn main_menu(wb: &Workbench) -> AnyElement {
                                 },
                             ),
                         )
-                        // Welcome, as the title bar's house button opened
-                        // it (Juanjose, 2026-11-29: "remove the home button
-                        // in the title bar. User can open it from the
-                        // three-line button").
-                        .child(row("mm-welcome", Some("welcome"), "Welcome", "").on_press(
-                            move || {
-                                open.set(false);
-                                show_welcome(&welcome);
-                            },
-                        ))
+                        // Settings… with the cog, in Welcome's place (stage
+                        // 5 of `docs/design/welcome-to-main-window-plan.md`):
+                        // the Settings window on General. Its id stays.
+                        .child(
+                            row("mm-welcome", Some("settings"), "Settings…", "").on_press(
+                                move || {
+                                    open.set(false);
+                                    show_settings(&welcome);
+                                },
+                            ),
+                        )
                         .child(device_row(&wb, open))
                         // The panes' rows, with a project (the Start page
                         // alone has no panes).

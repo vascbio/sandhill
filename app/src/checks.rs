@@ -35,8 +35,9 @@
 //!   device row does;
 //!   `device-menu cpu|mem|gpu|disk`: a resource's details under the
 //!   capsule; `device-menu log`: the sandhilld log; `device-menu
-//!   disconnect|reconnect`: the menu's Disconnect and Reconnect
-//!   (`crate::device_menu`);
+//!   disconnect|reconnect`: the menu's Disconnect and Reconnect;
+//!   `device-menu resources`: its Manage resources and storage… (Settings
+//!   on Resources and Storage, the device ticked) (`crate::device_menu`);
 //! - `rendered`: a Markdown document's Rendered view, on or off;
 //! - `zoom fit|X`: a preview fitted, or at scale X (1 = actual size);
 //!   `page N`: a PDF's page N (from 1); `hand`: the hand tool on or off;
@@ -78,8 +79,9 @@
 //!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
 //! - `job-start COMMAND`, `job-latest`, `quit` (at once);
-//! - `settings`: Project settings… (the title bar menu's); `settings
-//!   close`: its Not now or Cancel;
+//! - `project-settings`: Project settings… (the title bar menu's);
+//!   `project-settings close`: its Not now or Cancel (`settings` before
+//!   stage 5, now the Settings window's);
 //! - `samples factor NAME SAMPLE=LEVEL,…` (a factor with each sample's
 //!   level, the first level the reference),
 //!   `samples levels|rename FACTOR`, `samples keep SAMPLE on|off`,
@@ -87,7 +89,8 @@
 //!   Your samples' menus and panels (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //!   `close-window`: the main window's red button (the same question);
-//! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
+//! - `settings COMMAND`: one of the Settings window's
+//!   (`src/welcome/checks.rs`); `welcome COMMAND` is another name for it;
 //! - `start COMMAND`: one of the main window's Start page's (`state`, `row`,
 //!   `menu`, `pin`, `choice`, `back`, `open-folder`, `drop`, `set-up`,
 //!   `close`: `src/welcome/start_page.rs`);
@@ -259,8 +262,9 @@ async fn run(dir: &std::path::Path, line: &str) {
     };
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim().to_string();
-    // Welcome's own commands (`welcome page general`...).
-    if cmd == "welcome" {
+    // The Settings window's own commands (`settings page general`...);
+    // `welcome` is another name for them, as before stage 5.
+    if cmd == "settings" || cmd == "welcome" {
         match crate::welcome::checks::run(&arg).await {
             Ok(said) => log(dir, &format!("did: {line}{said}")),
             Err(err) => log(dir, &format!("{line}: {err}")),
@@ -289,7 +293,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "restricted"
             | "ask"
             | "menu"
-            | "settings"
+            | "project-settings"
             | "agent"
             | "quick"
             | "guide"
@@ -390,8 +394,8 @@ async fn run(dir: &std::path::Path, line: &str) {
                 return;
             }
         }
-        "settings" if arg == "close" => crate::welcome::project_settings::close(&wb()),
-        "settings" => crate::welcome::project_settings::show(&wb()),
+        "project-settings" if arg == "close" => crate::welcome::project_settings::close(&wb()),
+        "project-settings" => crate::welcome::project_settings::show(&wb()),
         "quick" => match crate::quick::checks::run(&wb(), &arg) {
             Ok(said) => log(dir, &format!("did: {line}{said}")),
             Err(err) => log(dir, &format!("{line}: {err}")),

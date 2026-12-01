@@ -5,7 +5,10 @@
 //! what the new analysis is and that this one stays as it is; Escape is
 //! Cancel; Start Again in Python makes the new analysis beside the first,
 //! with the same sample and no results, and opens it. A bulk analysis has
-//! no such row.
+//! no such row. The Guide's other ways to start again open in the main
+//! window (stage 5 of `docs/design/welcome-to-main-window-plan.md`): Start
+//! an Analysis… a Start tab on the analysis's device, Use a Server… the
+//! Connect to Server card; Welcome (now Settings) doesn't open.
 //!
 //! Against a test-owned sandhilld whose environment is cleared, a temporary
 //! home and made-up 10x data. Nothing here starts R or Python. A file of
@@ -67,6 +70,8 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     let state = root.join("state");
     let socket = state.join("sandhilld.sock");
     let lab = root.join("lab");
+    let checks = root.join("checks");
+    std::fs::create_dir_all(&checks).unwrap();
     std::fs::create_dir_all(&home).unwrap();
     // Made-up 10x data: one sample's filtered matrix, as Cell Ranger
     // writes it.
@@ -137,6 +142,7 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_CHECKS", &checks);
         support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
@@ -265,6 +271,27 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     assert_eq!(first.language, GuidedLanguage::R);
     assert_eq!(made.inputs.len(), first.inputs.len());
     assert_eq!(made.inputs[0].file, first.inputs[0].file);
+
+    // The Guide's Start an Analysis… (a single-sample ATAC result's): a
+    // Start tab after the projects, on Start an Analysis; the Guide's Use a
+    // Server…: the Connect to Server card over the main window. Neither
+    // opens Settings (Welcome before).
+    std::fs::write(checks.join("commands"), "guide start-an-analysis\n").unwrap();
+    app.wait_for_within("id:start-capsule", wait)
+        .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.wait_for_within("text:What do you have?", wait).unwrap();
+    app.press("id:close-start").unwrap();
+    app.wait_for_gone("id:start-capsule", wait).unwrap();
+    // The check aid runs the lines added since.
+    std::fs::write(
+        checks.join("commands"),
+        "guide start-an-analysis\nguide use-server\n",
+    )
+    .unwrap();
+    app.wait_for_within("id:server-field", wait).unwrap();
+    app.press("text:Cancel").unwrap();
+    app.wait_for_gone("id:server-field", wait).unwrap();
+    assert!(!app.window_ids().unwrap().iter().any(|w| w == "welcome"));
 
     drop(app);
     let _ = serve.kill();

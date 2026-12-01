@@ -8,7 +8,6 @@
 use std::cell::Cell;
 use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
-use std::time::Duration;
 
 use nsh_core::prelude::*;
 
@@ -38,15 +37,6 @@ enum Step {
     Source,
     Kits,
     Review,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum FirstRun {
-    #[default]
-    Done,
-    CheckMode,
-    CheckingMode,
-    CheckReadiness,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -84,7 +74,6 @@ pub(super) struct Flow {
 
 #[derive(Clone)]
 pub(super) struct State {
-    first_run: Signal<FirstRun>,
     pub(super) flow: Signal<Option<Flow>>,
     generation: Rc<Cell<u64>>,
     pub(super) switching: Signal<bool>,
@@ -95,11 +84,6 @@ pub(super) struct State {
 impl State {
     pub(super) fn new() -> Self {
         State {
-            first_run: signal(if prefs::read()[DEFERRED].as_bool().unwrap_or(false) {
-                FirstRun::Done
-            } else {
-                FirstRun::CheckMode
-            }),
             flow: signal(None),
             generation: Rc::default(),
             switching: signal(false),
@@ -108,12 +92,10 @@ impl State {
         }
     }
 
-    /// Another device: an open setup is let go, and the first-run offer
-    /// stays this computer's.
+    /// Another device: an open setup is let go.
     pub(super) fn leave_device(&self) {
         self.bump();
         batch(|| {
-            self.first_run.set(FirstRun::Done);
             self.flow.set(None);
             self.switching.set(false);
             self.show_choices.set(false);
@@ -357,78 +339,9 @@ fn existing_changes(
     (changes, libraries)
 }
 
-// ---- The first run ---------------------------------------------------------
-
-/// The first time Sandhill runs, Welcome asks where R and Python come from
-/// (unless it was put off), once this Mac's daemon answers, while Welcome
-/// shows Recent, Start an Analysis or R and Python and the user hasn't
-/// picked a page.
-pub fn offer_first_setup(w: &Welcome) {
-    let w = w.clone();
-    lasting(async move {
-        loop {
-            if !w.quick_first_run_step().await {
-                return;
-            }
-            timer(Duration::from_millis(200)).await;
-        }
-    });
-}
+// ---- Setting up --------------------------------------------------------------
 
 impl Welcome {
-    /// One look at the first-run offer; false once it is settled.
-    async fn quick_first_run_step(&self) -> bool {
-        let q = &self.ready;
-        let state = &q.environment;
-        let first = state.first_run.get_untracked();
-        if first == FirstRun::Done {
-            return false;
-        }
-        let page = self.page.get_untracked();
-        if self.inner.page_chosen.get()
-            || !matches!(page, Page::Projects | Page::Analysis | Page::Ready)
-        {
-            state.first_run.set(FirstRun::Done);
-            return false;
-        }
-        match q.readiness.get_untracked() {
-            Some(Ok(found)) => {
-                state.first_run.set(FirstRun::Done);
-                if found.prefs.mode.is_none() {
-                    self.quick_begin_setup(None, None, Some(page));
-                }
-                return false;
-            }
-            Some(Err(_)) if first == FirstRun::CheckReadiness => {
-                state.first_run.set(FirstRun::Done);
-                return false;
-            }
-            _ => {}
-        }
-        match first {
-            FirstRun::CheckReadiness => {
-                if q.readiness.with_untracked(Option::is_none) && !q.checking.get_untracked() {
-                    self.quick_check();
-                }
-            }
-            FirstRun::CheckMode => {
-                let Some(daemon) = self.quick_daemon() else {
-                    return true;
-                };
-                state.first_run.set(FirstRun::CheckingMode);
-                let request = daemon.call::<InstallPrefs>(Call::InstallPrefs).await;
-                if state.first_run.get_untracked() == FirstRun::CheckingMode {
-                    state.first_run.set(match request {
-                        Ok(prefs) if prefs.mode.is_none() => FirstRun::CheckReadiness,
-                        _ => FirstRun::Done,
-                    });
-                }
-            }
-            FirstRun::CheckingMode | FirstRun::Done => {}
-        }
-        true
-    }
-
     pub(super) fn quick_begin_own_kits(&self, python: bool, kit: Option<&'static str>) {
         self.quick_begin_setup(Some(EnvMode::Own), Some((python, kit)), None);
     }
@@ -1030,7 +943,7 @@ pub(super) fn setup_page(w: &Welcome) -> Option<View> {
             panel = panel
                 .child(found.as_ref().map(|found| detail(detected(found))))
                 .child(detail(
-                    "You can also set up later from R and Python in Welcome.",
+                    "You can also set up later from R and Python in Settings.",
                 ))
                 .child(boxed(rows));
         }

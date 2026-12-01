@@ -931,7 +931,7 @@ impl Agents {
         };
         if turned_off(&kind) {
             self.problem.set(Some(
-                "This agent is turned off. Choose an agent on Welcome → Agents.".into(),
+                "This agent is turned off. Choose an agent on Settings → Agents.".into(),
             ));
             return;
         }

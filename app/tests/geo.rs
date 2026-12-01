@@ -1,4 +1,5 @@
-//! Start an Analysis → A study in GEO on nsh's headless driver, against a
+//! Start an Analysis → A study in GEO on the main window's Start page, on
+//! nsh's headless driver, against a
 //! test-owned sandhilld whose GEO is a local stand-in serving saved copies
 //! of NCBI's pages for GSE159851 (`crates/daemon/tests/fixtures/geo`), so
 //! nothing is fetched from NCBI: the study is looked up, a sample unticked,
@@ -200,15 +201,14 @@ fn a_geo_study_becomes_a_guided_analysis() {
     }
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::WelcomeApp>());
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
     config.environment.os = Os::MacOs;
     config.viewport = size(px(1400.0), px(1000.0));
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    // Start an Analysis → A study in GEO.
-    app.wait_for_within("text:This Mac", long).unwrap();
-    app.press("id:page-analysis").unwrap();
+    // The Start page's Start an Analysis → A study in GEO.
+    app.wait_for_within("id:start-page", long).unwrap();
     app.wait_for_within("text:A study in GEO", long).unwrap();
     app.press("text:A study in GEO").unwrap();
     app.wait_for_within("text:Find the study", long).unwrap();

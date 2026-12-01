@@ -1,6 +1,6 @@
 //! Start an Analysis and the Guide on nsh's headless driver, with no
-//! window. Welcome offers first-run setup and opens on Start an Analysis
-//! when nothing is recent. The bulk RNA-seq analysis links to the count
+//! window. The main window's Start page starts it, R and Python's first
+//! set-up waiting in its row (it never opens Settings by itself). The bulk RNA-seq analysis links to the count
 //! table and opens in the guided layout with the Guide as its first tab.
 //! The ☰ menu switches the layout and remembers it in the shared settings.
 //! Close Guide and Show Guide hide and bring back the tab.
@@ -121,33 +121,19 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     }
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::WelcomeApp>());
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
     config.environment.os = Os::MacOs;
     config.viewport = size(px(1400.0), px(900.0));
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    // Let Welcome finish checking this Mac before interacting with the
-    // analysis wizard. The setup offer can arrive while the wizard is visible.
-    app.wait_for_within("text:Set up R and Python · Step 1 of 3", long)
-        .unwrap();
-    app.wait_for_within("text:Use what's on this computer", long)
-        .unwrap();
-    app.wait_for_within("text:Everything in one folder", long)
-        .unwrap();
-    // The first run is Start → R and Python (raised, as the selected row
-    // is), on This Mac (Juanjose, 2026-11-27, the ways into Welcome).
-    let row = app
-        .screen()
-        .view_style("id:welcome-sidebar >> id:page-ready")
-        .unwrap()
-        .unwrap();
-    assert_eq!(row.background_color, Some(0xFFFFFFFF), "{row:?}");
-    app.press("id:setup-later").unwrap();
-    wait_settings(&home, |s| s["environmentSetupDeferred"] == true);
-
-    // Nothing is recent, so Welcome goes to Start an Analysis.
+    // The main window's Start page, on Start an Analysis. R and Python's
+    // first set-up waits in its row (`tests/first_start.rs`); Settings
+    // doesn't open by itself (question 431).
+    app.wait_for_within("id:start-page", long).unwrap();
     app.wait_for_within("text:What do you have?", long).unwrap();
+    app.wait_for_within("id:start-set-up-row", long).unwrap();
+    assert!(!app.window_ids().unwrap().iter().any(|w| w == "welcome"));
     app.press("id:analysis-own-data").unwrap();
     app.wait_for_within("text:What did you sequence?", long)
         .unwrap();

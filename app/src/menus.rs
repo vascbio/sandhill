@@ -35,6 +35,7 @@ pub fn bind_main_keys(shell: &crate::shell::Shell) {
 
 fn set_menus(wb: &Workbench) {
     let open = wb.clone();
+    let start = wb.clone();
     let (new_file, new_folder) = (wb.clone(), wb.clone());
     let run_all = wb.clone();
     let save = wb.clone();
@@ -82,6 +83,14 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Open Folder…")
                     .shortcut("mod+o")
                     .on_select(move || open_folder(&open)),
+                // The Start page, or a Start tab beside the device's
+                // projects, on the device in front; then the card that adds
+                // a server (stage 5 of
+                // `docs/design/welcome-to-main-window-plan.md`).
+                MenuItem::new("Start an Analysis…")
+                    .on_select(move || crate::welcome::start_page::start_an_analysis(&start.host)),
+                MenuItem::new("Connect to Server…")
+                    .on_select(crate::welcome::start_page::ask_server),
                 MenuItem::separator(),
                 MenuItem::new("Save")
                     .shortcut("mod+s")
@@ -187,8 +196,9 @@ fn settings_item() -> MenuItem {
         .on_select(|| crate::welcome::show_page(crate::welcome::Page::General))
 }
 
-/// Welcome's menus, put up while it has the focus: File → Open Folder…
-/// opens on the device selected in Welcome.
+/// The Settings window's menus, put up while it has the focus: File →
+/// Open Folder… on the device chosen in Settings (opening in the main
+/// window), Connect to Server…, and Close Window, which hides it.
 pub fn bind_welcome_keys() {
     set_welcome_menus();
     desktop::current_window().on_focus_change(|focused| {

@@ -1,13 +1,17 @@
-//! Welcome's commands for the check aid (`src/checks.rs`), each doing what
-//! a click or a typed line does: `welcome page general`, `welcome device
-//! lab`, `welcome rename local Desk`...
+//! The Settings window's commands for the check aid (`src/checks.rs`), each
+//! doing what a click or a typed line does: `settings page general`,
+//! `settings device lab`, `settings rename local Desk`... (`welcome …` is
+//! another name for them: the window was Welcome before stage 5 of
+//! `docs/design/welcome-to-main-window-plan.md`). It is found by its title,
+//! "Settings".
 //!
-//! - `press-close`: Welcome's close button, as AppKit presses it;
-//! - `show`: brings Welcome up (the title bar's house button);
-//! - `page NAME`: a sidebar row (`recent`, `analysis`, `ready`,
-//!   `general`, `agents`, `resources`, `trusted`), one of Agents' tabs
+//! - `press-close`: its close button, as AppKit presses it (it hides);
+//! - `show`: brings it up (the ☰ menu's Settings…);
+//! - `page NAME`: a sidebar row (`general`, `agents`, `ready`,
+//!   `resources`, `trusted`), one of Agents' tabs
 //!   (`skills`, `connectors`, `usage`), or a page opened from another
-//!   (`explore`, `footprint`: Sandhill's Files);
+//!   (`footprint`: Sandhill's Files); `recent`, `analysis` and `explore`
+//!   go to the main window's Start page, where they are now;
 //! - `device HOST`: a device's row; `menu device HOST`: its right-click
 //!   menu; `menu project HOST PATH`: a project row's ⋯ menu;
 //! - `rename HOST NAME`: Rename… with NAME typed, then Rename;
@@ -331,13 +335,13 @@ pub async fn run(line: &str) -> Result<String, String> {
                 w.servers.get_untracked()
             ));
         }
-        other => return Err(format!("unknown Welcome command {other:?}")),
+        other => return Err(format!("unknown Settings command {other:?}")),
     }
     Ok(String::new())
 }
 
-/// Presses Welcome's close button through AppKit (`performClose:`), the way
-/// the red button and Close Window (⇧⌘W) do.
+/// Presses the Settings window's close button through AppKit
+/// (`performClose:`), the way the red button and Close Window (⇧⌘W) do.
 fn press_close() {
     use nsh_platform_macos::objc2::MainThreadMarker;
     use nsh_platform_macos::objc2_app_kit::NSApplication;
@@ -345,7 +349,7 @@ fn press_close() {
         return;
     };
     for window in NSApplication::sharedApplication(mtm).windows().iter() {
-        if window.title().to_string() == "Welcome to Sandhill" {
+        if window.title().to_string() == super::SETTINGS_TITLE {
             window.performClose(None);
         }
     }

@@ -4,7 +4,7 @@
 //! (Files, Variables, Git and Packages on the left; the AI, Plots, the
 //! Viewer and Help on the right), the title bar's capsules standing clear
 //! of the panes with This Mac against the left column's line and no
-//! divider, plain buttons at its right with Welcome in the ☰ menu,
+//! divider, plain buttons at its right with Settings… in the ☰ menu,
 //! and a hidden column's room going to the editor. On nsh's headless driver, with
 //! no window, whose screen is 1920 × 1080: the window first opens at a
 //! 13-inch MacBook Air's screen size, 1470 × 956, centred (other screens are
@@ -311,8 +311,8 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     // The device's name shows in full at this width.
     app.wait_for_within("id:device-capsule >> text:This Mac", long)
         .unwrap();
-    // At the right, plain icon buttons: no Home (it is the ☰ menu's
-    // Welcome) and no capsule around the Console's and the right column's
+    // At the right, plain icon buttons: no Home (the ☰ menu has Settings…
+    // in its place) and no capsule around the Console's and the right column's
     // (2026-11-29).
     assert!(!app.screen().matches("id:welcome").unwrap());
     assert!(!app.screen().matches("id:layout-capsule").unwrap());
@@ -858,15 +858,15 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     app.press("id:toggle-left").unwrap();
     app.wait_for_within("id:device-capsule", long).unwrap();
 
-    // The ☰ menu's Welcome brings Welcome up, as the title bar's house
-    // button did (2026-11-29: "remove the home button in the title bar.
-    // User can open it from the three-line button").
+    // The ☰ menu's Settings… brings the Settings window up (Welcome, as
+    // the title bar's house button did, until stage 5 of
+    // `docs/design/welcome-to-main-window-plan.md`).
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:main-menu-list", long).unwrap();
     let open = bounds(&app, "id:mm-open");
     let welcome = bounds(&app, "id:mm-welcome");
     assert!(welcome.origin.y.0 > open.origin.y.0, "after Open project…");
-    app.wait_for_within("id:mm-welcome >> text:Welcome", long)
+    app.wait_for_within("id:mm-welcome >> text:Settings…", long)
         .unwrap();
     app.press("id:mm-welcome").unwrap();
     app.wait_for_gone("id:main-menu-list", long).unwrap();
@@ -874,7 +874,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     let welcome = app
         .window_state("welcome")
         .unwrap()
-        .expect("Welcome is open");
+        .expect("Settings is open");
     assert!(welcome.visible, "{welcome:?}");
 
     drop(app);

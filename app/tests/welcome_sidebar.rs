@@ -1,9 +1,11 @@
-//! Welcome's sidebar as Juanjose chose it on 2026-11-27 (direction B of
-//! `docs/design/ui/welcome-sidebar/sidebar-page.html`), on nsh's headless
-//! driver against a test-owned sandhilld and a temporary home, with This
-//! Mac and one saved server, lab-gpu, that isn't connected:
-//! - Start, Devices and Settings: ten rows, none out of sight and nothing
-//!   to scroll in a window 600 points high, the selected one raised;
+//! The Settings window's sidebar (Welcome's until stage 5 of
+//! `docs/design/welcome-to-main-window-plan.md`, "The Settings window"),
+//! on nsh's headless driver against a test-owned sandhilld and a temporary
+//! home, with This Mac and one saved server, lab-gpu, that isn't connected:
+//! - General, Agents, R and Python, Resources and Storage, Trusted Folders,
+//!   then Devices: eight rows, none out of sight and nothing to scroll in a
+//!   window 600 points high, the selected one raised; Recent and Start an
+//!   Analysis are the main window's;
 //! - Settings → Agents with its four tabs beside the device tabs, each the
 //!   old page below, the Agents row staying selected;
 //! - Sandhill's Files opened from Resources and Storage, which stays
@@ -41,17 +43,15 @@ mod support;
 const SERVER: &str = "lab-gpu";
 
 /// The sidebar's rows, in order.
-const ROWS: [&str; 10] = [
-    "page-projects",
-    "page-analysis",
+const ROWS: [&str; 8] = [
+    "page-general",
+    "page-accounts",
     "page-ready",
+    "page-resources",
+    "page-trusted",
     "device-local",
     "device-lab-gpu",
     "connect-server",
-    "page-general",
-    "page-accounts",
-    "page-resources",
-    "page-trusted",
 ];
 
 fn sandhilld() -> Option<PathBuf> {
@@ -259,14 +259,16 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
     assert!(picked(&app, "id:device-tab-lab-gpu"));
     assert!(!picked(&app, "id:device-tab-local"));
 
-    // ---- The column: Start, Devices, Settings ----
-    for heading in ["sidebar-start", "sidebar-devices", "sidebar-settings"] {
-        app.wait_for_within(&format!("id:welcome-sidebar >> id:{heading}"), long)
-            .unwrap();
-    }
-    app.wait_for_within("id:welcome-sidebar >> text:Settings", long)
+    // ---- The column: the settings, then Devices ----
+    app.wait_for_within("id:welcome-sidebar >> id:sidebar-devices", long)
         .unwrap();
     for gone in [
+        "id:sidebar-start",
+        "id:sidebar-settings",
+        "id:page-projects",
+        "id:page-analysis",
+        "text:Recent",
+        "text:Start an Analysis",
         "text:Manage",
         "text:On This Computer",
         "text:Skills",
@@ -289,11 +291,9 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
         let at = top(&app, &format!("id:welcome-sidebar >> id:{id}"));
         assert!(at > y, "{id} is not below the row before it");
         y = at;
-        // The headings sit before Recent, This Mac and General.
+        // The one heading sits before This Mac.
         let heading = match i {
-            0 => Some("sidebar-start"),
-            3 => Some("sidebar-devices"),
-            6 => Some("sidebar-settings"),
+            5 => Some("sidebar-devices"),
             _ => None,
         };
         if let Some(heading) = heading {
@@ -335,7 +335,7 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
         );
     }
     // The column has no room to scroll at all.
-    let first = top(&app, "id:page-projects");
+    let first = top(&app, "id:page-general");
     let scrolled = app.scroll("id:welcome-sidebar", px(200.0));
     assert!(
         scrolled
@@ -343,7 +343,7 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
             .is_err_and(|e| e.contains("it is at 0 of 0")),
         "{scrolled:?}"
     );
-    assert_eq!(top(&app, "id:page-projects"), first, "the column scrolled");
+    assert_eq!(top(&app, "id:page-general"), first, "the column scrolled");
 
     // ---- The device rule: one device for every page about one device ----
     // R and Python's tab chooses This Mac…

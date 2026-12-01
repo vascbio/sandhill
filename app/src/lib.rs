@@ -73,9 +73,9 @@ pub(crate) fn last_open_projects() -> &'static [settings::Place] {
 /// The app's root: it opens the main window (stage 4 of
 /// `docs/design/welcome-to-main-window-plan.md`), reopening the projects
 /// open at the last quit with the folder named on the command line in
-/// front, or on the Start page when there are none. Welcome opens only when
-/// asked. Since nsh 0.7 the root itself is an invisible host: only windows
-/// the app opens show.
+/// front, or on the Start page when there are none. The Settings window
+/// (Welcome's, stage 5) opens only when asked. Since nsh 0.7 the root
+/// itself is an invisible host: only windows the app opens show.
 #[component]
 pub fn App() -> impl IntoElement {
     let folder = FOLDER.get().cloned().flatten();
@@ -85,18 +85,6 @@ pub fn App() -> impl IntoElement {
     glass::follow_setting();
     let (tabs, front) = shell::at_start(last_open(), folder.as_deref());
     desktop::open_window(shell::window_spec(tabs, front));
-    desktop::on_reopen(reopen);
-    view()
-}
-
-/// Welcome alone, as Sandhill started before stage 4: kept as the root of
-/// the tests of Welcome's own pages until Welcome becomes the Settings
-/// window (stage 5).
-#[component]
-pub fn WelcomeApp() -> impl IntoElement {
-    checks::start_reader();
-    glass::follow_setting();
-    desktop::open_window(welcome::window_spec());
     desktop::on_reopen(reopen);
     view()
 }

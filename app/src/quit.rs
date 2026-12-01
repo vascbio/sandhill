@@ -122,7 +122,8 @@ pub fn active() -> bool {
 }
 
 /// Makes ⌘Q and the Quit item ask first, for as long as the window that
-/// calls it is open (Welcome and the main window both do).
+/// calls it is open (the main window and the Settings window both do); it
+/// asks in the main window.
 pub fn install() {
     desktop::on_quit_request(request);
 }
@@ -188,9 +189,11 @@ pub fn request() {
         s.show_details.set(false);
         s.phase.set(Phase::Asking);
     });
-    // In the main window when it is open, else in Welcome.
+    // Always in the main window, brought forward (stage 5 of
+    // `docs/design/welcome-to-main-window-plan.md`: never in Settings). It is
+    // always open; were it not, it opens on its Start page to ask.
     if !crate::shell::focus_main() {
-        welcome::show();
+        desktop::open_window(crate::shell::window_spec(Vec::new(), 0));
     }
 }
 
@@ -344,16 +347,11 @@ fn save_failed(s: &State) {
     });
 }
 
-/// The card over a window: `here` says whether this window shows it (the
-/// main window when open, else Welcome).
-pub fn card(here: impl Fn() -> bool + 'static) -> AnyElement {
+/// The card, over the main window: the only window that asks.
+pub fn card() -> AnyElement {
     let s = state();
     let phase = s.phase;
-    when(
-        move || phase.get() != Phase::Idle && here(),
-        move || card_view(&s),
-    )
-    .into_element()
+    when(move || phase.get() != Phase::Idle, move || card_view(&s)).into_element()
 }
 
 fn card_view(s: &State) -> View {

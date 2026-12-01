@@ -1604,6 +1604,12 @@ pub fn check(wb: &Workbench, arg: &str) -> Result<(), String> {
         // only while connecting.
         "disconnect" => disconnect(wb),
         "reconnect" => reconnect(wb),
+        // Manage resources and storage…: Settings on Resources and
+        // Storage, this device ticked.
+        "resources" => {
+            shell.device_menu.set(false);
+            crate::welcome::show_device_resources(&wb.host);
+        }
         "cpu" | "mem" | "gpu" | "disk" => {
             let key = match arg {
                 "cpu" => "cpu",

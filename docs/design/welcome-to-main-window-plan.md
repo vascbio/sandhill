@@ -2,8 +2,8 @@
 
 Juanjose, 2026-11-30. Status: approved by Juanjose on 2026-11-30 with his
 answers to questions 428 to 436 (below, "His answers to the open
-questions"); being built in the stages below, stages 1 to 4 built and
-stage 5 being built. The
+questions"); being built in the stages below, stages 1 to 5 built and
+stage 6 next once he has seen stage 5. The
 settled decisions it replaces are rewritten in stage 6 (below, "Settled
 decisions it replaces").
 

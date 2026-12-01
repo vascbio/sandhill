@@ -1,9 +1,13 @@
-//! Welcome on nsh's headless driver, with no window: the app starts on it;
-//! a folder opened from This Mac's page lists on Recent and can be pinned;
-//! General's theme is saved; Connect to Server refuses names it can't use;
-//! a device is renamed from its right-click menu; Trusted Folders lists the
-//! folder trusted. Everything runs against a test-owned sandhilld and a
-//! temporary home, so nothing of this Mac's settings is touched.
+//! The Settings window (Welcome until stage 5 of
+//! `docs/design/welcome-to-main-window-plan.md`) on nsh's headless driver,
+//! with no window: Sandhill starts on the main window, and the ☰ menu's
+//! Settings… opens Settings on General; a folder opened from This Mac's
+//! page opens in the main window, lists there and can be pinned; General's
+//! theme is saved; Connect to Server refuses names it can't use; a device
+//! is renamed from its right-click menu; Trusted Folders lists the folder
+//! trusted; closing Settings hides it and never asks to quit. Everything
+//! runs against a test-owned sandhilld and a temporary home, so nothing of
+//! this Mac's settings is touched.
 //!
 //! Skips (with a message) when sandhilld isn't built. A file of its own,
 //! so its `HOME` is its own process's.
@@ -51,7 +55,7 @@ fn wait_settings(home: &std::path::Path, ok: impl Fn(&serde_json::Value) -> bool
 }
 
 #[test]
-fn welcome_opens_projects_and_keeps_its_settings() {
+fn settings_opens_projects_and_keeps_its_settings() {
     let Some(exe) = sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
@@ -63,9 +67,11 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     let state = root.join("state");
     let socket = state.join("sandhilld.sock");
     let project = root.join("projects/gbm");
+    let checks = root.join("checks");
+    std::fs::create_dir_all(&checks).unwrap();
     std::fs::create_dir_all(&home).unwrap();
-    // The first-run R and Python setup was put off, so Welcome opens on
-    // Recent (`tests/guided.rs` checks the setup).
+    // The first-run R and Python setup was put off (`tests/first_start.rs`
+    // checks its row).
     std::fs::create_dir_all(home.join(".sandhill/app")).unwrap();
     std::fs::write(
         home.join(".sandhill/app/gpui.json"),
@@ -91,6 +97,7 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_CHECKS", &checks);
         support::set_daemon(&dir, &exe, false);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
@@ -100,32 +107,65 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     }
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::WelcomeApp>());
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
     config.environment.os = Os::MacOs;
     config.viewport = size(px(1400.0), px(900.0));
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    // The app starts on Welcome, on Recent, with nothing yet: it says
-    // what will show and offers the next steps.
+    // Sandhill starts on the main window's Start page, its Recent with
+    // nothing yet; Settings isn't open.
+    app.wait_for_within("id:start-page", long).unwrap();
     app.wait_for_within("text:Nothing open, running, pinned or explored yet", long)
         .unwrap();
-    app.wait_for_within("text:This Mac", long).unwrap();
-    app.wait_for_within("id:recent-empty >> id:recent-start-analysis", long)
+    assert!(!app.window_ids().unwrap().iter().any(|w| w == "welcome"));
+    // The ☰ menu's Settings… (the cog): Settings on General. The selected
+    // page is raised and neutral, like the picked tab (white in light, as
+    // the headless driver draws), not filled with the accent; the others
+    // are clear.
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-welcome >> text:Settings…", long)
         .unwrap();
-    app.wait_for_within("id:recent-empty >> id:recent-open-folder", long)
-        .unwrap();
-    // The selected page is raised and neutral, like the picked tab (white
-    // in light, as the headless driver draws), not filled with the
-    // accent; the others are clear.
-    let picked = app
+    app.press("id:mm-welcome").unwrap();
+    app.wait_for_within("text:Code font", long).unwrap();
+    let picked = app.screen().view_style("id:page-general").unwrap().unwrap();
+    assert_eq!(picked.background_color, Some(0xFFFFFFFF), "{picked:?}");
+    let other = app
         .screen()
-        .view_style("id:page-projects")
+        .view_style("id:page-accounts")
         .unwrap()
         .unwrap();
-    assert_eq!(picked.background_color, Some(0xFFFFFFFF), "{picked:?}");
-    let other = app.screen().view_style("id:page-general").unwrap().unwrap();
     assert_eq!(other.background_color, None, "{other:?}");
+    // The check aid's `settings …` commands drive it, and `welcome …`
+    // still does, by its old name.
+    let raised = |app: &Headless, id: &str| {
+        app.screen()
+            .view_style(&format!("id:{id}"))
+            .ok()
+            .flatten()
+            .is_some_and(|s| s.background_color == Some(0xFFFFFFFF))
+    };
+    std::fs::write(checks.join("commands"), "settings page agents\n").unwrap();
+    for _ in 0..600 {
+        if raised(&app, "page-accounts") {
+            break;
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    assert!(raised(&app, "page-accounts"));
+    std::fs::write(
+        checks.join("commands"),
+        "settings page agents\nwelcome page general\n",
+    )
+    .unwrap();
+    for _ in 0..600 {
+        if raised(&app, "page-general") {
+            break;
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    assert!(raised(&app, "page-general"));
+    assert!(!raised(&app, "page-accounts"));
 
     // This Mac's page, then Open Folder… answered with the project.
     app.press("id:device-local").unwrap();
@@ -136,18 +176,15 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     .unwrap();
     app.on_pick_paths(vec![project.clone()]).unwrap();
     app.press("id:open-folder").unwrap();
-    // It opens in a project window, and Welcome steps aside.
+    // It opens in the main window, and Settings steps aside.
     app.wait_for_within("text:Trust gbm?", long).unwrap();
     app.press("text:Open in Restricted Mode").unwrap();
     app.wait_for_within("text:analysis.R", long).unwrap();
-    // The ☰ menu's Welcome brings Welcome back; Recent lists the project
-    // as open.
+    // Settings again: This Mac's page lists the project, open.
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();
-    app.wait_for_within("text:Recent", long).unwrap();
-    app.press("text:Recent").unwrap();
-    app.wait_for_within("text:1 open", long).unwrap();
+    app.press("id:device-local").unwrap();
     let path = project.to_string_lossy().into_owned();
     app.wait_for_within(&format!("id:project-{path}"), long)
         .unwrap();
@@ -200,8 +237,9 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();
-    app.wait_for_within("text:Recent", long).unwrap();
-    app.press("text:Recent").unwrap();
+    app.press("id:device-local").unwrap();
+    app.wait_for_within(&format!("id:project-{path}"), long)
+        .unwrap();
 
     // Its star pins it, in this Mac's settings, in the GPUI app's shape.
     app.press(&format!("id:pin-{path}")).unwrap();
@@ -210,14 +248,6 @@ fn welcome_opens_projects_and_keeps_its_settings() {
             .as_array()
             .is_some_and(|a| a.iter().any(|p| p == path.as_str()))
     });
-    app.wait_for_within("text:Pinned", long).unwrap();
-    // Its group has one hairline edge and no fill (groups unified).
-    let group = app
-        .screen()
-        .view_style("id:recent-group-pinned")
-        .unwrap()
-        .unwrap();
-    assert_eq!(group.background_color, None, "{group:?}");
 
     // General: the theme, saved for both apps.
     app.press("text:General").unwrap();
@@ -273,9 +303,9 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     let all = settings(&home);
     assert!(all.is_object());
 
-    // Recent's × removes a closed project, including its pin, and leaves
-    // its folder alone. The other project remains open.
-    app.press("text:Recent").unwrap();
+    // The row's × removes a closed project from the list, including its
+    // pin, and leaves its folder alone. The other project remains open.
+    app.press("id:device-local").unwrap();
     let first_row = format!("id:project-{path}");
     app.wait_for_within(&first_row, long).unwrap();
     app.hover(&first_row).unwrap();
@@ -308,6 +338,13 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     app.wait_for_gone(&second_row, Duration::from_secs(10))
         .unwrap();
     app.wait_for_gone("id:project-capsule-atac", long).unwrap();
+
+    // Closing Settings hides it and asks nothing: it never quits Sandhill.
+    app.press_window_close("welcome").unwrap();
+    let state = app.window_state("welcome").unwrap();
+    assert!(state.is_none_or(|s| !s.visible), "{state:?}");
+    assert!(!app.screen().matches("id:quit-card").unwrap());
+    assert!(!app.quit());
 
     drop(app);
     let _ = serve.kill();
