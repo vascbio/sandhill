@@ -1,0 +1,482 @@
+//! The immunofluorescence Guide's phase 1 pages and footers, drawn from
+//! plain values (the record, the Guide's state, the device) so each state
+//! is tested without a window: Your images (`images`), Channels
+//! (`channels`), Your samples (`samples`) and Image quality (`quality`).
+
+mod channels;
+mod images;
+mod quality;
+mod samples;
+
+use std::rc::Rc;
+
+use nsh_core::element::desktop::{MenuItem, popup_menu};
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    FieldChoice, GuidedAnalysis, GuidedImaging, GuidedStatus, GuidedStepId, ImageChannel,
+    ImageChannelUse, ImageProjection, ImageRole, ImageSampleUnit,
+};
+
+pub use channels::{channels_body, channels_footer};
+pub use images::{images_body, images_footer, rail as images_rail};
+pub use quality::{quality_body, quality_footer};
+pub use samples::{samples_body, samples_footer};
+
+use super::{Detail, ImagesGuide};
+use crate::icons::icon;
+use crate::look;
+use crate::quick::guided::view::t;
+use crate::quick::view::{gp, line, small_button};
+use crate::welcome::widgets::Kind;
+
+/// What one drawing of a step reads.
+pub struct Page<'a> {
+    pub analysis: &'a GuidedAnalysis,
+    pub imaging: &'a GuidedImaging,
+    pub g: &'a ImagesGuide,
+    /// "This Mac" or the server's name.
+    pub device: &'a str,
+    pub server: bool,
+    pub now_ms: i64,
+}
+
+impl Page<'_> {
+    pub fn status(&self, id: GuidedStepId) -> GuidedStatus {
+        crate::quick::guided::step(self.analysis, id).map_or(GuidedStatus::NotRun, |s| s.status)
+    }
+
+    pub fn confirmed(&self) -> bool {
+        self.status(GuidedStepId::Images) == GuidedStatus::Done
+    }
+
+    /// A save or a job's start is on its way.
+    pub fn sending(&self) -> bool {
+        self.g.sending
+    }
+}
+
+pub type Act = Rc<dyn Fn()>;
+/// A small picture of a field: its id, the width, and a close-up (x, y,
+/// width, height in the field's pixels).
+pub type Picture = Rc<dyn Fn(String, f32, Option<[u32; 4]>) -> View>;
+
+/// How wide a line of text reads in the pages (the drawings' 640).
+pub const WIDE: f32 = 640.0;
+
+/// What the pages' buttons do.
+#[derive(Clone)]
+pub struct Actions {
+    pub make: Act,
+    pub read: Act,
+    pub check: Act,
+    pub stop_ask: Rc<dyn Fn(bool)>,
+    pub stop: Act,
+    pub show_log: Act,
+    pub retry_review: Act,
+    pub review_command: Act,
+    pub review_all: Act,
+    pub allow: Rc<dyn Fn(bool)>,
+    /// Confirm the Samples (and go on to the step given).
+    pub confirm: Rc<dyn Fn(Option<GuidedStepId>)>,
+    pub open: Rc<dyn Fn(GuidedStepId)>,
+    pub choice: Rc<dyn Fn(FieldChoice)>,
+    pub projection: Rc<dyn Fn(ImageProjection)>,
+    pub each_field: Rc<dyn Fn(bool)>,
+    pub role: Rc<dyn Fn(usize, ImageRole)>,
+    /// A sample's fields used, or left out.
+    pub use_sample: Rc<dyn Fn(usize, bool)>,
+    pub delete_ask: Rc<dyn Fn(bool)>,
+    pub delete: Act,
+    /// A field in the image view, as a tab after the Guide.
+    pub open_field: Rc<dyn Fn(String)>,
+    /// A small picture of a field: its id, the width, and a close-up.
+    pub picture: Picture,
+    pub channel_use: Rc<dyn Fn(usize, ImageChannelUse)>,
+    pub channel_colour: Rc<dyn Fn(usize, Option<String>)>,
+    pub save_channels: Act,
+    pub unit: Rc<dyn Fn(ImageSampleUnit)>,
+    pub keep: Rc<dyn Fn(usize, bool)>,
+    pub add_factor: Act,
+    pub group: Rc<dyn Fn(Option<usize>)>,
+    pub pairs: Rc<dyn Fn(Option<usize>)>,
+    pub choose_sheet: Act,
+    pub open_table: Act,
+    pub save_samples: Act,
+    pub detail: Rc<dyn Fn(Option<Detail>)>,
+    pub leave_out_ask: Rc<dyn Fn(String)>,
+    pub leave_out: Rc<dyn Fn(String, String)>,
+    pub leave_out_cancel: Act,
+    pub restore: Rc<dyn Fn(String)>,
+    pub quality: Rc<dyn Fn(bool, bool)>,
+}
+
+impl Actions {
+    /// Buttons that do nothing, for drawings without a window.
+    #[cfg(test)]
+    pub fn none() -> Self {
+        let a: Act = Rc::new(|| {});
+        Actions {
+            make: a.clone(),
+            read: a.clone(),
+            check: a.clone(),
+            stop_ask: Rc::new(|_| {}),
+            stop: a.clone(),
+            show_log: a.clone(),
+            retry_review: a.clone(),
+            review_command: a.clone(),
+            review_all: a.clone(),
+            allow: Rc::new(|_| {}),
+            confirm: Rc::new(|_| {}),
+            open: Rc::new(|_| {}),
+            choice: Rc::new(|_| {}),
+            projection: Rc::new(|_| {}),
+            each_field: Rc::new(|_| {}),
+            role: Rc::new(|_, _| {}),
+            use_sample: Rc::new(|_, _| {}),
+            delete_ask: Rc::new(|_| {}),
+            delete: a.clone(),
+            open_field: Rc::new(|_| {}),
+            picture: Rc::new(|_, w, _| black(w)),
+            channel_use: Rc::new(|_, _| {}),
+            channel_colour: Rc::new(|_, _| {}),
+            save_channels: a.clone(),
+            unit: Rc::new(|_| {}),
+            keep: Rc::new(|_, _| {}),
+            add_factor: a.clone(),
+            group: Rc::new(|_| {}),
+            pairs: Rc::new(|_| {}),
+            choose_sheet: a.clone(),
+            open_table: a.clone(),
+            save_samples: a.clone(),
+            detail: Rc::new(|_| {}),
+            leave_out_ask: Rc::new(|_| {}),
+            leave_out: Rc::new(|_, _| {}),
+            leave_out_cancel: a.clone(),
+            restore: Rc::new(|_| {}),
+            quality: Rc::new(|_, _| {}),
+        }
+    }
+}
+
+/// A black square, where a picture goes before it loads.
+pub fn black(width: f32) -> View {
+    view()
+        .w(px(width))
+        .h(px(width))
+        .flex_none()
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(look::both(0x000000, 0x000000))
+}
+
+// ---- Shared pieces -----------------------------------------------------------
+
+/// The marks before a line: done, a warning, a failure, running, a note,
+/// or later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Ok,
+    Warn,
+    No,
+    Busy,
+    Note,
+    Later,
+}
+
+pub fn mark(kind: Mark) -> View {
+    let p = gp();
+    match kind {
+        Mark::Ok => view().child(icon("step.done", look::icon_small, p.ok)),
+        Mark::Warn => view().child(icon("warning", look::icon_small, p.warn)),
+        Mark::No => view().child(icon("step.failed", look::icon_small, p.err)),
+        Mark::Busy => view()
+            .size(move || px(look::icon_small()))
+            .items_center()
+            .justify_center()
+            .child(view().size(px(7.0)).rounded_full().bg(p.busy)),
+        Mark::Note => ring(false, p.muted),
+        Mark::Later => ring(false, p.faint),
+    }
+}
+
+/// A ring, filled with a dot when picked (radio choices and the rail).
+pub fn ring(on: bool, edge: AdaptiveColor) -> View {
+    let p = gp();
+    let r = view()
+        .size(move || px(look::icon_small()))
+        .flex_none()
+        .rounded_full()
+        .border_1()
+        .border_color(if on { p.accent } else { edge })
+        .items_center()
+        .justify_center();
+    if on {
+        r.child(view().size(px(6.0)).rounded_full().bg(p.accent))
+    } else {
+        r
+    }
+}
+
+/// A line with its mark; warnings and failures tinted when `tint`.
+pub fn mark_line(kind: Mark, s: impl Into<String>, tint: bool) -> View {
+    let p = gp();
+    let colour = match kind {
+        Mark::Warn => Some(p.warn),
+        Mark::No => Some(p.err),
+        _ => None,
+    };
+    let body = t(s.into()).flex_1().min_w(px(0.0));
+    let body = if kind == Mark::Later {
+        body.text_color(p.muted)
+    } else {
+        body
+    };
+    let r = view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_4))
+        .max_w(px(WIDE))
+        .child(view().mt(px(look::GAP_2)).flex_none().child(mark(kind)))
+        .child(body);
+    match colour {
+        Some(c) if tint => {
+            r.rounded(px(look::CONTROL_RADIUS))
+                .p(px(look::GAP_6))
+                .bg(AdaptiveColor::new(
+                    c.light.alpha(look::ROW_HOVER / 100.0),
+                    c.dark.alpha(look::ROW_HOVER / 100.0),
+                ))
+        }
+        _ => r,
+    }
+}
+
+/// A dropdown's face: its value and a chevron; a menu of `items` on press.
+pub fn dropdown(value: &str, width: f32, id: &str, items: Vec<(String, bool, Act)>) -> View {
+    let p = gp();
+    view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .flex_none()
+        .w(px(width))
+        .h(move || px(look::control_row()))
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.bg)
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label(value.to_string())
+        .test_id(id)
+        .on_press(move || {
+            let menu = items
+                .iter()
+                .map(|(label, on, act)| {
+                    let act = act.clone();
+                    MenuItem::new(label.clone())
+                        .checked(*on)
+                        .on_select(move || act())
+                })
+                .collect();
+            drop(popup_menu(menu));
+        })
+        .child(
+            t(value.to_string())
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(icon("chevron.down", look::icon_tick, p.muted))
+}
+
+/// A colour square for a channel.
+pub fn swatch(colour: AdaptiveColor) -> View {
+    view()
+        .size(px(12.0))
+        .flex_none()
+        .rounded(px(3.0))
+        .bg(colour)
+        .border_1()
+        .border_color(look::both_a(0x000000, 0.12, 0xffffff, 0.18))
+}
+
+/// A data colour from "#3d6dff" (never the accent).
+pub fn data_colour(hex: &str) -> Option<AdaptiveColor> {
+    let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
+    Some(look::both(v, v))
+}
+
+/// A channel's colour: its own, else from its light, else by its place.
+pub fn channel_colour(channel: Option<&ImageChannel>, chosen: Option<&str>, ix: usize) -> String {
+    if let Some(c) = chosen.or(channel.and_then(|c| c.colour.as_deref())) {
+        return c.to_string();
+    }
+    let nm = channel.and_then(|c| c.emission_nm.or(c.excitation_nm));
+    match nm {
+        Some(nm) if nm < 470.0 => "#3d6dff".into(),
+        Some(nm) if nm < 500.0 => "#22d3ee".into(),
+        Some(nm) if nm < 560.0 => "#2bff4f".into(),
+        Some(nm) if nm < 600.0 => "#ffb000".into(),
+        Some(nm) if nm < 660.0 => "#ff3b30".into(),
+        Some(_) => "#ff2bd6".into(),
+        None => ["#3d6dff", "#2bff4f", "#ff3b30", "#ff2bd6", "#22d3ee"][ix % 5].into(),
+    }
+}
+
+/// The colours offered for a channel, by name.
+pub const COLOURS: [(&str, &str); 7] = [
+    ("Blue", "#3d6dff"),
+    ("Cyan", "#22d3ee"),
+    ("Green", "#2bff4f"),
+    ("Yellow", "#ffd60a"),
+    ("Red", "#ff3b30"),
+    ("Magenta", "#ff2bd6"),
+    ("Grey", "#d4d4d4"),
+];
+
+/// A small card: its heading, then what is given.
+pub fn card(heading: &str, width: f32) -> View {
+    let p = gp();
+    view()
+        .items_start()
+        .w(px(width))
+        .flex_none()
+        .gap(px(look::GAP_4))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .child(t(heading.to_string()).font_weight(FontWeight::SEMIBOLD))
+}
+
+/// A tile: a big number over its label.
+pub fn tile(value: String, label: &str, colour: Option<AdaptiveColor>) -> View {
+    let p = gp();
+    let number = text(value)
+        .text_size(move || px(look::title()))
+        .line_height(look::title_line())
+        .font_weight(FontWeight::SEMIBOLD);
+    view()
+        .min_w(px(88.0))
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_4))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.glass_edge)
+        .bg(p.chrome)
+        .child(match colour {
+            Some(c) => number.text_color(c),
+            None => number,
+        })
+        .child(t(label.to_string()))
+}
+
+/// A table header cell or body cell of `width` (flexible when `None`).
+pub fn cell(width: Option<f32>, child: impl IntoElement) -> View {
+    let c = view()
+        .justify_center()
+        .overflow_hidden()
+        .pr(px(look::GAP_6))
+        .child(child);
+    match width {
+        Some(w) => c.w(px(w)).flex_none(),
+        None => c.flex_1().min_w(px(120.0)),
+    }
+}
+
+/// A cell's text, cut short with an ellipsis.
+pub fn cell_text(s: impl Into<String>) -> Text {
+    t(s.into())
+        .number_of_lines(1)
+        .text_overflow(nsh_core::EllipsizeMode::Tail)
+}
+
+/// A number cell's text, right-aligned.
+pub fn number_cell(width: f32, s: impl Into<String>) -> View {
+    view()
+        .w(px(width))
+        .flex_none()
+        .pr(px(look::GAP_8))
+        .child(t(s.into()).w_full().text_right())
+}
+
+/// The footer while a job runs: its line, Show Log and Stop (asked in
+/// the row).
+pub fn running_footer(page: &Page, a: &Actions, message: String, what: &str) -> Option<View> {
+    let running = page.g.running.as_ref()?;
+    if running.stop_asked {
+        let (cancel, stop) = (a.stop_ask.clone(), a.stop.clone());
+        look::on_escape({
+            let cancel = cancel.clone();
+            move || cancel(false)
+        });
+        return Some(bar(
+            Mark::Warn,
+            format!("Stop {what}?"),
+            vec![
+                small_button("Cancel", Kind::Plain, true, move || cancel(false))
+                    .test_id("images-stop-cancel"),
+                small_button("Stop", Kind::Danger, true, move || stop())
+                    .test_id("images-stop-confirm"),
+            ],
+        ));
+    }
+    let elapsed = crate::units::duration(page.now_ms - running.started_ms);
+    let (log, ask) = (a.show_log.clone(), a.stop_ask.clone());
+    Some(bar(
+        Mark::Busy,
+        format!("{message} · {elapsed} so far"),
+        vec![
+            small_button("Show Log", Kind::Plain, true, move || log()).test_id("images-show-log"),
+            small_button("Stop", Kind::Plain, true, move || ask(true)).test_id("images-stop"),
+        ],
+    ))
+}
+
+/// A muted line inside a page.
+pub fn muted(s: impl Into<String>) -> Text {
+    line(s.into(), gp().muted).max_w(px(WIDE))
+}
+
+/// The step's footer: a mark, one line, the buttons (the Guide's
+/// `footer_bar`, with every mark the pages use).
+pub fn bar(kind: Mark, message: String, buttons: Vec<View>) -> View {
+    bar_with(Some(kind), message, buttons)
+}
+
+fn bar_with(kind: Option<Mark>, message: String, buttons: Vec<View>) -> View {
+    let p = gp();
+    let mut b = view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .min_h(move || px(look::row()))
+        .gap(px(look::GAP_8))
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .bg(p.chrome)
+        .border_t(px(1.0))
+        .border_t_color(p.glass_edge)
+        .test_id("guided-footer")
+        .children(kind.map(mark))
+        .child(
+            t(message)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_1()
+                .min_w(px(0.0))
+                .test_id("guided-footer-message"),
+        );
+    for button in buttons {
+        b = b.child(button);
+    }
+    b
+}
+
+/// A footer with no mark (the review's: nothing has happened yet).
+pub fn plain_bar(message: String, buttons: Vec<View>) -> View {
+    bar_with(None, message, buttons)
+}

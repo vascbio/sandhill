@@ -1,0 +1,1150 @@
+//! Every line of the immunofluorescence Guide's phase 1, made from the
+//! record's numbers, as drawn in
+//! `docs/design/ui/immunofluorescence/screens-page.html`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use sandhill_proto::{
+    FieldChoice, GuidedImaging, ImageAside, ImageChannel, ImageChannelUse, ImageCheckStatus,
+    ImageField, ImageProjection, ImageQuality, ImageRole, ImageSampleUnit,
+};
+
+use super::{sample_groups, usable};
+use crate::quick::guided::reads::pipeline::words::listed;
+use crate::quick::single_cell::python::download::decimal_size;
+use crate::welcome::start_analysis::images::{format_label, formats_line};
+
+pub const IMAGES_EXPLAINED: &str = "Check that Sandhill read every microscope file and knows which sample each picture belongs to. A field is one picture of one place; a sample is one person’s tissue, with several fields. Controls are measured but never counted as samples.";
+pub const LINKED: &str = "Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.";
+pub const CHANNELS_PURPOSE: &str = "each channel’s marker and colour";
+pub const SAMPLES_PURPOSE: &str = "groups, and what one sample is";
+pub const QUALITY_PURPOSE: &str = "every picture checked before measuring";
+pub const CHANNELS_EXPLAINED: &str = "Name each channel as its marker and say what it is for. The colours start from each dye’s wavelength; they are for looking only and change no numbers.";
+pub const SETTINGS_NOTE: &str = "Read from each file, never written back. A setting a file doesn’t carry shows as unknown; a scanning confocal records pixel time, not exposure. These go into the methods and into Image quality’s check of the settings across groups.";
+pub const SAMPLES_EXPLAINED: &str =
+    "Check which group each sample belongs to. Tissue of one person in two groups is a pair.";
+pub const UNIT_NOTE: &str = "For the words of later steps and the methods.";
+pub const QUALITY_EXPLAINED: &str = "Every field was checked before anything is measured, from its pixels and from the settings in its file. A warning names its fields; Leave Out a Field… keeps your reason for the report.";
+pub const GO_ON: &str = "You can go on meanwhile: Sandhill tells you when the images are read.";
+pub const PLAIN_TIFFS: &str = "These TIFFs carry no microscope settings, so Sandhill can’t check that every field was taken alike.";
+pub const PLAIN_TIFFS_NOTE: &str = "The report says the settings weren’t in the files and that you confirmed them. Without the tick, brightness comparisons carry a line saying the settings are unknown.";
+pub const SAME_SETTINGS: &str = "I used the same settings for every field";
+pub const OIR_NOTE: &str = "oirfile is new (first released in 2026) and made without Olympus’s specification: compare one field’s channels and pixel size with FluoView before going on.";
+pub const NO_PIXEL: &str =
+    "The files carry no pixel size. Type it once: the report says it was typed in.";
+pub const PIXEL_HINT: &str = "· from the microscope’s software or the objective and camera";
+pub const DISPLAY_ONLY_NOTE: &str = "They are kept, with a warning: counts and areas can be measured, but brightness can’t, since display pictures are stretched and rounded. The microscope’s own files would allow brightness too.";
+pub const UNREADABLE_NOTE: &str = "Export them as OME-TIFF from the microscope’s software, then start an analysis from that folder. A reader for files like these, Bio-Formats, comes in a later version, only if you ask for it.";
+pub const AUTOFLUORESCENCE_NOTE: &str = "Small round objects shining in every channel alike, often inside vessels: most likely red blood cells. Lipofuscin and elastin glow too, most in older tissue. A cell can truly carry every marker, so look before leaving them out.";
+pub const LEAVE_OUT_BRIGHT: &str = "Leave Out Objects Bright in Every Channel";
+pub const LATER_PHASE: &str =
+    "Image quality is the last step of this version. Find the cells comes in the next one.";
+
+/// "1 field", "76 fields".
+pub fn n(count: usize, one: &str, many: &str) -> String {
+    format!(
+        "{} {}",
+        crate::quick::guided::count(count as u64),
+        if count == 1 { one } else { many }
+    )
+}
+
+/// A number as people read it: no trailing zeros, at most `places`.
+pub fn number(value: f64, places: usize) -> String {
+    let s = format!("{value:.places$}");
+    if s.contains('.') {
+        s.trim_end_matches('0').trim_end_matches('.').to_string()
+    } else {
+        s
+    }
+}
+
+/// "8", "8 to 14".
+pub fn span(values: impl IntoIterator<Item = u32>) -> Option<String> {
+    let values: BTreeSet<u32> = values.into_iter().collect();
+    let (first, last) = (*values.first()?, *values.last()?);
+    Some(if first == last {
+        crate::quick::guided::count(u64::from(first))
+    } else {
+        format!(
+            "{} to {}",
+            crate::quick::guided::count(u64::from(first)),
+            crate::quick::guided::count(u64::from(last))
+        )
+    })
+}
+
+/// A file's name, without its folders.
+pub fn file_name(path: &str) -> &str {
+    crate::welcome::base_name(path)
+}
+
+/// What a role reads as in Your images' table.
+pub fn role_label(role: ImageRole) -> &'static str {
+    match role {
+        ImageRole::Sample => "Sample",
+        ImageRole::NoPrimary => "No-primary control",
+        ImageRole::Isotype => "Isotype control",
+        ImageRole::SingleStained => "Single-stained control",
+    }
+}
+
+pub const ROLES: [ImageRole; 4] = [
+    ImageRole::Sample,
+    ImageRole::NoPrimary,
+    ImageRole::Isotype,
+    ImageRole::SingleStained,
+];
+
+/// What a channel's use reads as.
+pub fn use_label(use_as: ImageChannelUse) -> &'static str {
+    match use_as {
+        ImageChannelUse::Nuclei => "Nuclei",
+        ImageChannelUse::CellEdge => "Cell edge",
+        ImageChannelUse::Marker => "Marker",
+        ImageChannelUse::NotUsed => "Not used",
+    }
+}
+
+pub const USES: [ImageChannelUse; 4] = [
+    ImageChannelUse::Nuclei,
+    ImageChannelUse::CellEdge,
+    ImageChannelUse::Marker,
+    ImageChannelUse::NotUsed,
+];
+
+/// How the fields were chosen, as offered.
+pub fn choice_label(choice: FieldChoice) -> &'static str {
+    match choice {
+        FieldChoice::RandomOrFixed => "At random, or by a fixed pattern",
+        FieldChoice::ByNuclei => "By eye, looking at the nuclei only",
+        FieldChoice::ByStaining => "By eye, looking at the staining",
+        FieldChoice::NotRecorded => "Not recorded",
+    }
+}
+
+pub const CHOICES: [FieldChoice; 4] = [
+    FieldChoice::RandomOrFixed,
+    FieldChoice::ByNuclei,
+    FieldChoice::ByStaining,
+    FieldChoice::NotRecorded,
+];
+
+/// The quiet line under the choices.
+pub fn choice_note(choice: FieldChoice) -> &'static str {
+    if choice == FieldChoice::ByStaining {
+        "Looking at the staining while choosing can favour one group: the report says how they were chosen."
+    } else {
+        "For the methods; it changes no numbers."
+    }
+}
+
+pub fn unit_label(unit: ImageSampleUnit) -> &'static str {
+    match unit {
+        ImageSampleUnit::Animal => "An animal",
+        ImageSampleUnit::Person => "A person",
+        ImageSampleUnit::IndependentExperiment => "An independent experiment",
+    }
+}
+
+pub const UNITS: [ImageSampleUnit; 3] = [
+    ImageSampleUnit::Animal,
+    ImageSampleUnit::Person,
+    ImageSampleUnit::IndependentExperiment,
+];
+
+fn unit_plural(unit: ImageSampleUnit) -> &'static str {
+    match unit {
+        ImageSampleUnit::Animal => "animals",
+        ImageSampleUnit::Person => "people",
+        ImageSampleUnit::IndependentExperiment => "experiments",
+    }
+}
+
+// ---- Your images ---------------------------------------------------------------
+
+/// The folder the images came from: the sources' common folder.
+pub fn images_folder(imaging: &GuidedImaging) -> String {
+    let mut sources = imaging.sources.iter().map(|s| {
+        s.source
+            .strip_suffix(&s.relative)
+            .unwrap_or(&s.source)
+            .trim_end_matches('/')
+            .to_string()
+    });
+    let first = sources.next().unwrap_or_default();
+    sources.fold(first, |common, next| {
+        let mut parts = Vec::new();
+        for (a, b) in common.split('/').zip(next.split('/')) {
+            if a != b {
+                break;
+            }
+            parts.push(a);
+        }
+        parts.join("/")
+    })
+}
+
+fn total_bytes(imaging: &GuidedImaging) -> u64 {
+    imaging.sources.iter().map(|s| s.bytes).sum()
+}
+
+/// Before anything is read: "79 files found in … and below it, by their
+/// names: 78 Zeiss .czi and 1 JPEG, 7.1 GB."
+pub fn found_by_name(imaging: &GuidedImaging) -> String {
+    format!(
+        "{} found in {} and below it, by their names: {}, {}.",
+        n(imaging.sources.len(), "file", "files"),
+        images_folder(imaging),
+        formats_line(&imaging.sources),
+        decimal_size(total_bytes(imaging))
+    )
+}
+
+/// "Their channels, samples and settings are read with sandhill-imaging,
+/// which isn’t on this Mac yet."
+pub fn not_there_yet(device: &str) -> String {
+    format!(
+        "Their channels, samples and settings are read with sandhill-imaging, which isn’t on {} yet.",
+        lower_mac(device)
+    )
+}
+
+/// "this Mac" inside a sentence; a server's name as it is.
+pub fn lower_mac(device: &str) -> String {
+    if device == "This Mac" {
+        "this Mac".into()
+    } else {
+        device.into()
+    }
+}
+
+/// After reading: "79 files found in … and below it: 76 fields read, all
+/// Zeiss .czi from one LSM 980."
+pub fn read_line(imaging: &GuidedImaging) -> String {
+    let fields: Vec<&ImageField> = imaging.fields.iter().collect();
+    let mut formats: BTreeMap<&str, usize> = BTreeMap::new();
+    for field in &fields {
+        *formats.entry(field.format.as_str()).or_default() += 1;
+    }
+    let microscopes: BTreeSet<&str> = fields
+        .iter()
+        .filter_map(|f| f.serial_settings.get("microscope").map(String::as_str))
+        .collect();
+    let what = match formats.len() {
+        0 => String::new(),
+        1 => {
+            let (format, count) = formats.iter().next().expect("one format");
+            let label = format_label(format, *count);
+            let all = if *count > 1 { "all " } else { "" };
+            match (microscopes.len(), microscopes.iter().next()) {
+                (1, Some(scope))
+                    if fields.len()
+                        == fields
+                            .iter()
+                            .filter(|f| f.serial_settings.contains_key("microscope"))
+                            .count() =>
+                {
+                    format!(", {all}{label} from one {}", short_microscope(scope))
+                }
+                _ => format!(", {all}{label}"),
+            }
+        }
+        _ => {
+            let parts: Vec<String> = formats
+                .iter()
+                .map(|(format, count)| format!("{count} {}", format_label(format, *count)))
+                .collect();
+            format!(": {}", listed(&parts))
+        }
+    };
+    format!(
+        "{} found in {} and below it: {} read{what}.",
+        n(imaging.sources.len(), "file", "files"),
+        images_folder(imaging),
+        n(fields.len(), "field", "fields"),
+    )
+}
+
+/// "Zeiss LSM 980" → "LSM 980", as the drawing says it after "Zeiss .czi".
+fn short_microscope(name: &str) -> &str {
+    for maker in ["Zeiss ", "Leica ", "Nikon ", "Olympus ", "Evident "] {
+        if let Some(rest) = name.strip_prefix(maker) {
+            return rest;
+        }
+    }
+    name
+}
+
+/// The sample fields' channel counts agree (and their names, when given).
+pub fn same_channels(imaging: &GuidedImaging) -> Option<String> {
+    let fields: Vec<&ImageField> = usable(imaging)
+        .filter(|f| f.role == ImageRole::Sample && !f.display_only)
+        .collect();
+    let first = fields.first()?;
+    let count = first.channels.len();
+    if fields.iter().all(|f| f.channels.len() == count) {
+        Some(format!(
+            "Every field has the same {} in the same order.",
+            n(count, "channel", "channels")
+        ))
+    } else {
+        None
+    }
+}
+
+/// The guesses' line, with an example from the record.
+pub fn guesses(imaging: &GuidedImaging) -> String {
+    let example = imaging
+        .fields
+        .iter()
+        .find(|f| f.role == ImageRole::Sample)
+        .and_then(|f| {
+            let file = file_name(&f.planes.first()?.file).to_string();
+            (file != f.sample).then(|| format!(" ({file} gives {})", f.sample))
+        })
+        .unwrap_or_default();
+    format!(
+        "The samples and controls are guesses from the names{example}. Check them, then Confirm the Samples."
+    )
+}
+
+fn control_words(imaging: &GuidedImaging) -> Option<String> {
+    let groups = sample_groups(imaging);
+    let controls: Vec<ImageRole> = groups
+        .iter()
+        .filter(|(_, role, _)| *role != ImageRole::Sample)
+        .map(|(_, role, _)| *role)
+        .collect();
+    if controls.is_empty() {
+        return None;
+    }
+    let kinds: BTreeSet<&str> = controls
+        .iter()
+        .map(|role| match role {
+            ImageRole::NoPrimary => "no-primary",
+            ImageRole::Isotype => "isotype",
+            ImageRole::SingleStained => "single-stained",
+            ImageRole::Sample => "",
+        })
+        .collect();
+    let kind = if kinds.len() == 1 {
+        format!("{} ", kinds.iter().next().expect("one kind"))
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "{} {kind}{}",
+        controls.len(),
+        if controls.len() == 1 {
+            "control"
+        } else {
+            "controls"
+        }
+    ))
+}
+
+/// "Samples confirmed: 12 samples and 2 no-primary controls."
+pub fn confirmed(imaging: &GuidedImaging) -> String {
+    let samples = sample_groups(imaging)
+        .iter()
+        .filter(|(_, role, _)| *role == ImageRole::Sample)
+        .count();
+    match control_words(imaging) {
+        Some(controls) => format!(
+            "Samples confirmed: {} and {controls}.",
+            n(samples, "sample", "samples")
+        ),
+        None => format!("Samples confirmed: {}.", n(samples, "sample", "samples")),
+    }
+}
+
+fn pixel_words(fields: &[&ImageField], manual: Option<[f64; 2]>) -> Option<String> {
+    let sizes: BTreeSet<String> = fields
+        .iter()
+        .filter_map(|f| f.pixel_x_um.or(manual.map(|m| m[0])))
+        .map(|um| number(um, 2))
+        .collect();
+    match sizes.len() {
+        0 => None,
+        1 => Some(format!(
+            "at {} µm per pixel",
+            sizes.iter().next().expect("one size")
+        )),
+        _ => Some(format!(
+            "at {} to {} µm per pixel",
+            sizes.iter().next().expect("first"),
+            sizes.iter().last().expect("last")
+        )),
+    }
+}
+
+fn bits_words(fields: &[&ImageField]) -> Option<String> {
+    let bits: BTreeSet<u8> = fields
+        .iter()
+        .flat_map(|f| f.channels.iter())
+        .map(|c| c.bit_depth.unwrap_or(c.stored_bits))
+        .collect();
+    let (first, last) = (*bits.first()?, *bits.last()?);
+    Some(if first == last {
+        format!("{first}-bit")
+    } else {
+        format!("{first}- to {last}-bit")
+    })
+}
+
+/// "76 fields from 12 samples and 2 controls · 4 channels · 1024 × 1024 at
+/// 0.31 µm per pixel · 8 to 14 slices · 12-bit · 7.1 GB; 3 files set aside".
+pub fn summary(imaging: &GuidedImaging) -> String {
+    let fields: Vec<&ImageField> = usable(imaging).collect();
+    let groups = sample_groups(imaging);
+    let samples = groups
+        .iter()
+        .filter(|(_, role, _)| *role == ImageRole::Sample)
+        .count();
+    let controls = groups.len() - samples;
+    let mut parts = vec![if controls > 0 {
+        format!(
+            "{} from {} and {}",
+            n(fields.len(), "field", "fields"),
+            n(samples, "sample", "samples"),
+            n(controls, "control", "controls")
+        )
+    } else {
+        format!(
+            "{} from {}",
+            n(fields.len(), "field", "fields"),
+            n(samples, "sample", "samples")
+        )
+    }];
+    if let Some(channels) = span(fields.iter().map(|f| f.channels.len() as u32)) {
+        parts.push(format!(
+            "{channels} {}",
+            if channels == "1" {
+                "channel"
+            } else {
+                "channels"
+            }
+        ));
+    }
+    let sizes: BTreeSet<(u32, u32)> = fields.iter().map(|f| (f.width, f.height)).collect();
+    let size = match (sizes.first(), sizes.last()) {
+        (Some(a), Some(b)) if a == b => Some(format!("{} × {}", a.0, a.1)),
+        (Some(a), Some(b)) => Some(format!("{} × {} to {} × {}", a.0, a.1, b.0, b.1)),
+        _ => None,
+    };
+    let pixel = pixel_words(&fields, imaging.settings.manual_pixel_um);
+    match (size, pixel) {
+        (Some(size), Some(pixel)) => parts.push(format!("{size} {pixel}")),
+        (Some(size), None) => parts.push(format!("{size} · no pixel size")),
+        _ => {}
+    }
+    if let Some(slices) = span(fields.iter().map(|f| f.slices)) {
+        parts.push(if slices == "1" {
+            "single planes".into()
+        } else {
+            format!("{slices} slices")
+        });
+    }
+    if let Some(bits) = bits_words(&fields) {
+        parts.push(bits);
+    }
+    parts.push(decimal_size(total_bytes(imaging)));
+    let mut line = parts.join(" · ");
+    let aside = imaging.aside.len();
+    if aside > 0 {
+        line.push_str(&format!("; {} set aside", n(aside, "file", "files")));
+    }
+    line
+}
+
+/// A set-aside file's mark: can't be read (with how to export it), or a
+/// warning.
+pub fn aside_unreadable(aside: &ImageAside) -> bool {
+    aside.export.is_some()
+}
+
+/// A set-aside file's line after its name.
+pub fn aside_reason(aside: &ImageAside) -> String {
+    let reason = aside.reason.trim_end_matches('.');
+    match &aside.export {
+        Some(export) => format!("{reason}. {export}"),
+        None => format!("{reason}."),
+    }
+}
+
+/// "P01_N_field01 to 06.czi", "NoPrimary_N_field01 and 02.czi",
+/// "donor1.lif: series 1 to 6".
+pub fn files_cell(fields: &[&ImageField]) -> String {
+    let mut files: Vec<&str> = fields
+        .iter()
+        .filter_map(|f| f.planes.first().map(|p| file_name(&p.file)))
+        .collect();
+    files.dedup();
+    match files.as_slice() {
+        [] => String::new(),
+        [one] if fields.len() > 1 => {
+            let series = span(
+                fields
+                    .iter()
+                    .filter_map(|f| f.planes.first().map(|p| p.series + 1)),
+            )
+            .unwrap_or_default();
+            format!("{one}: series {series}")
+        }
+        [one] => (*one).to_string(),
+        [first, .., last] => {
+            let joiner = if files.len() == 2 { "and" } else { "to" };
+            let (stem, ext) = split_ext(first);
+            let (last_stem, last_ext) = split_ext(last);
+            let digits = stem.len() - stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+            let prefix = &stem[..stem.len() - digits];
+            if digits > 0 && ext == last_ext && last_stem.starts_with(prefix) {
+                format!("{stem} {joiner} {}{ext}", &last_stem[prefix.len()..])
+            } else {
+                format!("{first} {joiner} {last}")
+            }
+        }
+    }
+}
+
+fn split_ext(name: &str) -> (&str, &str) {
+    let lower = name.to_ascii_lowercase();
+    for ext in [".ome.tiff", ".ome.tif"] {
+        if lower.ends_with(ext) {
+            return name.split_at(name.len() - ext.len());
+        }
+    }
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    }
+}
+
+/// A row's bytes: each file once.
+pub fn row_bytes(fields: &[&ImageField]) -> u64 {
+    let mut seen = BTreeSet::new();
+    fields
+        .iter()
+        .flat_map(|f| f.planes.iter().map(move |p| (p.file.as_str(), f.bytes)))
+        .filter(|(file, _)| seen.insert(*file))
+        .map(|(_, bytes)| bytes)
+        .sum()
+}
+
+/// The thickest stack's facts, for the z-stacks card.
+pub struct Stacks {
+    pub slices: String,
+    pub step: Option<String>,
+    pub sum: u32,
+    pub thick: usize,
+}
+
+pub fn stacks(imaging: &GuidedImaging) -> Option<Stacks> {
+    let fields: Vec<&ImageField> = usable(imaging)
+        .filter(|f| !f.display_only && f.slices > 1)
+        .collect();
+    let slices = span(fields.iter().map(|f| f.slices))?;
+    let steps: BTreeSet<String> = fields
+        .iter()
+        .filter_map(|f| f.z_step_um.map(|z| number(z, 2)))
+        .collect();
+    let step = match steps.len() {
+        0 => None,
+        1 => Some(format!(
+            "{} µm apart",
+            format_step(steps.iter().next().expect("one"))
+        )),
+        _ => Some(format!(
+            "{} to {} µm apart",
+            format_step(steps.iter().next().expect("first")),
+            format_step(steps.iter().last().expect("last"))
+        )),
+    };
+    let sum = fields.iter().map(|f| f.sum_count).min().unwrap_or(1);
+    let thick = fields
+        .iter()
+        .filter(|f| f.thickness_um().is_some_and(|t| t > 10.0))
+        .count();
+    Some(Stacks {
+        slices,
+        step,
+        sum,
+        thick,
+    })
+}
+
+/// "1.0", not "1": a step reads with one decimal at least.
+fn format_step(s: &str) -> String {
+    if s.contains('.') {
+        s.to_string()
+    } else {
+        format!("{s}.0")
+    }
+}
+
+/// The z-stacks card's text and its warning.
+pub fn stacks_text(stacks: &Stacks, projection: ImageProjection) -> (String, Option<String>) {
+    let step = stacks
+        .step
+        .as_ref()
+        .map(|s| format!(", {s}"))
+        .unwrap_or_else(|| ", the z-step unknown".into());
+    let text = match projection {
+        ImageProjection::Projection => format!(
+            "{} slices{step}. Cells and areas are found on each stack’s maximum projection; brightness is measured on the sum of the {} slices around each stack’s sharpest, so every stack adds up alike.",
+            stacks.slices, stacks.sum
+        ),
+        ImageProjection::Sharpest => format!(
+            "{} slices{step}. Cells, areas and brightness use each stack’s sharpest slice, so cells above and below it are left out.",
+            stacks.slices
+        ),
+    };
+    let warning = (stacks.thick > 0 && projection == ImageProjection::Projection).then(|| {
+        format!(
+            "{} thicker than 10 µm: projecting merges cells lying at different depths and makes vessels look bigger.",
+            if stacks.thick == 1 {
+                "1 stack is".to_string()
+            } else {
+                format!("{} stacks are", stacks.thick)
+            }
+        )
+    });
+    (text, warning)
+}
+
+/// The display copies' card.
+pub fn copies_text(bytes: Option<u64>) -> String {
+    match bytes {
+        Some(0) => "None yet: Read Again makes each field’s projections, made for looking. The image view reads these, never the microscope files.".into(),
+        Some(bytes) => format!(
+            "{} in results/images/displays: each field’s projections, made for looking. The image view reads these, never the microscope files.",
+            decimal_size(bytes)
+        ),
+        None => "Each field’s projections in results/images/displays, made for looking. The image view reads these, never the microscope files.".into(),
+    }
+}
+
+pub const DELETE_COPIES: &str = "Delete the display copies?";
+pub const DELETE_COPIES_NOTE: &str =
+    "The image view can’t show these fields until Read Again makes them again.";
+
+/// Display pictures with no microscope file beside them.
+pub fn display_only(imaging: &GuidedImaging) -> Option<String> {
+    let fields: Vec<&ImageField> = usable(imaging).collect();
+    if fields.is_empty() || !fields.iter().all(|f| f.display_only) {
+        return None;
+    }
+    let mut formats: Vec<String> = fields
+        .iter()
+        .map(|f| format_label(&f.format, 1))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    formats.sort();
+    Some(format!(
+        "These {} look saved for display (8-bit colour {}, the channels merged), and no microscope file is beside them.",
+        n(fields.len(), "picture", "pictures"),
+        listed(&formats)
+    ))
+}
+
+/// Nothing readable: what was there, by kind.
+pub fn nothing_readable(imaging: &GuidedImaging) -> String {
+    let files: Vec<&str> = imaging.aside.iter().map(|a| a.file.as_str()).collect();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    for file in &files {
+        let ext = file
+            .rsplit('.')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        *counts.entry(ext).or_default() += 1;
+    }
+    let parts: Vec<String> = counts
+        .iter()
+        .map(|(ext, count)| {
+            let label = match ext.as_str() {
+                "ims" => "Imaris .ims".into(),
+                "vsi" => "Olympus .vsi".into(),
+                "tif" | "tiff" => format_label("tiff", *count),
+                "jpg" | "jpeg" => format_label("jpeg", *count),
+                other => format_label(other, *count),
+            };
+            format!("{count} {label}")
+        })
+        .collect();
+    if parts.is_empty() {
+        "Nothing here can be read.".into()
+    } else {
+        format!(
+            "Nothing here can be read: {}, which none of Sandhill’s readers open.",
+            listed(&parts)
+        )
+    }
+}
+
+/// The record lacks a pixel size for a field in use.
+pub fn needs_pixel(imaging: &GuidedImaging) -> bool {
+    usable(imaging).any(|f| f.pixel_x_um.is_none() || f.pixel_y_um.is_none())
+}
+
+/// Any field read with the young `.oir` reader.
+pub fn has_oir(imaging: &GuidedImaging) -> bool {
+    usable(imaging).any(|f| f.format == "oir")
+}
+
+// ---- Channels ----------------------------------------------------------------
+
+/// "405 / 461 nm", "— / 670 nm".
+pub fn light(channel: &ImageChannel) -> String {
+    let nm = |v: Option<f64>| v.map_or_else(|| "—".to_string(), |v| format!("{}", v.round()));
+    match (channel.excitation_nm, channel.emission_nm) {
+        (None, None) => "unknown".into(),
+        (a, b) => format!("{} / {} nm", nm(a), nm(b)),
+    }
+}
+
+/// A channel's name in the files: its name, else its dye, else "Channel N".
+pub fn channel_name(channel: &ImageChannel, index: usize) -> String {
+    channel
+        .name
+        .clone()
+        .or_else(|| channel.dye.clone())
+        .unwrap_or_else(|| format!("Channel {}", index + 1))
+}
+
+/// A suggested marker name from the file's: DAPI and Hoechst as they are.
+pub fn suggested_marker(channel: &ImageChannel, index: usize) -> String {
+    channel_name(channel, index)
+}
+
+/// A suggested use: the bluest channel (DAPI, Hoechst) is the nuclei's.
+pub fn suggested_uses(channels: &[ImageChannel]) -> Vec<ImageChannelUse> {
+    let named = |c: &ImageChannel| {
+        let name = c.name.as_deref().or(c.dye.as_deref()).unwrap_or_default();
+        let lower = name.to_ascii_lowercase();
+        lower.contains("dapi") || lower.contains("hoechst") || lower.contains("nuc")
+    };
+    let nuclei = channels.iter().position(named).or_else(|| {
+        channels
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| c.emission_nm.map(|e| (i, e)))
+            .filter(|(_, e)| *e < 500.0)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    });
+    channels
+        .iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let name = c
+                .name
+                .as_deref()
+                .or(c.dye.as_deref())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if Some(i) == nuclei {
+                ImageChannelUse::Nuclei
+            } else if name.contains("brightfield")
+                || name.contains("transmitted")
+                || name.contains("t-pmt")
+                || name == "tl"
+                || name == "dic"
+            {
+                ImageChannelUse::NotUsed
+            } else {
+                ImageChannelUse::Marker
+            }
+        })
+        .collect()
+}
+
+/// The nuclei line under the checks.
+pub fn nuclei_line(marker: Option<&str>) -> (bool, String) {
+    match marker {
+        Some(name) if !name.trim().is_empty() => (
+            true,
+            format!(
+                "{} is the nuclei channel: Find the cells will use it.",
+                name.trim()
+            ),
+        ),
+        _ => (
+            false,
+            "Choose the nuclei channel: Find the cells needs one.".into(),
+        ),
+    }
+}
+
+/// The settings a channel's files carry, in the table's order.
+pub const CHANNEL_SETTINGS: [(&str, &str); 8] = [
+    ("laser_power", "Laser power"),
+    ("gain", "Detector gain"),
+    ("offset", "Offset"),
+    ("pinhole", "Pinhole"),
+    ("pixel_time", "Pixel time"),
+    ("averaging", "Averaging"),
+    ("exposure", "Exposure"),
+    ("binning", "Binning"),
+];
+
+/// One setting's values across fields: one value, a range (which differs
+/// between fields: the warning colour) or unknown.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Setting {
+    One(String),
+    Differs(String),
+    Unknown,
+}
+
+/// The values of `key` across `values`: "640 V", "640 to 700 V".
+pub fn setting(values: &[&str]) -> Setting {
+    let distinct: BTreeSet<&str> = values.iter().copied().filter(|v| !v.is_empty()).collect();
+    match distinct.len() {
+        0 => Setting::Unknown,
+        1 => Setting::One(distinct.iter().next().expect("one").to_string()),
+        _ => {
+            // Numbers with one unit read as a range; text is listed.
+            let parsed: Vec<(f64, &str)> = distinct
+                .iter()
+                .filter_map(|v| {
+                    let (num, unit) = v.split_once(' ').unwrap_or((v, ""));
+                    num.parse::<f64>().ok().map(|n| (n, unit))
+                })
+                .collect();
+            let units: BTreeSet<&str> = parsed.iter().map(|(_, u)| *u).collect();
+            if parsed.len() == distinct.len() && units.len() == 1 {
+                let unit = units.iter().next().expect("one unit");
+                let lo = parsed.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+                let hi = parsed.iter().map(|p| p.0).fold(f64::NEG_INFINITY, f64::max);
+                let suffix = if unit.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {unit}")
+                };
+                Setting::Differs(format!("{} to {}{suffix}", number(lo, 3), number(hi, 3)))
+            } else {
+                let list: Vec<String> = distinct.iter().map(|v| (*v).to_string()).collect();
+                Setting::Differs(listed(&list))
+            }
+        }
+    }
+}
+
+/// The field-wide rows under the channels' settings.
+pub fn field_settings(imaging: &GuidedImaging) -> Vec<(&'static str, Setting)> {
+    let fields: Vec<&ImageField> = usable(imaging)
+        .filter(|f| f.role == ImageRole::Sample && !f.display_only)
+        .collect();
+    let values = |key: &str| -> Vec<&str> {
+        fields
+            .iter()
+            .filter_map(|f| f.serial_settings.get(key).map(String::as_str))
+            .collect()
+    };
+    let pixel = match pixel_words(&fields, imaging.settings.manual_pixel_um) {
+        Some(words) => {
+            let size = words.trim_start_matches("at ").replace(" per pixel", "");
+            let z = fields
+                .iter()
+                .filter_map(|f| f.z_step_um)
+                .map(|z| format_step(&number(z, 2)))
+                .collect::<BTreeSet<_>>();
+            let z = match z.len() {
+                0 => String::new(),
+                1 => format!("; z-step {} µm", z.iter().next().expect("one")),
+                _ => format!(
+                    "; z-step {} to {} µm",
+                    z.iter().next().expect("first"),
+                    z.iter().last().expect("last")
+                ),
+            };
+            Setting::One(format!("{size}{z}"))
+        }
+        None => Setting::Unknown,
+    };
+    let bits = fields
+        .first()
+        .and_then(|f| f.channels.first())
+        .map(|c| match c.bit_depth {
+            Some(depth) if depth < c.stored_bits => Setting::One(format!(
+                "{depth}-bit, stored in {} bits (the top step is {})",
+                c.stored_bits,
+                crate::quick::guided::count((1u64 << depth) - 1)
+            )),
+            Some(depth) => Setting::One(format!("{depth}-bit")),
+            None => Setting::One(format!("{}-bit stored", c.stored_bits)),
+        });
+    let dates: BTreeSet<&str> = values("date")
+        .into_iter()
+        .map(|d| d.get(..10).unwrap_or(d))
+        .collect();
+    let microscope = match (setting(&values("microscope")), dates.first(), dates.last()) {
+        (Setting::One(scope), Some(a), Some(b)) if a == b => Setting::One(format!("{scope}, {a}")),
+        (Setting::One(scope), Some(a), Some(b)) => Setting::One(format!("{scope}, {a} to {b}")),
+        (other, ..) => other,
+    };
+    vec![
+        ("Objective", setting(&values("objective"))),
+        ("Pixel size", pixel),
+        ("Bit depth", bits.unwrap_or(Setting::Unknown)),
+        ("Microscope", microscope),
+    ]
+}
+
+// ---- Your samples ----------------------------------------------------------------
+
+/// "12 samples · 2 tissues (Normal 6, Tumour 6) · 6 people, paired".
+pub fn samples_summary(
+    rows: &[(String, BTreeMap<String, String>)],
+    group: Option<&str>,
+    pairs: Option<&str>,
+    unit: Option<ImageSampleUnit>,
+) -> String {
+    let mut line = n(rows.len(), "sample", "samples");
+    if let Some(group) = group {
+        let mut levels: BTreeMap<&str, usize> = BTreeMap::new();
+        for (_, factors) in rows {
+            if let Some(level) = factors.get(group).filter(|l| !l.is_empty()) {
+                *levels.entry(level.as_str()).or_default() += 1;
+            }
+        }
+        if !levels.is_empty() {
+            let listed: Vec<String> = levels.iter().map(|(l, k)| format!("{l} {k}")).collect();
+            line.push_str(&format!(
+                " · {} {} ({})",
+                levels.len(),
+                plural(group, levels.len()),
+                listed.join(", ")
+            ));
+        }
+    }
+    if let Some(pairs) = pairs {
+        let people: BTreeSet<&str> = rows
+            .iter()
+            .filter_map(|(_, f)| f.get(pairs).map(String::as_str))
+            .filter(|v| !v.is_empty())
+            .collect();
+        let who = unit.map_or("pairs", unit_plural);
+        line.push_str(&format!(" · {} {who}, paired", people.len()));
+    }
+    line
+}
+
+fn plural(word: &str, count: usize) -> String {
+    if count == 1 || word.ends_with('s') {
+        word.to_string()
+    } else {
+        format!("{word}s")
+    }
+}
+
+/// The ticks when the record's checks have nothing to say.
+pub fn samples_ok(usable_fields: &[u32]) -> Vec<String> {
+    let mut lines = vec!["At least 2 samples in each group.".to_string()];
+    if let Some(span) = span(usable_fields.iter().copied()) {
+        lines.push(format!("Every sample has usable fields: {span} each."));
+    }
+    lines
+}
+
+/// The Pairs card's line.
+pub fn pairs_line(pairs: &str, group: &str, unit: Option<ImageSampleUnit>) -> String {
+    let who = match unit {
+        Some(ImageSampleUnit::Person) => "each person’s",
+        Some(ImageSampleUnit::Animal) => "each animal’s",
+        _ => "each experiment’s",
+    };
+    format!(
+        "{pairs} pairs {who} samples across the {group} groups, so Compare groups compares them within each one (a paired test)."
+    )
+}
+
+/// The Controls card's line.
+pub fn controls_line(imaging: &GuidedImaging) -> Option<String> {
+    let controls: Vec<(String, usize)> = sample_groups(imaging)
+        .into_iter()
+        .filter(|(_, role, _)| *role != ImageRole::Sample)
+        .map(|(name, _, fields)| (name, fields.len()))
+        .collect();
+    if controls.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = controls.iter().map(|(n, _)| n.clone()).collect();
+    let counts = span(controls.iter().map(|(_, k)| *k as u32)).unwrap_or_default();
+    Some(format!(
+        "{}, {counts} {} each: measured to set the thresholds, never counted as samples.",
+        listed(&names),
+        if counts == "1" { "field" } else { "fields" }
+    ))
+}
+
+// ---- Image quality -----------------------------------------------------------------
+
+/// A check's name on its row.
+pub fn check_name(id: &str) -> &'static str {
+    match id {
+        "settings" => "Same settings across groups",
+        "display_copies" => "Pictures saved for display",
+        "saturation" => "Saturated pixels",
+        "dim" => "Dim pictures",
+        "uneven_light" => "Uneven illumination",
+        "focus" => "Out of focus",
+        "background" => "Background",
+        "autofluorescence" => "Autofluorescence",
+        "channel_order" => "Channel order",
+        "balance" => "Balance",
+        "bleed_through" => "Bleed-through",
+        "read_error" => "Pixels not read",
+        _ => "Check",
+    }
+}
+
+/// The order the drawn rows go in: warnings, notes, passes, later.
+pub fn check_rank(status: ImageCheckStatus) -> u8 {
+    match status {
+        ImageCheckStatus::Warning => 0,
+        ImageCheckStatus::Note => 1,
+        ImageCheckStatus::Passed => 2,
+        ImageCheckStatus::Later => 3,
+    }
+}
+
+/// How many warnings and notes.
+pub fn quality_counts(quality: &ImageQuality) -> (usize, usize) {
+    let count = |s| quality.checks.iter().filter(|c| c.status == s).count();
+    (
+        count(ImageCheckStatus::Warning),
+        count(ImageCheckStatus::Note),
+    )
+}
+
+/// The rail's and the footer's words for Image quality.
+pub fn quality_rail(quality: &ImageQuality) -> String {
+    match quality_counts(quality) {
+        (0, 0) => "No warnings".into(),
+        (w, 0) => n(w, "warning", "warnings"),
+        (0, k) => n(k, "note", "notes"),
+        (w, k) => format!("{}, {}", n(w, "warning", "warnings"), n(k, "note", "notes")),
+    }
+}
+
+pub fn quality_footer(quality: &ImageQuality) -> (bool, String) {
+    match quality_counts(quality).0 {
+        0 => (true, "Ready to continue".into()),
+        w => (
+            false,
+            format!(
+                "{}: look at each, then continue.",
+                n(w, "warning", "warnings")
+            ),
+        ),
+    }
+}
+
+/// A field's place for people: "P05_T · field 4".
+pub fn field_place(imaging: &GuidedImaging, id: &str) -> String {
+    let Some(field) = imaging.fields.iter().find(|f| f.id == id) else {
+        return id.to_string();
+    };
+    let siblings: Vec<&ImageField> = imaging
+        .fields
+        .iter()
+        .filter(|f| f.sample == field.sample && f.role == field.role)
+        .collect();
+    let at = siblings.iter().position(|f| f.id == id).unwrap_or(0) + 1;
+    if siblings.len() > 1 {
+        format!("{} · field {at}", field.sample)
+    } else {
+        field.sample.clone()
+    }
+}
+
+// ---- The rail and the header ------------------------------------------------------
+
+/// Your images' line on the rail.
+pub fn images_rail(imaging: &GuidedImaging, confirmed: bool) -> String {
+    if imaging.fields.is_empty() {
+        if imaging.aside.is_empty() {
+            return format!(
+                "{} found, not read yet",
+                n(imaging.sources.len(), "file", "files")
+            );
+        }
+        return "Nothing readable".into();
+    }
+    if !confirmed {
+        return format!(
+            "{} read · samples to confirm",
+            n(usable(imaging).count(), "field", "fields")
+        );
+    }
+    let groups = sample_groups(imaging);
+    let samples = groups
+        .iter()
+        .filter(|(_, role, _)| *role == ImageRole::Sample)
+        .count();
+    let controls = groups.len() - samples;
+    let channels = usable(imaging)
+        .map(|f| f.channels.len())
+        .max()
+        .unwrap_or_default();
+    let mut line = format!(
+        "{} from {}",
+        n(usable(imaging).count(), "field", "fields"),
+        n(samples, "sample", "samples")
+    );
+    if controls > 0 {
+        line.push_str(&format!(" and {}", n(controls, "control", "controls")));
+    }
+    line.push_str(&format!(", {}", n(channels, "channel", "channels")));
+    line
+}
+
+/// The markers in use: "DAPI, CD31, αSMA".
+pub fn markers(imaging: &GuidedImaging) -> Option<String> {
+    let names: Vec<String> = imaging
+        .channel_map
+        .iter()
+        .filter(|m| m.use_as != ImageChannelUse::NotUsed && !m.marker.trim().is_empty())
+        .map(|m| m.marker.trim().to_string())
+        .collect();
+    (!names.is_empty()).then(|| names.join(", "))
+}
+
+/// The header's facts after the kind.
+pub fn header(imaging: &GuidedImaging) -> String {
+    if imaging.fields.is_empty() {
+        return format!(
+            "{}, not read yet",
+            n(imaging.sources.len(), "file", "files")
+        );
+    }
+    let samples = imaging.samples.rows.len().max(
+        sample_groups(imaging)
+            .iter()
+            .filter(|(_, role, _)| *role == ImageRole::Sample)
+            .count(),
+    );
+    let mut line = format!(
+        "{} · {}",
+        n(samples, "sample", "samples"),
+        n(usable(imaging).count(), "field", "fields")
+    );
+    if let Some(markers) = markers(imaging) {
+        line.push_str(&format!(" · {markers}"));
+    }
+    line
+}
+
+/// The folder chip: "tumour-vessels · 79 files".
+pub fn folder_chip(imaging: &GuidedImaging) -> String {
+    let folder = images_folder(imaging);
+    format!(
+        "{} · {}",
+        file_name(&folder),
+        n(imaging.sources.len(), "file", "files")
+    )
+}

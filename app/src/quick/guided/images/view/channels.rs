@@ -1,0 +1,359 @@
+//! Channels (drawn as `c-page`, `c-nd2`): one row per channel with the
+//! file's name for it, its light, a colour, the marker typed and its use;
+//! the settings read from the files, a range where fields differ and
+//! unknown where a file lacks one; and a small view of a field in the
+//! colours chosen, with Open in a Tab (question 488).
+
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{GuidedStatus, GuidedStepId, ImageChannelUse, ImageField, ImageRole};
+
+use super::super::run::template;
+use super::super::{ChannelRow, usable, words};
+use super::{
+    Act, Actions, COLOURS, Mark, Page, WIDE, bar, cell, cell_text, channel_colour, data_colour,
+    dropdown, mark_line, muted, swatch,
+};
+use crate::look;
+use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
+use crate::quick::guided::view::{column, prose, row, t};
+use crate::quick::view::{field, gp, line, small_button};
+use crate::welcome::widgets::Kind;
+
+/// The draft differs from what the record has.
+pub fn changed(page: &Page) -> bool {
+    let Some(rows) = page.g.channels.as_ref() else {
+        return false;
+    };
+    let map = &page.imaging.channel_map;
+    rows.len() != map.len()
+        || rows.iter().zip(map).any(|(row, m)| {
+            row.marker.get_untracked().trim() != m.marker.trim()
+                || row.use_as != m.use_as
+                || row.colour != m.colour
+        })
+}
+
+fn nuclei_marker(rows: &[ChannelRow]) -> Option<String> {
+    rows.iter()
+        .find(|r| r.use_as == ImageChannelUse::Nuclei)
+        .map(|r| r.marker.get())
+}
+
+pub fn channels_body(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    let mut body = column()
+        .gap(px(look::GAP_8))
+        .child(title("Channels"))
+        .child(prose(words::CHANNELS_EXPLAINED));
+    if let Some(error) = &page.g.error {
+        body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
+    }
+    let Some(rows) = page.g.channels.as_ref() else {
+        return body.child(muted("Your images reads the channels first."));
+    };
+    let Some(template) = template(page.imaging) else {
+        return body.child(muted("Your images reads the channels first."));
+    };
+    body = body.child(match words::same_channels(page.imaging) {
+        Some(_) => mark_line(
+            Mark::Ok,
+            format!(
+                "Every field has these {} in the same order, matched by name and wavelength.",
+                words::n(template.channels.len(), "channel", "channels")
+            ),
+            false,
+        ),
+        None => mark_line(
+            Mark::Warn,
+            "The fields don’t all have the same channels. Continue says which fields need their channels named.",
+            true,
+        ),
+    });
+    let (ok, nuclei) = words::nuclei_line(nuclei_marker(rows).as_deref());
+    body = body.child(mark_line(
+        if ok { Mark::Ok } else { Mark::Warn },
+        nuclei,
+        !ok,
+    ));
+    let left = column()
+        .gap(px(look::GAP_8))
+        .min_w(px(0.0))
+        .flex_shrink(1.0)
+        .child(channel_table(page, a, rows, template))
+        .child(t("Settings read from the files").font_weight(FontWeight::MEDIUM))
+        .child(settings_table(page, rows))
+        .child(muted(words::SETTINGS_NOTE).max_w(px(520.0)));
+    body.child(
+        view()
+            .flex_row()
+            .flex_wrap()
+            .items_start()
+            .gap(px(look::GAP_12 + look::GAP_4))
+            .child(left)
+            .child(mini(page, a, template)),
+    )
+}
+
+/// The small view: a field in the colours chosen, with Open in a Tab.
+fn mini(page: &Page, a: &Actions, field: &ImageField) -> View {
+    let p = gp();
+    let at = page
+        .imaging
+        .fields
+        .iter()
+        .filter(|f| f.sample == field.sample && f.role == field.role)
+        .position(|f| f.id == field.id)
+        .unwrap_or(0)
+        + 1;
+    let (open, id) = (a.open_field.clone(), field.id.clone());
+    column()
+        .gap(px(look::GAP_4))
+        .flex_none()
+        .child((a.picture)(field.id.clone(), 210.0, None))
+        .child(
+            row()
+                .gap(px(look::GAP_4))
+                .child(t(format!("{} · field {at}", field.sample)))
+                .child(line("· projection", p.muted)),
+        )
+        .child(
+            small_button("Open in a Tab", Kind::Plain, true, move || open(id.clone()))
+                .test_id("channels-open-tab"),
+        )
+}
+
+const NUM: f32 = 28.0;
+const NAME: f32 = 120.0;
+const LIGHT: f32 = 120.0;
+const COLOUR: f32 = 64.0;
+const MARKER: f32 = 120.0;
+const USE: f32 = 118.0;
+
+fn channel_table(_page: &Page, a: &Actions, rows: &[ChannelRow], template: &ImageField) -> View {
+    let p = gp();
+    let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let mut b = table_box().child(
+        table_row(true, false)
+            .child(cell(Some(NUM), head("#")))
+            .child(cell(Some(NAME), head("In the files")))
+            .child(cell(Some(LIGHT), head("Light (in / out)")))
+            .child(cell(Some(COLOUR), head("Colour")))
+            .child(cell(Some(MARKER), head("Marker")))
+            .child(cell(Some(USE), head("Use"))),
+    );
+    for (ix, r) in rows.iter().enumerate() {
+        let channel = template.channels.get(ix);
+        let colour = channel_colour(channel, r.colour.as_deref(), ix);
+        let set_colour = a.channel_colour.clone();
+        let mut colours: Vec<(String, bool, Act)> = COLOURS
+            .iter()
+            .map(|(name, hex)| {
+                let set = set_colour.clone();
+                let hex = hex.to_string();
+                let on = r.colour.as_deref() == Some(hex.as_str());
+                (
+                    name.to_string(),
+                    on,
+                    Rc::new(move || set(ix, Some(hex.clone()))) as Act,
+                )
+            })
+            .collect();
+        colours.push((
+            "From the Wavelength".into(),
+            r.colour.is_none(),
+            Rc::new({
+                let set = set_colour.clone();
+                move || set(ix, None)
+            }) as Act,
+        ));
+        let uses: Vec<(String, bool, Act)> = words::USES
+            .iter()
+            .map(|u| {
+                let set = a.channel_use.clone();
+                let u = *u;
+                (
+                    words::use_label(u).to_string(),
+                    u == r.use_as,
+                    Rc::new(move || set(ix, u)) as Act,
+                )
+            })
+            .collect();
+        let off = r.use_as == ImageChannelUse::NotUsed;
+        let colour_face = view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_4))
+            .cursor_pointer()
+            .role(AccessibilityRole::Button)
+            .label(format!("Colour of channel {}", ix + 1))
+            .test_id(&format!("channels-colour-{ix}"))
+            .on_press(move || {
+                use nsh_core::element::desktop::{MenuItem, popup_menu};
+                let menu = colours
+                    .iter()
+                    .map(|(label, on, act)| {
+                        let act = act.clone();
+                        MenuItem::new(label.clone())
+                            .checked(*on)
+                            .on_select(move || act())
+                    })
+                    .collect();
+                drop(popup_menu(menu));
+            })
+            .child(swatch(data_colour(&colour).unwrap_or(p.muted)))
+            .child(crate::icons::icon("chevron.down", look::icon_tick, p.muted));
+        let row_view = table_row(false, ix % 2 == 1)
+            .child(cell(Some(NUM), t((ix + 1).to_string())))
+            .child(cell(
+                Some(NAME),
+                cell_text(channel.map_or_else(
+                    || format!("Channel {}", ix + 1),
+                    |c| words::channel_name(c, ix),
+                )),
+            ))
+            .child(cell(
+                Some(LIGHT),
+                cell_text(channel.map_or_else(|| "unknown".into(), words::light)),
+            ))
+            .child(cell(Some(COLOUR), colour_face))
+            .child(cell(
+                Some(MARKER),
+                field(r.marker, "Name")
+                    .w(px(104.0))
+                    .test_id(&format!("channels-marker-{ix}")),
+            ))
+            .child(cell(
+                Some(USE),
+                dropdown(
+                    words::use_label(r.use_as),
+                    104.0,
+                    &format!("channels-use-{ix}"),
+                    uses,
+                ),
+            ));
+        b = b.child(if off { row_view.opacity(0.6) } else { row_view });
+    }
+    scrolling_table(b, NUM + NAME + LIGHT + COLOUR + MARKER + USE)
+}
+
+/// Each in-use channel's settings across the sample fields, then the
+/// fields' own.
+fn settings_table(page: &Page, rows: &[ChannelRow]) -> View {
+    let p = gp();
+    let fields: Vec<&ImageField> = usable(page.imaging)
+        .filter(|f| f.role == ImageRole::Sample && !f.display_only)
+        .collect();
+    let template = template(page.imaging);
+    let shown: Vec<(usize, &ChannelRow)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.use_as != ImageChannelUse::NotUsed)
+        .collect();
+    const SETTING: f32 = 120.0;
+    const VALUE: f32 = 130.0;
+    let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
+    let mut header =
+        table_row(true, false).child(cell(Some(SETTING), head("From the files".into())));
+    for (ix, r) in &shown {
+        let colour = channel_colour(
+            template.and_then(|t| t.channels.get(*ix)),
+            r.colour.as_deref(),
+            *ix,
+        );
+        let name = r.marker.get();
+        header = header.child(cell(
+            Some(VALUE),
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(swatch(data_colour(&colour).unwrap_or(p.muted)))
+                .child(head(if name.trim().is_empty() {
+                    format!("Channel {}", ix + 1)
+                } else {
+                    name
+                })),
+        ));
+    }
+    let mut b = table_box().child(header);
+    let mut odd = false;
+    for (key, label) in words::CHANNEL_SETTINGS {
+        let mut r = table_row(false, odd).child(cell(Some(SETTING), t(label).text_color(p.muted)));
+        odd = !odd;
+        for (ix, _) in &shown {
+            let values: Vec<&str> = fields
+                .iter()
+                .filter_map(|f| f.channels.get(*ix))
+                .filter_map(|c| c.settings.get(key).map(String::as_str))
+                .collect();
+            r = r.child(cell(Some(VALUE), setting_text(&words::setting(&values))));
+        }
+        b = b.child(r);
+    }
+    for (label, value) in words::field_settings(page.imaging) {
+        b = b.child(
+            table_row(false, odd)
+                .child(cell(Some(SETTING), t(label).text_color(p.muted)))
+                .child(cell(
+                    Some(VALUE * shown.len().max(1) as f32),
+                    setting_text(&value),
+                )),
+        );
+        odd = !odd;
+    }
+    scrolling_table(b, SETTING + VALUE * shown.len().max(1) as f32)
+}
+
+fn setting_text(value: &words::Setting) -> Text {
+    let p = gp();
+    match value {
+        words::Setting::One(v) => cell_text(v.clone()),
+        words::Setting::Differs(v) => cell_text(v.clone()).text_color(p.warn),
+        words::Setting::Unknown => cell_text("unknown").text_color(p.muted).italic(),
+    }
+}
+
+pub fn channels_footer(page: &Page, a: &Actions) -> View {
+    let busy = page.sending() || page.g.running.is_some();
+    let done = matches!(
+        page.status(GuidedStepId::Channels),
+        GuidedStatus::Done | GuidedStatus::Warning
+    );
+    let unnamed = page.g.channels.as_ref().is_some_and(|rows| {
+        rows.iter()
+            .any(|r| r.use_as != ImageChannelUse::NotUsed && r.marker.get().trim().is_empty())
+    });
+    let (kind, message) = if !page.confirmed() {
+        (Mark::Warn, "Confirm Your images first.".to_string())
+    } else if unnamed {
+        (
+            Mark::Warn,
+            "Name every channel in use to continue.".to_string(),
+        )
+    } else {
+        (Mark::Ok, "Ready to continue".to_string())
+    };
+    let (save, open) = (a.save_channels.clone(), a.open.clone());
+    let changed = changed(page);
+    bar(
+        kind,
+        message,
+        vec![
+            small_button(
+                "Continue",
+                Kind::Primary,
+                page.confirmed() && !unnamed && !busy,
+                move || {
+                    if done && !changed {
+                        open(GuidedStepId::Samples);
+                    } else {
+                        save();
+                    }
+                },
+            )
+            .test_id("guided-continue"),
+        ],
+    )
+}

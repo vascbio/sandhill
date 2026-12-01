@@ -1,0 +1,523 @@
+//! The immunofluorescence Guide's words and pages, without a window.
+
+use std::collections::BTreeMap;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    GuidedAnalysis, GuidedImaging, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStep,
+    GuidedStepId, ImageAside, ImageCandidate, ImageChannel, ImageCheck, ImageCheckStatus,
+    ImageField, ImageFinding, ImagePlane, ImageProjection, ImageQuality, ImageRange, ImageRole,
+    ImageSample, ImageSamples,
+};
+
+use super::view::{self as pages, Actions, Page};
+use super::{ImagesGuide, words};
+
+fn channel(name: &str, em: f64, gain: &str) -> ImageChannel {
+    ImageChannel {
+        name: Some(name.into()),
+        dye: None,
+        excitation_nm: Some(em - 60.0),
+        emission_nm: Some(em),
+        colour: None,
+        bit_depth: Some(12),
+        stored_bits: 16,
+        settings: BTreeMap::from([("gain".to_string(), gain.to_string())]),
+    }
+}
+
+fn field(id: &str, sample: &str, role: ImageRole, n: u32, slices: u32, gain: &str) -> ImageField {
+    ImageField {
+        id: id.into(),
+        name: format!("{sample}_field{n:02}"),
+        sample: sample.into(),
+        role,
+        format: "czi".into(),
+        bytes: 90_000_000,
+        width: 1024,
+        height: 1024,
+        slices,
+        time_points: 1,
+        pixel_x_um: Some(0.31),
+        pixel_y_um: Some(0.31),
+        z_step_um: Some(1.0),
+        stage_x_um: None,
+        stage_y_um: None,
+        channels: vec![
+            channel("DAPI", 461.0, "640 V"),
+            channel("AF488", 520.0, gain),
+            channel("AF647", 670.0, "680 V"),
+        ],
+        planes: (0..3)
+            .map(|c| ImagePlane {
+                file: format!("data/{sample}_field{n:02}.czi"),
+                series: 0,
+                channel: c,
+                reader_version: "czifile".into(),
+                sha256: "0".repeat(64),
+                modified: None,
+            })
+            .collect(),
+        serial_settings: BTreeMap::from([("microscope".to_string(), "Zeiss LSM 980".to_string())]),
+        display_only: false,
+        thumbnail: false,
+        warnings: Vec::new(),
+        exclusion: None,
+        sharpest: slices / 2,
+        sum_first: 0,
+        sum_count: 8.min(slices),
+        ranges: vec![
+            ImageRange {
+                low: 0.0,
+                high: 4095.0
+            };
+            3
+        ],
+    }
+}
+
+/// Four people's tumour and normal tissue, two fields each, and a
+/// no-primary control; one file set aside.
+fn imaging() -> GuidedImaging {
+    let mut fields = Vec::new();
+    let mut id = 0;
+    for person in ["P01", "P02"] {
+        for (tissue, gain) in [("N", "640 V"), ("T", "700 V")] {
+            for n in 1..=2 {
+                id += 1;
+                let slices = if tissue == "T" { 12 } else { 8 };
+                fields.push(field(
+                    &format!("f{id}"),
+                    &format!("{person}_{tissue}"),
+                    ImageRole::Sample,
+                    n,
+                    slices,
+                    gain,
+                ));
+            }
+        }
+    }
+    fields.push(field(
+        "f9",
+        "NoPrimary_T",
+        ImageRole::NoPrimary,
+        1,
+        10,
+        "700 V",
+    ));
+    let sources = fields
+        .iter()
+        .map(|f| ImageCandidate {
+            source: format!("/Volumes/Imaging/tumour-vessels/{}.czi", f.name),
+            relative: format!("{}.czi", f.name),
+            format: "czi".into(),
+            bytes: f.bytes,
+        })
+        .chain(std::iter::once(ImageCandidate {
+            source: "/Volumes/Imaging/tumour-vessels/P03_T_merged.jpg".into(),
+            relative: "P03_T_merged.jpg".into(),
+            format: "jpeg".into(),
+            bytes: 1_000_000,
+        }))
+        .collect();
+    GuidedImaging {
+        revision: 3,
+        sources,
+        fields,
+        aside: vec![ImageAside {
+            file: "data/P03_T_merged.jpg".into(),
+            field: None,
+            reason: "A picture saved for display (8-bit colour, JPEG)".into(),
+            export: None,
+        }],
+        ..GuidedImaging::default()
+    }
+}
+
+fn analysis(imaging: &GuidedImaging, confirmed: bool) -> GuidedAnalysis {
+    let mut steps: Vec<GuidedStep> = GuidedKind::Immunofluorescence
+        .steps()
+        .iter()
+        .copied()
+        .map(GuidedStep::new)
+        .collect();
+    if confirmed {
+        steps[0].status = GuidedStatus::Done;
+    }
+    GuidedAnalysis {
+        version: 1,
+        kind: GuidedKind::Immunofluorescence,
+        language: GuidedLanguage::R,
+        name: "tumour-vessels".into(),
+        inputs: Vec::new(),
+        reads: None,
+        imaging: Some(Box::new(imaging.clone())),
+        geo_symbol_package: None,
+        steps,
+        report_file: None,
+        report_sha256: None,
+    }
+}
+
+#[test]
+fn your_images_reads_as_drawn() {
+    let i = imaging();
+    assert_eq!(
+        words::read_line(&i),
+        "10 files found in /Volumes/Imaging/tumour-vessels and below it: 9 fields read, all Zeiss .czi from one LSM 980."
+    );
+    assert_eq!(
+        words::summary(&i),
+        "9 fields from 4 samples and 1 control · 3 channels · 1024 × 1024 at 0.31 µm per pixel · 8 to 12 slices · 12-bit · 811 MB; 1 file set aside"
+    );
+    assert_eq!(
+        words::guesses(&i),
+        "The samples and controls are guesses from the names (P01_N_field01.czi gives P01_N). Check them, then Confirm the Samples."
+    );
+    assert_eq!(
+        words::confirmed(&i),
+        "Samples confirmed: 4 samples and 1 no-primary control."
+    );
+    assert_eq!(
+        words::found_by_name(&i),
+        "10 files found in /Volumes/Imaging/tumour-vessels and below it, by their names: 9 Zeiss .czi and 1 JPEG, 811 MB."
+    );
+    assert_eq!(
+        words::images_rail(&i, false),
+        "9 fields read · samples to confirm"
+    );
+    assert_eq!(
+        words::images_rail(&i, true),
+        "9 fields from 4 samples and 1 control, 3 channels"
+    );
+    assert_eq!(words::folder_chip(&i), "tumour-vessels · 10 files");
+    let groups = super::sample_groups(&i);
+    let first: Vec<&ImageField> = groups[0].2.clone();
+    assert_eq!(words::files_cell(&first), "P01_N_field01 and 02.czi");
+    assert_eq!(groups.last().unwrap().0, "NoPrimary_T");
+}
+
+#[test]
+fn the_files_cell_names_a_range_or_a_file_s_series() {
+    let mut i = imaging();
+    let three: Vec<ImageField> = (1..=6)
+        .map(|n| field(&format!("x{n}"), "P01_T", ImageRole::Sample, n, 1, "700 V"))
+        .collect();
+    let refs: Vec<&ImageField> = three.iter().collect();
+    assert_eq!(words::files_cell(&refs), "P01_T_field01 to 06.czi");
+    for (n, f) in i.fields.iter_mut().enumerate() {
+        for p in &mut f.planes {
+            p.file = "data/donor1.lif".into();
+            p.series = n as u32;
+        }
+    }
+    let refs: Vec<&ImageField> = i.fields.iter().take(6).collect();
+    assert_eq!(words::files_cell(&refs), "donor1.lif: series 1 to 6");
+}
+
+#[test]
+fn z_stacks_say_what_is_summed_and_warn_when_thick() {
+    let i = imaging();
+    let stacks = words::stacks(&i).unwrap();
+    assert_eq!(stacks.slices, "8 to 12");
+    let (text, warning) = words::stacks_text(&stacks, ImageProjection::Projection);
+    assert_eq!(
+        text,
+        "8 to 12 slices, 1.0 µm apart. Cells and areas are found on each stack’s maximum projection; brightness is measured on the sum of the 8 slices around each stack’s sharpest, so every stack adds up alike."
+    );
+    assert_eq!(
+        warning.as_deref(),
+        Some(
+            "4 stacks are thicker than 10 µm: projecting merges cells lying at different depths and makes vessels look bigger."
+        )
+    );
+    let (_, none) = words::stacks_text(&stacks, ImageProjection::Sharpest);
+    assert!(none.is_none());
+}
+
+#[test]
+fn channel_settings_show_ranges_and_unknowns() {
+    assert_eq!(
+        words::setting(&["640 V", "700 V", "640 V"]),
+        words::Setting::Differs("640 to 700 V".into())
+    );
+    assert_eq!(
+        words::setting(&["680 V"]),
+        words::Setting::One("680 V".into())
+    );
+    assert_eq!(words::setting(&[]), words::Setting::Unknown);
+    let rows = words::field_settings(&imaging());
+    assert_eq!(rows[1].0, "Pixel size");
+    assert_eq!(
+        rows[1].1,
+        words::Setting::One("0.31 µm; z-step 1.0 µm".into())
+    );
+    assert_eq!(
+        rows[2].1,
+        words::Setting::One("12-bit, stored in 16 bits (the top step is 4,095)".into())
+    );
+    let uses = words::suggested_uses(&imaging().fields[0].channels);
+    assert_eq!(uses[0], sandhill_proto::ImageChannelUse::Nuclei);
+    assert_eq!(uses[1], sandhill_proto::ImageChannelUse::Marker);
+}
+
+#[test]
+fn samples_and_quality_read_as_drawn() {
+    let rows: Vec<(String, BTreeMap<String, String>)> = ["P01_N", "P01_T", "P02_N", "P02_T"]
+        .iter()
+        .map(|s| {
+            let (person, tissue) = s.split_once('_').unwrap();
+            (
+                s.to_string(),
+                BTreeMap::from([
+                    ("tissue".to_string(), tissue.to_string()),
+                    ("patient".to_string(), person.to_string()),
+                ]),
+            )
+        })
+        .collect();
+    assert_eq!(
+        words::samples_summary(
+            &rows,
+            Some("tissue"),
+            Some("patient"),
+            Some(sandhill_proto::ImageSampleUnit::Person)
+        ),
+        "4 samples · 2 tissues (N 2, T 2) · 2 people, paired"
+    );
+    let quality = quality();
+    assert_eq!(words::quality_rail(&quality), "2 warnings, 1 note");
+    assert_eq!(
+        words::quality_footer(&quality),
+        (
+            false,
+            "2 warnings: look at each, then continue.".to_string()
+        )
+    );
+    assert_eq!(words::field_place(&imaging(), "f2"), "P01_N · field 2");
+}
+
+fn quality() -> ImageQuality {
+    let check = |id: &str, status, text: &str| ImageCheck {
+        id: id.into(),
+        status,
+        text: text.into(),
+        fields: vec!["f4".into()],
+        findings: vec![ImageFinding {
+            field: "f4".into(),
+            channel: Some(1),
+            value: Some(-2.91),
+            limit: Some(-2.4),
+            example_field: Some("f3".into()),
+            points: vec![[100, 120]],
+        }],
+    };
+    ImageQuality {
+        fields_checked: 9,
+        checks: vec![
+            check(
+                "background",
+                ImageCheckStatus::Passed,
+                "Close between the groups.",
+            ),
+            check(
+                "focus",
+                ImageCheckStatus::Warning,
+                "P01_T field 2 is blurred.",
+            ),
+            check("saturation", ImageCheckStatus::Warning, "CD31 in 1 field."),
+            check(
+                "autofluorescence",
+                ImageCheckStatus::Note,
+                "2.4% shine in every channel.",
+            ),
+            check(
+                "bleed_through",
+                ImageCheckStatus::Later,
+                "Checked in Check the cells.",
+            ),
+        ],
+        settings_by_group: Vec::new(),
+        needs_settings_confirmation: false,
+        suggest_exclude_autofluorescence: true,
+    }
+}
+
+// ---- Pages, drawn without a window ------------------------------------------------
+
+// The engine draws on its own thread: the state goes through a lock, and
+// the drawings take turns.
+static STATE: std::sync::Mutex<Option<(GuidedImaging, GuidedAnalysis, GuidedStepId)>> =
+    std::sync::Mutex::new(None);
+static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[component]
+fn Shown() -> impl IntoElement {
+    let (imaging, analysis, step) = STATE.lock().unwrap().clone().unwrap();
+    let mut g = ImagesGuide {
+        imaging: Some(imaging.clone()),
+        ..ImagesGuide::default()
+    };
+    g.draft = Some(super::run::tests_draft(&imaging));
+    g.channels = super::run::tests_channels(&imaging);
+    g.samples = super::run::tests_samples(&imaging);
+    let a = Actions::none();
+    let page = Page {
+        analysis: &analysis,
+        imaging: &imaging,
+        g: &g,
+        device: "This Mac",
+        server: false,
+        now_ms: 0,
+    };
+    let (body, footer) = match step {
+        GuidedStepId::Channels => (
+            pages::channels_body(&page, &a),
+            pages::channels_footer(&page, &a),
+        ),
+        GuidedStepId::Samples => (
+            pages::samples_body(&page, &a),
+            pages::samples_footer(&page, &a),
+        ),
+        GuidedStepId::ImageQuality => (
+            pages::quality_body(&page, &a),
+            pages::quality_footer(&page, &a),
+        ),
+        _ => (
+            pages::images_body(&page, &a),
+            pages::images_footer(&page, &a),
+        ),
+    };
+    view()
+        .child(scroll().h(px(900.0)).child(body))
+        .child(footer)
+}
+
+fn draw(imaging: GuidedImaging, analysis: GuidedAnalysis, step: GuidedStepId) -> Vec<String> {
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *STATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((imaging, analysis, step));
+    let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
+    config.environment.os = nsh_core::platform::Os::MacOs;
+    config.viewport = nsh_core::geometry::size(px(1100.), px(1000.));
+    let mut app = nsh_testing::Headless::start(config).unwrap();
+    app.wait_for_within("id:guided-footer", std::time::Duration::from_secs(5))
+        .unwrap();
+    app.screen()
+        .texts()
+        .into_iter()
+        .map(str::to_string)
+        .collect()
+}
+
+#[test]
+fn your_images_asks_to_confirm_the_guesses_then_goes_on() {
+    let i = imaging();
+    let texts = draw(i.clone(), analysis(&i, false), GuidedStepId::Images);
+    for want in [
+        "Your images",
+        "Set aside",
+        "Confirm the samples to continue.",
+        "Confirm the Samples",
+        "How the fields were chosen",
+        "Z-stacks",
+        "Display copies",
+        "Guess",
+        "No-primary control",
+        "P01_N_field01 and 02.czi",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    let texts = draw(i.clone(), analysis(&i, true), GuidedStepId::Images);
+    assert!(texts.iter().any(|t| t == "Ready to continue"));
+    assert!(!texts.iter().any(|t| t == "Guess"));
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "Samples confirmed: 4 samples and 1 no-primary control.")
+    );
+}
+
+#[test]
+fn channels_list_each_channel_and_the_settings_read() {
+    let i = imaging();
+    let texts = draw(i.clone(), analysis(&i, true), GuidedStepId::Channels);
+    for want in [
+        "Channels",
+        "In the files",
+        "Light (in / out)",
+        "401 / 461 nm",
+        "Settings read from the files",
+        "640 to 700 V",
+        "Open in a Tab",
+        "DAPI is the nuclei channel: Find the cells will use it.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn image_quality_lists_each_check_and_its_actions() {
+    let mut i = imaging();
+    i.quality = Some(quality());
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut().take(3) {
+        s.status = GuidedStatus::Done;
+    }
+    let texts = draw(i, a, GuidedStepId::ImageQuality);
+    for want in [
+        "Image quality",
+        "fields checked",
+        "Out of focus",
+        "Show Beside the Sharpest",
+        "Leave Out a Field…",
+        "Show Examples",
+        "Bleed-through",
+        "2 warnings: look at each, then continue.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn your_samples_asks_what_one_sample_is() {
+    let mut i = imaging();
+    i.samples = ImageSamples {
+        unit: None,
+        group_factor: None,
+        batch_factor: None,
+        rows: ["P01_N", "P01_T", "P02_N", "P02_T"]
+            .iter()
+            .map(|s| {
+                let (id, group) = s.split_once('_').unwrap();
+                ImageSample {
+                    sample: s.to_string(),
+                    fields: 2,
+                    usable_fields: 2,
+                    keep: true,
+                    factors: BTreeMap::from([
+                        ("group".to_string(), group.to_string()),
+                        ("sample_id".to_string(), id.to_string()),
+                    ]),
+                }
+            })
+            .collect(),
+        checks: Vec::new(),
+        table: None,
+    };
+    let mut a = analysis(&i, true);
+    a.steps[1].status = GuidedStatus::Done;
+    let texts = draw(i, a, GuidedStepId::Samples);
+    for want in [
+        "What one sample is:",
+        "A person",
+        "Say what one sample is to continue.",
+        "Controls",
+        "Use as Pairs",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}

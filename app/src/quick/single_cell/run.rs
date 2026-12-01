@@ -61,6 +61,12 @@ impl Workbench {
                 if reads {
                     self.reads_open();
                 }
+                if let Some(analysis) = self
+                    .guided_analysis()
+                    .filter(crate::quick::guided::images::is_images)
+                {
+                    self.images_open(&analysis);
+                }
                 self.sc_fill_names();
                 if python {
                     self.py_check_references(None);

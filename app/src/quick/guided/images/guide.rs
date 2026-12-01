@@ -1,0 +1,296 @@
+//! The immunofluorescence steps inside the Guide's frame
+//! (`quick::guided::view`): the rail's rows (steps 5 to 10 faint names,
+//! never opened; question 476), each step's page and footer, and the
+//! buttons' actions on the workbench.
+
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_link::LOCAL;
+use sandhill_proto::{GuidedStatus, GuidedStep, GuidedStepId, ImageChannelUse, ImageSampleUnit};
+
+use super::view::{self as pages, Actions, Page};
+use super::{Detail, LATER, words};
+use crate::look;
+use crate::quick::guided::view::Shown;
+use crate::quick::view::{gp, line};
+use crate::workbench::{Workbench, now_ms};
+
+/// Runs `f` with the page values for this drawing.
+pub fn with_page<R>(s: &Shown, f: impl FnOnce(&Page) -> R) -> Option<R> {
+    let imaging = s.analysis.imaging.as_deref()?;
+    let g = s.wb.guide.images.get();
+    let device = crate::welcome::host_label(&s.wb.host);
+    let page = Page {
+        analysis: &s.analysis,
+        imaging,
+        g: &g,
+        device: &device,
+        server: s.wb.host != LOCAL,
+        now_ms: now_ms(),
+    };
+    Some(f(&page))
+}
+
+/// A step's line on the rail, and how its mark shows.
+pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)> {
+    with_page(s, |page| {
+        let imaging = page.imaging;
+        if step.status == GuidedStatus::OutOfDate {
+            return (step.status, "Out of date: continue it again".into());
+        }
+        let done = crate::quick::guided::finished(step.status);
+        match step.id {
+            GuidedStepId::Images => (step.status, pages::images_rail(page)),
+            GuidedStepId::Channels if done => (
+                step.status,
+                words::markers(imaging).unwrap_or_else(|| words::CHANNELS_PURPOSE.into()),
+            ),
+            GuidedStepId::Channels => (step.status, words::CHANNELS_PURPOSE.into()),
+            GuidedStepId::Samples if done => {
+                let s = &imaging.samples;
+                let rows: Vec<_> = s
+                    .rows
+                    .iter()
+                    .filter(|r| r.keep)
+                    .map(|r| (r.sample.clone(), r.factors.clone()))
+                    .collect();
+                let mut summary = words::samples_summary(
+                    &rows,
+                    s.group_factor.as_deref(),
+                    s.batch_factor.as_deref(),
+                    s.unit,
+                );
+                if let Some(end) = summary.find(" (") {
+                    let rest = summary[end..]
+                        .find(')')
+                        .map(|close| summary[end + close + 1..].to_string())
+                        .unwrap_or_default();
+                    summary.truncate(end);
+                    summary.push_str(&rest);
+                }
+                (step.status, summary)
+            }
+            GuidedStepId::Samples => (step.status, words::SAMPLES_PURPOSE.into()),
+            GuidedStepId::ImageQuality => match &imaging.quality {
+                Some(q) => {
+                    let (warnings, _) = words::quality_counts(q);
+                    (
+                        if warnings > 0 {
+                            GuidedStatus::Warning
+                        } else {
+                            step.status
+                        },
+                        words::quality_rail(q),
+                    )
+                }
+                None => (step.status, words::QUALITY_PURPOSE.into()),
+            },
+            _ => (step.status, String::new()),
+        }
+    })
+}
+
+/// A later phase's step: its number and name, faint, never opened.
+pub fn later_row(ix: usize, id: GuidedStepId) -> View {
+    let p = gp();
+    let faint = p.faint;
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .p(px(look::GAP_6))
+        .min_h(move || px(look::row()))
+        .test_id(&format!("guided-step-{}", ix + 1))
+        .tooltip(look::tip(
+            "Comes in a later version of the immunofluorescence Guide.",
+        ))
+        .child(
+            view().w(move || px(look::icon())).items_center().child(
+                view()
+                    .size(move || px(look::icon_small()))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(faint),
+            ),
+        )
+        .child(line(format!("{} {}", ix + 1, id.label()), p.muted).number_of_lines(1))
+}
+
+pub fn is_later(id: GuidedStepId) -> bool {
+    LATER.contains(&id)
+}
+
+/// The open step's page.
+pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
+    let a = actions(&s.wb);
+    with_page(s, |page| match step.id {
+        GuidedStepId::Images => pages::images_body(page, &a),
+        GuidedStepId::Channels => pages::channels_body(page, &a),
+        GuidedStepId::Samples => pages::samples_body(page, &a),
+        GuidedStepId::ImageQuality => pages::quality_body(page, &a),
+        _ => view(),
+    })
+}
+
+/// The open step's footer.
+pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
+    let a = actions(&s.wb);
+    with_page(s, |page| match step.id {
+        GuidedStepId::Images => pages::images_footer(page, &a),
+        GuidedStepId::Channels => pages::channels_footer(page, &a),
+        GuidedStepId::Samples => pages::samples_footer(page, &a),
+        GuidedStepId::ImageQuality => pages::quality_footer(page, &a),
+        _ => view(),
+    })
+}
+
+/// The pages' buttons, on this workbench.
+pub fn actions(wb: &Workbench) -> Actions {
+    let w = |f: fn(&Workbench)| -> pages::Act {
+        let wb = wb.clone();
+        Rc::new(move || f(&wb))
+    };
+    let wb1 = wb.clone();
+    let wb2 = wb.clone();
+    let wb3 = wb.clone();
+    let wb4 = wb.clone();
+    let wb5 = wb.clone();
+    let wb6 = wb.clone();
+    let wb7 = wb.clone();
+    let wb8 = wb.clone();
+    let wb9 = wb.clone();
+    let wb10 = wb.clone();
+    let wb11 = wb.clone();
+    let wb12 = wb.clone();
+    let wb13 = wb.clone();
+    let wb14 = wb.clone();
+    let wb15 = wb.clone();
+    let wb16 = wb.clone();
+    let wb17 = wb.clone();
+    let wb18 = wb.clone();
+    let wb19 = wb.clone();
+    let wb20 = wb.clone();
+    let wb21 = wb.clone();
+    let wb22 = wb.clone();
+    let wb23 = wb.clone();
+    let wb24 = wb.clone();
+    let wb25 = wb.clone();
+    Actions {
+        make: w(Workbench::images_make),
+        read: w(Workbench::images_read),
+        check: w(Workbench::images_check),
+        stop_ask: Rc::new(move |on| {
+            wb1.guide.images.update(|g| {
+                if let Some(r) = g.running.as_mut() {
+                    r.stop_asked = on;
+                }
+            })
+        }),
+        stop: w(Workbench::images_stop),
+        show_log: w(Workbench::images_show_log),
+        retry_review: Rc::new(move || {
+            wb2.guide.images.update(|g| g.failed = None);
+            wb2.images_plan(false);
+        }),
+        review_command: Rc::new(move || {
+            wb3.guide
+                .images
+                .update(|g| g.show_command = !g.show_command)
+        }),
+        review_all: Rc::new(move || wb4.guide.images.update(|g| g.show_all = !g.show_all)),
+        allow: Rc::new(move |on| wb5.guide.images.update(|g| g.allow_node = on)),
+        confirm: Rc::new(move |then| wb6.images_confirm(then)),
+        open: Rc::new(move |id| wb7.guided_open(id)),
+        choice: Rc::new(move |choice| wb8.images_edit(|d| d.field_choice = choice)),
+        projection: Rc::new(move |projection| wb9.images_edit(|d| d.projection = projection)),
+        each_field: Rc::new(move |on| {
+            wb10.guide.images.update(|g| {
+                if let Some(d) = g.draft.as_mut() {
+                    d.each_field = on;
+                }
+            })
+        }),
+        role: Rc::new(move |ix, role| {
+            wb11.guide.images.with_untracked(|g| {
+                if let Some(row) = g.draft.as_ref().and_then(|d| d.rows.get(ix)) {
+                    row.role_now.set(role);
+                }
+            });
+            // Saved at once once the samples are confirmed.
+            wb11.images_edit(|_| {});
+        }),
+        use_sample: Rc::new(move |ix, on| wb12.images_use_sample(ix, on)),
+        delete_ask: Rc::new(move |on| wb13.guide.images.update(|g| g.delete_asked = on)),
+        delete: w(Workbench::images_delete_displays),
+        open_field: Rc::new(move |field| wb14.images_open_field(field)),
+        picture: {
+            let wb = wb15;
+            Rc::new(move |field, width, crop| wb.images_picture(field, width, crop))
+        },
+        channel_use: Rc::new(move |ix, use_as: ImageChannelUse| {
+            wb16.images_edit_channel(ix, |row| row.use_as = use_as)
+        }),
+        channel_colour: Rc::new(move |ix, colour| {
+            wb17.images_edit_channel(ix, |row| row.colour = colour)
+        }),
+        save_channels: w(Workbench::images_save_channels),
+        unit: Rc::new(move |unit: ImageSampleUnit| {
+            wb18.images_edit_samples(|d| d.unit = Some(unit))
+        }),
+        keep: Rc::new(move |ix, on| {
+            wb19.images_edit_samples(|d| {
+                if let Some(row) = d.rows.get_mut(ix) {
+                    row.1 = on;
+                }
+            })
+        }),
+        add_factor: w(Workbench::images_add_factor),
+        group: Rc::new(move |ix| {
+            wb20.images_edit_samples(|d| {
+                d.group = ix;
+                if d.pairs == ix {
+                    d.pairs = None;
+                }
+            })
+        }),
+        pairs: Rc::new(move |ix| {
+            wb21.images_edit_samples(|d| {
+                d.pairs = ix;
+                if d.group == ix {
+                    d.group = None;
+                }
+            })
+        }),
+        choose_sheet: w(Workbench::images_choose_sheet),
+        open_table: Rc::new(move || {
+            wb22.open_file(sandhill_proto::IMAGE_SAMPLES.to_string());
+        }),
+        save_samples: w(Workbench::images_save_samples),
+        detail: Rc::new(move |detail: Option<Detail>| {
+            wb23.guide.images.update(|g| g.detail = detail)
+        }),
+        leave_out_ask: Rc::new(move |field| wb24.images_ask_leave_out(field)),
+        leave_out: {
+            let wb = wb25.clone();
+            Rc::new(move |field, reason| {
+                let reason = reason.trim().to_string();
+                let reason = if reason.is_empty() {
+                    "Left out in Image quality.".to_string()
+                } else {
+                    reason
+                };
+                wb.images_exclusion(field, Some(reason));
+            })
+        },
+        leave_out_cancel: {
+            let wb = wb25.clone();
+            Rc::new(move || wb.guide.images.update(|g| g.leave_out = None))
+        },
+        restore: {
+            let wb = wb25.clone();
+            Rc::new(move |field| wb.images_exclusion(field, None))
+        },
+        quality: Rc::new(move |confirmed, exclude| wb25.images_save_quality(confirmed, exclude)),
+    }
+}

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{PageUrl, ReadsToolsReview};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImagingReview {
     #[serde(flatten)]
     pub tools: ReadsToolsReview,
@@ -15,7 +15,7 @@ pub struct ImagingReview {
     pub scheduler: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImagingMeasurement {
     pub download_bytes: u64,
     pub installed_bytes: u64,

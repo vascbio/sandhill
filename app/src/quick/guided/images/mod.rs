@@ -1,0 +1,228 @@
+//! The immunofluorescence Guide's phase 1, "Images in and checked"
+//! (Juanjose, 2026-12-01, questions 476 and 480 to 494;
+//! `docs/design/immunostaining-plan.md`, sections 2, 3, 7 and 8; drawn in
+//! `docs/design/ui/immunofluorescence/screens-page.html`): Your images,
+//! Channels, Your samples and Image quality, worked by the background
+//! program on the device that holds the images (`docs/protocol.md`,
+//! Immunofluorescence images). Steps 5 to 10 are names on the rail until
+//! their phases are built.
+//!
+//! - `words`: every line, made from the record's numbers;
+//! - `review`: sandhill-imaging's review before it is made, shown in Your
+//!   images and in a microscope file's tab;
+//! - `view`: the four steps' pages and footers, drawn from plain values;
+//! - `run`: the workbench's side: reading the record, the review, the
+//!   jobs (make, read, check), and every save with the latest revision.
+
+pub(crate) mod guide;
+pub(crate) mod review;
+pub(crate) mod run;
+pub(crate) mod view;
+pub(crate) mod view_hook;
+pub(crate) mod words;
+
+#[cfg(test)]
+mod tests;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    FieldChoice, GuidedAnalysis, GuidedImaging, GuidedKind, GuidedStepId, ImageChannelUse,
+    ImageField, ImageProjection, ImageRole, ImageSampleUnit, ImagingReview, SystemStats,
+};
+
+/// The later phases' steps: names only on the rail (the drawings' faint
+/// rows), never opened.
+pub const LATER: [GuidedStepId; 6] = [
+    GuidedStepId::FindCells,
+    GuidedStepId::CheckCells,
+    GuidedStepId::PositiveCells,
+    GuidedStepId::PositiveAreas,
+    GuidedStepId::CompareGroups,
+    GuidedStepId::Report,
+];
+
+pub fn is_images(analysis: &GuidedAnalysis) -> bool {
+    analysis.kind == GuidedKind::Immunofluorescence
+}
+
+/// A step built in phase 1 (the others are names on the rail).
+pub fn built(id: GuidedStepId) -> bool {
+    !LATER.contains(&id)
+}
+
+/// Which background job runs for this analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Work {
+    /// Making or repairing sandhill-imaging.
+    Tools,
+    /// Reading the files (Your images).
+    Read,
+    /// Checking every field (Image quality).
+    Quality,
+}
+
+impl Work {
+    /// The daemon's job titles (`crates/daemon/src/quick/images/mod.rs`).
+    pub fn title(self) -> &'static str {
+        match self {
+            Work::Tools => "Make or repair sandhill-imaging",
+            Work::Read => "Read microscope images",
+            Work::Quality => "Check microscope images",
+        }
+    }
+
+    pub fn from_title(title: &str) -> Option<Work> {
+        [Work::Tools, Work::Read, Work::Quality]
+            .into_iter()
+            .find(|w| w.title() == title)
+    }
+}
+
+/// A job followed in the Guide.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Running {
+    pub work: Work,
+    pub job: crate::welcome::install_job::Job,
+    /// When it started, in milliseconds since the epoch.
+    pub started_ms: i64,
+    /// Stop asks in the footer's row.
+    pub stop_asked: bool,
+}
+
+/// One sample's row in Your images: its fields, the name they go by, and
+/// its role.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SampleRow {
+    /// The name the record has for these fields now.
+    pub was: String,
+    pub role: ImageRole,
+    /// The fields in this row, in the record's order.
+    pub fields: Vec<String>,
+    pub name: Signal<String>,
+    pub role_now: Signal<ImageRole>,
+}
+
+/// Your images' choices before they are saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImagesDraft {
+    pub rows: Vec<SampleRow>,
+    pub field_choice: FieldChoice,
+    pub projection: ImageProjection,
+    /// The pixel size typed in, when the files carry none.
+    pub pixel: Signal<String>,
+    /// The table shows each field rather than each sample.
+    pub each_field: bool,
+}
+
+/// One channel's row in Channels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChannelRow {
+    pub marker: Signal<String>,
+    pub use_as: ImageChannelUse,
+    pub colour: Option<String>,
+}
+
+/// Your samples' choices before they are saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SamplesDraft {
+    pub unit: Option<ImageSampleUnit>,
+    /// The factors' names, in their columns' order.
+    pub factors: Vec<Signal<String>>,
+    /// Each sample: its name, kept, and a value per factor column.
+    pub rows: Vec<(String, bool, Vec<Signal<String>>)>,
+    pub group: Option<usize>,
+    pub pairs: Option<usize>,
+    pub from_sheet: Option<String>,
+}
+
+/// What Image quality shows under its rows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Detail {
+    Settings,
+    Focus,
+    Autofluorescence,
+}
+
+/// One window's immunofluorescence Guide (`Guide::images`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImagesGuide {
+    /// The analysis these are about.
+    pub project: Option<String>,
+    /// The latest record's imaging part: from `guided_read`, or a save's
+    /// answer.
+    pub imaging: Option<GuidedImaging>,
+    /// sandhill-imaging's review on the analysis's device.
+    pub review: Option<Result<ImagingReview, String>>,
+    pub reviewing: bool,
+    pub show_command: bool,
+    pub show_all: bool,
+    /// "I'm allowed to run this here", on a cluster's login node.
+    pub allow_node: bool,
+    /// The device's processor, graphics chip and free space.
+    pub stats: Option<SystemStats>,
+    pub running: Option<Running>,
+    /// A job that ended badly: its title and the end of its log.
+    pub failed: Option<(Work, String)>,
+    pub sending: bool,
+    pub error: Option<String>,
+    pub draft: Option<ImagesDraft>,
+    pub channels: Option<Vec<ChannelRow>>,
+    pub samples: Option<SamplesDraft>,
+    /// Bytes in the display copies, once asked.
+    pub display_bytes: Option<u64>,
+    pub delete_asked: bool,
+    /// Image quality's detail under its rows.
+    pub detail: Option<Detail>,
+    /// Leave Out a Field…, asked in its row: the field and the reason.
+    pub leave_out: Option<(String, Signal<String>)>,
+    /// Image quality's switches before they are saved.
+    pub settings_confirmed: Option<bool>,
+    pub exclude_autofluorescence: Option<bool>,
+}
+
+impl ImagesGuide {
+    pub fn imaging(&self) -> Option<&GuidedImaging> {
+        self.imaging.as_ref()
+    }
+
+    pub fn running(&self, work: Work) -> bool {
+        self.running.as_ref().is_some_and(|r| r.work == work)
+    }
+
+    pub fn ready_tools(&self) -> bool {
+        matches!(&self.review, Some(Ok(r)) if r.tools.plan.state == sandhill_proto::ReadsToolsState::Ready)
+    }
+}
+
+/// The fields that count: read, not set aside, not left out.
+pub fn usable(imaging: &GuidedImaging) -> impl Iterator<Item = &ImageField> {
+    imaging.fields.iter().filter(|f| f.exclusion.is_none())
+}
+
+/// The sample rows of Your images: the record's fields grouped by sample,
+/// samples first, then controls, each in the record's order.
+pub fn sample_groups(imaging: &GuidedImaging) -> Vec<(String, ImageRole, Vec<&ImageField>)> {
+    let mut groups: Vec<(String, ImageRole, Vec<&ImageField>)> = Vec::new();
+    for field in &imaging.fields {
+        match groups
+            .iter_mut()
+            .find(|(s, r, _)| *s == field.sample && *r == field.role)
+        {
+            Some((_, _, fields)) => fields.push(field),
+            None => groups.push((field.sample.clone(), field.role, vec![field])),
+        }
+    }
+    groups.sort_by_key(|(_, role, _)| *role != ImageRole::Sample);
+    groups
+}
+
+/// The Guide header's chips: the images folder (not one per file), and
+/// fields.tsv once it is written (question 478: never an image).
+pub fn header_chips(analysis: &GuidedAnalysis) -> Option<Vec<(&'static str, String)>> {
+    let imaging = analysis.imaging.as_deref()?;
+    let mut chips = vec![("folder", words::folder_chip(imaging))];
+    if let Some(table) = &imaging.table {
+        chips.push(("table", words::file_name(&table.file).to_string()));
+    }
+    Some(chips)
+}

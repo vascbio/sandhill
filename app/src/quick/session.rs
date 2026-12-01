@@ -332,9 +332,15 @@ impl Workbench {
         }
         // A guided analysis's record says whether it runs in R or Python:
         // read for the first time, its kernel starts once it is.
-        let atac = self
-            .guided_analysis()
-            .is_some_and(|analysis| analysis.kind == sandhill_proto::GuidedKind::BulkAtacseq);
+        // ATAC-seq and immunofluorescence images start no R in phase 1:
+        // their steps run on the daemon.
+        let atac = self.guided_analysis().is_some_and(|analysis| {
+            matches!(
+                analysis.kind,
+                sandhill_proto::GuidedKind::BulkAtacseq
+                    | sandhill_proto::GuidedKind::Immunofluorescence
+            )
+        });
         let python = self
             .with_quick_untracked(|q| {
                 q.analysis
@@ -375,9 +381,13 @@ impl Workbench {
             });
             // A guided analysis's record, and where its linked inputs are.
             if let Some(analysis) = analysis {
-                let atac = analysis
-                    .as_ref()
-                    .is_ok_and(|record| record.kind == sandhill_proto::GuidedKind::BulkAtacseq);
+                let atac = analysis.as_ref().is_ok_and(|record| {
+                    matches!(
+                        record.kind,
+                        sandhill_proto::GuidedKind::BulkAtacseq
+                            | sandhill_proto::GuidedKind::Immunofluorescence
+                    )
+                });
                 let python = analysis
                     .as_ref()
                     .is_ok_and(super::single_cell::python::is_python);

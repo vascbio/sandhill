@@ -1,0 +1,1050 @@
+//! The immunofluorescence Guide's workbench side: the record read again
+//! after each job and save, sandhill-imaging's review and making, the
+//! reader and quality jobs (`docs/protocol.md`, Immunofluorescence images),
+//! and every save with the latest revision.
+
+use std::collections::BTreeMap;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, GuidedAnalysis, GuidedImaging, GuidedInputRole, GuidedStatus, GuidedStepId,
+    ImageAssignment, ImageChannelUse, ImageMarker, ImageRole, ImageSample, ImageSamples,
+    ImagingReview, QuickInstalling, SystemStats, TerminalInfo,
+};
+
+use super::{
+    ChannelRow, ImagesDraft, ImagesGuide, Running, SampleRow, SamplesDraft, Work, sample_groups,
+    words,
+};
+use crate::welcome::install_job::{self, Job};
+use crate::workbench::{Workbench, now_ms};
+
+/// The first usable original sample field: the channels' template, as the
+/// daemon's.
+pub fn template(imaging: &GuidedImaging) -> Option<&sandhill_proto::ImageField> {
+    let usable = || imaging.fields.iter().filter(|f| f.exclusion.is_none());
+    usable()
+        .find(|f| !f.display_only && f.role == ImageRole::Sample)
+        .or_else(|| usable().next())
+}
+
+impl Workbench {
+    fn images_update(&self, f: impl FnOnce(&mut ImagesGuide)) {
+        self.guide.images.update(f);
+    }
+
+    /// The record was read: the drafts, the review, the device's facts,
+    /// any job still running, and the first read once the tools are there.
+    pub fn images_open(&self, analysis: &GuidedAnalysis) {
+        let Some(project) = self.project_path() else {
+            return;
+        };
+        let fresh = self
+            .guide
+            .images
+            .with_untracked(|g| g.project.as_deref() != Some(project.as_str()));
+        if fresh {
+            self.guide.images.set(ImagesGuide {
+                project: Some(project.clone()),
+                ..ImagesGuide::default()
+            });
+        }
+        self.images_take(analysis);
+        if self.with_quick_untracked(|q| q.step_open.is_none()) == Some(true) {
+            let open = first_open_step(analysis);
+            self.update_quick(|q| q.step_open = Some(open));
+        }
+        if fresh {
+            self.images_plan(true);
+            self.images_stats();
+            self.images_find_jobs();
+            self.images_storage();
+        }
+    }
+
+    /// Takes a record read now: its imaging part and fresh drafts.
+    fn images_take(&self, analysis: &GuidedAnalysis) {
+        let Some(imaging) = analysis.imaging.as_deref().cloned() else {
+            return;
+        };
+        let confirmed = analysis
+            .steps
+            .first()
+            .is_some_and(|s| s.status == GuidedStatus::Done);
+        let samples_saved = super::super::step(analysis, GuidedStepId::Samples)
+            .is_some_and(|s| super::super::finished(s.status));
+        let sheet = analysis
+            .inputs
+            .iter()
+            .find(|i| i.role == GuidedInputRole::SampleSheet)
+            .map(|i| i.file.clone());
+        let (draft, channels, samples) = self.in_window(|| {
+            (
+                images_draft(&imaging),
+                channels_draft(&imaging),
+                samples_draft(&imaging),
+            )
+        });
+        let changed = self
+            .guide
+            .images
+            .with_untracked(|g| g.imaging.as_ref().map(|i| i.revision) != Some(imaging.revision));
+        self.images_update(|g| {
+            if changed || g.draft.is_none() {
+                g.draft = Some(draft);
+                g.channels = channels;
+                g.samples = samples;
+                g.settings_confirmed = None;
+                g.exclude_autofluorescence = None;
+            }
+            g.imaging = Some(imaging);
+        });
+        let _ = confirmed;
+        // A sample sheet chosen in Start an Analysis fills Your samples'
+        // factors the first time, read where it is.
+        if let Some(sheet) = sheet
+            && !samples_saved
+            && changed
+        {
+            self.images_read_sheet(sheet, true);
+        }
+    }
+
+    /// Reads the record again (after a job or a save).
+    pub fn images_reload(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let read = daemon.call::<GuidedAnalysis>(Call::GuidedRead {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            match read {
+                Ok(mut analysis) => {
+                    analysis.add_missing_steps();
+                    wb.update_quick(|q| q.analysis = Some(analysis.clone()));
+                    wb.images_take(&analysis);
+                }
+                Err(err) => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
+            }
+        });
+    }
+
+    /// sandhill-imaging's review on the analysis's device. `first`: the
+    /// first look, which reads the images once the tools are there.
+    pub fn images_plan(&self, first: bool) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let plan = daemon.call::<ImagingReview>(Call::PlanImagingTools);
+        let wb = self.clone();
+        self.task(async move {
+            let plan = plan.await.map_err(|err| format!("{err:#}"));
+            let ready = matches!(&plan, Ok(r) if r.tools.plan.state == sandhill_proto::ReadsToolsState::Ready);
+            wb.images_update(|g| g.review = Some(plan));
+            if first && ready {
+                wb.images_maybe_read();
+            }
+        });
+    }
+
+    /// The device's processor and graphics chip, and free space.
+    fn images_stats(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let stats = daemon.call::<SystemStats>(Call::SystemStats {
+            path: self.project_path(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(stats) = stats.await {
+                wb.images_update(|g| g.stats = Some(stats));
+            }
+        });
+    }
+
+    /// How big the display copies are.
+    pub fn images_storage(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let read = daemon.call::<serde_json::Value>(Call::ImageDisplayStorage { project });
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(value) = read.await {
+                let bytes = value["bytes"].as_u64();
+                wb.images_update(|g| g.display_bytes = bytes);
+            }
+        });
+    }
+
+    /// A job for this analysis (or the tools') still running when the
+    /// window opens: followed as if started here.
+    fn images_find_jobs(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let listed = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
+        let wb = self.clone();
+        self.task(async move {
+            let Ok(list) = listed.await else {
+                return;
+            };
+            let found = list.into_iter().find(|t| {
+                t.running
+                    && match Work::from_title(&t.title) {
+                        Some(Work::Tools) => true,
+                        Some(_) => t.project.as_deref() == Some(project.as_str()),
+                        None => false,
+                    }
+            });
+            if let Some(info) = found {
+                let work = Work::from_title(&info.title).expect("an image job");
+                let started = info.started_ms.max(info.created_ms);
+                wb.images_follow(work, info, None, started);
+            }
+        });
+    }
+
+    /// The first read, when the tools are there and nothing was read yet.
+    fn images_maybe_read(&self) {
+        let go = self.guide.images.with_untracked(|g| {
+            g.running.is_none()
+                && g.failed.is_none()
+                && g.imaging
+                    .as_ref()
+                    .is_some_and(|i| i.fields.is_empty() && i.aside.is_empty())
+        });
+        if go {
+            self.images_read();
+        }
+    }
+
+    /// The review's Make sandhill-imaging (or Repair).
+    pub fn images_make(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let Some(token) = self.guide.images.with_untracked(|g| match &g.review {
+            Some(Ok(r)) => r.tools.review.clone(),
+            _ => None,
+        }) else {
+            return;
+        };
+        self.images_update(|g| {
+            g.sending = true;
+            g.error = None;
+            g.failed = None;
+        });
+        let started = daemon.call::<QuickInstalling>(Call::RunImagingTools { review: token });
+        let wb = self.clone();
+        self.task(async move {
+            match started.await {
+                Ok(job) => {
+                    wb.images_update(|g| g.sending = false);
+                    wb.images_follow(Work::Tools, job.job, Some(job.log), now_ms());
+                }
+                Err(err) => wb.images_update(|g| {
+                    g.sending = false;
+                    g.error = Some(format!("sandhill-imaging couldn’t be made: {err:#}"));
+                }),
+            }
+        });
+    }
+
+    /// Reads the files (Your images), as a job.
+    pub fn images_read(&self) {
+        self.images_work(Work::Read);
+    }
+
+    /// Checks every field (Image quality), as a job.
+    pub fn images_check(&self) {
+        self.images_work(Work::Quality);
+    }
+
+    fn images_work(&self, work: Work) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let allow = self.guide.images.with_untracked(|g| g.allow_node);
+        self.images_update(|g| {
+            g.sending = true;
+            g.error = None;
+            g.failed = None;
+        });
+        let call = match work {
+            Work::Read => Call::ReadImages {
+                project,
+                allow_scheduler_node: allow,
+            },
+            Work::Quality => Call::CheckImages {
+                project,
+                allow_scheduler_node: allow,
+            },
+            Work::Tools => return,
+        };
+        let started = daemon.call::<QuickInstalling>(call);
+        let wb = self.clone();
+        self.task(async move {
+            match started.await {
+                Ok(job) => {
+                    wb.images_update(|g| g.sending = false);
+                    wb.images_follow(work, job.job, Some(job.log), now_ms());
+                }
+                Err(err) => wb.images_update(|g| {
+                    g.sending = false;
+                    g.error = Some(format!("{err:#}"));
+                }),
+            }
+        });
+    }
+
+    /// Follows a job to its end, then reads what it made.
+    fn images_follow(&self, work: Work, info: TerminalInfo, log: Option<String>, started_ms: i64) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let job = Job::new(info, log, work.title().to_string());
+        self.images_update(|g| {
+            g.running = Some(Running {
+                work,
+                job: job.clone(),
+                started_ms,
+                stop_asked: false,
+            });
+        });
+        let wb = self.clone();
+        let id = job.id.clone();
+        self.task(async move {
+            let follow = wb.clone();
+            install_job::watch(daemon, &job, move |status| {
+                let mut ended = None;
+                follow.images_update(|g| {
+                    if let Some(r) = g.running.as_mut().filter(|r| r.job.id == id) {
+                        r.job.update(status);
+                        ended = r.job.finished.map(|ok| (ok, r.job.output.clone()));
+                    }
+                });
+                if let Some((ok, output)) = ended {
+                    follow.images_ended(work, ok, &output);
+                }
+                true
+            })
+            .await;
+        });
+    }
+
+    fn images_ended(&self, work: Work, ok: bool, output: &str) {
+        self.images_update(|g| {
+            g.running = None;
+            if !ok {
+                g.failed = Some((work, last_lines(output, 6)));
+            }
+        });
+        match work {
+            Work::Tools => {
+                // Made: the review read again, then the images read.
+                self.images_plan(false);
+                if ok {
+                    self.images_read();
+                }
+            }
+            Work::Read => {
+                // Even a failed read leaves its reasons in the record.
+                self.images_reload();
+                self.images_storage();
+            }
+            Work::Quality => self.images_reload(),
+        }
+    }
+
+    /// Stop, asked in the footer's row.
+    pub fn images_stop(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let Some(id) = self
+            .guide
+            .images
+            .with_untracked(|g| g.running.as_ref().map(|r| r.job.id.clone()))
+        else {
+            return;
+        };
+        daemon.fire(Call::StopTerminal { terminal: id });
+        self.images_update(|g| {
+            if let Some(r) = g.running.as_mut() {
+                r.stop_asked = false;
+            }
+        });
+    }
+
+    /// Show Log: the job in Jobs.
+    pub fn images_show_log(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let Some(id) = self
+            .guide
+            .images
+            .with_untracked(|g| g.running.as_ref().map(|r| r.job.id.clone()))
+        else {
+            return;
+        };
+        let listed = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(list) = listed.await
+                && let Some(info) = list.into_iter().find(|t| t.id == id)
+            {
+                wb.bottom.jobs.show_started(&wb, info);
+            }
+        });
+    }
+
+    // ---- Saves ----------------------------------------------------------------
+
+    fn images_revision(&self) -> Option<u64> {
+        self.guide
+            .images
+            .with_untracked(|g| g.imaging.as_ref().map(|i| i.revision))
+    }
+
+    /// Sends a save, then reads the record again for the steps' states.
+    fn images_save(&self, call: impl FnOnce(String, u64) -> Call, then: Option<GuidedStepId>) {
+        let (Some(daemon), Some(project), Some(revision)) =
+            (self.daemon(), self.project_path(), self.images_revision())
+        else {
+            return;
+        };
+        if self.guide.images.with_untracked(|g| g.sending) {
+            return;
+        }
+        self.images_update(|g| {
+            g.sending = true;
+            g.error = None;
+        });
+        let saved = daemon.call::<GuidedImaging>(call(project.clone(), revision));
+        let wb = self.clone();
+        self.task(async move {
+            let saved = saved.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.images_update(|g| g.sending = false);
+            match saved {
+                Ok(_) => {
+                    if let Some(next) = then {
+                        wb.update_quick(|q| q.step_open = Some(next));
+                    }
+                }
+                Err(err) => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
+            }
+            // Read again either way: a stale revision gets the latest.
+            wb.images_reload();
+        });
+    }
+
+    /// Your images' Confirm the Samples, and its choices saved again.
+    pub fn images_confirm(&self, then: Option<GuidedStepId>) {
+        let Some((assignments, projection, field_choice, pixel)) =
+            self.guide.images.with_untracked(|g| {
+                let draft = g.draft.as_ref()?;
+                Some((
+                    assignments(draft),
+                    draft.projection,
+                    draft.field_choice,
+                    parse_pixel(&draft.pixel.get_untracked()),
+                ))
+            })
+        else {
+            return;
+        };
+        let needs = self
+            .guide
+            .images
+            .with_untracked(|g| g.imaging.as_ref().is_some_and(words::needs_pixel));
+        if needs && pixel.is_none() {
+            self.images_update(|g| {
+                g.error = Some("Type the pixel size in µm: the files don’t carry it.".into())
+            });
+            return;
+        }
+        self.images_save(
+            move |project, revision| Call::SaveImages {
+                project,
+                revision,
+                assignments,
+                projection,
+                field_choice,
+                manual_pixel_um: pixel.map(|p| [p, p]),
+            },
+            then,
+        );
+    }
+
+    /// A draft change of Your images: saved at once once confirmed.
+    pub fn images_edit(&self, edit: impl FnOnce(&mut ImagesDraft)) {
+        self.images_update(|g| {
+            if let Some(d) = g.draft.as_mut() {
+                edit(d);
+            }
+        });
+        let confirmed = self
+            .guided_analysis()
+            .and_then(|a| a.steps.first().map(|s| s.status == GuidedStatus::Done))
+            .unwrap_or(false);
+        if confirmed {
+            self.images_confirm(None);
+        }
+    }
+
+    /// Channels' Continue.
+    pub fn images_save_channels(&self) {
+        let Some(markers) = self.guide.images.with_untracked(|g| {
+            let rows = g.channels.as_ref()?;
+            Some(
+                rows.iter()
+                    .map(|row| ImageMarker {
+                        marker: row.marker.get_untracked().trim().to_string(),
+                        use_as: row.use_as,
+                        colour: row.colour.clone(),
+                        source_channels: BTreeMap::new(),
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        }) else {
+            return;
+        };
+        self.images_save(
+            move |project, revision| Call::SaveImageChannels {
+                project,
+                revision,
+                markers,
+            },
+            Some(GuidedStepId::Samples),
+        );
+    }
+
+    pub fn images_edit_channel(&self, ix: usize, edit: impl FnOnce(&mut ChannelRow)) {
+        self.images_update(|g| {
+            if let Some(row) = g.channels.as_mut().and_then(|rows| rows.get_mut(ix)) {
+                edit(row);
+            }
+        });
+    }
+
+    /// Your samples' Continue.
+    pub fn images_save_samples(&self) {
+        let Some(samples) = self
+            .guide
+            .images
+            .with_untracked(|g| g.samples.as_ref().map(samples_of))
+        else {
+            return;
+        };
+        self.images_save(
+            move |project, revision| Call::SaveImageSamples {
+                project,
+                revision,
+                samples,
+            },
+            Some(GuidedStepId::ImageQuality),
+        );
+    }
+
+    pub fn images_edit_samples(&self, edit: impl FnOnce(&mut SamplesDraft)) {
+        self.images_update(|g| {
+            if let Some(d) = g.samples.as_mut() {
+                edit(d);
+            }
+        });
+    }
+
+    /// A new factor column, every sample's value empty.
+    pub fn images_add_factor(&self) {
+        let (name, values) = self.in_window(|| {
+            let rows = self
+                .guide
+                .images
+                .with_untracked(|g| g.samples.as_ref().map_or(0, |s| s.rows.len()));
+            (
+                signal(String::new()),
+                (0..rows).map(|_| signal(String::new())).collect::<Vec<_>>(),
+            )
+        });
+        self.images_edit_samples(|d| {
+            d.factors.push(name);
+            for (row, value) in d.rows.iter_mut().zip(values) {
+                row.2.push(value);
+            }
+            if d.group.is_none() {
+                d.group = Some(d.factors.len() - 1);
+            }
+        });
+    }
+
+    /// A sample sheet on the analysis's device fills the factors.
+    pub fn images_read_sheet(&self, file: String, first: bool) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let path = if file.starts_with('/') {
+            file.clone()
+        } else {
+            format!("{}/{file}", project.trim_end_matches('/'))
+        };
+        let read = daemon.call::<Vec<ImageSample>>(Call::ReadImageSampleSheet {
+            path,
+            worksheet: None,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            match read.await {
+                Ok(rows) => wb.images_take_sheet(&rows, words::file_name(&file)),
+                Err(err) if !first => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
+                Err(_) => {}
+            }
+        });
+    }
+
+    fn images_take_sheet(&self, sheet: &[ImageSample], name: &str) {
+        let Some(current) = self.guide.images.with_untracked(|g| g.samples.clone()) else {
+            return;
+        };
+        let mut names: Vec<String> = Vec::new();
+        for row in sheet {
+            for key in row.factors.keys() {
+                if !names.contains(key) {
+                    names.push(key.clone());
+                }
+            }
+        }
+        if names.is_empty() {
+            return;
+        }
+        let made = self.in_window(|| {
+            let factors: Vec<Signal<String>> = names.iter().map(|n| signal(n.clone())).collect();
+            let rows: Vec<(String, bool, Vec<Signal<String>>)> = current
+                .rows
+                .iter()
+                .map(|(sample, keep, _)| {
+                    let found = sheet.iter().find(|r| r.sample == *sample);
+                    (
+                        sample.clone(),
+                        found.map_or(*keep, |r| r.keep),
+                        names
+                            .iter()
+                            .map(|n| {
+                                signal(
+                                    found
+                                        .and_then(|r| r.factors.get(n))
+                                        .cloned()
+                                        .unwrap_or_default(),
+                                )
+                            })
+                            .collect(),
+                    )
+                })
+                .collect();
+            (factors, rows)
+        });
+        let name = name.to_string();
+        self.images_edit_samples(move |d| {
+            d.factors = made.0;
+            d.rows = made.1;
+            d.group = Some(0);
+            d.pairs = None;
+            d.from_sheet = Some(name);
+        });
+    }
+
+    /// Image quality's switches, saved at once.
+    pub fn images_save_quality(&self, settings_confirmed: bool, exclude_autofluorescence: bool) {
+        self.images_update(|g| {
+            g.settings_confirmed = Some(settings_confirmed);
+            g.exclude_autofluorescence = Some(exclude_autofluorescence);
+        });
+        self.images_save(
+            move |project, revision| Call::SaveImageQuality {
+                project,
+                revision,
+                settings_confirmed,
+                exclude_autofluorescence,
+            },
+            None,
+        );
+    }
+
+    /// Leave Out a Field… with its reason, or a field used again.
+    pub fn images_exclusion(&self, field: String, reason: Option<String>) {
+        self.images_update(|g| g.leave_out = None);
+        self.images_save(
+            move |project, revision| Call::SetImageExclusion {
+                project,
+                revision,
+                field,
+                reason,
+            },
+            None,
+        );
+    }
+
+    /// Leave Out a Field…: its row asks, with a reason.
+    pub fn images_ask_leave_out(&self, field: String) {
+        let reason = self.in_window(|| signal(String::new()));
+        self.images_update(|g| g.leave_out = Some((field, reason)));
+    }
+
+    /// The display copies' Delete, after its card asked.
+    pub fn images_delete_displays(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.images_update(|g| g.delete_asked = false);
+        let deleted = daemon.call::<serde_json::Value>(Call::DeleteImageDisplays { project });
+        let wb = self.clone();
+        self.task(async move {
+            if let Err(err) = deleted.await {
+                wb.images_update(|g| g.error = Some(format!("{err:#}")));
+            }
+            wb.images_storage();
+        });
+    }
+}
+
+/// Where a new or reopened analysis opens: the first step not done.
+fn first_open_step(analysis: &GuidedAnalysis) -> GuidedStepId {
+    analysis
+        .steps
+        .iter()
+        .filter(|s| super::built(s.id))
+        .find(|s| !super::super::finished(s.status))
+        .map_or(GuidedStepId::ImageQuality, |s| s.id)
+}
+
+/// The last `n` lines of a log.
+pub fn last_lines(output: &str, n: usize) -> String {
+    let lines: Vec<&str> = output.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+/// The job's latest progress line ("File 3 of 79 · reading …").
+pub fn progress_line(output: &str) -> Option<String> {
+    output
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_string)
+}
+
+fn parse_pixel(text: &str) -> Option<f64> {
+    text.trim()
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v > 0.0)
+}
+
+/// Your images' rows as the record has them.
+fn images_draft(imaging: &GuidedImaging) -> ImagesDraft {
+    ImagesDraft {
+        rows: sample_groups(imaging)
+            .into_iter()
+            .map(|(sample, role, fields)| SampleRow {
+                name: signal(sample.clone()),
+                role_now: signal(role),
+                was: sample,
+                role,
+                fields: fields.iter().map(|f| f.id.clone()).collect(),
+            })
+            .collect(),
+        field_choice: imaging.settings.field_choice,
+        projection: imaging.settings.projection,
+        pixel: signal(
+            imaging
+                .settings
+                .manual_pixel_um
+                .map(|p| words::number(p[0], 4))
+                .unwrap_or_default(),
+        ),
+        each_field: false,
+    }
+}
+
+/// The assignments Confirm the Samples sends: every field with its row's
+/// name and role.
+pub fn assignments(draft: &ImagesDraft) -> Vec<ImageAssignment> {
+    draft
+        .rows
+        .iter()
+        .flat_map(|row| {
+            let sample = row.name.get_untracked().trim().to_string();
+            let role = row.role_now.get_untracked();
+            row.fields.iter().map(move |field| ImageAssignment {
+                field: field.clone(),
+                sample: sample.clone(),
+                role,
+            })
+        })
+        .collect()
+}
+
+/// Channels' rows: the record's markers, else suggestions from the
+/// template field's channels.
+fn channels_draft(imaging: &GuidedImaging) -> Option<Vec<ChannelRow>> {
+    let template = template(imaging)?;
+    if imaging.channel_map.len() == template.channels.len() {
+        return Some(
+            imaging
+                .channel_map
+                .iter()
+                .map(|m| ChannelRow {
+                    marker: signal(m.marker.clone()),
+                    use_as: m.use_as,
+                    colour: m.colour.clone(),
+                })
+                .collect(),
+        );
+    }
+    let uses = words::suggested_uses(&template.channels);
+    Some(
+        template
+            .channels
+            .iter()
+            .enumerate()
+            .map(|(i, c)| ChannelRow {
+                marker: signal(if uses[i] == ImageChannelUse::NotUsed {
+                    String::new()
+                } else {
+                    words::suggested_marker(c, i)
+                }),
+                use_as: uses[i],
+                colour: None,
+            })
+            .collect(),
+    )
+}
+
+/// Your samples' rows and factor columns from the record.
+fn samples_draft(imaging: &GuidedImaging) -> Option<SamplesDraft> {
+    let s = &imaging.samples;
+    if s.rows.is_empty() {
+        return None;
+    }
+    let mut names: Vec<String> = Vec::new();
+    if let Some(g) = &s.group_factor {
+        names.push(g.clone());
+    }
+    for row in &s.rows {
+        for key in row.factors.keys() {
+            if !names.contains(key) {
+                names.push(key.clone());
+            }
+        }
+    }
+    let group = s
+        .group_factor
+        .as_ref()
+        .and_then(|g| names.iter().position(|n| n == g))
+        .or_else(|| names.iter().position(|n| n == "group"))
+        .or((!names.is_empty()).then_some(0));
+    let pairs = s
+        .batch_factor
+        .as_ref()
+        .and_then(|b| names.iter().position(|n| n == b));
+    Some(SamplesDraft {
+        unit: s.unit,
+        factors: names.iter().map(|n| signal(n.clone())).collect(),
+        rows: s
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.sample.clone(),
+                    row.keep,
+                    names
+                        .iter()
+                        .map(|n| signal(row.factors.get(n).cloned().unwrap_or_default()))
+                        .collect(),
+                )
+            })
+            .collect(),
+        group,
+        pairs,
+        from_sheet: None,
+    })
+}
+
+/// What Your samples' Continue sends.
+pub fn samples_of(d: &SamplesDraft) -> ImageSamples {
+    let names: Vec<String> = d
+        .factors
+        .iter()
+        .map(|f| f.get_untracked().trim().to_string())
+        .collect();
+    let named = |ix: Option<usize>| {
+        ix.and_then(|i| names.get(i))
+            .filter(|n| !n.is_empty())
+            .cloned()
+    };
+    ImageSamples {
+        unit: d.unit,
+        group_factor: named(d.group),
+        batch_factor: named(d.pairs),
+        rows: d
+            .rows
+            .iter()
+            .map(|(sample, keep, values)| ImageSample {
+                sample: sample.clone(),
+                fields: 0,
+                usable_fields: 0,
+                keep: *keep,
+                factors: names
+                    .iter()
+                    .zip(values)
+                    .filter(|(name, _)| !name.is_empty())
+                    .map(|(name, value)| (name.clone(), value.get_untracked().trim().to_string()))
+                    .collect(),
+            })
+            .collect(),
+        checks: Vec::new(),
+        table: None,
+    }
+}
+
+/// The reason a sample's fields are left out from Your images' Use.
+pub const NOT_USED: &str = "Not used, unticked in Your images.";
+
+impl Workbench {
+    /// Your images' Use: every field of the row left out, or used again.
+    pub fn images_use_sample(&self, ix: usize, on: bool) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some((fields, revision)) = self.guide.images.with_untracked(|g| {
+            let imaging = g.imaging.as_ref()?;
+            let row = g.draft.as_ref()?.rows.get(ix)?;
+            let fields: Vec<String> = row
+                .fields
+                .iter()
+                .filter(|id| {
+                    imaging
+                        .fields
+                        .iter()
+                        .find(|f| f.id == **id)
+                        .is_some_and(|f| f.exclusion.is_some() == on)
+                })
+                .cloned()
+                .collect();
+            Some((fields, imaging.revision))
+        }) else {
+            return;
+        };
+        if fields.is_empty() || self.guide.images.with_untracked(|g| g.sending) {
+            return;
+        }
+        self.images_update(|g| {
+            g.sending = true;
+            g.error = None;
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let mut revision = revision;
+            for field in fields {
+                let saved = daemon
+                    .call::<GuidedImaging>(Call::SetImageExclusion {
+                        project: project.clone(),
+                        revision,
+                        field,
+                        reason: (!on).then(|| NOT_USED.to_string()),
+                    })
+                    .await;
+                match saved {
+                    Ok(state) => revision = state.revision,
+                    Err(err) => {
+                        wb.images_update(|g| g.error = Some(format!("{err:#}")));
+                        break;
+                    }
+                }
+            }
+            wb.images_update(|g| g.sending = false);
+            wb.images_reload();
+        });
+    }
+
+    /// A field in the image view, as a tab after the Guide.
+    pub fn images_open_field(&self, field: String) {
+        let Some(project) = self.project_path() else {
+            return;
+        };
+        crate::quick::guided::images::view_hook::open_field(self, project, field);
+    }
+
+    /// A small picture of a field (Channels, Image quality).
+    pub fn images_picture(&self, field: String, width: f32, crop: Option<[u32; 4]>) -> View {
+        let Some(project) = self.project_path() else {
+            return super::view::black(width);
+        };
+        crate::quick::guided::images::view_hook::small_view(self, project, field, width, crop)
+    }
+
+    /// Your samples' Choose a Sample Sheet…: a table on the analysis's
+    /// device, read where it is.
+    pub fn images_choose_sheet(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let wb = self.clone();
+        if self.host == sandhill_link::LOCAL {
+            let picked = crate::checks::pick_paths(
+                nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
+            );
+            self.task(async move {
+                if let Ok(Some(paths)) = picked.await
+                    && let Some(path) = paths.into_iter().next()
+                {
+                    wb.images_read_sheet(path.to_string_lossy().into_owned(), false);
+                }
+            });
+            return;
+        }
+        let start = self.project_path();
+        let dialog = crate::welcome::folder_dialog::FolderDialog::new(
+            daemon,
+            "Choose a Sample Sheet".into(),
+            "Choose".into(),
+            start,
+            Vec::new(),
+            std::rc::Rc::new(move |picked: Option<String>| {
+                wb.guide.chooser.set(None);
+                if let Some(path) = picked {
+                    wb.images_read_sheet(path, false);
+                }
+            }),
+        )
+        .files(crate::welcome::start_analysis::is_table, false);
+        self.guide.chooser.set(Some(dialog));
+    }
+}
+
+#[cfg(test)]
+pub(super) fn tests_draft(imaging: &GuidedImaging) -> ImagesDraft {
+    images_draft(imaging)
+}
+
+#[cfg(test)]
+pub(super) fn tests_channels(imaging: &GuidedImaging) -> Option<Vec<ChannelRow>> {
+    channels_draft(imaging)
+}
+
+#[cfg(test)]
+pub(super) fn tests_samples(imaging: &GuidedImaging) -> Option<SamplesDraft> {
+    samples_draft(imaging)
+}

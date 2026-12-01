@@ -11,6 +11,7 @@ use sandhill_proto::{
     GuidedStepId, Known, QuickPlot, QuickRequest,
 };
 
+use super::images;
 use super::links::Links;
 use super::reads::{self, atac};
 use super::run::results_of;
@@ -492,6 +493,14 @@ impl Workbench {
 
 /// The header's facts: the kind, the organism, how many samples.
 pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
+    // "Immunofluorescence images · 12 samples · 76 fields · DAPI, CD31, αSMA".
+    if let Some(imaging) = analysis.imaging.as_deref() {
+        return format!(
+            "{} · {}",
+            analysis.kind.label(),
+            images::words::header(imaging)
+        );
+    }
     // "Bulk RNA-seq · human, GENCODE 50 · 12 samples".
     if let Some(reads) = reads::header_facts(analysis) {
         let way = reads::pipeline::header_way(analysis)
@@ -641,7 +650,27 @@ fn frame(s: &Shown) -> View {
                 .with(|r| r.state.as_ref().and_then(reads::check::rail_warning))
         })
         .flatten();
+    let imaging = images::is_images(&s.analysis);
     for (ix, step) in s.analysis.steps.iter().enumerate() {
+        if imaging {
+            if images::guide::is_later(step.id) {
+                rows.push(images::guide::later_row(ix, step.id));
+                continue;
+            }
+            if let Some((status, summary)) = images::guide::rail_line(s, step) {
+                let mut drawn = step.clone();
+                drawn.status = status;
+                rows.push(step_row(
+                    s,
+                    ix,
+                    &drawn,
+                    open == Some(step.id),
+                    narrow,
+                    summary,
+                ));
+                continue;
+            }
+        }
         if let Some(guide) = &atac_reads {
             let mut drawn = step.clone();
             let summary = match step.id {
@@ -956,6 +985,11 @@ pub(crate) fn input_problems(s: &Shown) -> Option<View> {
 
 /// The open step: what it is for, its choices, Run, and what it found.
 fn step_body(s: &Shown, step: &GuidedStep) -> View {
+    if images::is_images(&s.analysis)
+        && let Some(page) = images::guide::body(s, step)
+    {
+        return page;
+    }
     let p = gp();
     let q = &s.q;
     let single_cell = s.single_cell();
@@ -2099,6 +2133,11 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
 }
 
 fn footer(s: &Shown, step: &GuidedStep) -> View {
+    if images::is_images(&s.analysis)
+        && let Some(footer) = images::guide::footer(s, step)
+    {
+        return footer;
+    }
     match step.id {
         GuidedStepId::Reads if s.analysis.kind == GuidedKind::BulkAtacseq => {
             return atac_inputs(s, true);

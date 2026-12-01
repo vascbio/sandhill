@@ -64,6 +64,8 @@ pub struct Guide {
     /// Count the reads' Cores to use, as typed.
     pub reads_cores: Signal<String>,
     pub reads_cells_loaded: Signal<String>,
+    /// The immunofluorescence steps: the review, the jobs, the drafts.
+    pub images: Signal<crate::quick::guided::images::ImagesGuide>,
 }
 
 impl Default for Guide {
@@ -91,6 +93,7 @@ impl Guide {
             reads_reference_name: signal(String::new()),
             reads_cores: signal(String::new()),
             reads_cells_loaded: signal(String::new()),
+            images: signal(Default::default()),
         }
     }
 }
@@ -398,6 +401,10 @@ fn header(wb: &Workbench) -> View {
     let (facts, files) = wb
         .with_quick(|q| {
             if let Some(analysis) = &q.analysis
+                && let Some(chips) = crate::quick::guided::images::header_chips(analysis)
+            {
+                (crate::quick::guided::view::header_facts(q, analysis), chips)
+            } else if let Some(analysis) = &q.analysis
                 && let Some(chips) = crate::quick::guided::reads::header_chips(analysis)
             {
                 (crate::quick::guided::view::header_facts(q, analysis), chips)
