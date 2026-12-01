@@ -72,8 +72,9 @@ pub fn zoom_now(doc: &Doc) -> Option<f64> {
 }
 
 /// The tiles the open picture wants: the whole field at its coarsest
-/// level, then the part on screen at the zoom's level.
-pub fn wanted(opened: &Opened, layer: ImageLayer, g: &Geo) -> Vec<TileKey> {
+/// level (every channel, for the histograms), then the part on screen at
+/// the zoom's level for the channels switched on (`on`).
+pub fn wanted(opened: &Opened, layer: ImageLayer, g: &Geo, on: &[bool]) -> Vec<TileKey> {
     let f = &opened.field;
     let coarse = opened.coarse();
     let level = geometry::level_for(g.zoom, coarse);
@@ -87,7 +88,7 @@ pub fn wanted(opened: &Opened, layer: ImageLayer, g: &Geo) -> Vec<TileKey> {
     if level < coarse {
         let shown = geometry::visible((g.left, g.top, g.pw, g.ph), g.zoom, (g.cw, g.ch));
         for at in geometry::tiles_in(f.width, f.height, opened.tile, level, shown) {
-            for c in 0..n {
+            for c in (0..n).filter(|c| on.get(*c as usize).copied().unwrap_or(true)) {
                 keys.push(TileKey::new(opened, layer, c, at));
             }
         }
@@ -214,7 +215,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
         let Some(g) = geo(&want_doc) else {
             return;
         };
-        let keys = wanted(&opened, want_doc.layer(), &g);
+        let keys = wanted(&opened, want_doc.layer(), &g, &want_doc.on.get());
         let handle = tiles.want(&want_wb, Priority::Main, keys);
         cleanup(move || drop(handle));
     });
@@ -674,21 +675,7 @@ fn side(wb: &Workbench, doc: &Doc) -> View {
 
 /// What a channel is for in the analysis (its marker's use).
 fn uses(doc: &Doc, opened: &Opened) -> Vec<Option<ImageChannelUse>> {
-    doc.record.with(|r| {
-        opened
-            .field
-            .channels
-            .iter()
-            .map(|c| {
-                let name = c.name.as_deref()?;
-                r.as_ref()?
-                    .channel_map
-                    .iter()
-                    .find(|m| m.marker == name)
-                    .map(|m| m.use_as)
-            })
-            .collect()
-    })
+    doc.record.with(|r| opened.uses(r.as_deref()))
 }
 
 /// The file's own channel names (muted after the marker's), where they

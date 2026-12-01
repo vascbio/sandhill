@@ -43,8 +43,8 @@ use std::rc::Rc;
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedImaging, ImageField, ImageOpen, ImageProjection, ImageRange,
-    ImageSource,
+    Call, GuidedAnalysis, GuidedImaging, ImageChannelUse, ImageField, ImageOpen, ImageProjection,
+    ImageRange, ImageSource,
 };
 
 pub use small::small_view;
@@ -183,6 +183,40 @@ impl Opened {
     /// The level holding the field in one tile.
     pub fn coarse(&self) -> u32 {
         geometry::coarse_level(self.field.width, self.field.height, self.tile)
+    }
+
+    /// What each channel is for in `record`'s analysis (Channels' "Use"):
+    /// the marker whose name the daemon gave the channel, else, when every
+    /// marker matched a channel, the marker in its place. None from Files.
+    pub fn uses(&self, record: Option<&GuidedImaging>) -> Vec<Option<ImageChannelUse>> {
+        let n = self.field.channels.len();
+        let Some(record) = record else {
+            return vec![None; n];
+        };
+        let map = &record.channel_map;
+        self.field
+            .channels
+            .iter()
+            .enumerate()
+            .map(|(k, channel)| {
+                channel
+                    .name
+                    .as_deref()
+                    .filter(|name| !name.is_empty())
+                    .and_then(|name| map.iter().find(|m| m.marker == name))
+                    .or_else(|| (map.len() == n).then(|| map.get(k)).flatten())
+                    .map(|m| m.use_as)
+            })
+            .collect()
+    }
+
+    /// Which channels start switched on: every one but those the analysis
+    /// marks Not used (a transmitted-light channel would wash the picture).
+    pub fn starts_on(&self, record: Option<&GuidedImaging>) -> Vec<bool> {
+        self.uses(record)
+            .into_iter()
+            .map(|u| u != Some(ImageChannelUse::NotUsed))
+            .collect()
     }
 }
 
@@ -329,6 +363,14 @@ struct Reply {
 /// `open_image` replies by source key.
 type Replies = HashMap<Rc<str>, Reply>;
 
+/// An analysis's record kept for the small views, by project.
+#[derive(Default)]
+struct Record {
+    record: Option<Rc<GuidedImaging>>,
+    asking: bool,
+    stale: bool,
+}
+
 /// The window's image tabs and what they share.
 #[derive(Clone)]
 pub struct Images {
@@ -339,7 +381,10 @@ pub struct Images {
     /// `open_image` replies by source (the strip's thumbnails and the
     /// Guide's small views need each field's channels and ranges).
     opens: Rc<RefCell<Replies>>,
-    /// Bumped as a reply arrives.
+    /// The analyses' records for the small views (which channels are Not
+    /// used), by project.
+    records: Rc<RefCell<HashMap<String, Record>>>,
+    /// Bumped as a reply or record arrives.
     pub opened: Signal<u64>,
     /// Mixed tiles, by place, with the mix they were made for.
     pub(crate) mixed: Rc<RefCell<HashMap<MixKey, (u64, ImageSrc)>>>,
@@ -358,6 +403,7 @@ impl Images {
             parked: Rc::default(),
             tiles: Tiles::new(),
             opens: Rc::default(),
+            records: Rc::default(),
             opened: signal(0),
             mixed: Rc::default(),
         }
@@ -373,6 +419,7 @@ impl Images {
     pub fn reset(&self) {
         self.parked.borrow_mut().clear();
         self.opens.borrow_mut().clear();
+        self.records.borrow_mut().clear();
         self.mixed.borrow_mut().clear();
         self.tiles.clear();
     }
@@ -477,7 +524,8 @@ impl Images {
         self.opened.update(|n| *n += 1);
     }
 
-    /// Marks every reply of `project`'s analysis to be asked again.
+    /// Marks every reply of `project`'s analysis, and its record, to be
+    /// asked again.
     fn stale_in(&self, project: &str) {
         let project = project.trim_end_matches('/');
         for (key, entry) in self.opens.borrow_mut().iter_mut() {
@@ -488,6 +536,73 @@ impl Images {
                 entry.stale = true;
             }
         }
+        if let Some(entry) = self.records.borrow_mut().get_mut(project) {
+            entry.stale = true;
+        }
+    }
+
+    /// `project`'s analysis record, if read (tracked by [`Self::opened`]).
+    pub fn record_for(&self, project: &str) -> Option<Rc<GuidedImaging>> {
+        let _ = self.opened.get();
+        self.records
+            .borrow()
+            .get(project.trim_end_matches('/'))
+            .and_then(|r| r.record.clone())
+    }
+
+    /// Reads `project`'s analysis record unless read since it last
+    /// changed; the last one stays until the new one comes.
+    pub fn ensure_record(&self, wb: &Workbench, project: &str) {
+        let project = project.trim_end_matches('/').to_string();
+        let ask = self
+            .records
+            .borrow()
+            .get(&project)
+            .is_none_or(|r| r.stale && !r.asking);
+        if !ask {
+            return;
+        }
+        let Some(daemon) = wb.daemon() else {
+            return;
+        };
+        self.records
+            .borrow_mut()
+            .entry(project.clone())
+            .or_default()
+            .asking = true;
+        let images = self.clone();
+        wb.task(async move {
+            let read = daemon
+                .call::<GuidedAnalysis>(Call::GuidedRead {
+                    project: project.clone(),
+                })
+                .await;
+            let imaging = read.ok().and_then(|a| a.imaging).map(|b| Rc::new(*b));
+            let mut records = images.records.borrow_mut();
+            let entry = records.entry(project).or_default();
+            entry.asking = false;
+            entry.stale = false;
+            let changed = imaging.is_some();
+            if imaging.is_some() {
+                entry.record = imaging;
+            }
+            drop(records);
+            if changed {
+                images.opened.update(|n| *n += 1);
+            }
+        });
+    }
+
+    /// Keeps `project`'s record as a tab read it (tests fill it too).
+    pub fn remember_record(&self, project: &str, record: Rc<GuidedImaging>) {
+        let mut records = self.records.borrow_mut();
+        let entry = records
+            .entry(project.trim_end_matches('/').to_string())
+            .or_default();
+        entry.record = Some(record);
+        entry.stale = false;
+        drop(records);
+        self.opened.update(|n| *n += 1);
     }
 }
 
@@ -785,8 +900,15 @@ fn take(doc: &Doc, opened: Rc<Opened>) {
             }
         })
         .collect();
+    // Kept from field to field; at first, every channel but those Not
+    // used.
     let on = doc.on.get_untracked();
-    let on = if on.len() == n { on } else { vec![true; n] };
+    let on = if on.len() == n {
+        on
+    } else {
+        doc.record
+            .with_untracked(|r| opened.starts_on(r.as_deref()))
+    };
     let slice = doc
         .slice
         .get_untracked()

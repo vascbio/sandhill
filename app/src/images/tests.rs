@@ -461,6 +461,65 @@ fn without_the_readers_the_tab_offers_them_and_their_review() {
     has(&app, "The review shows here.");
 }
 
+/// A channel the analysis marks Not used (a transmitted-light T-PMT)
+/// starts switched off, found by the marker's name the daemon gave it or,
+/// when every marker matched, by its place; from Files every channel is
+/// on.
+#[test]
+fn channels_not_used_start_switched_off() {
+    let mut f = field("f1", "P01_T");
+    f.channels.push(channel("T-PMT", "#ffffff", 12));
+    f.planes.push(f.planes[0].clone());
+    let opened = Opened::from_reply(
+        ImageSource::Analysis {
+            project: PROJECT.into(),
+            field: "f1".into(),
+        },
+        ImageOpen::Ready {
+            fields: vec![f],
+            ranges: Vec::new(),
+            projection: ImageProjection::Projection,
+            group: None,
+            tile_size: 256,
+        },
+    )
+    .unwrap();
+    let marker = |name: &str, use_as| ImageMarker {
+        marker: name.into(),
+        use_as,
+        colour: None,
+        source_channels: Default::default(),
+    };
+    let mut record = imaging();
+    record.channel_map = vec![
+        marker("DAPI", ImageChannelUse::Nuclei),
+        marker("CD31", ImageChannelUse::Marker),
+        marker("αSMA", ImageChannelUse::Marker),
+        marker("T-PMT", ImageChannelUse::NotUsed),
+    ];
+    assert_eq!(
+        opened.starts_on(Some(&record)),
+        vec![true, true, true, false]
+    );
+    assert_eq!(
+        opened.uses(Some(&record))[3],
+        Some(ImageChannelUse::NotUsed)
+    );
+    // Markers without names: by place, as every marker matched.
+    for m in &mut record.channel_map {
+        m.marker.clear();
+    }
+    assert_eq!(
+        opened.starts_on(Some(&record)),
+        vec![true, true, true, false]
+    );
+    assert_eq!(opened.starts_on(None), vec![true; 4]);
+    assert_eq!(
+        super::words::channel_use(Some(ImageChannelUse::NotUsed)),
+        "Not used"
+    );
+}
+
 /// A tile from before the Guide changed the projection, the sharpest
 /// slice, the slices summed or the channels' order is never shown again.
 #[test]

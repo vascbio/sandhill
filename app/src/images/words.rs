@@ -3,7 +3,7 @@
 //! picture, the Channels and Z sections, This field, and what a file's tab
 //! says when it can't show the picture. Worked out without a window.
 
-use sandhill_proto::{ImageCheckStatus, ImageField, ImageProjection, ImageQuality, ImageRange};
+use sandhill_proto::{ImageField, ImageProjection, ImageQuality, ImageRange};
 
 use super::mix::{bits, grouped, raw, short};
 
@@ -178,7 +178,9 @@ pub fn channel_use(use_as: Option<sandhill_proto::ImageChannelUse>) -> &'static 
         Some(U::Nuclei) => "Nuclei",
         Some(U::CellEdge) => "Cell edge",
         Some(U::Marker) => "Marker",
-        Some(U::NotUsed) | None => "",
+        // It starts switched off: the words say why.
+        Some(U::NotUsed) => "Not used",
+        None => "",
     }
 }
 
@@ -327,7 +329,9 @@ pub fn this_field(field: &ImageField, path: &str, series: usize, count: usize) -
 }
 
 /// What Image quality flagged `field` for, in the bar ("saturated: CD31"),
-/// from its warnings; `channel_name` names a source channel.
+/// from its warnings about the field's own pixels (the experiment's,
+/// such as the settings by group, flag no field: `super::strip::flags`);
+/// `channel_name` names a source channel.
 pub fn flag_words(
     quality: Option<&ImageQuality>,
     field: &str,
@@ -336,7 +340,7 @@ pub fn flag_words(
     let quality = quality?;
     let mut words = Vec::new();
     for check in &quality.checks {
-        if check.status != ImageCheckStatus::Warning {
+        if !super::strip::flags(check) {
             continue;
         }
         let names_it = check.fields.iter().any(|f| f == field)
@@ -345,17 +349,12 @@ pub fn flag_words(
             continue;
         }
         let what = match check.id.as_str() {
-            "settings" => "settings differ",
-            "display_copies" => "a display copy",
             "saturation" => "saturated",
             "dim" => "dim",
             "uneven_light" => "uneven light",
             "focus" => "out of focus",
             "background" => "background",
             "autofluorescence" => "autofluorescence",
-            "channel_order" => "channel order",
-            "balance" => "balance",
-            "read_error" => "not checked",
             other => other,
         }
         .replace('_', " ");
@@ -379,7 +378,9 @@ pub fn flag_words(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use sandhill_proto::{ImageChannel, ImageCheck, ImageFinding, ImagePlane, ImageRole};
+    use sandhill_proto::{
+        ImageChannel, ImageCheck, ImageCheckStatus, ImageFinding, ImagePlane, ImageRole,
+    };
     use std::collections::BTreeMap;
 
     pub(crate) fn channel(name: &str, colour: &str, bit_depth: u8) -> ImageChannel {
@@ -614,6 +615,14 @@ pub(crate) mod tests {
                     status: ImageCheckStatus::Passed,
                     text: String::new(),
                     fields: vec!["f42".into()],
+                    findings: Vec::new(),
+                },
+                // About the experiment: names the field, flags nothing.
+                ImageCheck {
+                    id: "settings".into(),
+                    status: ImageCheckStatus::Warning,
+                    text: String::new(),
+                    fields: vec!["f42".into(), "f1".into()],
                     findings: Vec::new(),
                 },
             ],

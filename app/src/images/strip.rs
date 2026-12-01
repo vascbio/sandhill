@@ -3,7 +3,25 @@
 //! quality flagged and which were left out, the filter and the keys'
 //! steps. Read from the analysis record (`GuidedAnalysis.imaging`).
 
-use sandhill_proto::{GuidedImaging, ImageCheckStatus};
+use sandhill_proto::{GuidedImaging, ImageCheck, ImageCheckStatus};
+
+/// Image quality's checks about one field's own pixels. The others
+/// (`settings`, `balance`, `channel_order`, `display_copies`) are about
+/// the experiment and name every field of a group, so they flag none.
+pub const PER_FIELD_CHECKS: [&str; 6] = [
+    "saturation",
+    "focus",
+    "uneven_light",
+    "background",
+    "dim",
+    "autofluorescence",
+];
+
+/// Whether `check` flags the fields it names: a warning about a field's
+/// own pixels.
+pub fn flags(check: &ImageCheck) -> bool {
+    check.status == ImageCheckStatus::Warning && PER_FIELD_CHECKS.contains(&check.id.as_str())
+}
 
 /// One field in the strip.
 #[derive(Clone, Debug, PartialEq)]
@@ -11,7 +29,8 @@ pub struct StripField {
     pub id: String,
     pub sample: String,
     pub group: Option<String>,
-    /// Named by one of Image quality's warnings.
+    /// Named by one of Image quality's warnings about its own pixels
+    /// ([`flags`]).
     pub flagged: bool,
     /// Left out, with a reason (`exclusion`).
     pub left_out: bool,
@@ -58,7 +77,7 @@ impl Strip {
             .quality
             .iter()
             .flat_map(|q| &q.checks)
-            .filter(|c| c.status == ImageCheckStatus::Warning)
+            .filter(|c| flags(c))
             .flat_map(|c| {
                 c.fields
                     .iter()
@@ -317,6 +336,13 @@ pub(crate) mod tests {
                 )]),
             })
             .collect();
+        // The settings differ by group: a warning about the experiment
+        // that names every tumour field, and flags none of them.
+        let tumour: Vec<String> = fields
+            .iter()
+            .filter(|f| f.sample.ends_with('T'))
+            .map(|f| f.id.clone())
+            .collect();
         GuidedImaging {
             fields,
             samples: ImageSamples {
@@ -326,20 +352,37 @@ pub(crate) mod tests {
             },
             quality: Some(ImageQuality {
                 fields_checked: 12,
-                checks: vec![ImageCheck {
-                    id: "saturation".into(),
-                    status: ImageCheckStatus::Warning,
-                    text: String::new(),
-                    fields: vec![],
-                    findings: vec![ImageFinding {
-                        field: "P02_T-1".into(),
-                        channel: Some(1),
-                        value: None,
-                        limit: None,
-                        example_field: None,
-                        points: vec![],
-                    }],
-                }],
+                checks: vec![
+                    ImageCheck {
+                        id: "settings".into(),
+                        status: ImageCheckStatus::Warning,
+                        text: String::new(),
+                        fields: tumour,
+                        findings: vec![],
+                    },
+                    ImageCheck {
+                        id: "saturation".into(),
+                        status: ImageCheckStatus::Warning,
+                        text: String::new(),
+                        fields: vec![],
+                        findings: vec![ImageFinding {
+                            field: "P02_T-1".into(),
+                            channel: Some(1),
+                            value: None,
+                            limit: None,
+                            example_field: None,
+                            points: vec![],
+                        }],
+                    },
+                    // A note flags nothing.
+                    ImageCheck {
+                        id: "dim".into(),
+                        status: ImageCheckStatus::Note,
+                        text: String::new(),
+                        fields: vec!["P01_N-1".into()],
+                        findings: vec![],
+                    },
+                ],
                 settings_by_group: vec![],
                 needs_settings_confirmation: false,
                 suggest_exclude_autofluorescence: false,
