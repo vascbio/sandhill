@@ -22,7 +22,7 @@ use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
 
 use super::start_analysis::{self, Stage};
-use super::widgets::{self, Kind, OnStartPage, Size, wp};
+use super::widgets::{self, OnStartPage, wp};
 use super::{Page, Welcome, brand_icon, file_url_path, projects, ready};
 use crate::look::{self, palette};
 use crate::shell::Shell;
@@ -245,9 +245,15 @@ fn start_side(w: &Welcome, step: bool) -> View {
             .mt(px(look::GAP_4))
             .gap(px(look::GAP_8))
             .child(
-                widgets::button("Open Folder…", Some("folder"), Kind::Plain, Size::Welcome)
-                    .test_id("start-open-folder")
-                    .on_press(move || open.pick_folder(open_host.clone())),
+                // The main window's own Button (Juanjose, 2026-11-30, question
+                // 437), as everywhere else in the window.
+                crate::window::button_with(
+                    Some(crate::icons::icon("folder", look::icon, p.text).into_element()),
+                    "Open Folder…",
+                    false,
+                )
+                .test_id("start-open-folder")
+                .on_press(move || open.pick_folder(open_host.clone())),
             )
             .child(
                 (host == LOCAL)
@@ -318,7 +324,7 @@ fn set_up_row(w: &Welcome) -> AnyElement {
                             )),
                     )
                     .child(
-                        widgets::button("Set Up…", None, Kind::Plain, Size::Card)
+                        crate::window::button("Set Up…", false)
                             .test_id("start-set-up")
                             .on_press(super::set_up_r_and_python),
                     ),

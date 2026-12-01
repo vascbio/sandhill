@@ -71,6 +71,17 @@ boxes and choices a stronger hairline in Dark (#333333 for look.rs's
 #262626), which the plan left for him to judge; it is built as drawn
 (`look::start_line`) until he says otherwise.
 
+After seeing stage 2 (2026-11-30):
+
+- **Q437**: the Start page's Open Folder… and Set Up… use **the main
+  window's own Button** (`window::button`), as the rest of the main window
+  and the UI rules do, not Welcome's (stage 2 had Welcome's 29- and
+  25-point buttons, as first drawn).
+- **Q438**: **every step** after "What do you have?" takes the page's full
+  width (up to 720, Recent stepping aside until its Back), as stage 2
+  built it.
+- **Q439**: build stage 3.
+
 ## In short
 
 - Sandhill starts on the **main window**. It brings back last time's
@@ -162,9 +173,9 @@ instead.
   Finder"), so that choice goes from the question. This changes the
   settled list of choices (below).
 - Each choice continues where it was picked: the Start side's room grows
-  to the page's width for the steps that need it (GEO's sample table, the
-  FASTQ reads, Explore a Table), as Welcome's page column does today, with
-  the step's own Back. A study's lookup, downloads and checks keep running
+  to the page's width for every step after "What do you have?" (its own
+  data's steps, GEO's, Explore a Table; question 438), as Welcome's page
+  column does today, with the step's own Back. A study's lookup, downloads and checks keep running
   while another project is in front.
 - What it makes opens as today: a guided analysis or an explored table
   opens as a project in the main window, in the guided layout, in the
@@ -290,7 +301,8 @@ except those about projects, which stay in the main window.
   choices, then Open Folder… and "or drag folders here from Finder" (this
   Mac only). On a server, Open Folder… opens Sandhill's chooser on that
   server, titled "Open Folder on lab", as today. Before the first set-up,
-  the R and Python row (question 431).
+  the R and Python row (question 431). Its buttons are the main window's
+  own (question 437).
 - **The Recent side**: Recent as described above, every device's projects.
 - **Headings** at the title size (17, semibold), not Welcome's 26-point
   bold page titles: the main window has no page titles elsewhere.

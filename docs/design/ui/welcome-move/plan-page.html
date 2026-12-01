@@ -199,6 +199,8 @@
   .s-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--plain); font-size: 13px; line-height: 18px; white-space: nowrap; flex: none; color: var(--text); }
   .s-btn.wl { height: 29px; padding: 0 14px; } .s-btn.cd { height: 25px; padding: 0 12px; } .s-btn.rw { height: 19px; padding: 0 8px; }
   .s-btn.pri { background: var(--ac); border-color: var(--ac); color: var(--onac); }
+  /* The main window's own Button (window::button): 25 high, an edge and no fill (Juanjose, 2026-11-30, question 437). */
+  .s-btn.pw { background: none; }
   .s-foot { margin-top: auto; }
   .s-empty { flex: 1 1 auto !important; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px; text-align: center; }
   .s-srow { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 27px; }
@@ -295,7 +297,7 @@
             <div class="s-choice"><div class="t"><b>Data from my own experiment</b><span class="sm mu">Files from sequencing you did: Sandhill takes you through the analysis.</span></div><i class="i s12 i-chev mu"></i></div>
             <div class="s-choice"><div class="t"><b>A table someone gave me</b><span class="sm mu">Results, counts or enrichment terms: look at it and make the usual plots.</span></div><i class="i s12 i-chev mu"></i></div>
             <div class="s-choice"><div class="t"><b>A study in GEO</b><span class="sm mu">Enter its GSE number and Sandhill downloads its counts and sets up the analysis.</span></div><i class="i s12 i-chev mu"></i></div>
-            <div class="r" style="gap:8px;margin-top:4px"><span class="s-btn wl"><i class="i i-folder"></i>Open Folder…</span><span class="sm mu">or drag folders here from Finder</span></div>
+            <div class="r" style="gap:8px;margin-top:4px"><span class="s-btn cd pw"><i class="i i-folder"></i>Open Folder…</span><span class="sm mu">or drag folders here from Finder</span></div>
           </div>
           <div class="s-rside">
             <div class="s-head"><p class="s-h">Recent</p><p class="s-hd">1 running · 1 pinned · 1 table explored</p></div>
@@ -426,13 +428,13 @@
         <div class="s-start">
           <div class="s-sside">
             <div class="s-brand"><span class="crane"></span><div><p><span class="sb" style="font-size:17px;line-height:22px">Sandhill</span> <span class="lb mu">0.1.0</span></p><p class="sm mu">Elegance in discovery.</p></div></div>
-            <div class="s-box"><div class="s-srow"><div class="t"><p>Set up R and Python</p><p class="sm mu">Choose where they come from and which kits to install.</p></div><span class="s-btn cd">Set Up…</span></div></div>
+            <div class="s-box"><div class="s-srow"><div class="t"><p>Set up R and Python</p><p class="sm mu">Choose where they come from and which kits to install.</p></div><span class="s-btn cd pw">Set Up…</span></div></div>
             <div class="s-head" style="margin-top:4px"><p class="s-h">Start an Analysis</p><p class="s-hd">Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.</p></div>
             <p class="sb">What do you have?</p>
             <div class="s-choice"><div class="t"><b>Data from my own experiment</b><span class="sm mu">Files from sequencing you did: Sandhill takes you through the analysis.</span></div><i class="i s12 i-chev mu"></i></div>
             <div class="s-choice"><div class="t"><b>A table someone gave me</b><span class="sm mu">Results, counts or enrichment terms: look at it and make the usual plots.</span></div><i class="i s12 i-chev mu"></i></div>
             <div class="s-choice"><div class="t"><b>A study in GEO</b><span class="sm mu">Enter its GSE number and Sandhill downloads its counts and sets up the analysis.</span></div><i class="i s12 i-chev mu"></i></div>
-            <div class="r" style="gap:8px;margin-top:4px"><span class="s-btn wl"><i class="i i-folder"></i>Open Folder…</span><span class="sm mu">or drag folders here from Finder</span></div>
+            <div class="r" style="gap:8px;margin-top:4px"><span class="s-btn cd pw"><i class="i i-folder"></i>Open Folder…</span><span class="sm mu">or drag folders here from Finder</span></div>
           </div>
           <div class="s-rside">
             <div class="s-head"><p class="s-h">Recent</p><p class="s-hd">Nothing open, running, pinned or explored yet</p></div>
