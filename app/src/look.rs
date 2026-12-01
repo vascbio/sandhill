@@ -757,8 +757,9 @@ const GLASS_A: f32 = 0.62;
 /// Settings sidebar over one wall, at half each leave a quarter of the
 /// untinted blur showing, its colours stronger than through Finder's
 /// sidebar. It stops there: muted text keeps about 2.5:1 over a black
-/// desktop in Light and 2.9:1 over a white one in Dark (Finder's sidebar
-/// about 3:1); at a third each it fell to 1.3:1 (2026-12-01).
+/// desktop in Light (Finder's sidebar about 3:1) and 3.2:1 over a white
+/// one in Dark (as Finder's); at a third each it fell to 1.3:1
+/// (measured 2026-12-01).
 const WALL_CLEAR: f32 = 0.5;
 const GLASS_CLEAR: f32 = 0.5;
 
