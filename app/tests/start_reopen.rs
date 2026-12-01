@@ -1,9 +1,11 @@
 //! Stage 4 of `docs/design/welcome-to-main-window-plan.md` on nsh's
 //! headless driver: Sandhill starts on the main window, reopening the
 //! projects open at the last quit, each on its device, the one in front
-//! then in front again; a server Sandhill was uninstalled from is left out,
-//! and one whose Connect automatically is off comes back waiting, not
-//! connected (question 435). Closing the window asks the quit question at
+//! then in front again; a server Sandhill was uninstalled from is left out
+//! but stays in the saved list and first in Recent, its row opening the
+//! server's page without connecting (question 445); one whose Connect
+//! automatically is off comes back waiting, not connected (question 435).
+//! Closing the window asks the quit question at
 //! once and closes nothing one by one, so the saved list is kept; Cancel
 //! leaves everything as it was; the Dock brings the main window and no
 //! Welcome. Quitting from the window keeps the list for the next start.
@@ -40,27 +42,33 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-/// The main window's projects, as the check aid lists them (each
-/// `host:folder`, the one in front starred, those waiting marked). The
-/// check aid's log is read from its file: writing it draws nothing, so the
-/// screen's waits wouldn't look again.
-fn projects(checks: &Path, sent: &mut String) -> String {
-    sent.push_str("projects\n");
+/// Sends the check aid `command` and returns its answer, the line holding
+/// `answer` for this sending. The log is read from its file: writing it
+/// draws nothing, so the screen's waits wouldn't look again.
+fn check(checks: &Path, sent: &mut String, command: &str, answer: &str) -> String {
+    sent.push_str(command);
+    sent.push('\n');
     std::fs::write(checks.join("commands"), sent.as_bytes()).unwrap();
-    let asked = sent.matches("projects\n").count();
+    let asked = sent.lines().filter(|l| *l == command).count();
     let log = checks.join("log");
     for _ in 0..600 {
         let text = std::fs::read_to_string(&log).unwrap_or_default();
-        let answers: Vec<&str> = text.lines().filter(|l| l.contains("projects:")).collect();
+        let answers: Vec<&str> = text.lines().filter(|l| l.contains(answer)).collect();
         if answers.len() >= asked {
             return answers[asked - 1].to_string();
         }
         std::thread::sleep(Duration::from_millis(100));
     }
     panic!(
-        "the check aid never listed the projects: {}",
+        "the check aid never said {answer:?}: {}",
         std::fs::read_to_string(&log).unwrap_or_default()
     );
+}
+
+/// The main window's projects, as the check aid lists them (each
+/// `host:folder`, the one in front starred, those waiting marked).
+fn projects(checks: &Path, sent: &mut String) -> String {
+    check(checks, sent, "projects", "projects:")
 }
 
 /// The list of projects saved for the next start.
@@ -187,8 +195,15 @@ fn the_last_quits_projects_reopen_and_closing_the_window_asks_to_quit() {
     let said = projects(&checks, &mut sent);
     assert!(said.ends_with(&reopened), "{said}");
     // The list saved for the next start follows what is open.
+    // The list saved for the next start follows what is open, and keeps
+    // cluster's project, left out but still listed (question 445).
     let kept = json!({"windows": [{
-        "tabs": [place("local", &gbm), place("hpc.invalid", "/srv/hpc/atlas"), place("local", &atac)],
+        "tabs": [
+            place("local", &gbm),
+            place("hpc.invalid", "/srv/hpc/atlas"),
+            place("local", &atac),
+            place("cluster.invalid", "/srv/cluster/rnaseq"),
+        ],
         "current": place("local", &atac),
     }]});
     assert_eq!(saved(&home), kept);
@@ -213,6 +228,28 @@ fn the_last_quits_projects_reopen_and_closing_the_window_asks_to_quit() {
     // The Dock: the main window comes forward; nothing else opens.
     app.reopen().unwrap();
     assert_eq!(app.window_ids().unwrap(), windows);
+
+    // cluster's project is listed, first, though cluster isn't connected;
+    // pressing it opens cluster's page, where Connect installs Sandhill
+    // there again, and connects nothing (question 445).
+    app.press("id:new-project").unwrap();
+    let row = "id:plus-row-/srv/cluster/rnaseq";
+    app.wait_for_within(&format!("{row} >> text:Not connected"), long)
+        .unwrap();
+    let said = check(&checks, &mut sent, "start plus-state", "plus-state");
+    assert!(
+        said.contains("rows [(\"cluster.invalid\", \"/srv/cluster/rnaseq\")"),
+        "{said}"
+    );
+    app.press(row).unwrap();
+    app.wait_for_within(
+        "text:Use Connect to install Sandhill on this server again.",
+        long,
+    )
+    .unwrap();
+    let said = check(&checks, &mut sent, "start devices-state", "devices-state");
+    assert!(said.contains("cluster.invalid 0 (Not connected)"), "{said}");
+    assert!(projects(&checks, &mut sent).ends_with(&reopened));
 
     // Closing it again and quitting, keeping background work: the list is
     // kept for the next start.

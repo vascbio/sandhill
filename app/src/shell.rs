@@ -237,6 +237,17 @@ impl Shell {
                     .as_deref()
                     == Some(folder)
         };
+        // A project not open yet on a server Sandhill was uninstalled from
+        // (or one under maintenance) would connect, and install Sandhill
+        // there again: its page instead, where Connect does that on purpose
+        // (question 445).
+        let open_already = self
+            .entries
+            .with_untracked(|e| e.iter().any(|e| e.host == host && opened(e)));
+        if !open_already && blocked(host) {
+            welcome::show_device(host);
+            return;
+        }
         let (list, front) = self
             .entries
             .with_untracked(|e| rules::open(e, host, folder, opened, next_id()));
@@ -269,6 +280,17 @@ impl Shell {
                 places.current = Some(place.clone());
             }
             places.tabs.push(place);
+        }
+        // Those left out at start on a server Sandhill was uninstalled from
+        // (or under maintenance) stay saved, in their order, while the
+        // server is still in the list (question 445): Recent lists them
+        // first, and they reopen once Sandhill is back there.
+        let servers = crate::devices::devices().hosts();
+        for place in crate::last_open_projects() {
+            if blocked(&place.host) && servers.contains(&place.host) && !places.tabs.contains(place)
+            {
+                places.tabs.push(place.clone());
+            }
         }
         places
     }
@@ -443,7 +465,13 @@ pub fn close_pressed() {
 pub fn at_start(saved: &crate::settings::Places, folder: Option<&str>) -> (Vec<Opening>, usize) {
     let devices = crate::devices::devices();
     let auto = devices.auto_connect.get_untracked();
-    rules::reopen(saved, folder, &auto, |host| devices.resources.blocked(host))
+    rules::reopen(saved, folder, &auto, blocked)
+}
+
+/// A server not to be connected by itself: Sandhill was uninstalled from
+/// it, or it is under maintenance. This Mac never is.
+fn blocked(host: &str) -> bool {
+    host != sandhill_link::LOCAL && crate::devices::devices().resources.blocked(host)
 }
 
 /// Opens a project in the main window, opening the window when it isn't

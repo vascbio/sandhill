@@ -458,6 +458,16 @@ impl Welcome {
 
     /// Opens folders as projects, each in a project window (`open_from_start`).
     pub fn open_projects_at(&self, host: String, paths: Vec<String>) {
+        // A server Sandhill was uninstalled from (or one under
+        // maintenance): its page, where Connect installs Sandhill there
+        // again on purpose; never a connection by itself (question 445).
+        if self.daemon(&host).is_none()
+            && host != sandhill_link::LOCAL
+            && self.resources.blocked(&host)
+        {
+            show_device(&host);
+            return;
+        }
         let Some(daemon) = self.daemon(&host) else {
             self.problem
                 .set(Some(format!("{} is not connected", host_label(&host))));

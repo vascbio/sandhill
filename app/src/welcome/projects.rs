@@ -40,6 +40,11 @@ struct Entry {
     /// Its full pipeline's job runs now.
     pipeline: bool,
     pinned: bool,
+    /// Open at the last quit on a server Sandhill was uninstalled from (or
+    /// one under maintenance), so not reopened (question 445 of
+    /// `docs/design/welcome-to-main-window-plan.md`): listed though its
+    /// device isn't connected, and a press opens the server's page.
+    away: bool,
 }
 
 impl Welcome {
@@ -457,33 +462,51 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
                 )
                 .child(under),
         )
-        .child(status(
-            e.exists,
-            e.open,
-            &e.work,
-            e.opened_ms,
-            w.recent_cell_reads(&e.host, &e.path)
-                .or_else(|| w.pipeline_line(&e.host, &e.path, e.pipeline)),
-        ));
-    // Today's order: on Recent, ⋯ then the star; on a device's page, the
-    // star then ⋯.
-    row = if on_device_page {
-        row.child(pin).child(more)
-    } else {
-        row.child(more).child(pin)
-    };
-    row = row
-        .child(forget)
-        .on_context_menu(move |ev: &ContextMenuEvent| {
-            menu_w.show_project_menu(menu_host.clone(), menu_path.clone(), ev.page_position)
-        })
-        .on_press(move || {
-            if exists || !on_device_page {
-                open_w.open_row(open_host.clone(), open_path.clone());
-            }
+        .child(if e.away {
+            // Its device isn't connected (question 445).
+            view()
+                .flex_shrink_0()
+                .test_id("project-state")
+                .child(widgets::small("Not connected", p.muted))
+        } else {
+            status(
+                e.exists,
+                e.open,
+                &e.work,
+                e.opened_ms,
+                w.recent_cell_reads(&e.host, &e.path)
+                    .or_else(|| w.pipeline_line(&e.host, &e.path, e.pipeline)),
+            )
         });
-    if exists || !on_device_page {
-        row = row.cursor_pointer();
+    if e.away {
+        // On a server left alone: a press opens the server's page, where
+        // Connect installs Sandhill there again; never a connection by
+        // itself. Its star, ⋯ and × need the server's link.
+        let host = e.host.clone();
+        row = row
+            .cursor_pointer()
+            .on_press(move || super::show_device(&host));
+    } else {
+        // Today's order: on Recent, ⋯ then the star; on a device's page,
+        // the star then ⋯.
+        row = if on_device_page {
+            row.child(pin).child(more)
+        } else {
+            row.child(more).child(pin)
+        };
+        row = row
+            .child(forget)
+            .on_context_menu(move |ev: &ContextMenuEvent| {
+                menu_w.show_project_menu(menu_host.clone(), menu_path.clone(), ev.page_position)
+            })
+            .on_press(move || {
+                if exists || !on_device_page {
+                    open_w.open_row(open_host.clone(), open_path.clone());
+                }
+            });
+        if exists || !on_device_page {
+            row = row.cursor_pointer();
+        }
     }
     let confirm = delete_confirm(w, &e.host, &e.path);
     let rule = (!last).then(|| {
@@ -588,7 +611,9 @@ impl RecentGroups {
 /// Recent's groups ([`RecentGroups`]) from what each device in `hosts`
 /// lists (`machines`), the projects `open` in the main window, the pins,
 /// the tables `explored` on this Mac and the projects open at the last
-/// quit.
+/// quit. Those on a server `blocked` (Sandhill was uninstalled from it, or
+/// it is under maintenance) and not connected come first in Opened before,
+/// listed though their device isn't (question 445).
 pub(crate) fn recent_groups(
     hosts: &[String],
     machines: &std::collections::HashMap<String, super::Machine>,
@@ -596,17 +621,40 @@ pub(crate) fn recent_groups(
     pins_all: &prefs::ProjectPins,
     explored: &[String],
     last_open: &[prefs::Place],
+    blocked: &dyn Fn(&str) -> bool,
 ) -> RecentGroups {
     let explored_here =
         |host: &str, path: &str| host == sandhill_link::LOCAL && explored.iter().any(|e| e == path);
     let mut pinned: Vec<Entry> = Vec::new();
     let mut running: Vec<Entry> = Vec::new();
     let mut recently: Vec<Entry> = Vec::new();
+    let mut away: Vec<Entry> = Vec::new();
     let mut kernels_total = 0;
     let mut unconnected = 0;
     for host in hosts {
         let Some(machine) = machines.get(host).filter(|m| m.ready()) else {
             unconnected += 1;
+            if host != sandhill_link::LOCAL && blocked(host) {
+                for place in last_open.iter().filter(|p| p.host == *host) {
+                    if !away.iter().any(|e| e.path == place.path) {
+                        away.push(Entry {
+                            host: host.clone(),
+                            path: place.path.clone(),
+                            name: match base_name(&place.path) {
+                                "" => host_label(host),
+                                name => name.to_string(),
+                            },
+                            opened_ms: 0,
+                            exists: true,
+                            open: false,
+                            work: Work::default(),
+                            pipeline: false,
+                            pinned: false,
+                            away: true,
+                        });
+                    }
+                }
+            }
             continue;
         };
         let counts = kernel_counts(&machine.sessions);
@@ -635,6 +683,7 @@ pub(crate) fn recent_groups(
                 work: work.get(path).cloned().unwrap_or_default(),
                 pipeline: pipelines.contains(path),
                 pinned: pins.is_some_and(|pins| pins.contains(path)),
+                away: false,
             }
         };
         pinned.extend(
@@ -691,6 +740,7 @@ pub(crate) fn recent_groups(
                 pipeline: machine
                     .is_some_and(|m| super::pipeline_jobs(&m.terminals).contains(path)),
                 pinned: false,
+                away: false,
             }
         })
         .filter(|e| !explored_here(&e.host, &e.path))
@@ -713,6 +763,8 @@ pub(crate) fn recent_groups(
     running.sort_by_key(|e| !was_open(e));
     recently.sort_by_key(|e| (!was_open(e), std::cmp::Reverse(e.opened_ms)));
     recently.truncate(recent_limit);
+    // Open at the last quit, on a server left alone: first.
+    recently.splice(0..0, away);
     RecentGroups {
         tables: explored.to_vec(),
         pinned,
@@ -738,6 +790,7 @@ pub(crate) fn recent_now(w: &Welcome) -> RecentGroups {
         &pins,
         &prefs::quick_sessions(),
         crate::last_open_projects(),
+        &|host| w.resources.blocked(host),
     )
 }
 
@@ -802,7 +855,11 @@ pub(crate) fn plus_rows(w: &Welcome, front: &str) -> Vec<PlusRow> {
         let pipeline = w
             .recent_cell_reads(&e.host, &e.path)
             .or_else(|| w.pipeline_line(&e.host, &e.path, e.pipeline));
-        let (words, waiting) = state_words(e.exists, e.open, &e.work, e.opened_ms, pipeline);
+        let (words, waiting) = if e.away {
+            ("Not connected".to_string(), false)
+        } else {
+            state_words(e.exists, e.open, &e.work, e.opened_ms, pipeline)
+        };
         PlusRow {
             host: e.host,
             path: e.path,
@@ -1040,6 +1097,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
                     pinned: pins
                         .get(&host)
                         .is_some_and(|pins| pins.contains(&project.path)),
+                    away: false,
                 };
                 list = list.child(project_row(w, entry, true, i + 1 == count));
             }
@@ -1241,6 +1299,63 @@ mod tests {
     /// projects open on the device in front (they are its capsules); those
     /// open on another device stay.
     #[test]
+    fn the_last_quits_projects_on_a_server_left_alone_come_first() {
+        use crate::devices::{Link, Machine};
+        let info = |path: &str, opened_ms: i64| sandhill_proto::ProjectInfo {
+            path: path.into(),
+            name: path.trim_start_matches('/').into(),
+            opened_ms,
+            exists: true,
+            state: serde_json::Value::Null,
+            trusted: true,
+        };
+        let mut here = Machine::new(Link::Ready, 1);
+        here.recent = Some(Ok(vec![info("/a", 3), info("/b", 2)]));
+        let machines: std::collections::HashMap<String, Machine> =
+            [("local".to_string(), here)].into();
+        let place = |host: &str, path: &str| crate::welcome::prefs::Place {
+            host: host.into(),
+            path: path.into(),
+        };
+        // cluster: Sandhill was uninstalled from it; hpc: not connected, but
+        // not left alone (it would connect when chosen).
+        let last = [
+            place("local", "/a"),
+            place("cluster", "/srv/rnaseq"),
+            place("hpc", "/srv/atlas"),
+            place("cluster", "/srv/rnaseq"),
+            place("cluster", "/srv/atac"),
+        ];
+        let hosts = ["local", "cluster", "hpc"].map(String::from);
+        let groups = recent_groups(
+            &hosts,
+            &machines,
+            &[],
+            &Default::default(),
+            &[],
+            &last,
+            &|h| h == "cluster",
+        );
+        let at = |host: &str, path: &str| (host.to_string(), path.to_string());
+        assert_eq!(
+            groups.listed(),
+            [(
+                "Opened before",
+                vec![
+                    at("cluster", "/srv/rnaseq"),
+                    at("cluster", "/srv/atac"),
+                    at("local", "/a"),
+                    at("local", "/b"),
+                ]
+            )]
+        );
+        // Both are still counted as not connected.
+        assert_eq!(groups.unconnected, 2);
+        // In the `+` list too, whatever device is in front.
+        assert_eq!(groups.plus_listed("local")[0], at("cluster", "/srv/rnaseq"));
+    }
+
+    #[test]
     fn the_plus_list_keeps_recents_order_without_whats_open_in_front() {
         use crate::devices::{Link, Machine};
         let info = |path: &str, opened_ms: i64| sandhill_proto::ProjectInfo {
@@ -1265,6 +1380,7 @@ mod tests {
             &Default::default(),
             &["/t".to_string()],
             &[],
+            &|_| false,
         );
         assert_eq!(
             groups.plus_listed("local"),
@@ -1346,6 +1462,7 @@ mod tests {
             &pins,
             &["/explored".to_string()],
             &last,
+            &|_| false,
         );
         let at = |host: &str, path: &str| (host.to_string(), path.to_string());
         assert_eq!(groups.tables, ["/explored"]);
@@ -1378,6 +1495,7 @@ mod tests {
             &Default::default(),
             &[],
             &[],
+            &|_| false,
         );
         assert!(none.is_empty());
         assert_eq!(
