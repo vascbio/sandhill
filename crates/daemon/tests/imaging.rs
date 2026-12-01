@@ -524,6 +524,20 @@ for c in range(3):
                 && c.values["N"].contains_key("100 ms")
                 && c.values["T"].contains_key("200 ms"))
     );
+    let blurred = state
+        .fields
+        .iter()
+        .find(|field| field.sample == "P03_T")
+        .unwrap();
+    assert!(
+        quality.checks.iter().any(|check| check.id == "focus"
+            && check
+                .findings
+                .iter()
+                .any(|finding| finding.field == blurred.id && finding.example_field.is_some())),
+        "{:?}",
+        quality.checks
+    );
     let state: GuidedImaging = client
         .call(Call::SaveImageQuality {
             project: project.clone(),
@@ -549,6 +563,34 @@ for c in range(3):
             .iter()
             .any(|f| f.id == field_id && f.exclusion.as_deref() == Some("Saturated patch"))
     );
+    let switched: GuidedImaging = client
+        .call(Call::SaveImages {
+            project: project.clone(),
+            revision: state.revision,
+            assignments: Vec::new(),
+            projection: ImageProjection::Sharpest,
+            field_choice: FieldChoice::ByNuclei,
+            manual_pixel_um: Some([0.4, 0.5]),
+        })
+        .await
+        .unwrap();
+    let selected = switched
+        .fields
+        .iter()
+        .find(|field| field.id == field_id)
+        .unwrap();
+    assert_eq!(
+        (selected.sum_first, selected.sum_count),
+        (selected.sharpest, 1)
+    );
+    let sharpest: Vec<f64> = client
+        .call(request(ImageLayer::Slice {
+            z: selected.sharpest,
+        }))
+        .await
+        .unwrap();
+    let displayed: Vec<f64> = client.call(request(ImageLayer::Finding)).await.unwrap();
+    assert_eq!(displayed, sharpest);
 
     let outside = |name: &str| ImageSource::File {
         path: originals.join(name).to_string_lossy().into(),
