@@ -89,6 +89,11 @@ impl Workbench {
             .guide
             .images
             .with_untracked(|g| g.imaging.as_ref().map(|i| i.revision) != Some(imaging.revision));
+        // The AI pane's new conversation starts with the field table as
+        // its @ chip, never an image (question 478).
+        if let Some(table) = &imaging.table {
+            crate::agents::quick::add_explore_files(self, vec![table.file.clone()]);
+        }
         self.images_update(|g| {
             if changed || g.draft.is_none() {
                 g.draft = Some(draft);
@@ -349,10 +354,18 @@ impl Workbench {
         });
         match work {
             Work::Tools => {
-                // Made: the review read again, then the images read.
+                // Made: the review read again, then the images read in an
+                // imaging analysis, or a microscope file opened again in
+                // its tab.
                 self.images_plan(false);
-                if ok {
+                let analysis = self
+                    .guided_analysis()
+                    .is_some_and(|a| super::is_images(&a));
+                if ok && analysis {
                     self.images_read();
+                }
+                if ok && let Some(made) = MADE.with(|m| m.borrow_mut().take()) {
+                    made();
                 }
             }
             Work::Read => {
@@ -1047,4 +1060,34 @@ pub(super) fn tests_channels(imaging: &GuidedImaging) -> Option<Vec<ChannelRow>>
 #[cfg(test)]
 pub(super) fn tests_samples(imaging: &GuidedImaging) -> Option<SamplesDraft> {
     samples_draft(imaging)
+}
+
+thread_local! {
+    /// What runs once sandhill-imaging is made from a microscope file's
+    /// tab: the file opened again there.
+    static MADE: std::cell::RefCell<Option<std::rc::Rc<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Workbench {
+    /// Make sandhill-imaging from a microscope file's tab (question 491):
+    /// the same review and job; `made` runs once it is ready.
+    pub fn images_make_then(&self, made: std::rc::Rc<dyn Fn()>) {
+        MADE.with(|m| *m.borrow_mut() = Some(made));
+        self.images_make();
+    }
+
+    /// The review for a microscope file's tab: read once, with the device's
+    /// facts.
+    pub fn images_review_for_files(&self) {
+        let (review, stats) = self
+            .guide
+            .images
+            .with_untracked(|g| (g.review.is_some(), g.stats.is_some()));
+        if !review {
+            self.images_plan(false);
+        }
+        if !stats {
+            self.images_stats();
+        }
+    }
 }

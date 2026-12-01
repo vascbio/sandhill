@@ -49,7 +49,7 @@ impl Which {
             Which::Rnaseq => &["salmon", "fastp", "multiqc"],
             Which::Cells => &["simpleaf", "alevin-fry", "piscem", "r-matrix", "matrix"],
             Which::Nextflow => &["nextflow", "openjdk", "java"],
-            Which::Imaging => &["python", "tifffile", "czifile", "nd2"],
+            Which::Imaging => &["tifffile", "czifile", "nd2"],
         }
     }
 }
