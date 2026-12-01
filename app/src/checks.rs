@@ -333,6 +333,8 @@ async fn run(dir: &std::path::Path, line: &str) {
             let ms: u64 = arg.parse().unwrap_or(1000);
             timer(Duration::from_millis(ms)).await;
         }
+        // A Start page has no link of its own: the folder opens in its place.
+        "folder" if crate::shell::is_start(&wb()) => crate::shell::open_project(&wb().host, &arg),
         "folder" => wb().open_project(arg.clone()),
         "open" => wb().open_file(arg.clone()),
         "show-tab" => wb().open_file(arg.clone()),

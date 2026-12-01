@@ -27,6 +27,7 @@ pub mod install_confirm;
 pub mod install_job;
 /// This Mac's settings.
 pub use crate::settings as prefs;
+pub mod plus_list;
 pub mod project_settings;
 pub(crate) mod projects;
 pub mod ready;

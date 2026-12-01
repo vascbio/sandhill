@@ -111,8 +111,16 @@ impl Welcome {
                 Ok((daemon, events)) => {
                     match w.devices.add_server(&host, daemon, events, Some(report)) {
                         Ok(()) => {
-                            w.selected_host.set(host);
+                            w.selected_host.set(host.clone());
                             w.close_dialog();
+                            // From the main window: the server comes to the
+                            // front, on its Start page (stage 3 of
+                            // `docs/design/welcome-to-main-window-plan.md`).
+                            if w.is_start()
+                                && let Some(shell) = crate::shell::Shell::current_shell()
+                            {
+                                shell.show_device(&host);
+                            }
                         }
                         Err(err) => w.server_problem.set(Some(err)),
                     }

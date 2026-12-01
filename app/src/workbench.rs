@@ -283,6 +283,9 @@ struct Inner {
     /// and a button redrawn as its label changes is a new owner).
     owner: Owner,
     daemon: RefCell<Option<Rc<Daemon>>>,
+    /// A Start page's: no link of its own, the app's list of devices'
+    /// instead ([`Workbench::follow_list`]).
+    follows_list: std::cell::Cell<bool>,
     /// A folder chosen before the daemon was reached.
     pending_folder: RefCell<Option<String>>,
     /// Each cell's current text, as its editor last reported it.
@@ -410,6 +413,7 @@ impl Workbench {
             inner: Rc::new(Inner {
                 owner: Owner::current(),
                 daemon: RefCell::default(),
+                follows_list: std::cell::Cell::new(false),
                 pending_folder: RefCell::default(),
                 sources: RefCell::default(),
                 saved: RefCell::default(),
@@ -462,6 +466,65 @@ impl Workbench {
         let live = self.clone();
         effect(move || live.agents.refresh_start(&live));
         self.link_up(folder, None);
+    }
+
+    /// A Start page's workbench (stage 3 of
+    /// `docs/design/welcome-to-main-window-plan.md`): no link of its own,
+    /// the app's list of devices' to this device instead (`crate::devices`),
+    /// which Recent and the Start page read. Its link, device, system and
+    /// kernels follow the list's as `link_up` would set them, so the device
+    /// capsule and its menu read them as for a project; the menu's Connect,
+    /// Reconnect, Disconnect and Restart act on the list's link
+    /// (`crate::device_menu`).
+    pub fn follow_list(&self) {
+        self.inner.follows_list.set(true);
+        let wb = self.clone();
+        // The list's attempt last asked about (its system and kernels).
+        let asked: Rc<std::cell::Cell<Option<u64>>> = Rc::default();
+        effect(move || {
+            let devices = crate::devices::devices();
+            let machine = devices.machine(&wb.host);
+            let link = match machine.as_ref().map(|m| &m.link) {
+                Some(crate::devices::Link::Ready) => Link::Ready,
+                Some(crate::devices::Link::Connecting) => Link::Connecting,
+                Some(crate::devices::Link::Failed(err)) => Link::Failed(err.clone()),
+                Some(crate::devices::Link::Disconnected) => Link::Failed("Disconnected".into()),
+                None => Link::Failed("Not connected".into()),
+            };
+            let attempt = machine.map(|m| m.attempt);
+            untracked(|| {
+                let daemon = (link == Link::Ready)
+                    .then(|| devices.daemon(&wb.host))
+                    .flatten();
+                *wb.inner.daemon.borrow_mut() = daemon.clone();
+                if let Some(daemon) = daemon
+                    && asked.get() != attempt
+                {
+                    asked.set(attempt);
+                    wb.device.connected_ms.set(Some(now_ms()));
+                    let ping = daemon.call::<sandhill_proto::PingReply>(Call::Ping);
+                    let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
+                    let wb = wb.clone();
+                    wb.clone().task(async move {
+                        if let Ok(about) = ping.await {
+                            wb.system.set(about.os.clone());
+                            wb.device.about.set(Some(about));
+                        }
+                        if let Ok(k) = kernels.await {
+                            wb.kernels.set(k);
+                        }
+                    });
+                }
+                if wb.link.get_untracked() != link {
+                    wb.link.set(link);
+                }
+            });
+        });
+    }
+
+    /// Whether it follows the list's link ([`Self::follow_list`]).
+    pub fn follows_list(&self) -> bool {
+        self.inner.follows_list.get()
     }
 
     /// The connection itself, made again by the device menu's Reconnect

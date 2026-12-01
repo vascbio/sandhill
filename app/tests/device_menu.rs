@@ -160,13 +160,14 @@ fn the_device_menu_measures_and_lists_the_device() {
 
     app.wait_for_within("id:start-page", long).unwrap();
 
-    // The menu: this Mac's row, Open on Another Device…, USAGE and its
-    // rings once measured, the header, the actions and the version.
+    // The menu: Devices, with this Mac's row (no project open on its Start
+    // page, so no count), Connect to Server…, USAGE and its rings once
+    // measured, the header, the actions and the version.
     app.press("id:device-capsule").unwrap();
     app.wait_for_within("id:device-menu", long).unwrap();
-    app.wait_for_within("id:device-menu >> text:/· 1 project$/", long)
+    app.wait_for_within("id:device-rows >> id:device-local >> text:This Mac", long)
         .unwrap();
-    app.wait_for_within("text:Open on Another Device…", long)
+    app.wait_for_within("id:device-connect-server >> text:Connect to Server…", long)
         .unwrap();
     app.wait_for_within("id:device-usage >> text:Usage", long)
         .unwrap();

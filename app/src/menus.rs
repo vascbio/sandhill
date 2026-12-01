@@ -5,7 +5,6 @@
 
 use nsh_core::desktop::MenuRole;
 use nsh_core::element::desktop::{self, MenuItem};
-use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
 use crate::layout::Panel;
@@ -97,6 +96,12 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Close Tab")
                     .shortcut("mod+w")
                     .on_select(move || {
+                        // A Start tab beside projects closes; the Start
+                        // page alone stays.
+                        if crate::shell::is_start(&close) {
+                            crate::shell::close_start(&close);
+                            return;
+                        }
                         // A Git diff in front closes first, as its tab's ×;
                         // then the data explorer, then the document.
                         if close.git.diff_shown.get_untracked() {
@@ -259,32 +264,14 @@ fn set_welcome_menus() {
     ]);
 }
 
-/// File → Open Folder…: the system's folder dialog, then the folder as a
-/// project of the main window; on the Start page, Open Folder… on its device.
+/// File → Open Folder… (⌘O) and the ☰ menu's Open project…: Open Folder… on
+/// the device in front.
 pub fn open_folder(wb: &Workbench) {
-    // On the Start page: Open Folder… on its device (Sandhill's chooser on
-    // a server), as its own button does.
-    if crate::shell::is_start(wb) {
-        crate::welcome::start_page::open_folder(&wb.host);
-        return;
-    }
-    let wb = wb.clone();
-    // The project window's owner: the menus are made again as projects
-    // and focus change (`crate::tasks`).
-    wb.clone().task(async move {
-        let picked = crate::checks::pick_paths(OpenDialog::folders().button_label("Open")).await;
-        match picked {
-            Ok(Some(paths)) => {
-                if let Some(path) = paths.into_iter().next() {
-                    crate::shell::open_from_menu(&wb, path.to_string_lossy().into_owned());
-                }
-            }
-            Ok(None) => {}
-            Err(err) => wb
-                .notice
-                .problem(format!("Could not show the folder dialog: {err}")),
-        }
-    });
+    // Open Folder… on the device in front (stage 3 of
+    // `docs/design/welcome-to-main-window-plan.md`): this Mac's folder
+    // window, or Sandhill's chooser on a server, as the Start page's
+    // button and the `+` list do.
+    crate::welcome::start_page::open_folder(&wb.host);
 }
 
 /// Window → New Window: Welcome, as today's (`show_welcome`); projects

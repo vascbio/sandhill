@@ -1145,13 +1145,20 @@ fn middle_shown(l: Layout) -> bool {
     l.visible(Panel::Editor) || l.visible(Panel::Console)
 }
 
-fn columns(wb: &Workbench) -> View {
+/// Keeps `wb`'s layout told of its window's size (the columns, and the
+/// Start page, which has none).
+pub(crate) fn keep_window_size(wb: &Workbench) {
     let l = wb.layout;
     let this = wb.window.borrow().clone();
     effect(move || {
         let w = own_size(&this);
         l.window.set((w.width.0, w.height.0));
     });
+}
+
+fn columns(wb: &Workbench) -> View {
+    let l = wb.layout;
+    keep_window_size(wb);
     let widths = column_widths(l);
     view()
         .flex_1()

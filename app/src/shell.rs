@@ -23,6 +23,8 @@ use crate::look::{self, palette};
 use crate::welcome::{self, host_label};
 use crate::workbench::{Link, Workbench};
 
+mod rules;
+
 /// An open project: its device, and the folder it was opened with (`None`
 /// for the Start page, until a project opens in it).
 #[derive(Clone, Debug, PartialEq)]
@@ -51,6 +53,9 @@ pub struct Shell {
     /// 2026-11-29: another way in, the capsule being hidden with the left
     /// column).
     pub device_menu_at_main: Signal<bool>,
+    /// The title bar's `+` list is open (stage 3 of
+    /// `docs/design/welcome-to-main-window-plan.md`).
+    pub plus: Signal<bool>,
     workbenches: Rc<RefCell<HashMap<u64, Workbench>>>,
     last_used: Rc<RefCell<HashMap<u64, u64>>>,
     clock: Rc<Cell<u64>>,
@@ -120,34 +125,48 @@ impl Shell {
         self.clock.set(t);
         self.last_used.borrow_mut().insert(id, t);
         self.device_menu.set(false);
+        self.plus.set(false);
         self.current.set(Some(id));
     }
 
-    /// The project last in front on `host`, or any open there.
-    fn recent_on(&self, host: Option<&str>) -> Option<u64> {
-        let used = self.last_used.borrow();
-        self.entries.with_untracked(|e| {
-            e.iter()
-                .filter(|e| host.is_none_or(|h| e.host == h))
-                .max_by_key(|e| used.get(&e.id).copied().unwrap_or(0))
-                .map(|e| e.id)
-        })
+    /// A device chosen in the This Mac menu: its entry used last comes back,
+    /// else its Start page (stage 3 of
+    /// `docs/design/welcome-to-main-window-plan.md`).
+    pub fn show_device(&self, host: &str) {
+        let (list, front) = {
+            let used = self.last_used.borrow();
+            self.entries
+                .with_untracked(|e| rules::choose_device(e, &used, host, next_id()))
+        };
+        self.set_entries(list);
+        self.show(front);
     }
 
-    /// Choosing a device in its menu: its project used last comes back.
-    pub fn show_device(&self, host: &str) {
-        if let Some(id) = self.recent_on(Some(host)) {
-            self.show(id);
+    /// The device's Start page: a Start tab after its projects (the `+`
+    /// list's Start an Analysis…), or the page alone when it has none.
+    pub fn open_start(&self, host: &str) {
+        let (list, front) = self
+            .entries
+            .with_untracked(|e| rules::start(e, host, next_id()));
+        self.set_entries(list);
+        self.show(front);
+    }
+
+    /// Replaces the list, when it changed.
+    fn set_entries(&self, list: Vec<Entry>) {
+        if self.entries.with_untracked(|e| *e != list) {
+            self.entries.set(list);
         }
     }
 
-    /// The devices with open projects, with how many (the device menu).
+    /// How many projects (not Start pages) are open on each device, with
+    /// whether one needs attention (the device menu). Tracked.
     pub fn open_devices(&self) -> Vec<(String, usize)> {
         let mut out: Vec<(String, usize)> = Vec::new();
-        for e in self.entries.get() {
+        for e in self.entries.get().iter().filter(|e| !rules::is_start(e)) {
             match out.iter_mut().find(|(h, _)| *h == e.host) {
                 Some((_, n)) => *n += 1,
-                None => out.push((e.host, 1)),
+                None => out.push((e.host.clone(), 1)),
             }
         }
         out
@@ -159,69 +178,34 @@ impl Shell {
             .with_untracked(|e| e.iter().find(|e| e.id == id).cloned())
     }
 
-    /// Whether entry `id` is the Start page: opened with no folder, its
-    /// workbench with no project yet (`crate::welcome::start_page`).
-    fn is_start_entry(&self, id: u64) -> bool {
-        self.entry(id).is_some_and(|e| e.folder.is_none())
-            && self
-                .workbench(id)
-                .is_none_or(|wb| wb.project.with_untracked(Option::is_none))
+    /// Whether entry `id` is a Start page (or tab): opened with no folder
+    /// (`crate::welcome::start_page`).
+    pub fn is_start_entry(&self, id: u64) -> bool {
+        self.entry(id).is_some_and(|e| rules::is_start(&e))
     }
 
-    /// The Start page's entries.
-    fn start_entries(&self) -> Vec<u64> {
-        let ids: Vec<u64> = self
-            .entries
-            .with_untracked(|e| e.iter().map(|e| e.id).collect());
-        ids.into_iter()
-            .filter(|id| self.is_start_entry(*id))
-            .collect()
+    /// Whether `host` has projects open besides its Start page (tracked).
+    pub fn has_projects(&self, host: &str) -> bool {
+        self.entries.with(|e| rules::projects_on(e, host) > 0)
     }
 
     /// Opens `folder` on `host` as a project, or brings it forward when it
-    /// is open. The Start page takes the folder on its own device; a project
-    /// opened on another device takes the Start page's place (the Start
-    /// page shows only while no project is open, stage 2 of
-    /// `docs/design/welcome-to-main-window-plan.md`).
+    /// is open; on a device showing its Start page, the project takes the
+    /// page's place.
     pub fn open(&self, host: &str, folder: &str) {
-        let existing = self.entries.with_untracked(|e| {
-            e.iter()
-                .find(|e| {
-                    e.host == host
-                        && (e.folder.as_deref() == Some(folder)
-                            || self
-                                .workbench(e.id)
-                                .and_then(|w| w.project_path())
-                                .as_deref()
-                                == Some(folder))
-                })
-                .map(|e| e.id)
-        });
-        if let Some(id) = existing {
-            self.show(id);
-            return;
-        }
-        let starts = self.start_entries();
-        if let Some(start) = starts
-            .iter()
-            .copied()
-            .find(|id| self.entry(*id).is_some_and(|e| e.host == host))
-            && let Some(wb) = self.workbench(start)
-        {
-            wb.open_project(folder.to_string());
-            self.show(start);
-            return;
-        }
-        let id = next_id();
-        self.entries.update(|e| {
-            e.retain(|e| !starts.contains(&e.id));
-            e.push(Entry {
-                id,
-                host: host.to_string(),
-                folder: Some(folder.to_string()),
-            })
-        });
-        self.show(id);
+        let opened = |e: &Entry| {
+            e.folder.as_deref() == Some(folder)
+                || self
+                    .workbench(e.id)
+                    .and_then(|w| w.project_path())
+                    .as_deref()
+                    == Some(folder)
+        };
+        let (list, front) = self
+            .entries
+            .with_untracked(|e| rules::open(e, host, folder, opened, next_id()));
+        self.set_entries(list);
+        self.show(front);
     }
 
     /// The projects and the one in front, as saved for the next start
@@ -262,14 +246,9 @@ impl Shell {
     /// [`Shell::close`]; `all` goes on closing the others once this one's
     /// question is answered (closing the window).
     fn close_then(&self, id: u64, all: bool) -> bool {
-        // The Start page alone stays: there is nothing to close (⌘W does
-        // nothing on it). Closing the window closes it too.
-        if !all
-            && self.is_start_entry(id)
-            && self
-                .entries
-                .with_untracked(|e| e.iter().all(|e| e.id == id))
-        {
+        // A Start page alone on its device stays: there is nothing to close
+        // (⌘W does nothing on it). Closing the window closes it too.
+        if !self.entries.with_untracked(|e| rules::closes(e, id, all)) {
             return false;
         }
         // Unsaved files or running kernels: asked once (window.md, as
@@ -305,34 +284,24 @@ impl Shell {
         if let Some(wb) = self.workbench(id) {
             wb.side.data.close_all();
         }
-        let host = self
-            .entries
-            .with_untracked(|e| e.iter().find(|e| e.id == id).map(|e| e.host.clone()));
-        // The last project closing leaves the window on the Start page, for
-        // its device (stage 2 of `docs/design/welcome-to-main-window-plan.md`;
-        // Welcome came back before). Closing the window closes it.
-        let start = (!all).then(|| Entry {
-            id: next_id(),
-            host: host
-                .clone()
-                .unwrap_or_else(|| sandhill_link::LOCAL.to_string()),
-            folder: None,
-        });
-        self.entries.update(|e| {
-            e.retain(|e| e.id != id);
-            if e.is_empty()
-                && let Some(start) = start.clone()
-            {
-                e.push(start);
-            }
-        });
+        // In front: another project on its device comes forward, else one on
+        // another device, else its device's Start page; the last project
+        // closing leaves the window on the Start page (Welcome came back
+        // before stage 2). Closing the window closes everything.
+        let front = self.current.get_untracked() == Some(id);
+        let (list, next) = {
+            let used = self.last_used.borrow();
+            self.entries.with_untracked(|e| {
+                if front {
+                    rules::close(e, &used, id, all, next_id())
+                } else {
+                    (e.iter().filter(|e| e.id != id).cloned().collect(), None)
+                }
+            })
+        };
+        self.set_entries(list);
         self.last_used.borrow_mut().remove(&id);
-        if self.current.get_untracked() == Some(id) {
-            // Another project on the same device, else on any, else the
-            // Start page.
-            let next = self
-                .recent_on(host.as_deref())
-                .or_else(|| self.recent_on(None));
+        if front {
             match next {
                 Some(next) => self.show(next),
                 None => self.current.set(None),
@@ -520,16 +489,6 @@ pub fn focus_main() -> bool {
     }
 }
 
-/// File → Open Folder…'s answer: into the empty project in front, else a
-/// new project.
-pub fn open_from_menu(wb: &Workbench, folder: String) {
-    if wb.project.with_untracked(Option::is_none) {
-        wb.open_project(folder);
-        return;
-    }
-    open_project(&wb.host, &folder);
-}
-
 /// Closes `wb`'s project (Close Project, the capsule's ×, the check aid).
 pub fn close_project(wb: &Workbench) -> bool {
     match Shell::current_shell() {
@@ -594,6 +553,7 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
         tick: signal(0),
         device_menu: signal(false),
         device_menu_at_main: signal(false),
+        plus: signal(false),
         workbenches: Rc::default(),
         last_used: Rc::default(),
         clock: Rc::default(),
@@ -665,7 +625,11 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     crate::quit::install();
 
     let p = palette();
+    // The app's list of devices: the Start page's Recent, the `+` list and
+    // the This Mac menu's devices read it.
+    crate::devices::devices().start();
     let body_shell = shell.clone();
+    let [row_menu, cards, chooser] = crate::welcome::start_page::overlays();
     view()
         .size_full()
         .bg(look::wall)
@@ -675,12 +639,19 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
         .inline_style(look::code_ligatures_style)
         .text_size(move || px(look::body()))
         .line_height(look::interface_line())
+        // Folders dragged from Finder anywhere on the window open as
+        // projects on this Mac (the Start page also takes tables).
+        .on_file_drop(|e: &FileDropEvent| crate::welcome::start_page::dropped_on_window(&e.uris))
         .child(crate::screens::title_drag_owner())
         .child(each(
             move || body_shell.entries.get(),
             |e: &Entry| e.id,
             move |entry, _| project_body(&shell, entry.get_untracked()),
         ))
+        // The Start page's menus, cards and chooser, from wherever asked.
+        .child(row_menu)
+        .child(cards)
+        .child(chooser)
         .child(crate::quit::card(|| true))
 }
 
@@ -696,6 +667,29 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
         gone.0.workbenches.borrow_mut().remove(&gone.1);
     });
     welcome::project_window_opened(&wb);
+    let current = shell.current;
+    let id = entry.id;
+    let body = view()
+        .absolute()
+        .inset_0()
+        .style_when(move || current.get() != Some(id), |s| s.hidden())
+        // Projects behind the one in front are not read out either.
+        .accessibility_elements_hidden(move || current.get() != Some(id));
+    if rules::is_start(&entry) {
+        // A device's Start page (or tab): no project and no link of its
+        // own; its workbench follows the app's list of devices' link to the
+        // device, which its This Mac menu acts on (stage 3 of
+        // `docs/design/welcome-to-main-window-plan.md`). Drawn while in
+        // front: the Start page's view is one for the app.
+        wb.follow_list();
+        crate::checks::start(&wb);
+        shell.tick.update(|t| *t += 1);
+        let (start_shell, start_wb) = (shell.clone(), wb.clone());
+        return body.child(when(
+            move || current.get() == Some(id),
+            move || crate::welcome::start_page::page(&start_shell, &start_wb),
+        ));
+    }
     wb.bottom.bind(&wb);
     wb.side.bind(&wb);
     // The editor: Tab's completion, and the completion list's badges and
@@ -705,42 +699,26 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
     wb.connect(entry.folder.clone());
     crate::checks::start(&wb);
     shell.tick.update(|t| *t += 1);
-
-    let current = shell.current;
-    let id = entry.id;
-    // An entry opened with no folder is the Start page until a project
-    // opens in it (`crate::welcome::start_page`); the project's view is made
-    // beneath it, as an empty project's was, and shows once it opens.
-    let project = wb.project;
-    let opened_empty = entry.folder.is_none();
-    let starting = computed(move || opened_empty && project.with(Option::is_none));
-    let (start_shell, start_wb) = (shell.clone(), wb.clone());
-    view()
-        .absolute()
-        .inset_0()
-        .style_when(move || current.get() != Some(id), |s| s.hidden())
-        // Projects behind the one in front are not read out either.
-        .accessibility_elements_hidden(move || current.get() != Some(id))
-        .child(
-            crate::window::project_view(&wb)
-                .absolute()
-                .inset_0()
-                .style_when(move || starting.get(), |s| s.hidden())
-                .accessibility_elements_hidden(move || starting.get()),
-        )
-        .child(when(
-            move || starting.get(),
-            move || crate::welcome::start_page::page(&start_shell, &start_wb),
-        ))
+    body.child(crate::window::project_view(&wb).absolute().inset_0())
 }
 
-/// Whether `wb` shows the Start page: its entry was opened with no folder
-/// and no project has opened in it yet (tracked on its project).
+/// Whether `wb` is a Start page's (or tab's): its entry was opened with no
+/// folder.
 pub fn is_start(wb: &Workbench) -> bool {
-    wb.project.with(Option::is_none)
-        && Shell::current_shell()
-            .and_then(|shell| shell.id_of(wb).and_then(|id| shell.entry(id)))
-            .is_some_and(|e| e.folder.is_none())
+    Shell::current_shell()
+        .and_then(|shell| shell.id_of(wb).and_then(|id| shell.entry(id)))
+        .is_some_and(|e| rules::is_start(&e))
+}
+
+/// Closes `wb`'s Start tab, when it stands beside its device's projects
+/// (⌘W); alone, the Start page stays.
+pub fn close_start(wb: &Workbench) {
+    if let Some(shell) = Shell::current_shell()
+        && let Some(id) = shell.id_of(wb)
+        && shell.is_start_entry(id)
+    {
+        shell.close(id);
+    }
 }
 
 // ---- The title bar's middle ---------------------------------------------
@@ -958,15 +936,21 @@ fn device_menu(shell: &Shell, wb: &Workbench) -> View {
     crate::device_menu::menu(shell, wb)
 }
 
-/// The project capsules of the device in front, then the + that opens
-/// Welcome on it (`render_project_tabs`).
+/// The capsules of `wb`'s device: its projects and its Start tab (stage 3
+/// of `docs/design/welcome-to-main-window-plan.md`), then the `+` that opens
+/// the `+` list (`render_project_tabs`).
 pub fn project_capsules(wb: &Workbench) -> AnyElement {
     let Some(shell) = Shell::current_shell() else {
         return view().into_element();
     };
     let host = wb.host.clone();
     let row_shell = shell.clone();
-    let add_host = host.clone();
+    let (plus, anchor) = (shell.plus, element_ref());
+    // The list shows under the `+` of the title bar in front only.
+    let here = {
+        let (shell, wb) = (shell.clone(), wb.clone());
+        move || shell.current.get().is_some() && shell.current.get() == shell.id_of(&wb)
+    };
     view()
         .flex_row()
         .items_center()
@@ -991,6 +975,10 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
                 .flex_shrink(1.0);
             for entry in entries {
                 let picked = current == Some(entry.id);
+                if rules::is_start(&entry) {
+                    row = row.child(start_capsule(&row_shell, entry.id, picked));
+                    continue;
+                }
                 row = row.child(project_capsule(&row_shell, &entry, picked));
                 // The project in front's open files are tabs of their own
                 // after its capsule (Juanjose's design for the window,
@@ -1003,12 +991,64 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
         }))
         // A round title-bar button like the others (it was 22 wide).
         .child(
-            look::icon_button("add", true, || false)
+            look::icon_button("add", true, move || plus.get())
+                .element_ref(&anchor)
                 .test_id("new-project")
                 .tooltip(look::tip("Open a project"))
-                .on_press(move || welcome::show_device(&add_host)),
+                .on_press(move || plus.update(|o| *o = !*o)),
         )
+        .child(crate::welcome::plus_list::list(
+            &shell, &wb.host, anchor, here,
+        ))
         .into_element()
+}
+
+/// The Start tab beside the device's projects (question 433): the house and
+/// "Start", picked while in front, with its × (which goes back to the
+/// project used last).
+fn start_capsule(shell: &Shell, id: u64, picked: bool) -> View {
+    let p = palette();
+    let (show, close) = (shell.clone(), shell.clone());
+    let mut pill = look::capsule(look::title_capsule())
+        .flex_none()
+        .gap(px(look::GAP_2))
+        .pl(px(look::EDGE))
+        .pr(px(look::GAP))
+        .cursor_pointer()
+        .test_id("start-capsule")
+        .tooltip(look::tip("Start an Analysis, Recent and Open Folder…"))
+        .on_press(move || show.show(id))
+        .child(
+            view()
+                .size(move || px(look::icon()))
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .child(icon(
+                    "welcome",
+                    look::icon,
+                    if picked { p.text } else { p.muted },
+                )),
+        )
+        .child(
+            text("Start")
+                .text_size(move || px(look::small()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if picked { p.text } else { p.muted })
+                .ml(move || px(look::icon_gap() - look::GAP_2))
+                .number_of_lines(1),
+        );
+    if picked {
+        pill = pill.child(
+            tab_close_circle()
+                .test_id("close-start")
+                .tooltip(look::tip("Close"))
+                .on_press(move || {
+                    close.close(id);
+                }),
+        );
+    }
+    pill
 }
 
 /// One project's capsule: its icon, its name, and for the project in front

@@ -38,6 +38,8 @@ pub fn page(shell: &Shell, wb: &Workbench) -> View {
     w.selected_host.set(wb.host.clone());
     // Recent reads the list of devices, which connects what Welcome does.
     w.devices.start();
+    // Its sides stack in a narrow window, and Recent reaches its foot.
+    crate::window::keep_window_size(wb);
     w.refresh();
     let drop_w = w.clone();
     view()
@@ -53,9 +55,6 @@ pub fn page(shell: &Shell, wb: &Workbench) -> View {
         .child(title_bar(shell, wb))
         .child(body(&w, wb))
         .child(crate::window::main_menu(wb))
-        .child(super::menus(&w))
-        .child(super::dialogs(&w))
-        .child(super::folder_dialog::render(&w))
         // The device menu's Open the sandhilld log.
         .child(crate::device_menu::log_dialog(wb))
 }
@@ -100,6 +99,22 @@ fn title_bar(shell: &Shell, wb: &Workbench) -> View {
         .window_drag(true)
         .test_id("start-title-bar")
         .child(crate::shell::device_capsule(wb, over_left))
+        // Beside the device's projects (a Start tab): their capsules, the
+        // Start tab's and +; alone, none.
+        .child({
+            let (shell, wb) = (shell.clone(), wb.clone());
+            dynamic(move || {
+                shell.has_projects(&wb.host).then(|| {
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .min_w(px(0.0))
+                        .flex_shrink(1.0)
+                        .pl(px(look::GAP_6))
+                        .child(crate::shell::project_capsules(&wb))
+                })
+            })
+        })
         .child(view().flex_1())
         .child(
             view()
@@ -383,10 +398,53 @@ fn problem_line(w: &Welcome) -> AnyElement {
 
 // ---- From elsewhere ----------------------------------------------------------
 
-/// Open Folder… on the Start page (its button, ⌘O, the ☰ menu's Open
-/// project…): this Mac's folder window, or Sandhill's chooser on a server.
+/// Open Folder… on a device (the Start page's button, ⌘O, the ☰ menu's
+/// Open project…, the `+` list): this Mac's folder window, or Sandhill's
+/// chooser on a server.
 pub fn open_folder(host: &str) {
     Welcome::start_view().pick_folder(host.to_string());
+}
+
+/// The This Mac menu's Connect to Server…: the card over the main window.
+pub fn ask_server() {
+    Welcome::start_view().ask_server();
+}
+
+/// The `+` list's Start an Analysis…: the device's Start tab, on Start an
+/// Analysis.
+pub fn start_an_analysis(host: &str) {
+    let w = Welcome::start_view();
+    if let Some(shell) = Shell::current_shell() {
+        shell.open_start(host);
+    }
+    w.show_page(Page::Analysis);
+}
+
+/// What the Start page's view puts over the main window, wherever it is
+/// asked from (the Start page, the `+` list, the This Mac menu): a row's
+/// menu, its cards (Connect to Server, Change Icon, Open Folder on a server
+/// still connecting) and Sandhill's chooser for a server's folders. Drawn
+/// once, as children of the main window's root (as Welcome draws its own).
+pub fn overlays() -> [AnyElement; 3] {
+    let w = Welcome::start_view();
+    [
+        super::menus(&w),
+        super::dialogs(&w),
+        super::folder_dialog::render(&w),
+    ]
+}
+
+/// Folders dropped anywhere on the main window open as projects on this Mac
+/// (the Start page also sends other files to Explore a Table).
+pub fn dropped_on_window(uris: &[String]) {
+    let folders: Vec<String> = uris
+        .iter()
+        .filter_map(|uri| file_url_path(uri))
+        .filter(|path| std::path::Path::new(path).is_dir())
+        .collect();
+    if !folders.is_empty() {
+        Welcome::start_view().open_projects_at(LOCAL.to_string(), folders);
+    }
 }
 
 // ---- The check aid -----------------------------------------------------------
@@ -402,6 +460,12 @@ pub fn open_folder(host: &str) {
 /// - `open-folder`: Open Folder… on the device in front;
 /// - `drop PATH…` (separated by `|`): files dropped on the page;
 /// - `set-up`: the Set up R and Python row's Set Up…;
+/// - `plus`: the title bar's `+` (its list open or closed); `plus-state`:
+///   logs the list's (host, folder) for the device in front;
+/// - `tab`: the `+` list's Start an Analysis… (the device's Start tab);
+/// - `device-menu`: the device capsule's menu, open or closed;
+///   `devices-state`: logs its device rows;
+/// - `choose HOST`: a device row's press;
 /// - `close`: closes the menu or dialog over the page.
 pub async fn check(line: &str) -> Result<String, String> {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
@@ -461,6 +525,37 @@ pub async fn check(line: &str) -> Result<String, String> {
             dropped(&w, &uris);
         }
         "set-up" => super::set_up_r_and_python(),
+        "plus" => {
+            let shell = Shell::current_shell().ok_or("the main window is not open")?;
+            shell.plus.update(|o| *o = !*o);
+        }
+        "plus-state" => {
+            let shell = Shell::current_shell().ok_or("the main window is not open")?;
+            let front = untracked(|| shell.device()).unwrap_or_else(|| LOCAL.to_string());
+            let listed = untracked(|| projects::recent_now(&w).plus_listed(&front));
+            return Ok(format!(
+                ": front {front}, open {}, rows {listed:?}",
+                shell.plus.get_untracked()
+            ));
+        }
+        "tab" => {
+            let shell = Shell::current_shell().ok_or("the main window is not open")?;
+            let front = untracked(|| shell.device()).unwrap_or_else(|| LOCAL.to_string());
+            start_an_analysis(&front);
+        }
+        "device-menu" => {
+            let shell = Shell::current_shell().ok_or("the main window is not open")?;
+            shell.device_menu_at_main.set(false);
+            shell.device_menu.update(|o| *o = !*o);
+        }
+        "devices-state" => {
+            let shell = Shell::current_shell().ok_or("the main window is not open")?;
+            return Ok(format!(": {}", crate::device_menu::rows_state(&shell)));
+        }
+        "choose" => {
+            let shell = Shell::current_shell().ok_or("the main window is not open")?;
+            crate::device_menu::choose_device(&shell, arg);
+        }
         "close" => {
             w.close_dialog();
             w.menu.set(None);
