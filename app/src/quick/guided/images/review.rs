@@ -269,14 +269,14 @@ pub fn privacy_line(device: &str) -> String {
     format!("Your images are read on {device} and never sent anywhere.")
 }
 
-fn section(title: &str) -> Text {
+pub fn section(title: &str) -> Text {
     let p = gp();
     line(title, p.muted)
         .font_weight(FontWeight::SEMIBOLD)
         .pt(px(look::GAP_4))
 }
 
-fn package_row(what: String, licence: String) -> View {
+pub fn package_row(what: String, licence: String) -> View {
     let p = gp();
     view()
         .flex_row()
@@ -409,7 +409,7 @@ pub fn review_view(page: &ReviewPage, a: &ReviewActions) -> View {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use sandhill_proto::{

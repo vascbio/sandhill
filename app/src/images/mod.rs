@@ -23,6 +23,7 @@ pub mod checks;
 pub mod files;
 pub mod geometry;
 pub mod mix;
+pub mod outlines;
 pub mod paint;
 pub mod review_hook;
 pub mod small;
@@ -388,6 +389,8 @@ pub struct Images {
     pub opened: Signal<u64>,
     /// Mixed tiles, by place, with the mix they were made for.
     pub(crate) mixed: Rc<RefCell<HashMap<MixKey, (u64, ImageSrc)>>>,
+    /// Cell outlines from Find the cells (phase 2).
+    pub outlines: outlines::Outlines,
 }
 
 impl Default for Images {
@@ -406,6 +409,7 @@ impl Images {
             records: Rc::default(),
             opened: signal(0),
             mixed: Rc::default(),
+            outlines: outlines::Outlines::new(),
         }
     }
 
@@ -422,6 +426,7 @@ impl Images {
         self.records.borrow_mut().clear();
         self.mixed.borrow_mut().clear();
         self.tiles.clear();
+        self.outlines.clear();
     }
 
     /// The shown document emptied from the editor (`close_notebook`): kept

@@ -281,7 +281,12 @@ fn buttons(page: &Page, a: &Actions, check: &ImageCheck) -> View {
 }
 
 /// "Leave out P05_T · field 4?", with a reason, Cancel and Leave Out.
-fn leave_out_row(page: &Page, a: &Actions, field_id: &str, reason: Signal<String>) -> View {
+pub(super) fn leave_out_row(
+    page: &Page,
+    a: &Actions,
+    field_id: &str,
+    reason: Signal<String>,
+) -> View {
     let p = gp();
     let (cancel, leave) = (a.leave_out_cancel.clone(), a.leave_out.clone());
     look::on_escape({
@@ -537,29 +542,14 @@ fn autofluorescence(page: &Page, a: &Actions, quality: &ImageQuality) -> View {
         )
 }
 
-/// A switch (the drawing's `tog`).
+/// The autofluorescence switch.
 fn switch(on: bool, change: impl Fn(bool) + 'static) -> View {
-    let p = gp();
-    view()
-        .w(px(26.0))
-        .h(px(15.0))
-        .flex_none()
-        .rounded_full()
-        .bg(if on { p.accent } else { p.ink(18.0) })
-        .cursor_pointer()
-        .role(AccessibilityRole::Switch)
-        .label(words::LEAVE_OUT_BRIGHT.to_string())
-        .test_id("quality-autofluorescence-switch")
-        .on_press(move || change(!on))
-        .child(
-            view()
-                .absolute()
-                .top(px(2.0))
-                .left(px(if on { 13.0 } else { 2.0 }))
-                .size(px(11.0))
-                .rounded_full()
-                .bg(look::both(0xffffff, 0xffffff)),
-        )
+    super::toggle(
+        on,
+        words::LEAVE_OUT_BRIGHT,
+        "quality-autofluorescence-switch",
+        change,
+    )
 }
 
 /// Plain TIFFs: the settings can't be checked, so a tick says they match.

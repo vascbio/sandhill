@@ -3,7 +3,9 @@
 //! is tested without a window: Your images (`images`), Channels
 //! (`channels`), Your samples (`samples`) and Image quality (`quality`).
 
+mod addon;
 mod channels;
+mod find;
 mod images;
 mod quality;
 mod samples;
@@ -18,6 +20,7 @@ use sandhill_proto::{
 };
 
 pub use channels::{channels_body, channels_footer};
+pub use find::{find_body, find_footer, find_rail};
 pub use images::{images_body, images_footer, rail as images_rail};
 pub use quality::{quality_body, quality_footer};
 pub use samples::{samples_body, samples_footer};
@@ -121,6 +124,63 @@ pub struct Actions {
     pub factor_value: Rc<dyn Fn(usize, usize, String)>,
     /// New Value… (the cell typed into), or the typing ended.
     pub factor_typing: Rc<dyn Fn(Option<Cell>)>,
+    /// Phase 2's buttons, on the workbench (none in drawings without a
+    /// window).
+    pub cells: Do,
+}
+
+/// Phase 2's buttons reach the workbench through this; drawings without
+/// a window have none, so their buttons do nothing.
+#[derive(Clone, Default)]
+pub struct Do(pub Option<crate::workbench::Workbench>);
+
+impl Do {
+    /// A button's action.
+    pub fn act(&self, f: impl Fn(&crate::workbench::Workbench) + 'static) -> Act {
+        let wb = self.0.clone();
+        Rc::new(move || {
+            if let Some(wb) = &wb {
+                f(wb);
+            }
+        })
+    }
+
+    /// A small picture of `field` with its cells' outlines (a black square
+    /// in drawings without a window).
+    pub fn outlined(
+        &self,
+        field: String,
+        width: f32,
+        crop: Option<[u32; 4]>,
+        spec: Option<crate::images::outlines::OutlineSpec>,
+    ) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        crate::images::small::small_view_outlined(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            crop,
+            spec,
+        )
+    }
+
+    /// An action given a value.
+    pub fn with<T: 'static>(
+        &self,
+        f: impl Fn(&crate::workbench::Workbench, T) + 'static,
+    ) -> Rc<dyn Fn(T)> {
+        let wb = self.0.clone();
+        Rc::new(move |v| {
+            if let Some(wb) = &wb {
+                f(wb, v);
+            }
+        })
+    }
 }
 
 /// A factor cell in Your samples: sample row, factor column.
@@ -176,6 +236,7 @@ impl Actions {
             endings: Rc::new(|_| {}),
             factor_value: Rc::new(|_, _, _| {}),
             factor_typing: Rc::new(|_| {}),
+            cells: Do(None),
         }
     }
 }
@@ -325,6 +386,78 @@ pub fn dropdown_with(
                 .min_w(px(0.0)),
         )
         .child(icon("chevron.down", look::icon_tick, p.muted))
+}
+
+/// A switch (the drawings' `tog`), named for VoiceOver by `label`.
+pub fn toggle(on: bool, label: &str, id: &str, change: impl Fn(bool) + 'static) -> View {
+    let p = gp();
+    view()
+        .w(px(26.0))
+        .h(px(15.0))
+        .flex_none()
+        .rounded_full()
+        .bg(if on { p.accent } else { p.ink(18.0) })
+        .cursor_pointer()
+        .role(AccessibilityRole::Switch)
+        .label(label.to_string())
+        .test_id(id)
+        .on_press(move || change(!on))
+        .child(
+            view()
+                .absolute()
+                .top(px(2.0))
+                .left(px(if on { 13.0 } else { 2.0 }))
+                .size(px(11.0))
+                .rounded_full()
+                .bg(look::both(0xffffff, 0xffffff)),
+        )
+}
+
+/// "What this step makes": groups of (name, what it is for).
+pub fn makes(groups: &[(&str, &[(&str, &str)])]) -> View {
+    let p = gp();
+    let mut v = view()
+        .gap(px(look::GAP_8))
+        .mt(px(look::GAP_6))
+        .max_w(px(WIDE))
+        .test_id("images-makes")
+        .child(
+            text("What this step makes")
+                .text_size(move || px(look::label()))
+                .font_weight(FontWeight::SEMIBOLD),
+        );
+    for (group, items) in groups {
+        v = v.child(crate::quick::guided::view::bold(group.to_string()));
+        for (name, detail) in *items {
+            v = v.child(
+                view()
+                    .flex_row()
+                    .gap(px(look::GAP_6))
+                    .child(view().w(px(look::icon_small())).flex_none())
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .child(crate::quick::guided::view::bold(name.to_string()))
+                            .child(line(detail.to_string(), p.muted)),
+                    ),
+            );
+        }
+    }
+    v
+}
+
+/// Results beside their notes, wrapping under them when narrow (the
+/// drawings' `gsplit`).
+pub fn split(results: View, notes: View) -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_start()
+        .w_full()
+        .gap(px(look::GAP_12))
+        .child(results.flex_1().min_w(px(420.0)))
+        .child(notes.w(px(300.0)).flex_none())
 }
 
 /// A colour square for a channel.

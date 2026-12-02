@@ -1,0 +1,293 @@
+//! Phase 2's pages without a window: each state of Find the cells, Check
+//! the cells, Positive cells, Compare groups and the Report, drawn from a
+//! record and the Guide's state.
+
+use serde_json::json;
+
+use sandhill_proto::{
+    CellFinder, GuidedAnalysis, GuidedStatus, GuidedStepId, ImageModelReview,
+    ImagingCellToolsReview, PlannedPackage,
+};
+
+use super::super::ImagesGuide;
+use super::super::facts::{CellProgress, Failure, ProgressField};
+use super::{analysis, draw, draw_with, imaging};
+
+/// The first four steps done.
+fn ready(a: &mut GuidedAnalysis) {
+    for s in a.steps.iter_mut().take(4) {
+        s.status = GuidedStatus::Done;
+    }
+}
+
+fn step(a: &mut GuidedAnalysis, id: GuidedStepId) -> &mut sandhill_proto::GuidedStep {
+    a.steps.iter_mut().find(|s| s.id == id).unwrap()
+}
+
+/// InstanSeg's review, not yet added.
+fn instanseg_review() -> ImagingCellToolsReview {
+    let mut imaging = super::super::review::tests::review(true);
+    for (name, version) in [
+        ("pytorch", "2.14.1"),
+        ("instanseg-torch", "0.1.2"),
+        ("fastremap", "1.20.0"),
+        ("scikit-image", "0.26.0"),
+        ("shapely", "2.2.0"),
+    ] {
+        imaging.tools.plan.packages.push(PlannedPackage {
+            name: name.into(),
+            spec: format!("{name}={version}"),
+            source: "conda-forge".into(),
+            version: Some(version.into()),
+        });
+    }
+    ImagingCellToolsReview {
+        imaging,
+        models: vec![ImageModelReview {
+            name: "fluorescence_nuclei_and_cells".into(),
+            version: "0.1.1".into(),
+            licence: "Apache-2.0 (CPDMI training data: CC BY 4.0)".into(),
+            url: "https://example.org/model.zip".into(),
+            bytes: 19_173_946,
+            sha256: "0".repeat(64),
+            weights_sha256: "0".repeat(64),
+        }],
+    }
+}
+
+fn found_fields(cells: &[u32]) -> serde_json::Value {
+    json!(
+        cells
+            .iter()
+            .enumerate()
+            .map(|(i, n)| json!({"field": format!("f{}", i + 1), "folder": format!("results/cells/field-{}", i + 1), "cells": n, "autofluorescence": 0, "diameter_um": 7.9}))
+            .collect::<Vec<_>>()
+    )
+}
+
+fn run(cells: &[u32]) -> serde_json::Value {
+    json!({
+        "settings": {"finder": "instanseg"},
+        "device": "mps",
+        "model": {"name": "fluorescence_nuclei_and_cells", "version": "0.1.1", "sha256": "0"},
+        "version": "0.1.2",
+        "runtime_version": "2.14.1",
+        "fields": found_fields(cells),
+    })
+}
+
+#[test]
+fn find_the_cells_reviews_the_add_on_first() {
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    let texts = draw_with(i, a, GuidedStepId::FindCells, |g: &mut ImagesGuide| {
+        g.cells.review = Some((CellFinder::InstanSeg, Ok(instanseg_review())));
+    });
+    for want in [
+        "Find the cells",
+        "What it adds",
+        "instanseg-torch 0.1.2",
+        "Graphics chip",
+        "What this step makes",
+        "Cells per field",
+        "Change…",
+        "Try on a Few Fields",
+        "Add and Find the Cells",
+        "Both add cell finding to sandhill-imaging first.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn a_trial_that_agrees_suggests_the_classical_way() {
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::FindCells).facts = json!({
+        "trial": run(&[120, 90, 140]),
+        "classical_trial": {"settings": {"finder": "classical"}, "fields": found_fields(&[118, 88, 139])},
+        "trial_agreement": {"matched": 340, "reference": 350, "share": 0.97, "suggest_classical": true},
+        "can_try_other_fields": true,
+    });
+    let texts = draw(i, a, GuidedStepId::FindCells);
+    for want in [
+        "Tried on 3 fields from 2 samples",
+        "With InstanSeg, and the classical way beside it.",
+        "The classical way found 97% of the same nuclei as InstanSeg on these 3 fields (outlines overlapping by half or more). It is simpler to explain and needs no PyTorch.",
+        "Use the Classical Way",
+        "Keep InstanSeg",
+        "Try Other Fields",
+        "Show the Classical Way’s Outlines",
+        "Tried on 3 fields: InstanSeg and the classical way.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn found_cells_show_their_numbers_and_a_low_field() {
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::FindCells).facts = json!({
+        "full": run(&[600, 620, 640, 30, 610, 600, 590, 605, 200]),
+    });
+    let texts = draw(i, a, GuidedStepId::FindCells);
+    for want in [
+        "cells",
+        "a field (median)",
+        "7.9 µm",
+        "Cells per field",
+        "The model matched its SHA-256; the device and every setting are in the record.",
+        "Ready to check the cells",
+        "Run Again",
+        "Continue",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("under a tenth of its sample’s median")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn run_again_with_fixes_asks_in_the_row() {
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::FindCells).facts = json!({"full": run(&[600, 620, 640, 610])});
+    step(&mut a, GuidedStepId::CheckCells).facts = json!({
+        "corrections": {"f1": [{"kind": "remove", "cell": 4, "at_ms": 1}, {"kind": "remove", "cell": 9, "at_ms": 2}]},
+    });
+    let texts = draw_with(i, a, GuidedStepId::FindCells, |g: &mut ImagesGuide| {
+        g.cells.find_again = true;
+    });
+    for want in [
+        "Find the cells again? The 2 cell fixes are dropped; the excluded regions and the left-out fields are kept.",
+        "Cancel",
+        "Find Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+/// A state set on the Guide, and the lines it shows.
+type Case = (fn(&mut ImagesGuide), &'static [&'static str]);
+
+fn failed(kind: &str) -> CellProgress {
+    CellProgress {
+        state: "failed".into(),
+        device: "mps".into(),
+        revision: 1,
+        trial: false,
+        elapsed_seconds: 200,
+        fields: (1..=4)
+            .map(|n| ProgressField {
+                field: format!("f{n}"),
+                sample: if n <= 2 { "P01_N" } else { "P01_T" }.into(),
+                role: sandhill_proto::ImageRole::Sample,
+                state: if n <= 2 { "done" } else { "waiting" }.into(),
+                cells: (n <= 2).then_some(600),
+            })
+            .collect(),
+        failure: Some(Failure {
+            kind: kind.into(),
+            message: "It stopped.".into(),
+            devices: vec!["cpu".into(), "default".into()],
+        }),
+        warning: None,
+    }
+}
+
+#[test]
+fn each_failure_has_its_way_forward() {
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    let cases: [Case; 4] = [
+        (
+            |g| g.cells.progress = Some(failed("graphics_chip")),
+            &[
+                "Finding cells stopped: 1 of 2 samples are done.",
+                "Find All Again on the Processor",
+                "Try the Graphics Chip Again",
+                "Finding cells stopped on the graphics chip.",
+            ],
+        ),
+        (
+            |g| g.cells.progress = Some(failed("environment")),
+            &[
+                "Check and Repair",
+                "sandhill-imaging doesn’t match the tested list.",
+            ],
+        ),
+        (
+            |g| g.cells.progress = Some(failed("interrupted")),
+            &[
+                "Finding cells stopped before the end: 1 of 2 samples were done.",
+                "Find the Cells Again",
+            ],
+        ),
+        (
+            |g| {
+                g.cells.progress = Some(failed("checksum"));
+            },
+            &[
+                "Try Again",
+                "The model download was damaged and thrown away.",
+            ],
+        ),
+    ];
+    for (edit, wants) in cases {
+        let texts = draw_with(i.clone(), a.clone(), GuidedStepId::FindCells, edit);
+        for want in wants {
+            assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+        }
+    }
+}
+
+#[test]
+fn change_offers_the_three_finders_and_the_sizes_in_microns() {
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    let texts = draw_with(i, a, GuidedStepId::FindCells, |g: &mut ImagesGuide| {
+        g.cells.change = Some(super::super::cells::FindDraft::from(
+            &Default::default(),
+            nsh_core::prelude::signal,
+        ));
+    });
+    for want in [
+        "Find nuclei with",
+        "InstanSeg",
+        "Classical",
+        "Cellpose, on request…",
+        "Nucleus diameter",
+        "Smallest nucleus",
+        "Grow each nucleus by",
+        "Use the Processor Only",
+        "Apply",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn channels_say_what_each_marker_is_measured_as() {
+    let i = imaging();
+    let texts = draw(i.clone(), analysis(&i, true), GuidedStepId::Channels);
+    for want in ["Measure", "Finds the cells"] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("Whole cell: the nucleus grown by 5 µm.")),
+        "{texts:?}"
+    );
+}

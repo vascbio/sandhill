@@ -1,0 +1,724 @@
+//! Phase 2's calls from the workbench (`docs/protocol.md`, Cells and
+//! markers): Channels' Measure saved after the channel map, the cell
+//! finders' add-on review and job, finding cells (a trial or every field)
+//! and its rows, the fixes and the confirmation, the lines, Compare groups
+//! and the report. Every save carries the latest revision; every job is
+//! followed like phase 1's, and the record is read again when it ends.
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, CellCorrection, CellDevice, CellFinder, CellMarkerUse, CellThreshold, DoublePositive,
+    GuidedAnalysis, HandCount, ImageChannelUse, ImageComparison, ImagingCellToolsReview,
+    QuickInstalling,
+};
+
+use super::Work;
+use super::cells::{AfterTools, CellsGuide, FindDraft, LineDraft, Measure};
+use super::facts::{self, CellProgress, ComparisonPlan, MarkerLine, ToolsProgress};
+use crate::workbench::{Workbench, now_ms};
+
+impl Workbench {
+    fn cells_update(&self, f: impl FnOnce(&mut CellsGuide)) {
+        self.guide.images.update(|g| f(&mut g.cells));
+    }
+
+    fn cells_with<T>(&self, f: impl FnOnce(&CellsGuide) -> T) -> T {
+        self.guide.images.with_untracked(|g| f(&g.cells))
+    }
+
+    /// A record read now: Measure's rows, Find's settings, and Measure sent
+    /// once Channels' save has given a new revision.
+    pub(super) fn images_cells_take(&self, analysis: &GuidedAnalysis, changed: bool) {
+        let rows = analysis
+            .imaging
+            .as_deref()
+            .map(|i| i.channel_map.len())
+            .unwrap_or(0);
+        let saved = facts::channels(analysis).positive_cells;
+        let find = facts::find(analysis);
+        let pending = self.cells_with(|c| c.measure_pending);
+        self.cells_update(|c| {
+            if !pending && (changed || c.measure.is_none()) {
+                c.measure = Some(measure_of(saved.as_deref(), rows));
+            }
+            if !c.settings_set
+                && let Some(run) = find.full.as_ref().or(find.trial.as_ref())
+            {
+                c.settings = run.settings.clone();
+            }
+        });
+        if pending && changed {
+            self.cells_update(|c| c.measure_pending = false);
+            self.images_send_markers(None);
+        }
+    }
+
+    /// A Measure menu's choice for Channels row `ix`.
+    pub fn images_measure(&self, ix: usize, choice: Option<sandhill_proto::CellCompartment>) {
+        self.cells_update(|c| {
+            if let Some(m) = c.measure.as_mut().and_then(|m| m.get_mut(ix)) {
+                *m = Measure::Chosen(choice);
+            }
+        });
+    }
+
+    /// The markers measured for Positive cells, after the channel map
+    /// (questions 501 and 502: a guess counts as chosen once continued).
+    pub fn images_send_markers(&self, then: Option<sandhill_proto::GuidedStepId>) {
+        let Some(markers) = self.guide.images.with_untracked(|g| {
+            Some(markers_chosen(
+                g.channels.as_ref()?,
+                g.cells.measure.as_ref()?,
+            ))
+        }) else {
+            return;
+        };
+        self.images_save(
+            move |project, revision| Call::SetImageCellMarkers {
+                project,
+                revision,
+                markers,
+            },
+            then,
+        );
+    }
+
+    // ---- The finders' add-on ---------------------------------------------------
+
+    /// The add-on's review for a finder: the classical tools (scikit-image
+    /// and Shapely), InstanSeg, or Cellpose on request.
+    pub fn images_cell_plan(&self, finder: CellFinder) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        self.cells_update(|c| c.reviewing = true);
+        let plan = daemon.call::<ImagingCellToolsReview>(Call::PlanImageCellTools { finder });
+        let wb = self.clone();
+        self.task(async move {
+            let plan = plan.await.map_err(|err| format!("{err:#}"));
+            wb.cells_update(|c| {
+                c.reviewing = false;
+                c.review = Some((finder, plan));
+            });
+        });
+    }
+
+    /// Add and Find the Cells, Add and Try, or Cellpose's Add: the reviewed
+    /// add-on made as a job, then what comes after it.
+    pub fn images_cell_make(&self, finder: CellFinder, after: AfterTools) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let Some(token) = self.cells_with(|c| match c.review_for(finder) {
+            Some(Ok(r)) => r.imaging.tools.review.clone(),
+            _ => None,
+        }) else {
+            return;
+        };
+        self.images_update(|g| {
+            g.sending = true;
+            g.error = None;
+            g.failed = None;
+            g.cells.after_tools = Some(after);
+            g.cells.tools = None;
+        });
+        let started = daemon.call::<QuickInstalling>(Call::RunImagingTools { review: token });
+        let wb = self.clone();
+        self.task(async move {
+            let mut started = started.await;
+            // Each device keeps one review: another window's newer one is
+            // read again and approved once more.
+            if let Err(err) = &started
+                && format!("{err:#}").contains("Review sandhill-imaging")
+            {
+                match daemon
+                    .call::<ImagingCellToolsReview>(Call::PlanImageCellTools { finder })
+                    .await
+                {
+                    Ok(review) => {
+                        let token = review.imaging.tools.review.clone();
+                        wb.cells_update(|c| c.review = Some((finder, Ok(review))));
+                        if let Some(token) = token {
+                            started = daemon
+                                .call::<QuickInstalling>(Call::RunImagingTools { review: token })
+                                .await;
+                        }
+                    }
+                    Err(err) => started = Err(err),
+                }
+            }
+            match started {
+                Ok(job) => {
+                    wb.images_update(|g| g.sending = false);
+                    wb.images_follow(Work::Tools, job.job, Some(job.log), now_ms());
+                }
+                Err(err) => wb.images_update(|g| {
+                    g.sending = false;
+                    g.cells.after_tools = None;
+                    g.error = Some(format!("The add-on couldn’t be added: {err:#}"));
+                }),
+            }
+        });
+    }
+
+    /// The add-on job's state, read while it runs.
+    pub(super) fn images_tools_progress(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let read = daemon.call::<Option<ToolsProgress>>(Call::ImageToolsProgress);
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(progress) = read.await {
+                wb.cells_update(|c| c.tools = progress);
+            }
+        });
+    }
+
+    /// After the add-on job: its review read again, then the find or the
+    /// trial asked for before it.
+    pub(super) fn images_cells_after_tools(&self, ok: bool) {
+        let (after, finder) = self.cells_with(|c| {
+            (
+                c.after_tools,
+                c.review.as_ref().map(|(f, _)| *f).unwrap_or_default(),
+            )
+        });
+        self.cells_update(|c| c.after_tools = None);
+        self.images_tools_progress();
+        if after.is_none() {
+            return;
+        }
+        self.images_cell_plan(finder);
+        if ok {
+            match after {
+                Some(AfterTools::Find) => self.images_find(false),
+                Some(AfterTools::Trial) => self.images_find(true),
+                _ => {}
+            }
+        }
+    }
+
+    // ---- Finding the cells ----------------------------------------------------
+
+    /// Find the Cells (every field) or Try on a Few Fields. Find Again's
+    /// question was answered first when there are fixes (question 508).
+    pub fn images_find(&self, trial: bool) {
+        let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
+            return;
+        };
+        let (settings, replace_fixes, allow) = self.guide.images.with_untracked(|g| {
+            (
+                g.cells.settings.clone(),
+                g.cells.find_again && !trial,
+                g.allow_node,
+            )
+        });
+        self.cells_update(|c| {
+            c.find_again = false;
+            c.progress = None;
+            c.show_classical = false;
+        });
+        let work = if trial { Work::Trial } else { Work::Find };
+        self.images_start(
+            work,
+            Call::FindImageCells {
+                project,
+                revision,
+                settings,
+                trial,
+                replace_fixes,
+                allow_scheduler_node: allow,
+            },
+        );
+    }
+
+    /// Try Other Fields: the trial again on fields it didn't use, with its
+    /// settings (followed like the trial; its job has the same title).
+    pub fn images_try_other_fields(&self) {
+        let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
+            return;
+        };
+        let allow = self.guide.images.with_untracked(|g| g.allow_node);
+        self.cells_update(|c| {
+            c.progress = None;
+            c.show_classical = false;
+        });
+        self.images_start(
+            Work::Trial,
+            Call::TryOtherImageFields {
+                project,
+                revision,
+                allow_scheduler_node: allow,
+            },
+        );
+    }
+
+    /// Undo: the last cell fix reversed (regions and fields left out stay).
+    pub fn images_undo_fix(&self) {
+        self.images_save(
+            |project, revision| Call::UndoImageCellFix { project, revision },
+            None,
+        );
+    }
+
+    /// New Patches: the check sheet's patches chosen again (the hand
+    /// counts stay).
+    pub fn images_new_patches(&self) {
+        self.images_save(
+            |project, revision| Call::RefreshImageCheckPatches { project, revision },
+            None,
+        );
+    }
+
+    /// The graphics chip failed (question 506): every field again on the
+    /// processor, or on the chip once more.
+    pub fn images_find_on(&self, device: CellDevice) {
+        self.cells_update(|c| {
+            c.settings.device = device;
+            c.settings_set = true;
+        });
+        self.images_find(false);
+    }
+
+    /// The window opened on this analysis: the add-on's review for the
+    /// finder in use.
+    pub(super) fn images_cells_open(&self) {
+        let finder = self.cells_with(|c| c.settings.finder);
+        self.images_cell_plan(finder);
+    }
+
+    /// The trial's Use the Classical Way, or Keep InstanSeg.
+    pub fn images_use_finder(&self, finder: CellFinder) {
+        let changed = self.cells_with(|c| c.settings.finder != finder);
+        self.cells_update(|c| {
+            c.settings.finder = finder;
+            c.settings_set = true;
+        });
+        if changed {
+            self.images_cell_plan(finder);
+        }
+    }
+
+    /// Cellpose's Cancel: Change… goes back to the finder in use.
+    pub fn images_cellpose_cancel(&self) {
+        let finder = self.cells_with(|c| c.settings.finder);
+        let finder = if finder == CellFinder::Cellpose {
+            CellFinder::InstanSeg
+        } else {
+            finder
+        };
+        self.cells_update(|c| {
+            c.cellpose = false;
+            if let Some(d) = c.change.as_mut() {
+                d.finder = finder;
+            }
+        });
+        self.images_cell_plan(finder);
+    }
+
+    /// The trial's outlines: InstanSeg's, or the classical way's.
+    pub fn images_show_classical(&self, on: bool) {
+        self.cells_update(|c| c.show_classical = on);
+    }
+
+    /// Run Again's question in the footer's row (question 508), or its
+    /// Cancel.
+    pub fn images_find_again_ask(&self, on: bool) {
+        self.cells_update(|c| c.find_again = on);
+    }
+
+    /// The find job's rows (`image_cell_progress`).
+    pub(super) fn images_cell_progress(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let read = daemon.call::<Option<CellProgress>>(Call::ImageCellProgress {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(progress) = read.await
+                && wb.project_path().as_deref() == Some(&project)
+            {
+                wb.cells_update(|c| c.progress = progress);
+            }
+        });
+    }
+
+    /// Change…: the settings in a draft.
+    pub fn images_change_find(&self, open: bool) {
+        let draft = open.then(|| {
+            let settings = self.cells_with(|c| c.settings.clone());
+            self.in_window(|| FindDraft::from(&settings, signal))
+        });
+        self.cells_update(|c| {
+            c.change = draft;
+            if !open {
+                c.cellpose = false;
+            }
+        });
+        // Cancel after another finder was picked: the review of the one in
+        // use is read again.
+        let (finder, reviewed) =
+            self.cells_with(|c| (c.settings.finder, c.review.as_ref().map(|(f, _)| *f)));
+        if !open && reviewed != Some(finder) {
+            self.images_cell_plan(finder);
+        }
+    }
+
+    /// Change…'s finder radio.
+    pub fn images_change_finder(&self, finder: CellFinder) {
+        self.cells_update(|c| {
+            if let Some(d) = c.change.as_mut() {
+                d.finder = finder;
+            }
+            c.cellpose = finder == CellFinder::Cellpose;
+        });
+        if !self.cells_with(|c| c.ready(finder)) {
+            self.images_cell_plan(finder);
+        }
+    }
+
+    pub fn images_edit_change(&self, edit: impl FnOnce(&mut FindDraft)) {
+        self.cells_update(|c| {
+            if let Some(d) = c.change.as_mut() {
+                edit(d);
+            }
+        });
+    }
+
+    /// Change…'s Apply: `Err` says what to fix.
+    pub fn images_apply_find(&self) -> Result<(), String> {
+        let applied = self.cells_with(|c| {
+            c.change
+                .as_ref()
+                .map(|d| d.settings(&c.settings))
+                .unwrap_or(Err(String::new()))
+        })?;
+        self.cells_update(|c| {
+            c.settings = applied;
+            c.settings_set = true;
+            c.change = None;
+        });
+        Ok(())
+    }
+
+    // ---- Check the cells ------------------------------------------------------
+
+    /// Remove (cells) or a region left out, in one field.
+    pub fn images_edit_cells(&self, field: String, corrections: Vec<CellCorrection>) {
+        self.images_save(
+            move |project, revision| Call::EditImageCells {
+                project,
+                revision,
+                field,
+                corrections,
+            },
+            None,
+        );
+    }
+
+    /// Check the cells' Continue, with Count a Few by Hand's clicks.
+    pub fn images_confirm_cells(&self) {
+        let (patches, done) = self.guide.images.with_untracked(|g| {
+            let patches = self
+                .guided_analysis()
+                .map(|a| facts::check(&a).manual_patches)
+                .unwrap_or_default();
+            (patches, g.cells.hand_done.clone())
+        });
+        let hand_counts: Vec<HandCount> = done
+            .map(|marks| {
+                patches
+                    .into_iter()
+                    .zip(marks)
+                    .map(|(patch, marks)| HandCount { patch, marks })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.images_save(
+            move |project, revision| Call::ConfirmImageCells {
+                project,
+                revision,
+                hand_counts,
+            },
+            Some(sandhill_proto::GuidedStepId::PositiveCells),
+        );
+    }
+
+    /// Count a Few by Hand: starts on the first patch, or ends.
+    pub fn images_hand_count(&self, on: bool) {
+        let patches = self
+            .guided_analysis()
+            .map(|a| facts::check(&a).manual_patches.len())
+            .unwrap_or(0);
+        self.cells_update(|c| {
+            c.hand = on.then(|| super::cells::HandCount {
+                patch: 0,
+                marks: vec![Vec::new(); patches],
+            });
+        });
+    }
+
+    // ---- Positive cells -------------------------------------------------------
+
+    /// The lines read (suggestions, histograms, examples), with the lines
+    /// set so far.
+    pub fn images_lines(&self) {
+        let (Some(daemon), Some(project), Some(revision)) =
+            (self.daemon(), self.project_path(), self.images_revision())
+        else {
+            return;
+        };
+        let (hidden, thresholds) = self.cells_with(|c| (c.groups_hidden, drafts_of(c)));
+        self.cells_update(|c| c.loading_lines = true);
+        let read = daemon.call::<Vec<MarkerLine>>(Call::ImageThresholds {
+            project: project.clone(),
+            revision,
+            groups_hidden: Some(hidden),
+            thresholds,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await.map_err(|err| format!("{err:#}"));
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.cells_update(|c| {
+                c.loading_lines = false;
+                c.lines = Some(read);
+            });
+        });
+    }
+
+    /// A marker's line moved or typed (method manual), or set back to the
+    /// suggestion (`None`).
+    pub fn images_set_line(&self, channel: u32, draft: Option<LineDraft>) {
+        self.cells_update(|c| match draft {
+            Some(d) => {
+                c.drafts.insert(channel, d);
+            }
+            None => {
+                c.drafts.remove(&channel);
+            }
+        });
+    }
+
+    /// Show Group Names: the lines read again with the names.
+    pub fn images_groups_hidden(&self, hidden: bool) {
+        self.cells_update(|c| c.groups_hidden = hidden);
+        self.images_lines();
+    }
+
+    /// Positive cells' Continue: every line saved, with the double-positive
+    /// share's denominator (question 513: the first marker's positives).
+    pub fn images_save_lines(&self) -> Result<(), String> {
+        let (thresholds, hidden, double) = self.cells_with(|c| {
+            let lines = match &c.lines {
+                Some(Ok(lines)) => lines,
+                _ => return Err("The lines are still being read.".to_string()),
+            };
+            let mut thresholds = Vec::new();
+            for line in lines {
+                let t = match c.drafts.get(&line.channel) {
+                    Some(d) => CellThreshold {
+                        channel: line.channel,
+                        value: d.value,
+                        method: d.method,
+                    },
+                    None => match line.suggestion {
+                        Some(value) if !line.weak => CellThreshold {
+                            channel: line.channel,
+                            value,
+                            method: line.method,
+                        },
+                        _ => {
+                            return Err(format!(
+                                "Set {}’s line: drag it on the histogram or type a value.",
+                                line.label
+                            ));
+                        }
+                    },
+                };
+                thresholds.push(t);
+            }
+            let double = (lines.len() >= 2).then(|| {
+                c.double.clone().unwrap_or(DoublePositive {
+                    channels: [lines[0].channel, lines[1].channel],
+                    denominator: Default::default(),
+                })
+            });
+            Ok((thresholds, c.groups_hidden, double))
+        })?;
+        self.images_save(
+            move |project, revision| Call::SaveImageThresholds {
+                project,
+                revision,
+                groups_hidden: hidden,
+                thresholds,
+                double_positive: double,
+            },
+            None,
+        );
+        Ok(())
+    }
+
+    // ---- Compare groups and the report ----------------------------------------
+
+    /// The measures to compare, their defaults and the R packages.
+    pub fn images_compare_plan(&self) {
+        let (Some(daemon), Some(project), Some(revision)) =
+            (self.daemon(), self.project_path(), self.images_revision())
+        else {
+            return;
+        };
+        let read = daemon.call::<ComparisonPlan>(Call::PlanImageComparison {
+            project: project.clone(),
+            revision,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await.map_err(|err| format!("{err:#}"));
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.cells_update(|c| {
+                if c.measures.is_none()
+                    && let Ok(plan) = &read
+                {
+                    c.measures = Some(
+                        plan.measures
+                            .iter()
+                            .filter(|m| m.selected)
+                            .map(|m| m.id.clone())
+                            .collect(),
+                    );
+                }
+                c.plan = Some(read);
+            });
+        });
+    }
+
+    /// A measure ticked or unticked; a brightness measure ticked after
+    /// Test Anyway… also goes into `test_anyway` (question 516).
+    pub fn images_tick_measure(&self, id: String, on: bool, anyway: bool) {
+        self.cells_update(|c| {
+            let order: Vec<String> = match &c.plan {
+                Some(Ok(p)) => p.measures.iter().map(|m| m.id.clone()).collect(),
+                _ => Vec::new(),
+            };
+            let mut ticked = c.measures.clone().unwrap_or_default();
+            ticked.retain(|m| *m != id);
+            if on {
+                ticked.push(id.clone());
+            }
+            ticked.sort_by_key(|m| order.iter().position(|o| o == m));
+            c.measures = Some(ticked);
+            c.test_anyway.retain(|m| *m != id);
+            if on && anyway {
+                c.test_anyway.push(id.clone());
+            }
+            c.anyway_asked = None;
+        });
+    }
+
+    /// Compare the Groups: the R job, with the matched-experiments column
+    /// (question 515: blocked ANOVA then Dunnett's for three or more).
+    pub fn images_compare(&self) {
+        let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
+            return;
+        };
+        let (comparison, allow) = self.guide.images.with_untracked(|g| {
+            let pair_factor = g
+                .imaging
+                .as_ref()
+                .and_then(|i| i.samples.batch_factor.clone());
+            (
+                ImageComparison {
+                    test: g.cells.test,
+                    pair_factor,
+                    measures: g.cells.measures.clone(),
+                    test_anyway: g.cells.test_anyway.clone(),
+                    ..ImageComparison::default()
+                },
+                g.allow_node,
+            )
+        });
+        self.images_start(
+            Work::Compare,
+            Call::CompareImageGroups {
+                project,
+                revision,
+                comparison,
+                allow_scheduler_node: allow,
+            },
+        );
+    }
+
+    /// Write the Report, with the fields chosen by eye if any (question
+    /// 517: else the field nearest each group's median).
+    pub fn images_report(&self) {
+        let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
+            return;
+        };
+        let (fields, allow) = self
+            .guide
+            .images
+            .with_untracked(|g| (g.cells.choose.clone().unwrap_or_default(), g.allow_node));
+        self.cells_update(|c| c.choose = None);
+        self.images_start(
+            Work::Report,
+            Call::ReportImageCells {
+                project,
+                revision,
+                fields,
+                allow_scheduler_node: allow,
+            },
+        );
+    }
+}
+
+/// Each Channels row's Measure from the saved choices: rows not in the
+/// list are not measured; before any save, every row is a guess.
+pub fn measure_of(saved: Option<&[CellMarkerUse]>, rows: usize) -> Vec<Measure> {
+    (0..rows)
+        .map(|i| match saved {
+            None => Measure::Guess,
+            Some(list) => Measure::Chosen(
+                list.iter()
+                    .find(|m| m.channel as usize == i)
+                    .map(|m| m.compartment),
+            ),
+        })
+        .collect()
+}
+
+/// The lines set by hand so far, for `image_thresholds`.
+fn drafts_of(c: &CellsGuide) -> Vec<CellThreshold> {
+    c.drafts
+        .iter()
+        .map(|(channel, d)| CellThreshold {
+            channel: *channel,
+            value: d.value,
+            method: d.method,
+        })
+        .collect()
+}
+
+/// The markers measured, from Channels' rows and their Measure (a guess
+/// counts as chosen once continued).
+pub fn markers_chosen(rows: &[super::ChannelRow], measure: &[Measure]) -> Vec<CellMarkerUse> {
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| row.use_as == ImageChannelUse::Marker)
+        .filter_map(|(i, row)| {
+            let m = measure.get(i).copied().unwrap_or(Measure::Guess);
+            let (compartment, _) = m.resolved(&row.marker.get_untracked());
+            compartment.map(|compartment| CellMarkerUse {
+                channel: i as u32,
+                compartment,
+            })
+        })
+        .collect()
+}

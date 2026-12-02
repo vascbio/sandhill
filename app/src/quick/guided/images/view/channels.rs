@@ -7,13 +7,16 @@
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
-use sandhill_proto::{GuidedStatus, GuidedStepId, ImageChannelUse, ImageField, ImageRole};
+use sandhill_proto::{
+    CellCompartment, GuidedStatus, GuidedStepId, ImageChannelUse, ImageField, ImageRole,
+};
 
+use super::super::cells::Measure;
 use super::super::run::template;
-use super::super::{ChannelRow, usable, words};
+use super::super::{ChannelRow, facts, usable, words};
 use super::{
     Act, Actions, COLOURS, Mark, Page, WIDE, bar, cell, cell_text, channel_colour, data_colour,
-    dropdown, mark_line, muted, swatch,
+    dropdown, dropdown_with, mark_line, muted, swatch,
 };
 use crate::look;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
@@ -82,6 +85,8 @@ pub fn channels_body(page: &Page, a: &Actions) -> View {
         .min_w(px(0.0))
         .flex_shrink(1.0)
         .child(channel_table(page, a, rows, template))
+        .child(muted(words::measure_note(page.g.cells.settings.growth_um)).max_w(px(600.0)))
+        .child(muted(words::LATER_MEASURES).max_w(px(600.0)))
         .child(t("Settings read from the files").font_weight(FontWeight::MEDIUM))
         .child(settings_table(page, rows))
         .child(muted(words::SETTINGS_NOTE).max_w(px(520.0)));
@@ -130,8 +135,75 @@ const LIGHT: f32 = 120.0;
 const COLOUR: f32 = 64.0;
 const MARKER: f32 = 120.0;
 const USE: f32 = 118.0;
+const MEASURE: f32 = 250.0;
 
-fn channel_table(_page: &Page, a: &Actions, rows: &[ChannelRow], template: &ImageField) -> View {
+/// A row's Measure: what it finds or is counted as (questions 501 and 502:
+/// only what is built; a nucleus guessed from the name is marked Guess).
+fn measure_cell(page: &Page, a: &Actions, ix: usize, r: &ChannelRow) -> View {
+    let p = gp();
+    match r.use_as {
+        ImageChannelUse::Nuclei => return view().child(line("Finds the cells", p.muted)),
+        ImageChannelUse::Marker => {}
+        _ => return view().child(line("—", p.muted)),
+    }
+    let m = page
+        .g
+        .cells
+        .measure
+        .as_ref()
+        .and_then(|m| m.get(ix))
+        .copied()
+        .unwrap_or(Measure::Guess);
+    let (now, guess) = m.resolved(&r.marker.get());
+    let pick = a.cells.with(move |wb, c| wb.images_measure(ix, c));
+    let item = |c: Option<CellCompartment>| {
+        let pick = pick.clone();
+        Some((
+            words::measure_label(c).to_string(),
+            now == c,
+            Rc::new(move || pick(c)) as Act,
+        ))
+    };
+    let menu = vec![
+        item(Some(CellCompartment::WholeCell)),
+        item(Some(CellCompartment::Nucleus)),
+        None,
+        item(None),
+    ];
+    let face = dropdown_with(
+        words::measure_label(now),
+        186.0,
+        &format!("channels-measure-{ix}"),
+        menu,
+    );
+    let mut cell = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_4))
+        .child(face);
+    if guess && now == Some(CellCompartment::Nucleus) {
+        cell = cell.child(guess_tag());
+    }
+    cell
+}
+
+/// The small "Guess" capsule beside a guessed choice.
+pub fn guess_tag() -> View {
+    let p = gp();
+    view()
+        .px(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(p.ink(look::ROW_HOVER))
+        .test_id("channels-guess")
+        .child(
+            text("Guess")
+                .text_size(move || px(look::caption()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.muted),
+        )
+}
+
+fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &ImageField) -> View {
     let p = gp();
     let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mut b = table_box().child(
@@ -141,7 +213,8 @@ fn channel_table(_page: &Page, a: &Actions, rows: &[ChannelRow], template: &Imag
             .child(cell(Some(LIGHT), head("Light (in / out)")))
             .child(cell(Some(COLOUR), head("Colour")))
             .child(cell(Some(MARKER), head("Marker")))
-            .child(cell(Some(USE), head("Use"))),
+            .child(cell(Some(USE), head("Use")))
+            .child(cell(Some(MEASURE), head("Measure"))),
     );
     for (ix, r) in rows.iter().enumerate() {
         let channel = template.channels.get(ix);
@@ -232,10 +305,11 @@ fn channel_table(_page: &Page, a: &Actions, rows: &[ChannelRow], template: &Imag
                     &format!("channels-use-{ix}"),
                     uses,
                 ),
-            ));
+            ))
+            .child(cell(Some(MEASURE), measure_cell(page, a, ix, r)));
         b = b.child(if off { row_view.opacity(0.6) } else { row_view });
     }
-    scrolling_table(b, NUM + NAME + LIGHT + COLOUR + MARKER + USE)
+    scrolling_table(b, NUM + NAME + LIGHT + COLOUR + MARKER + USE + MEASURE)
 }
 
 /// Each in-use channel's settings across the sample fields, then the
@@ -337,6 +411,25 @@ pub fn channels_footer(page: &Page, a: &Actions) -> View {
     };
     let (save, open) = (a.save_channels.clone(), a.open.clone());
     let changed = changed(page);
+    // Measure's choices differ from the record (or are still guesses):
+    // Continue saves them before going on.
+    let measure_unsaved = page.g.channels.as_ref().is_some_and(|rows| {
+        let now = super::super::cells_run::markers_chosen(
+            rows,
+            page.g.cells.measure.as_deref().unwrap_or(&[]),
+        );
+        facts::channels(page.analysis).positive_cells.as_ref() != Some(&now)
+    });
+    let send = a
+        .cells
+        .act(|wb| wb.images_send_markers(Some(GuidedStepId::Samples)));
+    let open = Rc::new(move |id: GuidedStepId| {
+        if measure_unsaved {
+            send();
+        } else {
+            open(id);
+        }
+    });
     bar(
         kind,
         message,

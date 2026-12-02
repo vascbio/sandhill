@@ -86,6 +86,10 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
                 }
                 None => (step.status, words::QUALITY_PURPOSE.into()),
             },
+            GuidedStepId::FindCells => (
+                step.status,
+                pages::find_rail(page).unwrap_or_else(|| words::FIND_PURPOSE.into()),
+            ),
             _ => (step.status, String::new()),
         }
     })
@@ -129,6 +133,7 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::Channels => pages::channels_body(page, &a),
         GuidedStepId::Samples => pages::samples_body(page, &a),
         GuidedStepId::ImageQuality => pages::quality_body(page, &a),
+        GuidedStepId::FindCells => pages::find_body(page, &a),
         _ => view(),
     })
 }
@@ -141,6 +146,7 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::Channels => pages::channels_footer(page, &a),
         GuidedStepId::Samples => pages::samples_footer(page, &a),
         GuidedStepId::ImageQuality => pages::quality_footer(page, &a),
+        GuidedStepId::FindCells => pages::find_footer(page, &a),
         _ => view(),
     })
 }
@@ -313,5 +319,6 @@ pub fn actions(wb: &Workbench) -> Actions {
             Rc::new(move |row, col, value| wb.images_factor_value(row, col, value))
         },
         factor_typing: Rc::new(move |cell| wb25.images_factor_typing(cell)),
+        cells: pages::Do(Some(wb.clone())),
     }
 }

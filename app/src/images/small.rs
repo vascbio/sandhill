@@ -7,6 +7,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{ImageLayer, ImageSource};
 
 use super::geometry;
+use super::outlines::{self, OutlineSpec};
 use super::paint::{self, black};
 use super::tiles::{Priority, TileKey};
 use crate::look;
@@ -31,7 +32,20 @@ pub fn frame(field: (u32, u32), width: f32, crop: Option<[u32; 4]>) -> ([f64; 4]
 
 /// A picture of `source` `width` points wide (see the module's words).
 pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<[u32; 4]>) -> View {
+    small_view_outlined(wb, source, width, crop, None)
+}
+
+/// A small view with the cells' outlines over it (phase 2: the trial's
+/// fields, the check sheet, Positive cells).
+pub fn small_view_outlined(
+    wb: &Workbench,
+    source: ImageSource,
+    width: f32,
+    crop: Option<[u32; 4]>,
+    outlined: Option<OutlineSpec>,
+) -> View {
     let images = wb.images.clone();
+    let draw_wb = wb.clone();
     // Built again as a step page shows: its field asked for again (the
     // Guide may have changed its channels), the last picture kept until
     // the answer comes.
@@ -119,6 +133,20 @@ pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<
         let box_ = (f64::from(width), f64::from(h));
         let pw = f64::from(f.width) * zoom;
         let ph = f64::from(f.height) * zoom;
+        // Outlines are drawn sharp: from the level the picture's fine
+        // tiles use, at most one step coarser than full resolution.
+        let lines = outlined.as_ref().map(|spec| {
+            outlines::overlay(
+                &draw_wb,
+                &images.outlines,
+                spec,
+                (f.width, f.height),
+                opened.tile,
+                (left, top, zoom),
+                box_,
+                level.min(1),
+            )
+        });
         Some(
             view()
                 .absolute()
@@ -136,6 +164,7 @@ pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<
                     level,
                     false,
                 ))
+                .children(lines)
                 .child(paint::scale_bar(
                     f.pixel_x_um,
                     (left, top, pw, ph),

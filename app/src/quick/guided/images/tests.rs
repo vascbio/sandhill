@@ -13,6 +13,8 @@ use sandhill_proto::{
 use super::view::{self as pages, Actions, Page};
 use super::{ImagesGuide, words};
 
+mod cells;
+
 fn channel(name: &str, em: f64, gain: &str) -> ImageChannel {
     ImageChannel {
         name: Some(name.into()),
@@ -391,6 +393,7 @@ fn Shown() -> impl IntoElement {
             pages::quality_body(&page, &a),
             pages::quality_footer(&page, &a),
         ),
+        GuidedStepId::FindCells => (pages::find_body(&page, &a), pages::find_footer(&page, &a)),
         _ => (
             pages::images_body(&page, &a),
             pages::images_footer(&page, &a),

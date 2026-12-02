@@ -1,0 +1,260 @@
+//! Phase 2's state in a window's Guide, "Cells and markers" (Juanjose,
+//! 2026-12-01, questions 501 to 517; drawn in
+//! `docs/design/ui/immunofluorescence/phase2-screens-page.html`): what
+//! each of Channels' Measure, Find the cells, Check the cells, Positive
+//! cells, Compare groups and the Report holds between the record's reads.
+
+use std::collections::BTreeMap;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    CellCompartment, CellFinder, CellPreparation, CellThresholdMethod, DoublePositive,
+    FindCellSettings, ImageGroupTest, ImagingCellToolsReview,
+};
+
+use super::facts::{CellProgress, ComparisonPlan, MarkerLine, ToolsProgress};
+
+/// One Channels row's Measure (questions 501 and 502).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    /// What the marker's name guesses, marked Guess until changed or
+    /// continued.
+    Guess,
+    /// Chosen: measured in that compartment, or `None` not measured.
+    Chosen(Option<CellCompartment>),
+}
+
+impl Measure {
+    /// The compartment measured for a marker named `name`, and whether it
+    /// is a guess.
+    pub fn resolved(self, name: &str) -> (Option<CellCompartment>, bool) {
+        match self {
+            Measure::Guess => (Some(CellCompartment::guess(name)), true),
+            Measure::Chosen(c) => (c, false),
+        }
+    }
+}
+
+/// What a finished add-on job goes on to (Add and Find the Cells, Try on a
+/// Few Fields, or nothing).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterTools {
+    Find,
+    Trial,
+    Nothing,
+}
+
+/// Find the cells' Change…, before Apply.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FindDraft {
+    pub finder: CellFinder,
+    pub diameter: Signal<String>,
+    pub smallest: Signal<String>,
+    pub growth: Signal<String>,
+    /// Whole cells from a cell-edge channel (cultures), else each nucleus
+    /// grown outwards.
+    pub whole_cells: bool,
+    /// Use the Processor Only.
+    pub cpu_only: bool,
+}
+
+/// Count a Few by Hand, while clicking (question 509: Sandhill's outlines
+/// hidden until it ends).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HandCount {
+    /// The patch clicked now (0 to 2).
+    pub patch: usize,
+    /// Each patch's clicks, in full-resolution pixels.
+    pub marks: Vec<Vec<[f64; 2]>>,
+}
+
+/// A line while it is set: its value and how it was set.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineDraft {
+    pub value: f64,
+    pub method: CellThresholdMethod,
+}
+
+/// Phase 2's part of a window's immunofluorescence Guide.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CellsGuide {
+    // ---- Channels' Measure (questions 501 and 502) ----
+    /// Each Channels row's Measure, read from the record (its saved
+    /// choices, or Guess before any).
+    pub measure: Option<Vec<Measure>>,
+    /// The Measure choices to send once Channels' save has a new revision.
+    pub measure_pending: bool,
+
+    // ---- Find the cells ----
+    /// The add-on's review for a finder (InstanSeg, or Cellpose on request).
+    pub review: Option<(CellFinder, Result<ImagingCellToolsReview, String>)>,
+    pub reviewing: bool,
+    /// The settings Find the Cells sends: the last run's, or Change…'s
+    /// Apply.
+    pub settings: FindCellSettings,
+    /// Change…'s Apply was used (the record's settings no longer replace
+    /// them).
+    pub settings_set: bool,
+    /// Change…, open.
+    pub change: Option<FindDraft>,
+    /// Cellpose's review shown in the step (question 505).
+    pub cellpose: bool,
+    /// The find job's rows (`image_cell_progress`).
+    pub progress: Option<CellProgress>,
+    /// The add-on job's state (`image_tools_progress`).
+    pub tools: Option<ToolsProgress>,
+    pub after_tools: Option<AfterTools>,
+    /// The trial's classical outlines shown.
+    pub show_classical: bool,
+    /// Find the cells again?, asked in the footer's row (question 508).
+    pub find_again: bool,
+    /// Download on This Mac and Send: a line on its progress.
+    pub sending_model: Option<String>,
+
+    // ---- Check the cells ----
+    pub hand: Option<HandCount>,
+    /// Count a Few by Hand's clicks once finished, sent with Confirm.
+    pub hand_done: Option<Vec<Vec<[f64; 2]>>>,
+
+    // ---- Positive cells ----
+    pub lines: Option<Result<Vec<MarkerLine>, String>>,
+    pub loading_lines: bool,
+    pub drafts: BTreeMap<u32, LineDraft>,
+    /// Group names hidden while lines are set (on at first).
+    pub groups_hidden: bool,
+    /// The marker whose line is shown (its place among the lines).
+    pub shown: usize,
+    pub double: Option<DoublePositive>,
+
+    // ---- Compare groups ----
+    pub plan: Option<Result<ComparisonPlan, String>>,
+    /// The measures ticked, in the plan's order.
+    pub measures: Option<Vec<String>>,
+    pub test_anyway: Vec<String>,
+    /// Test Anyway…, asked in the measure's row.
+    pub anyway_asked: Option<String>,
+    pub test: ImageGroupTest,
+    pub compare_change: bool,
+
+    // ---- Report ----
+    /// Choose Other Fields…: the fields picked so far.
+    pub choose: Option<Vec<String>>,
+}
+
+impl Default for CellsGuide {
+    fn default() -> Self {
+        CellsGuide {
+            measure: None,
+            measure_pending: false,
+            review: None,
+            reviewing: false,
+            settings: FindCellSettings::default(),
+            settings_set: false,
+            change: None,
+            cellpose: false,
+            progress: None,
+            tools: None,
+            after_tools: None,
+            show_classical: false,
+            find_again: false,
+            sending_model: None,
+            hand: None,
+            hand_done: None,
+            lines: None,
+            loading_lines: false,
+            drafts: BTreeMap::new(),
+            groups_hidden: true,
+            shown: 0,
+            double: None,
+            plan: None,
+            measures: None,
+            test_anyway: Vec::new(),
+            anyway_asked: None,
+            test: ImageGroupTest::Automatic,
+            compare_change: false,
+            choose: None,
+        }
+    }
+}
+
+impl CellsGuide {
+    /// The review for `finder`, once read.
+    pub fn review_for(
+        &self,
+        finder: CellFinder,
+    ) -> Option<&Result<ImagingCellToolsReview, String>> {
+        self.review
+            .as_ref()
+            .filter(|(f, _)| *f == finder)
+            .map(|(_, r)| r)
+    }
+
+    /// The add-on for `finder` is there.
+    pub fn ready(&self, finder: CellFinder) -> bool {
+        matches!(self.review_for(finder), Some(Ok(r))
+                if r.imaging.tools.plan.state == sandhill_proto::ReadsToolsState::Ready)
+    }
+
+    pub fn find_running(&self) -> bool {
+        self.progress.as_ref().is_some_and(CellProgress::running)
+    }
+}
+
+impl FindDraft {
+    pub fn from(settings: &FindCellSettings, signal_of: impl Fn(String) -> Signal<String>) -> Self {
+        let num = |v: f64| {
+            if v.fract() == 0.0 {
+                format!("{v:.0}")
+            } else {
+                format!("{v}")
+            }
+        };
+        FindDraft {
+            finder: settings.finder,
+            diameter: signal_of(settings.nucleus_diameter_um.map(num).unwrap_or_default()),
+            smallest: signal_of(num(settings.min_nucleus_um2)),
+            growth: signal_of(num(settings.growth_um)),
+            whole_cells: settings.preparation == CellPreparation::Culture,
+            cpu_only: settings.device == sandhill_proto::CellDevice::Cpu,
+        }
+    }
+
+    /// The settings Apply gives, or why they can't be used.
+    pub fn settings(&self, before: &FindCellSettings) -> Result<FindCellSettings, String> {
+        let read = |s: &Signal<String>| s.get_untracked().trim().replace(',', ".");
+        let diameter = read(&self.diameter);
+        let nucleus_diameter_um = if diameter.is_empty() {
+            None
+        } else {
+            match diameter.parse::<f64>() {
+                Ok(v) if v > 0.0 && v <= 200.0 => Some(v),
+                _ => return Err("Enter a nucleus diameter in µm, or leave it empty.".into()),
+            }
+        };
+        let min_nucleus_um2 = match read(&self.smallest).parse::<f64>() {
+            Ok(v) if (0.0..=1_000_000.0).contains(&v) => v,
+            _ => return Err("Enter the smallest nucleus in µm².".into()),
+        };
+        let growth_um = match read(&self.growth).parse::<f64>() {
+            Ok(v) if (0.0..=100.0).contains(&v) => v,
+            _ => return Err("Enter how far each nucleus grows, in µm.".into()),
+        };
+        Ok(FindCellSettings {
+            finder: self.finder,
+            device: if self.cpu_only {
+                sandhill_proto::CellDevice::Cpu
+            } else {
+                sandhill_proto::CellDevice::Default
+            },
+            preparation: if self.whole_cells {
+                CellPreparation::Culture
+            } else {
+                before.preparation
+            },
+            background: before.background.clone(),
+            nucleus_diameter_um,
+            min_nucleus_um2,
+            growth_um,
+        })
+    }
+}

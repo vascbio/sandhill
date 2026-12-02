@@ -1,19 +1,28 @@
-//! The immunofluorescence Guide's phase 1, "Images in and checked"
+//! The immunofluorescence Guide. Phase 1, "Images in and checked"
 //! (Juanjose, 2026-12-01, questions 476 and 480 to 494;
 //! `docs/design/immunostaining-plan.md`, sections 2, 3, 7 and 8; drawn in
 //! `docs/design/ui/immunofluorescence/screens-page.html`): Your images,
-//! Channels, Your samples and Image quality, worked by the background
-//! program on the device that holds the images (`docs/protocol.md`,
-//! Immunofluorescence images). Steps 5 to 10 are names on the rail until
-//! their phases are built.
+//! Channels, Your samples and Image quality. Phase 2, "Cells and markers"
+//! (questions 501 to 517; drawn in `phase2-screens-page.html`): Channels'
+//! Measure, Find the cells, Check the cells, Positive cells, Compare
+//! groups and the Report. All worked by the background program on the
+//! device that holds the images (`docs/protocol.md`, Immunofluorescence
+//! images, and Cells and markers). Positive areas is a name on the rail
+//! until phase 3.
 //!
 //! - `words`: every line, made from the record's numbers;
 //! - `review`: sandhill-imaging's review before it is made, shown in Your
 //!   images and in a microscope file's tab;
 //! - `view`: the four steps' pages and footers, drawn from plain values;
 //! - `run`: the workbench's side: reading the record, the review, the
-//!   jobs (make, read, check), and every save with the latest revision.
+//!   jobs (make, read, check), and every save with the latest revision;
+//! - `cells`, `facts` and `cells_run`: phase 2's state, what its steps keep
+//!   in the record, and its calls.
 
+pub(crate) mod cells;
+pub(crate) mod cells_run;
+pub(crate) mod cells_words;
+pub(crate) mod facts;
 pub(crate) mod guide;
 pub(crate) mod review;
 pub(crate) mod run;
@@ -30,22 +39,15 @@ use sandhill_proto::{
     ImageField, ImageProjection, ImageRole, ImageSampleUnit, ImagingReview, SystemStats,
 };
 
-/// The later phases' steps: names only on the rail (the drawings' faint
-/// rows), never opened.
-pub const LATER: [GuidedStepId; 6] = [
-    GuidedStepId::FindCells,
-    GuidedStepId::CheckCells,
-    GuidedStepId::PositiveCells,
-    GuidedStepId::PositiveAreas,
-    GuidedStepId::CompareGroups,
-    GuidedStepId::Report,
-];
+/// The later phase's step: a name only on the rail (the drawings' faint
+/// row), opened to a page that says it comes later (phase 3).
+pub const LATER: [GuidedStepId; 1] = [GuidedStepId::PositiveAreas];
 
 pub fn is_images(analysis: &GuidedAnalysis) -> bool {
     analysis.kind == GuidedKind::Immunofluorescence
 }
 
-/// A step built in phase 1 (the others are names on the rail).
+/// A step built in phases 1 and 2 (Positive areas is a name on the rail).
 pub fn built(id: GuidedStepId) -> bool {
     !LATER.contains(&id)
 }
@@ -59,6 +61,14 @@ pub enum Work {
     Read,
     /// Checking every field (Image quality).
     Quality,
+    /// Trying the finders on a few fields (Try on a Few Fields).
+    Trial,
+    /// Finding the cells in every field.
+    Find,
+    /// Comparing the groups in R.
+    Compare,
+    /// Writing the report and the pictures for the paper.
+    Report,
 }
 
 impl Work {
@@ -68,13 +78,25 @@ impl Work {
             Work::Tools => "Make or repair sandhill-imaging",
             Work::Read => "Read microscope images",
             Work::Quality => "Check microscope images",
+            Work::Trial => "Try finding cells on a few fields",
+            Work::Find => "Find cells in microscope images",
+            Work::Compare => "Compare groups in microscope images",
+            Work::Report => "Write the immunofluorescence report",
         }
     }
 
     pub fn from_title(title: &str) -> Option<Work> {
-        [Work::Tools, Work::Read, Work::Quality]
-            .into_iter()
-            .find(|w| w.title() == title)
+        [
+            Work::Tools,
+            Work::Read,
+            Work::Quality,
+            Work::Trial,
+            Work::Find,
+            Work::Compare,
+            Work::Report,
+        ]
+        .into_iter()
+        .find(|w| w.title() == title)
     }
 }
 
@@ -184,6 +206,8 @@ pub struct ImagesGuide {
     /// Change the Endings…, open in Your images: the endings typed, in
     /// channel order, separated by commas.
     pub endings: Option<Signal<String>>,
+    /// Phase 2: cells and markers.
+    pub cells: cells::CellsGuide,
 }
 
 impl ImagesGuide {

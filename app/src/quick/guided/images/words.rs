@@ -19,7 +19,34 @@ pub const LINKED: &str = "Your files stay where they are: data/ links to them. M
 pub const CHANNELS_PURPOSE: &str = "each channel’s marker and colour";
 pub const SAMPLES_PURPOSE: &str = "groups, and what one sample is";
 pub const QUALITY_PURPOSE: &str = "every picture checked before measuring";
-pub const CHANNELS_EXPLAINED: &str = "Name each channel as its marker and say what it is for. The colours start from each dye’s wavelength; they are for looking only and change no numbers.";
+pub const FIND_PURPOSE: &str = "an outline around every nucleus";
+#[allow(dead_code)] // The rail, once Check the cells lands.
+pub const CHECK_PURPOSE: &str = "the outlines, looked at and fixed";
+#[allow(dead_code)]
+pub const POSITIVE_PURPOSE: &str = "one line per marker, set once";
+#[allow(dead_code)]
+pub const COMPARE_PURPOSE: &str = "the samples compared, one value each";
+#[allow(dead_code)]
+pub const REPORT_PURPOSE: &str = "figures, tables and methods in one document";
+pub const CHANNELS_EXPLAINED: &str = "Name each channel as its marker and say what it is for. Measure says what each marker is counted as; Positive cells uses it. The colours start from each dye’s wavelength; they are for looking only and change no numbers.";
+pub const LATER_MEASURES: &str = "Positive area and vessels with a coverage marker come with the next version, in this same column.";
+
+/// Measure's note under the Channels table (questions 501 and 502).
+pub fn measure_note(growth_um: f64) -> String {
+    format!(
+        "Whole cell: the nucleus grown by {} µm. Nucleus only, for markers that sit in the nucleus (Ki67, a transcription factor). A marker’s name guesses which, marked Guess until you change it or continue.",
+        number(growth_um, 1)
+    )
+}
+
+/// A Measure menu's words.
+pub fn measure_label(measure: Option<sandhill_proto::CellCompartment>) -> &'static str {
+    match measure {
+        Some(sandhill_proto::CellCompartment::WholeCell) => "Positive cells, whole cell",
+        Some(sandhill_proto::CellCompartment::Nucleus) => "Positive cells, nucleus only",
+        None => "Not measured",
+    }
+}
 pub const SETTINGS_NOTE: &str = "Read from each file, never written back. A setting a file doesn’t carry shows as unknown; a scanning confocal records pixel time, not exposure. These go into the methods and into Image quality’s check of the settings across groups.";
 pub const SAMPLES_EXPLAINED: &str =
     "Check which group each sample belongs to. Tissue of one person in two groups is a pair.";

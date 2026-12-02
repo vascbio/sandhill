@@ -29,7 +29,7 @@ pub fn template(imaging: &GuidedImaging) -> Option<&sandhill_proto::ImageField> 
 }
 
 impl Workbench {
-    fn images_update(&self, f: impl FnOnce(&mut ImagesGuide)) {
+    pub(super) fn images_update(&self, f: impl FnOnce(&mut ImagesGuide)) {
         self.guide.images.update(f);
     }
 
@@ -59,6 +59,9 @@ impl Workbench {
             self.images_stats();
             self.images_find_jobs();
             self.images_storage();
+            // A find that ended while the window was away: its rows and
+            // failure.
+            self.images_cell_progress();
         }
     }
 
@@ -100,6 +103,7 @@ impl Workbench {
             }
             g.imaging = Some(imaging);
         });
+        self.images_cells_take(analysis, changed);
         // A sample sheet chosen in Start an Analysis fills Your samples'
         // factors the first time, read where it is.
         if let Some(sheet) = sheet
@@ -151,6 +155,11 @@ impl Workbench {
             wb.images_update(|g| g.review = Some(plan));
             if first && ready {
                 wb.images_maybe_read();
+            }
+            // The device keeps one review: the cell finders' is read only
+            // once the readers need none.
+            if ready {
+                wb.images_cells_open();
             }
         });
     }
@@ -298,15 +307,10 @@ impl Workbench {
     }
 
     fn images_work(&self, work: Work, endings: Option<Vec<String>>) {
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+        let Some(project) = self.project_path() else {
             return;
         };
         let allow = self.guide.images.with_untracked(|g| g.allow_node);
-        self.images_update(|g| {
-            g.sending = true;
-            g.error = None;
-            g.failed = None;
-        });
         let call = match work {
             Work::Read => Call::ReadImages {
                 project,
@@ -317,8 +321,21 @@ impl Workbench {
                 project,
                 allow_scheduler_node: allow,
             },
-            Work::Tools => return,
+            _ => return,
         };
+        self.images_start(work, call);
+    }
+
+    /// Starts a job and follows it.
+    pub(super) fn images_start(&self, work: Work, call: Call) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        self.images_update(|g| {
+            g.sending = true;
+            g.error = None;
+            g.failed = None;
+        });
         let started = daemon.call::<QuickInstalling>(call);
         let wb = self.clone();
         self.task(async move {
@@ -336,7 +353,13 @@ impl Workbench {
     }
 
     /// Follows a job to its end, then reads what it made.
-    fn images_follow(&self, work: Work, info: TerminalInfo, log: Option<String>, started_ms: i64) {
+    pub(super) fn images_follow(
+        &self,
+        work: Work,
+        info: TerminalInfo,
+        log: Option<String>,
+        started_ms: i64,
+    ) {
         let Some(daemon) = self.daemon() else {
             return;
         };
@@ -361,6 +384,13 @@ impl Workbench {
                         ended = r.job.finished.map(|ok| (ok, r.job.output.clone()));
                     }
                 });
+                // The find's rows and the add-on's state, read with each
+                // look at the job.
+                match work {
+                    Work::Trial | Work::Find => follow.images_cell_progress(),
+                    Work::Tools => follow.images_tools_progress(),
+                    _ => {}
+                }
                 if let Some((ok, output)) = ended {
                     follow.images_ended(work, ok, &output);
                 }
@@ -383,8 +413,16 @@ impl Workbench {
                 // imaging analysis, or a microscope file opened again in
                 // its tab.
                 self.images_plan(false);
+                // A cell finder's add-on goes on to the find or the trial
+                // asked for; the readers to the first read.
+                let add_on = self
+                    .guide
+                    .images
+                    .with_untracked(|g| g.cells.after_tools.is_some());
                 let analysis = self.guided_analysis().is_some_and(|a| super::is_images(&a));
-                if ok && analysis {
+                if add_on {
+                    self.images_cells_after_tools(ok);
+                } else if ok && analysis {
                     self.images_read();
                 }
                 if ok && let Some(made) = MADE.with(|m| m.borrow_mut().take()) {
@@ -396,7 +434,11 @@ impl Workbench {
                 self.images_reload();
                 self.images_storage();
             }
-            Work::Quality => self.images_reload(),
+            Work::Quality | Work::Compare | Work::Report => self.images_reload(),
+            Work::Trial | Work::Find => {
+                self.images_reload();
+                self.images_cell_progress();
+            }
         }
     }
 
@@ -425,19 +467,34 @@ impl Workbench {
         let Some(daemon) = self.daemon() else {
             return;
         };
-        let Some(id) = self
-            .guide
-            .images
-            .with_untracked(|g| g.running.as_ref().map(|r| r.job.id.clone()))
-        else {
+        // The running job, or (after a failure) the last job of that kind
+        // for this analysis.
+        let (running, failed) = self.guide.images.with_untracked(|g| {
+            (
+                g.running.as_ref().map(|r| r.job.id.clone()),
+                g.failed.as_ref().map(|(w, _)| *w),
+            )
+        });
+        if running.is_none() && failed.is_none() {
             return;
-        };
+        }
+        let project = self.project_path();
         let listed = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
         let wb = self.clone();
         self.task(async move {
-            if let Ok(list) = listed.await
-                && let Some(info) = list.into_iter().find(|t| t.id == id)
-            {
+            let Ok(list) = listed.await else {
+                return;
+            };
+            let found = match (&running, failed) {
+                (Some(id), _) => list.into_iter().find(|t| &t.id == id),
+                (None, Some(work)) => list
+                    .into_iter()
+                    .filter(|t| Work::from_title(&t.title) == Some(work))
+                    .filter(|t| work == Work::Tools || t.project == project)
+                    .max_by_key(|t| t.created_ms),
+                (None, None) => None,
+            };
+            if let Some(info) = found {
                 wb.bottom.jobs.show_started(&wb, info);
             }
         });
@@ -445,14 +502,18 @@ impl Workbench {
 
     // ---- Saves ----------------------------------------------------------------
 
-    fn images_revision(&self) -> Option<u64> {
+    pub(super) fn images_revision(&self) -> Option<u64> {
         self.guide
             .images
             .with_untracked(|g| g.imaging.as_ref().map(|i| i.revision))
     }
 
     /// Sends a save, then reads the record again for the steps' states.
-    fn images_save(&self, call: impl FnOnce(String, u64) -> Call, then: Option<GuidedStepId>) {
+    pub(super) fn images_save(
+        &self,
+        call: impl FnOnce(String, u64) -> Call,
+        then: Option<GuidedStepId>,
+    ) {
         let (Some(daemon), Some(project), Some(revision)) =
             (self.daemon(), self.project_path(), self.images_revision())
         else {
@@ -635,6 +696,8 @@ impl Workbench {
 
     /// Channels' Continue.
     pub fn images_save_channels(&self) {
+        // Measure is sent once the channel map has its new revision.
+        self.guide.images.update(|g| g.cells.measure_pending = true);
         let Some(markers) = self.guide.images.with_untracked(|g| {
             let rows = g.channels.as_ref()?;
             Some(
