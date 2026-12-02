@@ -101,6 +101,28 @@ async fn read(client: &Client, project: &str) -> GuidedAnalysis {
         .unwrap()
 }
 
+#[tokio::test]
+async fn an_unreadable_analysis_reply_names_the_record_and_parse_error() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let path = root.join(GUIDED_RECORD);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "{\n  broken\n}").unwrap();
+    let (client, _daemon) = daemon(&root, false).await;
+    let error = client
+        .call::<GuidedAnalysis>(Call::GuidedRead {
+            project: root.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains(path.to_str().unwrap()), "{error}");
+    assert!(
+        error.contains("key must be a string at line 2 column 3"),
+        "{error}"
+    );
+}
+
 async fn tile_values(tile: ImageTile) -> Vec<f64> {
     assert_eq!(tile.encoding, "f64le");
     let data = tile_bytes(&tile).await;
@@ -2221,6 +2243,29 @@ for sample in range(7):
         )
         .await;
         let compared = read(&client, &project).await;
+        assert_eq!(compared.steps[6].facts, positive.steps[6].facts);
+        let positive_figures = &compared.steps[6].figures;
+        assert_eq!(positive_figures.len(), 3);
+        assert_eq!(
+            positive_figures
+                .iter()
+                .filter(|figure| figure.file.contains("-threshold-"))
+                .count(),
+            2
+        );
+        assert_eq!(
+            positive_figures
+                .iter()
+                .filter(|figure| figure.file.ends_with("-quadrants.png"))
+                .count(),
+            1
+        );
+        assert!(
+            positive_figures
+                .iter()
+                .all(|figure| compared.steps[6].outputs.contains(&figure.file)
+                    && alias.join(&figure.file).is_file())
+        );
         let tests = compared.steps[8].facts["tests"].as_array().unwrap();
         assert!(tests.iter().any(|r| r["measure"] == "double_positive"
             && r["bleed_through"][0]["markers"] == serde_json::json!(["PCNA", "M2"])));
@@ -2230,11 +2275,26 @@ for sample in range(7):
                 .iter()
                 .any(|r| r["measure"] == "positive_1" && r["p_holm"].is_number())
         );
+        let comparison_step = &compared.steps[8];
+        let measures = comparison_step.facts["selected_measures"]
+            .as_array()
+            .unwrap();
+        assert_eq!(measures.len(), 3);
+        assert_eq!(comparison_step.figures.len(), measures.len());
+        for measure in measures {
+            let suffix = format!("-{}.png", measure.as_str().unwrap());
+            assert!(
+                comparison_step
+                    .figures
+                    .iter()
+                    .any(|figure| figure.file.ends_with(&suffix))
+            );
+        }
         assert!(
-            compared.steps[8]
-                .figures
+            comparison_step
+                .outputs
                 .iter()
-                .any(|f| f.label == "Double-positive cells")
+                .all(|file| !file.contains("-threshold-") && !file.contains("-quadrants."))
         );
         let paired = ImageComparison {
             test: ImageGroupTest::Paired,
@@ -2262,14 +2322,17 @@ for sample in range(7):
                 .iter()
                 .any(|check| check.text.contains("fewer than 17 cells"))
         );
+        let result = paired.steps[8].facts["tests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["measure"] == "positive_1" && r["test"] == "Paired t-test")
+            .unwrap();
+        assert!(result["p_value"].is_number() && result["p_holm"].is_null());
+        let sentence = result["sentence"].as_str().unwrap();
         assert!(
-            paired.steps[8].facts["tests"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|r| r["test"] == "Paired t-test"
-                    && r["p_value"].is_number()
-                    && r["p_holm"].is_null())
+            sentence.contains("Paired t-test for Treated minus Control"),
+            "{sentence}"
         );
     } else {
         eprintln!(
@@ -2293,6 +2356,16 @@ for sample in range(7):
     assert!(text.contains("PCNA and M2 rose and fell together"));
     assert!(text.contains("removed 1, merged 1, split 1, and drew 1"));
     if rscript.is_some() {
+        assert!(
+            text.contains("Paired t-test for Treated minus Control")
+                && text.contains("percentage points")
+        );
+        let positive_plot = after.steps[6]
+            .figures
+            .iter()
+            .find(|figure| figure.file.ends_with("-quadrants.png"))
+            .unwrap();
+        assert!(text.contains(&positive_plot.file));
         let methods =
             fs::read_to_string(alias.join(after.steps[9].facts["methods_file"].as_str().unwrap()))
                 .unwrap();
@@ -2371,6 +2444,27 @@ for sample in range(7):
             .len(),
         4
     );
+    let mut old: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    old["steps"][5]["facts"]["corrections"][&field] = Value::Null;
+    fs::write(&record_path, serde_json::to_vec(&old).unwrap()).unwrap();
+    let reopened = read(&client, &project).await;
+    assert!(reopened.steps[5].facts["corrections"].get(&field).is_none());
+    let fixed: GuidedImaging = client
+        .call(edit(
+            call(&reopened),
+            vec![CellCorrection::Remove {
+                cell: at(24, 26) >> 4,
+            }],
+        ))
+        .await
+        .unwrap();
+    let _: GuidedImaging = client.call(listed(fixed.revision, 0)).await.unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+    assert_eq!(
+        saved["steps"][5]["facts"]["corrections"],
+        serde_json::json!({})
+    );
+    let fluorescent = read(&client, &project).await;
 
     // When the locally pinned model is provided, exercise both device
     // settings using made-up pixels and verify what the record says.
@@ -2509,6 +2603,12 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
     for row in tests.iter().filter(|r| r["test"] == "One-way ANOVA") {
         assert!((row["p_value"].as_f64().unwrap() - 0.001).abs() < 1.0e-9);
         assert!((row["p_holm"].as_f64().unwrap() - 0.002).abs() < 1.0e-9);
+        let sentence = row["sentence"].as_str().unwrap();
+        assert!(
+            sentence.contains("A mean 20%") && sentence.contains("C mean 80%"),
+            "{sentence}"
+        );
+        assert!(!sentence.contains("ANOVA for"), "{sentence}");
     }
     let pool = fs::read_to_string(root.join("tables/samples.csv")).unwrap();
     assert!(
@@ -2518,6 +2618,25 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
     let tukey = run("automatic", serde_json::json!([["A", "C"]]));
     let tests = tukey["tests"].as_array().unwrap();
     assert_eq!(tests.iter().filter(|r| r["test"] == "Tukey").count(), 2);
+    for row in tests.iter().filter(|r| r["test"] == "Tukey") {
+        assert!((row["difference"].as_f64().unwrap() - 0.6).abs() < 1.0e-9);
+        let sentence = row["sentence"].as_str().unwrap();
+        let (_, interval) = sentence
+            .split_once("Difference 60 percentage points (95% CI ")
+            .unwrap();
+        let (low, high) = interval
+            .strip_suffix(").")
+            .unwrap()
+            .split_once(" to ")
+            .unwrap();
+        for (bound, text) in [("ci_low", low), ("ci_high", high)] {
+            let printed = text.parse::<f64>().unwrap();
+            assert!(
+                (printed - 100.0 * row[bound].as_f64().unwrap()).abs() < 0.1,
+                "{sentence}"
+            );
+        }
+    }
     assert!(root.join("plots/trial-positive_1.png").is_file());
     let blocked = run("blocked", serde_json::json!([]));
     let tests = blocked["tests"].as_array().unwrap();

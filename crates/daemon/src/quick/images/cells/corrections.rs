@@ -200,7 +200,10 @@ fn publish(
             "regions":region_polygons(regions, field),
         }),
     )?;
-    if let Some(changes) = checked["corrections"][field].as_array_mut() {
+    if let Some(changes) = checked["corrections"]
+        .get_mut(field)
+        .and_then(Value::as_array_mut)
+    {
         let effects = result["fix_results"]
             .as_array()
             .context("Missing cell edit results.")?;

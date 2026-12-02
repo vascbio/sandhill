@@ -14,6 +14,7 @@ sandhill_image_compare <- function(s, theme, palette) {
   samples <- list()
   notes <- character()
   format_number <- function(x) if (is.finite(x)) format(signif(x, 3), trim = TRUE) else "NA"
+  is_share <- function(id) startsWith(id, "positive_") || identical(id, "double_positive")
   warn <- function(text) notes <<- unique(c(notes, text))
   levels_n <- function(v, group) table(factor(group[is.finite(v)], levels = ordered_groups))
   labels <- function(counts) stats::setNames(paste0(names(counts), "\nn = ", counts), names(counts))
@@ -27,6 +28,7 @@ sandhill_image_compare <- function(s, theme, palette) {
     f <- fields[fields$measure == id, , drop = FALSE]
     label <- s$labels[[id]]
     if (is.null(label)) label <- id
+    share <- is_share(id)
     brightness <- grepl("^brightness_", id)
     column <- if (brightness) sub("^brightness_", "mean_", id) else
       switch(id, cell_area = "area_um2", cell_roundness = "roundness", NULL)
@@ -47,7 +49,7 @@ sandhill_image_compare <- function(s, theme, palette) {
       if (usable_fields < min_fields) warn(sprintf("%s has fewer than %.0f usable fields for %s.",
                                                    rows$sample[1L], min_fields, label))
       denominator <- sum(rows$denominator, na.rm = TRUE)
-      measured_cells <- if (startsWith(id, "positive_") || identical(id, "double_positive")) denominator else
+      measured_cells <- if (share) denominator else
         if (!is.null(column)) sum(is.finite(sub[[column]])) else sum(rows$cells)
       if (measured_cells < min_cells) warn(sprintf("%s has fewer than %.0f cells for %s.",
                                                    rows$sample[1L], min_cells, label))
@@ -62,10 +64,13 @@ sandhill_image_compare <- function(s, theme, palette) {
     valid$group <- factor(valid$group, levels = ordered_groups)
     group_means <- vapply(split(valid$value, valid$group), mean, numeric(1))
     used <- n[n > 0L]
-    means_text <- function() paste(vapply(names(used), function(g)
+    means_text <- function() paste(vapply(names(used), function(g) {
+      value <- group_means[[g]]
+      mean_text <- if (share) paste0(format_number(100 * value), "%") else format_number(value)
       sprintf("%s mean %s (n = %d samples, %d fields, %d cells)", g,
-              format_number(group_means[[g]]), used[[g]], sum(valid$fields[valid$group == g]),
-              sum(valid$cells[valid$group == g])), character(1)), collapse = "; ")
+              mean_text, used[[g]], sum(valid$fields[valid$group == g]),
+              sum(valid$cells[valid$group == g]))
+    }, character(1)), collapse = "; ")
     conclusion <- function(test, p = NA_real_, effect = NA_real_, low = NA_real_, high = NA_real_, pair = "") {
       data.frame(measure = id, label = label, test = test, comparison = pair, p_value = p,
                  difference = effect, ci_low = low, ci_high = high, group_means = means_text())
@@ -218,10 +223,11 @@ sandhill_image_compare <- function(s, theme, palette) {
     figures[[length(figures)+1L]] <- list(file = paste0(stem, ".png"), label = label)
   }
   if (!length(samples)) stop("No sample fields have measures.")
+  positive_figures <- list()
   save_plot <- function(stem, label, plot) {
-    for (ext in c("png", "pdf")) ggplot2::ggsave(file.path(s$plots, paste0(stem, ".", ext)),
+    for (ext in c("png", "pdf")) ggplot2::ggsave(file.path(s$positive_plots, paste0(stem, ".", ext)),
       plot, width = 5, height = 4, dpi = 300, bg = "white")
-    figures[[length(figures) + 1L]] <<- list(file = paste0(stem, ".png"), label = label)
+    positive_figures[[length(positive_figures) + 1L]] <<- list(file = paste0(stem, ".png"), label = label)
   }
   signed_log <- function(x) sign(x) * log1p(abs(x))
   thresholds <- stats::setNames(lapply(s$thresholds, `[[`, "value"),
@@ -257,12 +263,17 @@ sandhill_image_compare <- function(s, theme, palette) {
                                    FUN = function(p) stats::p.adjust(p, method = "holm")) else NA_real_
   tests$sentence <- vapply(seq_len(nrow(tests)), function(i) {
     r <- tests[i,]
-    effect <- if (is.finite(r$difference)) sprintf(" Difference %s (95%% CI %s to %s).",
-      format_number(r$difference), format_number(r$ci_low), format_number(r$ci_high)) else ""
+    share <- is_share(r$measure)
+    scale <- if (share) 100 else 1
+    unit <- if (share) " percentage points" else ""
+    effect <- if (is.finite(r$difference)) sprintf(" Difference %s%s (95%% CI %s to %s).",
+      format_number(scale * r$difference), unit,
+      format_number(scale * r$ci_low), format_number(scale * r$ci_high)) else ""
     probability <- if (!is.finite(r$p_value)) "." else if (adjust) sprintf(
       " p = %s (Holm across measures %s).", format_number(r$p_value), format_number(r$p_holm)) else
       sprintf(" p = %s.", format_number(r$p_value))
-    paste0(r$label, ": ", r$group_means, ". ", r$test, if (nzchar(r$comparison)) paste("for", r$comparison), probability, effect)
+    contrast <- if (nzchar(r$comparison)) paste0(" for ", r$comparison) else ""
+    paste0(r$label, ": ", r$group_means, ". ", r$test, contrast, probability, effect)
   }, character(1))
   write.csv(sample_table, file.path(s$output,"samples.csv"), row.names = FALSE, na = "")
   write.csv(tests, file.path(s$output,"comparisons.csv"), row.names = FALSE, na = "")
@@ -277,6 +288,6 @@ sandhill_image_compare <- function(s, theme, palette) {
   }
   versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "emmeans", "multcomp", "lme4"), function(pkg)
     if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else "absent")
-  list(figures = I(figures), warnings = I(notes), tests = tests,
+  list(figures = I(figures), positive_figures = I(positive_figures), warnings = I(notes), tests = tests,
        versions = as.list(c(R = as.character(getRversion()), versions)), measures = I(measured))
 }

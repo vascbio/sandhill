@@ -1557,6 +1557,7 @@ pub(crate) fn save_thresholds(
     step.checks = checks;
     step.facts = summary;
     step.outputs = vec![cells, fields];
+    step.figures.clear();
     step.methods = Some(format!(
         "One threshold on background-corrected mean brightness was applied across the experiment for each marker. Group names were {} while thresholds were set. {methods}.",
         if groups_hidden { "hidden" } else { "visible" }

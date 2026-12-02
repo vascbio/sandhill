@@ -62,6 +62,21 @@ fn as_figure(file: String, label: String) -> GuidedFigure {
     }
 }
 
+fn published_figures(entries: &Value, files: &[String]) -> Result<Vec<GuidedFigure>> {
+    Ok(entries
+        .as_array()
+        .context("R didn't return the figures.")?
+        .iter()
+        .filter_map(|entry| {
+            Some(as_figure(
+                format!("results/figures/{}", entry["file"].as_str()?),
+                entry["label"].as_str()?.into(),
+            ))
+        })
+        .filter(|figure| files.contains(&figure.file))
+        .collect())
+}
+
 fn table_path(project: &Path, positive: &GuidedStep, key: &str) -> Result<PathBuf> {
     checked_path(
         project,
@@ -367,6 +382,7 @@ pub(in super::super) fn compare(
     let histograms = super::suggestions(record, project, &analysis, true, &lines)?;
     let output = bundle(project, "tables", "image-groups-")?;
     let plots = bundle(project, "figures", ".image-plots-")?;
+    let positive_plots = bundle(project, "figures", ".image-positive-plots-")?;
     let prefix = format!("image-{}", uuid::Uuid::new_v4().simple());
     let mut result = run_r(
         record,
@@ -376,11 +392,14 @@ pub(in super::super) fn compare(
         "fields":table_path(project, positive, "fields_table")?,
         "histograms":histograms, "thresholds":lines, "double_positive":positive.facts["double_positive"],
         "scatter":positive.facts["scatter"], "marker_labels":marker_rows(&analysis)?,
-        "plots":plots.path(),"output":output.path(),"prefix":prefix,"labels":labels}),
+        "plots":plots.path(),"positive_plots":positive_plots.path(),
+        "output":output.path(),"prefix":prefix,"labels":labels}),
     )?;
     let _guard = record_lock(project)?;
     revision(&read(project)?, expected)?;
-    let mut files = publish_figures(plots.path(), &figures_folder(project)?)?;
+    let folder = figures_folder(project)?;
+    let mut files = publish_figures(plots.path(), &folder)?;
+    let positive_files = publish_figures(positive_plots.path(), &folder)?;
     for file in ["samples.csv", "comparisons.csv"] {
         files.push(relative(project, &output.path().join(file))?);
     }
@@ -388,18 +407,12 @@ pub(in super::super) fn compare(
     for entry in fs::read_dir(prism)? {
         files.push(relative(project, &entry?.path())?);
     }
-    let figures = result["figures"]
-        .as_array()
-        .context("R didn't return the figures.")?
-        .iter()
-        .filter_map(|entry| {
-            Some(as_figure(
-                format!("results/figures/{}", entry["file"].as_str()?),
-                entry["label"].as_str()?.into(),
-            ))
-        })
-        .filter(|figure| files.contains(&figure.file))
-        .collect();
+    let figures = published_figures(&result["figures"], &files)?;
+    let positive_entries = result
+        .as_object_mut()
+        .and_then(|result| result.remove("positive_figures"))
+        .context("R didn't return the Positive cells figures.")?;
+    let positive_figures = published_figures(&positive_entries, &positive_files)?;
     let mut checks: Vec<_> = result["warnings"]
         .as_array()
         .into_iter()
@@ -479,6 +492,12 @@ pub(in super::super) fn compare(
             "A mixed model used field values with a random intercept for the sample."
         }
     };
+    let positive = &mut analysis.steps[POSITIVE];
+    positive.figures = positive_figures;
+    positive
+        .outputs
+        .retain(|file| !file.starts_with("results/figures/"));
+    positive.outputs.extend(positive_files);
     let step = &mut analysis.steps[COMPARE];
     let adjustment = match comparison.adjustment {
         ImageMeasureAdjustment::Holm => {

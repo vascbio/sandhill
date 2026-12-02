@@ -2261,6 +2261,8 @@ and field exclusions stay in place. Each undone entry goes into
 `facts.undone_fixes` with its `field`, original `fix`, undo `at_ms`,
 undo `revision`, and `reason` (`selected` or `depends_on_undone_fix`).
 Read the entries at the returned revision to show what was undone.
+Fields with no active fixes have no entry in `facts.corrections`.
+Older records with a null field entry are read the same way.
 Find Again requires `replace_fixes: true` when there are active fixes.
 Its successful result moves them to `facts.dropped_fixes` and keeps
 undo history, regions and field exclusions.
@@ -2336,12 +2338,15 @@ When acquisition settings followed the groups, an opted-in brightness
 measure also needs its ID in `comparison.test_anyway`. The result keeps
 the reason. Group comparisons use ggplot2, PubOmixR, emmeans and multcomp.
 The mixed model also needs lme4.
-A comparison step returns its usual `figures`,
-`checks`, and `outputs`. Its `facts` gives `samples_table`,
+A comparison step returns SuperPlots for its measures in `figures`, plus
+`checks` and `outputs`. The exported threshold and quadrant figures are
+listed under Positive cells for the report. The comparison's `facts` gives `samples_table`,
 `comparisons_table`, package `versions` and `tests` with group means,
 effect sizes and confidence intervals when applicable, raw `p_value`
 and adjusted `p_holm` (null with `adjustment: "none"`), plus a sentence
-for each result. The output folder under
+for each result. For shares, the sentence uses percentages for group
+means and percentage points for differences and confidence intervals.
+Numeric results and CSV values still use fractions. The output folder under
 `results/tables/` holds `samples.csv`, `comparisons.csv` and one
 `prism/<measure>.csv` per measure.
 Each test result carries `bleed_through` rows for its own `measure`.

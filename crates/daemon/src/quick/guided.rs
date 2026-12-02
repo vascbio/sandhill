@@ -436,7 +436,21 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     let path = project.join(GUIDED_RECORD);
     let bytes = fs::read(&path).with_context(|| format!("{} can't be read", path.display()))?;
     let mut analysis: GuidedAnalysis = serde_json::from_slice(&bytes)
-        .with_context(|| format!("{} can't be read", path.display()))?;
+        .inspect_err(|error| tracing::warn!(file = %path.display(), %error, "Couldn't parse the analysis record"))
+        .with_context(|| format!("Couldn't parse the analysis record {}", path.display()))?;
+    if analysis.kind == GuidedKind::Immunofluorescence
+        && let Some(step) = analysis
+            .steps
+            .iter_mut()
+            .find(|s| s.id == GuidedStepId::CheckCells)
+        && let Some(fixes) = step
+            .facts
+            .get_mut("corrections")
+            .and_then(serde_json::Value::as_object_mut)
+    {
+        // Older daemons reinserted the field as null after its last fix was undone.
+        fixes.retain(|_, rows| !rows.is_null());
+    }
     if (analysis.kind == GuidedKind::SingleCell || analysis.reads.is_some())
         && analysis
             .step_order()
