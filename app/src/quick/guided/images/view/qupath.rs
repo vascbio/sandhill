@@ -12,7 +12,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::ImageCheckStatus;
 
 use super::super::area_facts;
-use super::super::areas::{QuPathPreview, QuPathScope, class_default};
+use super::super::areas::{QUPATH_INTO, QuPathPreview, QuPathScope, class_default};
 use super::super::words;
 use super::corrections::{ask_row, panel};
 use super::{Act, Actions, Mark, Page, cell, dropdown_with, mark_line, muted, number_cell};
@@ -425,9 +425,9 @@ pub fn region_fixes(page: &Page, a: &Actions) -> Option<View> {
     )
 }
 
-/// The fields Save for QuPath… writes: every field still in, or those a
-/// quality check flagged.
-pub fn export_fields(page: &Page, scope: QuPathScope) -> Vec<String> {
+/// The fields Save for QuPath… writes: every field still in, those a
+/// quality check flagged, or the one the image view showed last.
+pub fn export_fields(page: &Page, scope: QuPathScope, this: Option<&str>) -> Vec<String> {
     let flagged: BTreeSet<&str> = page
         .imaging
         .quality
@@ -444,9 +444,76 @@ pub fn export_fields(page: &Page, scope: QuPathScope) -> Vec<String> {
         .fields
         .iter()
         .filter(|f| f.exclusion.is_none())
-        .filter(|f| scope == QuPathScope::All || flagged.contains(f.id.as_str()))
+        .filter(|f| match scope {
+            QuPathScope::All => true,
+            QuPathScope::Flagged => flagged.contains(f.id.as_str()),
+            QuPathScope::This => this == Some(f.id.as_str()),
+        })
         .map(|f| f.id.clone())
         .collect()
+}
+
+/// The regions Save for QuPath writes for `fields`, as the record has them.
+fn regions_written(page: &Page, fields: &[String], include: &Include) -> u64 {
+    let shown: BTreeSet<&str> = fields.iter().map(String::as_str).collect();
+    area_facts::regions(page.analysis)
+        .iter()
+        .filter(|r| shown.contains(r.field.as_str()))
+        .filter(|r| {
+            if r.exclude {
+                include.exclusions
+            } else {
+                include.regions
+            }
+        })
+        .count() as u64
+}
+
+/// Save for QuPath's Writes line: the files, first to last, and what is
+/// in them. The daemon's count when it has made one; else the files and
+/// the regions the record has (`regions`).
+pub fn writes_line(
+    fields: usize,
+    include: &Include,
+    into: &str,
+    plan: Option<&super::super::areas::QuPathPlan>,
+    regions: u64,
+) -> String {
+    let into = if into.ends_with('/') {
+        into.to_string()
+    } else {
+        format!("{into}/")
+    };
+    let mut parts = vec![words::n(
+        plan.map_or(fields, |p| p.files.len()),
+        "file",
+        "files",
+    )];
+    let mut add = |on: bool, n: Option<u64>, one: &str, many: &str| {
+        if let Some(n) = n.filter(|_| on) {
+            parts.push(format!("{} {}", count(n), if n == 1 { one } else { many }));
+        }
+    };
+    let regions = plan.and_then(|p| p.regions).or(Some(regions));
+    add(include.cells, plan.and_then(|p| p.cells), "cell", "cells");
+    add(
+        include.regions || include.exclusions,
+        regions,
+        "region",
+        "regions",
+    );
+    add(
+        include.vessels,
+        plan.and_then(|p| p.vessels),
+        "vessel",
+        "vessels",
+    );
+    let files = match plan.map(|p| p.files.as_slice()) {
+        Some([one]) => format!("{into}{one}"),
+        Some([first, .., last]) => format!("{into}{first} … {last}"),
+        _ => into.clone(),
+    };
+    format!("{files}: {}", parts.join(", "))
 }
 
 type Include = sandhill_proto::ImageQuPathExport;
@@ -469,12 +536,14 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
         out.busy,
         "qupath-out-close",
     ));
-    let all = export_fields(page, QuPathScope::All);
-    let flagged = export_fields(page, QuPathScope::Flagged);
-    let (to_all, to_flagged) = (
+    let this = out.this_field.as_deref();
+    let all = export_fields(page, QuPathScope::All, this);
+    let flagged = export_fields(page, QuPathScope::Flagged, this);
+    let (to_all, to_flagged, to_this) = (
         a.cells.act(|wb| wb.images_qupath_scope(QuPathScope::All)),
         a.cells
             .act(|wb| wb.images_qupath_scope(QuPathScope::Flagged)),
+        a.cells.act(|wb| wb.images_qupath_scope(QuPathScope::This)),
     );
     let label = |s: &str| t(s.to_string()).w(px(90.0)).flex_none();
     v = v.child(
@@ -495,7 +564,15 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
                     move || to_flagged(),
                 )
                 .test_id("qupath-out-flagged"),
-            ),
+            )
+            // The field the image view showed last; none shown, none offered.
+            .children(this.filter(|f| all.iter().any(|x| x == f)).map(|f| {
+                pill("This field", out.scope == QuPathScope::This, move || {
+                    to_this()
+                })
+                .tooltip(look::tip(&words::field_place(page.imaging, f)))
+                .test_id("qupath-out-this")
+            })),
     );
     let inc = out.include.clone();
     let tick = |on: bool, text: &str, id: &'static str, f: fn(&mut Include, bool)| {
@@ -536,8 +613,26 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
         a.cells
             .act(|wb| wb.images_qupath_include(|i| i.cells_as_annotations = true)),
     );
-    let fields = export_fields(page, out.scope);
+    let fields = export_fields(page, out.scope, this);
     let cells_out = has_cells && inc.cells;
+    let into = out
+        .into
+        .map(|s| s.get())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| QUPATH_INTO.to_string());
+    let into = into.trim().to_string();
+    let csv = format!("{}/cells.csv", into.trim_end_matches('/'));
+    let shown = Include {
+        cells: cells_out,
+        ..inc.clone()
+    };
+    let writes = writes_line(
+        fields.len(),
+        &shown,
+        &into,
+        out.plan.as_ref(),
+        regions_written(page, &fields, &shown),
+    );
     v = v
         .children(cells_out.then(|| {
             row()
@@ -557,24 +652,23 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
                 .child(line("Detections are QuPath’s cells.", p.muted))
         }))
         .child(
-            row()
-                .child(label("Into"))
-                .child(line("results/qupath/", p.muted)),
+            row().child(label("Into")).child(match out.into {
+                Some(into) => view().child(
+                    crate::quick::view::field(into, QUPATH_INTO)
+                        .w(px(210.0))
+                        .test_id("qupath-out-into"),
+                ),
+                None => view().child(line(QUPATH_INTO, p.muted)),
+            }),
         )
         .child(
             column()
                 .gap(px(3.0))
                 .child(t("Writes").font_weight(FontWeight::MEDIUM))
-                .child(line(
-                    format!(
-                        "results/qupath/: {}, a folder for each",
-                        words::n(fields.len(), "field’s GeoJSON", "fields’ GeoJSON")
-                    ),
-                    p.muted,
-                ))
+                .child(line(writes, p.muted).test_id("qupath-out-writes"))
                 .children(cells_out.then(|| {
                     line(
-                        "results/qupath/cells.csv: one row per cell, with the same Object IDs",
+                        format!("{csv}: one row per cell, with the same Object IDs"),
                         p.muted,
                     )
                 })),
@@ -656,5 +750,43 @@ mod tests {
         assert_eq!(class_default("Tumor"), "Tumour");
         assert_eq!(class_default("Ignore*"), "Excluded");
         assert_eq!(class_default("Necrosis"), "Necrosis");
+    }
+
+    #[test]
+    fn writes_names_the_files_and_what_is_in_them() {
+        let include = Include {
+            cells: true,
+            regions: true,
+            exclusions: true,
+            vessels: true,
+            cells_as_annotations: false,
+        };
+        // Before the daemon counts: the files and the record's regions.
+        assert_eq!(
+            writes_line(76, &include, "results/qupath", None, 76),
+            "results/qupath/: 76 files, 76 regions"
+        );
+        let plan = super::super::super::areas::QuPathPlan {
+            files: vec![
+                "P01_T_field01.geojson".into(),
+                "P06_T_field06.geojson".into(),
+            ],
+            cells: Some(48_210),
+            regions: Some(76),
+            vessels: Some(1_203),
+        };
+        assert_eq!(
+            writes_line(76, &include, "results/qupath/", Some(&plan), 0),
+            "results/qupath/P01_T_field01.geojson … P06_T_field06.geojson: 2 files, 48,210 cells, 76 regions, 1,203 vessels"
+        );
+        let none = Include {
+            vessels: false,
+            cells: false,
+            ..include
+        };
+        assert_eq!(
+            writes_line(1, &none, "out", Some(&plan), 0),
+            "out/P01_T_field01.geojson … P06_T_field06.geojson: 2 files, 76 regions"
+        );
     }
 }

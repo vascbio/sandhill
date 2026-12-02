@@ -177,6 +177,12 @@ pub fn class_default(class: &str) -> String {
 pub struct QuPathOut {
     pub scope: QuPathScope,
     pub include: sandhill_proto::ImageQuPathExport,
+    /// The field the image view showed last, for This field.
+    pub this_field: Option<String>,
+    /// Into: the folder in the project the files go to.
+    pub into: Option<nsh_core::prelude::Signal<String>>,
+    /// What Save would write, as the daemon counts it (none until asked).
+    pub plan: Option<QuPathPlan>,
     /// Fields written, the combined table and its cells.
     pub written: Vec<String>,
     pub cells_table: Option<String>,
@@ -190,6 +196,22 @@ pub enum QuPathScope {
     #[default]
     All,
     Flagged,
+    /// The field the image view showed last.
+    This,
+}
+
+/// Where Save for QuPath writes, unless Into says otherwise.
+pub const QUPATH_INTO: &str = "results/qupath/";
+
+/// What Save for QuPath would write, as the daemon counts it: the files
+/// in order, and the objects in them (none: not counted).
+#[derive(Clone, Debug, Default, serde::Deserialize, PartialEq)]
+#[serde(default)]
+pub struct QuPathPlan {
+    pub files: Vec<String>,
+    pub cells: Option<u64>,
+    pub regions: Option<u64>,
+    pub vessels: Option<u64>,
 }
 
 /// Phase 3's part of a window's immunofluorescence Guide.

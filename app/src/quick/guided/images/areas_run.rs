@@ -869,9 +869,23 @@ impl Workbench {
             .flatten()
             .map(|analysis| area_facts::qupath_export_defaults(&analysis))
             .unwrap_or_default();
+        // This field: the analysis field the image view showed last.
+        let project = self.project_path();
+        let this_field = self
+            .images
+            .last_field
+            .borrow()
+            .clone()
+            .filter(|(p, _)| Some(p) == project.as_ref())
+            .map(|(_, field)| field);
+        let into = open.then(|| {
+            self.in_window(|| nsh_core::prelude::signal(super::areas::QUPATH_INTO.to_string()))
+        });
         self.areas_update(|a| {
             a.qupath_out = open.then(|| QuPathOut {
                 include,
+                this_field,
+                into,
                 ..QuPathOut::default()
             })
         });
