@@ -858,20 +858,33 @@ def check_cell_data(params):
 
 
 def nucleus_agreement(params):
-    from collections import Counter
-    sizes, alternatives, pair_counts = Counter(), Counter(), Counter()
     with ExitStack() as stack:
         ref = cell_labels(params['reference'], stack)
         alt = cell_labels(params['classical'], stack)
-        for y, y2, x, x2 in cell_windows(*ref.shape, 384):
-            a = ref[y:y2, x:x2].ravel()
-            b = alt[y:y2, x:x2].ravel()
-            for counts, labels in ((sizes, a), (alternatives, b)):
-                ids, n = np.unique(labels[labels > 0], return_counts=True)
-                counts.update(dict(zip(ids, map(int, n))))
-            hit = (a > 0) & (b > 0)
-            ids, n = np.unique(np.stack((a[hit], b[hit]), axis=1), axis=0, return_counts=True)
-            pair_counts.update(dict(zip(map(tuple, ids), map(int,n))))
+        reference, _, matches = nucleus_counts(ref, alt)
+    return [matches, reference]
+
+
+def nucleus_counts(ref, alt):
+    """Count labels and one-to-one matches at IoU >= 0.5."""
+    from collections import Counter
+    import numpy as np
+
+    if ref.ndim != 2 or ref.shape != alt.shape:
+        raise ValueError(f"Nucleus masks must have the same two-dimensional shape: {ref.shape} vs {alt.shape}.")
+    sizes, alternatives, pair_counts = Counter(), Counter(), Counter()
+    for y, y2, x, x2 in cell_windows(*ref.shape, 384):
+        a = ref[y:y2, x:x2].ravel()
+        b = alt[y:y2, x:x2].ravel()
+        for counts, labels in ((sizes, a), (alternatives, b)):
+            ids, n = np.unique(labels[labels > 0], return_counts=True)
+            counts.update(dict(zip(ids, map(int, n))))
+        hit = (a > 0) & (b > 0)
+        # Both images contain nonnegative integer labels. Use one dtype so
+        # combining images with different integer types preserves their IDs.
+        pairs = np.column_stack((a[hit].astype(np.uint64), b[hit].astype(np.uint64)))
+        ids, n = np.unique(pairs, axis=0, return_counts=True)
+        pair_counts.update(dict(zip(map(tuple, ids), map(int, n))))
     matches, used_a, used_b = 0, set(), set()
     ranked = sorted(((n/(sizes[a]+alternatives[b]-n), a, b)
                      for (a,b), n in pair_counts.items()), reverse=True)
@@ -882,7 +895,7 @@ def nucleus_agreement(params):
             used_a.add(a)
             used_b.add(b)
             matches += 1
-    return [matches, len(sizes)]
+    return len(sizes), len(alternatives), matches
 
 
 def representative_fields(params):
