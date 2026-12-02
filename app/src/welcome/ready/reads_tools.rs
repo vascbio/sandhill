@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
-use sandhill_proto::{Call, ReadsToolsReview, ReadsToolsState};
+use sandhill_proto::{Call, CellFinder, ImagingCellToolsReview, ReadsToolsReview, ReadsToolsState};
 
 use super::super::Welcome;
 use super::super::widgets::{Kind, wp};
@@ -60,6 +60,9 @@ struct Found {
     cells: Option<Result<ReadsToolsReview, String>>,
     nextflow: Option<Result<ReadsToolsReview, String>>,
     imaging: Option<Result<ReadsToolsReview, String>>,
+    /// The cell finders added to sandhill-imaging, read once its readers
+    /// are ready (question 505).
+    finding: Vec<(CellFinder, Result<ImagingCellToolsReview, String>)>,
 }
 
 /// What Welcome knows of each device's tool sets. Cheap to copy.
@@ -364,6 +367,7 @@ impl Welcome {
         // tool set reads as the others'.
         let imaging = daemon.call::<ReadsToolsReview>(Call::PlanImagingTools);
         let (q, host) = (q.clone(), host.to_string());
+        let addons = daemon.clone();
         lasting(async move {
             let rnaseq = rnaseq.await.map_err(|e| format!("{e:#}"));
             let cells = cells.await.map_err(|e| format!("{e:#}"));
@@ -372,6 +376,23 @@ impl Welcome {
                 None => None,
             };
             let imaging = Some(imaging.await.map_err(|e| format!("{e:#}")));
+            // Each finder's review, one after another and only once the
+            // readers are ready: the daemon keeps one review at a time, so
+            // a readers' Make or Repair review is never replaced.
+            let mut finding = Vec::new();
+            if matches!(&imaging, Some(Ok(r)) if r.plan.state == ReadsToolsState::Ready) {
+                for finder in [
+                    CellFinder::InstanSeg,
+                    CellFinder::Classical,
+                    CellFinder::Cellpose,
+                ] {
+                    let review = addons
+                        .call::<ImagingCellToolsReview>(Call::PlanImageCellTools { finder })
+                        .await
+                        .map_err(|e| format!("{e:#}"));
+                    finding.push((finder, review));
+                }
+            }
             q.reading.borrow_mut().remove(&host);
             q.found.update(|f| {
                 f.insert(
@@ -381,6 +402,7 @@ impl Welcome {
                         cells: Some(cells),
                         nextflow,
                         imaging,
+                        finding,
                     },
                 );
             });
@@ -487,8 +509,133 @@ pub(super) fn rows(w: &Welcome, busy: bool) -> Option<View> {
         }
         any = true;
         out = out.child(tool_box(w, which, review, &device, busy));
+        if which == Which::Imaging && review.plan.state == ReadsToolsState::Ready {
+            out = out.children(addon_rows(&found.finding));
+        }
     }
     any.then_some(out)
+}
+
+/// The finders' pinned versions people know them by: "PyTorch 2.14,
+/// instanseg-torch 0.1.2, InstanSeg's fluorescence model 0.1.1".
+fn finder_versions(reviews: &[&ImagingCellToolsReview]) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for r in reviews {
+        for (label, names) in [
+            ("PyTorch", &["torch", "pytorch"][..]),
+            ("instanseg-torch", &["instanseg-torch"][..]),
+            ("scikit-image", &["scikit-image"][..]),
+            ("shapely", &["shapely"][..]),
+            ("cellpose", &["cellpose"][..]),
+        ] {
+            if let Some(v) = version(&r.imaging.tools, names) {
+                let part = format!("{label} {v}");
+                if !parts.contains(&part) {
+                    parts.push(part);
+                }
+            }
+        }
+        for m in &r.models {
+            let part = format!("{} {}", m.name, m.version);
+            if !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
+    }
+    parts.join(", ")
+}
+
+/// Cell finding and Cellpose under sandhill-imaging (`f-settings`): added
+/// with Find the cells' review, and checked and repaired with
+/// sandhill-imaging, so they carry no buttons of their own.
+fn addon_rows(found: &[(CellFinder, Result<ImagingCellToolsReview, String>)]) -> Option<View> {
+    if found.is_empty() {
+        return None;
+    }
+    let p = wp();
+    let ready = |finder: CellFinder| {
+        found
+            .iter()
+            .find(|(f, _)| *f == finder)
+            .and_then(|(_, r)| r.as_ref().ok())
+            .filter(|r| r.imaging.tools.plan.state == ReadsToolsState::Ready)
+    };
+    let finding: Vec<&ImagingCellToolsReview> = [CellFinder::InstanSeg, CellFinder::Classical]
+        .into_iter()
+        .filter_map(ready)
+        .collect();
+    let line = |added: bool, name: String, under: String, id: &str| {
+        view()
+            .flex_row()
+            .items_start()
+            .gap(px(look::GAP_6))
+            .pl(px(look::GAP_12 + look::GAP_12))
+            .test_id(id)
+            .child(if added {
+                crate::icons::icon("step.done", look::icon_small, p.ok).into_element()
+            } else {
+                view()
+                    .size(px(12.0))
+                    .mt(px(1.0))
+                    .rounded_full()
+                    .border_1()
+                    .border_color(p.line)
+                    .into_element()
+            })
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap(px(look::GAP_2))
+                    .child(
+                        text(name)
+                            .text_size(move || px(look::small()))
+                            .text_color(if added { p.text } else { p.muted }),
+                    )
+                    .child(detail(under)),
+            )
+    };
+    let finding_row = if finding.is_empty() {
+        line(
+            false,
+            "Cell finding, not added yet".into(),
+            "Find the cells adds it to sandhill-imaging the first time, after its review.".into(),
+            "sandhill-imaging-finding",
+        )
+    } else {
+        line(
+            true,
+            "Cell finding, added to sandhill-imaging".into(),
+            format!(
+                "{}. Checked and repaired with sandhill-imaging.",
+                finder_versions(&finding)
+            ),
+            "sandhill-imaging-finding",
+        )
+    };
+    let cellpose_row = match ready(CellFinder::Cellpose) {
+        Some(r) => line(
+            true,
+            "Cellpose, added on request".into(),
+            format!(
+                "{}. Its models are trained on images for non-commercial use.",
+                finder_versions(&[r])
+            ),
+            "sandhill-imaging-cellpose",
+        ),
+        None => line(
+            false,
+            "Cellpose, on request".into(),
+            "Not added. Its models are trained on images for non-commercial use; Find the cells offers it.".into(),
+            "sandhill-imaging-cellpose",
+        ),
+    };
+    Some(
+        view()
+            .gap(px(look::GAP_6))
+            .child(finding_row)
+            .child(cellpose_row),
+    )
 }
 
 fn package_lines(
