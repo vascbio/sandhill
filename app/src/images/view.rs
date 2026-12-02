@@ -620,18 +620,24 @@ fn read_row(wb: &Workbench, doc: &Doc) -> View {
                     .test_id("image-cell-under"),
                 );
             }
+            // The sample's stand-in name and no group while a positive
+            // line is set with the group names hidden.
+            let facts = match doc.project.get().and_then(|p| wb.images_hidden_names(&p)) {
+                Some(names) => {
+                    let mut field = opened.field.clone();
+                    field.sample = names.get(&field.sample).cloned().unwrap_or_default();
+                    words::facts(&field, None, analysis)
+                }
+                None => words::facts(&opened.field, opened.group.as_deref(), analysis),
+            };
             row = row.child(view().flex_1()).child(
-                text(words::facts(
-                    &opened.field,
-                    opened.group.as_deref(),
-                    analysis,
-                ))
-                .text_size(move || px(look::small()))
-                .text_color(p.muted)
-                .number_of_lines(1)
-                .text_overflow(nsh_core::EllipsizeMode::Tail)
-                .flex_shrink(1.0)
-                .min_w(px(0.0)),
+                text(facts)
+                    .text_size(move || px(look::small()))
+                    .text_color(p.muted)
+                    .number_of_lines(1)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                    .flex_shrink(1.0)
+                    .min_w(px(0.0)),
             );
             Some(row)
         }))

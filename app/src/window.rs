@@ -443,6 +443,14 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             .or_insert_with(|| owner.run(element_ref))
     };
     let pill_ref = ref_of.clone();
+    // The samples' stand-in names while a positive line is set with the
+    // group names hidden: an analysis field's tab names its sample so.
+    let hidden_wb = wb.clone();
+    let hidden = computed(move || {
+        hidden_wb
+            .project_path()
+            .and_then(|p| hidden_wb.images_hidden_names(&p))
+    });
     let front = computed(move || {
         if diff_shown.get() || guide.selected.get() {
             return None;
@@ -475,7 +483,12 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             .child((!picked).then(look::capsule_divider));
         if picked {
             for rel in list {
-                let label = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+                let label = hidden
+                    .with(|h| {
+                        h.as_ref()
+                            .and_then(|names| wb.images.hidden_tab_name(&rel, names))
+                    })
+                    .unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(&rel).to_string());
                 let front = shown.as_deref() == Some(rel.as_str())
                     && !diff_shown.get()
                     && !guide.selected.get();

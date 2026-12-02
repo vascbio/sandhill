@@ -63,6 +63,17 @@ pub fn place(wb: &Workbench, doc: &Doc) -> (String, String) {
                         .and_then(|ch| ch.name.clone())
                 })
             });
+        // While a positive line is set with the group names hidden, the
+        // sample's stand-in name, and neither the file's nor the folder's.
+        let hidden = doc
+            .project
+            .get()
+            .and_then(|p| wb.images_hidden_names(&p))
+            .map(|names| names.get(&sample).cloned().unwrap_or_default());
+        if let Some(name) = hidden {
+            let (bold, _) = words::analysis_place(&name, index, count, &rel, None);
+            return (bold, "· names hidden while the line is set".into());
+        }
         let (bold, muted) = words::analysis_place(&sample, index, count, &rel, flagged.as_deref());
         // A name repeated between folders (BBBC006's focus levels) says
         // which folder this one is in.

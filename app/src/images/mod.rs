@@ -417,6 +417,30 @@ impl Images {
         }
     }
 
+    /// An analysis field's tab name while the samples' names are hidden
+    /// (`names`, from `images_hidden_names`): the sample's stand-in name and
+    /// the field's number in it.
+    pub fn hidden_tab_name(
+        &self,
+        rel: &str,
+        names: &std::collections::BTreeMap<String, String>,
+    ) -> Option<String> {
+        let doc = self
+            .doc
+            .get_untracked()
+            .filter(|d| d.rel.get_untracked() == rel)
+            .or_else(|| self.parked.borrow().get(rel).cloned())?;
+        let field = doc.field_id()?;
+        let strip = doc.strip.get_untracked()?;
+        let sample = &strip.field(&field)?.sample;
+        let (index, _) = strip.in_sample(&field).unwrap_or((0, 1));
+        Some(format!(
+            "{} · field {}",
+            names.get(sample).cloned().unwrap_or_default(),
+            index + 1
+        ))
+    }
+
     /// Whether an image tab shows.
     pub fn shown(&self) -> bool {
         self.doc.with(Option::is_some)

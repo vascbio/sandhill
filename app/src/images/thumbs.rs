@@ -55,6 +55,7 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
     let shown = signal((0.0_f32, 800.0_f32));
     let scroller = element_ref();
     let (filter_doc, flag_doc, flag_wb) = (doc.clone(), doc.clone(), wb.clone());
+    let filter_wb = wb.clone();
     // The thumbnails in view, wanted.
     let (want_doc, want_wb) = (doc.clone(), wb.clone());
     effect(move || {
@@ -114,12 +115,17 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
         .items_center()
         .gap(px(look::GAP_6))
         .child(dynamic(move || {
-            let label = filter_doc.filter.get().label();
+            let hidden = hidden_names(&filter_wb, &filter_doc);
+            let label = match (filter_doc.filter.get(), &hidden) {
+                (Filter::Sample(s), Some(names)) => names.get(&s).cloned().unwrap_or_default(),
+                (Filter::Group(_), Some(_)) => "One group".into(),
+                (filter, _) => filter.label(),
+            };
             let doc = filter_doc.clone();
             crate::viewers::bar_button(None, &label)
                 .child(icon("chevron.down", look::icon_small, p.muted))
                 .test_id("image-filter")
-                .on_press(move || filter_menu(&doc))
+                .on_press(move || filter_menu(&doc, hidden.is_some()))
         }))
         .child(
             crate::window::button("Next Flagged", false)
@@ -133,6 +139,7 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
     let thumbs = dynamic(move || {
         let strip = rows_doc.strip.get()?;
         let filter = rows_doc.filter.get();
+        let hidden = hidden_names(&rows_wb, &rows_doc);
         let groups = strip.shown(&filter);
         if groups.is_empty() {
             return Some(
@@ -159,11 +166,14 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
                     .w(px(width))
                     .gap(px(look::GAP_2))
                     .child(
-                        text(sample)
-                            .text_size(move || px(look::caption()))
-                            .text_color(p.muted)
-                            .number_of_lines(1)
-                            .text_overflow(nsh_core::EllipsizeMode::Tail),
+                        text(match &hidden {
+                            Some(names) => names.get(&sample).cloned().unwrap_or_default(),
+                            None => sample,
+                        })
+                        .text_size(move || px(look::caption()))
+                        .text_color(p.muted)
+                        .number_of_lines(1)
+                        .text_overflow(nsh_core::EllipsizeMode::Tail),
                     )
                     .child(cells),
             );
@@ -197,6 +207,13 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
                 })
                 .child(thumbs),
         )
+}
+
+/// The samples' stand-in names while a positive line is set with the group
+/// names hidden (tracked).
+fn hidden_names(wb: &Workbench, doc: &Doc) -> Option<std::collections::BTreeMap<String, String>> {
+    let project = doc.project.get()?;
+    wb.images_hidden_names(&project)
 }
 
 /// The coarsest tile of each channel switched on (`on`) of `opened`'s
@@ -279,13 +296,18 @@ fn thumbnail(wb: &Workbench, doc: &Doc, strip: &Strip, i: usize) -> View {
         .bg(black())
         .cursor_pointer()
         .test_id(&format!("image-thumb-{}", field.id))
-        .tooltip(look::tip(&field.named.clone().unwrap_or_else(|| {
-            format!(
-                "{} · {}",
-                field.sample,
-                super::words::file_name(&field.file)
-            )
-        })))
+        .tooltip(look::tip(&hidden_names(wb, doc).map_or_else(
+            || {
+                field.named.clone().unwrap_or_else(|| {
+                    format!(
+                        "{} · {}",
+                        field.sample,
+                        super::words::file_name(&field.file)
+                    )
+                })
+            },
+            |names| names.get(&field.sample).cloned().unwrap_or_default(),
+        )))
         .on_press(move || super::go_field(&press_wb, &press_doc, &go))
         .child(picture)
         .child(when(
@@ -326,7 +348,7 @@ fn thumbnail(wb: &Workbench, doc: &Doc, strip: &Strip, i: usize) -> View {
 
 /// The filter's menu: All fields, Flagged fields, Left out, each sample,
 /// each group.
-fn filter_menu(doc: &Doc) {
+fn filter_menu(doc: &Doc, hidden: bool) {
     let Some(strip) = doc.strip.get_untracked() else {
         return;
     };
@@ -335,6 +357,8 @@ fn filter_menu(doc: &Doc) {
     for choice in strip.filters() {
         match choice {
             None => items.push(MenuItem::separator()),
+            // No sample or group to pick while their names are hidden.
+            Some(Filter::Sample(_) | Filter::Group(_)) if hidden => {}
             Some(filter) => {
                 let doc = doc.clone();
                 let picked = filter == now;

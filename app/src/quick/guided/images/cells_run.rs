@@ -634,6 +634,36 @@ impl Workbench {
         });
     }
 
+    /// Each sample's stand-in name while a positive line is set with the
+    /// group names hidden, so the image view, its strip and its tab can't
+    /// tell the groups either (tracked; none otherwise).
+    pub fn images_hidden_names(
+        &self,
+        project: &str,
+    ) -> Option<std::collections::BTreeMap<String, String>> {
+        let (hidden, editing, setting, mine) = self.guide.images.with(|g| {
+            (
+                g.cells.groups_hidden,
+                g.cells.editing_lines,
+                g.cells.lines.is_some(),
+                g.project.as_deref() == Some(project),
+            )
+        });
+        if !hidden || !setting || !mine {
+            return None;
+        }
+        let analysis = self.with_quick(|q| q.analysis.clone()).flatten()?;
+        let saved =
+            crate::quick::guided::step(&analysis, sandhill_proto::GuidedStepId::PositiveCells)
+                .is_some_and(|s| crate::quick::guided::finished(s.status))
+                && !facts::positive(&analysis).thresholds.is_empty();
+        if saved && !editing {
+            return None;
+        }
+        let names = facts::check(&analysis).blind_samples;
+        (!names.is_empty()).then_some(names)
+    }
+
     /// Show Group Names: the lines read again with the names.
     pub fn images_groups_hidden(&self, hidden: bool) {
         self.cells_update(|c| c.groups_hidden = hidden);
