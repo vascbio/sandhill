@@ -106,9 +106,32 @@ impl Daemon {
             Call::ReadImages {
                 project,
                 allow_scheduler_node,
+                channel_endings,
             } => {
+                if let Some(endings) = channel_endings {
+                    let path = self
+                        .reads_project(&project, "change how channel files are joined")
+                        .await?;
+                    blocking(move || images::save_endings(&path, endings)).await?;
+                }
                 self.image_work(&project, Work::Read, allow_scheduler_node)
                     .await
+            }
+            Call::ChangeImagesFolder {
+                project,
+                revision,
+                folder,
+            } => {
+                let project = self
+                    .reads_project(&project, "change the analysis's images folder")
+                    .await?;
+                let folder = crate::files::resolve(&folder)?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::change_folder(
+                        &project, revision, &folder,
+                    )?)?)
+                })
+                .await
             }
             Call::CheckImages {
                 project,
@@ -124,6 +147,7 @@ impl Daemon {
                 projection,
                 field_choice,
                 manual_pixel_um,
+                without_brightness,
             } => {
                 let project = self
                     .reads_project(&project, "confirm the microscope images")
@@ -136,6 +160,7 @@ impl Daemon {
                         projection,
                         field_choice,
                         manual_pixel_um,
+                        without_brightness,
                     )?)?)
                 })
                 .await

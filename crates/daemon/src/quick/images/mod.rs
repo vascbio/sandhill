@@ -18,7 +18,8 @@ use serde_json::{Value, json};
 use super::reads::tools::IMAGING;
 
 pub(crate) use analysis::{
-    create, save_channels, save_images, save_quality, save_samples, set_exclusion,
+    change_folder, create, save_channels, save_endings, save_images, save_quality, save_samples,
+    set_exclusion,
 };
 pub(crate) use files::{find, sample_sheet};
 pub(crate) use view::{TileRequest, delete_storage, open, pixel, storage, tile};

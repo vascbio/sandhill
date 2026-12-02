@@ -291,6 +291,27 @@ pub fn actions(wb: &Workbench) -> Actions {
             let wb = wb25.clone();
             Rc::new(move |field| wb.images_exclusion(field, None))
         },
-        quality: Rc::new(move |confirmed, exclude| wb25.images_save_quality(confirmed, exclude)),
+        quality: {
+            let wb = wb25.clone();
+            Rc::new(move |confirmed, exclude| wb.images_save_quality(confirmed, exclude))
+        },
+        without_brightness: w(Workbench::images_without_brightness),
+        change_folder: w(Workbench::images_change_folder),
+        endings_ask: {
+            let wb = wb25.clone();
+            Rc::new(move |now: Option<String>| {
+                let field = now.map(|text| wb.in_window(|| signal(text)));
+                wb.guide.images.update(|g| g.endings = field);
+            })
+        },
+        endings: {
+            let wb = wb25.clone();
+            Rc::new(move |endings| wb.images_read_with_endings(endings))
+        },
+        factor_value: {
+            let wb = wb25.clone();
+            Rc::new(move |row, col, value| wb.images_factor_value(row, col, value))
+        },
+        factor_typing: Rc::new(move |cell| wb25.images_factor_typing(cell)),
     }
 }

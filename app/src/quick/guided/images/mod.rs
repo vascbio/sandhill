@@ -133,6 +133,9 @@ pub struct SamplesDraft {
     pub group: Option<usize>,
     pub pairs: Option<usize>,
     pub from_sheet: Option<String>,
+    /// The factor cell typed into after its menu's New Value… (sample row,
+    /// factor column); the others are dropdowns.
+    pub typing: Option<(usize, usize)>,
 }
 
 /// What Image quality shows under its rows.
@@ -178,6 +181,9 @@ pub struct ImagesGuide {
     /// Image quality's switches before they are saved.
     pub settings_confirmed: Option<bool>,
     pub exclude_autofluorescence: Option<bool>,
+    /// Change the Endings…, open in Your images: the endings typed, in
+    /// channel order, separated by commas.
+    pub endings: Option<Signal<String>>,
 }
 
 impl ImagesGuide {

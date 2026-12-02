@@ -558,6 +558,7 @@ impl Daemon {
             | Call::CreateImaging { .. }
             | Call::ReadImages { .. }
             | Call::SaveImages { .. }
+            | Call::ChangeImagesFolder { .. }
             | Call::SaveImageChannels { .. }
             | Call::ReadImageSampleSheet { .. }
             | Call::SaveImageSamples { .. }

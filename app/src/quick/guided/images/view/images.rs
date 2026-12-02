@@ -210,17 +210,196 @@ fn reading(page: &Page, body: View) -> View {
 
 /// Nothing readable: why, and how to export the files.
 fn nothing(page: &Page, a: &Actions, body: View) -> View {
-    let again = a.read.clone();
+    let (again, choose) = (a.read.clone(), a.change_folder.clone());
+    let busy = page.sending();
     body.child(mark_line(
         Mark::No,
         words::nothing_readable(page.imaging),
         true,
     ))
     .child(muted(words::UNREADABLE_NOTE))
-    .child(row().child(
-        small_button("Read Again", Kind::Plain, true, move || again()).test_id("images-read-again"),
-    ))
+    .child(
+        row()
+            .child(
+                small_button("Choose Another Folder…", Kind::Plain, !busy, move || {
+                    choose()
+                })
+                .test_id("images-choose-folder"),
+            )
+            .child(
+                small_button("Read Again", Kind::Plain, !busy, move || again())
+                    .test_id("images-read-again"),
+            ),
+    )
     .child(set_aside(page.imaging))
+}
+
+/// Pictures saved for display alone (drawn as `f-display`, question 481):
+/// the microscope's own files, or counts and areas without brightness.
+fn display_choice(page: &Page, a: &Actions) -> View {
+    let busy = page.sending() || page.g.running.is_some();
+    let choose = a.change_folder.clone();
+    let files = small_button(
+        "Choose the Microscope Files…",
+        Kind::Plain,
+        !busy,
+        move || choose(),
+    )
+    .test_id("images-choose-files");
+    if page.imaging.settings.without_brightness && page.confirmed() {
+        return column()
+            .child(mark_line(Mark::Ok, words::WITHOUT_BRIGHTNESS, false))
+            .child(row().child(files));
+    }
+    let without = a.without_brightness.clone();
+    row().child(files).child(
+        small_button(
+            "Go On Without Brightness",
+            Kind::Primary,
+            !busy,
+            move || without(),
+        )
+        .test_id("images-without-brightness"),
+    )
+}
+
+/// Channels in separate files (drawn as `f-sep`): how they were joined,
+/// a row per joined field, and Change the Endings… for names Sandhill
+/// doesn't know.
+fn joined_section(page: &Page, a: &Actions) -> Option<View> {
+    let imaging = page.imaging;
+    let joined = words::joined(imaging);
+    let lonely = if joined.is_empty() {
+        Some(words::one_channel_line(imaging)?)
+    } else {
+        None
+    };
+    let p = gp();
+    let mut section = column().gap(px(look::GAP_6));
+    if let Some(lonely) = lonely {
+        section = section.child(mark_line(Mark::Note, lonely, false));
+    } else if joined.len() < imaging.fields.len() {
+        section = section.child(mark_line(
+            Mark::Ok,
+            words::joined_line(imaging, &joined),
+            false,
+        ));
+    }
+    if !joined.is_empty() {
+        const SHOWN: usize = 6;
+        let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+        let confirmed = page.confirmed();
+        let mut b = table_box().child(
+            table_row(true, false)
+                .child(cell(Some(150.0), head("Field")))
+                .child(cell(Some(124.0), head("Sample")))
+                .child(cell(None, head("Channel files")))
+                .child(cell(Some(120.0), head("Joined by"))),
+        );
+        for (ix, j) in joined.iter().take(SHOWN).enumerate() {
+            let mut sample = view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(cell_text(j.field.sample.clone()));
+            if !confirmed {
+                sample = sample.child(guess_tag());
+            }
+            b = b.child(
+                table_row(false, ix % 2 == 1)
+                    .child(cell(Some(150.0), cell_text(j.field.name.clone())))
+                    .child(cell(Some(124.0), sample))
+                    .child(cell(
+                        None,
+                        cell_text(j.files.join(", ")).text_color(p.muted),
+                    ))
+                    .child(cell(Some(120.0), cell_text(j.endings.join(", ")))),
+            );
+        }
+        section = section.child(scrolling_table(b, 150.0 + 124.0 + 240.0 + 120.0));
+        if joined.len() > SHOWN {
+            section = section.child(muted(format!(
+                "And {} more; Each field lists every field.",
+                words::n(joined.len() - SHOWN, "field", "fields")
+            )));
+        }
+    }
+    Some(
+        section
+            .child(endings_editor(page, a, &joined))
+            .test_id("images-joined"),
+    )
+}
+
+/// Change the Endings…, and once pressed, the endings to read again with.
+fn endings_editor(page: &Page, a: &Actions, joined: &[words::Joined]) -> View {
+    let busy = page.sending() || page.g.running.is_some();
+    let custom = &page.imaging.settings.channel_endings;
+    let Some(typed) = page.g.endings else {
+        let now = if custom.is_empty() {
+            words::endings_list(joined).join(", ")
+        } else {
+            custom.join(", ")
+        };
+        let ask = a.endings_ask.clone();
+        return row().child(
+            small_button("Change the Endings…", Kind::Plain, !busy, move || {
+                ask(Some(now.clone()))
+            })
+            .test_id("images-endings"),
+        );
+    };
+    let p = gp();
+    let cancel = a.endings_ask.clone();
+    look::on_escape({
+        let cancel = cancel.clone();
+        move || cancel(None)
+    });
+    let (read, usual, submit) = (a.endings.clone(), a.endings.clone(), a.endings.clone());
+    let ready = !words::parse_endings(&typed.get()).is_empty();
+    let mut buttons = row().child(
+        small_button("Cancel", Kind::Plain, true, move || cancel(None))
+            .test_id("images-endings-cancel"),
+    );
+    if !custom.is_empty() {
+        buttons = buttons.child(
+            small_button("Use the Usual Endings", Kind::Plain, !busy, move || {
+                usual(Vec::new())
+            })
+            .test_id("images-endings-usual"),
+        );
+    }
+    buttons = buttons.child(
+        small_button(
+            "Read Again with These Endings",
+            Kind::Primary,
+            ready && !busy,
+            move || read(words::parse_endings(&typed.get_untracked())),
+        )
+        .test_id("images-endings-read"),
+    );
+    column()
+        .gap(px(look::GAP_6))
+        .max_w(px(WIDE))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .child(t("Channel endings").font_weight(FontWeight::SEMIBOLD))
+        .child(muted(words::ENDINGS_EXPLAINED))
+        .child(
+            field(typed, "_w1, _w2")
+                .w(px(320.0))
+                .auto_focus(true)
+                .on_submit(move |text: &str| {
+                    let endings = words::parse_endings(text);
+                    if !endings.is_empty() {
+                        submit(endings);
+                    }
+                })
+                .test_id("images-endings-field"),
+        )
+        .child(buttons)
 }
 
 /// The files read: the checks, the summary, what was set aside, the table
@@ -228,7 +407,15 @@ fn nothing(page: &Page, a: &Actions, body: View) -> View {
 fn read(page: &Page, a: &Actions, body: View) -> View {
     let imaging = page.imaging;
     let confirmed = page.confirmed();
-    let mut body = body.child(mark_line(Mark::Ok, words::read_line(imaging), false));
+    // Every field joined from one-channel files: the drawing's first line
+    // says so in place of the formats.
+    let joined = words::joined(imaging);
+    let first = if !joined.is_empty() && joined.len() == imaging.fields.len() {
+        words::joined_line(imaging, &joined)
+    } else {
+        words::read_line(imaging)
+    };
+    let mut body = body.child(mark_line(Mark::Ok, first, false));
     body = body.child(match words::same_channels(imaging) {
         Some(line) => mark_line(Mark::Ok, line, false),
         None => mark_line(
@@ -254,8 +441,14 @@ fn read(page: &Page, a: &Actions, body: View) -> View {
         body = body.child(pixel_row(page));
     }
     body = body.child(bold(words::summary(imaging)).max_w(px(WIDE + 160.0)));
+    if words::only_display(imaging) {
+        body = body.child(display_choice(page, a));
+    }
     if !imaging.aside.is_empty() {
         body = body.child(set_aside(imaging));
+    }
+    if let Some(section) = joined_section(page, a) {
+        body = body.child(section);
     }
     body.child(
         view()
@@ -797,9 +990,13 @@ pub fn images_footer(page: &Page, a: &Actions) -> View {
         );
     }
     let confirm = a.confirm.clone();
+    // Only display pictures: the page's two buttons decide first.
+    let display = words::only_display(page.imaging);
     bar(
         Mark::Warn,
-        if pixel_missing {
+        if display {
+            words::DISPLAY_CHOICE.into()
+        } else if pixel_missing {
             "Type the pixel size to continue.".into()
         } else {
             "Confirm the samples to continue.".into()
@@ -809,7 +1006,7 @@ pub fn images_footer(page: &Page, a: &Actions) -> View {
             small_button(
                 "Confirm the Samples",
                 Kind::Primary,
-                !busy && !pixel_missing,
+                !busy && !pixel_missing && !display,
                 move || confirm(None),
             )
             .test_id("images-confirm"),

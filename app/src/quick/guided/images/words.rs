@@ -34,7 +34,12 @@ pub const NO_PIXEL: &str =
     "The files carry no pixel size. Type it once: the report says it was typed in.";
 pub const PIXEL_HINT: &str = "· from the microscope’s software or the objective and camera";
 pub const DISPLAY_ONLY_NOTE: &str = "They are kept, with a warning: counts and areas can be measured, but brightness can’t, since display pictures are stretched and rounded. The microscope’s own files would allow brightness too.";
-pub const UNREADABLE_NOTE: &str = "Export them as OME-TIFF from the microscope’s software, then start an analysis from that folder. A reader for files like these, Bio-Formats, comes in a later version, only if you ask for it.";
+pub const UNREADABLE_NOTE: &str = "Export them as OME-TIFF from the microscope’s software, then choose that folder. A reader for files like these, Bio-Formats, comes in a later version, only if you ask for it.";
+/// Footer while only display pictures are there (question 481).
+pub const DISPLAY_CHOICE: &str = "Choose the microscope files, or go on without brightness.";
+/// Once Go On Without Brightness is chosen.
+pub const WITHOUT_BRIGHTNESS: &str = "Going on without brightness: counts and areas are measured, brightness isn’t. The methods say so.";
+pub const ENDINGS_EXPLAINED: &str = "How the files’ names end, one ending per channel, in channel order, separated by commas: for example _w1, _w2 or -DAPI, -CD31. A long ID after the channel, as an ImageXpress writes, is passed over.";
 pub const AUTOFLUORESCENCE_NOTE: &str = "Small round objects shining in every channel alike, often inside vessels: most likely red blood cells. Lipofuscin and elastin glow too, most in older tissue. A cell can truly carry every marker, so look before leaving them out.";
 pub const LEAVE_OUT_BRIGHT: &str = "Leave Out Objects Bright in Every Channel";
 pub const LATER_PHASE: &str =
@@ -509,6 +514,176 @@ pub fn files_cell(fields: &[&ImageField]) -> String {
     }
 }
 
+/// A field whose channels came from separate files, joined by the ends of
+/// their names.
+pub struct Joined<'a> {
+    pub field: &'a ImageField,
+    /// Its channel files' names, in channel order.
+    pub files: Vec<&'a str>,
+    /// The ending each file was joined by ("_w1").
+    pub endings: Vec<String>,
+}
+
+/// The fields joined from one-channel files.
+pub fn joined(imaging: &GuidedImaging) -> Vec<Joined<'_>> {
+    let custom = &imaging.settings.channel_endings;
+    imaging
+        .fields
+        .iter()
+        .filter_map(|field| {
+            let mut planes: Vec<_> = field.planes.iter().collect();
+            planes.sort_by_key(|p| p.channel);
+            let mut files: Vec<&str> = Vec::new();
+            for plane in planes {
+                let name = file_name(&plane.file);
+                if !files.contains(&name) {
+                    files.push(name);
+                }
+            }
+            (files.len() > 1).then(|| Joined {
+                field,
+                endings: endings_of(&files, custom),
+                files,
+            })
+        })
+        .collect()
+}
+
+/// The ending each file was joined by: the person's own when they gave
+/// them, else what differs between the names from the last `_`, `-`,
+/// space or dot before it, past a long ID after the channel.
+pub fn endings_of(files: &[&str], custom: &[String]) -> Vec<String> {
+    let stems: Vec<&str> = files.iter().map(|f| without_id(split_ext(f).0)).collect();
+    if !custom.is_empty() {
+        return stems
+            .iter()
+            .map(|stem| {
+                let lower = stem.to_lowercase();
+                custom
+                    .iter()
+                    .find(|e| lower.ends_with(&e.to_lowercase()))
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .collect();
+    }
+    let first = stems.first().copied().unwrap_or_default();
+    let mut common = first.len();
+    for stem in &stems[1..] {
+        common = common.min(
+            first
+                .char_indices()
+                .zip(stem.chars())
+                .find(|((_, a), b)| a != b)
+                .map_or(first.len().min(stem.len()), |((i, _), _)| i),
+        );
+    }
+    let start = first[..common]
+        .rfind(['_', '-', ' ', '.'])
+        .unwrap_or(common);
+    stems
+        .iter()
+        .map(|stem| stem.get(start..).unwrap_or_default().to_string())
+        .collect()
+}
+
+/// A name without the long ID an ImageXpress writes after the channel:
+/// 36 characters as 8-4-4-4-12 hex, or 32 hex after a digit.
+fn without_id(stem: &str) -> &str {
+    let hex = |s: &str| s.chars().all(|c| c.is_ascii_hexdigit());
+    if stem.len() > 36 && stem.is_char_boundary(stem.len() - 36) {
+        let (rest, id) = stem.split_at(stem.len() - 36);
+        let parts: Vec<&str> = id.split('-').collect();
+        if parts.iter().map(|p| p.len()).eq([8, 4, 4, 4, 12]) && parts.iter().all(|p| hex(p)) {
+            return rest;
+        }
+    }
+    if stem.len() > 32 && stem.is_char_boundary(stem.len() - 32) {
+        let (rest, id) = stem.split_at(stem.len() - 32);
+        if hex(id) && rest.ends_with(|c: char| c.is_ascii_digit()) {
+            return rest;
+        }
+    }
+    stem
+}
+
+/// The endings in channel order, each once: "_w1, _w2".
+pub fn endings_list(joined: &[Joined]) -> Vec<String> {
+    let mut by_channel: Vec<String> = Vec::new();
+    for j in joined {
+        for ending in &j.endings {
+            if !ending.is_empty() && !by_channel.contains(ending) {
+                by_channel.push(ending.clone());
+            }
+        }
+    }
+    by_channel
+}
+
+/// "144 files found in … and below it: one channel per file, joined into
+/// 72 fields by their names’ endings (_w1, _w2)."; when only some fields
+/// were joined, "72 fields joined from one-channel files by …".
+pub fn joined_line(imaging: &GuidedImaging, joined: &[Joined]) -> String {
+    let endings = endings_list(joined);
+    let shown = if endings.len() > 4 {
+        format!("{}…", endings[..4].join(", "))
+    } else {
+        endings.join(", ")
+    };
+    if joined.len() == imaging.fields.len() {
+        let files: BTreeSet<&str> = joined.iter().flat_map(|j| j.files.clone()).collect();
+        let formats: BTreeSet<&str> = joined.iter().map(|j| j.field.format.as_str()).collect();
+        let kind = match formats.iter().next() {
+            Some(format) if formats.len() == 1 => {
+                format!("{} ", format_label(format, 1))
+            }
+            _ => String::new(),
+        };
+        format!(
+            "{} {kind}files found in {} and below it: one channel per file, joined into {} by their names’ endings ({shown}).",
+            crate::quick::guided::count(files.len() as u64),
+            images_folder(imaging),
+            n(joined.len(), "field", "fields"),
+        )
+    } else {
+        format!(
+            "{} joined from one-channel files by their names’ endings ({shown}).",
+            n(joined.len(), "field", "fields")
+        )
+    }
+}
+
+/// Nothing joined, though every field is one channel from a file of its
+/// own: perhaps the names end in a way Sandhill doesn't know.
+pub fn one_channel_line(imaging: &GuidedImaging) -> Option<String> {
+    let fields: Vec<&ImageField> = imaging.fields.iter().collect();
+    if fields.len() < 2 || !fields.iter().all(|f| f.channels.len() == 1) {
+        return None;
+    }
+    let custom = &imaging.settings.channel_endings;
+    Some(if custom.is_empty() {
+        "Each file holds one channel, so each is a field of its own. If a field’s channels are in separate files, say how their names end.".into()
+    } else {
+        format!(
+            "No files were joined by the endings {}: each file is a field of its own.",
+            custom.join(", ")
+        )
+    })
+}
+
+/// "_w1, _w2" or "-DAPI,-CD31" typed in Change the Endings…: each ending
+/// once, in order.
+pub fn parse_endings(typed: &str) -> Vec<String> {
+    let mut endings: Vec<String> = Vec::new();
+    for part in typed.split(',') {
+        let part = part.trim();
+        if !part.is_empty() && !endings.iter().any(|e| e.eq_ignore_ascii_case(part)) {
+            endings.push(part.to_string());
+        }
+    }
+    endings
+}
+
 fn split_ext(name: &str) -> (&str, &str) {
     let lower = name.to_ascii_lowercase();
     for ext in [".ome.tiff", ".ome.tif"] {
@@ -630,12 +805,21 @@ pub const DELETE_COPIES: &str = "Delete the display copies?";
 pub const DELETE_COPIES_NOTE: &str =
     "The image view can’t show these fields until Read Again makes them again.";
 
+/// Every sample field in use is a picture saved for display: the daemon
+/// takes Your images only with Go On Without Brightness.
+pub fn only_display(imaging: &GuidedImaging) -> bool {
+    let samples: Vec<&ImageField> = usable(imaging)
+        .filter(|f| f.role == ImageRole::Sample)
+        .collect();
+    !samples.is_empty() && samples.iter().all(|f| f.display_only)
+}
+
 /// Display pictures with no microscope file beside them.
 pub fn display_only(imaging: &GuidedImaging) -> Option<String> {
-    let fields: Vec<&ImageField> = usable(imaging).collect();
-    if fields.is_empty() || !fields.iter().all(|f| f.display_only) {
+    if !only_display(imaging) {
         return None;
     }
+    let fields: Vec<&ImageField> = usable(imaging).filter(|f| f.display_only).collect();
     let mut formats: Vec<String> = fields
         .iter()
         .map(|f| format_label(&f.format, 1))

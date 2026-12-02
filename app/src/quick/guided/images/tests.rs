@@ -347,13 +347,20 @@ fn quality() -> ImageQuality {
 
 // The engine draws on its own thread: the state goes through a lock, and
 // the drawings take turns.
-static STATE: std::sync::Mutex<Option<(GuidedImaging, GuidedAnalysis, GuidedStepId)>> =
-    std::sync::Mutex::new(None);
+/// The state drawn: the record, the analysis, the step, and a change to
+/// the Guide's state made inside the drawing (its fields need the window).
+type Drawn = (
+    GuidedImaging,
+    GuidedAnalysis,
+    GuidedStepId,
+    fn(&mut ImagesGuide),
+);
+static STATE: std::sync::Mutex<Option<Drawn>> = std::sync::Mutex::new(None);
 static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[component]
 fn Shown() -> impl IntoElement {
-    let (imaging, analysis, step) = STATE.lock().unwrap().clone().unwrap();
+    let (imaging, analysis, step, edit) = STATE.lock().unwrap().clone().unwrap();
     let mut g = ImagesGuide {
         imaging: Some(imaging.clone()),
         ..ImagesGuide::default()
@@ -361,6 +368,7 @@ fn Shown() -> impl IntoElement {
     g.draft = Some(super::run::tests_draft(&imaging));
     g.channels = super::run::tests_channels(&imaging);
     g.samples = super::run::tests_samples(&imaging);
+    edit(&mut g);
     let a = Actions::none();
     let page = Page {
         analysis: &analysis,
@@ -394,12 +402,21 @@ fn Shown() -> impl IntoElement {
 }
 
 fn draw(imaging: GuidedImaging, analysis: GuidedAnalysis, step: GuidedStepId) -> Vec<String> {
+    draw_with(imaging, analysis, step, |_| {})
+}
+
+fn draw_with(
+    imaging: GuidedImaging,
+    analysis: GuidedAnalysis,
+    step: GuidedStepId,
+    edit: fn(&mut ImagesGuide),
+) -> Vec<String> {
     let _turn = TURN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     *STATE
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((imaging, analysis, step));
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((imaging, analysis, step, edit));
     let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Shown>());
     config.environment.os = nsh_core::platform::Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(1100.), px(1000.));
@@ -520,4 +537,237 @@ fn your_samples_asks_what_one_sample_is() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+}
+
+// ---- Display pictures, channel files, factor dropdowns -----------------------------
+
+/// BBBC006's names, as an ImageXpress writes them: the channel, then a
+/// long ID, before `.tif`. Two sites, two channels each, joined.
+fn imagexpress() -> GuidedImaging {
+    let ids = [
+        ("w1", "97083f74-b742-4ab9-ae46-d58ae8bfa7b6"),
+        ("w2", "376ffd1a-e96b-43ca-9d96-fd2a282c9573"),
+    ];
+    let fields: Vec<ImageField> = (1..=2)
+        .map(|site| {
+            let mut f = field(
+                &format!("f{site}"),
+                "mcf-z-stacks-03212011_a01",
+                ImageRole::Sample,
+                site,
+                1,
+                "",
+            );
+            f.name = format!("mcf-z-stacks-03212011_a01_s{site}");
+            f.format = "tiff".into();
+            f.channels.truncate(2);
+            f.planes = ids
+                .iter()
+                .enumerate()
+                .map(|(c, (w, id))| ImagePlane {
+                    file: format!("data/mcf-z-stacks-03212011_a01_s{site}_{w}{id}.tif"),
+                    series: 0,
+                    channel: c as u32,
+                    reader_version: "tifffile".into(),
+                    sha256: "0".repeat(64),
+                    modified: None,
+                })
+                .collect();
+            f
+        })
+        .collect();
+    let sources = fields
+        .iter()
+        .flat_map(|f| f.planes.iter())
+        .map(|p| ImageCandidate {
+            source: format!("/Volumes/Imaging/BBBC006/{}", words::file_name(&p.file)),
+            relative: words::file_name(&p.file).to_string(),
+            format: "tiff".into(),
+            bytes: 720_000,
+        })
+        .collect();
+    GuidedImaging {
+        revision: 2,
+        sources,
+        fields,
+        ..GuidedImaging::default()
+    }
+}
+
+#[test]
+fn channel_files_are_joined_past_an_imagexpress_id() {
+    let i = imagexpress();
+    let joined = words::joined(&i);
+    assert_eq!(joined.len(), 2);
+    assert_eq!(joined[0].endings, ["_w1", "_w2"]);
+    assert_eq!(
+        words::joined_line(&i, &joined),
+        "4 TIFF files found in /Volumes/Imaging/BBBC006 and below it: one channel per file, joined into 2 fields by their names’ endings (_w1, _w2)."
+    );
+    // The person's own endings name the files that matched them.
+    assert_eq!(
+        words::endings_of(
+            &["A01_s1-DAPI.tif", "A01_s1-Actin.tif"],
+            &["-dapi".to_string(), "-Actin".to_string()]
+        ),
+        ["-dapi", "-Actin"]
+    );
+    assert_eq!(
+        words::endings_of(&["exp1_A01_s1-DAPI.tif", "exp1_A01_s1-Actin.tif"], &[]),
+        ["-DAPI", "-Actin"]
+    );
+    assert_eq!(
+        words::parse_endings(" -DAPI, -Actin ,, -dapi"),
+        ["-DAPI", "-Actin"]
+    );
+    // Nothing joined, one channel a file: a way out.
+    let mut lonely = imagexpress();
+    for f in &mut lonely.fields {
+        f.channels.truncate(1);
+        f.planes.truncate(1);
+    }
+    assert!(words::joined(&lonely).is_empty());
+    assert!(
+        words::one_channel_line(&lonely)
+            .unwrap()
+            .starts_with("Each file holds one channel")
+    );
+    lonely.settings.channel_endings = vec!["-DAPI".into(), "-Actin".into()];
+    assert_eq!(
+        words::one_channel_line(&lonely).unwrap(),
+        "No files were joined by the endings -DAPI, -Actin: each file is a field of its own."
+    );
+}
+
+#[test]
+fn joined_channel_files_show_their_endings_and_change_the_endings() {
+    let i = imagexpress();
+    let texts = draw(i.clone(), analysis(&i, false), GuidedStepId::Images);
+    for want in [
+        "Field",
+        "Channel files",
+        "Joined by",
+        "_w1, _w2",
+        "Change the Endings…",
+        "mcf-z-stacks-03212011_a01_s1",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.ends_with("joined into 2 fields by their names’ endings (_w1, _w2).")),
+        "{texts:?}"
+    );
+    // Change the Endings…, open; Use the Usual Endings only once the
+    // person's own were saved.
+    let texts = draw_with(i.clone(), analysis(&i, false), GuidedStepId::Images, |g| {
+        g.endings = Some(signal("_w1, _w2".to_string()));
+    });
+    for want in [
+        "Channel endings",
+        words::ENDINGS_EXPLAINED,
+        "Cancel",
+        "Read Again with These Endings",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    assert!(!texts.iter().any(|t| t == "Use the Usual Endings"));
+    let mut own = i.clone();
+    own.settings.channel_endings = vec!["_w1".into(), "_w2".into()];
+    let texts = draw_with(
+        own.clone(),
+        analysis(&own, false),
+        GuidedStepId::Images,
+        |g| {
+            g.endings = Some(signal("_w1, _w2".to_string()));
+        },
+    );
+    assert!(texts.iter().any(|t| t == "Use the Usual Endings"));
+}
+
+#[test]
+fn display_pictures_alone_ask_for_the_microscope_files_or_go_on() {
+    let mut i = imaging();
+    for f in &mut i.fields {
+        f.display_only = true;
+        f.format = "png".into();
+    }
+    assert!(words::only_display(&i));
+    let texts = draw(i.clone(), analysis(&i, false), GuidedStepId::Images);
+    for want in [
+        "Choose the Microscope Files…",
+        "Go On Without Brightness",
+        words::DISPLAY_ONLY_NOTE,
+        words::DISPLAY_CHOICE,
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    i.settings.without_brightness = true;
+    let texts = draw(i.clone(), analysis(&i, true), GuidedStepId::Images);
+    assert!(texts.iter().any(|t| t == words::WITHOUT_BRIGHTNESS));
+    assert!(!texts.iter().any(|t| t == "Go On Without Brightness"));
+    assert!(texts.iter().any(|t| t == "Choose the Microscope Files…"));
+    // One original sample field is enough to go on as usual.
+    i.fields[0].display_only = false;
+    assert!(!words::only_display(&i));
+}
+
+#[test]
+fn nothing_readable_offers_another_folder() {
+    let mut i = imaging();
+    i.fields.clear();
+    let texts = draw(i.clone(), analysis(&i, false), GuidedStepId::Images);
+    for want in [
+        "Choose Another Folder…",
+        "Read Again",
+        words::UNREADABLE_NOTE,
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn factor_values_are_dropdowns_until_a_new_one_is_typed() {
+    let mut i = imaging();
+    i.samples = ImageSamples {
+        unit: Some(sandhill_proto::ImageSampleUnit::Person),
+        group_factor: Some("tissue".into()),
+        batch_factor: None,
+        rows: ["P01_N", "P01_T", "P02_N", "P02_T"]
+            .iter()
+            .map(|s| {
+                let (person, tissue) = s.split_once('_').unwrap();
+                ImageSample {
+                    sample: s.to_string(),
+                    fields: 2,
+                    usable_fields: 2,
+                    keep: true,
+                    factors: BTreeMap::from([
+                        ("tissue".to_string(), tissue.to_string()),
+                        ("patient".to_string(), person.to_string()),
+                    ]),
+                }
+            })
+            .collect(),
+        checks: Vec::new(),
+        table: None,
+    };
+    let mut a = analysis(&i, true);
+    a.steps[1].status = GuidedStatus::Done;
+    let texts = draw(i.clone(), a.clone(), GuidedStepId::Samples);
+    // The faces show each value as text.
+    for want in ["N", "T", "P01", "P02"] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    // New Value…: that cell alone is typed into.
+    let typed = draw_with(i, a, GuidedStepId::Samples, |g| {
+        if let Some(d) = g.samples.as_mut() {
+            d.typing = Some((0, 0));
+        }
+    });
+    assert!(
+        typed.iter().filter(|t| *t == "N").count() < texts.iter().filter(|t| *t == "N").count(),
+        "{typed:?}"
+    );
 }

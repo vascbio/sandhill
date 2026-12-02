@@ -219,7 +219,7 @@ fn standalone(record: &Path, state: &Path, path: &Path, series: u32) -> Result<S
                 return None;
             }
             let mut field = entry
-                .field(&input, &candidate, format!("f1-{}", i + 1), None)
+                .field(&input, &candidate, format!("f1-{}", i + 1), None, &[])
                 .ok()?;
             if field.thumbnail {
                 return None;

@@ -89,7 +89,49 @@ pub(super) fn export(path: &Path) -> String {
     )
 }
 
-pub(super) fn parts(path: &str) -> (String, Option<(String, u32)>, bool, bool) {
+/// A long ID some microscopes write right after the channel (Molecular
+/// Devices' ImageXpress, as BBBC006's `…_s1_w197083f74-b742-4ab9-ae46-
+/// d58ae8bfa7b6.tif`): a GUID, or 32 hex digits after a channel's number.
+/// Each file has its own, so it is left out when files are joined.
+fn without_id(base: &str) -> &str {
+    let tail = |n: usize| {
+        base.len()
+            .checked_sub(n)
+            .filter(|at| *at > 0 && base.is_char_boundary(*at))
+            .map(|at| (&base[..at], &base[at..]))
+    };
+    if let Some((head, id)) = tail(36) {
+        let groups: Vec<&str> = id.split('-').collect();
+        let lengths: Vec<usize> = groups.iter().map(|g| g.len()).collect();
+        if lengths == [8, 4, 4, 4, 12]
+            && groups
+                .iter()
+                .all(|g| g.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return head;
+        }
+    }
+    if let Some((head, id)) = tail(32)
+        && id.bytes().all(|b| b.is_ascii_hexdigit())
+        && head.ends_with(|c: char| c.is_ascii_digit())
+    {
+        return head;
+    }
+    base
+}
+
+/// `s` without `suffix`, compared without case.
+fn strip_suffix_ci<'a>(s: &'a str, suffix: &str) -> Option<&'a str> {
+    let n = suffix.chars().count();
+    let at = s.char_indices().rev().nth(n.checked_sub(1)?)?.0;
+    (at > 0 && s[at..].to_lowercase() == suffix.to_lowercase()).then(|| &s[..at])
+}
+
+/// A file's field name, its channel when its channels are in separate
+/// files, and whether it is a display copy or a thumbnail. `endings` are
+/// the person's own channel endings (Change the Endings…); empty, the
+/// usual `_w1`, `_ch00`, `_c1` are found, a trailing ID after them left out.
+pub(super) fn parts(path: &str, endings: &[String]) -> (String, Option<(String, u32)>, bool, bool) {
     static CHANNELS: LazyLock<Vec<&str>> = LazyLock::new(|| vec!["ch", "w", "c"]);
     let path = Path::new(path);
     let parent = path.parent().unwrap_or(Path::new(""));
@@ -117,16 +159,35 @@ pub(super) fn parts(path: &str) -> (String, Option<(String, u32)>, bool, bool) {
         }
     }
     let mut channel = None;
-    if let Some((name, suffix)) = base.rsplit_once(['_', '-', ' ']) {
-        let lower = suffix.to_ascii_lowercase();
-        for prefix in CHANNELS.iter() {
-            if let Some(index) = lower
-                .strip_prefix(prefix)
-                .and_then(|digits| digits.parse::<u32>().ok())
-            {
-                channel = Some((format!("{prefix}{index}"), index));
+    if !endings.is_empty() {
+        let bare = without_id(&base).to_string();
+        for (ix, ending) in endings.iter().enumerate() {
+            let ending = ending.trim();
+            if ending.is_empty() {
+                continue;
+            }
+            if let Some(name) = strip_suffix_ci(&bare, ending) {
+                let label = ending.trim_matches(['_', '-', ' ', '.']);
+                channel = Some((label.to_string(), ix as u32 + 1));
                 base = name.into();
                 break;
+            }
+        }
+    } else {
+        let plain = base.clone();
+        for candidate in [without_id(&plain), plain.as_str()] {
+            if let Some((name, suffix)) = candidate.rsplit_once(['_', '-', ' ']) {
+                let lower = suffix.to_ascii_lowercase();
+                if let Some((prefix, index)) = CHANNELS.iter().find_map(|prefix| {
+                    lower
+                        .strip_prefix(prefix)
+                        .and_then(|digits| digits.parse::<u32>().ok())
+                        .map(|index| (prefix, index))
+                }) {
+                    channel = Some((format!("{prefix}{index}"), index));
+                    base = name.into();
+                    break;
+                }
             }
         }
     }
@@ -357,4 +418,42 @@ pub(super) fn original(project: &Path, input: &sandhill_proto::GuidedInput) -> R
         );
     }
     Ok(target)
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::parts;
+
+    #[test]
+    fn channels_are_found_past_an_imagexpress_id() {
+        // BBBC006's own names (bbbc.broadinstitute.org/BBBC006).
+        let (base, channel, display, thumbnail) = parts(
+            "z16/mcf-z-stacks-03212011_a01_s1_w197083f74-b742-4ab9-ae46-d58ae8bfa7b6.tif",
+            &[],
+        );
+        assert_eq!(base, "z16/mcf-z-stacks-03212011_a01_s1");
+        assert_eq!(channel, Some(("w1".to_string(), 1)));
+        assert!(!display && !thumbnail);
+        let (other, channel, ..) = parts(
+            "z16/mcf-z-stacks-03212011_a01_s1_w2376ffd1ae96b43ca9d96fd2a282c9573.tif",
+            &[],
+        );
+        assert_eq!(other, base);
+        assert_eq!(channel, Some(("w2".to_string(), 2)));
+        // The usual endings, and a plain name.
+        assert_eq!(
+            parts("P01_field03_ch00.tif", &[]).1,
+            Some(("ch0".to_string(), 0))
+        );
+        assert_eq!(parts("P01_field03.czi", &[]).1, None);
+    }
+
+    #[test]
+    fn the_persons_endings_win_and_name_the_channels() {
+        let endings = vec!["-DAPI".to_string(), "-Actin".to_string()];
+        let (base, channel, ..) = parts("well/fieldA-actin.tif", &endings);
+        assert_eq!(base, "well/fieldA");
+        assert_eq!(channel, Some(("Actin".to_string(), 2)));
+        assert_eq!(parts("fieldA-GFP.tif", &endings).1, None);
+    }
 }

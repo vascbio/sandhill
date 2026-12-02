@@ -108,7 +108,23 @@ pub struct Actions {
     pub leave_out_cancel: Act,
     pub restore: Rc<dyn Fn(String)>,
     pub quality: Rc<dyn Fn(bool, bool)>,
+    /// Go On Without Brightness: the samples confirmed for counts and
+    /// areas alone (question 481).
+    pub without_brightness: Act,
+    /// Choose the Microscope Files… and Choose Another Folder….
+    pub change_folder: Act,
+    /// Change the Endings… opened (with the endings now), or closed.
+    pub endings_ask: Rc<dyn Fn(Option<String>)>,
+    /// Read Again with These Endings (`[]`: the usual endings).
+    pub endings: Rc<dyn Fn(Vec<String>)>,
+    /// A factor cell's value picked from its dropdown: row, column, value.
+    pub factor_value: Rc<dyn Fn(usize, usize, String)>,
+    /// New Value… (the cell typed into), or the typing ended.
+    pub factor_typing: Rc<dyn Fn(Option<Cell>)>,
 }
+
+/// A factor cell in Your samples: sample row, factor column.
+pub type Cell = (usize, usize);
 
 impl Actions {
     /// Buttons that do nothing, for drawings without a window.
@@ -154,6 +170,12 @@ impl Actions {
             leave_out_cancel: a.clone(),
             restore: Rc::new(|_| {}),
             quality: Rc::new(|_, _| {}),
+            without_brightness: a.clone(),
+            change_folder: a.clone(),
+            endings_ask: Rc::new(|_| {}),
+            endings: Rc::new(|_| {}),
+            factor_value: Rc::new(|_, _, _| {}),
+            factor_typing: Rc::new(|_| {}),
         }
     }
 }
@@ -252,6 +274,16 @@ pub fn mark_line(kind: Mark, s: impl Into<String>, tint: bool) -> View {
 
 /// A dropdown's face: its value and a chevron; a menu of `items` on press.
 pub fn dropdown(value: &str, width: f32, id: &str, items: Vec<(String, bool, Act)>) -> View {
+    dropdown_with(value, width, id, items.into_iter().map(Some).collect())
+}
+
+/// A dropdown whose menu has separators (`None`).
+pub fn dropdown_with(
+    value: &str,
+    width: f32,
+    id: &str,
+    items: Vec<Option<(String, bool, Act)>>,
+) -> View {
     let p = gp();
     view()
         .flex_row()
@@ -273,11 +305,14 @@ pub fn dropdown(value: &str, width: f32, id: &str, items: Vec<(String, bool, Act
         .on_press(move || {
             let menu = items
                 .iter()
-                .map(|(label, on, act)| {
-                    let act = act.clone();
-                    MenuItem::new(label.clone())
-                        .checked(*on)
-                        .on_select(move || act())
+                .map(|item| match item {
+                    Some((label, on, act)) => {
+                        let act = act.clone();
+                        MenuItem::new(label.clone())
+                            .checked(*on)
+                            .on_select(move || act())
+                    }
+                    None => MenuItem::separator(),
                 })
                 .collect();
             drop(popup_menu(menu));

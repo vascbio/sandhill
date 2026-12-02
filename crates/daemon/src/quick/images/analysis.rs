@@ -179,9 +179,9 @@ impl ScanEntry {
         candidate: &ImageCandidate,
         id: String,
         modified: Option<[i64; 2]>,
+        endings: &[String],
     ) -> Result<ImageField> {
-        let (_, name_channel, is_display, thumbnail) = parts(&candidate.relative);
-        let (stem, _, _, _) = parts(&candidate.relative);
+        let (stem, name_channel, is_display, thumbnail) = parts(&candidate.relative, endings);
         let (sample, role) = sample_guess(&stem);
         let mut metadata = self.metadata.clone();
         let title = metadata["name"].as_str().filter(|name| !name.is_empty());
@@ -284,6 +284,7 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
     let mut analysis = read(project)?;
     let expected = imaging(&analysis).revision;
     let sources = imaging(&analysis).sources.clone();
+    let endings = imaging(&analysis).settings.channel_endings.clone();
     let mut fields = Vec::new();
     let mut highlights = Highlights::new();
     let mut aside = Vec::new();
@@ -297,7 +298,7 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
             index + 1,
             candidate.relative
         );
-        let (stem, named_channel, _, thumbnail) = parts(&candidate.relative);
+        let (stem, named_channel, _, thumbnail) = parts(&candidate.relative, &endings);
         let mut modified = None;
         let inspection = (|| -> Result<Vec<ScanEntry>> {
             let path = original(project, input)?;
@@ -338,7 +339,7 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
                         put_aside(&mut aside, input, Some(id), error.clone(), true);
                         continue;
                     }
-                    match entry.field(input, candidate, id.clone(), modified) {
+                    match entry.field(input, candidate, id.clone(), modified, &endings) {
                         Ok(field) if !field.thumbnail => {
                             stems.insert(
                                 id.clone(),
@@ -835,6 +836,7 @@ pub(crate) fn save_images(
     projection: ImageProjection,
     field_choice: FieldChoice,
     manual_pixel_um: Option<[f64; 2]>,
+    without_brightness: Option<bool>,
 ) -> Result<GuidedImaging> {
     let _guard = guided::record_lock(project)?;
     let mut analysis = read(project)?;
@@ -852,6 +854,7 @@ pub(crate) fn save_images(
                 .collect::<Vec<_>>(),
             state.settings.projection,
             state.settings.manual_pixel_um,
+            state.settings.without_brightness,
         )
     };
     let state = imaging_mut(&mut analysis);
@@ -891,6 +894,22 @@ pub(crate) fn save_images(
     state.settings.manual_pixel_um = manual_pixel_um;
     state.settings.projection = projection;
     state.settings.field_choice = field_choice;
+    if let Some(without) = without_brightness {
+        state.settings.without_brightness = without;
+    }
+    // Pictures saved for display alone allow counts and areas, never
+    // brightness (question 481): the person says so before going on.
+    let in_use: Vec<_> = state
+        .fields
+        .iter()
+        .filter(|f| f.exclusion.is_none() && f.role == ImageRole::Sample)
+        .collect();
+    ensure!(
+        in_use.is_empty()
+            || !in_use.iter().all(|f| f.display_only)
+            || state.settings.without_brightness,
+        "These are pictures saved for display only. Choose the microscope files, or go on without brightness."
+    );
     let after = (
         state
             .fields
@@ -899,7 +918,9 @@ pub(crate) fn save_images(
             .collect::<Vec<_>>(),
         state.settings.projection,
         state.settings.manual_pixel_um,
+        state.settings.without_brightness,
     );
+    let without = state.settings.without_brightness;
     recompute(state, &samples_data(project)?);
     if !(confirmed && before == after) {
         downstream(&mut analysis, 0);
@@ -914,6 +935,11 @@ pub(crate) fn save_images(
             FieldChoice::ByStaining => "by eye using staining",
         }
     ));
+    if without && let Some(methods) = analysis.steps[0].methods.as_mut() {
+        methods.push_str(
+            " Only pictures saved for display were available: counts and areas only, no brightness.",
+        );
+    }
     write_fields(project, &mut analysis)?;
     advance(project, analysis)
 }
@@ -1220,4 +1246,127 @@ pub(super) fn source_channel(
     }
     let display = super::view::projection(project, plane);
     Ok(json!({"path":path,"series":plane.series,"channel":plane.channel,"display":display}))
+}
+
+/// Change the Endings…: the person's own channel endings, saved before the
+/// files are read again. An empty list goes back to the usual endings.
+pub(crate) fn save_endings(project: &Path, endings: Vec<String>) -> Result<()> {
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read(project)?;
+    let endings: Vec<String> = endings
+        .into_iter()
+        .map(|ending| ending.trim().to_string())
+        .filter(|ending| !ending.is_empty())
+        .collect();
+    ensure!(
+        endings.len() <= 12,
+        "Give at most 12 channel endings, one per channel."
+    );
+    let mut seen = HashSet::new();
+    for ending in &endings {
+        ensure!(
+            ending.chars().count() <= 40
+                && !ending.contains(['/', '\\'])
+                && !ending.contains(char::is_control),
+            "A channel ending is the end of a file's name, such as _w1."
+        );
+        ensure!(
+            seen.insert(ending.to_lowercase()),
+            "Give each channel ending once."
+        );
+    }
+    imaging_mut(&mut analysis).settings.channel_endings = endings;
+    advance(project, analysis)?;
+    Ok(())
+}
+
+/// Choose the Microscope Files… or Choose Another Folder…: the analysis's
+/// images come from `folder` (on the same device) instead. The old links in
+/// `data/` go, the new ones come, and every step starts again: the files are
+/// read again from Your images. The sample sheet stays.
+pub(crate) fn change_folder(project: &Path, expected: u64, folder: &Path) -> Result<GuidedImaging> {
+    let _worker = worker_lock(project)?;
+    let _guard = guided::record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let sources = find(folder)?;
+    ensure!(
+        !sources.is_empty(),
+        "No microscope images were found in this folder."
+    );
+    let data = project.join("data");
+    ensure!(
+        data.symlink_metadata()?.is_dir(),
+        "The analysis's data folder has moved."
+    );
+    // The old images' links: only symbolic links in data/ that the record
+    // names, and the folders made for them once empty.
+    for input in analysis
+        .inputs
+        .iter()
+        .filter(|input| input.role == GuidedInputRole::MicroscopeImage)
+    {
+        let link = project.join(&input.file);
+        if !link.starts_with(&data) || link.components().any(|c| c.as_os_str() == "..") {
+            continue;
+        }
+        if link
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.file_type().is_symlink())
+        {
+            fs::remove_file(&link)?;
+        }
+        let mut dir = link.parent();
+        while let Some(parent) = dir {
+            if parent == data || fs::remove_dir(parent).is_err() {
+                break;
+            }
+            dir = parent.parent();
+        }
+    }
+    let mut inputs = Vec::new();
+    for image in &sources {
+        let relative = Path::new(&image.relative);
+        let link = data.join(relative);
+        ensure!(
+            link.symlink_metadata().is_err(),
+            "{} is already in the analysis's data folder.",
+            image.relative
+        );
+        if let Some(parent) = link.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        symlink(&image.source, &link)?;
+        inputs.push(GuidedInput {
+            role: GuidedInputRole::MicroscopeImage,
+            file: format!("data/{}", image.relative),
+            source: image.source.clone(),
+            bytes: Some(image.bytes),
+            sha256: String::new(),
+            sample: None,
+            downloaded: None,
+        });
+    }
+    // The images first: the reader pairs the sources with the first inputs.
+    inputs.extend(
+        analysis
+            .inputs
+            .drain(..)
+            .filter(|input| input.role != GuidedInputRole::MicroscopeImage),
+    );
+    analysis.inputs = inputs;
+    let state = imaging_mut(&mut analysis);
+    *state = GuidedImaging {
+        revision: state.revision,
+        sources,
+        settings: ImageSettings {
+            channel_endings: state.settings.channel_endings.clone(),
+            ..ImageSettings::default()
+        },
+        ..GuidedImaging::default()
+    };
+    for step in &mut analysis.steps {
+        step.status = GuidedStatus::NotRun;
+    }
+    advance(project, analysis)
 }

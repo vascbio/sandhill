@@ -740,14 +740,21 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 ///   sample or Each field), `images-rename N NAME`, `images-role N
 ///   sample|no-primary|isotype|single-stained`, `images-use N on|off`,
 ///   `images-pixel UM`, `images-delete-ask`, `images-delete-cancel`,
-///   `images-delete`, `images-stop-ask`, `images-stop`;
+///   `images-delete`, `images-stop-ask`, `images-stop`,
+///   `images-without-brightness` (Go On Without Brightness),
+///   `images-choose-folder` (Choose the Microscope Files… and Choose
+///   Another Folder…; answer its chooser with `pick PATH` first),
+///   `images-endings-ask` (Change the Endings…), `images-endings-type
+///   TEXT`, `images-endings-cancel`, `images-endings A, B|usual` (Read
+///   Again with These Endings, Use the Usual Endings);
 /// - Channels: `images-marker N NAME`, `images-use-as N
 ///   nuclei|edge|marker|none`, `images-colour N #RRGGBB|auto`,
 ///   `images-channels` (Continue);
 /// - Your samples: `images-unit animal|person|experiment`, `images-keep N
 ///   on|off`, `images-group N|none`, `images-pairs N|none`,
 ///   `images-factor-add`, `images-factor N NAME`, `images-value ROW COL
-///   VALUE`, `images-samples` (Continue);
+///   VALUE` (picked from the cell's dropdown), `images-value-new ROW COL`
+///   (its New Value…), `images-samples` (Continue);
 /// - Image quality: `images-check` (Check the Images), `images-detail
 ///   settings|focus|autofluorescence|none`, `images-leave-ask FIELD`,
 ///   `images-leave FIELD REASON`, `images-restore FIELD`, `images-switch
@@ -756,7 +763,7 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 /// - `images-open FIELD`: a field in the image view; `images-state`: logs
 ///   the step, the jobs and the record's revision.
 fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
-    use crate::quick::guided::images::Detail;
+    use crate::quick::guided::images::{Detail, words};
     use sandhill_proto::{
         FieldChoice, ImageChannelUse, ImageProjection, ImageRole, ImageSampleUnit,
     };
@@ -850,6 +857,31 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
             }
         }),
         "images-stop" => wb.images_stop(),
+        "images-without-brightness" => wb.images_without_brightness(),
+        "images-choose-folder" => wb.images_change_folder(),
+        "images-endings-ask" => {
+            let now = g.with_untracked(|g| {
+                g.imaging.as_ref().map_or_else(String::new, |i| {
+                    if i.settings.channel_endings.is_empty() {
+                        words::endings_list(&words::joined(i)).join(", ")
+                    } else {
+                        i.settings.channel_endings.join(", ")
+                    }
+                })
+            });
+            let field = wb.in_window(|| nsh_core::prelude::signal(now));
+            g.update(|g| g.endings = Some(field));
+        }
+        "images-endings-type" => {
+            g.with_untracked(|g| g.endings.map(|e| e.set(arg.to_string())))
+                .ok_or("Change the Endings… isn't open")?;
+        }
+        "images-endings-cancel" => g.update(|g| g.endings = None),
+        "images-endings" => wb.images_read_with_endings(if arg == "usual" {
+            Vec::new()
+        } else {
+            words::parse_endings(arg)
+        }),
         "images-marker" => {
             let ix = index(first)?;
             g.with_untracked(|g| {
@@ -929,9 +961,16 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
                     .as_ref()
                     .and_then(|d| d.rows.get(row))
                     .and_then(|r| r.2.get(col))
-                    .map(|v| v.set(value.clone()))
+                    .is_some()
             })
+            .then_some(())
             .ok_or(format!("no value at {row}, {col}"))?;
+            wb.images_factor_value(row, col, value);
+        }
+        "images-value-new" => {
+            let row = index(first)?;
+            let col = index(rest)?;
+            wb.images_factor_typing(Some((row, col)));
         }
         "images-samples" => wb.images_save_samples(),
         "images-check" => wb.images_check(),

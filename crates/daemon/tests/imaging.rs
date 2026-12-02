@@ -276,6 +276,7 @@ for c in range(3):
         .call(Call::ReadImages {
             project: project.clone(),
             allow_scheduler_node: false,
+            channel_endings: None,
         })
         .await
         .unwrap();
@@ -347,6 +348,7 @@ for c in range(3):
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::NotRecorded,
             manual_pixel_um: Some([0.4, 0.5]),
+            without_brightness: None,
         })
         .await
         .unwrap();
@@ -410,6 +412,7 @@ for c in range(3):
             projection: settings.projection,
             field_choice: FieldChoice::ByStaining,
             manual_pixel_um: settings.manual_pixel_um,
+            without_brightness: None,
         })
         .await
         .unwrap();
@@ -593,6 +596,7 @@ for c in range(3):
             projection: ImageProjection::Sharpest,
             field_choice: FieldChoice::ByNuclei,
             manual_pixel_um: Some([0.4, 0.5]),
+            without_brightness: None,
         })
         .await
         .unwrap();
@@ -827,4 +831,297 @@ tifffile.imwrite(sys.argv[1], pixels, metadata={
     assert_eq!(fields[0].pixel_y_um, None);
     assert_eq!(fields[0].channels[0].emission_nm, None);
     assert_eq!(fields[0].channels[1].emission_nm, Some(520.0));
+}
+
+/// The test interpreter has the readers, or the test says why it skips.
+fn readers(python: &Path) -> bool {
+    let modules = common::python_command(python)
+        .args([
+            "-c",
+            "import numpy, tifffile, imagecodecs, zarr; from PIL import Image",
+        ])
+        .output()
+        .unwrap();
+    if !modules.status.success() {
+        eprintln!("skipping imaging: install the TIFF readers in the isolated test environment");
+    }
+    modules.status.success()
+}
+
+async fn create_and_read(
+    client: &Client,
+    root: &Path,
+    name: &str,
+    folder: &Path,
+    endings: Option<Vec<String>>,
+) -> (String, GuidedAnalysis) {
+    let project: String = client
+        .call(Call::CreateImaging {
+            parent: root.to_string_lossy().into(),
+            name: name.into(),
+            folder: folder.to_string_lossy().into(),
+            sheet: None,
+        })
+        .await
+        .unwrap();
+    let job: QuickInstalling = client
+        .call(Call::ReadImages {
+            project: project.clone(),
+            allow_scheduler_node: false,
+            channel_endings: endings,
+        })
+        .await
+        .unwrap();
+    finished(client, job).await;
+    let analysis = read(client, &project).await;
+    (project, analysis)
+}
+
+#[tokio::test]
+async fn channel_files_join_past_an_imagexpress_id_and_by_the_persons_endings() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let express = root.join("imagexpress");
+    let named = root.join("named");
+    fs::create_dir(&express).unwrap();
+    fs::create_dir(&named).unwrap();
+    // BBBC006's names: <plate>_<well>_s<site>_w<channel><GUID>.tif, a new
+    // GUID for every file; and a lab's own "-DAPI" and "-Actin".
+    let write = r#"
+import sys, uuid
+from pathlib import Path
+import numpy as np
+import tifffile
+express, named = Path(sys.argv[1]), Path(sys.argv[2])
+rng = np.random.default_rng(6)
+for well in ['a01', 'a02']:
+    for site in [1, 2]:
+        for channel in [1, 2]:
+            pixels = rng.integers(100, 3000, size=(26, 34), dtype=np.uint16)
+            name = f'mcf-z-stacks-03212011_{well}_s{site}_w{channel}{uuid.uuid4()}.tif'
+            tifffile.imwrite(express / name, pixels)
+for field in ['fieldA', 'fieldB']:
+    for stain in ['DAPI', 'Actin']:
+        tifffile.imwrite(named / f'{field}-{stain}.tif',
+                         rng.integers(100, 3000, size=(26, 34), dtype=np.uint16))
+"#;
+    let made = common::python_command(&python)
+        .args(["-c", write])
+        .arg(&express)
+        .arg(&named)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let (client, _daemon) = daemon(&root, true).await;
+
+    let (_, analysis) =
+        create_and_read(&client, &root, "ImageXpress analysis", &express, None).await;
+    let imaging = analysis.imaging.unwrap();
+    assert_eq!(imaging.fields.len(), 4, "{:?}", imaging.aside);
+    for field in &imaging.fields {
+        assert_eq!(field.channels.len(), 2);
+        assert_eq!(
+            field
+                .planes
+                .iter()
+                .map(|p| p.file.as_str())
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            2,
+            "one file per channel"
+        );
+        assert!(field.sample.starts_with("mcf-z-stacks-03212011_a0"));
+        assert_eq!(
+            field
+                .channels
+                .iter()
+                .map(|c| c.name.clone().unwrap_or_default())
+                .collect::<Vec<_>>(),
+            ["w1", "w2"]
+        );
+    }
+
+    // Names the usual endings don't fit stay one field per file, until
+    // the person says how they end (Change the Endings…).
+    let (project, analysis) = create_and_read(&client, &root, "Named analysis", &named, None).await;
+    assert_eq!(analysis.imaging.unwrap().fields.len(), 4);
+    let job: QuickInstalling = client
+        .call(Call::ReadImages {
+            project: project.clone(),
+            allow_scheduler_node: false,
+            channel_endings: Some(vec!["-DAPI".into(), "-Actin".into()]),
+        })
+        .await
+        .unwrap();
+    finished(&client, job).await;
+    let imaging = read(&client, &project).await.imaging.unwrap();
+    assert_eq!(imaging.settings.channel_endings, ["-DAPI", "-Actin"]);
+    assert_eq!(imaging.fields.len(), 2);
+    assert!(imaging.fields.iter().all(|f| {
+        f.channels
+            .iter()
+            .map(|c| c.name.clone().unwrap_or_default())
+            .collect::<Vec<_>>()
+            == ["DAPI", "Actin"]
+    }));
+    // The same ending twice is refused before anything is read.
+    let twice = client
+        .call::<QuickInstalling>(Call::ReadImages {
+            project,
+            allow_scheduler_node: false,
+            channel_endings: Some(vec!["-dapi".into(), "-DAPI".into()]),
+        })
+        .await;
+    assert!(twice.is_err());
+}
+
+#[tokio::test]
+async fn display_copies_alone_go_on_without_brightness() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let pictures = root.join("pictures");
+    fs::create_dir(&pictures).unwrap();
+    let write = r#"
+import sys
+from pathlib import Path
+import numpy as np
+from PIL import Image
+out = Path(sys.argv[1])
+for name in ['P01_T_field01', 'P01_N_field01', 'P02_T_field01', 'P02_N_field01']:
+    Image.fromarray(np.full((30, 40, 3), 90, dtype=np.uint8)).save(out / (name + '.png'))
+"#;
+    let made = common::python_command(&python)
+        .args(["-c", write])
+        .arg(&pictures)
+        .output()
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "{}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let (client, _daemon) = daemon(&root, true).await;
+    let (project, analysis) =
+        create_and_read(&client, &root, "Display copies", &pictures, None).await;
+    let imaging = analysis.imaging.unwrap();
+    assert!(!imaging.fields.is_empty());
+    assert!(imaging.fields.iter().all(|f| f.display_only));
+    let save = |without: Option<bool>, revision: u64| Call::SaveImages {
+        project: project.clone(),
+        revision,
+        assignments: Vec::new(),
+        projection: ImageProjection::Projection,
+        field_choice: FieldChoice::NotRecorded,
+        manual_pixel_um: Some([0.5, 0.5]),
+        without_brightness: without,
+    };
+    let refused = client
+        .call::<GuidedImaging>(save(None, imaging.revision))
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("go on without brightness"));
+    let saved: GuidedImaging = client
+        .call(save(Some(true), imaging.revision))
+        .await
+        .unwrap();
+    assert!(saved.settings.without_brightness);
+    let analysis = read(&client, &project).await;
+    assert_eq!(analysis.steps[0].status, GuidedStatus::Done);
+    assert!(
+        analysis.steps[0]
+            .methods
+            .as_deref()
+            .is_some_and(|m| m.contains("no brightness"))
+    );
+}
+
+#[tokio::test]
+async fn the_images_folder_can_be_changed_and_read_again() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let exports = root.join("exports");
+    let originals = root.join("originals");
+    fs::create_dir_all(exports.join("sub")).unwrap();
+    fs::create_dir(&originals).unwrap();
+    fs::write(
+        exports.join("sub/P01_T_field01_merged.png"),
+        b"not read yet",
+    )
+    .unwrap();
+    fs::write(originals.join("P01_T_field01.czi"), b"not read yet").unwrap();
+    fs::write(originals.join("P01_N_field01.czi"), b"not read yet").unwrap();
+    let sheet = root.join("samples.csv");
+    fs::write(&sheet, "Sample,tissue\nP01_T,Tumour\nP01_N,Normal\n").unwrap();
+    let (client, _daemon) = daemon(&root, false).await;
+    let project: String = client
+        .call(Call::CreateImaging {
+            parent: root.to_string_lossy().into(),
+            name: "Changed folder".into(),
+            folder: exports.to_string_lossy().into(),
+            sheet: Some(sheet.to_string_lossy().into()),
+        })
+        .await
+        .unwrap();
+    let before = read(&client, &project).await;
+    let revision = before.imaging.as_ref().unwrap().revision;
+    let stale = client
+        .call::<GuidedImaging>(Call::ChangeImagesFolder {
+            project: project.clone(),
+            revision: revision + 7,
+            folder: originals.to_string_lossy().into(),
+        })
+        .await;
+    assert!(stale.is_err());
+    let changed: GuidedImaging = client
+        .call(Call::ChangeImagesFolder {
+            project: project.clone(),
+            revision,
+            folder: originals.to_string_lossy().into(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(changed.revision, revision + 1);
+    assert_eq!(changed.sources.len(), 2);
+    assert!(changed.fields.is_empty() && changed.aside.is_empty());
+    let after = read(&client, &project).await;
+    let images: Vec<&str> = after
+        .inputs
+        .iter()
+        .filter(|i| i.role == GuidedInputRole::MicroscopeImage)
+        .map(|i| i.file.as_str())
+        .collect();
+    assert_eq!(images, ["data/P01_N_field01.czi", "data/P01_T_field01.czi"]);
+    assert!(
+        after
+            .inputs
+            .iter()
+            .any(|i| i.role == GuidedInputRole::SampleSheet)
+    );
+    let data = Path::new(&project).join("data");
+    assert!(data.join("P01_T_field01.czi").symlink_metadata().is_ok());
+    assert!(
+        data.join("sub").symlink_metadata().is_err(),
+        "the old link and its folder go"
+    );
+    assert!(
+        exports.join("sub/P01_T_field01_merged.png").is_file(),
+        "originals stay"
+    );
+    assert!(after.steps.iter().all(|s| s.status == GuidedStatus::NotRun));
 }

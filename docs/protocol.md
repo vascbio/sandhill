@@ -1849,8 +1849,9 @@ revision. Reload after a stale-revision error.
 | `create_imaging` | `parent`, `name`, `folder`, optional `sheet` | Trusted project path with links in `data/` |
 | `plan_imaging_tools` | None | `ReadsToolsReview` plus `licences`, `measurement` and optional `scheduler` |
 | `run_imaging_tools` | `review` | `QuickInstalling` |
-| `read_images` | `project`, optional `allow_scheduler_node` (default false) | `QuickInstalling` for the reader job |
-| `save_images` | `project`, `revision`, `assignments`, `projection`, `field_choice`, optional `manual_pixel_um` | `GuidedImaging` |
+| `read_images` | `project`, optional `allow_scheduler_node` (default false), optional `channel_endings` | `QuickInstalling` for the reader job |
+| `save_images` | `project`, `revision`, `assignments`, `projection`, `field_choice`, optional `manual_pixel_um`, optional `without_brightness` | `GuidedImaging` |
+| `change_images_folder` | `project`, `revision`, `folder` | `GuidedImaging`, every step not run, ready to read again |
 | `save_image_channels` | `project`, `revision`, `markers` | `GuidedImaging` |
 | `read_image_sample_sheet` | `path`, optional `worksheet` for Excel | List of `ImageSample` rows from a table on this device |
 | `save_image_samples` | `project`, `revision`, `samples` | `GuidedImaging` |
@@ -1904,8 +1905,21 @@ significant `bit_depth` if known, `stored_bits` and acquisition `settings`.
 `planes` give the project-relative source file, zero-based series and channel,
 reader version and SHA-256. More than one source file in a field means its
 channels were joined by name. Input time series use time point zero.
+Files are joined by the end of their names: by default `_w1`, `_ch00` or
+`_c1`, even when a long ID follows (Molecular Devices' ImageXpress writes a
+GUID right after the channel, as in BBBC006's
+`mcf-z-stacks-03212011_a01_s1_w197083f74-b742-4ab9-ae46-d58ae8bfa7b6.tif`).
+`read_images` with `channel_endings` first saves the person's own endings
+in `settings.channel_endings` (in channel order, each once, at most 12; an
+empty list goes back to the usual endings) and then reads with them.
 `display_only: true` allows counts and areas. Brightness measures need an
-original. `exclusion` contains a reason for an omitted field, including
+original. When every sample field in use is a picture saved for display,
+`save_images` is refused until it is sent `without_brightness: true` (Go On
+Without Brightness, kept in `settings.without_brightness`); the methods then
+say that only counts and areas were measured. `change_images_folder` replaces
+the images with those of another folder on the device: the old links in
+`data/` go, other inputs such as the sample sheet stay, every step is not run,
+and the analysis waits for `read_images`. `exclusion` contains a reason for an omitted field, including
 overlapping tiles set aside at import.
 
 An assignment is `{field, sample, role}`, where `role` is `sample`,

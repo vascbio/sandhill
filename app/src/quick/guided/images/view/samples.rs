@@ -11,7 +11,7 @@ use sandhill_proto::{GuidedStatus, GuidedStepId, ImageSampleUnit};
 use super::super::run::samples_of;
 use super::super::{SamplesDraft, words};
 use super::{
-    Act, Actions, Mark, Page, WIDE, bar, card, cell, dropdown, mark_line, muted, number_cell,
+    Act, Actions, Mark, Page, WIDE, bar, card, cell, dropdown_with, mark_line, muted, number_cell,
 };
 use crate::look;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, tick, title};
@@ -224,12 +224,7 @@ fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
             .child(cell(Some(SAMPLE), t(sample.clone())))
             .child(number_cell(FIELDS, fields.to_string()));
         for (j, value) in values.iter().enumerate() {
-            r = r.child(cell(
-                Some(FACTOR),
-                field(*value, "")
-                    .w(px(FACTOR - 10.0))
-                    .test_id(&format!("samples-value-{ix}-{j}")),
-            ));
+            r = r.child(cell(Some(FACTOR), value_cell(d, a, ix, j, *value)));
         }
         r = r.child(cell(Some(ADD), view()));
         b = b.child(if *keep { r } else { r.opacity(0.55) });
@@ -238,6 +233,76 @@ fn table(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
         b,
         KEEP + SAMPLE + FIELDS + FACTOR * d.factors.len() as f32 + ADD,
     )
+}
+
+/// A factor's value in a sample's row (drawn as dropdowns in `p-page`):
+/// the column's values to pick from, New Value… to type one (the cell
+/// becomes a field until Return or leaving it), and Empty.
+fn value_cell(
+    d: &SamplesDraft,
+    a: &Actions,
+    row: usize,
+    col: usize,
+    value: Signal<String>,
+) -> View {
+    let id = format!("samples-value-{row}-{col}");
+    if d.typing == Some((row, col)) {
+        let (done, blur, escape) = (
+            a.factor_typing.clone(),
+            a.factor_typing.clone(),
+            a.factor_typing.clone(),
+        );
+        return view().child(
+            field(value, "New value")
+                .w(px(FACTOR - 10.0))
+                .auto_focus(true)
+                .on_submit(move |_: &str| done(None))
+                .on_blur(move || blur(None))
+                .on_key_press(move |key: &str| {
+                    if key == "Escape" {
+                        escape(None);
+                    }
+                })
+                .test_id(&id),
+        );
+    }
+    // Read untracked, so the page isn't drawn again while a value is typed
+    // (the field keeps the keyboard); the typing's end draws it again.
+    let now = value.get_untracked();
+    let mut values: Vec<String> = Vec::new();
+    for (_, _, row_values) in &d.rows {
+        if let Some(v) = row_values.get(col) {
+            let v = v.get_untracked().trim().to_string();
+            if !v.is_empty() && !values.contains(&v) {
+                values.push(v);
+            }
+        }
+    }
+    let mut items: Vec<Option<(String, bool, Act)>> = values
+        .into_iter()
+        .map(|v| {
+            let set = a.factor_value.clone();
+            let on = v == now.trim();
+            let pick = v.clone();
+            Some((v, on, Rc::new(move || set(row, col, pick.clone())) as Act))
+        })
+        .collect();
+    if !items.is_empty() {
+        items.push(None);
+    }
+    let typing = a.factor_typing.clone();
+    items.push(Some((
+        "New Value…".into(),
+        false,
+        Rc::new(move || typing(Some((row, col)))) as Act,
+    )));
+    let empty = a.factor_value.clone();
+    items.push(Some((
+        "Empty".into(),
+        now.trim().is_empty(),
+        Rc::new(move || empty(row, col, String::new())) as Act,
+    )));
+    dropdown_with(&now, FACTOR - 10.0, &id, items)
 }
 
 fn cards(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
@@ -297,8 +362,8 @@ fn cards(page: &Page, a: &Actions, d: &SamplesDraft) -> View {
                     let parts: Vec<String> = names
                         .iter()
                         .zip(values)
-                        .filter(|(n, v)| !n.is_empty() && !v.get().is_empty())
-                        .map(|(n, v)| format!("{n} {}", v.get()))
+                        .filter(|(n, v)| !n.is_empty() && !v.get_untracked().is_empty())
+                        .map(|(n, v)| format!("{n} {}", v.get_untracked()))
                         .collect();
                     format!(" ({sample}: {})", parts.join(", "))
                 })
@@ -344,7 +409,7 @@ fn pairs_across(d: &SamplesDraft, ix: usize) -> bool {
         let (Some(v), Some(g)) = (values.get(ix), values.get(group)) else {
             continue;
         };
-        let (v, g) = (v.get(), g.get());
+        let (v, g) = (v.get_untracked(), g.get_untracked());
         if !v.is_empty() && !g.is_empty() {
             seen.entry(v).or_default().insert(g);
         }
@@ -403,6 +468,3 @@ pub fn samples_footer(page: &Page, a: &Actions) -> View {
         ],
     )
 }
-
-#[allow(unused_imports)]
-use dropdown as _;

@@ -281,15 +281,23 @@ impl Workbench {
 
     /// Reads the files (Your images), as a job.
     pub fn images_read(&self) {
-        self.images_work(Work::Read);
+        self.images_work(Work::Read, None);
+    }
+
+    /// Change the Endings…' Read Again with These Endings: the person's
+    /// endings saved, then the files read with them (`[]` goes back to the
+    /// usual endings).
+    pub fn images_read_with_endings(&self, endings: Vec<String>) {
+        self.images_update(|g| g.endings = None);
+        self.images_work(Work::Read, Some(endings));
     }
 
     /// Checks every field (Image quality), as a job.
     pub fn images_check(&self) {
-        self.images_work(Work::Quality);
+        self.images_work(Work::Quality, None);
     }
 
-    fn images_work(&self, work: Work) {
+    fn images_work(&self, work: Work, endings: Option<Vec<String>>) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -303,6 +311,7 @@ impl Workbench {
             Work::Read => Call::ReadImages {
                 project,
                 allow_scheduler_node: allow,
+                channel_endings: endings,
             },
             Work::Quality => Call::CheckImages {
                 project,
@@ -479,6 +488,16 @@ impl Workbench {
 
     /// Your images' Confirm the Samples, and its choices saved again.
     pub fn images_confirm(&self, then: Option<GuidedStepId>) {
+        self.images_confirm_with(then, None);
+    }
+
+    /// Go On Without Brightness (question 481): only pictures saved for
+    /// display, so the samples are confirmed for counts and areas alone.
+    pub fn images_without_brightness(&self) {
+        self.images_confirm_with(None, Some(true));
+    }
+
+    fn images_confirm_with(&self, then: Option<GuidedStepId>, without_brightness: Option<bool>) {
         let Some((assignments, projection, field_choice, pixel)) =
             self.guide.images.with_untracked(|g| {
                 let draft = g.draft.as_ref()?;
@@ -510,9 +529,92 @@ impl Workbench {
                 projection,
                 field_choice,
                 manual_pixel_um: pixel.map(|p| [p, p]),
+                without_brightness,
             },
             then,
         );
+    }
+
+    /// Choose the Microscope Files… and Choose Another Folder…: another
+    /// folder on the analysis's device (the Mac's own window on this Mac,
+    /// Sandhill's chooser on a server), its images read in place of these.
+    pub fn images_change_folder(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let wb = self.clone();
+        if self.host == sandhill_link::LOCAL {
+            let picked = crate::checks::pick_paths(
+                nsh_core::file_dialog::OpenDialog::folders().button_label("Choose"),
+            );
+            self.task(async move {
+                if let Ok(Some(paths)) = picked.await
+                    && let Some(path) = paths.into_iter().next()
+                {
+                    wb.images_take_folder(path.to_string_lossy().into_owned());
+                }
+            });
+            return;
+        }
+        let dialog = crate::welcome::folder_dialog::FolderDialog::new(
+            daemon,
+            format!(
+                "Choose the Images Folder on {}",
+                crate::welcome::host_label(&self.host)
+            ),
+            "Choose".into(),
+            None,
+            Vec::new(),
+            std::rc::Rc::new(move |picked: Option<String>| {
+                wb.guide.chooser.set(None);
+                if let Some(path) = picked {
+                    wb.images_take_folder(path);
+                }
+            }),
+        );
+        self.guide.chooser.set(Some(dialog));
+    }
+
+    /// The folder chosen: the analysis's images replaced, then read.
+    fn images_take_folder(&self, folder: String) {
+        let (Some(daemon), Some(project), Some(revision)) =
+            (self.daemon(), self.project_path(), self.images_revision())
+        else {
+            return;
+        };
+        if self.guide.images.with_untracked(|g| g.sending) {
+            return;
+        }
+        self.images_update(|g| {
+            g.sending = true;
+            g.error = None;
+            g.failed = None;
+            g.endings = None;
+        });
+        let changed = daemon.call::<GuidedImaging>(Call::ChangeImagesFolder {
+            project: project.clone(),
+            revision,
+            folder,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let changed = changed.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.images_update(|g| g.sending = false);
+            match changed {
+                Ok(_) => {
+                    wb.update_quick(|q| q.step_open = Some(GuidedStepId::Images));
+                    wb.images_reload();
+                    wb.images_read();
+                }
+                Err(err) => {
+                    wb.images_update(|g| g.error = Some(format!("{err:#}")));
+                    wb.images_reload();
+                }
+            }
+        });
     }
 
     /// A draft change of Your images: saved at once once confirmed.
@@ -591,6 +693,27 @@ impl Workbench {
                 edit(d);
             }
         });
+    }
+
+    /// A factor cell's value, picked from its dropdown (`""` is Empty).
+    pub fn images_factor_value(&self, row: usize, col: usize, value: String) {
+        self.guide.images.with_untracked(|g| {
+            if let Some(v) = g
+                .samples
+                .as_ref()
+                .and_then(|d| d.rows.get(row))
+                .and_then(|r| r.2.get(col))
+            {
+                v.set(value);
+            }
+        });
+        self.images_edit_samples(|d| d.typing = None);
+    }
+
+    /// New Value… in a factor cell's dropdown: the cell becomes a field
+    /// (`None` when the typing ends).
+    pub fn images_factor_typing(&self, cell: Option<(usize, usize)>) {
+        self.images_edit_samples(|d| d.typing = cell);
     }
 
     /// A new factor column, every sample's value empty.
@@ -909,6 +1032,7 @@ fn samples_draft(imaging: &GuidedImaging) -> Option<SamplesDraft> {
         group,
         pairs,
         from_sheet: None,
+        typing: None,
     })
 }
 

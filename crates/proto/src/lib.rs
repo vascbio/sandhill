@@ -1456,6 +1456,11 @@ pub enum Call {
         project: String,
         #[serde(default)]
         allow_scheduler_node: bool,
+        /// The person's own channel endings, saved before the files are
+        /// read again (Change the Endings…); an empty list goes back to the
+        /// usual ones, and none keeps what is saved.
+        #[serde(default)]
+        channel_endings: Option<Vec<String>>,
     },
     SaveImages {
         project: String,
@@ -1464,6 +1469,18 @@ pub enum Call {
         projection: ImageProjection,
         field_choice: FieldChoice,
         manual_pixel_um: Option<[f64; 2]>,
+        /// Go On Without Brightness: the fields are pictures saved for
+        /// display only; none keeps what is saved.
+        #[serde(default)]
+        without_brightness: Option<bool>,
+    },
+    /// Choose the Microscope Files… or Choose Another Folder…: the
+    /// analysis's images come from another folder on the same device, and
+    /// are read again.
+    ChangeImagesFolder {
+        project: String,
+        revision: u64,
+        folder: String,
     },
     SaveImageChannels {
         project: String,

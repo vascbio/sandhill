@@ -168,6 +168,14 @@ pub struct ImageSettings {
     pub manual_pixel_um: Option<[f64; 2]>,
     pub settings_confirmed: bool,
     pub exclude_autofluorescence: bool,
+    /// The person's own endings for channels kept in separate files
+    /// (Change the Endings…), in channel order; empty for the usual ones.
+    #[serde(default)]
+    pub channel_endings: Vec<String>,
+    /// Only pictures saved for display were available, and the person
+    /// chose to go on with counts and areas, without brightness.
+    #[serde(default)]
+    pub without_brightness: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
