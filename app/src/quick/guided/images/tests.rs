@@ -776,3 +776,91 @@ fn factor_values_are_dropdowns_until_a_new_one_is_typed() {
         "{typed:?}"
     );
 }
+
+/// BBBC006's focus levels unzipped side by side: the same names in
+/// `z_00` and `z_33`, two sites each.
+fn two_focus_levels() -> GuidedImaging {
+    let mut i = imagexpress();
+    let one = i.fields.clone();
+    i.fields = ["z_00", "z_33"]
+        .iter()
+        .flat_map(|z| {
+            one.iter().map(move |f| {
+                let mut f = f.clone();
+                f.id = format!("{z}-{}", f.id);
+                for p in &mut f.planes {
+                    p.file = format!("data/BBBC006/{z}/{}", words::file_name(&p.file));
+                }
+                f
+            })
+        })
+        .collect();
+    i
+}
+
+#[test]
+fn names_repeated_between_folders_say_which_folder() {
+    let mut i = two_focus_levels();
+    assert_eq!(
+        words::field_place(&i, "z_00-f1"),
+        "mcf-z-stacks-03212011_a01_s1 · z_00"
+    );
+    assert_eq!(
+        words::field_place(&i, "z_33-f2"),
+        "mcf-z-stacks-03212011_a01_s2 · z_33"
+    );
+    // Image quality's row names all four, never "and 1 more".
+    let blurred: Vec<String> = ["z_00-f1", "z_00-f2", "z_33-f1", "z_33-f2"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    assert_eq!(
+        words::fields_named(&i, &blurred).unwrap(),
+        "mcf-z-stacks-03212011_a01_s1 · z_00, mcf-z-stacks-03212011_a01_s2 · z_00, mcf-z-stacks-03212011_a01_s1 · z_33, mcf-z-stacks-03212011_a01_s2 · z_33"
+    );
+    // The image view's strip: its bar and tooltips say the folder too.
+    let strip = crate::images::strip::Strip::from_imaging(&i);
+    assert_eq!(
+        strip
+            .field("z_33-f1")
+            .and_then(|f| f.named.clone())
+            .as_deref(),
+        Some("mcf-z-stacks-03212011_a01_s1 · z_33")
+    );
+    assert_eq!(words::names_in_folders(&i).len(), 4);
+    // A name of its own, or twins in one folder, keep the usual words.
+    assert_eq!(words::field_place(&imaging(), "f2"), "P01_N · field 2");
+    assert!(words::names_in_folders(&imagexpress()).is_empty());
+    for f in &mut i.fields {
+        for p in &mut f.planes {
+            p.file = format!("data/{}", words::file_name(&p.file));
+        }
+    }
+    assert!(words::names_in_folders(&i).is_empty());
+
+    // Drawn: Out of focus names the four sites with their folders.
+    let mut i = two_focus_levels();
+    let mut q = quality();
+    q.fields_checked = 4;
+    for check in &mut q.checks {
+        check.fields = blurred.clone();
+        for finding in &mut check.findings {
+            finding.field = "z_33-f2".into();
+            finding.example_field = Some("z_00-f1".into());
+        }
+    }
+    i.quality = Some(q);
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut().take(3) {
+        s.status = GuidedStatus::Done;
+    }
+    let texts = draw_with(i, a, GuidedStepId::ImageQuality, |g| {
+        g.detail = Some(super::Detail::Focus);
+    });
+    for want in [
+        "In mcf-z-stacks-03212011_a01_s1 · z_00, mcf-z-stacks-03212011_a01_s2 · z_00, mcf-z-stacks-03212011_a01_s1 · z_33, mcf-z-stacks-03212011_a01_s2 · z_33.",
+        "Out of focus: mcf-z-stacks-03212011_a01_s2 · z_33, beside the sharpest field",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}

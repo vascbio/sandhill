@@ -279,11 +279,13 @@ fn thumbnail(wb: &Workbench, doc: &Doc, strip: &Strip, i: usize) -> View {
         .bg(black())
         .cursor_pointer()
         .test_id(&format!("image-thumb-{}", field.id))
-        .tooltip(look::tip(&format!(
-            "{} · {}",
-            field.sample,
-            super::words::file_name(&field.file)
-        )))
+        .tooltip(look::tip(&field.named.clone().unwrap_or_else(|| {
+            format!(
+                "{} · {}",
+                field.sample,
+                super::words::file_name(&field.file)
+            )
+        })))
         .on_press(move || super::go_field(&press_wb, &press_doc, &go))
         .child(picture)
         .child(when(

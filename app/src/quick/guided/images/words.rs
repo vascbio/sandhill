@@ -1239,6 +1239,9 @@ pub fn field_place(imaging: &GuidedImaging, id: &str) -> String {
     let Some(field) = imaging.fields.iter().find(|f| f.id == id) else {
         return id.to_string();
     };
+    if let Some(named) = name_in_folder(imaging, field) {
+        return named;
+    }
     let siblings: Vec<&ImageField> = imaging
         .fields
         .iter()
@@ -1405,16 +1408,88 @@ pub fn setting_value(value: &str) -> String {
 }
 
 /// The fields a check names: "P04_T · field 3, P05_T · field 1 and 2 more".
+/// A field whose name repeats between folders (BBBC006 keeps each focus
+/// level in a folder of its own, its names alike): its name and the part
+/// of its folder that tells it apart, "mcf-z-stacks-03212011_a01_s1 ·
+/// z_00". `None` for a name of its own, or twins in one folder.
+pub fn name_in_folder(imaging: &GuidedImaging, field: &ImageField) -> Option<String> {
+    let twins: Vec<&ImageField> = imaging
+        .fields
+        .iter()
+        .filter(|f| !f.thumbnail && f.name == field.name)
+        .collect();
+    let at = twins.iter().position(|f| f.id == field.id)?;
+    folders_apart(&twins).map(|folders| format!("{} · {}", field.name, folders[at]))
+}
+
+/// Every field's [`name_in_folder`] at once, by field id (the image
+/// view's strip).
+pub fn names_in_folders(imaging: &GuidedImaging) -> BTreeMap<String, String> {
+    let mut by_name: BTreeMap<&str, Vec<&ImageField>> = BTreeMap::new();
+    for field in imaging.fields.iter().filter(|f| !f.thumbnail) {
+        by_name.entry(field.name.as_str()).or_default().push(field);
+    }
+    let mut named = BTreeMap::new();
+    for (name, twins) in by_name {
+        if let Some(folders) = folders_apart(&twins) {
+            for (field, folder) in twins.iter().zip(folders) {
+                named.insert(field.id.clone(), format!("{name} · {folder}"));
+            }
+        }
+    }
+    named
+}
+
+/// The folders that tell fields of one name apart: each one's folder
+/// after the part they share ("z_00"), or its own last folder when it
+/// sits where the others branch off. `None` when one name is alone or
+/// all are in one folder.
+fn folders_apart(twins: &[&ImageField]) -> Option<Vec<String>> {
+    if twins.len() < 2 {
+        return None;
+    }
+    let dirs: Vec<Vec<&str>> = twins
+        .iter()
+        .map(|f| {
+            f.planes
+                .first()
+                .map_or("", |p| p.file.rsplit_once('/').map_or("", |(dir, _)| dir))
+                .split('/')
+                .filter(|part| !part.is_empty())
+                .collect()
+        })
+        .collect();
+    if dirs.iter().all(|d| *d == dirs[0]) {
+        return None;
+    }
+    let common = (0..)
+        .take_while(|&i| {
+            dirs.iter()
+                .all(|d| d.get(i).is_some() && d.get(i) == dirs[0].get(i))
+        })
+        .count();
+    Some(
+        dirs.iter()
+            .map(|d| match d.get(common..) {
+                Some(rest) if !rest.is_empty() => rest.join("/"),
+                _ => d.last().copied().unwrap_or_default().to_string(),
+            })
+            .collect(),
+    )
+}
+
 pub fn fields_named(imaging: &GuidedImaging, ids: &[String]) -> Option<String> {
     if ids.is_empty() {
         return None;
     }
+    // Three, then how many more; never "and 1 more": that one is named.
+    let take = if ids.len() <= 4 { ids.len() } else { 3 };
     let shown: Vec<String> = ids
         .iter()
-        .take(3)
+        .take(take)
         .map(|id| field_place(imaging, id))
         .collect();
-    let more = ids.len().saturating_sub(3);
+    let more = ids.len() - take;
     let mut line = shown.join(", ");
     if more > 0 {
         line.push_str(&format!(" and {more} more"));

@@ -37,6 +37,9 @@ pub struct StripField {
     /// Its first plane's file in the project (`data/P01_T_field03.czi`),
     /// which names its tab.
     pub file: String,
+    /// Its name and folder when the name repeats between folders
+    /// ("mcf-z-stacks-03212011_a01_s1 · z_00"), so the bar says which.
+    pub named: Option<String>,
 }
 
 /// What the strip shows.
@@ -97,6 +100,7 @@ impl Strip {
                 .filter(|g| !g.is_empty())
                 .cloned()
         };
+        let mut named = crate::quick::guided::images::words::names_in_folders(imaging);
         let fields: Vec<StripField> = imaging
             .fields
             .iter()
@@ -114,6 +118,7 @@ impl Strip {
                     flagged: flagged.contains(&f.id.as_str()),
                     left_out: f.exclusion.is_some(),
                     file: f.planes.first().map(|p| p.file.clone()).unwrap_or_default(),
+                    named: named.remove(&f.id),
                 }
             })
             .collect();

@@ -63,7 +63,14 @@ pub fn place(wb: &Workbench, doc: &Doc) -> (String, String) {
                         .and_then(|ch| ch.name.clone())
                 })
             });
-        return words::analysis_place(&sample, index, count, &rel, flagged.as_deref());
+        let (bold, muted) = words::analysis_place(&sample, index, count, &rel, flagged.as_deref());
+        // A name repeated between folders (BBBC006's focus levels) says
+        // which folder this one is in.
+        let named = strip
+            .as_ref()
+            .and_then(|s| s.field(&id))
+            .and_then(|f| f.named.clone());
+        return (named.unwrap_or(bold), muted);
     }
     let (index, count) = files::folder_files(wb, &rel)
         .map(|(at, list)| (at, list.len()))
