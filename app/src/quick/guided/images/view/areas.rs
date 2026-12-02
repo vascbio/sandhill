@@ -872,10 +872,14 @@ fn group_of(page: &Page, sample: &str) -> Option<String> {
         .cloned()
 }
 
+/// A figure's width on the saved page (the drawing's largest).
+const FIG_W: f32 = 280.0;
+
 /// Vessel sizes by group, and each sample's area share by group.
 fn figures(page: &Page, tb: &AreaTables) -> View {
     let p = gp();
-    let mut figs = view().flex_row().flex_wrap().gap(px(look::GAP_12));
+    // Side by side as drawn: two figures 280 wide fit the results column.
+    let mut figs = view().flex_row().flex_wrap().gap(px(look::GAP_6));
     // Vessel sizes, a histogram of log area per group.
     let vessel = markers(page).into_iter().find(|m| m.vessels);
     if let Some(v) = &vessel {
@@ -891,7 +895,7 @@ fn figures(page: &Page, tb: &AreaTables) -> View {
             })
             .collect();
         if !areas.is_empty() {
-            let mut fig = column().gap(px(look::GAP_2));
+            let mut fig = column().items_center().gap(px(look::GAP_2));
             let mut groups: Vec<String> = areas.iter().map(|(g, _)| g.clone()).collect();
             groups.sort();
             groups.dedup();
@@ -910,7 +914,7 @@ fn figures(page: &Page, tb: &AreaTables) -> View {
                     hi.max(lo + 1e-6),
                 );
                 if groups.len() > 1 {
-                    fig = fig.child(line(g.clone(), p.muted));
+                    fig = fig.child(line(g.clone(), p.muted).w_full());
                 }
                 fig = fig.child(histogram_view(
                     &h,
@@ -918,7 +922,7 @@ fn figures(page: &Page, tb: &AreaTables) -> View {
                     None,
                     None,
                     colour_of(page, v.channel),
-                    (300.0, if groups.len() > 1 { 70.0 } else { 120.0 }),
+                    (FIG_W, if groups.len() > 1 { 70.0 } else { 120.0 }),
                     None,
                 ));
             }
@@ -948,8 +952,9 @@ fn figures(page: &Page, tb: &AreaTables) -> View {
     if !values.is_empty() {
         figs = figs.child(
             column()
+                .items_center()
                 .gap(px(look::GAP_2))
-                .child(dots(page, &values, (300.0, 140.0)))
+                .child(dots(page, &values, (FIG_W, 140.0)))
                 .child(t(title_)),
         );
     }

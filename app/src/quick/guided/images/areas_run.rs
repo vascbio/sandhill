@@ -864,7 +864,17 @@ impl Workbench {
 
     /// Save for QuPath…'s card, opened or put away.
     pub fn images_qupath_out(&self, open: bool) {
-        self.areas_update(|a| a.qupath_out = open.then(QuPathOut::default));
+        let include = open
+            .then(|| self.guided_analysis())
+            .flatten()
+            .map(|analysis| area_facts::qupath_export_defaults(&analysis))
+            .unwrap_or_default();
+        self.areas_update(|a| {
+            a.qupath_out = open.then(|| QuPathOut {
+                include,
+                ..QuPathOut::default()
+            })
+        });
     }
 
     /// Save for QuPath's fields: all, or those a check flagged.

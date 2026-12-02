@@ -455,9 +455,16 @@ type Include = sandhill_proto::ImageQuPathExport;
 pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
     let out = page.g.areas.qupath_out.as_ref()?;
     let p = gp();
+    // A vessels-only analysis found no cells: nothing about cells is offered.
+    let has_cells = area_facts::qupath_export_defaults(page.analysis).cells;
+    let lede = if has_cells {
+        "One GeoJSON per field, to drag onto the same image in QuPath. Each cell carries its measurements, its markers and its Object ID."
+    } else {
+        "One GeoJSON per field, to drag onto the same image in QuPath. Each vessel and region carries its Object ID."
+    };
     let mut v = column().gap(px(look::GAP_8)).child(head(
         "Save for QuPath",
-        "One GeoJSON per field, to drag onto the same image in QuPath. Each cell carries its measurements, its markers and its Object ID.",
+        lede,
         a.cells.act(|wb| wb.images_qupath_out(false)),
         out.busy,
         "qupath-out-close",
@@ -500,9 +507,10 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
     v = v.child(
         row()
             .child(label("Include"))
-            .child(tick(inc.cells, "Cells", "qupath-out-cells", |i, on| {
-                i.cells = on
-            }))
+            .children(
+                has_cells
+                    .then(|| tick(inc.cells, "Cells", "qupath-out-cells", |i, on| i.cells = on)),
+            )
             .child(tick(
                 inc.regions,
                 "Regions",
@@ -529,8 +537,9 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
             .act(|wb| wb.images_qupath_include(|i| i.cells_as_annotations = true)),
     );
     let fields = export_fields(page, out.scope);
+    let cells_out = has_cells && inc.cells;
     v = v
-        .child(
+        .children(cells_out.then(|| {
             row()
                 .child(label("Cells as"))
                 .child(
@@ -545,8 +554,8 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
                     })
                     .test_id("qupath-out-annotations"),
                 )
-                .child(line("Detections are QuPath’s cells.", p.muted)),
-        )
+                .child(line("Detections are QuPath’s cells.", p.muted))
+        }))
         .child(
             row()
                 .child(label("Into"))
@@ -563,14 +572,18 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
                     ),
                     p.muted,
                 ))
-                .child(line(
-                    "results/qupath/cells.csv: one row per cell, with the same Object IDs",
-                    p.muted,
-                )),
+                .children(cells_out.then(|| {
+                    line(
+                        "results/qupath/cells.csv: one row per cell, with the same Object IDs",
+                        p.muted,
+                    )
+                })),
         )
-        .child(muted(
-            "Classes are written as QuPath reads them, such as CD31: Positive. A cell fixed in QuPath and brought back keeps its Object ID, so the round trip shows exactly what changed.",
-        ));
+        .child(muted(if cells_out {
+            "Classes are written as QuPath reads them, such as CD31: Positive. A cell fixed in QuPath and brought back keeps its Object ID, so the round trip shows exactly what changed."
+        } else {
+            "Vessels are written as annotations of the class Vessel, each with its Object ID."
+        }));
     if let Some(err) = &out.error {
         v = v.child(mark_line(Mark::No, err.clone(), false));
     }
@@ -582,7 +595,7 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
         ));
     } else if !out.written.is_empty() {
         let cells = match (out.cells, &out.cells_table) {
-            (Some(n), Some(table)) => format!("; {} cells in {table}", count(n)),
+            (Some(n), Some(table)) if n > 0 => format!("; {} cells in {table}", count(n)),
             _ => String::new(),
         };
         v = v.child(mark_line(
