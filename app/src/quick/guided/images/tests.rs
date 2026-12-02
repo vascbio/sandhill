@@ -399,6 +399,14 @@ fn Shown() -> impl IntoElement {
             pages::positive_body(&page, &a),
             pages::positive_footer(&page, &a),
         ),
+        GuidedStepId::CompareGroups => (
+            pages::compare_body(&page, &a),
+            pages::compare_footer(&page, &a),
+        ),
+        GuidedStepId::Report => (
+            pages::report_body(&page, &a),
+            pages::report_footer(&page, &a),
+        ),
         _ => (
             pages::images_body(&page, &a),
             pages::images_footer(&page, &a),

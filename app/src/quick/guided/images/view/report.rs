@@ -1,0 +1,345 @@
+//! The Report (drawn as `r-page`, `r-paper`, `r-pick`; question 517): one
+//! Quarto document with every step's figures, tables and methods, and the
+//! pictures for the paper: by default the field nearest each group's
+//! median, each channel with the same range in every group. Choose Other
+//! Fields… picks them by eye, and the report then says so.
+
+use nsh_core::prelude::*;
+use sandhill_proto::ImageRole;
+
+use super::super::facts::{self, ReportFacts};
+use super::super::{Work, run, words};
+use super::{Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer};
+use crate::look;
+use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
+use crate::quick::guided::view::{bold, column, prose, row, t};
+use crate::quick::view::{gp, line, small_button};
+use crate::welcome::widgets::Kind;
+
+const PROSE: &str = "One document with every step’s figures, tables and methods, and the pictures for the paper. Its code is folded away: a click shows it.";
+
+const MAKES: &[(&str, &[(&str, &str)])] = &[(
+    "Files",
+    &[
+        (
+            "Quarto report",
+            "Keep the analysis, figures and methods in one editable document.",
+        ),
+        (
+            "Methods",
+            "The methods paragraph on its own, ready for a paper.",
+        ),
+        (
+            "Pictures for the paper",
+            "TIFF, PNG and PDF at full resolution, with the ranges in the report.",
+        ),
+    ],
+)];
+
+fn ready(page: &Page) -> bool {
+    !facts::compare(page.analysis).tests.is_empty()
+}
+
+/// Each kept sample field's group, by the group column of Your samples.
+fn group_of(page: &Page, field: &str) -> Option<String> {
+    let s = &page.imaging.samples;
+    let g = s.group_factor.as_ref()?;
+    let f = page.imaging.fields.iter().find(|f| f.id == field)?;
+    s.rows
+        .iter()
+        .find(|r| r.sample == f.sample)
+        .and_then(|r| r.factors.get(g).cloned())
+}
+
+pub fn report_body(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    let c = &page.g.cells;
+    let mut body = column()
+        .gap(px(look::GAP_8))
+        .test_id("report")
+        .child(title("Report"))
+        .child(prose(PROSE));
+    if let Some(error) = &page.g.error {
+        body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
+    }
+    if !ready(page) {
+        return body.child(muted(
+            "Compare the groups first: the report gathers every step.",
+        ));
+    }
+    if page.g.running(Work::Report) {
+        let progress = page
+            .g
+            .running
+            .as_ref()
+            .and_then(|r| run::progress_line(&r.job.output))
+            .unwrap_or_else(|| "Writing the report…".into());
+        return body
+            .child(mark_line(Mark::Busy, progress, false))
+            .child(muted("You can go on meanwhile."));
+    }
+    if let Some((Work::Report, log)) = &page.g.failed {
+        body = body
+            .child(mark_line(
+                Mark::No,
+                "Writing the report stopped before the end.",
+                true,
+            ))
+            .children((!log.is_empty()).then(|| muted(log.clone())));
+    }
+    if c.choose.is_some() {
+        return body.child(choose(page, a));
+    }
+    let report = facts::report(page.analysis);
+    let written = page.analysis.report_file.clone();
+    match written {
+        None => body
+            .child(muted(
+                "Write the Report gathers every step and chooses the pictures for the paper: the field nearest each group’s median.",
+            ))
+            .child(makes(MAKES)),
+        Some(file) => {
+            let open = a.cells.open_file(file.clone());
+            let mut buttons = row().child(
+                small_button(&format!("Open {}", file_name(&file)), Kind::Plain, true, move || open())
+                    .test_id("report-open"),
+            );
+            if let Some(methods) = report.methods_file.clone() {
+                let open = a.cells.open_file(methods);
+                buttons = buttons.child(
+                    small_button("Open the Methods", Kind::Plain, true, move || open())
+                        .test_id("report-open-methods"),
+                );
+            }
+            body = body
+                .child(t(format!("Wrote {}.", file_name(&file))))
+                .child(buttons);
+            for b in &report.bleed_through {
+                body = body.child(mark_line(
+                    Mark::Warn,
+                    format!(
+                        "The report says beside each result it touches: {}",
+                        super::check::bleed_line(b)
+                    ),
+                    true,
+                ));
+            }
+            body.child(paper(page, a, &report)).child(makes(MAKES))
+        }
+    }
+}
+
+fn file_name(path: &str) -> String {
+    path.rsplit('/').next().unwrap_or(path).to_string()
+}
+
+/// The pictures for the paper: each group's field, and each channel's
+/// range in both groups.
+fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
+    let p = gp();
+    if report.panels.is_empty() {
+        return view();
+    }
+    let busy = page.sending() || page.g.running.is_some();
+    let choose = a.cells.act(|wb| {
+        wb.guide
+            .images
+            .update(|g| g.cells.choose = Some(Vec::new()))
+    });
+    let mut pictures = view().flex_row().flex_wrap().gap(px(look::GAP_12));
+    for panel in &report.panels {
+        pictures = pictures.child(
+            column()
+                .gap(px(look::GAP_2))
+                .child(a.cells.outlined(panel.field.clone(), 160.0, None, None))
+                .child(t(panel.name.clone()).font_weight(FontWeight::MEDIUM))
+                .child(line(
+                    words::field_place(page.imaging, &panel.field),
+                    p.muted,
+                )),
+        );
+    }
+    let why = match report.selection.as_deref() {
+        Some("by_eye") => "Chosen by eye; the report says so.".to_string(),
+        _ => format!(
+            "The field closest to each group’s median{}.",
+            report
+                .representative_measure
+                .as_ref()
+                .map(|m| format!(" of {m}"))
+                .unwrap_or_default()
+        ),
+    };
+    // Each channel's range, the same in every group.
+    let mut ranges = table_box().test_id("report-ranges").child(
+        table_row(true, false)
+            .child(super::cell(Some(140.0), bold("Channel")))
+            .child(super::cell(Some(180.0), bold("Range, every group")))
+            .child(super::cell(Some(200.0), bold("Shown as"))),
+    );
+    if let Some(first) = report.panels.first() {
+        for (i, ch) in first.channels.iter().enumerate() {
+            let range = ch
+                .range
+                .as_ref()
+                .map(|r| {
+                    format!(
+                        "{} to {}",
+                        crate::quick::guided::count(r.low.max(0.0).round() as u64),
+                        crate::quick::guided::count(r.high.max(0.0).round() as u64)
+                    )
+                })
+                .unwrap_or_else(|| "—".into());
+            ranges = ranges.child(
+                table_row(false, i % 2 == 1)
+                    .child(super::cell(Some(140.0), t(ch.marker.clone())))
+                    .child(super::cell(Some(180.0), t(range)))
+                    .child(super::cell(Some(200.0), t("grey; its colour in the merge"))),
+            );
+        }
+    }
+    column()
+        .gap(px(look::GAP_6))
+        .test_id("report-paper")
+        .child(
+            row()
+                .child(t("Pictures for the paper").font_weight(FontWeight::MEDIUM))
+                .child(
+                    small_button("Choose Other Fields…", Kind::Plain, !busy, move || choose())
+                        .test_id("report-choose"),
+                ),
+        )
+        .child(pictures)
+        .child(muted(why))
+        .child(scrolling_table(ranges, 520.0))
+        .child(muted(
+            "Each channel in grey with the same range in every group, and the merge; a 50 µm scale bar. Saved as TIFF and PNG at full resolution, and as PDF, in results/figures/. Brightness here never changes a number.",
+        ))
+}
+
+/// Choose Other Fields…: one field a group, by eye.
+fn choose(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    let picked = page.g.cells.choose.clone().unwrap_or_default();
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for f in page
+        .imaging
+        .fields
+        .iter()
+        .filter(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
+    {
+        let g = group_of(page, &f.id).unwrap_or_else(|| "Samples".into());
+        match groups.iter_mut().find(|(n, _)| *n == g) {
+            Some((_, list)) => list.push(f.id.clone()),
+            None => groups.push((g, vec![f.id.clone()])),
+        }
+    }
+    let mut v = column()
+        .gap(px(look::GAP_8))
+        .test_id("report-pick")
+        .child(muted(
+            "Pick one field for each group. Picked by hand is recorded: the report then says the pictures were chosen by eye.",
+        ));
+    for (group, fields) in &groups {
+        let mut strip = view().flex_row().flex_wrap().gap(px(look::GAP_6));
+        for id in fields.iter().take(12) {
+            let on = picked.contains(id);
+            let (id2, members) = (id.clone(), fields.clone());
+            let toggle = a.cells.act(move |wb| {
+                let id = id2.clone();
+                let members = members.clone();
+                wb.guide.images.update(|g| {
+                    if let Some(list) = g.cells.choose.as_mut() {
+                        list.retain(|f| !members.contains(f));
+                        list.push(id);
+                    }
+                })
+            });
+            strip = strip.child(
+                view()
+                    .p(px(2.0))
+                    .rounded(px(look::CONTROL_RADIUS))
+                    .border_2()
+                    .border_color(if on {
+                        p.accent
+                    } else {
+                        look::both_a(0, 0.0, 0, 0.0)
+                    })
+                    .cursor_pointer()
+                    .on_press(move || toggle())
+                    .child(a.cells.outlined(id.clone(), 84.0, None, None)),
+            );
+        }
+        v = v.child(
+            column()
+                .gap(px(look::GAP_2))
+                .child(t(group.clone()).font_weight(FontWeight::MEDIUM))
+                .child(strip),
+        );
+    }
+    v
+}
+
+pub fn report_footer(page: &Page, a: &Actions) -> View {
+    if page.g.running(Work::Report)
+        && let Some(f) = running_footer(page, a, "Writing the report".into(), "writing the report")
+    {
+        return f;
+    }
+    let busy = page.sending() || page.g.running.is_some();
+    let write = a.cells.act(|wb| wb.images_report());
+    if !ready(page) {
+        return bar(
+            Mark::Warn,
+            "Compare the groups first.".into(),
+            vec![
+                small_button("Write the Report", Kind::Primary, false, || {})
+                    .test_id("report-write"),
+            ],
+        );
+    }
+    if let Some(picked) = &page.g.cells.choose {
+        let cancel = a
+            .cells
+            .act(|wb| wb.guide.images.update(|g| g.cells.choose = None));
+        return plain_bar(
+            format!("{} picked.", words::n(picked.len(), "field", "fields")),
+            vec![
+                small_button("Cancel", Kind::Plain, true, move || cancel())
+                    .test_id("report-pick-cancel"),
+                small_button(
+                    "Use These Fields",
+                    Kind::Primary,
+                    !busy && !picked.is_empty(),
+                    move || write(),
+                )
+                .test_id("report-pick-use"),
+            ],
+        );
+    }
+    if page.analysis.report_file.is_some() {
+        return bar(
+            Mark::Ok,
+            "Written".into(),
+            vec![
+                small_button("Write Again", Kind::Plain, !busy, move || write())
+                    .test_id("report-write"),
+            ],
+        );
+    }
+    plain_bar(
+        "Gathers every step into one document.".into(),
+        vec![
+            small_button("Write the Report", Kind::Primary, !busy, move || write())
+                .test_id("report-write"),
+        ],
+    )
+}
+
+/// The rail's line for the Report.
+pub fn report_rail(page: &Page) -> Option<String> {
+    page.analysis
+        .report_file
+        .as_ref()
+        .map(|f| format!("{} written", file_name(f)))
+}

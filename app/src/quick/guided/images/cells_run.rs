@@ -81,6 +81,18 @@ impl Workbench {
         if checked && !loading && (none || changed) {
             self.images_lines();
         }
+        // Compare groups: its measures, once the lines are saved (or no
+        // marker is measured).
+        let positive_done =
+            super::super::step(analysis, sandhill_proto::GuidedStepId::PositiveCells)
+                .is_some_and(|s| super::super::finished(s.status));
+        let no_markers = facts::channels(analysis)
+            .positive_cells
+            .is_some_and(|m| m.is_empty());
+        let planned = self.cells_with(|c| c.plan.is_some());
+        if (positive_done || (checked && no_markers)) && (!planned || changed) {
+            self.images_compare_plan();
+        }
     }
 
     /// The marker whose line is shown.

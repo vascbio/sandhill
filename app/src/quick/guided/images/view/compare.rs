@@ -1,0 +1,602 @@
+//! Compare groups (drawn as `g-before`, `g-done`, `g-change`, `g-welch`,
+//! `g-anova`, `g-rmissing`; questions 515 and 516): each sample gives one
+//! value per measure, and the test compares those values. Welch's t-test
+//! for two unpaired groups, the paired t-test for pairs, one-way ANOVA for
+//! three or more, and a blocked ANOVA then Dunnett's when the groups are
+//! matched. Brightness measures whose settings followed the groups are
+//! unticked, with Test Anyway… asked in their row. Every result carries
+//! its bleed-through warning (question 510).
+
+use nsh_core::prelude::*;
+use sandhill_proto::{GuidedStepId, ImageGroupTest};
+
+use super::super::facts::{self, CompareFacts, ComparisonPlan, MeasureOption};
+use super::super::{Work, run, words};
+use super::{
+    Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer, split,
+};
+use crate::look;
+use crate::quick::guided::reads::view::{tick, title, top};
+use crate::quick::guided::view::{
+    bold, check_line, column, look_at_note, plot_grid, prose, result_table, row, t,
+};
+use crate::quick::view::{gp, line, pill, small_button};
+use crate::welcome::widgets::Kind;
+
+const PROSE: &str = "Each sample gives one value per measure: its fields are pooled first, so people count as people, not as cells. The test compares those values.";
+
+const MAKES: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Plots",
+        &[(
+            "A SuperPlot per measure",
+            "Each field a faint dot, each sample a large one: it shows the test used the samples.",
+        )],
+    ),
+    (
+        "Tables",
+        &[
+            (
+                "Per sample",
+                "One row per sample, one column per measure (samples.csv).",
+            ),
+            (
+                "For Prism",
+                "Each measure with the groups as columns, ready to paste into Prism.",
+            ),
+            (
+                "Comparisons",
+                "Each test with its effect, confidence interval and p-values (comparisons.csv).",
+            ),
+        ],
+    ),
+];
+
+/// Ready: the lines are saved, or no marker is measured.
+fn ready(page: &Page) -> bool {
+    let done = |id| crate::quick::guided::finished(page.status(id));
+    done(GuidedStepId::PositiveCells)
+        || (done(GuidedStepId::CheckCells)
+            && facts::channels(page.analysis)
+                .positive_cells
+                .is_some_and(|m| m.is_empty()))
+}
+
+/// The samples kept, and the groups they make.
+fn groups(page: &Page) -> (usize, Vec<String>) {
+    let s = &page.imaging.samples;
+    let kept: Vec<_> = s.rows.iter().filter(|r| r.keep).collect();
+    let mut names: Vec<String> = s
+        .group_factor
+        .as_ref()
+        .map(|g| {
+            kept.iter()
+                .filter_map(|r| r.factors.get(g).cloned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names.dedup();
+    (kept.len(), names)
+}
+
+/// What the test will be, in words (question 515).
+pub fn test_sentence(page: &Page, test: ImageGroupTest) -> String {
+    let (samples, names) = groups(page);
+    let paired = page.imaging.samples.batch_factor.clone();
+    let unit = match page.imaging.samples.unit {
+        Some(sandhill_proto::ImageSampleUnit::Person) => ("person", "people"),
+        Some(sandhill_proto::ImageSampleUnit::Animal) => ("animal", "animals"),
+        Some(sandhill_proto::ImageSampleUnit::IndependentExperiment) => {
+            ("experiment", "experiments")
+        }
+        None => ("sample", "samples"),
+    };
+    let which = match names.as_slice() {
+        [] => "the groups".to_string(),
+        [a, b] => format!("{b} with {a}"),
+        _ => format!("{} groups ({})", names.len(), names.join(", ")),
+    };
+    let how = match (test, names.len(), paired.as_deref()) {
+        (ImageGroupTest::RankSum, 2, Some(_)) => {
+            "Wilcoxon’s signed-rank test runs on the pairs.".to_string()
+        }
+        (ImageGroupTest::RankSum, 2, None) => "The Mann–Whitney test runs.".to_string(),
+        (ImageGroupTest::RankSum, _, _) => "The Kruskal–Wallis test runs.".to_string(),
+        (ImageGroupTest::MixedModel, _, _) => {
+            "Every field is kept, with the sample as a group: a mixed model.".to_string()
+        }
+        (_, 2, Some(f)) => format!(
+            "Each {}’s samples are a pair ({f}, from Your samples), so the paired t-test runs.",
+            unit.0
+        ),
+        (_, 2, None) => {
+            "No pairs, so Welch’s t-test runs: it doesn’t assume both groups vary alike."
+                .to_string()
+        }
+        (_, n, Some(f)) if n >= 3 => format!(
+            "The groups are matched by {f}, so an ANOVA with {f} as a block runs, then Dunnett’s test against the first group."
+        ),
+        (_, n, None) if n >= 3 => {
+            "A one-way ANOVA runs, then Tukey’s test between the groups.".to_string()
+        }
+        _ => "Say which column is the group in Your samples.".to_string(),
+    };
+    format!(
+        "Compares {which} in {}. {how}",
+        words::n(samples, "sample", "samples")
+    )
+}
+
+pub fn compare_body(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    let c = &page.g.cells;
+    let mut body = column()
+        .gap(px(look::GAP_8))
+        .test_id("compare-groups")
+        .child(title("Compare groups"));
+    if let Some(error) = &page.g.error {
+        body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
+    }
+    if !ready(page) {
+        return body.child(prose(PROSE)).child(muted(
+            "Save the lines in Positive cells first: the shares come from them.",
+        ));
+    }
+    if page.g.running(Work::Compare) {
+        let progress = page
+            .g
+            .running
+            .as_ref()
+            .and_then(|r| run::progress_line(&r.job.output))
+            .unwrap_or_else(|| "Starting R…".into());
+        return body
+            .child(prose(PROSE))
+            .child(mark_line(Mark::Busy, progress, false))
+            .child(muted(
+                "You can go on meanwhile: Sandhill tells you when the groups are compared.",
+            ));
+    }
+    if let Some((Work::Compare, log)) = &page.g.failed {
+        body = body.child(failure(page, a, log));
+    }
+    let done = facts::compare(page.analysis);
+    let step = facts::step_of(page.analysis, GuidedStepId::CompareGroups);
+    if !done.tests.is_empty() && !c.compare_change {
+        return body.child(results(page, a, &done, step));
+    }
+    body = body.child(prose(PROSE)).child(
+        t(test_sentence(page, c.test))
+            .max_w(px(WIDE))
+            .test_id("compare-sentence"),
+    );
+    if c.compare_change {
+        body = body.child(change(page, a));
+    }
+    match &c.plan {
+        None => body.child(muted("Reading what can be compared…")),
+        Some(Err(err)) => {
+            let again = a.cells.act(|wb| wb.images_compare_plan());
+            body.child(line(format!("The measures couldn’t be read: {err}"), p.err).max_w(px(WIDE)))
+                .child(small_button("Try Again", Kind::Plain, true, move || again()).test_id("compare-retry"))
+        }
+        Some(Ok(plan)) => body
+            .child(measures(page, a, plan))
+            .child(muted(format!(
+                "Holm’s adjustment across the {} ticked. The rank tests and every field with the sample as a group are in Change….",
+                words::n(c.measures.as_ref().map_or(0, Vec::len), "measure", "measures")
+            )))
+            .child(muted(format!(
+                "Runs in this analysis’s R with {}.",
+                words::and_list(&plan.r_packages.iter().map(String::as_str).collect::<Vec<_>>())
+            )))
+            .child(makes(MAKES)),
+    }
+}
+
+/// The measures, ticked or not; a brightness measure asks first
+/// (question 516).
+fn measures(page: &Page, a: &Actions, plan: &ComparisonPlan) -> View {
+    let p = gp();
+    let c = &page.g.cells;
+    let ticked = c.measures.clone().unwrap_or_default();
+    let mut list = column()
+        .gap(px(look::GAP_4))
+        .max_w(px(WIDE + 120.0))
+        .test_id("compare-measures");
+    list = list.child(t("Measures").font_weight(FontWeight::MEDIUM));
+    for m in &plan.measures {
+        let on = ticked.contains(&m.id);
+        let anyway = c.test_anyway.contains(&m.id);
+        if c.anyway_asked.as_deref() == Some(m.id.as_str()) {
+            list = list.child(anyway_row(a, m));
+            continue;
+        }
+        let id = m.id.clone();
+        let needs = m.requires_confirmation && !anyway;
+        let set = a
+            .cells
+            .with(move |wb, on: bool| wb.images_tick_measure(id.clone(), on, false));
+        let ask_id = m.id.clone();
+        let ask = a.cells.act(move |wb| {
+            let id = ask_id.clone();
+            wb.guide.images.update(|g| g.cells.anyway_asked = Some(id));
+        });
+        let note = match (&m.reason, on, anyway) {
+            (Some(r), true, true) => format!("Tested anyway: its result carries “{r}”."),
+            (Some(r), _, _) if m.requires_confirmation => format!("Not ticked: {r}"),
+            (Some(r), _, _) => r.clone(),
+            (None, _, _) => String::new(),
+        };
+        let warn = m.requires_confirmation;
+        let mut r = view()
+            .flex_row()
+            .items_start()
+            .gap(px(look::GAP_8))
+            .child(tick(Some(on), !needs || on, &m.label, move |v| set(v)))
+            .child(
+                t(m.label.clone())
+                    .w(px(240.0))
+                    .flex_none()
+                    .text_color(if on { p.text } else { p.muted }),
+            )
+            .child(
+                line(note, if warn { p.warn } else { p.muted })
+                    .flex_1()
+                    .min_w(px(0.0)),
+            );
+        if needs && !on {
+            r = r.child(
+                small_button("Test Anyway…", Kind::Plain, true, move || ask())
+                    .test_id(&format!("compare-anyway-{}", m.id)),
+            );
+        }
+        list = list.child(r);
+    }
+    list
+}
+
+/// "Test CD31 brightness anyway?", in the measure's row; Escape is Cancel.
+fn anyway_row(a: &Actions, m: &MeasureOption) -> View {
+    let p = gp();
+    let cancel = a
+        .cells
+        .act(|wb| wb.guide.images.update(|g| g.cells.anyway_asked = None));
+    let id = m.id.clone();
+    let go = a
+        .cells
+        .act(move |wb| wb.images_tick_measure(id.clone(), true, true));
+    look::on_escape({
+        let cancel = cancel.clone();
+        move || cancel()
+    });
+    row()
+        .px(px(look::GAP_6))
+        .py(px(look::GAP_4))
+        .bg(p.ink(look::ROW_HOVER))
+        .rounded(px(look::CONTROL_RADIUS))
+        .child(t(format!("Test {} anyway?", m.label)).font_weight(FontWeight::SEMIBOLD))
+        .child(line(
+            "Its result and the report carry the reason it was unticked.",
+            p.muted,
+        ))
+        .child(
+            small_button("Cancel", Kind::Plain, true, move || cancel())
+                .test_id("compare-anyway-cancel"),
+        )
+        .child(
+            small_button("Test Anyway", Kind::Primary, true, move || go())
+                .test_id("compare-anyway-confirm"),
+        )
+}
+
+/// Change…: the test.
+fn change(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    let c = &page.g.cells;
+    let (_, names) = groups(page);
+    let paired = page.imaging.samples.batch_factor.is_some();
+    let auto = match (names.len(), paired) {
+        (2, true) => "Paired t-test",
+        (2, false) => "Welch’s t-test",
+        (_, true) => "Blocked ANOVA, then Dunnett’s",
+        _ => "One-way ANOVA",
+    };
+    let pick = |t: ImageGroupTest| {
+        a.cells
+            .act(move |wb| wb.guide.images.update(|g| g.cells.test = t))
+    };
+    let (pa, pr, pm) = (
+        pick(ImageGroupTest::Automatic),
+        pick(ImageGroupTest::RankSum),
+        pick(ImageGroupTest::MixedModel),
+    );
+    let close = a
+        .cells
+        .act(|wb| wb.guide.images.update(|g| g.cells.compare_change = false));
+    column()
+        .gap(px(look::GAP_6))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .max_w(px(770.0))
+        .test_id("compare-change")
+        .child(
+            row()
+                .child(t("Test").w(px(160.0)).flex_none())
+                .child(pill(auto, c.test == ImageGroupTest::Automatic, move || pa()))
+                .child(pill("Rank test", c.test == ImageGroupTest::RankSum, move || pr()))
+                .child(pill(
+                    "Every field, sample as a group",
+                    c.test == ImageGroupTest::MixedModel,
+                    move || pm(),
+                )),
+        )
+        .child(
+            row().child(view().w(px(160.0)).flex_none()).child(
+                line(
+                    "Rank test: Wilcoxon’s for pairs, Mann–Whitney for two unpaired groups, Kruskal–Wallis for more; with few samples it can’t reach small p-values. Every field: a mixed model with the sample as a group, which needs lme4.",
+                    p.muted,
+                )
+                .max_w(px(540.0)),
+            ),
+        )
+        .child(
+            row().child(t("Pool the fields").w(px(160.0)).flex_none()).child(
+                line(
+                    "Shares: all positive cells over all cells of the kept fields, so a nearly empty field weighs less. Brightness: the mean over the sample’s cells.",
+                    p.muted,
+                )
+                .max_w(px(540.0)),
+            ),
+        )
+        .child(
+            row()
+                .child(view().w(px(160.0)).flex_none())
+                .child(small_button("Done", Kind::Primary, true, move || close()).test_id("compare-change-done")),
+        )
+}
+
+/// Missing R packages, or another stop: the way forward.
+fn failure(page: &Page, a: &Actions, log: &str) -> View {
+    let p = gp();
+    let missing = log
+        .lines()
+        .find_map(|l| l.split_once("Missing R packages:"))
+        .map(|(_, rest)| rest.trim().trim_end_matches('.').to_string());
+    match missing {
+        Some(list) => {
+            let open = a
+                .cells
+                .act(|_| crate::welcome::show_page(crate::welcome::Page::Ready));
+            column()
+                .gap(px(look::GAP_6))
+                .test_id("compare-missing")
+                .child(top("Comparing stopped.".into(), None))
+                .child(line(format!("Missing R packages: {list}."), p.err))
+                .child(t(format!(
+                    "Install them in R and Python for {}, then compare again. Nothing already saved was changed.",
+                    page.device
+                )))
+                .child(
+                    small_button("Open R and Python", Kind::Plain, true, move || open())
+                        .test_id("compare-open-r"),
+                )
+        }
+        None => column()
+            .gap(px(look::GAP_4))
+            .child(mark_line(
+                Mark::No,
+                "Comparing stopped before the end.",
+                true,
+            ))
+            .children((!log.is_empty()).then(|| muted(log.to_string()))),
+    }
+}
+
+/// The results: a sentence per measure with its warnings, the SuperPlots,
+/// the tables, and the notes.
+fn results(
+    page: &Page,
+    a: &Actions,
+    done: &CompareFacts,
+    step: Option<&sandhill_proto::GuidedStep>,
+) -> View {
+    let mut res = column().gap(px(look::GAP_8));
+    for test in &done.tests {
+        res = res.child(
+            column()
+                .gap(px(look::GAP_2))
+                .max_w(px(WIDE))
+                .child(
+                    row()
+                        .gap(px(look::GAP_4))
+                        .child(bold(format!("{}:", test.label)))
+                        .child(t(test.sentence.clone()).flex_1().min_w(px(0.0))),
+                )
+                .children(test.bleed_through.iter().map(|b| {
+                    mark_line(
+                        Mark::Warn,
+                        format!("Bleed-through: {}", super::check::bleed_line(b)),
+                        true,
+                    )
+                })),
+        );
+    }
+    if let Some(step) = step
+        && !step.figures.is_empty()
+    {
+        res = res.child(plot_grid(
+            step.figures
+                .iter()
+                .map(|f| a.cells.figure(GuidedStepId::CompareGroups, f))
+                .collect(),
+        ));
+    }
+    for (label, file) in [
+        ("Per sample", &done.samples_table),
+        ("Comparisons", &done.comparisons_table),
+    ] {
+        if let Some(file) = file {
+            let open = a.cells.open_file(file.clone());
+            res = res.child(result_table(
+                label,
+                small_button("Open Table", Kind::Plain, true, move || open()).test_id(&format!(
+                    "compare-open-{}",
+                    label.to_lowercase().replace(' ', "-")
+                )),
+            ));
+        }
+    }
+    let mut notes = column().gap(px(look::GAP_6));
+    if let Some(step) = step {
+        for check in &step.checks {
+            notes = notes.child(check_line(check));
+        }
+    }
+    notes = notes.child(look_at_note(if page.imaging.samples.batch_factor.is_some() {
+        "Whether every sample moves the same way: a line joins each pair. One line going the other way would show here, not in the p-value."
+    } else {
+        "Whether one sample sits far from its group: each sample is a large dot, and a single one can move a small group’s mean."
+    }));
+    split(res, notes)
+}
+
+pub fn compare_footer(page: &Page, a: &Actions) -> View {
+    if page.g.running(Work::Compare)
+        && let Some(f) = running_footer(
+            page,
+            a,
+            "Comparing the groups".into(),
+            "comparing the groups",
+        )
+    {
+        return f;
+    }
+    let c = &page.g.cells;
+    let busy = page.sending() || page.g.running.is_some();
+    let go = a.cells.act(|wb| {
+        wb.guide.images.update(|g| g.cells.compare_change = false);
+        wb.images_compare();
+    });
+    let change = {
+        let open = a
+            .cells
+            .act(|wb| wb.guide.images.update(|g| g.cells.compare_change = true));
+        small_button(
+            "Change…",
+            Kind::Plain,
+            !busy && !c.compare_change,
+            move || open(),
+        )
+        .test_id("compare-change-open")
+    };
+    if !ready(page) {
+        return bar(
+            Mark::Warn,
+            "Save the lines in Positive cells first.".into(),
+            vec![
+                small_button("Compare Groups", Kind::Primary, false, || {}).test_id("compare-run"),
+            ],
+        );
+    }
+    let ticked = c.measures.as_ref().map_or(0, Vec::len);
+    if let Some((Work::Compare, log)) = &page.g.failed {
+        let log_ = a.show_log.clone();
+        let missing = log
+            .lines()
+            .find_map(|l| l.split_once("Missing R packages:"))
+            .map(|(_, rest)| format!("Missing R packages: {}", rest.trim()));
+        return bar(
+            Mark::No,
+            missing.unwrap_or_else(|| "Comparing stopped.".into()),
+            vec![
+                small_button("Show Log", Kind::Plain, true, move || log_())
+                    .test_id("images-show-log"),
+                small_button(
+                    "Compare Groups",
+                    Kind::Primary,
+                    !busy && ticked > 0,
+                    move || go(),
+                )
+                .test_id("compare-run"),
+            ],
+        );
+    }
+    let done = facts::compare(page.analysis);
+    if !done.tests.is_empty() && !c.compare_change {
+        let open = a.open.clone();
+        return bar(
+            Mark::Ok,
+            "Ready to write the report".into(),
+            vec![
+                change,
+                small_button("Run Again", Kind::Plain, !busy && ticked > 0, move || go())
+                    .test_id("compare-again"),
+                small_button("Continue", Kind::Primary, !busy, move || {
+                    open(GuidedStepId::Report)
+                })
+                .test_id("guided-continue"),
+            ],
+        );
+    }
+    let (samples, _) = groups(page);
+    plain_bar(
+        format!(
+            "Compares {} in {}.",
+            words::n(ticked, "measure", "measures"),
+            words::n(samples, "sample", "samples")
+        ),
+        vec![
+            change,
+            small_button(
+                "Compare Groups",
+                Kind::Primary,
+                !busy && ticked > 0,
+                move || go(),
+            )
+            .test_id("compare-run"),
+        ],
+    )
+}
+
+/// The rail's line for Compare groups: its first result's sentence.
+pub fn compare_rail(page: &Page) -> Option<String> {
+    let done = facts::compare(page.analysis);
+    let first = done.tests.first()?;
+    Some(match first.p_holm.or(first.p_value) {
+        Some(p) if p < 0.05 => format!("{}: a difference", first.label),
+        Some(_) => format!("{}: no clear difference", first.label),
+        None => first.label.clone(),
+    })
+}
+
+/// Positive areas: a name on the rail until the next version.
+pub fn areas_body(_page: &Page, _a: &Actions) -> View {
+    column()
+        .gap(px(look::GAP_8))
+        .child(title("Positive areas"))
+        .child(prose(
+            "Positive area, vessels and coverage by a second marker come with the next version of this Guide. Compare groups goes on without them; the steps after it say nothing about areas.",
+        ))
+        .child(mark_line(
+            Mark::Later,
+            "Comes later: positive area, vessel density and sizes, and coverage of vessels, from the same lines.",
+            false,
+        ))
+        .child(muted("The rail keeps the name, faint, so the order of the steps never changes."))
+}
+
+pub fn areas_footer(_page: &Page, a: &Actions) -> View {
+    let open = a.open.clone();
+    plain_bar(
+        "Comes with the next version".into(),
+        vec![
+            small_button("Go to Compare Groups", Kind::Primary, true, move || {
+                open(GuidedStepId::CompareGroups)
+            })
+            .test_id("areas-go-compare"),
+        ],
+    )
+}

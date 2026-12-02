@@ -522,3 +522,153 @@ fn saved_lines_show_the_shares_and_the_double_positive() {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
 }
+
+/// Lines saved, so Compare groups opens.
+fn compared_ready() -> GuidedAnalysis {
+    let mut a = lines_ready();
+    let s = step(&mut a, GuidedStepId::PositiveCells);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({"thresholds": [{"channel": 1, "value": 412.0, "method": "control", "marker": "CD31"}]});
+    a
+}
+
+fn plan() -> super::super::facts::ComparisonPlan {
+    serde_json::from_value(json!({
+        "measures": [
+            {"id": "positive_1", "label": "CD31+ cells, share of cells", "selected": true, "requires_confirmation": false},
+            {"id": "brightness_1", "label": "CD31 brightness of CD31+ cells", "selected": false, "requires_confirmation": true,
+             "reason": "CD31’s detector gain followed the groups (640 V in N, 700 V in T), so its brightness can’t be compared."},
+        ],
+        "r_packages": ["ggplot2", "PubOmixR", "emmeans", "multcomp"],
+        "mixed_model_packages": ["lme4"],
+    }))
+    .unwrap()
+}
+
+#[test]
+fn compare_groups_unticks_brightness_and_asks_to_test_anyway() {
+    let i = imaging();
+    let texts = draw_with(
+        i.clone(),
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+        },
+    );
+    for want in [
+        "Compare groups",
+        "Measures",
+        "CD31+ cells, share of cells",
+        "CD31 brightness of CD31+ cells",
+        "Test Anyway…",
+        "Runs in this analysis’s R with ggplot2, PubOmixR, emmeans and multcomp.",
+        "What this step makes",
+        "Compares 1 measure in 0 samples.",
+        "Compare Groups",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    let texts = draw_with(
+        i,
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.anyway_asked = Some("brightness_1".into());
+        },
+    );
+    for want in [
+        "Test CD31 brightness of CD31+ cells anyway?",
+        "Test Anyway",
+        "Cancel",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn missing_r_packages_say_which_and_where_to_install_them() {
+    let i = imaging();
+    let texts = draw_with(
+        i,
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.failed = Some((
+                super::super::Work::Compare,
+                "Error: Missing R packages: emmeans, multcomp.".into(),
+            ));
+        },
+    );
+    for want in [
+        "Comparing stopped.",
+        "Missing R packages: emmeans, multcomp.",
+        "Open R and Python",
+        "Show Log",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn compared_groups_show_each_result_with_its_bleed_through() {
+    let i = imaging();
+    let mut a = compared_ready();
+    let s = step(&mut a, GuidedStepId::CompareGroups);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "tests": [{"label": "CD31+ cells", "test": "paired", "comparison": "T vs N", "p_value": 0.0001, "p_holm": 0.0001,
+                   "sentence": "14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
+                   "measure": "positive_1",
+                   "bleed_through": [{"channels": [0, 1], "markers": ["DAPI", "CD31"], "correlation": 0.87, "by_sample": {"P01_N": 0.84, "P01_T": 0.91}}]}],
+        "samples_table": "results/tables/image-compare-1/samples.csv",
+    });
+    let texts = draw(i, a, GuidedStepId::CompareGroups);
+    for want in [
+        "CD31+ cells:",
+        "14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
+        "Bleed-through: DAPI and CD31 rise and fall together in every sample (0.84 to 0.91 across cells): DAPI’s light may reach the CD31 channel.",
+        "Per sample",
+        "Ready to write the report",
+        "Run Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn the_report_names_its_pictures_and_their_ranges() {
+    let i = imaging();
+    let mut a = compared_ready();
+    step(&mut a, GuidedStepId::CompareGroups).facts =
+        json!({"tests": [{"label": "CD31+ cells", "sentence": "Higher in T."}]});
+    a.report_file = Some("report.qmd".into());
+    step(&mut a, GuidedStepId::Report).facts = json!({
+        "panels": [
+            {"field": "f1", "name": "N", "channels": [{"marker": "DAPI", "range": {"low": 96.0, "high": 3210.0}}]},
+            {"field": "f3", "name": "T", "channels": [{"marker": "DAPI", "range": {"low": 96.0, "high": 3210.0}}]},
+        ],
+        "selection": "group_median",
+        "representative_measure": "CD31+ cells",
+        "methods_file": "results/methods.md",
+    });
+    let texts = draw(i, a, GuidedStepId::Report);
+    for want in [
+        "Report",
+        "Wrote report.qmd.",
+        "Open report.qmd",
+        "Open the Methods",
+        "Pictures for the paper",
+        "Choose Other Fields…",
+        "The field closest to each group’s median of CD31+ cells.",
+        "96 to 3,210",
+        "Written",
+        "Write Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}

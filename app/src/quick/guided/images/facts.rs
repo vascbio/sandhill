@@ -3,10 +3,6 @@
 //! markers). Every part is optional: a record from before a step ran, or
 //! from an older daemon, reads as empty rather than failing.
 
-// Steps 6 to 10 read the rest as their pages land; taken off once they
-// all do.
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 
 use sandhill_proto::{
@@ -72,10 +68,6 @@ pub struct CellRun {
 }
 
 impl CellRun {
-    pub fn cells(&self) -> u64 {
-        self.fields.iter().map(|f| u64::from(f.cells)).sum()
-    }
-
     pub fn diameter(&self) -> Option<f64> {
         self.settings
             .nucleus_diameter_um
@@ -284,17 +276,6 @@ impl CheckFacts {
 
     pub fn regions(&self) -> usize {
         self.excluded_regions.values().map(Vec::len).sum()
-    }
-
-    /// Cells removed in `field`.
-    pub fn removed_in(&self, field: &str) -> Vec<u32> {
-        self.corrections
-            .get(field)
-            .into_iter()
-            .flatten()
-            .filter(|c| c["kind"] == "remove")
-            .filter_map(|c| c["cell"].as_u64().map(|n| n as u32))
-            .collect()
     }
 }
 

@@ -98,6 +98,14 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
                 step.status,
                 pages::positive_rail(page).unwrap_or_else(|| words::POSITIVE_PURPOSE.into()),
             ),
+            GuidedStepId::CompareGroups => (
+                step.status,
+                pages::compare_rail(page).unwrap_or_else(|| words::COMPARE_PURPOSE.into()),
+            ),
+            GuidedStepId::Report => (
+                step.status,
+                pages::report_rail(page).unwrap_or_else(|| words::REPORT_PURPOSE.into()),
+            ),
             _ => (step.status, String::new()),
         }
     })
@@ -144,6 +152,9 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::FindCells => pages::find_body(page, &a),
         GuidedStepId::CheckCells => pages::check_body(page, &a),
         GuidedStepId::PositiveCells => pages::positive_body(page, &a),
+        GuidedStepId::PositiveAreas => pages::areas_body(page, &a),
+        GuidedStepId::CompareGroups => pages::compare_body(page, &a),
+        GuidedStepId::Report => pages::report_body(page, &a),
         _ => view(),
     })
 }
@@ -159,6 +170,9 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::FindCells => pages::find_footer(page, &a),
         GuidedStepId::CheckCells => pages::check_footer(page, &a),
         GuidedStepId::PositiveCells => pages::positive_footer(page, &a),
+        GuidedStepId::PositiveAreas => pages::areas_footer(page, &a),
+        GuidedStepId::CompareGroups => pages::compare_footer(page, &a),
+        GuidedStepId::Report => pages::report_footer(page, &a),
         _ => view(),
     })
 }

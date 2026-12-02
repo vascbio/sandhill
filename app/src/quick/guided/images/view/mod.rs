@@ -6,10 +6,12 @@
 mod addon;
 mod channels;
 mod check;
+mod compare;
 mod find;
 mod images;
 mod positive;
 mod quality;
+mod report;
 mod samples;
 
 use std::rc::Rc;
@@ -23,10 +25,12 @@ use sandhill_proto::{
 
 pub use channels::{channels_body, channels_footer};
 pub use check::{check_body, check_footer, check_rail};
+pub use compare::{areas_body, areas_footer, compare_body, compare_footer, compare_rail};
 pub use find::{find_body, find_footer, find_rail};
 pub use images::{images_body, images_footer, rail as images_rail};
 pub use positive::{positive_body, positive_footer, positive_rail};
 pub use quality::{quality_body, quality_footer};
+pub use report::{report_body, report_footer, report_rail};
 pub use samples::{samples_body, samples_footer};
 
 use super::{Detail, ImagesGuide};
@@ -171,6 +175,20 @@ impl Do {
             crop,
             spec,
         )
+    }
+
+    /// A step's saved figure, as the other Guides show it (its label
+    /// alone in drawings without a window).
+    pub fn figure(&self, step: GuidedStepId, figure: &sandhill_proto::GuidedFigure) -> View {
+        match &self.0 {
+            Some(wb) => crate::quick::guided::view::thumbnail(wb, step, figure),
+            None => view().child(t(figure.label.clone())),
+        }
+    }
+
+    /// Opens a project file in a tab.
+    pub fn open_file(&self, file: String) -> Act {
+        self.act(move |wb| wb.open_file(file.clone()))
     }
 
     /// An action given a value.

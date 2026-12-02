@@ -22,9 +22,7 @@ pub const QUALITY_PURPOSE: &str = "every picture checked before measuring";
 pub const FIND_PURPOSE: &str = "an outline around every nucleus";
 pub const CHECK_PURPOSE: &str = "the outlines, looked at and fixed";
 pub const POSITIVE_PURPOSE: &str = "one line per marker, set once";
-#[allow(dead_code)]
 pub const COMPARE_PURPOSE: &str = "the samples compared, one value each";
-#[allow(dead_code)]
 pub const REPORT_PURPOSE: &str = "figures, tables and methods in one document";
 pub const CHANNELS_EXPLAINED: &str = "Name each channel as its marker and say what it is for. Measure says what each marker is counted as; Positive cells uses it. The colours start from each dye’s wavelength; they are for looking only and change no numbers.";
 pub const LATER_MEASURES: &str = "Positive area and vessels with a coverage marker come with the next version, in this same column.";
