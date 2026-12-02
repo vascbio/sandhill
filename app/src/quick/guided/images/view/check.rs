@@ -447,12 +447,16 @@ fn rows(
         (Some(f), None) => format!("{f}."),
         (None, Some(r)) => format!("{r}."),
         (None, None) => {
-            "None yet. Open a field in the image view to remove, merge, split or draw cells, or exclude a region."
-                .to_string()
+            let open = "Open a field in the image view to remove, merge, split or draw cells, or exclude a region.";
+            match check.undone_fixes.len() {
+                0 => format!("None yet. {open}"),
+                n => format!("None now; {} undone. {open}", words::n(n, "fix", "fixes")),
+            }
         }
     };
     let mut buttons = Vec::new();
-    if check.fixes() > 0 || regions > 0 {
+    // The list also keeps the fixes undone.
+    if check.fixes() > 0 || regions > 0 || !check.undone_fixes.is_empty() {
         let set = a.cells.with(|wb, d| wb.images_check_detail(d));
         let open = c.check_detail == Some(CheckDetail::Fixes);
         buttons.push(
@@ -638,7 +642,11 @@ fn fix_list(page: &Page, a: &Actions, check: &CheckFacts) -> View {
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.0));
     let asked = page.g.cells.undo_asked.clone();
-    let mut v = column().gap(px(look::GAP_2)).test_id("check-fix-list");
+    // As wide as the checks above it.
+    let mut v = column()
+        .gap(px(look::GAP_2))
+        .max_w(px(WIDE + 160.0))
+        .test_id("check-fix-list");
     for (at, what, fix) in rows {
         if let Some((field, index)) = fix.as_ref()
             && asked.as_ref() == Some(&(field.clone(), *index))

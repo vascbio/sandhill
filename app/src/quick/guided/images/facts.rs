@@ -262,12 +262,29 @@ pub struct CheckFacts {
     pub used_single_stained: bool,
     pub autofluorescence: AutoFacts,
     /// Each field's fixes (`{kind, cell, at_ms}`), by field ID.
+    #[serde(deserialize_with = "by_field")]
     pub corrections: BTreeMap<String, Vec<serde_json::Value>>,
+    #[serde(deserialize_with = "by_field")]
     pub excluded_regions: BTreeMap<String, Vec<Region>>,
     pub dropped_fixes: Vec<serde_json::Value>,
     pub undone_fixes: Vec<serde_json::Value>,
     pub blind_samples: BTreeMap<String, String>,
     pub hand_score: Option<HandScore>,
+}
+
+/// Lists by field ID, with a field left as `null` (once its last fix is
+/// undone) read as none, so the rest of the step still reads.
+fn by_field<'de, D, T>(d: D) -> Result<BTreeMap<String, Vec<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let lists: Option<BTreeMap<String, Option<Vec<T>>>> = Deserialize::deserialize(d)?;
+    Ok(lists
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(field, list)| Some((field, list?)))
+        .collect())
 }
 
 impl CheckFacts {

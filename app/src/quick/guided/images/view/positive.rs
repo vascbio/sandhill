@@ -825,7 +825,8 @@ pub fn shares_table(page: &Page, saved: &PositiveFacts) -> Option<View> {
         })
     };
     let group_head = s.group_factor.clone();
-    let (sample_w, group_w, cells_w, share_w) = (120.0, 100.0, 80.0, 110.0);
+    // Narrow enough that a marker pair and both fit beside the checks.
+    let (sample_w, group_w, cells_w, share_w) = (96.0, 72.0, 64.0, 108.0);
     let mut head = table_row(true, false).child(super::cell(Some(sample_w), bold("Sample")));
     if let Some(g) = &group_head {
         head = head.child(super::cell(Some(group_w), bold(g.clone())));
@@ -848,12 +849,14 @@ pub fn shares_table(page: &Page, saved: &PositiveFacts) -> Option<View> {
             .find_map(|(id, _)| of(id))
             .map(|x| count(x.denominator))
             .unwrap_or_else(|| "—".into());
-        let mut r =
-            table_row(false, i % 2 == 1).child(super::cell(Some(sample_w), t(sample.clone())));
+        let mut r = table_row(false, i % 2 == 1).child(super::cell(
+            Some(sample_w),
+            super::cell_text(sample.clone()),
+        ));
         if group_head.is_some() {
             r = r.child(super::cell(
                 Some(group_w),
-                t(group_of(sample).unwrap_or_default()),
+                super::cell_text(group_of(sample).unwrap_or_default()),
             ));
         }
         r = r.child(numeric_cell(cells_w, t(cells)));

@@ -545,6 +545,37 @@ fn undo_in_the_list_says_which_later_fixes_go_too() {
 }
 
 #[test]
+fn a_field_whose_last_fix_was_undone_still_reads() {
+    // The daemon leaves the field's fixes as null once its last fix is
+    // undone; the step's patches and undone fixes must still read.
+    let mut a = checked();
+    let s = step(&mut a, GuidedStepId::CheckCells);
+    s.facts["corrections"] = json!({"f1": null});
+    s.facts["excluded_regions"] = json!({"f1": null});
+    s.facts["undone_fixes"] = json!([{"field": "f1", "fix": {"kind": "remove", "cell": 4}, "at_ms": 9, "revision": 30, "reason": "selected"}]);
+    let check = super::super::facts::check(&a);
+    assert_eq!(check.fixes(), 0);
+    assert!(!check.patches.is_empty());
+    assert_eq!(check.undone_fixes.len(), 1);
+    let texts = draw_with(
+        imaging(),
+        a,
+        GuidedStepId::CheckCells,
+        |g: &mut ImagesGuide| {
+            g.cells.check_detail = Some(super::super::cells::CheckDetail::Fixes);
+        },
+    );
+    for want in [
+        "None now; 1 fix undone. Open a field in the image view to remove, merge, split or draw cells, or exclude a region.",
+        "Hide the List",
+        "Undone",
+        "Check sheet",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
 fn counting_by_hand_hides_the_outlines_and_counts_the_clicks() {
     let i = imaging();
     let texts = draw_with(
