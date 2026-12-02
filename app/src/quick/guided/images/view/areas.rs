@@ -309,6 +309,31 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
         .filter(|f| f.exclusion.is_some())
         .count();
     let mut checks = column().gap(px(look::GAP_6)).max_w(px(440.0));
+    // The tissue pass's tiles, once it has run.
+    let tissue = saved.tissue.as_ref().filter(|t| t.fields > 0);
+    if let Some(tf) = tissue {
+        checks = checks.child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(look::GAP_8))
+                .test_id("areas-tissue")
+                .child(tile(
+                    area_facts::mm2(tf.tissue_um2),
+                    &format!(
+                        "tissue in {}",
+                        words::n(tf.fields as usize, "field", "fields")
+                    ),
+                    None,
+                ))
+                .child(tile(
+                    tf.share().map(pct).unwrap_or_else(|| "—".into()),
+                    "of the fields’ area",
+                    None,
+                ))
+                .child(tile(area_facts::mm2(tf.excluded_um2), "excluded", None)),
+        );
+    }
     checks = checks.child(ok_line(if s.whole_field {
         "Tissue: the whole field, less what is excluded.".to_string()
     } else {
@@ -325,6 +350,32 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             "{} named in Image quality: each is measured on its own as well as in the whole field.",
             words::n(named, "region", "regions")
         )));
+    }
+    if let Some(tf) = tissue {
+        let n = tf.under_half.len();
+        if n > 0 {
+            checks = checks.child(mark_line(
+                Mark::Note,
+                if n == 1 {
+                    "1 field is under half tissue. It counts by its tissue only, so it weighs less in its sample.".to_string()
+                } else {
+                    format!("{n} fields are under half tissue. They count by their tissue only, so they weigh less in their sample.")
+                },
+                true,
+            ));
+        }
+        let show = a.cells.act(|wb| wb.images_show_tissue());
+        checks = checks.child(
+            row().child(
+                small_button(
+                    "Show the Tissue on Every Field",
+                    Kind::Plain,
+                    true,
+                    move || show(),
+                )
+                .test_id("areas-show-tissue"),
+            ),
+        );
     }
     let field = page
         .imaging
@@ -347,7 +398,14 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
                     row()
                         .gap(px(look::GAP_4))
                         .child(t(words::field_place(page.imaging, &field)))
-                        .child(line("· the tissue is found when measured", gp().muted)),
+                        .child(line(
+                            if tissue.is_some() {
+                                "· the tissue’s edge, dashed"
+                            } else {
+                                "· the tissue is found when measured"
+                            },
+                            gp().muted,
+                        )),
                 ),
         );
     }

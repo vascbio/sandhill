@@ -406,6 +406,9 @@ fn Shown() -> impl IntoElement {
             pages::positive_body(&page, &a),
             pages::positive_footer(&page, &a),
         ),
+        GuidedStepId::PositiveAreas => {
+            (pages::areas_body(&page, &a), pages::areas_footer(&page, &a))
+        }
         GuidedStepId::CompareGroups => (
             pages::compare_body(&page, &a),
             pages::compare_footer(&page, &a),
@@ -997,6 +1000,44 @@ fn the_bleed_through_card_draws_the_controls_pixels() {
         "aSMA channel",
         "4,000",
         "Each pixel of the control’s tissue, its CD31 channel against its aSMA channel. The dashed line’s slope is the share of CD31’s light that reaches aSMA’s channel.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn positive_areas_first_page_shows_the_tissue_once_found() {
+    let mut i = imaging();
+    i.quality = Some(quality());
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut() {
+        match s.id {
+            GuidedStepId::Images
+            | GuidedStepId::Channels
+            | GuidedStepId::Samples
+            | GuidedStepId::ImageQuality => s.status = GuidedStatus::Done,
+            _ => {}
+        }
+        if s.id == GuidedStepId::Channels {
+            s.facts = serde_json::json!({"area_markers": [{"channel": 1, "vessels": true, "coverage": 2}, {"channel": 2}]});
+        }
+        if s.id == GuidedStepId::PositiveAreas {
+            s.facts = serde_json::json!({"tissue": {
+                "tissue_um2": 5_650_000.0, "fields_um2": 7_635_000.0, "excluded_um2": 20_000.0,
+                "fields": 76, "under_half": ["f1", "f2", "f3", "f4"]}});
+        }
+    }
+    let texts = draw(i, a, GuidedStepId::PositiveAreas);
+    for want in [
+        "5.65 mm²",
+        "tissue in 76 fields",
+        "74.0%",
+        "of the fields’ area",
+        "0.02 mm²",
+        "excluded",
+        "4 fields are under half tissue. They count by their tissue only, so they weigh less in their sample.",
+        "Show the Tissue on Every Field",
+        "· the tissue’s edge, dashed",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }

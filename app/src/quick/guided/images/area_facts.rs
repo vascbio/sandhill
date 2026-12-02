@@ -127,6 +127,41 @@ pub struct AreaFacts {
     pub edge_excluded: Vec<serde_json::Value>,
     /// Each field's blocks, once measured in blocks.
     pub blocks: Option<serde_json::Value>,
+    /// The tissue found before any line (the tissue pass), for the first
+    /// page's tiles.
+    pub tissue: Option<TissueFacts>,
+}
+
+/// The tissue found in the sample fields, before any marker's line.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TissueFacts {
+    pub tissue_um2: f64,
+    /// The fields' own area, tissue or not.
+    pub fields_um2: f64,
+    pub excluded_um2: f64,
+    pub fields: u64,
+    /// Fields under half tissue.
+    pub under_half: Vec<String>,
+}
+
+impl TissueFacts {
+    /// The share of the fields' area that is tissue.
+    pub fn share(&self) -> Option<f64> {
+        (self.fields_um2 > 0.0).then(|| self.tissue_um2 / self.fields_um2)
+    }
+}
+
+/// An area in mm², as the tiles show it: "5.65 mm²", "23.6 mm²".
+pub fn mm2(um2: f64) -> String {
+    let v = um2 / 1e6;
+    if v >= 100.0 {
+        format!("{v:.0} mm²")
+    } else if v >= 10.0 {
+        format!("{v:.1} mm²")
+    } else {
+        format!("{v:.2} mm²")
+    }
 }
 
 impl AreaFacts {

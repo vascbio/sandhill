@@ -862,6 +862,23 @@ impl Workbench {
         );
     }
 
+    /// Show the Tissue on Every Field: the first sample field in the image
+    /// view, its tissue's edge shown (the strip goes through the rest).
+    pub fn images_show_tissue(&self) {
+        let Some(field) = self.guided_analysis().and_then(|a| {
+            a.imaging.as_ref().and_then(|i| {
+                i.fields
+                    .iter()
+                    .find(|f| f.role == sandhill_proto::ImageRole::Sample && f.exclusion.is_none())
+                    .map(|f| f.id.clone())
+            })
+        }) else {
+            return;
+        };
+        self.areas_update(|a| a.show_tissue = true);
+        self.images_open_field(field);
+    }
+
     /// Save for QuPath…'s card, opened or put away.
     pub fn images_qupath_out(&self, open: bool) {
         let include = open
