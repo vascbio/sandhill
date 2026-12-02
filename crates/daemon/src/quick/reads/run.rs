@@ -2045,12 +2045,13 @@ pub(crate) fn plan_cleanup(project: &Path) -> Result<ReadsCleanupPlan> {
 
 fn cleanup_plan(project: &Path, work: &Work) -> Result<ReadsCleanupPlan> {
     let mut items = Vec::new();
+    let project = project.canonicalize()?;
     let parent = project.join(OUT).join("work");
     if parent.canonicalize().is_ok_and(|path| path == parent) {
         for sample in &work.samples {
             let path = parent.join(&sample.name);
             if sample.name == super::find::sample_name(&sample.name)
-                && !complete(project, &sample.name)
+                && !complete(&project, &sample.name)
                 && path.canonicalize().is_ok_and(|resolved| resolved == path)
                 && path.is_dir()
             {
@@ -2079,8 +2080,9 @@ fn cleanup_plan(project: &Path, work: &Work) -> Result<ReadsCleanupPlan> {
 }
 
 pub(crate) fn clean(project: &Path, reviewed: &ReadsCleanupPlan) -> Result<()> {
-    let _lease = try_project_lock(project)?;
-    let current = cleanup_plan(project, &work(project)?)?;
+    let project = project.canonicalize()?;
+    let _lease = try_project_lock(&project)?;
+    let current = cleanup_plan(&project, &work(&project)?)?;
     ensure!(
         current == *reviewed,
         "The unfinished files have changed. Review Clean Up again."
@@ -2115,6 +2117,9 @@ fn discard_active_sample(project: &Path) -> Result<()> {
 }
 
 fn discard(project: &Path, name: &str) -> Result<()> {
+    let Ok(project) = project.canonicalize() else {
+        return Ok(());
+    };
     let at = project.join(OUT).join("work").join(name);
     if name == super::find::sample_name(name) && at.canonicalize().is_ok_and(|path| path == at) {
         fs::remove_dir_all(at)?;

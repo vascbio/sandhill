@@ -3,16 +3,18 @@ mod common;
 
 use std::fmt::Write as _;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedInputRole, GuidedKind, GuidedStepId, READS_SCRIPT, READS_SHEET,
-    ReadsFound, ReadsIndex, ReadsLayout, ReadsOptions, ReadsOrganism, ReadsPlan, ReadsReferences,
-    ReadsRunState, ReadsSelection, ReadsStage, TrustedFolder,
+    Call, GuidedAnalysis, GuidedInputRole, GuidedKind, GuidedLanguage, GuidedStepId, ProjectInfo,
+    READS_SCRIPT, READS_SHEET, ReadsCleanupPlan, ReadsFound, ReadsIndex, ReadsLayout, ReadsOptions,
+    ReadsOrganism, ReadsPlan, ReadsQualitySample, ReadsReferences, ReadsRunState, ReadsSampleStage,
+    ReadsSelection, ReadsStage, TrustedFolder,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::net::UnixListener;
 
 #[tokio::test]
@@ -190,6 +192,159 @@ async fn a_fastq_analysis_is_trusted_linked_and_reviewed_before_it_can_run() {
             .unwrap_err();
         assert!(format!("{error:#}").contains("Review the count"));
     }
+    serving.abort();
+    let _ = serving.await;
+}
+
+#[tokio::test]
+async fn a_project_shortcut_recognises_completed_cell_counts_and_cleans_unfinished_work() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let daemon = Daemon::open(StateDir::new(root.join("state")))
+        .await
+        .unwrap();
+    let socket = root.join("reads.sock");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let serving = tokio::spawn(async move { daemon.serve(listener).await.unwrap() });
+    let client = Client::connect_unix(&socket).await.unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures");
+    let found: ReadsFound = client
+        .call(Call::FindReads {
+            folder: fixtures.join("cells/fastq/Run1").to_str().unwrap().into(),
+            single_cell: true,
+        })
+        .await
+        .unwrap();
+    let project: String = client
+        .call(Call::CreateReads {
+            language: Some(GuidedLanguage::Python),
+            parent: root.to_str().unwrap().into(),
+            name: "Cell counts".into(),
+            selection: ReadsSelection {
+                organism: ReadsOrganism::Human,
+                reference: None,
+                samples: found.samples,
+                sample_sheet: None,
+            },
+        })
+        .await
+        .unwrap();
+    let _: ReadsReferences = client
+        .call(Call::SetReadsReferenceFolder {
+            folder: Some(root.join("reference").to_str().unwrap().into()),
+        })
+        .await
+        .unwrap();
+    let plan: ReadsPlan = client
+        .call(Call::PlanReads {
+            project: project.clone(),
+            options: ReadsOptions::default(),
+        })
+        .await
+        .unwrap();
+
+    // Set up the files left by a stopped count. No counting tools are needed.
+    let folder = Path::new(&project);
+    let approved = json!({
+        "plan": plan,
+        "samples": [
+            { "name": "Lanes", "lanes": [] },
+            { "name": "Runs", "lanes": [] }
+        ],
+        "environment": root.join("tools")
+    });
+    fs::create_dir_all(folder.join(".sandhill/reads")).unwrap();
+    fs::write(
+        folder.join(".sandhill/reads/approved.json"),
+        approved.to_string(),
+    )
+    .unwrap();
+    let output = folder.join("results/reads");
+    let completed = output.join("Lanes");
+    let geo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/geo");
+    for name in ["filtered_feature_bc_matrix", "raw_feature_bc_matrix"] {
+        let matrix = completed.join(name);
+        fs::create_dir_all(&matrix).unwrap();
+        for (source, name) in [
+            ("GSE999880.mtx", "matrix.mtx"),
+            ("GSE999880.features.tsv", "features.tsv"),
+            ("GSE999880.barcodes.tsv", "barcodes.tsv"),
+        ] {
+            fs::copy(geo.join(source), matrix.join(name)).unwrap();
+        }
+    }
+    fs::write(completed.join("complete"), "4").unwrap();
+    fs::write(completed.join("hashes.tsv"), "").unwrap();
+    let metrics = ReadsQualitySample {
+        sample: "Lanes".into(),
+        paired: true,
+        reads: Some(12),
+        ..Default::default()
+    };
+    fs::write(
+        completed.join("metrics.json"),
+        serde_json::to_vec(&metrics).unwrap(),
+    )
+    .unwrap();
+    let finished_work = output.join("work/Lanes");
+    let unfinished = output.join("work/Runs");
+    for work in [&finished_work, &unfinished] {
+        fs::create_dir_all(work).unwrap();
+        fs::write(work.join("scratch"), b"partial").unwrap();
+    }
+
+    let shortcut = root.join("shortcut to cell counts");
+    symlink(folder, &shortcut).unwrap();
+    let project = shortcut.to_str().unwrap().to_owned();
+    let opened: ProjectInfo = client
+        .call(Call::OpenProject {
+            path: project.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(opened.trusted);
+    let state: ReadsRunState = client
+        .call(Call::ReadsState {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.completed_samples, 1);
+    let finished = state
+        .samples
+        .iter()
+        .find(|sample| sample.name == "Lanes")
+        .unwrap();
+    assert_eq!(finished.stage, ReadsSampleStage::Done);
+    assert_eq!(finished.reads, Some(12));
+    assert_eq!(state.temporary_bytes, 7);
+
+    let cleanup: ReadsCleanupPlan = client
+        .call(Call::PlanCleanReads {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    let [item] = cleanup.items.as_slice() else {
+        panic!("expected only the unfinished sample: {cleanup:?}");
+    };
+    assert_eq!(item.sample, "Runs");
+    assert_eq!(cleanup.bytes, 7);
+    let state: ReadsRunState = client
+        .call(Call::CleanReads {
+            project: project.clone(),
+            review: cleanup.review,
+        })
+        .await
+        .unwrap();
+    assert_eq!(state.completed_samples, 1);
+    assert_eq!(state.temporary_bytes, 0);
+    assert!(!unfinished.exists());
+    assert!(completed.join("complete").is_file());
+    assert!(finished_work.join("scratch").is_file());
+    symlink(&finished_work, &unfinished).unwrap();
+    let cleanup: ReadsCleanupPlan = client.call(Call::PlanCleanReads { project }).await.unwrap();
+    assert!(cleanup.items.is_empty());
     serving.abort();
     let _ = serving.await;
 }

@@ -256,6 +256,7 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
             "Finish counting at least one library before starting again."
         );
     }
+    let resolved_project = project.canonicalize()?;
     let result = create_prepared(analysis.kind, language, parent, &name, |data| {
         for input in &analysis.inputs {
             if copy_counted && generated_cell_input(input) {
@@ -284,7 +285,7 @@ pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> 
             let source = inside(project, &input.file)?
                 .canonicalize()
                 .with_context(|| format!("Find {} before starting again.", input.file))?;
-            let outside = !source.starts_with(project);
+            let outside = !source.starts_with(&resolved_project);
             if outside {
                 anyhow::ensure!(
                     input_link(project, input)?.is_some(),

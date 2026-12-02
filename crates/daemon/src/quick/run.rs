@@ -170,7 +170,10 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             }
             let annotation = annotation
                 .as_deref()
-                .map(|file| sc_path(sc_read_at(folder, &inside(folder, file)?)?))
+                .map(|file| {
+                    let root = folder.canonicalize()?;
+                    sc_path(sc_read_at(&root, &inside(&root, file)?)?)
+                })
                 .transpose()?;
             QuickRequest::LoadGeoCounts {
                 file: full(file)?,
@@ -735,8 +738,23 @@ fn sc_relative<'a>(root: &Path, file: &'a str) -> Result<&'a str> {
     if path.is_relative() {
         return Ok(file);
     }
-    path.strip_prefix(root)
-        .ok()
+    let relative = path.strip_prefix(root).ok().or_else(|| {
+        // Resolve the project prefix only. The rest can be a recorded input
+        // link or the name of an output that does not exist yet.
+        if path
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+        {
+            return None;
+        }
+        let root = root.canonicalize().ok()?;
+        let project = path
+            .ancestors()
+            .filter(|parent| parent.canonicalize().is_ok_and(|resolved| resolved == root))
+            .last()?;
+        path.strip_prefix(project).ok()
+    });
+    relative
         .and_then(Path::to_str)
         .with_context(|| format!("{file} isn't inside the analysis folder."))
 }

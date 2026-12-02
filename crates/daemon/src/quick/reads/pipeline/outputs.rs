@@ -143,7 +143,17 @@ pub(crate) fn work_folder_for(project: &Path, record: &Path) -> Result<PathBuf> 
 }
 
 pub(crate) fn inside(project: &Path, work_folder: &Path) -> bool {
-    work_folder == project.join(PIPELINE_FOLDER).join("work")
+    work_folder.ends_with(Path::new(PIPELINE_FOLDER).join("work"))
+        && work_folder
+            .parent()
+            .and_then(Path::parent)
+            .is_some_and(|root| same_project(root, project))
+}
+
+fn same_project(a: &Path, b: &Path) -> bool {
+    a == b
+        || a.canonicalize()
+            .is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
 }
 
 /// Makes the work folder's parent outside the analysis, with Sandhill's
@@ -160,7 +170,7 @@ pub(crate) fn prepare_work_folder(project: &Path, work_folder: &Path) -> Result<
     let marker = parent.join(MARKER);
     match fs::read_to_string(&marker) {
         Ok(text) => ensure!(
-            text == project.to_string_lossy(),
+            same_project(Path::new(&text), project),
             "{} belongs to another analysis.",
             parent.display()
         ),
@@ -354,7 +364,7 @@ pub(crate) fn delete_work_folder(project: &Path, plan: &PipelineDeletePlan) -> R
                 let parent = path.parent().context("The work folder has no parent.")?;
                 ensure!(
                     fs::read_to_string(parent.join(MARKER))
-                        .is_ok_and(|text| text == project.to_string_lossy()),
+                        .is_ok_and(|text| same_project(Path::new(&text), project)),
                     "{} doesn't carry Sandhill's marker for this analysis.",
                     parent.display()
                 );

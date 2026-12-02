@@ -102,7 +102,10 @@ pub(super) fn quality(project: &Path, name: &str) -> Result<ReadsQualitySample> 
 }
 
 pub(super) fn is_complete(project: &Path, name: &str) -> bool {
-    let at = path(project, name);
+    let Ok(project) = project.canonicalize() else {
+        return false;
+    };
+    let at = path(&project, name);
     at.canonicalize().is_ok_and(|resolved| resolved == at)
         && ["complete", "metrics.json", "hashes.tsv"]
             .iter()
