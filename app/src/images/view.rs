@@ -192,7 +192,7 @@ fn picture(wb: &Workbench, doc: &Doc) -> View {
                         .flex_1()
                         .min_w(px(0.0))
                         .child(canvas(wb, doc))
-                        .child(read_row(doc)),
+                        .child(read_row(wb, doc)),
                 )
                 .child(side(wb, doc)),
         )
@@ -280,6 +280,33 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
                 ),
         )
     });
+    // Cells: the outlines, Split's line or Draw's points, and what the
+    // tool is doing; dropped as another field shows.
+    let (lines_wb, lines_doc, marks_doc) = (wb.clone(), doc.clone(), doc.clone());
+    let lines = dynamic(move || super::cells::overlay(&lines_wb, &lines_doc));
+    let marks = dynamic(move || super::cells::marks(&marks_doc));
+    let (pending_wb, pending_doc) = (wb.clone(), doc.clone());
+    let pending = dynamic(move || super::cells::pending(&pending_wb, &pending_doc));
+    let reset_doc = doc.clone();
+    effect(move || {
+        let _ = reset_doc.source.get();
+        untracked(|| reset_doc.cells.reset());
+    });
+    for key in ["enter", "escape"] {
+        let (wb, doc) = (wb.clone(), doc.clone());
+        on_key_with(
+            key,
+            KeyOptions {
+                when: nsh_core::keymap::When::NotEditing,
+                ..Default::default()
+            },
+            move |_| match key {
+                "enter" => super::cells::finish(&wb, &doc),
+                _ => doc.cells.reset(),
+            },
+        );
+    }
+    let press_wb = wb.clone();
     let (layout_doc, move_doc, wheel_doc, pinch_doc) =
         (doc.clone(), doc.clone(), doc.clone(), doc.clone());
     let (grant_doc, drag_doc, press_doc, hand_doc) =
@@ -307,7 +334,10 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
         })
         // A click gives the view the keyboard (the arrow keys); a drag
         // with the hand moves the picture, claimed once the pointer moves.
-        .on_press(move || press_doc.root.focus())
+        .on_press(move || {
+            press_doc.root.focus();
+            super::cells::press(&press_wb, &press_doc);
+        })
         .on_mouse_move(move |e: &MouseEvent| {
             let Some(opened) = move_doc.opened.get_untracked() else {
                 return;
@@ -379,8 +409,11 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
             )));
         })
         .child(drawn)
+        .child(lines)
+        .child(marks)
         .child(scale)
         .child(failure)
+        .child(pending)
 }
 
 /// The source point at the canvas's middle.
@@ -509,9 +542,10 @@ pub fn values_here(
 /// The row under the picture: the pointer's place, each channel's raw
 /// value there (a channel switched off faint; a value on the top step in
 /// the warning colour), then the field's facts.
-fn read_row(doc: &Doc) -> View {
+fn read_row(wb: &Workbench, doc: &Doc) -> View {
     let p = palette();
     let doc = doc.clone();
+    let wb = wb.clone();
     view()
         .flex_row()
         .items_center()
@@ -572,6 +606,20 @@ fn read_row(doc: &Doc) -> View {
                 }
                 row = row.child(item);
             }
+            // The cell under the pointer, once cells were found.
+            if let Some(cell) = super::cells::cell_under(&wb, &doc) {
+                row = row.child(
+                    text(format!(
+                        "Cell {}",
+                        crate::quick::guided::count(u64::from(cell))
+                    ))
+                    .text_size(move || px(look::small()))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .flex_none()
+                    .test_id("image-cell-under"),
+                );
+            }
             row = row.child(view().flex_1()).child(
                 text(words::facts(
                     &opened.field,
@@ -630,7 +678,7 @@ pub(crate) fn tick_box(on: bool) -> View {
 }
 
 /// A section of the right side, a line under it.
-fn section() -> View {
+pub(super) fn section() -> View {
     view()
         .px(px(SIDE_PAD))
         .py(px(SIDE_PAD))
@@ -640,7 +688,7 @@ fn section() -> View {
 }
 
 /// A section's heading.
-fn heading(label: &str) -> Text {
+pub(super) fn heading(label: &str) -> Text {
     text(label.to_string())
         .text_size(move || px(look::label()))
         .font_weight(FontWeight::SEMIBOLD)
@@ -648,16 +696,18 @@ fn heading(label: &str) -> Text {
 }
 
 /// Small muted words.
-fn note(words: String) -> Text {
+pub(super) fn note(words: String) -> Text {
     text(words)
         .text_size(move || px(look::small()))
         .text_color(palette().muted)
 }
 
-/// The right side: Channels, Z for a stack, This field from Files.
+/// The right side: Channels, Cells once found, Z for a stack, This field
+/// from Files.
 fn side(wb: &Workbench, doc: &Doc) -> View {
     let p = palette();
-    let (z_doc, field_doc) = (doc.clone(), doc.clone());
+    let (z_doc, field_doc, cells_doc) = (doc.clone(), doc.clone(), doc.clone());
+    let cells_wb = wb.clone();
     view()
         .w(px(SIDE_W))
         .flex_none()
@@ -667,6 +717,9 @@ fn side(wb: &Workbench, doc: &Doc) -> View {
             scroll().flex_1().child(
                 view()
                     .child(channels(wb, doc))
+                    .child(dynamic(move || {
+                        super::cells::section(&cells_wb, &cells_doc)
+                    }))
                     .child(dynamic(move || z_section(&z_doc)))
                     .child(dynamic(move || this_field(&field_doc))),
             ),

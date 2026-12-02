@@ -194,6 +194,7 @@ fn contents(wb: &Workbench, doc: &Doc) -> View {
                 .on_press(move || series_menu(&wb, &doc)),
         )
     });
+    let (cells_wb, cells_doc) = (wb.clone(), doc.clone());
     let zoom_doc = doc.clone();
     let tools = move || {
         let (out_doc, fit_doc, pct_doc, one_doc, in_doc, hand_doc) = (
@@ -268,6 +269,7 @@ fn contents(wb: &Workbench, doc: &Doc) -> View {
         .child(place)
         .child(series)
         .child(view().flex_1())
+        .child(dynamic(move || super::cells::tools(&cells_wb, &cells_doc)))
         .child(when(move || ready.get(), tools))
 }
 

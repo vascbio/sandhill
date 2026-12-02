@@ -19,6 +19,7 @@
 //! asks the daemon again (questions 471 and 489).
 
 pub mod bar;
+pub mod cells;
 pub mod checks;
 pub mod files;
 pub mod geometry;
@@ -273,6 +274,8 @@ pub struct DocInner {
     pub record: Signal<Option<Rc<GuidedImaging>>>,
     pub strip: Signal<Option<Rc<Strip>>>,
     pub filter: Signal<Filter>,
+    /// Cells over the picture: shown, by what, the fixing tool.
+    pub cells: cells::CellsUi,
     /// The view's root, for the keyboard.
     pub root: ElementRef,
     /// Counts the opens: an older one's answer is dropped.
@@ -302,6 +305,7 @@ impl Doc {
                 record: signal_with(None, SignalEquals::Never),
                 strip: signal_with(None, SignalEquals::Never),
                 filter: signal(Filter::All),
+                cells: cells::CellsUi::new(),
                 root: element_ref(),
                 load: Cell::new(0),
             }))
