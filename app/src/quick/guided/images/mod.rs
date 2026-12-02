@@ -23,6 +23,7 @@
 //!   in the record, and its calls;
 //! - `areas`, `area_facts` and `areas_run`: phase 3's.
 
+pub(crate) mod addons_run;
 pub(crate) mod area_facts;
 pub(crate) mod areas;
 pub(crate) mod areas_run;
@@ -194,6 +195,14 @@ pub enum Detail {
     Autofluorescence,
 }
 
+/// An on-request add-on's card: its review once read, with the NVIDIA
+/// cards found (`nvidia` in the reply) beside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AddonCard {
+    pub addon: sandhill_proto::ImagingAddon,
+    pub review: Option<Result<(sandhill_proto::ImagingCellToolsReview, serde_json::Value), String>>,
+}
+
 /// One window's immunofluorescence Guide (`Guide::images`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ImagesGuide {
@@ -224,6 +233,10 @@ pub struct ImagesGuide {
     /// Bytes in the display copies, once asked.
     pub display_bytes: Option<u64>,
     pub delete_asked: bool,
+    /// An add-on's review card, NVIDIA or Bio-Formats (questions 546, 547).
+    pub addon: Option<AddonCard>,
+    /// The add-on whose job runs, for what follows it.
+    pub after_addon: Option<sandhill_proto::ImagingAddon>,
     /// Image quality's detail under its rows.
     pub detail: Option<Detail>,
     /// Leave Out a Field…, asked in its row: the field and the reason.

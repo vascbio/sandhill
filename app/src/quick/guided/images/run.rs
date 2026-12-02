@@ -423,7 +423,9 @@ impl Workbench {
                     .images
                     .with_untracked(|g| g.cells.after_tools.is_some());
                 let analysis = self.guided_analysis().is_some_and(|a| super::is_images(&a));
-                if add_on {
+                if self.images_after_addon(ok) {
+                    // The NVIDIA card: nothing to read again.
+                } else if add_on {
                     self.images_cells_after_tools(ok);
                 } else if ok && analysis {
                     self.images_read();

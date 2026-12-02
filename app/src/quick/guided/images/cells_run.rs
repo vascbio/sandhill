@@ -33,7 +33,7 @@ fn found_key(analysis: &GuidedAnalysis) -> u64 {
 }
 
 impl Workbench {
-    fn cells_update(&self, f: impl FnOnce(&mut CellsGuide)) {
+    pub(super) fn cells_update(&self, f: impl FnOnce(&mut CellsGuide)) {
         self.guide.images.update(|g| f(&mut g.cells));
     }
 

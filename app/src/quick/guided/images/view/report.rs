@@ -24,7 +24,7 @@ const MAKES: &[(&str, &[(&str, &str)])] = &[(
     &[
         (
             "Quarto report",
-            "Keep the analysis, figures and methods in one editable document.",
+            "Keep the analysis, figures and methods in one editable document, with areas, vessels, regions and the corrections when they were measured.",
         ),
         (
             "Methods",
@@ -36,6 +36,34 @@ const MAKES: &[(&str, &[(&str, &str)])] = &[(
         ),
     ],
 )];
+
+/// Every finished step's methods, in order, as the report writes them:
+/// with phase 3 the corrections, tissue, areas, vessels, regions and the
+/// gain caution too.
+pub fn methods_text(analysis: &sandhill_proto::GuidedAnalysis) -> String {
+    analysis
+        .steps
+        .iter()
+        .filter(|s| crate::quick::guided::finished(s.status))
+        .filter_map(|s| s.methods.as_deref().map(str::trim))
+        .filter(|m| !m.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// "Methods, as the report writes them" (`r-page`).
+fn methods_box(page: &Page) -> Option<View> {
+    let text = methods_text(page.analysis);
+    (!text.is_empty()).then(|| {
+        table_box()
+            .p(px(look::GAP_8))
+            .gap(px(look::GAP_4))
+            .max_w(px(WIDE))
+            .test_id("report-methods")
+            .child(bold("Methods, as the report writes them".to_string()))
+            .child(muted(text))
+    })
+}
 
 fn ready(page: &Page) -> bool {
     !facts::compare(page.analysis).tests.is_empty()
@@ -115,6 +143,9 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
             body = body
                 .child(t(format!("Wrote {}.", file_name(&file))))
                 .child(buttons);
+            if let Some(methods) = methods_box(page) {
+                body = body.child(methods);
+            }
             for b in &report.bleed_through {
                 body = body.child(mark_line(
                     Mark::Warn,
