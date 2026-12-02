@@ -12,10 +12,13 @@ designing them in full; and the plan comes first (question 457).
 **Status: approved for building (Juanjose, 2026-12-01, question 479:
 "approve, draw first"); phase 1's screens drawn and approved (Juanjose,
 2026-12-01, questions 480 to 494); phase 2's screens drawn and approved
-(Juanjose, 2026-12-01, questions 501 to 517).** Phase 1 is built from its
-drawings (`docs/design/ui/immunofluorescence/screens-page.html`) and
-phase 2 from its own (`docs/design/ui/immunofluorescence/phase2-screens-page.html`),
-and he may still change any part of the plan.
+(Juanjose, 2026-12-01, questions 501 to 517); phase 3's screens drawn and
+approved (Juanjose, 2026-12-02, questions 532 to 548).** Phase 1 is built
+from its drawings (`docs/design/ui/immunofluorescence/screens-page.html`),
+phase 2 from its own (`docs/design/ui/immunofluorescence/phase2-screens-page.html`)
+and phase 3 from
+`docs/design/ui/immunofluorescence/phase3-screens-page.html`, and he may
+still change any part of the plan.
 
 Juanjose answered all 15 questions on 2026-12-01 (questions 464 to 478 on
 his page), each with the recommended choice. So every recommendation in
@@ -27,7 +30,12 @@ Phase 2's drawings followed, and he answered their 17 questions the same
 day (questions 501 to 517), again each with the recommended choice; they
 are listed at the end too. One of them changes earlier answers: question
 507 brings Merge, Split and Draw into Sandhill, where questions 470 and
-474 had sent drawing a missed cell to QuPath.
+474 had sent drawing a missed cell to QuPath. Phase 3's drawings came
+next, and he answered their 17 questions on 2026-12-02 (questions 532 to
+548), each with the recommended choice; they are listed at the end. One
+changes a settled line: question 548 has a gain that follows the groups
+mark positive cells, areas and vessels too, where phases 1 and 2 said
+counts and areas "are still fair".
 
 **Read** marks what was read in Sandhill's code or on the web on 2026-12-01
 (section 16). Sizes and times not marked read are **estimates** until
@@ -368,7 +376,9 @@ only read the originals.
 
 All are on conda-forge for Apple silicon and x86-64 Linux (**read**).
 Sandhill's own small layer puts what each reader gives into one form.
-Olympus `.vsi` slide-scanner files wait for the slides (section 12).
+Olympus `.vsi` slide-scanner files waited for the slides (section 12);
+since question 547 (2026-12-02), fluorescence `.vsi` files are read through
+Bio-Formats in phase 3, on request, and brightfield `.vsi` waits.
 Pictures saved for display (JPEG, PNG, 8-bit colour TIFF) are set aside
 when the microscope's own file is there, and read for counts and areas
 only, with a warning, when they are the only copy (section 7; Juanjose's
@@ -569,7 +579,10 @@ holes, folds and excluded regions taken out; the whole field for a culture
 that covers it) and the **positive area** (pixels above the channel's
 threshold after 1 µm of smoothing, with specks under 5 µm² removed). The
 fraction is one divided by the other. The threshold is set as for cells,
-once for the experiment.
+once for the experiment, but it is a line of its own for each marker, set
+on pixels rather than the cell line, from the control first (question
+537). On the image view a positive area shows as its edge in the marker's
+colour, never a tint (question 538).
 
 ### Vessels, the worked example (CD31 with αSMA)
 
@@ -577,7 +590,11 @@ once for the experiment.
 - **Vessels:** each separate CD31-positive piece, after closing gaps under
   1 µm and filling small holes, is one vessel profile; pieces under 20 µm²
   are dropped. A vessel cut twice counts twice, as "microvessel density" in
-  papers counts profiles. **Density:** vessels per mm² of tissue.
+  papers counts profiles. **Density:** vessels per mm² of tissue. At a
+  field's edge, a counting frame decides (question 539): pieces touching
+  the top and left edges count, those touching the bottom and right edges
+  are left out and their number is shown. A whole section has no field
+  edges, so it doesn't apply there.
 - **Sizes:** each vessel's area (µm²), the diameter of a circle of that
   area, its longest width, and its lumen when one is visible; shown per
   group, with each sample's median as a dot.
@@ -634,7 +651,11 @@ gets a warning (**proposal**).
   experiment as a block, then Dunnett's test (question 515);
 - brightness measures, when the microscope settings followed the groups,
   are offered unticked with the reason; Test Anyway… keeps the choice, and
-  its result carries the warning (question 516). A bleed-through warning
+  its result carries the warning (question 516). The same marker's positive
+  cells, positive area and vessels are still tested, but carry the warning
+  too, since a higher gain lifts more cells and pixels over the same line
+  (question 548, 2026-12-02; this replaces phases 1 and 2's line that
+  counts and areas "are still fair"). A bleed-through warning
   is carried beside that pair's results here, in Positive cells and in the
   report (question 510).
 
@@ -667,7 +688,7 @@ data in phase 1.
 | Background | each field's background level per channel | above twice the experiment's median, or groups differing by more than half | Says intensities may differ for that reason; shows the values per group |
 | Bleed-through | with single-stained controls: the share of a dye's light seen in the other channels; without: cells whose brightness in two channels rises and falls together everywhere | above 5%; or a correlation above 0.8 | Says which pair; without controls it says the controls would settle it (correction: phase 3). Not in phase 1: without controls it needs cells, so it runs in Check the cells, phase 2 (Juanjose's choice, question 493); with controls, phase 3 |
 | Autofluorescence | objects bright in every marker channel at once, and in an unstained channel when one was imaged (red blood cells, lipofuscin, elastin) | at least 1% of a sample's objects | Leave Out Objects Bright in Every Channel, a switch, off at first and suggested above the mark, as single-cell's Remove red blood cells is; the step shows examples first, since a cell can truly carry every marker. Flagged with examples from phase 1, and the switch is set there too; it acts once cells are found, in phase 2 (Juanjose's choice, question 494) |
-| Same settings across groups | per channel: objective, pixel size, bit depth, binning, exposure, laser power, gain, offset, pinhole, averaging, z-step, from the files | any difference | Lists them; a difference that follows the groups is a strong warning ("Every treated field used 200 ms for CD31 and every control 100 ms; their brightness can't be compared"), and intensity comparisons carry it in the report. Plain TIFFs without settings ask for a tick: "I used the same settings for every field" |
+| Same settings across groups | per channel: objective, pixel size, bit depth, binning, exposure, laser power, gain, offset, pinhole, averaging, z-step, from the files | any difference | Lists them; a difference that follows the groups is a strong warning ("Every treated field used 200 ms for CD31 and every control 100 ms; their brightness can't be compared, and the same line is a lower bar at the longer exposure"), and that marker's brightness, positive cells, positive area and vessels carry it in Compare groups and the report (question 548, which replaced "counts and areas are still fair"). Plain TIFFs without settings ask for a tick: "I used the same settings for every field" |
 | Channel order | channel names and wavelengths per file | any mismatch | Asks which channel is which, file by file |
 | Balance | fields and cells per sample | one sample with under a third of the median | A note; the per-sample pooling (section 6) weighs it fairly |
 
@@ -736,7 +757,11 @@ pyramid of tiles. The app fetches the visible tiles at the zoom shown,
 through the page server as small whole files, and mixes the channels and
 their brightness itself, so a brightness change redraws at once. The
 microscope file never travels to the Mac. The same view serves H&E slides
-later (section 12; Juanjose's choice, question 471).
+later (section 12; Juanjose's choice, question 471). For a large image,
+display copies are made only for the channels in use, the others when they
+are turned on (question 544); a big file that isn't tiled asks first,
+showing the display pyramid's estimated size and time, and the real ones
+are recorded (question 545).
 
 ## 9. Where it runs, and how big the images are
 
@@ -889,11 +914,15 @@ draw regions, count cells and score DAB. Sandhill works beside it
   with their class and measurements) and its measurement tables (one TSV or
   CSV per project, a row per cell, joined to the outlines by Object ID).
   Sandhill adds the samples and groups, the sample as the unit, the tests,
-  the figures and the report.
+  the figures and the report. QuPath's objects are measured again with
+  Sandhill's own lines; QuPath's values and classes are kept as extra
+  columns, with a warning when the two disagree by more than 5% (question
+  542).
 - **To QuPath:** Sandhill's cells and excluded regions as GeoJSON, which
   QuPath takes by drag and drop, so missing cells can be drawn there and
   brought back by those who work in QuPath. Since question 507 they can
-  also be drawn in Sandhill.
+  also be drawn in Sandhill. Changes made in QuPath come back as fixes
+  whose source is "in QuPath", each one undoable (question 543).
 - **Not read:** `data.qpdata`, which is Java object serialisation, readable
   only by QuPath's own code.
 - **The format** has no formal specification; QuPath 0.7.0's source is the
@@ -1598,7 +1627,10 @@ recommended answer, and the drawings approved as drawn:
   experiment as a block, then Dunnett's test (Q515).
 - **Brightness measures, when the microscope settings followed the
   groups,** are offered unticked with the reason; Test Anyway… keeps the
-  choice, and its result carries the warning (Q516).
+  choice, and its result carries the warning (Q516). Changed by question
+  548 (2026-12-02): that marker's positive cells, positive area and
+  vessels carry the warning too; counts and areas are no longer called
+  "still fair".
 - **The pictures for the paper start from the field closest to each
   group's median** of the first measure; choosing by hand is one click away
   and recorded as by eye (Q517).
@@ -1644,7 +1676,8 @@ The background uses sections 5 and 7's proposed physical distances and
 areas. The small-hole floor for vessel lumens is 5 µm². Coverage uses the
 external ring inside the kept tissue, with the vessel and its lumen
 excluded. Each included region is measured independently and whole
-fields are pooled for sample comparisons. The tissue default uses the
+fields are pooled for sample comparisons (question 541 changes this:
+regions are compared within the same samples, paired). The tissue default uses the
 nuclei and active channels; a culture that covers the field can use the
 whole field. Flat-field correction and single-stain unmixing are separate
 choices, off at first. The quality check records the leakage before any
@@ -1660,3 +1693,67 @@ profile's conda archives total about 4.04 GB and contain 10.29 GB of files.
 The Linux install times in the reviews are estimates. The archive sizes
 come from the pinned package records and each archive's file inventory.
 The public image and QuPath hand gates remain in section 13.
+
+## Juanjose's answers on the phase 3 screens (2026-12-02)
+
+Questions 532 to 548, on
+`docs/design/ui/immunofluorescence/phase3-screens-page.html`; every
+recommended answer, and the drawings approved as drawn:
+- **Channels' Measure menu has ticks:** positive cells (whole cell or
+  nucleus), positive area and vessels, with the coverage marker under
+  Vessels; Channels keeps one column, as phase 2 built it (Q532).
+- **Vessel and coverage markers are guessed from the marker's name:**
+  CD31, CD34, vWF, podocalyxin and lectin start at Vessels; αSMA, desmin,
+  NG2 and PDGFRβ as the coverage marker; each is marked Guess until
+  changed or continued, as question 502 did for nuclear markers (Q533).
+- **Correct All Fields the Same Way changes brightness, areas and
+  vessels;** the cells and their fixes stay. Positive cells and the steps
+  after it go out of date. Find Again… stays for a field whose dim corner
+  lost nuclei. The built uneven-light row ("Correction comes with Positive
+  areas") becomes the Correct… row (Q534).
+- **The flat-field is estimated from the experiment's own fields,** with
+  the lab's own pictures of a fluorescent slide offered under Change….
+  BaSiCPy stays ruled out (Q535).
+- **Bleed-through correction is offered but off at first:** the measured
+  share is shown on the single-stained control, and the correction is
+  suggested when it is above 5%. Single-stained controls get a role of
+  their own in Your samples, with the channel they stain (Q536).
+- **Each marker's area line is its own,** set on pixels rather than the
+  cell line, from the control first; every marker used for vessels or
+  coverage gets one, even when its Positive area isn't ticked (Q537).
+- **A positive area shows on the image view as its edge** in the marker's
+  colour, with no tint over the stain (Q538).
+- **Vessels at a field's edge follow a counting frame:** pieces touching
+  the top and left edges count; those touching the bottom and right edges
+  are left out, and their number is shown (Q539).
+- **Regions are named in Image quality,** before anything is measured:
+  drawn in Sandhill (freehand, polygon or a square of exact size) or
+  brought from QuPath. Every measure is given per region and for the whole
+  tissue, and regions stay apart from excluded regions (Q540).
+- **Regions are compared within the same samples, paired by sample;**
+  groups are compared within a region only when every group has it (only
+  tumour samples have a Tumour region, for example), and otherwise on the
+  whole tissue (Q541).
+- **QuPath's objects are measured again** with Sandhill's own lines;
+  QuPath's values and classes are kept as extra columns, with a warning
+  when the two disagree by more than 5% (Q542).
+- **Changes made in QuPath come back as fixes** whose source is "in
+  QuPath", each one undoable (Q543).
+- **A large image gets display copies only for the channels in use;** the
+  others are made when they are turned on (Q544).
+- **A big file that isn't tiled asks first,** showing the display
+  pyramid's estimated size and time; the real ones are recorded (Q545).
+- **An NVIDIA card is offered in Find the cells,** on a server with a
+  card, with its review, and listed in Settings (Q546).
+- **Olympus `.vsi` through Bio-Formats:** fluorescence `.vsi` now, in
+  phase 3; brightfield `.vsi` later (Q547).
+- **A gain that follows the groups marks counts and areas too:** that
+  marker's positive cells, positive area and vessels all carry the warning
+  in Compare groups and the report, and are still tested (Q548). This
+  replaces phases 1 and 2's line that counts and areas "are still fair",
+  which passed the phase 2 hand check. It was changed on 2026-12-02 in
+  section 6 (the bullet on brightness measures), section 7 (the Same
+  settings across groups row), the phase 2 answers above (Q516), the
+  Image quality rows drawn on `phase2-screens-page.html` and
+  `screens-page.html` (each with a note under its answers); the app's
+  wording follows with the phase 3 screens.

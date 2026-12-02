@@ -605,6 +605,7 @@
   <gx-question tag="Q494" title="Autofluorescence: is the switch set in phase 1?">
     <p>Leave Out Objects Bright in Every Channel acts on cells, which phase 2 finds.</p>
     <p class="answered"><b>Answered 2026-12-01:</b> Set now: flagged with examples in phase 1, the switch acting once cells are found.</p>
+    <p class="answered"><b>Changed 2026-12-02 by question 548 (phase 3):</b> the Same settings row drawn here no longer says “counts and areas are still fair”. When a marker’s gain or exposure follows the groups, its positive cells, positive area and vessels carry the warning in Compare groups and the report, as its brightness does.</p>
     <gx-choice value="set now" recommended>Flag and show examples now; the switch is set now and acts once cells are found<small>As drawn.</small></gx-choice>
     <gx-choice value="switch later">Flag and show examples now; the switch comes with Find the cells</gx-choice>
   </gx-question>
@@ -1085,7 +1086,7 @@ function samplesPage() {
 
 /* ---------- 4 Image quality ---------- */
 var Q = [
-  ['warn', 'Same settings across groups', 'Every tumour field used 700 V detector gain for CD31 and every normal field 640 V: their CD31 brightness can’t be compared. Counts and areas are still fair; the report says this beside every CD31 brightness.', RB('Show the Settings')],
+  ['warn', 'Same settings across groups', 'Every tumour field used 700 V detector gain for CD31 and every normal field 640 V: their CD31 brightness can’t be compared, and the same line is a lower bar at the higher gain: CD31+ cells, area and vessels carry the warning. The report says this beside every CD31 brightness.', RB('Show the Settings')],
   ['warn', 'Saturated pixels', 'CD31 in 3 fields of P04_T: 0.3 to 0.6% of the tissue’s pixels sit on the top step (4,095). CD31 brightness is underestimated there; positive counts are usually still fair.', RB('Show') + RB('Leave Out a Field…')],
   ['warn', 'Out of focus', 'P05_T field 4 is blurred: its blur score is well below the other 75 fields’.', RB('Show Beside the Sharpest') + RB('Leave Out a Field…')],
   ['warn', 'Uneven illumination', 'P06_N field 2: a corner is at 64% of the middle’s brightness. Correcting every field the same way comes with Positive areas; until then, keep it or leave it out.', RB('Show') + RB('Leave Out a Field…')],
@@ -1119,7 +1120,7 @@ function settingsByGroup() {
     ['CD31 detector gain', '640 V', '700 V', 'warn'], ['αSMA detector gain', '680 V', '680 V', ''], ['Pinhole', '1.00 AU', '1.00 AU', ''], ['Pixel time', '0.85 µs', '0.85 µs', ''], ['Averaging', '2 lines', '2 lines', ''], ['Z-step', '1.0 µm', '1.0 µm', '']];
   var body = R.map(function (r) { return '<tr><td class="mu">' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td><td>' + (r[3] ? mk('warn') : mk('ok')) + '</td></tr>'; }).join('');
   return '<div class="gin"><div class="b">The microscope’s settings by group, from the files</div>' +
-    chk('warn', 'Every tumour field used 700 V detector gain for CD31 and every normal field 640 V: their CD31 brightness can’t be compared. Counts and areas are still fair.', 'w') +
+    chk('warn', 'Every tumour field used 700 V detector gain for CD31 and every normal field 640 V: their CD31 brightness can’t be compared, and the same line is a lower bar at the higher gain: CD31+ cells, area and vessels carry the warning.', 'w') +
     '<div class="tbl" style="width:max-content"><table><thead><tr><th>Setting</th><th>Normal (38 fields)</th><th>Tumour (38 fields)</th><th></th></tr></thead><tbody>' + body + '</tbody></table></div>' +
     '<span class="mu" style="max-width:560px">The difference follows the groups, so it can’t be told apart from a real change. Every CD31 brightness in the report carries this line; a new set of pictures with one gain would settle it.</span></div>';
 }

@@ -776,6 +776,7 @@
   <gx-question tag="Q516" title="Compare groups: brightness when the microscope settings followed the groups?">
     <p>Recommended: A. A p-value for a difference the gain could cause looks like a finding even with a warning beside it. Test Anyway… keeps the choice, and its result carries the warning.</p>
     <p class="answered"><b>Answered 2026-12-01:</b> A. Offered unticked with the reason; Test Anyway… carries the warning.</p>
+    <p class="answered"><b>Changed 2026-12-02 by question 548 (phase 3):</b> when a marker’s gain or exposure follows the groups, its positive cells, positive area and vessels carry the warning in Compare groups and the report too, as well as its brightness being held back. The Image quality row drawn above no longer says “counts and areas are still fair”.</p>
     <gx-choice value="unticked" recommended>A. Offered unticked with the reason; Test Anyway… carries the warning</gx-choice>
     <gx-choice value="tested">B. Ticked and tested, with the warning beside it</gx-choice>
   </gx-question>
@@ -1752,7 +1753,7 @@ function autoCells() {
 /* Image quality, as it reads in phase 2 */
 function qualityP2() {
   return '<div class="gin">' + title('Image quality') + qRows([
-    ['warn', 'Same settings across groups', 'Every tumour field used 700 V detector gain for CD31 and every normal field 640 V: their CD31 brightness can’t be compared. Counts and areas are still fair.', RB('Show the Settings')],
+    ['warn', 'Same settings across groups', 'Every tumour field used 700 V detector gain for CD31 and every normal field 640 V: their CD31 brightness can’t be compared, and the same line is a lower bar at the higher gain: CD31+ cells, area and vessels carry the warning.', RB('Show the Settings')],
     ['note', 'Autofluorescence', 'In P02_T, 2.4% of the objects shine in every channel at once: likely red blood cells. Left out: 312 objects in 6 samples, now that cells are found.', '<span class="stt">' + tog(true) + '</span>' + RB('Show Examples')],
     ['ok', 'Bleed-through', 'Checked in Check the cells: no pair of channels rises and falls together in every sample.', RB('Show in Check the Cells')]
   ]) + '</div>';
