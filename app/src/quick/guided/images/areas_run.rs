@@ -1033,7 +1033,10 @@ fn drafts_of(a: &AreasGuide) -> Vec<CellThreshold> {
 }
 
 /// The field a QuPath file's name matches: its name without the
-/// extension, or one that starts with the field's name.
+/// extension, or one that starts with the field's name. A field from a
+/// file of several pictures is named "file · series", and QuPath names
+/// the same picture "file.ome.tif - series": the file part matches, and the
+/// series chooses between one file's fields.
 pub fn match_field(path: &str, fields: &[(String, String)]) -> Option<String> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let stem = name
@@ -1049,15 +1052,37 @@ pub fn match_field(path: &str, fields: &[(String, String)]) -> Option<String> {
             .unwrap_or(s)
             .to_ascii_lowercase()
     };
+    let file = |n: &str| plain(n.split(" · ").next().unwrap_or(n));
+    let series = |n: &str| n.split_once(" · ").map(|(_, s)| s.to_ascii_lowercase());
+    let (stem_file, stem_series) = match stem.split_once(" - ") {
+        Some((f, s)) => (plain(f), Some(s.to_string())),
+        None => (plain(&stem), None),
+    };
+    if let Some((id, _)) = fields.iter().find(|(_, n)| plain(n) == stem) {
+        return Some(id.clone());
+    }
+    let same_file: Vec<_> = fields
+        .iter()
+        .filter(|(_, n)| file(n) == stem_file)
+        .collect();
+    match same_file.as_slice() {
+        [(id, _)] => return Some(id.clone()),
+        [] => {}
+        several => {
+            let by_series: Vec<_> = several
+                .iter()
+                .filter(|(_, n)| series(n).is_some() && series(n) == stem_series)
+                .collect();
+            if let [(id, _)] = by_series.as_slice() {
+                return Some(id.clone());
+            }
+            return None;
+        }
+    }
     fields
         .iter()
-        .find(|(_, n)| plain(n) == stem)
-        .or_else(|| {
-            fields
-                .iter()
-                .filter(|(_, n)| !plain(n).is_empty() && stem.starts_with(&plain(n)))
-                .max_by_key(|(_, n)| plain(n).len())
-        })
+        .filter(|(_, n)| !file(n).is_empty() && stem.starts_with(&file(n)))
+        .max_by_key(|(_, n)| file(n).len())
         .map(|(id, _)| id.clone())
 }
 
@@ -1080,6 +1105,26 @@ mod tests {
             Some("f2")
         );
         assert_eq!(match_field("/x/B.geojson", &fields), None);
+        // A file's pictures are named "file · series".
+        let fields = vec![
+            ("f1".to_string(), "P01_T_field01 · Image0".to_string()),
+            ("f2".to_string(), "P01_T_field02 · Image0".to_string()),
+            ("f3".to_string(), "Slide · Scene 1".to_string()),
+            ("f4".to_string(), "Slide · Scene 2".to_string()),
+        ];
+        assert_eq!(
+            match_field("/x/P01_T_field01.geojson", &fields).as_deref(),
+            Some("f1")
+        );
+        assert_eq!(
+            match_field("/x/P01_T_field02.ome.tif - Image0.geojson", &fields).as_deref(),
+            Some("f2")
+        );
+        assert_eq!(
+            match_field("/x/Slide.czi - Scene 2.geojson", &fields).as_deref(),
+            Some("f4")
+        );
+        assert_eq!(match_field("/x/Slide.geojson", &fields), None);
     }
 
     #[test]
