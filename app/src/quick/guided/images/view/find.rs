@@ -1025,7 +1025,7 @@ fn nucleus_sizes(found: &sandhill_proto::ImageFoundCells) -> View {
                 .child(
                     row()
                         .justify_between()
-                        .child(line(format!("{} nuclei", count(max)), p.muted))
+                        .child(line("Nuclei", p.muted))
                         .child(line(
                             format!(
                                 "smallest kept {} µm²",

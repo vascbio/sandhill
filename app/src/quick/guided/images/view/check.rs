@@ -609,6 +609,9 @@ pub fn dependents(fixes: &[serde_json::Value], index: usize) -> usize {
     n
 }
 
+/// A listed fix: its field, and its place among that field's fixes.
+type FixAt = (String, usize);
+
 /// Every fix, newest first: the field, what was done, when, and Undo…
 /// asked in its row; then the fixes undone.
 fn fix_list(page: &Page, a: &Actions, check: &CheckFacts) -> View {
@@ -623,7 +626,7 @@ fn fix_list(page: &Page, a: &Actions, check: &CheckFacts) -> View {
             .unwrap_or_default()
     };
     // (time, words, the fix's field and place among its field's fixes)
-    let mut rows: Vec<(i64, String, Option<(String, usize)>)> = Vec::new();
+    let mut rows: Vec<(i64, String, Option<FixAt>)> = Vec::new();
     for (field, fixes) in &check.corrections {
         let place = words::field_place(page.imaging, field);
         for (i, fix) in fixes.iter().enumerate() {
