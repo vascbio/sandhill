@@ -24,18 +24,20 @@ use serde_json::{Value, json};
 
 use super::reads::tools::IMAGING;
 
+pub(crate) use addons::graphics_review;
 pub(in crate::quick) use addons::probe_cuda;
 pub(crate) use analysis::{
     change_folder, create, save_channels, save_endings, save_images, save_quality, save_samples,
     set_exclusion,
 };
 pub(crate) use cells::{
-    OutlineRequest, cell_details, comparison_plan, confirm, edit, found_cells, outlines, progress,
-    read_sample_shares, refresh_patches, save_thresholds, set_markers, thresholds, undo,
+    OutlineRequest, apply_qupath, cell_details, comparison_plan, confirm, edit, found_cells,
+    outlines, progress, read_sample_shares, refresh_patches, save_thresholds, set_markers,
+    thresholds, undo,
 };
 pub(crate) use environment::Tools;
 pub(crate) use files::{find, sample_sheet};
-pub(crate) use view::{TileRequest, delete_storage, open, pixel, storage, tile};
+pub(crate) use view::{TileRequest, delete_storage, display_request, open, pixel, storage, tile};
 
 const PYTHON: &str = concat!(
     include_str!("../../../assets/quick/images/readers.py"),

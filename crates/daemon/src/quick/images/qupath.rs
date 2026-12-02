@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
-use sandhill_proto::{GuidedAnalysis, ImageRegion};
+use sandhill_proto::{GuidedAnalysis, ImageQuPathExport, ImageRegion};
 use serde_json::{Value, json};
-use tempfile::TempDir;
+use std::collections::BTreeMap;
 
 use super::{analysis, areas, cells, run};
 use crate::quick::guided::{file_sha256, record_lock};
@@ -20,11 +20,82 @@ fn input(path: &Path, limit: u64) -> Result<PathBuf> {
     Ok(path)
 }
 
+const QUALITY: usize = 3;
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct RegionFix {
+    id: uuid::Uuid,
+    source: String,
+    #[serde(default)]
+    revision: u64,
+    #[serde(default)]
+    at_ms: i64,
+    before: Option<ImageRegion>,
+    after: ImageRegion,
+}
+
+fn region_uuid(identity: &str, field: &str, id: &str) -> String {
+    if uuid::Uuid::parse_str(id).is_ok() {
+        return id.into();
+    }
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("{identity}:{field}:{id}"));
+    uuid::Builder::from_custom_bytes(std::array::from_fn(|i| digest[i]))
+        .into_uuid()
+        .to_string()
+}
+
+fn region_fixes(guide: &GuidedAnalysis) -> Result<Vec<RegionFix>> {
+    let saved = &guide.steps[QUALITY].facts["qupath_region_fixes"];
+    Ok(if saved.is_null() {
+        Vec::new()
+    } else {
+        serde_json::from_value(saved.clone())?
+    })
+}
+
+pub(crate) fn undo_region(project: &Path, expected: u64, id: uuid::Uuid) -> Result<GuidedAnalysis> {
+    let _worker = analysis::worker_lock(project)?;
+    let mut guide = analysis::read(project)?;
+    analysis::revision(&guide, expected)?;
+    let mut fixes = region_fixes(&guide)?;
+    let index = fixes
+        .iter()
+        .position(|fix| fix.id == id)
+        .context("Choose a saved QuPath region fix.")?;
+    let fix = fixes.remove(index);
+    ensure!(
+        fixes[index..]
+            .iter()
+            .all(|later| later.after.id != fix.after.id),
+        "Undo the newer fix for this region first."
+    );
+    let mut regions = areas::regions(&guide)?;
+    let current = regions
+        .iter_mut()
+        .find(|r| **r == fix.after)
+        .context("This region has changed since the QuPath fix.")?;
+    if let Some(before) = fix.before {
+        *current = before;
+    } else {
+        regions.retain(|r| r.id != fix.after.id);
+    }
+    guide.steps[QUALITY].facts["qupath_region_fixes"] = json!(fixes);
+    guide.steps[QUALITY].facts["regions"] = json!(regions);
+    guide.steps[areas::STEP].facts["regions"] = json!(regions);
+    cells::invalidate(&mut guide, 6);
+    let _guard = record_lock(project)?;
+    analysis::revision(&analysis::read(project)?, expected)?;
+    analysis::advance(project, guide)?;
+    analysis::read(project)
+}
+
 pub(crate) struct Import<'a> {
     pub(crate) field: &'a str,
     pub(crate) geojson: &'a Path,
     pub(crate) measurements: Option<&'a Path>,
     pub(crate) exclude: bool,
+    pub(crate) class_regions: BTreeMap<String, String>,
 }
 
 pub(crate) fn import(
@@ -32,56 +103,125 @@ pub(crate) fn import(
     project: &Path,
     expected: u64,
     request: Import<'_>,
+    preview: bool,
 ) -> Result<Value> {
-    let _worker = analysis::worker_lock(project)?;
+    let _worker = (!preview)
+        .then(|| analysis::worker_lock(project))
+        .transpose()?;
     let mut guide = analysis::read(project)?;
     analysis::revision(&guide, expected)?;
-    let field = areas::field(analysis::imaging(&guide), request.field)?;
+    let field = if request.field.is_empty() {
+        let name = request
+            .geojson
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .context("The QuPath file needs a name.")?;
+        let candidates: Vec<_> = analysis::imaging(&guide)
+            .fields
+            .iter()
+            .filter(|f| {
+                f.name.eq_ignore_ascii_case(name)
+                    || f.planes.iter().any(|plane| {
+                        let path = Path::new(&plane.file);
+                        path.file_stem()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|s| s.eq_ignore_ascii_case(name))
+                            || path
+                                .file_name()
+                                .and_then(|s| s.to_str())
+                                .is_some_and(|s| s.eq_ignore_ascii_case(name))
+                    })
+            })
+            .collect();
+        ensure!(
+            candidates.len() == 1,
+            "Choose which field matches this QuPath image name."
+        );
+        candidates[0]
+    } else {
+        areas::field(analysis::imaging(&guide), request.field)?
+    };
+    let field_id = field.id.clone();
     let geojson = input(request.geojson, 256 * 1024 * 1024)?;
     let table = request
         .measurements
         .map(|p| input(p, 256 * 1024 * 1024))
         .transpose()?;
-    let provenance = json!({
-        "geometry_sha256":file_sha256(&geojson)?, "measurements_sha256":table.as_deref().map(file_sha256).transpose()?
-    });
-    let output = cells::bundle(project, "qupath", "import-")?;
+    let output = (!preview)
+        .then(|| cells::bundle(project, "qupath", "import-"))
+        .transpose()?;
     let response: Value = run(
         record,
         project,
         &json!({
-            "task":"qupath_import","field":request.field,"name":field.name,"width":field.width,
-            "height":field.height,"geojson":geojson,"measurements":table,"exclude":request.exclude,"output":output.path()
+            "task":"qupath_import","field":field_id,"name":field.name,"width":field.width,
+            "height":field.height,"geojson":geojson,"measurements":table,"exclude":request.exclude,"class_regions":request.class_regions,"output":output.as_ref().map(|dir| dir.path())
         }),
     )?;
+    if preview {
+        return Ok(json!({"field":field_id,"regions":response["regions"],
+            "cells":response["cells"],"joined":response["joined"],"classes":response["classes"]}));
+    }
+    let output = output.context("Missing QuPath import folder.")?;
+    let provenance = json!({
+        "geometry_sha256":file_sha256(&geojson)?, "measurements_sha256":table.as_deref().map(file_sha256).transpose()?
+    });
     let new: Vec<ImageRegion> = serde_json::from_value(response["regions"].clone())?;
     let mut regions = areas::regions(&guide)?;
-    regions.retain(|r| r.field != request.field || !new.iter().any(|n| n.id == r.id));
-    regions.extend(new);
+    let mut fixes = region_fixes(&guide)?;
+    let identity = &field.planes[0].sha256;
+    let mut changed = false;
+    for mut incoming in new {
+        let existing = regions.iter_mut().find(|r| {
+            r.field == field_id && region_uuid(identity, &field_id, &r.id) == incoming.id
+        });
+        if let Some(existing) = existing.as_deref() {
+            incoming.id.clone_from(&existing.id);
+        }
+        if existing.as_deref() == Some(&incoming) {
+            continue;
+        }
+        fixes.push(RegionFix {
+            id: uuid::Uuid::new_v4(),
+            source: "in QuPath".into(),
+            revision: expected + 1,
+            at_ms: crate::journal::now_ms(),
+            before: existing.as_deref().cloned(),
+            after: incoming.clone(),
+        });
+        if let Some(existing) = existing {
+            *existing = incoming;
+        } else {
+            regions.push(incoming);
+        }
+        changed = true;
+    }
     areas::validate_regions(analysis::imaging(&guide), &regions)?;
     let folder = cells::relative(project, output.path())?;
     let result = json!({"folder":folder,"geojson":format!("{folder}/objects.geojson"),
         "measurements":format!("{folder}/measurements.tsv"),"cells":response["cells"],
-        "joined":response["joined"],"source":provenance,"field_sha256":field.planes[0].sha256});
+        "joined":response["joined"],"classes":response["classes"],"source":provenance,"field_sha256":field.planes[0].sha256});
+    guide.steps[QUALITY].facts["regions"] = json!(regions);
+    guide.steps[QUALITY].facts["qupath_region_fixes"] = json!(fixes);
     let step = &mut guide.steps[areas::STEP];
     step.facts["regions"] = json!(regions);
-    step.facts["qupath"][request.field] = result.clone();
-    let owned = inputs(project, &guide)?;
-    let known = cells::bundle(project, "qupath", "numeric-")?;
-    let columns: Vec<Value> = run(
-        record,
-        project,
-        &json!({
-            "task":"qupath_measures","sources":owned,"output":known.path()
-        }),
-    )?;
-    guide.steps[areas::STEP].facts["qupath_measures"] = json!(columns);
-    cells::invalidate(&mut guide, areas::STEP);
+    step.facts["qupath"][&field_id] = result.clone();
+    if changed {
+        cells::invalidate(&mut guide, 6);
+    }
     let _guard = record_lock(project)?;
     analysis::revision(&analysis::read(project)?, expected)?;
     let saved = analysis::advance(project, guide)?;
     let _ = output.keep();
-    Ok(json!({"revision":saved.revision,"import":result}))
+    Ok(json!({"revision":saved.revision,"field":field_id,"import":result}))
+}
+
+pub(super) fn thresholds(guide: &GuidedAnalysis) -> Value {
+    if cells::ready(guide, 6) {
+        guide.steps[6].facts["thresholds"].clone()
+    } else {
+        json!([])
+    }
 }
 
 pub(crate) fn export(
@@ -89,19 +229,83 @@ pub(crate) fn export(
     project: &Path,
     expected: u64,
     field_id: &str,
+    include: &ImageQuPathExport,
 ) -> Result<Value> {
     let _worker = analysis::worker_lock(project)?;
     let guide = analysis::read(project)?;
     analysis::revision(&guide, expected)?;
-    let field = areas::field(analysis::imaging(&guide), field_id)?;
-    let mut regions: Vec<_> = areas::regions(&guide)?
+    let output = cells::bundle(project, "qupath", "export-")?;
+    let answer = export_field(record, project, &guide, field_id, include, output.path())?;
+    let _guard = record_lock(project)?;
+    analysis::revision(&analysis::read(project)?, expected)?;
+    let _ = output.keep();
+    Ok(answer)
+}
+
+pub(crate) fn export_fields(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    fields: &[String],
+    include: &ImageQuPathExport,
+) -> Result<Value> {
+    let _worker = analysis::worker_lock(project)?;
+    let guide = analysis::read(project)?;
+    analysis::revision(&guide, expected)?;
+    ensure!(
+        !fields.is_empty(),
+        "Choose which fields to save for QuPath."
+    );
+    let output = cells::bundle(project, "qupath", "export-")?;
+    let mut objects = BTreeMap::new();
+    let mut tables = Vec::new();
+    for (i, field) in fields.iter().enumerate() {
+        ensure!(!objects.contains_key(field), "Choose each field once.");
+        let folder = output.path().join(format!("field-{}", i + 1));
+        std::fs::create_dir(&folder)?;
+        let reply = export_field(record, project, &guide, field, include, &folder)?;
+        tables.push(folder.join("cells.csv"));
+        objects.insert(field, reply);
+    }
+    let csv = output.path().join("cells.csv");
+    let count: u64 = run(
+        record,
+        project,
+        &json!({"task":"qupath_tables","tables":tables,"output":csv}),
+    )?;
+    let table = cells::relative(project, &csv)?;
+    let _guard = record_lock(project)?;
+    analysis::revision(&analysis::read(project)?, expected)?;
+    let _ = output.keep();
+    Ok(json!({"fields":objects,"cells_table":table,"cells":count}))
+}
+
+fn export_field(
+    record: &Path,
+    project: &Path,
+    guide: &GuidedAnalysis,
+    field_id: &str,
+    include: &ImageQuPathExport,
+    output: &Path,
+) -> Result<Value> {
+    let field = areas::field(analysis::imaging(guide), field_id)?;
+    let mut regions: Vec<_> = areas::regions(guide)?
         .into_iter()
-        .filter(|r| r.field == field_id)
+        .filter(|r| {
+            r.field == field_id
+                && if r.exclude {
+                    include.exclusions
+                } else {
+                    include.regions
+                }
+        })
         .collect();
-    if let Some(exclusions) = guide.steps[5].facts["excluded_regions"][field_id].as_array() {
+    if include.exclusions
+        && let Some(exclusions) = guide.steps[5].facts["excluded_regions"][field_id].as_array()
+    {
         for (i, region) in exclusions.iter().enumerate() {
             regions.push(ImageRegion {
-                id: uuid::Uuid::new_v4().to_string(),
+                id: format!("cell-check-exclusion-{i}"),
                 field: field_id.into(),
                 name: format!("Excluded region {}", i + 1),
                 exclude: true,
@@ -120,90 +324,47 @@ pub(crate) fn export(
         .sha256
         .as_str();
     for region in &mut regions {
-        if uuid::Uuid::parse_str(&region.id).is_err() {
-            use sha2::{Digest, Sha256};
-            let digest = Sha256::digest(format!("{identity}:{field_id}:{}", region.id));
-            region.id = uuid::Builder::from_custom_bytes(digest[..16].try_into()?)
-                .into_uuid()
-                .to_string();
+        region.id = region_uuid(identity, field_id, &region.id);
+    }
+    let source = include
+        .cells
+        .then(|| cells::qupath_source(project, guide, field_id))
+        .transpose()?
+        .flatten();
+    let mut vessels = BTreeMap::new();
+    if include.vessels
+        && areas::ready(guide)
+        && let Some(saved) = guide.steps[areas::STEP].facts["fields"][field_id].as_str()
+    {
+        let folder = cells::checked_path(project, saved)?;
+        for marker in areas::choices(guide)?.into_iter().filter(|m| m.vessels) {
+            let path = folder.join(format!("vessels-{}.tif", marker.channel));
+            if path.is_file() {
+                vessels.insert(marker.channel, path);
+            }
         }
     }
-    let source = cells::qupath_source(project, &guide, field_id)?;
     let saved = &guide.steps[areas::STEP].facts["qupath"][field_id];
-    let imports = (saved["field_sha256"] == identity)
+    let imports = (include.cells && source.is_none() && saved["field_sha256"] == identity)
         .then(|| saved["folder"].as_str())
         .flatten();
     let imports = imports
         .map(|p| cells::checked_path(project, p))
         .transpose()?;
-    ensure!(
-        source.is_some() || imports.is_some() || !regions.is_empty(),
-        "This field has no cells or regions to export."
-    );
-    let output = cells::bundle(project, "qupath", "export-")?;
-    let count: u64 = run(
+    let count: Value = run(
         record,
         project,
         &json!({"task":"qupath_export","regions":regions,
-        "source":source,"imported":imports,"name":field.name,"identity":format!("{identity}:{field_id}"),"output":output.path()}),
+        "source":source,"imported":imports,"thresholds":thresholds(guide),"vessels":vessels,
+        "cells_as_annotations":include.cells_as_annotations,"name":field.name,"identity":format!("{identity}:{field_id}"),"output":output}),
     )?;
-    let folder = cells::relative(project, output.path())?;
-    let _guard = record_lock(project)?;
-    analysis::revision(&analysis::read(project)?, expected)?;
-    let _ = output.keep();
-    Ok(json!({"geojson":format!("{folder}/objects.geojson"),
-        "measurements":format!("{folder}/measurements.tsv"),"cells":count,"regions":regions.len()}))
-}
-
-fn inputs(project: &Path, guide: &GuidedAnalysis) -> Result<Vec<Value>> {
-    let state = analysis::imaging(guide);
-    state
-        .fields
-        .iter()
-        .filter(|f| {
-            f.exclusion.is_none()
-                && f.role == sandhill_proto::ImageRole::Sample
-                && state
-                    .samples
-                    .rows
-                    .iter()
-                    .any(|r| r.keep && r.sample == f.sample)
-        })
-        .filter_map(|f| {
-            let data = &guide.steps[areas::STEP].facts["qupath"][&f.id];
-            let plane = f.planes.first()?;
-            let table = data["measurements"].as_str()?;
-            (data["field_sha256"] == plane.sha256).then(|| {
-                Ok(json!({
-                    "field":f.id,"sample":f.sample,"table":cells::checked_path(project, table)?
-                }))
-            })
-        })
-        .collect()
-}
-
-pub(super) fn numeric(
-    record: &Path,
-    project: &Path,
-    guide: &GuidedAnalysis,
-    work: &TempDir,
-) -> Result<()> {
-    let sources = inputs(project, guide)?;
-    run::<Value>(
-        record,
-        project,
-        &json!({"task":"qupath_measures","sources":sources,"output":work.path()}),
-    )?;
-    Ok(())
-}
-
-pub(super) fn options(analysis: &GuidedAnalysis) -> impl Iterator<Item = &Value> {
-    analysis.steps[areas::STEP].facts["qupath_measures"]
-        .as_array()
-        .into_iter()
-        .flatten()
-}
-
-pub(super) fn ready(analysis: &GuidedAnalysis) -> bool {
-    options(analysis).next().is_some()
+    let folder = cells::relative(project, output)?;
+    let name = Path::new(&field.name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("This field needs a filename.")?;
+    let geojson = format!("{name}.geojson");
+    std::fs::rename(output.join("objects.geojson"), output.join(&geojson))?;
+    Ok(json!({"geojson":format!("{folder}/{geojson}"),
+        "measurements":format!("{folder}/measurements.tsv"),"cells_table":format!("{folder}/cells.csv"),"cells":count["cells"],"vessels":count["vessels"],"regions":regions.len()}))
 }

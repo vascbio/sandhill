@@ -48,6 +48,31 @@ pub(super) fn validate(
     Ok(())
 }
 
+pub(crate) fn save_single_stains(
+    project: &Path,
+    expected: u64,
+    controls: BTreeMap<String, u32>,
+) -> Result<GuidedAnalysis> {
+    let _guard = record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    for (id, channel) in &controls {
+        let state = imaging(&analysis);
+        let field = areas::field(state, id)?;
+        ensure!(
+            field.role == ImageRole::SingleStained && !field.display_only,
+            "Choose an original marked Single-stained in Your images."
+        );
+        areas::marker(state, *channel)?;
+    }
+    analysis.steps[2].facts["single_stains"] = json!(controls);
+    if analysis.steps[STEP].facts["calibration"].is_object() {
+        analysis.steps[STEP].facts["single_stains_changed"] = json!(true);
+    }
+    advance(project, analysis)?;
+    read(project)
+}
+
 pub(super) fn apply(
     record: &Path,
     project: &Path,
@@ -56,7 +81,38 @@ pub(super) fn apply(
 ) -> Result<()> {
     let _worker = worker_lock(project)?;
     let mut analysis = read(project)?;
-    validate(&analysis, expected, settings)?;
+    let mut settings = settings.clone();
+    if settings.single_stains.is_empty() {
+        settings.single_stains =
+            serde_json::from_value(analysis.steps[2].facts["single_stains"].clone())
+                .unwrap_or_default();
+    }
+    validate(&analysis, expected, &settings)?;
+    let mut references = BTreeMap::new();
+    if settings.flat_field {
+        for (channel, images) in &settings.flat_references {
+            let channel: usize = channel
+                .parse()
+                .context("Choose a confirmed channel for each reference.")?;
+            ensure!(
+                imaging(&analysis)
+                    .channel_map
+                    .get(channel)
+                    .is_some_and(|m| m.use_as != ImageChannelUse::NotUsed),
+                "Choose a used channel for each reference."
+            );
+            let open = |path: &str| -> Result<_> {
+                let path = crate::files::resolve(path)?.canonicalize()?;
+                ensure!(path.is_file(), "Choose an original reference image.");
+                let sha256 = crate::quick::guided::file_sha256(&path)?;
+                Ok(json!({"path":path,"sha256":sha256}))
+            };
+            references.insert(
+                channel,
+                json!({"bright":open(&images.bright)?,"dark":open(&images.dark)?}),
+            );
+        }
+    }
     let state = imaging(&analysis);
     let markers: Vec<_> = state
         .channel_map
@@ -96,7 +152,7 @@ pub(super) fn apply(
         record,
         project,
         &json!({
-            "task":"image_calibration","settings":settings,"fields":fields,"markers":markers
+            "task":"image_calibration","settings":settings,"fields":fields,"markers":markers,"references":references
         }),
     )?;
     ensure!(
@@ -166,14 +222,20 @@ pub(super) fn apply(
     } else {
         GuidedStatus::Done
     };
-    let correction_changed = ["flat", "matrix", "baselines", "brightness_baselines"]
-        .iter()
-        .any(|key| {
-            let active = |m: &Value| m.as_object().is_some_and(|map| !map.is_empty());
-            let old = &analysis.steps[STEP].facts["calibration"]["model"][key];
-            let new = &model[key];
-            (active(old) || active(new)) && old != new
-        });
+    let correction_changed = [
+        "flat",
+        "dark",
+        "matrix",
+        "baselines",
+        "brightness_baselines",
+    ]
+    .iter()
+    .any(|key| {
+        let active = |m: &Value| m.as_object().is_some_and(|map| !map.is_empty());
+        let old = &analysis.steps[STEP].facts["calibration"]["model"][key];
+        let new = &model[key];
+        (active(old) || active(new)) && old != new
+    });
     let measured = model["pairs"]
         .as_array()
         .into_iter()
@@ -188,9 +250,11 @@ pub(super) fn apply(
         })
         .collect::<Vec<_>>()
         .join(", ");
-    analysis.steps[STEP].facts["calibration"] = json!({"settings":settings,"model":model});
+    analysis.steps[STEP].facts["single_stains_changed"] = json!(false);
+    analysis.steps[STEP].facts["calibration"] =
+        json!({"settings":settings,"model":model,"reference_images":references});
     analysis.steps[STEP].methods = Some(format!(
-        "Flat-field correction {}. Per-channel surfaces were estimated from the original sample fields and applied in normalized image coordinates. Single-stained controls estimated leakage above background ({}). Linear unmixing {}. Calibration and control fields are recorded.",
+        "Flat-field correction {}. Per-channel surfaces were applied in normalized image coordinates. Channels without a lab reference used the original sample fields. Single-stained controls estimated leakage above background ({}). Linear unmixing {}. Calibration and control fields are recorded.",
         if settings.flat_field {
             "was applied"
         } else {
@@ -207,15 +271,18 @@ pub(super) fn apply(
             "was off"
         }
     ));
-    if correction_changed {
-        cells::forget_trial(&mut analysis);
-        cells::invalidate(&mut analysis, STEP + 1);
+    let brightness = if correction_changed {
+        cells::refresh_brightness(record, project, &mut analysis)?
     } else {
-        cells::invalidate(&mut analysis, 6);
-    }
+        None
+    };
+    cells::invalidate(&mut analysis, 6);
     let _guard = record_lock(project)?;
     revision(&read(project)?, expected)?;
     advance(project, analysis)?;
+    if let Some(brightness) = brightness {
+        let _ = brightness.keep();
+    }
     Ok(())
 }
 
@@ -226,12 +293,16 @@ pub(super) fn for_field(analysis: &GuidedAnalysis, f: &ImageField) -> Result<Val
     }
     let map = areas::channel_indices(imaging(analysis), f)?;
     let source = |c: &str| c.parse::<u32>().ok().and_then(|i| map.get(&i)).copied();
-    let surface: BTreeMap<_, _> = model["flat"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(c, v)| Some((source(c)?, v)))
-        .collect();
+    let surfaces = |key: &str| {
+        model[key]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(c, v)| Some((source(c)?, v)))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let surface = surfaces("flat");
+    let dark = surfaces("dark");
     let mut matrix = BTreeMap::new();
     let baseline = |key: &str| {
         model[key][&f.id]
@@ -257,7 +328,9 @@ pub(super) fn for_field(analysis: &GuidedAnalysis, f: &ImageField) -> Result<Val
             matrix.insert(c, row);
         }
     }
-    Ok(json!({"flat":surface,"matrix":matrix,"base":base,"brightness_base":brightness_base}))
+    Ok(
+        json!({"flat":surface,"dark":dark,"matrix":matrix,"base":base,"brightness_base":brightness_base}),
+    )
 }
 
 pub(super) fn flagged_pairs(pairs: &Value) -> Vec<Value> {

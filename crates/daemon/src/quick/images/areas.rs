@@ -79,6 +79,7 @@ pub(crate) fn set_markers(
     proposed.extend(coverage.difference(&seen).map(|c| ImageAreaMarker {
         channel: *c,
         vessels: false,
+        positive_area: false,
         coverage: None,
     }));
     proposed.sort_unstable_by_key(|m| m.channel);
@@ -94,6 +95,7 @@ pub(crate) fn set_markers(
 pub(super) fn validate_regions(state: &GuidedImaging, regions: &[ImageRegion]) -> Result<()> {
     let mut ids = BTreeSet::new();
     let mut points = 0;
+    let mut remainders = BTreeSet::new();
     for region in regions {
         let field = field(state, &region.field)?;
         ensure!(
@@ -102,8 +104,12 @@ pub(super) fn validate_regions(state: &GuidedImaging, regions: &[ImageRegion]) -
                 && ids.insert(region.id.as_str())
                 && !region.name.trim().is_empty()
                 && region.name.len() <= 256
-                && !region.polygons.is_empty(),
+                && (!region.exclude || !region.polygons.is_empty()),
             "Give each region a unique ID, a name and a boundary."
+        );
+        ensure!(
+            !region.polygons.is_empty() || remainders.insert(region.field.as_str()),
+            "Choose at most one rest-of-tissue region per field."
         );
         for polygon in &region.polygons {
             ensure!(
@@ -138,7 +144,8 @@ pub(crate) fn save_regions(
     validate_regions(imaging(&analysis), &proposed)?;
     if regions(&analysis)? != proposed {
         analysis.steps[STEP].facts["regions"] = json!(proposed);
-        cells::invalidate(&mut analysis, STEP);
+        analysis.steps[3].facts["regions"] = json!(proposed);
+        cells::invalidate(&mut analysis, 6);
         advance(project, analysis)?;
     }
     read(project)
@@ -389,6 +396,8 @@ pub(super) fn measure(
         &request.thresholds,
         true,
     )?;
+    let progress_path = project.join(".sandhill/image-area-progress.json");
+    crate::files::write_atomic(&progress_path, br#"{"phase":"planning"}"#)?;
     let mut request = request.clone();
     let histograms = suggestions(record, project, &analysis, &request, &markers)?;
     let mut checks = Vec::new();
@@ -421,6 +430,8 @@ pub(super) fn measure(
     let output = cells::bundle(project, "areas", "area-")?;
     let mut places = BTreeMap::new();
     let mut partials = Vec::new();
+    let mut blocks = BTreeMap::new();
+    let mut checkpoints = Vec::new();
     for (i, field) in fields.iter().enumerate() {
         let id = field["id"].as_str().context("Missing field ID.")?;
         println!(
@@ -430,12 +441,22 @@ pub(super) fn measure(
         );
         let folder = output.path().join(id);
         super::temp_files(&folder)?;
+        let fingerprint = view::key(&(&field, &markers, &request.settings, &request.thresholds))?;
+        let checkpoint = output
+            .path()
+            .parent()
+            .context("Missing area results directory.")?
+            .join(format!(".resume-{fingerprint}"));
+        super::temp_files(&checkpoint)?;
         let answer: Value = run(
             record,
             project,
             &json!({"task":"measure_areas","field":field,
-            "choices":markers,"settings":request.settings,"thresholds":request.thresholds,"output":folder}),
+            "choices":markers,"settings":request.settings,"thresholds":request.thresholds,"output":folder,
+            "checkpoint":checkpoint,"progress":progress_path}),
         )?;
+        blocks.insert(id, answer["progress"].clone());
+        checkpoints.push(checkpoint);
         let path = folder.join("measurements.json");
         fs::write(&path, serde_json::to_vec(&answer)?)?;
         partials.push(path);
@@ -466,10 +487,11 @@ pub(super) fn measure(
     );
     saved["regions"] = json!(regions(&analysis)?);
     saved["qupath"] = analysis.steps[STEP].facts["qupath"].clone();
-    saved["qupath_measures"] = analysis.steps[STEP].facts["qupath_measures"].clone();
     saved["histograms"] = json!(histograms);
     saved["fields"] = json!(places);
     saved["measures"] = summary["measures"].clone();
+    saved["edge_excluded"] = summary["edge_excluded"].clone();
+    saved["blocks"] = json!(blocks);
     saved["field_count"] = json!(fields.len());
     saved["bleed_through"] = super::calibration::area_warnings(&analysis, &markers);
     for key in ["areas", "vessels", "comparison_fields"] {
@@ -502,7 +524,7 @@ pub(super) fn measure(
         .filter_map(|key| saved[format!("{key}_table")].as_str().map(str::to_owned))
         .collect();
     step.methods = Some(format!(
-        "Areas were measured on {}. Each marker used one line for the experiment ({}). Group names were {} while setting the lines. Positive pixels used Gaussian smoothing (σ {} µm) and dropped pieces under {} µm². Vessels closed gaps under {} µm, filled holes up to {} µm², and kept profiles of at least {} µm². Coverage counted positive pixels in the external {} µm ring and called a vessel covered at {}%. Regions were measured separately in source coordinates. Overlapping regions were kept separate from whole-field sample pooling.",
+        "Areas were measured on {}. Each marker used one line for the experiment ({}). Group names were {} while setting the lines. Positive pixels used Gaussian smoothing (σ {} µm) and dropped pieces under {} µm². Vessels closed gaps under {} µm, filled holes up to {} µm², and kept profiles of at least {} µm². Coverage counted positive pixels in the external {} µm ring and called a vessel covered at {}%. The counting frame included top and left contacts and excluded bottom and right contacts. Sizes used complete profiles. Regions were measured separately in source coordinates. Overlapping regions were kept separate from whole-field sample pooling.",
         if request.settings.whole_field {
             "the whole field except exclusions"
         } else {
@@ -540,7 +562,35 @@ pub(super) fn measure(
     cells::invalidate(&mut analysis, STEP + 1);
     advance(project, analysis)?;
     let _ = output.keep();
+    for checkpoint in checkpoints {
+        let _ = fs::remove_dir_all(checkpoint);
+    }
+    let peak_memory = blocks
+        .values()
+        .filter_map(|field| field["peak_memory_bytes"].as_u64())
+        .max();
+    crate::files::write_atomic(
+        &progress_path,
+        &serde_json::to_vec(
+            &json!({"phase":"done","fields":blocks,"peak_memory_bytes":peak_memory}),
+        )?,
+    )?;
     Ok(())
+}
+
+pub(crate) fn progress(project: &Path, running: bool) -> Result<Value> {
+    read(project)?;
+    match fs::read(project.join(".sandhill/image-area-progress.json")) {
+        Ok(data) => {
+            let mut state: Value = serde_json::from_slice(&data)?;
+            if !running && state["phase"] != "done" {
+                state["phase"] = json!("stopped");
+            }
+            Ok(state)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[derive(serde::Serialize)]
@@ -580,6 +630,7 @@ pub(crate) fn overlay(
         ImageAreaLayer::Rings => format!("rings-{}", channel()?),
     };
     let mask = folder.join(format!("{name}.tif"));
+    let edge = request.layer == ImageAreaLayer::Positive;
     ensure!(
         mask.symlink_metadata().is_ok_and(|m| m.is_file()),
         "This layer was not measured."
@@ -587,7 +638,7 @@ pub(crate) fn overlay(
     let (x, y, width, height, scale) =
         view::tile_geometry(field, request.level, request.x, request.y)?;
     let tile = folder.join(format!(
-        "{name}-{}-{}-{}.bin",
+        "{name}-{edge}-{}-{}-{}.bin",
         request.level, request.x, request.y
     ));
     let size = 4 * u64::from(width) * u64::from(height);
@@ -599,7 +650,7 @@ pub(crate) fn overlay(
         run::<Value>(
             record,
             project,
-            &json!({"task":"area_overlay","mask":mask,"x":x,"y":y,"scale":scale,
+            &json!({"task":"area_overlay","mask":mask,"edge":edge,"x":x,"y":y,"scale":scale,
             "width":width,"height":height,"output":temp.path()}),
         )?;
         ensure!(

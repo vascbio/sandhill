@@ -6,9 +6,9 @@ import csv
 AREA_LAYER = {'kind': 'finding'}
 
 
-def prepared_field(field, entries, window, channels, sigma):
+def prepared_field(field, entries, window, channels, sigma, context=None):
     expanded, core = halo(window, (field['height'], field['width']),
-                          tuple(ceil(4*s) for s in sigma))
+                          context or tuple(ceil(4*s) for s in sigma))
     raw = corrected_window(field, entries, channels, *expanded, AREA_LAYER)
     return {c: ndimage.gaussian_filter(v.astype(np.float64), sigma)[core]
             for c, v in raw.items()}
@@ -16,6 +16,12 @@ def prepared_field(field, entries, window, channels, sigma):
 
 def region_polys(region):
     return [p['rings'] for p in region['polygons']]
+
+
+def included_pixels(region, regions, window):
+    if region['polygons']:
+        return polygon_pixels(region_polys(region), window)
+    return ~polygon_pixels([p for other in regions for p in region_polys(other)], window)
 
 
 def tissue_values(field, entries, settings):
@@ -182,6 +188,8 @@ def vessel_profiles(folder, signal, domain, eligibility, coverage, spacing, sett
     keep = (profiles.sizes > 0) & (profiles.sizes*pixel >= settings['min_vessel_um2'])
     ordered = np.zeros(len(keep), np.uint32)
     chosen = np.flatnonzero(keep)
+    if len(chosen) > 1_000_000:
+        raise ValueError('There are too many vessel profiles to measure within the memory limit.')
     ordered[chosen] = np.arange(1, len(chosen)+1)
     for window in area_windows(shape):
         labels_out[window] = ordered[profiles.read(window)]
@@ -246,16 +254,92 @@ def vessel_profiles(folder, signal, domain, eligibility, coverage, spacing, sett
         if len(neighbours_in_hole) == 1:
             lumens[next(iter(neighbours_in_hole))] += float(holes.sizes[hole]*pixel)
     holes.close()
+    touches = defaultdict(list)
+    for edge, strip in [('top', labels_out[0]), ('left', labels_out[:,0]),
+                        ('bottom', labels_out[-1]), ('right', labels_out[:,-1])]:
+        for label in np.unique(strip):
+            if label:
+                touches[label].append(edge)
     rows = []
     for i, size in enumerate(sizes, 1):
         fraction = float(ring_hits[i]/ring_size[i]) if ring_size[i] else None
-        rows.append(dict(vessel=i, area_um2=float(size), diameter_um=float(2*np.sqrt(size/np.pi)),
+        edges = touches[i]
+        home = hulls[i].min(axis=0).astype(int)
+        rows.append(dict(vessel=i, edges=','.join(edges), counted=not any(e in edges for e in ('bottom','right')),
+                         block=f'{home[1]//2048},{home[0]//2048}', area_um2=float(size), diameter_um=float(2*np.sqrt(size/np.pi)),
                          longest_um=longest_width(hulls[i], spacing), lumen_um2=lumens.get(i),
                          ring_um2=float(ring_size[i]*pixel) if coverage is not None else None,
                          ring_positive_um2=float(ring_hits[i]*pixel) if coverage is not None else None,
                          ring_fraction=fraction, covered=(fraction >= settings['covered_fraction'])
                          if fraction is not None else None))
     return rows
+
+
+def prepare_area_blocks(params, shape, lines, folder):
+    import resource
+    field, settings = params['field'], params['settings']
+    work = Path(params['checkpoint'])
+    progress_path = work/'progress.json'
+    names = ['tissue','eligible']+['positive-'+c for c in lines]
+    data = {}
+    completed = []
+    if progress_path.is_file() and all((work/(name+'.npy')).is_file() for name in names):
+        status = json.loads(progress_path.read_text())
+        completed = status['blocks']
+        data = {name:np.load(work/(name+'.npy'),mmap_mode='r+',allow_pickle=False) for name in names}
+    if not data:
+        data = {name:area_mask(work,name,shape) for name in names}
+    resumed = len(completed)
+    blocks = list(area_windows(shape, 2048))
+    def publish(state):
+        memory = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        if sys.platform != 'darwin':
+            memory *= 1024
+        status = dict(phase=state,field=field['id'],completed=len(completed),total=len(blocks),
+                      resumed=resumed,blocks=completed, block_pixels=2048, overlap_um=64,
+                      peak_memory_bytes=memory)
+        for name in (progress_path,Path(params['progress'])):
+            temporary = name.with_suffix('.new')
+            temporary.write_text(json.dumps(status))
+            os.replace(temporary,name)
+        return status
+    publish('preparing')
+    if resumed < len(blocks):
+        with ExitStack() as stack:
+            entries = get_entries(field['planes'], stack)
+            thresholds = tissue_values(field, entries, settings)
+            sigma = area_sigma(field, settings['smoothing_um'])
+            context = tuple(max(ceil(4*s),ceil(32/d)) for s,d in zip(sigma,reversed(field['spacing'])))
+            estimated_bytes = math.prod(512+2*p for p in context) * 24 * len(field['channels'])
+            if max(context) > 1024 or estimated_bytes > 2 * 1024**3:
+                raise ValueError('The physical overlap is too large for this pixel size.')
+            for y,x in blocks[resumed:]:
+                active = 0
+                for part in area_windows((y.stop-y.start,x.stop-x.start), 512):
+                    window = tuple(slice(w.start+offset.start,w.stop+offset.start)
+                                   for w,offset in zip(part,(y,x),strict=True))
+                    values = prepared_field(field,entries,window,field['channels'],sigma,context)
+                    data['eligible'][window] = eligible_window(field,window,values)
+                    tissue = tissue_support(window,values,thresholds,settings['whole_field']) & data['eligible'][window]
+                    data['tissue'][window] = tissue
+                    active += int(np.count_nonzero(tissue))
+                    if not np.any(tissue):
+                        for c in lines:
+                            data['positive-'+c][window] = False
+                        continue
+                    for c,line in lines.items():
+                        data['positive-'+c][window] = (values[field['measured'][c]] > line) & tissue
+                for mask in data.values():
+                    mask.flush()
+                completed.append(dict(x=x.start,y=y.start,width=x.stop-x.start,height=y.stop-y.start,tissue_pixels=active))
+                publish('preparing')
+    # Components use all the prepared blocks. Work copies spare the
+    # checkpoint when a later pass removes small or out-of-region pieces.
+    for name in names:
+        output = area_mask(folder,name,shape)
+        for window in area_windows(shape):
+            output[window] = data[name][window]
+    return publish('joining')
 
 
 def measure_field(params):
@@ -273,33 +357,24 @@ def measure_field(params):
     needed = (stored + len(lines) + 20) * shape[0] * shape[1]
     if disk.free < min(20_000_000_000, disk.total//10) + needed:
         raise ValueError('There is not enough free disk space for area measurement masks.')
-    tissue = area_mask(folder, 'tissue', shape)
-    eligible = area_mask(folder, 'eligible', shape)
-    signals = {c: area_mask(folder, 'positive-'+c, shape) for c in lines}
-    with ExitStack() as stack:
-        entries = get_entries(field['planes'], stack)
-        thresholds = tissue_values(field, entries, settings)
-        sigma = area_sigma(field, settings['smoothing_um'])
-        for window in area_windows(shape):
-            values = prepared_field(field, entries, window, field['channels'], sigma)
-            eligible[window] = eligible_window(field, window, values)
-            tissue[window] = region = tissue_support(window, values, thresholds, settings['whole_field']) & eligible[window]
-            for c, line in lines.items():
-                signals[c][window] = (values[field['measured'][c]] > line) & region
+    progress = prepare_area_blocks(params, shape, lines, folder)
+    tissue = np.load(folder/'tissue.npy',mmap_mode='r+',allow_pickle=False)
+    eligible = np.load(folder/'eligible.npy',mmap_mode='r+',allow_pickle=False)
+    signals = {c:np.load(folder/('positive-'+c+'.npy'),mmap_mode='r+',allow_pickle=False) for c in lines}
     fields, vessels = [], []
     for region in field['regions'] + [None]:
         for c, mask in signals.items():
             if region is not None:
                 mask = area_mask(folder, 'region-positive-'+c, shape)
                 for window in area_windows(shape):
-                    mask[window] = signals[c][window] & polygon_pixels(region_polys(region), window)
+                    mask[window] = signals[c][window] & included_pixels(region, field['regions'], window)
         if region is None:
             domain, positive, allowed = tissue, signals, eligible
         else:
             domain = area_mask(folder, 'region-tissue', shape)
             allowed = area_mask(folder, 'region-eligible', shape)
             for window in area_windows(shape):
-                selected = polygon_pixels(region_polys(region), window)
+                selected = included_pixels(region, field['regions'], window)
                 domain[window] = tissue[window] & selected
                 allowed[window] = eligible[window] & selected
             positive = {c: np.load(folder / ('region-positive-'+c+'.npy'), mmap_mode='r+') for c in lines}
@@ -340,7 +415,10 @@ def measure_field(params):
     (folder / 'eligible.npy').unlink()
     if (folder / 'components.npy').exists():
         (folder / 'components.npy').unlink()
-    return dict(fields=fields, vessels=vessels)
+    import resource
+    memory = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    progress['peak_memory_bytes'] = memory if sys.platform == 'darwin' else memory*1024
+    return dict(fields=fields, vessels=vessels, progress=progress)
 
 
 def save_area_layer(folder, name, mask):
@@ -354,12 +432,37 @@ def area_overlay(params):
     out = np.zeros((height, width), dtype='<u4')
     with ExitStack() as stack:
         mask = cell_labels(params['mask'], stack)
+        if params.get('edge'):
+            area_edge(params, mask, out)
+            out.tofile(params['output'])
+            return
         batch = max(1, 512//scale)
         for ys, xs in area_windows(out.shape, batch):
             yr = slice(y+ys.start*scale, y+(ys.stop-1)*scale+1)
             xr = slice(x+xs.start*scale, x+(xs.stop-1)*scale+1)
             out[ys,xs] = mask[yr,xr][::scale,::scale]
     out.tofile(params['output'])
+
+
+def area_edge(params, mask, out):
+    scale, x, y = params['scale'], params['x'], params['y']
+    # One output pixel of context prevents tile seams from becoming edges.
+    h, w = out.shape
+    ys = np.clip(y + np.arange(-1,h+1)*scale, 0, mask.shape[0]-1)
+    xs = np.clip(x + np.arange(-1,w+1)*scale, 0, mask.shape[1]-1)
+    sample = np.zeros((h+2,w+2), bool)
+    for a,b in area_windows(sample.shape, max(1,512//scale)):
+        yy,xx = ys[a],xs[b]
+        sample[a,b] = mask[int(yy[0]):int(yy[-1])+1,int(xx[0]):int(xx[-1])+1][np.ix_(yy-yy[0],xx-xx[0])]
+    if y == 0:
+        sample[0] = False
+    if x == 0:
+        sample[:,0] = False
+    if y+h*scale >= mask.shape[0]:
+        sample[-1] = False
+    if x+w*scale >= mask.shape[1]:
+        sample[:,-1] = False
+    out[:] = (sample & ~ndimage.binary_erosion(sample))[1:-1,1:-1]
 
 
 def area_tables(params):
@@ -373,7 +476,7 @@ def area_tables(params):
     identity = ['field','sample','region','region_name']
     field_cols = identity + ['channel','tissue_um2','positive_um2','positive_fraction']
     vessel_cols = identity + ['channel','coverage_channel','vessel','area_um2','diameter_um','longest_um','lumen_um2',
-                             'ring_um2','ring_positive_um2','ring_fraction','covered']
+                             'ring_um2','ring_positive_um2','ring_fraction','covered','edges','counted','block']
     by_field = defaultdict(list)
     for row in vessels:
         by_field[row['field'],row['region'],row['channel']].append(row)
@@ -398,12 +501,17 @@ def area_tables(params):
             continue
         label = labels[c]
         positive = row['positive_um2']
-        add(f'area_fraction_{c}', f'{label}-positive area share', row['positive_fraction'], positive, area, selected=True)
-        add(f'positive_area_{c}', f'{label}-positive area (µm²)', positive, positive, 1, pooling='sum')
         choice = choices[c]
+        if choice.get('positive_area', True):
+            add(f'area_fraction_{c}', f'{label}-positive area share', row['positive_fraction'], positive, area, selected=True)
+            add(f'positive_area_{c}', f'{label}-positive area (µm²)', positive, positive, 1, pooling='sum')
         if not choice['vessels']:
             continue
-        profiles = by_field[row['field'],row['region'],c]
+        candidates = by_field[row['field'],row['region'],c]
+        profiles = [v for v in candidates if v['counted']]
+        edge_excluded = len(candidates)-len(profiles)
+        add(f'vessel_edge_excluded_{c}', f'{label} vessels left out at counting edges',
+            edge_excluded, edge_excluded, 1, pooling='sum')
         count = len(profiles)
         sqmm = area / 1e6
         add(f'vessel_count_{c}', f'{label} vessel count', count, count, 1, pooling='sum')
@@ -416,7 +524,8 @@ def area_tables(params):
         for id, (column, title) in sizes.items():
             if id == 'ring_coverage' and choice['coverage'] is None:
                 continue
-            values = [v[column] for v in profiles if v[column] is not None]
+            values = [v[column] for v in profiles if v[column] is not None
+                      and (id == 'ring_coverage' or not v['edges'])]
             add(f'{id}_{c}', f'{label} {title}', float(np.median(values)) if values else None,
                 None, None, pooling='median_vessel', column=column)
     for name, columns, data in [
@@ -427,4 +536,7 @@ def area_tables(params):
             writer = csv.DictWriter(stream, columns)
             writer.writeheader()
             writer.writerows(data)
-    return dict(measures=list(measures.values()))
+    return dict(measures=list(measures.values()), edge_excluded=[
+        {k: row[k] for k in ('field','sample','region','measure','value')}
+        for row in rows if row['measure'].startswith('vessel_edge_excluded_')
+    ])

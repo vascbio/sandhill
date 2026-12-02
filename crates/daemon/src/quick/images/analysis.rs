@@ -136,7 +136,10 @@ pub(super) fn downstream(analysis: &mut GuidedAnalysis, index: usize) {
         }
     }
     imaging_mut(analysis).quality = None;
-    analysis.steps[3].facts = serde_json::Value::Null;
+    let quality = &mut analysis.steps[3].facts;
+    if let Some(facts) = quality.as_object_mut() {
+        facts.retain(|key, _| matches!(key.as_str(), "regions" | "qupath_region_fixes"));
+    }
     analysis.steps[3].methods = None;
     super::cells::forget_trial(analysis);
 }
@@ -1026,7 +1029,8 @@ pub(crate) fn save_channels(
     recompute(state, &samples_data(project)?);
     downstream(&mut analysis, 1);
     let suggestions = super::cells::suggested_compartments(&imaging(&analysis).channel_map);
-    analysis.steps[1].facts = json!({"suggested_compartments":suggestions});
+    analysis.steps[1].facts = json!({"suggested_compartments":suggestions,
+        "suggested_area_markers":super::cells::suggested_areas(&imaging(&analysis).channel_map)});
     analysis.steps[1].status = GuidedStatus::Done;
     write_fields(project, &mut analysis)?;
     advance(project, analysis)

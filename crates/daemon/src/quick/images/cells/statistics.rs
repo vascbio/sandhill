@@ -8,7 +8,7 @@ use anyhow::{Context, Result, ensure};
 use sandhill_proto::*;
 use serde_json::{Value, json};
 
-use super::super::{areas, qupath};
+use super::super::areas;
 use super::*;
 use crate::quick::{guided, own_lock};
 
@@ -89,7 +89,7 @@ fn table_path(project: &Path, positive: &GuidedStep, key: &str) -> Result<PathBu
 
 fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
     ensure!(
-        ready(analysis, POSITIVE) || areas::ready(analysis) || qupath::ready(analysis),
+        ready(analysis, POSITIVE) || areas::ready(analysis),
         "Confirm Positive cells or measure Positive areas before comparing groups."
     );
     let state = imaging(analysis);
@@ -190,7 +190,11 @@ fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
                 .cloned(),
         );
     }
-    options.extend(qupath::options(analysis).cloned());
+    for option in &mut options {
+        let id = option["id"].as_str().unwrap_or_default();
+        let channels = measure_channels(analysis, id);
+        option["acquisition_warning"] = json!(acquisition_warning(imaging(analysis), &channels));
+    }
     if !options.iter().any(|row| row["selected"] == true)
         && let Some(first) = options.first_mut()
     {
@@ -199,13 +203,101 @@ fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
     Ok(options)
 }
 
+fn measure_channels(analysis: &GuidedAnalysis, id: &str) -> Vec<u32> {
+    if id == "double_positive" {
+        return analysis.steps[POSITIVE].facts["double_positive"]["channels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_u64().map(|i| i as u32))
+            .collect();
+    }
+    let Some((prefix, channel)) = id.rsplit_once('_') else {
+        return Vec::new();
+    };
+    if !matches!(
+        prefix,
+        "positive"
+            | "brightness"
+            | "area_fraction"
+            | "positive_area"
+            | "vessel_edge_excluded"
+            | "vessel_count"
+            | "vessel_density"
+            | "vessel_size"
+            | "vessel_diameter"
+            | "vessel_width"
+            | "vessel_lumen"
+            | "vessels_covered"
+            | "ring_coverage"
+    ) {
+        return Vec::new();
+    }
+    let Ok(channel) = channel.parse() else {
+        return Vec::new();
+    };
+    let mut channels = vec![channel];
+    if matches!(prefix, "vessels_covered" | "ring_coverage")
+        && let Ok(choices) = areas::choices(analysis)
+        && let Some(coverage) = choices
+            .iter()
+            .find(|choice| choice.channel == channel)
+            .and_then(|choice| choice.coverage)
+    {
+        channels.push(coverage);
+    }
+    channels
+}
+
+fn acquisition_warning(state: &GuidedImaging, channels: &[u32]) -> Option<String> {
+    let notes: Vec<_> = state.quality.iter().flat_map(|quality| &quality.settings_by_group)
+        .filter(|change| change.differs_by_group &&
+            matches!(change.setting.as_str(), "gain" | "exposure") &&
+            change.channel.is_some_and(|c| channels.contains(&c)))
+        .filter_map(|change| {
+            let name = &state.channel_map.get(change.channel? as usize)?.marker;
+            Some(format!("{name}’s detector {} followed the groups. A shared threshold can give different results because of acquisition.",
+                change.setting))
+        }).collect();
+    (!notes.is_empty()).then(|| notes.join(" "))
+}
+
+fn region_groups(
+    analysis: &GuidedAnalysis,
+) -> Result<BTreeMap<String, BTreeMap<String, BTreeSet<String>>>> {
+    let state = imaging(analysis);
+    let mut groups = BTreeMap::<String, BTreeMap<String, BTreeSet<String>>>::new();
+    for region in areas::regions(analysis)?.into_iter().filter(|r| !r.exclude) {
+        let field = areas::field(state, &region.field)?;
+        if field.exclusion.is_none()
+            && field.role == ImageRole::Sample
+            && state
+                .samples
+                .rows
+                .iter()
+                .any(|row| row.sample == field.sample && row.keep)
+        {
+            let group = super::super::quality::group(state, field).unwrap_or("All samples");
+            groups
+                .entry(region.name)
+                .or_default()
+                .entry(group.into())
+                .or_default()
+                .insert(field.sample.clone());
+        }
+    }
+    Ok(groups)
+}
+
 pub(crate) fn comparison_plan(project: &Path, expected: u64) -> Result<Value> {
     let analysis = read(project)?;
     revision(&analysis, expected)?;
     let defaults = ImageComparison::default();
-    Ok(json!({"measures":comparison_options(&analysis)?,
+    Ok(
+        json!({"measures":comparison_options(&analysis)?, "region_groups":region_groups(&analysis)?,
         "defaults":{"adjustment":defaults.adjustment,"min_fields":defaults.min_fields,"min_cells":defaults.min_cells},
-        "r_packages":["ggplot2","PubOmixR","emmeans","multcomp"], "mixed_model_packages":["lme4"]}))
+        "r_packages":["ggplot2","PubOmixR","emmeans","multcomp"], "mixed_model_packages":["lme4"]}),
+    )
 }
 
 fn selected_measures(comparison: &ImageComparison, options: &[Value]) -> Result<Vec<String>> {
@@ -240,6 +332,40 @@ pub(super) fn validate_comparison(
     comparison: &ImageComparison,
 ) -> Result<()> {
     selected_measures(comparison, &comparison_options(analysis)?)?;
+    let regions = region_groups(analysis)?;
+    let region_groups = |name: &str| regions.get(name).context("Choose a saved region name.");
+    for [a, b] in &comparison.region_pairs {
+        let a_groups = region_groups(a)?;
+        let b_groups = region_groups(b)?;
+        ensure!(
+            a != b
+                && a_groups.iter().any(|(group, samples)| b_groups
+                    .get(group)
+                    .is_some_and(|other| samples.intersection(other).next().is_some())),
+            "Choose two regions present within the same samples."
+        );
+    }
+    for region in &comparison.within_regions {
+        let groups = region_groups(region)?;
+        let state = imaging(analysis);
+        ensure!(
+            state
+                .samples
+                .rows
+                .iter()
+                .filter(|row| row.keep && row.usable_fields > 0)
+                .all(|row| {
+                    let group = state
+                        .samples
+                        .group_factor
+                        .as_ref()
+                        .and_then(|f| row.factors.get(f))
+                        .map_or("All samples", String::as_str);
+                    groups.contains_key(group)
+                }),
+            "Every group needs this region."
+        );
+    }
     Ok(())
 }
 
@@ -408,6 +534,10 @@ pub(in super::super) fn compare(
         .iter()
         .filter_map(|row| Some((row["id"].as_str()?, row["label"].as_str()?)))
         .collect();
+    let acquisition: BTreeMap<_, _> = options
+        .iter()
+        .filter_map(|row| Some((row["id"].as_str()?, row["acquisition_warning"].as_str()?)))
+        .collect();
     let (lines, histograms, marker_labels) = if has_cells {
         let lines =
             serde_json::from_value::<Vec<CellThreshold>>(positive.facts["thresholds"].clone())?;
@@ -421,21 +551,14 @@ pub(in super::super) fn compare(
     let positive_plots = bundle(project, "figures", ".image-positive-plots-")?;
     let area_plots = bundle(project, "figures", ".image-area-plots-")?;
     let prefix = format!("image-{}", uuid::Uuid::new_v4().simple());
-    let object_tables = tempfile::tempdir()?;
-    let options_objects: Vec<_> = qupath::options(&analysis).collect();
-    if !options_objects.is_empty() {
-        qupath::numeric(record, project, &analysis, &object_tables)?;
-    }
-    let object_path = |name| (!options_objects.is_empty()).then(|| object_tables.path().join(name));
     let mut result = run_r(
         record,
         project,
         &json!({"action":"compare_image_groups", "samples":rows, "no_fields":no_fields,
-        "comparison":comparison,"measures":measures,
+        "comparison":comparison,"measures":measures,"acquisition":acquisition,
         "cells":has_cells.then(|| table_path(project, positive, "cells_table")).transpose()?,
         "fields":has_cells.then(|| table_path(project, positive, "fields_table")).transpose()?,
         "area_fields":area_path("comparison_fields_table")?, "vessels":area_path("vessels_table")?,
-        "object_fields":object_path("object_fields.csv"),"objects":object_path("objects.csv"),"object_measures":options_objects,
         "area_measures":area.map(|a| &a["measures"]), "area_histograms":area.map(|a| &a["histograms"]),
         "area_thresholds":area.map(|a| &a["thresholds"]), "area_plots":area_plots.path(),
         "histograms":histograms, "thresholds":lines, "double_positive":positive.facts["double_positive"],
@@ -498,6 +621,17 @@ pub(in super::super) fn compare(
     );
     checks.extend(bleed_checks(&pairs));
     for test in result["tests"].as_array_mut().into_iter().flatten() {
+        let id = test["source_measure"]
+            .as_str()
+            .or_else(|| test["measure"].as_str())
+            .unwrap_or_default();
+        if let Some(note) = acquisition.get(id) {
+            let check = warning((*note).into());
+            if !checks.contains(&check) {
+                checks.push(check);
+            }
+        }
+        let id = json!(id);
         test["bleed_through"] = json!(
             pairs
                 .as_array()
@@ -505,10 +639,18 @@ pub(in super::super) fn compare(
                 .flatten()
                 .filter(|pair| pair["measures"]
                     .as_array()
-                    .is_some_and(|ids| ids.contains(&test["measure"])))
+                    .is_some_and(|ids| ids.contains(&id)))
                 .collect::<Vec<_>>()
         );
     }
+    result["acquisition_warnings"] = json!(
+        result["tests"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|test| test["acquisition_warning"].as_str())
+            .collect::<BTreeSet<_>>()
+    );
     result["bleed_through"] = pairs;
     result["selected_measures"] = json!(measures);
     result["comparison"] = json!(comparison);
@@ -571,7 +713,7 @@ pub(in super::super) fn compare(
     step.checks = checks;
     step.facts = result;
     step.methods = Some(format!(
-        "One sample represented {unit}. Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields. {test} {adjustment} Samples below {min_fields} usable fields or {min_cells} cells per measure were flagged and retained whenever a value was available. The cell floor for a positive share used its denominator. Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Imported QuPath measures used medians over objects. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
+        "One sample represented {unit}. Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields. {test} {adjustment} Samples below {min_fields} usable fields or {min_cells} cells per measure were flagged and retained whenever a value was available. The cell floor for a positive share used its denominator. Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
     ));
     invalidate(&mut analysis, REPORT);
     advance(project, analysis)?;
@@ -615,11 +757,7 @@ fn report_fields<'a>(
             .map(|f| json!({"field":f.id, "group":super::super::quality::group(state,f)}))
             .collect::<Vec<_>>();
         let area_table = analysis.steps[areas::STEP].facts["comparison_fields_table"].as_str();
-        let objects = tempfile::tempdir()?;
-        let fields_table = if measure.starts_with("qupath_") {
-            qupath::numeric(record, project, analysis, &objects)?;
-            objects.path().join("object_fields.csv")
-        } else if super::ready(analysis, POSITIVE)
+        let fields_table = if super::ready(analysis, POSITIVE)
             && !analysis.steps[areas::STEP].facts["measures"]
                 .as_array()
                 .is_some_and(|rows| rows.iter().any(|row| row["id"] == measure))
@@ -826,12 +964,22 @@ pub(in super::super) fn report(
         IMAGE_FIELDS
     );
     let bleed = all_bleed(&analysis)?;
+    let acquisition: BTreeSet<String> = comparison_options(&analysis)?
+        .iter()
+        .filter_map(|row| row["acquisition_warning"].as_str().map(str::to_owned))
+        .collect();
     analysis.steps[0].methods = Some(images_method);
     analysis.steps[REPORT].status = GuidedStatus::Done;
     analysis.steps[REPORT].figures = figures;
     analysis.steps[REPORT].checks = bleed_checks(&bleed);
+    analysis.steps[REPORT]
+        .checks
+        .extend(acquisition.iter().cloned().map(warning));
     analysis.steps[REPORT].facts = json!({"panels":panels,"selection":if fields.is_empty() {"group_median"} else {"by_eye"},"representative_measure":representative_measure,"methods_file":relative(project, &methods_file)?, "bleed_through":bleed});
-    analysis.steps[REPORT].methods = Some(methods);
+    analysis.steps[REPORT].methods = Some(format!(
+        "{methods} {}",
+        acquisition.into_iter().collect::<Vec<_>>().join(" ")
+    ));
     let mut text = String::from("# Methods\n\n");
     for step in &analysis.steps {
         if matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)

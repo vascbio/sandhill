@@ -59,15 +59,20 @@ def load_qupath_table(path, ids):
 
 def qupath_type(feature):
     p = feature.get('properties') or {}
+    if (p.get('metadata') or {}).get('Sandhill object') == 'cell':
+        return 'cell'
     return p.get('objectType', p.get('object_type', 'annotation'))
+
+
+def qupath_class(props):
+    classification = props.get('classification') or {}
+    return ': '.join(classification.get('names') or [classification.get('name') or ''])
 
 
 def qupath_import(params):
     with open(params['geojson'], encoding='utf-8-sig') as stream:
         features = geo_features(json.load(stream))
-    if not features:
-        raise ValueError('The QuPath export has no objects.')
-    regions, cells, seen = [], {}, set()
+    regions, cells, seen, classes = [], {}, set(), defaultdict(lambda: {'annotations':0, 'cells':0})
     for feature in features:
         if feature.get('type') != 'Feature':
             raise ValueError('The QuPath export contains an invalid object.')
@@ -84,25 +89,38 @@ def qupath_import(params):
             raise ValueError('QuPath Object IDs must be unique.')
         seen.add(id)
         if kind == 'annotation':
-            classification = properties.get('classification') or {}
-            name = properties.get('name') or classification.get('name') or 'QuPath region ' + str(len(regions)+1)
-            regions.append(dict(id=id, field=params['field'], name=name, polygons=polygons,
-                                exclude=bool(properties.get('isLocked') and classification.get('name') == 'Excluded')
-                                or classification.get('name') == 'Excluded' or params['exclude']))
+            if (properties.get('metadata') or {}).get('Sandhill object') == 'vessel':
+                continue
+            name = qupath_class(properties)
+            classes[name]['annotations'] += 1
+            mapped = params.get('class_regions', {}).get(name)
+            if mapped == '':
+                continue
+            if mapped is None:
+                mapped = {'tumor':'Tumour', 'tumour':'Tumour', 'stroma':'Stroma'}.get(name.casefold())
+            title = mapped or properties.get('name') or name or 'QuPath region ' + str(len(regions)+1)
+            regions.append(dict(id=id, field=params['field'], name=title, polygons=polygons,
+                                exclude=name.casefold() == 'excluded' or (mapped or '').casefold() == 'excluded'
+                                or (mapped is None and name.casefold().startswith('ignore')) or params['exclude']))
         elif kind in ('cell', 'detection'):
+            original_nucleus = (properties.get('metadata') or {}).get('Sandhill nucleus')
+            if original_nucleus is not None and 'nucleusGeometry' not in feature:
+                feature['nucleusGeometry'] = json.loads(original_nucleus)
             if feature.get('nucleusGeometry') is not None:
                 polygon_geometry(feature['nucleusGeometry'], shape)
             cells[id] = feature
+            classes[qupath_class(properties)]['cells'] += 1
         else:
             raise ValueError('Choose cells, detections or annotated regions in QuPath.')
     table = load_qupath_table(params['measurements'], cells.keys())
     if params['measurements'] and cells and not table:
         raise ValueError('No Object IDs in the table match the cells in this field.')
-    folder = Path(params['output'])
-    with (folder / 'objects.geojson').open('w') as stream:
-        json.dump(dict(type='FeatureCollection', features=features), stream, allow_nan=False)
-    write_qupath_table(folder, cells, table, params['name'])
-    return dict(regions=regions, cells=len(cells), joined=len(table))
+    if params['output']:
+        folder = Path(params['output'])
+        with (folder / 'objects.geojson').open('w') as stream:
+            json.dump(dict(type='FeatureCollection', features=features), stream, allow_nan=False)
+        write_qupath_table(folder, cells, table, params['name'])
+    return dict(regions=regions, cells=len(cells), joined=len(table), classes=dict(classes))
 
 
 def mask_geometry(mask, y, x):
@@ -131,6 +149,8 @@ def source_boxes(labels):
 
 def region_feature(region):
     polygons = []
+    if not region['polygons']:
+        return None
     for p in region['polygons']:
         polygons.append([ring if ring[0] == ring[-1] else ring + [ring[0]] for ring in p['rings']])
     geometry = dict(type='Polygon', coordinates=polygons[0]) if len(polygons) == 1 else dict(
@@ -146,7 +166,7 @@ def write_qupath_table(folder, cells, joined, name):
     rows = []
     for id, feature in cells.items():
         props = feature['properties']
-        c = (props.get('classification') or {}).get('name', '')
+        c = qupath_class(props)
         raw = props.get('measurements', {})
         if isinstance(raw, list):
             raw = {m['name']: m['value'] for m in raw if 'name' in m and 'value' in m}
@@ -161,17 +181,74 @@ def write_qupath_table(folder, cells, joined, name):
         writer.writerows(rows)
 
 
+def combine_qupath_tables(params):
+    header = []
+    for each in params['tables']:
+        with Path(each).open(newline='') as stream:
+            header.extend(name for name in next(csv.reader(stream)) if name not in header)
+    count = 0
+    with Path(params['output']).open('w',newline='') as stream:
+        writer = csv.DictWriter(stream, header)
+        writer.writeheader()
+        for each in params['tables']:
+            with Path(each).open(newline='') as source:
+                for row in csv.DictReader(source):
+                    writer.writerow(row)
+                    count += 1
+    return count
+
+
+def threshold_class(row, thresholds):
+    names = []
+    for marker in thresholds:
+        mean = row.get('mean_'+str(marker['channel']))
+        if mean:
+            result = 'Positive' if float(mean) > marker['value'] else 'Negative'
+            # QuPath's PathClass components must be unique.
+            names.append(marker['marker'] + ': ' + result)
+    if len(names) == 1:
+        return {'names':names[0].rsplit(': ',1)}
+    if names:
+        return {'names':names}
+    return None
+
+
+def qupath_vessels(params, stack):
+    for channel, path in params.get('vessels', {}).items():
+        labels = cell_labels(Path(path), stack)
+        for vessel, (a,b,c,d) in source_boxes(labels).items():
+            id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{params['identity']}:vessel:{channel}:{vessel}"))
+            geometry = mask_geometry(labels[a:b,c:d] == vessel, a, c)
+            yield dict(type='Feature', id=id, geometry=geometry, properties=dict(
+                objectType='annotation', name=f'Vessel {vessel}', classification=dict(name='Vessel'),
+                metadata={'Sandhill object':'vessel'},
+                measurements={'Channel':int(channel), 'Vessel':int(vessel)}))
+
+
+def cell_as_annotation(feature):
+    properties = feature['properties']
+    properties['objectType'] = 'annotation'
+    metadata = properties.setdefault('metadata', {})
+    metadata['Sandhill object'] = 'cell'
+    nucleus = feature.pop('nucleusGeometry', None)
+    if nucleus is not None:
+        metadata['Sandhill nucleus'] = json.dumps(nucleus, separators=(',', ':'))
+
+
 def qupath_export(params):
     source = params.get('source')
     folder = Path(params['output'])
-    regions = [region_feature(r) for r in params['regions']]
+    regions = [f for r in params['regions'] if (f := region_feature(r)) is not None]
     cells, joined = {}, {}
+    with ExitStack() as stack:
+        vessels = list(qupath_vessels(params,stack))
     if source is not None:
         source = Path(source)
         with ExitStack() as stack:
             labels = cell_labels(source / 'cells.tif', stack)
             nuclei = cell_labels(source / 'nuclei.tif', stack)
             boxes = source_boxes(labels)
+            carry = read_qupath_cells(source)
             for row in cell_rows(source / 'cells.csv'):
                 if row['excluded'] == 'removed':
                     continue
@@ -180,12 +257,28 @@ def qupath_export(params):
                 outline = mask_geometry(labels[a:b,c:d] == cell_id, a, c)
                 nucleus = mask_geometry(nuclei[a:b,c:d] == cell_id, a, c)
                 id = str(uuid.uuid5(uuid.NAMESPACE_URL, params['identity'] + ':' + row['cell']))
-                data = {key: float(value) for key, value in row.items()
-                        if key not in ('cell', 'excluded') and value}
+                data = sandhill_qupath_values(row)
                 properties = dict(objectType='cell', measurements=data)
+                classification = threshold_class(row, params.get('thresholds', []))
+                if classification:
+                    properties['classification'] = classification
                 feature = dict(type='Feature', id=id, geometry=outline, properties=properties)
                 if nucleus is not None:
                     feature['nucleusGeometry'] = nucleus
+                saved_cell = carry.get(str(cell_id))
+                if saved_cell:
+                    prior = saved_cell['feature']
+                    id = prior['id']
+                    feature['id'] = id
+                    if identical_qupath_outline(prior, labels, nuclei, boxes[cell_id], cell_id):
+                        feature['geometry'] = prior['geometry']
+                        feature.pop('nucleusGeometry', None)
+                        if 'nucleusGeometry' in prior:
+                            feature['nucleusGeometry'] = prior['nucleusGeometry']
+                    original = prior['properties'].get('classification')
+                    if original:
+                        feature['properties']['classification'] = original
+                    joined[id] = saved_cell.get('values', {})
                 cells[id] = feature
     saved = params.get('imported')
     imported = {}
@@ -194,42 +287,174 @@ def qupath_export(params):
         with (saved / 'objects.geojson').open() as stream:
             imported = {item['id']: item for item in geo_features(json.load(stream)) if qupath_type(item) != 'annotation'}
         cells.update(imported)
-        joined = load_qupath_table(saved / 'measurements.tsv', imported.keys())
+        joined.update(load_qupath_table(saved / 'measurements.tsv', imported.keys()))
+    if params.get('cells_as_annotations'):
+        for feature in cells.values():
+            cell_as_annotation(feature)
     with (folder / 'objects.geojson').open('w') as stream:
-        json.dump(dict(type='FeatureCollection', features=regions + list(cells.values())), stream, allow_nan=False)
+        json.dump(dict(type='FeatureCollection', features=regions + vessels + list(cells.values())), stream, allow_nan=False)
     write_qupath_table(folder, cells, joined, params['name'])
-    return len(cells)
+    with (folder/'measurements.tsv').open(newline='') as source, (folder/'cells.csv').open('w',newline='') as stream:
+        tsv = csv.reader(source, delimiter='\t')
+        csv.writer(stream).writerows(tsv)
+    return {'cells':len(cells), 'vessels':len(vessels)}
 
 
-def qupath_measures(params):
-    """Convert per-object table columns to numeric measures for sample pooling."""
-    import hashlib
+def sandhill_qupath_values(row):
+    return {key: float(value) for key, value in row.items()
+            if key not in ('cell', 'excluded') and value}
 
-    columns = {}
-    rows = []
-    for source in params['sources']:
-        with open(source['table'], newline='') as stream:
-            reader = csv.DictReader(stream, delimiter='\t')
-            for row in reader:
-                for column, cell in row.items():
-                    if column in ('Image', 'Object ID', 'Object type', 'Classification'):
-                        continue
-                    v = number(cell)
-                    if v is None:
-                        continue
-                    id = 'qupath_' + hashlib.sha256(column.encode()).hexdigest()[:16]
-                    columns[id] = column
-                    rows.append(dict(field=source['field'], sample=source['sample'], measure=id, value=v))
-    groups = defaultdict(list)
-    for row in rows:
-        groups[row['field'], row['sample'], row['measure']].append(row['value'])
-    with (Path(params['output']) / 'objects.csv').open('w', newline='') as stream:
-        writer = csv.DictWriter(stream, ['field','sample','measure','value'])
-        writer.writeheader()
-        writer.writerows(rows)
-    with (Path(params['output']) / 'object_fields.csv').open('w', newline='') as stream:
-        writer = csv.DictWriter(stream, ['field','sample','measure','value','numerator','denominator','cells'])
-        writer.writeheader()
-        for (field,sample,id), values in groups.items():
-            writer.writerow(dict(field=field, sample=sample, measure=id, value=float(np.median(values)), cells=len(values)))
-    return [dict(id=id, label='QuPath · '+name, selected=False, pooling='median_object') for id, name in sorted(columns.items())]
+
+def unchanged_qupath_values(incoming, table, saved, row, thresholds):
+    current = sandhill_qupath_values(row)
+    native = {key: str(value) for key, value in current.items()}
+    prior = (saved or {}).get('feature', {}).get('properties', {})
+    old_table = (saved or {}).get('values', {})
+    props = incoming['properties']
+    metadata = {'Image', 'Object ID', 'Object type', 'Classification'}
+    extras = {k:v for k,v in table.items() if k not in metadata and v and v != native.get(k)}
+    old_extras = {k:v for k,v in old_table.items() if k not in metadata and v and v != native.get(k)}
+    expected = prior.get('classification') or threshold_class(row, thresholds)
+    return (qupath_class(props) == qupath_class({'classification':expected}) and extras == old_extras
+            and props.get('measurements', {}) in (current, prior.get('measurements', {})))
+
+
+def read_qupath_cells(folder):
+    path = folder/'qupath_cells.json'
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def match_qupath_changes(params):
+    folder = Path(params['imported'])
+    with (folder/'objects.geojson').open() as stream:
+        imported = {f['id']:f for f in geo_features(json.load(stream)) if qupath_type(f) != 'annotation'}
+    table = load_qupath_table(folder/'measurements.tsv', imported)
+    imported_ids = set(imported)
+    outputs = []
+    known, overlaps = {}, {}
+    if params['source']:
+        source = Path(params['source'])
+        saved = read_qupath_cells(source)
+        with ExitStack() as stack:
+            labels = cell_labels(source/'cells.tif', stack)
+            nuclei = cell_labels(source/'nuclei.tif', stack)
+            boxes = source_boxes(labels)
+            for row in cell_rows(source/'cells.csv'):
+                if row['excluded'] == 'removed':
+                    continue
+                cell = int(row['cell'])
+                id = str(uuid.uuid5(uuid.NAMESPACE_URL, params['identity'] + ':' + row['cell']))
+                prior = saved.get(row['cell'])
+                if prior:
+                    id = prior['feature']['id']
+                known[id] = cell
+                incoming = imported.get(id)
+                if incoming:
+                    if identical_qupath_outline(incoming, labels, nuclei, boxes[cell], cell):
+                        values = table.get(id, {})
+                        if not unchanged_qupath_values(incoming, values, prior, row, params.get('thresholds', [])):
+                            outputs.append(dict(kind='qupath', change='measurements', cell=cell,
+                                                feature=incoming, values=values))
+                        imported.pop(id)
+            for id, feature in imported.items():
+                window = geometry_window(feature['geometry'], labels.shape)
+                pixels = geometry_pixels(feature['geometry'], window)
+                overlaps[id] = set(map(int, np.unique(labels[window][pixels]))) - {0}
+    for id, cell in known.items():
+        if params['complete'] and id not in imported_ids:
+            outputs.append(dict(kind='remove', change='remove', cell=cell))
+    for id, feature in imported.items():
+        cell = known.get(id)
+        outputs.append(dict(kind='qupath', change='reshape' if cell else 'draw',
+                            **({'cell':cell} if cell else {}), feature=feature, values=table.get(id, {})))
+    return linked_qupath_changes(outputs, overlaps)
+
+
+def linked_qupath_changes(edits, overlaps):
+    # A split/merge may keep one UUID or replace them all. Infer the
+    # operation only when changed outlines share pixels with edited labels.
+    touches = {}
+    for i, edit in enumerate(edits):
+        if edit['change'] in ('reshape', 'draw'):
+            labels = overlaps.get(edit['feature']['id'], set())
+            for label in labels:
+                touches.setdefault(label, set()).add(i)
+        if edit['change'] in ('reshape', 'remove'):
+            touches.setdefault(edit['cell'], set()).add(i)
+    linked = defaultdict(set)
+    for related in touches.values():
+        # Draws near the same unchanged cell are independent and validation
+        # will reject any actual overlap with that cell.
+        if not any(edits[i]['change'] in ('reshape', 'remove') for i in related):
+            continue
+        for i in related:
+            linked[i].update(related)
+    emitted, results = set(), []
+    for i, edit in enumerate(edits):
+        if i in emitted:
+            continue
+        group, pending = set(), [i]
+        while pending:
+            j = pending.pop()
+            if j not in group:
+                group.add(j)
+                pending.extend(linked[j] - group)
+        emitted.update(group)
+        if len(group) == 1:
+            results.append(edit)
+            continue
+        children = [edits[j] for j in sorted(group)]
+        targets = [e['cell'] for e in children if 'cell' in e]
+        envelopes = sum(e['change'] != 'remove' for e in children)
+        change = ('split' if len(targets) == 1 and envelopes > 1 else
+                  'merge' if len(targets) > 1 and envelopes == 1 else 'reshape')
+        results.append(dict(kind='qupath_group', change=change, cells=targets, changes=children))
+    return results
+
+
+def geometry_pixels(geometry, window):
+    if not geometry:
+        return np.zeros((window[0].stop-window[0].start,window[1].stop-window[1].start), bool)
+    rings = geometry['coordinates']
+    return polygon_pixels([rings] if geometry['type']=='Polygon' else rings, window)
+
+
+def geometry_window(geometry, shape, previous=None):
+    polygons = geometry['coordinates']
+    rings = [polygons] if geometry['type']=='Polygon' else polygons
+    vertices = np.concatenate([np.asarray(p[0]) for p in rings])
+    lo = np.floor(vertices.min(axis=0)).astype(int)[::-1]
+    hi = np.ceil(vertices.max(axis=0)).astype(int)[::-1]
+    if previous:
+        lo = np.minimum(lo, [p.start for p in previous])
+        hi = np.maximum(hi, [p.stop for p in previous])
+    return tuple(slice(max(0,a), min(n,b)) for a,b,n in zip(lo,hi,shape,strict=True))
+
+
+def identical_qupath_outline(feature, cells, nuclei, bbox, cell):
+    a,b,c,d = bbox
+    old = (slice(a,b), slice(c,d))
+    window = geometry_window(feature['geometry'], cells.shape, old)
+    for geometry, mask in ((feature['geometry'], cells),(feature.get('nucleusGeometry'),nuclei)):
+        if not np.array_equal(geometry_pixels(geometry, window), mask[window] == cell):
+            return False
+    return True
+
+
+def apply_qupath_geometry(masks, bounds, feature, cell, removed):
+    nuclei,cells = masks
+    window = geometry_window(feature['geometry'], cells.shape, bounds.get(cell))
+    outline = geometry_pixels(feature['geometry'], window)
+    nucleus = geometry_pixels(feature.get('nucleusGeometry'), window)
+    if np.any(nucleus & ~outline):
+        raise ValueError('The QuPath nucleus must fit inside its cell outline.')
+    for member, mask in ((outline,cells),(nucleus,nuclei)):
+        view = mask[window]
+        occupied = set(np.unique(view[member])) - {0, cell}
+        if not occupied.issubset(removed):
+            raise ValueError('A QuPath outline overlaps a different cell. Remove or reshape that cell first.')
+        view[view == cell] = 0
+        view[member] = cell
+    if not np.any(cells[window] == cell):
+        raise ValueError("A QuPath outline contains no pixel centers.")
+    return window
