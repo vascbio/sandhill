@@ -431,9 +431,19 @@ fn examples_row(
                 .child(t(number(e.value))),
         );
     }
+    // The close-ups show their bar alone: its length named here.
+    let bar = examples
+        .first()
+        .and_then(|e| page.imaging.fields.iter().find(|f| f.id == e.field))
+        .and_then(|f| f.pixel_x_um)
+        .and_then(|um| crate::images::paint::scale_words(60.0 * um));
     column()
         .gap(px(look::GAP_4))
-        .child(t(label.to_string()).font_weight(FontWeight::MEDIUM))
+        .child(
+            row()
+                .child(t(label.to_string()).font_weight(FontWeight::MEDIUM))
+                .children(bar.map(|b| line(format!("each bar is {b}"), p.muted))),
+        )
         .child(strip)
 }
 
@@ -521,12 +531,19 @@ pub fn histogram_view(
                 .child(line(count(tick as u64), p.muted).w_full().text_center()),
         );
     }
+    // The bars, the line and the axis never take a press: a drag's place
+    // is read in the chart itself (a responder's location is in the view
+    // the press went down on).
     let mut chart = view()
         .w(px(w))
         .flex_none()
         .border_b(px(0.0))
-        .child(plot.border_b(px(1.0)).border_b_color(p.line))
-        .child(axis);
+        .child(
+            plot.border_b(px(1.0))
+                .border_b_color(p.line)
+                .pointer_events(PointerEvents::None),
+        )
+        .child(axis.pointer_events(PointerEvents::None));
     if let Some(set) = on_set {
         let at = move |x: f32| value_at(x, w, (lo, hi));
         chart = chart
