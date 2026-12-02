@@ -139,6 +139,15 @@ pub struct CalibrationPair {
     pub markers: Vec<String>,
     pub fraction: Option<f64>,
     pub fields: Vec<String>,
+    /// Above 5%: correcting is suggested (question 536).
+    pub suggest_correction: bool,
+}
+
+impl CalibrationPair {
+    /// Correcting this direction is suggested.
+    pub fn suggested(&self) -> bool {
+        self.suggest_correction || self.fraction.is_some_and(|f| f > 0.05)
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -160,6 +169,8 @@ pub struct Calibration {
 #[serde(default)]
 struct QualityFacts {
     calibration: Option<Calibration>,
+    regions: Option<Vec<ImageRegion>>,
+    qupath_region_fixes: Vec<serde_json::Value>,
 }
 
 /// Image quality's corrections, once asked for.
@@ -172,10 +183,41 @@ pub fn calibration(a: &GuidedAnalysis) -> Option<Calibration> {
 #[serde(default)]
 struct ChannelAreas {
     area_markers: Option<Vec<ImageAreaMarker>>,
+    suggested_area_markers: Option<Vec<ImageAreaMarker>>,
 }
 
 pub fn area_markers(a: &GuidedAnalysis) -> Option<Vec<ImageAreaMarker>> {
     of::<ChannelAreas>(step_of(a, GuidedStepId::Channels)).area_markers
+}
+
+/// The daemon's name guesses for the pixel choices (question 533).
+pub fn suggested_area_markers(a: &GuidedAnalysis) -> Option<Vec<ImageAreaMarker>> {
+    of::<ChannelAreas>(step_of(a, GuidedStepId::Channels)).suggested_area_markers
+}
+
+/// The regions saved under Image quality (question 540), else Positive
+/// areas' copy.
+pub fn regions(a: &GuidedAnalysis) -> Vec<ImageRegion> {
+    of::<QualityFacts>(step_of(a, GuidedStepId::ImageQuality))
+        .regions
+        .unwrap_or_else(|| areas(a).regions)
+}
+
+/// Region fixes brought back from QuPath (question 543), oldest first.
+pub fn qupath_region_fixes(a: &GuidedAnalysis) -> Vec<serde_json::Value> {
+    of::<QualityFacts>(step_of(a, GuidedStepId::ImageQuality)).qupath_region_fixes
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+struct SampleStains {
+    single_stains: BTreeMap<String, u32>,
+}
+
+/// Each single-stained control's stained Channels row, as saved in Your
+/// samples.
+pub fn single_stains(a: &GuidedAnalysis) -> BTreeMap<String, u32> {
+    of::<SampleStains>(step_of(a, GuidedStepId::Samples)).single_stains
 }
 
 pub fn areas(a: &GuidedAnalysis) -> AreaFacts {

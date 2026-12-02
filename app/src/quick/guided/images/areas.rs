@@ -125,12 +125,28 @@ pub fn guesses(markers: &[(usize, String)]) -> BTreeMap<usize, AreaChoice> {
         .collect()
 }
 
+/// The daemon's guesses (`channels.facts.suggested_area_markers`) and the
+/// Channels names they were made for.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Suggested {
+    pub names: Vec<String>,
+    pub choices: BTreeMap<usize, AreaChoice>,
+}
+
 /// Correct All Fields the Same Way and Correct Bleed-Through, asked in
 /// their cards (questions 534 to 536).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Correction {
     FlatField,
     Bleed,
+}
+
+/// A channel's own flat-field pictures (question 535): an evenly
+/// fluorescent slide, and a dark picture taken with the light off.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FlatPictures {
+    pub bright: Option<String>,
+    pub dark: Option<String>,
 }
 
 /// The large file's pyramid, asked first (question 545).
@@ -140,28 +156,90 @@ pub enum Pyramid {
     NotNow,
 }
 
-/// Bring from QuPath…: the files picked and the fields they match.
-#[derive(Clone, Debug, PartialEq)]
+/// Bring from QuPath…: the files picked, what `plan_image_qupath_import`
+/// found in each, and what QuPath's classes become.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct QuPathIn {
-    /// Each GeoJSON file picked (absolute, on the analysis's device) and
-    /// the field its name matches, if any.
-    pub files: Vec<(String, Option<String>)>,
+    pub files: Vec<QuPathFile>,
     /// A measurement table picked, if any.
     pub table: Option<String>,
-    /// Annotations brought in as excluded regions.
+    /// Every annotation brought in as an excluded region.
     pub exclude: bool,
+    /// What a class becomes, where changed from the daemon's default: a
+    /// region's name, "Excluded", or "" (left out of the regions).
+    pub classes: BTreeMap<String, String>,
     /// The fields brought in so far, and the last error.
     pub done: Vec<String>,
     pub error: Option<String>,
     pub busy: bool,
+    /// The previews are being read.
+    pub previewing: bool,
+    /// QuPath's cells applied to the fields brought in (question 543).
+    pub applied: Vec<String>,
 }
 
-/// Save for QuPath…: the fields written so far.
+/// One GeoJSON file picked (absolute, on the analysis's device): the field
+/// its name matches here, and the daemon's preview.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QuPathFile {
+    pub path: String,
+    pub field: Option<String>,
+    pub preview: Option<Result<QuPathPreview, String>>,
+}
+
+/// What a QuPath file holds, before anything is saved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QuPathPreview {
+    pub field: String,
+    pub regions: usize,
+    pub cells: u64,
+    pub joined: u64,
+    /// Each class's annotations and cells.
+    pub classes: BTreeMap<String, (u64, u64)>,
+}
+
+impl QuPathPreview {
+    pub fn read(v: &serde_json::Value) -> Self {
+        let n = |v: &serde_json::Value| v.as_u64().unwrap_or(0);
+        QuPathPreview {
+            field: v["field"].as_str().unwrap_or_default().to_string(),
+            regions: v["regions"].as_array().map_or(0, Vec::len),
+            cells: n(&v["cells"]),
+            joined: n(&v["joined"]),
+            classes: v["classes"]
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .map(|(k, c)| (k.clone(), (n(&c["annotations"]), n(&c["cells"]))))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// What a QuPath class becomes by default, as the daemon maps it: Tumor
+/// as Tumour, Stroma, and Ignore… classes excluded.
+pub fn class_default(class: &str) -> String {
+    let lower = class.to_lowercase();
+    match lower.as_str() {
+        "tumor" | "tumour" => "Tumour".into(),
+        "stroma" => "Stroma".into(),
+        "excluded" => "Excluded".into(),
+        _ if lower.starts_with("ignore") => "Excluded".into(),
+        _ => class.to_string(),
+    }
+}
+
+/// Save for QuPath…: what to write and the fields written.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct QuPathOut {
     pub scope: QuPathScope,
+    pub include: sandhill_proto::ImageQuPathExport,
+    /// Fields written, the combined table and its cells.
     pub written: Vec<String>,
-    pub folder: Option<String>,
+    pub cells_table: Option<String>,
+    pub cells: Option<u64>,
     pub error: Option<String>,
     pub busy: bool,
 }
@@ -180,12 +258,16 @@ pub struct AreasGuide {
     /// Each Channels row's areas and vessels, read from the record (its
     /// saved choices, or Guess before any).
     pub picks: Option<Vec<AreaPick>>,
+    /// The daemon's guesses, by row.
+    pub suggested: Option<Suggested>,
 
     // ---- Image quality: corrections and regions ----
     /// A correction's card, open.
     pub card: Option<Correction>,
     /// The flat-field from the lab's own pictures (Change…, question 535).
     pub own_flat: bool,
+    /// The lab's own bright and dark pictures, by Channels row.
+    pub flat_refs: BTreeMap<u32, FlatPictures>,
     /// Each single-stained control's stained Channels row, as chosen.
     pub stains: BTreeMap<String, u32>,
     /// Undo the Correction, asked in its row.
@@ -222,8 +304,10 @@ impl Default for AreasGuide {
     fn default() -> Self {
         AreasGuide {
             picks: None,
+            suggested: None,
             card: None,
             own_flat: false,
+            flat_refs: BTreeMap::new(),
             stains: BTreeMap::new(),
             undo_ask: None,
             lines: None,

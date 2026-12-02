@@ -12,7 +12,10 @@ use sandhill_proto::{
 
 use super::Work;
 use super::area_facts::{self, AreaPlan, AreaTables};
-use super::areas::{AreaChoice, AreaPick, AreasGuide, Correction, QuPathIn, QuPathOut, guesses};
+use super::areas::{
+    AreaChoice, AreaPick, AreasGuide, Correction, QuPathFile, QuPathIn, QuPathOut, QuPathPreview,
+    Suggested, guesses,
+};
 use super::cells::LineDraft;
 use crate::workbench::Workbench;
 
@@ -52,7 +55,29 @@ impl Workbench {
             .with_untracked(|g| g.cells.measure_pending);
         let facts = area_facts::areas(analysis);
         let calibration = area_facts::calibration(analysis);
+        let suggested = area_facts::suggested_area_markers(analysis).map(|list| Suggested {
+            names: imaging
+                .channel_map
+                .iter()
+                .map(|m| m.marker.trim().to_string())
+                .collect(),
+            choices: list
+                .iter()
+                .map(|m| {
+                    (
+                        m.channel as usize,
+                        AreaChoice {
+                            area: m.positive_area,
+                            vessels: m.vessels,
+                            coverage: m.coverage,
+                        },
+                    )
+                })
+                .collect(),
+        });
+        let single_stains = area_facts::single_stains(analysis);
         self.areas_update(|a| {
+            a.suggested = suggested;
             if !pending && (changed || a.picks.is_none()) {
                 a.picks = Some(picks_of(saved.as_deref(), rows));
             }
@@ -72,10 +97,28 @@ impl Workbench {
                     a.settings = s.clone();
                 }
             }
-            if (changed || a.stains.is_empty())
+            if a.flat_refs.is_empty()
                 && let Some(c) = &calibration
             {
-                a.stains = c.settings.single_stains.clone();
+                for (k, r) in &c.settings.flat_references {
+                    if let Ok(ch) = k.parse::<u32>() {
+                        a.flat_refs.insert(
+                            ch,
+                            super::areas::FlatPictures {
+                                bright: Some(r.bright.clone()),
+                                dark: Some(r.dark.clone()),
+                            },
+                        );
+                    }
+                }
+                a.own_flat = !a.flat_refs.is_empty();
+            }
+            if changed || a.stains.is_empty() {
+                if !single_stains.is_empty() {
+                    a.stains = single_stains.clone();
+                } else if let Some(c) = &calibration {
+                    a.stains = c.settings.single_stains.clone();
+                }
             }
             if changed {
                 a.card = None;
@@ -404,6 +447,43 @@ impl Workbench {
         self.areas_update(|a| {
             a.stains.insert(field, channel);
         });
+        // Saved at once, in Your samples (`save_image_single_stains`).
+        let single_stains = self.areas_with(|a| a.stains.clone());
+        self.images_save(
+            move |project, revision| Call::SaveImageSingleStains {
+                project,
+                revision,
+                single_stains,
+            },
+            None,
+        );
+    }
+
+    /// A channel's own bright or dark flat-field picture, chosen on the
+    /// analysis's device.
+    pub fn images_area_flat_pick(&self, channel: u32, bright: bool) {
+        self.images_pick_files(
+            if bright {
+                "Bright Picture"
+            } else {
+                "Dark Picture"
+            },
+            false,
+            |n| n.ends_with(".tif") || n.ends_with(".tiff") || n.ends_with(".png"),
+            move |wb, paths| {
+                let Some(path) = paths.into_iter().next() else {
+                    return;
+                };
+                wb.areas_update(|a| {
+                    let e = a.flat_refs.entry(channel).or_default();
+                    if bright {
+                        e.bright = Some(path);
+                    } else {
+                        e.dark = Some(path);
+                    }
+                });
+            },
+        );
     }
 
     /// Name a Region…: the field in the image view, with Name a Region
@@ -415,50 +495,23 @@ impl Workbench {
 
     // ---- QuPath --------------------------------------------------------------------
 
-    /// Bring from QuPath…: GeoJSON files picked, each matched to a field
-    /// by its name.
-    pub fn images_qupath_pick(&self) {
+    /// Files picked on the analysis's device: the Mac's open panel here,
+    /// the folder dialog on a server (one file there).
+    pub(super) fn images_pick_files(
+        &self,
+        title: &str,
+        multiple: bool,
+        accept: fn(&str) -> bool,
+        then: impl Fn(&Workbench, Vec<String>) + 'static,
+    ) {
         let Some(daemon) = self.daemon() else {
             return;
         };
         let wb = self.clone();
-        let take = move |wb: &Workbench, paths: Vec<String>| {
-            let fields: Vec<(String, String)> = wb.guide.images.with_untracked(|g| {
-                g.imaging
-                    .as_ref()
-                    .map(|i| {
-                        i.fields
-                            .iter()
-                            .map(|f| (f.id.clone(), f.name.clone()))
-                            .collect()
-                    })
-                    .unwrap_or_default()
-            });
-            let (geo, tables): (Vec<_>, Vec<_>) = paths
-                .into_iter()
-                .partition(|p| !(p.ends_with(".tsv") || p.ends_with(".csv")));
-            let files = geo
-                .into_iter()
-                .map(|p| {
-                    let field = match_field(&p, &fields);
-                    (p, field)
-                })
-                .collect();
-            wb.areas_update(|a| {
-                a.qupath_in = Some(QuPathIn {
-                    files,
-                    table: tables.into_iter().next(),
-                    exclude: false,
-                    done: Vec::new(),
-                    error: None,
-                    busy: false,
-                });
-            });
-        };
         if self.host == sandhill_link::LOCAL {
             let picked = crate::checks::pick_paths(
                 nsh_core::file_dialog::OpenDialog::files()
-                    .multiple(true)
+                    .multiple(multiple)
                     .button_label("Choose"),
             );
             self.task(async move {
@@ -467,7 +520,7 @@ impl Workbench {
                         .into_iter()
                         .map(|p| p.to_string_lossy().into_owned())
                         .collect();
-                    take(&wb, paths);
+                    then(&wb, paths);
                 }
             });
             return;
@@ -475,25 +528,123 @@ impl Workbench {
         let start = self.project_path();
         let dialog = crate::welcome::folder_dialog::FolderDialog::new(
             daemon,
-            "Bring from QuPath".into(),
+            title.to_string(),
             "Choose".into(),
             start,
             Vec::new(),
             std::rc::Rc::new(move |picked: Option<String>| {
                 wb.guide.chooser.set(None);
                 if let Some(path) = picked {
-                    take(&wb, vec![path]);
+                    then(&wb, vec![path]);
                 }
             }),
         )
-        .files(
-            |name| {
-                let n = name.to_ascii_lowercase();
-                n.ends_with(".geojson") || n.ends_with(".json") || n.ends_with(".tsv")
-            },
-            false,
-        );
+        .files(move |name| accept(&name.to_ascii_lowercase()), false);
         self.guide.chooser.set(Some(dialog));
+    }
+
+    /// Bring from QuPath…: GeoJSON files picked (and a measurement table),
+    /// each matched to a field by its name, then previewed.
+    pub fn images_qupath_pick(&self) {
+        self.images_pick_files(
+            "Bring from QuPath",
+            true,
+            |n| {
+                n.ends_with(".geojson")
+                    || n.ends_with(".json")
+                    || n.ends_with(".tsv")
+                    || n.ends_with(".csv")
+            },
+            |wb, paths| {
+                let fields: Vec<(String, String)> = wb.guide.images.with_untracked(|g| {
+                    g.imaging
+                        .as_ref()
+                        .map(|i| {
+                            i.fields
+                                .iter()
+                                .map(|f| (f.id.clone(), f.name.clone()))
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                });
+                let (geo, tables): (Vec<_>, Vec<_>) = paths
+                    .into_iter()
+                    .partition(|p| !(p.ends_with(".tsv") || p.ends_with(".csv")));
+                let files = geo
+                    .into_iter()
+                    .map(|path| QuPathFile {
+                        field: match_field(&path, &fields),
+                        path,
+                        preview: None,
+                    })
+                    .collect();
+                wb.areas_update(|a| {
+                    a.qupath_in = Some(QuPathIn {
+                        files,
+                        table: tables.into_iter().next(),
+                        ..QuPathIn::default()
+                    });
+                });
+                wb.images_qupath_preview();
+            },
+        );
+    }
+
+    /// Each picked file read without saving (`plan_image_qupath_import`):
+    /// the field it matches, its regions, cells and classes.
+    pub fn images_qupath_preview(&self) {
+        let (Some(daemon), Some((project, revision, _))) = (self.daemon(), self.areas_target())
+        else {
+            return;
+        };
+        let Some((files, table, exclude, classes)) = self.areas_with(|a| {
+            let q = a.qupath_in.as_ref()?;
+            Some((
+                q.files.clone(),
+                q.table.clone(),
+                q.exclude,
+                q.classes.clone(),
+            ))
+        }) else {
+            return;
+        };
+        self.areas_update(|a| {
+            if let Some(q) = a.qupath_in.as_mut() {
+                q.previewing = true;
+            }
+        });
+        let wb = self.clone();
+        self.task(async move {
+            for (i, file) in files.into_iter().enumerate() {
+                let read = daemon
+                    .call::<serde_json::Value>(Call::PlanImageQuPathImport {
+                        project: project.clone(),
+                        revision,
+                        field: file.field.clone().unwrap_or_default(),
+                        geojson: file.path.clone(),
+                        measurements: table.clone(),
+                        exclude,
+                        class_regions: classes.clone(),
+                    })
+                    .await;
+                let preview = read
+                    .map(|v| QuPathPreview::read(&v))
+                    .map_err(|e| format!("{e:#}"));
+                wb.areas_update(|a| {
+                    if let Some(f) = a.qupath_in.as_mut().and_then(|q| q.files.get_mut(i)) {
+                        if let Ok(p) = &preview {
+                            f.field = Some(p.field.clone());
+                        }
+                        f.preview = Some(preview);
+                    }
+                });
+            }
+            wb.areas_update(|a| {
+                if let Some(q) = a.qupath_in.as_mut() {
+                    q.previewing = false;
+                }
+            });
+        });
     }
 
     /// Bring from QuPath's card put away.
@@ -501,7 +652,8 @@ impl Workbench {
         self.areas_update(|a| a.qupath_in = None);
     }
 
-    /// Annotations brought in as regions, or as excluded regions.
+    /// Every annotation brought in as an excluded region, or as its class
+    /// says.
     pub fn images_qupath_exclude(&self, exclude: bool) {
         self.areas_update(|a| {
             if let Some(q) = a.qupath_in.as_mut() {
@@ -510,28 +662,34 @@ impl Workbench {
         });
     }
 
-    /// Save for QuPath…'s card, opened or put away.
-    pub fn images_qupath_out(&self, open: bool) {
-        self.areas_update(|a| a.qupath_out = open.then(QuPathOut::default));
-    }
-
-    /// Save for QuPath's fields: all, or those a check flagged.
-    pub fn images_qupath_scope(&self, scope: super::areas::QuPathScope) {
+    /// What a QuPath class becomes: a region's name, "Excluded", or ""
+    /// (left out of the regions).
+    pub fn images_qupath_class(&self, class: String, becomes: String) {
         self.areas_update(|a| {
-            if let Some(out) = a.qupath_out.as_mut() {
-                out.scope = scope;
+            if let Some(q) = a.qupath_in.as_mut() {
+                if becomes == super::areas::class_default(&class) {
+                    q.classes.remove(&class);
+                } else {
+                    q.classes.insert(class, becomes);
+                }
             }
         });
     }
 
-    /// Bring In: each matched file read into its field, one after another.
+    /// Bring In: each matched file read into its field, one after another
+    /// (`import_image_qupath`, with the classes mapped).
     pub fn images_qupath_import(&self) {
         let (Some(daemon), Some((project, _, _))) = (self.daemon(), self.areas_target()) else {
             return;
         };
-        let Some((files, table, exclude)) = self.areas_with(|a| {
+        let Some((files, table, exclude, classes)) = self.areas_with(|a| {
             let q = a.qupath_in.as_ref()?;
-            Some((q.files.clone(), q.table.clone(), q.exclude))
+            Some((
+                q.files.clone(),
+                q.table.clone(),
+                q.exclude,
+                q.classes.clone(),
+            ))
         }) else {
             return;
         };
@@ -543,8 +701,10 @@ impl Workbench {
         });
         let wb = self.clone();
         self.task(async move {
-            for (path, field) in files {
-                let Some(field) = field else { continue };
+            for file in files {
+                let Some(field) = file.field.filter(|_| matches!(file.preview, Some(Ok(_)))) else {
+                    continue;
+                };
                 let Some(revision) = wb.images_revision() else {
                     break;
                 };
@@ -553,9 +713,10 @@ impl Workbench {
                         project: project.clone(),
                         revision,
                         field: field.clone(),
-                        geojson: path,
+                        geojson: file.path,
                         measurements: table.clone(),
                         exclude,
+                        class_regions: classes.clone(),
                     })
                     .await;
                 match done {
@@ -593,13 +754,124 @@ impl Workbench {
         });
     }
 
-    /// Save for QuPath: each field's cells and regions written as GeoJSON
-    /// with a measurement table, into `results/qupath/`.
+    /// The fields brought in, applied to the cells (`apply_image_qupath`):
+    /// QuPath's detections as the first cells, or the changes made in
+    /// QuPath as fixes "in QuPath" on cells already found (question 543).
+    pub fn images_qupath_apply(&self, use_detections: bool) {
+        let (Some(daemon), Some((project, _, _))) = (self.daemon(), self.areas_target()) else {
+            return;
+        };
+        let Some(fields) = self.areas_with(|a| a.qupath_in.as_ref().map(|q| q.done.clone())) else {
+            return;
+        };
+        let settings = self
+            .guided_analysis()
+            .and_then(|a| super::facts::find(&a).full.or(super::facts::find(&a).trial))
+            .map(|r| r.settings)
+            .unwrap_or_default();
+        self.areas_update(|a| {
+            if let Some(q) = a.qupath_in.as_mut() {
+                q.busy = true;
+                q.error = None;
+            }
+        });
+        let wb = self.clone();
+        self.task(async move {
+            for field in fields {
+                let Some(revision) = wb.images_revision() else {
+                    break;
+                };
+                let done = daemon
+                    .call::<sandhill_proto::GuidedImaging>(Call::ApplyImageQuPath {
+                        project: project.clone(),
+                        revision,
+                        field: field.clone(),
+                        use_detections,
+                        complete: false,
+                        settings: settings.clone(),
+                    })
+                    .await;
+                match done {
+                    Ok(imaging) => {
+                        wb.images_update(|g| {
+                            if let Some(i) = g.imaging.as_mut() {
+                                i.revision = imaging.revision;
+                            }
+                        });
+                        wb.areas_update(|a| {
+                            if let Some(q) = a.qupath_in.as_mut() {
+                                q.applied.push(field);
+                            }
+                        });
+                    }
+                    Err(err) => {
+                        wb.areas_update(|a| {
+                            if let Some(q) = a.qupath_in.as_mut() {
+                                q.error = Some(format!("{err:#}"));
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+            wb.areas_update(|a| {
+                if let Some(q) = a.qupath_in.as_mut() {
+                    q.busy = false;
+                }
+            });
+            wb.images_reload();
+        });
+    }
+
+    /// A region fix brought back from QuPath taken back
+    /// (`undo_image_qupath_region`).
+    pub fn images_qupath_undo_region(&self, fix: String) {
+        self.images_save(
+            move |project, revision| Call::UndoImageQuPathRegion {
+                project,
+                revision,
+                fix,
+            },
+            None,
+        );
+    }
+
+    /// Save for QuPath…'s card, opened or put away.
+    pub fn images_qupath_out(&self, open: bool) {
+        self.areas_update(|a| a.qupath_out = open.then(QuPathOut::default));
+    }
+
+    /// Save for QuPath's fields: all, or those a check flagged.
+    pub fn images_qupath_scope(&self, scope: super::areas::QuPathScope) {
+        self.areas_update(|a| {
+            if let Some(out) = a.qupath_out.as_mut() {
+                out.scope = scope;
+            }
+        });
+    }
+
+    /// Save for QuPath's Include and Cells as.
+    pub fn images_qupath_include(&self, f: impl FnOnce(&mut sandhill_proto::ImageQuPathExport)) {
+        self.areas_update(|a| {
+            if let Some(out) = a.qupath_out.as_mut() {
+                f(&mut out.include);
+            }
+        });
+    }
+
+    /// Save for QuPath: one GeoJSON per field with a measurement table, and
+    /// one cells.csv for them all (`export_image_qupath_fields`).
     pub fn images_qupath_export(&self, fields: Vec<String>) {
         let (Some(daemon), Some((project, revision, _))) = (self.daemon(), self.areas_target())
         else {
             return;
         };
+        let include = self.areas_with(|a| {
+            a.qupath_out
+                .as_ref()
+                .map(|o| o.include.clone())
+                .unwrap_or_default()
+        });
         self.areas_update(|a| {
             let out = a.qupath_out.get_or_insert_with(QuPathOut::default);
             out.busy = true;
@@ -608,38 +880,29 @@ impl Workbench {
         });
         let wb = self.clone();
         self.task(async move {
-            for field in fields {
-                let done = daemon
-                    .call::<serde_json::Value>(Call::ExportImageQuPath {
-                        project: project.clone(),
-                        revision,
-                        field: field.clone(),
-                    })
-                    .await;
-                match done {
-                    Ok(answer) => wb.areas_update(|a| {
-                        if let Some(out) = a.qupath_out.as_mut() {
-                            out.written.push(field);
-                            out.folder = answer
-                                .get("geojson")
-                                .and_then(|g| g.as_str())
-                                .and_then(|g| g.rsplit_once('/'))
-                                .map(|(dir, _)| dir.to_string());
-                        }
-                    }),
-                    Err(err) => {
-                        wb.areas_update(|a| {
-                            if let Some(out) = a.qupath_out.as_mut() {
-                                out.error = Some(format!("{err:#}"));
-                            }
-                        });
-                        break;
-                    }
-                }
-            }
+            let done = daemon
+                .call::<serde_json::Value>(Call::ExportImageQuPathFields {
+                    project,
+                    revision,
+                    fields,
+                    include,
+                })
+                .await;
             wb.areas_update(|a| {
-                if let Some(out) = a.qupath_out.as_mut() {
-                    out.busy = false;
+                let Some(out) = a.qupath_out.as_mut() else {
+                    return;
+                };
+                out.busy = false;
+                match done {
+                    Ok(answer) => {
+                        out.written = answer["fields"]
+                            .as_object()
+                            .map(|m| m.keys().cloned().collect())
+                            .unwrap_or_default();
+                        out.cells_table = answer["cells_table"].as_str().map(str::to_string);
+                        out.cells = answer["cells"].as_u64();
+                    }
+                    Err(err) => out.error = Some(format!("{err:#}")),
                 }
             });
         });
@@ -664,7 +927,7 @@ pub fn picks_of(saved: Option<&[ImageAreaMarker]>, rows: usize) -> Vec<AreaPick>
             Some(list) => AreaPick::Chosen(list.iter().find(|m| m.channel as usize == i).map_or(
                 AreaChoice::default(),
                 |m| AreaChoice {
-                    area: true,
+                    area: m.positive_area,
                     vessels: m.vessels,
                     coverage: m.coverage,
                 },
@@ -675,14 +938,27 @@ pub fn picks_of(saved: Option<&[ImageAreaMarker]>, rows: usize) -> Vec<AreaPick>
 
 /// Every row's areas and vessels, its guess resolved from the names
 /// (question 533).
-pub fn resolved(rows: &[super::ChannelRow], picks: &[AreaPick]) -> Vec<AreaChoice> {
+pub fn resolved(
+    rows: &[super::ChannelRow],
+    picks: &[AreaPick],
+    suggested: Option<&Suggested>,
+) -> Vec<AreaChoice> {
     let markers: Vec<(usize, String)> = rows
         .iter()
         .enumerate()
         .filter(|(_, r)| r.use_as == ImageChannelUse::Marker)
         .map(|(i, r)| (i, r.marker.get_untracked()))
         .collect();
-    let guessed = guesses(&markers);
+    // The daemon's guesses while the names are the saved ones; else the
+    // same guesses made here from the names as typed.
+    let names: Vec<String> = rows
+        .iter()
+        .map(|r| r.marker.get_untracked().trim().to_string())
+        .collect();
+    let guessed = match suggested {
+        Some(s) if s.names == names => s.choices.clone(),
+        _ => guesses(&markers),
+    };
     rows.iter()
         .enumerate()
         .map(|(i, r)| {
@@ -700,14 +976,19 @@ pub fn resolved(rows: &[super::ChannelRow], picks: &[AreaPick]) -> Vec<AreaChoic
 /// The area markers to save: every row measured as an area, its vessels
 /// and their coverage marker (the daemon adds the coverage marker's own
 /// area).
-pub fn area_markers_chosen(rows: &[super::ChannelRow], picks: &[AreaPick]) -> Vec<ImageAreaMarker> {
-    resolved(rows, picks)
+pub fn area_markers_chosen(
+    rows: &[super::ChannelRow],
+    picks: &[AreaPick],
+    suggested: Option<&Suggested>,
+) -> Vec<ImageAreaMarker> {
+    resolved(rows, picks, suggested)
         .into_iter()
         .enumerate()
         .filter(|(_, c)| c.any())
         .map(|(i, c)| ImageAreaMarker {
             channel: i as u32,
             vessels: c.vessels,
+            positive_area: c.area,
             coverage: c.coverage.filter(|_| c.vessels),
         })
         .collect()
@@ -780,6 +1061,7 @@ mod tests {
         let saved = vec![ImageAreaMarker {
             channel: 1,
             vessels: true,
+            positive_area: true,
             coverage: Some(2),
         }];
         let picks = picks_of(Some(&saved), 3);

@@ -176,7 +176,9 @@ impl Workbench {
                 g.areas
                     .picks
                     .as_ref()
-                    .map(|p| super::areas_run::area_markers_chosen(rows, p))
+                    .map(|p| {
+                        super::areas_run::area_markers_chosen(rows, p, g.areas.suggested.as_ref())
+                    })
                     .unwrap_or_default(),
             ))
         }) else {

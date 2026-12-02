@@ -25,9 +25,6 @@ use crate::quick::guided::view::{bold, column, row, t};
 use crate::quick::view::{gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
-/// The share above which bleed-through is worth correcting.
-pub const BLEED_MARK: f64 = 0.05;
-
 /// The corrections asked for so far.
 pub fn calibration(page: &Page) -> Option<Calibration> {
     area_facts::calibration(page.analysis)
@@ -178,7 +175,7 @@ pub fn shown(page: &Page, check: &ImageCheck) -> ImageCheck {
                 .model
                 .pairs
                 .iter()
-                .filter(|p| p.fraction.is_some_and(|f| f > BLEED_MARK))
+                .filter(|p| p.suggested())
                 .map(|p| {
                     format!(
                         "{} of each pixel’s {} brightness taken out of its {} channel",
@@ -459,14 +456,11 @@ fn flat_card(page: &Page, a: &Actions) -> View {
             ),
     );
     if own {
-        v = v.child(muted(
-            "Pictures of an evenly fluorescent slide, one per channel, taken with the same objective and settings as your fields. A dark picture, taken with the light off, is subtracted first.",
-        ))
-        .child(mark_line(
-            Mark::Later,
-            "Your own flat-field pictures can’t be used yet: the background program doesn’t take them. The estimate from your fields is used meanwhile.",
-            false,
-        ));
+        v = v
+            .child(muted(
+                "Pictures of an evenly fluorescent slide, one per channel, taken with the same objective and settings as your fields, and a dark picture taken with the light off, which is subtracted first. A channel without its pictures uses the estimate from your fields.",
+            ))
+            .child(own_pictures(page, a));
     }
     if let Some(cal) = cal.as_ref().filter(|_| on) {
         let mut maps = view().flex_row().flex_wrap().gap(px(look::GAP_8));
@@ -528,7 +522,15 @@ fn flat_card(page: &Page, a: &Actions) -> View {
         ));
     if !on {
         let cancel = a.cells.act(|wb| wb.images_area_card(None));
-        let settings = with(page, |s| s.flat_field = true);
+        let refs = if own {
+            references(page)
+        } else {
+            BTreeMap::new()
+        };
+        let settings = with(page, move |s| {
+            s.flat_field = true;
+            s.flat_references = refs;
+        });
         let go = a.cells.act(move |wb| wb.images_calibrate(settings.clone()));
         let busy = page.sending() || page.g.running.is_some();
         v = v.child(ask_row(
@@ -543,6 +545,106 @@ fn flat_card(page: &Page, a: &Actions) -> View {
         ));
     }
     panel(v)
+}
+
+/// The lab's own pictures chosen so far, as `calibrate_images` takes them:
+/// only channels with both a bright and a dark picture.
+fn references(page: &Page) -> BTreeMap<String, sandhill_proto::ImageFlatReference> {
+    page.g
+        .areas
+        .flat_refs
+        .iter()
+        .filter_map(|(c, p)| {
+            Some((
+                c.to_string(),
+                sandhill_proto::ImageFlatReference {
+                    bright: p.bright.clone()?,
+                    dark: p.dark.clone()?,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Each channel's bright and dark pictures, each chosen on the analysis's
+/// device (question 535).
+fn own_pictures(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    const CHANNEL: f32 = 130.0;
+    const PICTURE: f32 = 230.0;
+    let heading = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let mut b = table_box().child(
+        table_row(true, false)
+            .child(cell(Some(CHANNEL), heading("Channel")))
+            .child(cell(Some(PICTURE), heading("Bright slide")))
+            .child(cell(Some(PICTURE), heading("Dark picture"))),
+    );
+    let name = |path: &Option<String>| -> Option<String> {
+        path.as_deref()
+            .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
+    };
+    for (i, m) in page.imaging.channel_map.iter().enumerate() {
+        if m.use_as == sandhill_proto::ImageChannelUse::NotUsed {
+            continue;
+        }
+        let c = i as u32;
+        let chosen = page.g.areas.flat_refs.get(&c).cloned().unwrap_or_default();
+        let picture = |path: Option<String>, bright: bool| -> View {
+            let pick = a.cells.act(move |wb| wb.images_area_flat_pick(c, bright));
+            let label = if path.is_some() {
+                "Change…"
+            } else {
+                "Choose…"
+            };
+            row()
+                .child(
+                    line(path.unwrap_or_else(|| "Estimated".into()), p.muted)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
+                .child(
+                    small_button(label, Kind::Plain, true, move || pick()).test_id(if bright {
+                        "quality-flat-bright"
+                    } else {
+                        "quality-flat-dark"
+                    }),
+                )
+        };
+        b = b.child(
+            table_row(false, i % 2 == 1)
+                .child(cell(
+                    Some(CHANNEL),
+                    row()
+                        .gap(px(look::GAP_4))
+                        .child(swatch(colour(page, c)))
+                        .child(t(label(page, c))),
+                ))
+                .child(cell(Some(PICTURE), picture(name(&chosen.bright), true)))
+                .child(cell(Some(PICTURE), picture(name(&chosen.dark), false))),
+        );
+    }
+    let half: Vec<String> = page
+        .g
+        .areas
+        .flat_refs
+        .iter()
+        .filter(|(_, p)| p.bright.is_some() != p.dark.is_some())
+        .map(|(c, _)| label(page, *c))
+        .collect();
+    let mut v = column()
+        .gap(px(look::GAP_4))
+        .child(scrolling_table(b, CHANNEL + 2.0 * PICTURE));
+    if !half.is_empty() {
+        v = v.child(mark_line(
+            Mark::Warn,
+            format!(
+                "{} needs both pictures; until then it uses the estimate.",
+                words::and_list(&half.iter().map(String::as_str).collect::<Vec<_>>())
+            ),
+            false,
+        ));
+    }
+    v
 }
 
 /// A question asked in a card's own row, its buttons at the end.
@@ -656,10 +758,7 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
         b,
         CONTROL + DYE + SEEN * markers.len() as f32,
     ));
-    let flagged: Vec<_> = pairs
-        .iter()
-        .filter(|p| p.fraction.is_some_and(|f| f > BLEED_MARK))
-        .collect();
+    let flagged: Vec<_> = pairs.iter().filter(|p| p.suggested()).collect();
     for pr in &flagged {
         v = v.child(mark_line(
             Mark::Warn,
@@ -744,8 +843,7 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
 /// anything is measured, drawn in Sandhill or brought from QuPath.
 pub fn regions_box(page: &Page, a: &Actions) -> View {
     let p = gp();
-    let saved = area_facts::areas(page.analysis);
-    let regions = &saved.regions;
+    let regions = &area_facts::regions(page.analysis);
     let busy = page.sending() || page.g.running.is_some();
     let first = page
         .imaging
@@ -832,7 +930,9 @@ pub fn regions_box(page: &Page, a: &Actions) -> View {
             .collect::<std::collections::BTreeSet<_>>()
             .len();
         let qupath = of.iter().filter(|r| r.id.starts_with("qupath")).count();
+        let rest = of.iter().filter(|r| r.polygons.is_empty()).count();
         let from = match (qupath, of.len() - qupath) {
+            _ if rest > 0 && rest == of.len() => "The rest of the tissue".to_string(),
             (0, _) => "Drawn in Sandhill".to_string(),
             (_, 0) => "QuPath".to_string(),
             (q, d) => format!("QuPath: {q}; {d} drawn"),
@@ -856,6 +956,7 @@ pub fn regions_box(page: &Page, a: &Actions) -> View {
         .child(muted(
             "Regions only split the numbers; they never move a line. Changing one puts the numbers for each region out of date, not the lines.",
         ))
+        .children(super::qupath::region_fixes(page, a))
 }
 
 /// A card on the floating surface, as wide as the rows.

@@ -149,7 +149,7 @@ const MEASURE: f32 = 250.0;
 /// Each row's areas and vessels now, and whether each is a guess.
 fn area_choices(page: &Page, rows: &[ChannelRow]) -> Vec<(AreaChoice, bool)> {
     let picks = page.g.areas.picks.clone().unwrap_or_default();
-    let resolved = resolved(rows, &picks);
+    let resolved = resolved(rows, &picks, page.g.areas.suggested.as_ref());
     resolved
         .into_iter()
         .enumerate()

@@ -1,23 +1,26 @@
-//! QuPath in and out (`u-in`, `u-out`; questions 542 and 543): Bring from
-//! QuPath… matches GeoJSON files to fields by their names and reads them
-//! in (annotations become regions, detections become cells, a table joins
-//! by Object ID); Save for QuPath… writes one GeoJSON per field to drag
-//! onto the same image in QuPath. QuPath's project file is never read.
+//! QuPath in and out (`u-in`, `u-out`, `u-back`; questions 542 and 543):
+//! Bring from QuPath… previews each GeoJSON file (`plan_image_qupath_import`:
+//! the field its name matches, its regions, cells and classes), lets each
+//! class become a region, an exclusion or nothing, and reads the files in;
+//! the cells then come in as QuPath's detections or as fixes "in QuPath".
+//! Save for QuPath… writes one GeoJSON per field and one cells.csv.
+//! QuPath's project file is never read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use nsh_core::prelude::*;
 use sandhill_proto::ImageCheckStatus;
 
-use super::super::areas::QuPathScope;
+use super::super::area_facts;
+use super::super::areas::{QuPathPreview, QuPathScope, class_default};
 use super::super::words;
 use super::corrections::{ask_row, panel};
-use super::{Actions, Mark, Page, cell, mark_line, muted};
+use super::{Act, Actions, Mark, Page, cell, dropdown_with, mark_line, muted, number_cell};
 use crate::look;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row};
 use crate::quick::guided::view::{bold, column, row, t};
 use crate::quick::view::{gp, line, pill, small_button};
-use crate::welcome::widgets::Kind;
+use crate::welcome::widgets::{Kind, checkbox};
 
 /// A path's last part.
 fn file_name(path: &str) -> &str {
@@ -33,85 +36,210 @@ fn field_label(page: &Page, id: &str) -> String {
         .map_or_else(|| id.to_string(), |f| f.name.clone())
 }
 
+fn count(n: u64) -> String {
+    crate::quick::guided::count(n)
+}
+
+fn head(title: &str, lede: &str, close: Act, busy: bool, id: &str) -> View {
+    column()
+        .gap(px(look::GAP_4))
+        .child(
+            row()
+                .child(bold(title.to_string()))
+                .child(view().flex_1())
+                .child(small_button("Close", Kind::Plain, !busy, move || close()).test_id(id)),
+        )
+        .child(muted(lede.to_string()))
+}
+
+/// What a file holds, from its preview.
+fn holds(p: &QuPathPreview) -> String {
+    let mut parts = Vec::new();
+    if p.regions > 0 {
+        parts.push(words::n(p.regions, "annotation", "annotations"));
+    }
+    if p.cells > 0 {
+        let word = if p.cells == 1 {
+            "detection"
+        } else {
+            "detections"
+        };
+        parts.push(format!("{} {word}", count(p.cells)));
+    }
+    if parts.is_empty() {
+        "Nothing Sandhill reads".into()
+    } else {
+        parts.join(" · ")
+    }
+}
+
+/// The previews read so far.
+fn previews(q: &super::super::areas::QuPathIn) -> impl Iterator<Item = &QuPathPreview> {
+    q.files
+        .iter()
+        .filter_map(|f| f.preview.as_ref()?.as_ref().ok())
+}
+
 /// Bring from QuPath…'s card, once files are picked.
 pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
     let q = page.g.areas.qupath_in.as_ref()?;
     let p = gp();
-    let close = a.cells.act(|wb| wb.images_qupath_close());
-    let head = column()
-        .gap(px(look::GAP_4))
-        .child(
-            row()
-                .child(bold("Bring from QuPath".to_string()))
-                .child(view().flex_1())
-                .child(
-                    small_button("Close", Kind::Plain, !q.busy, move || close())
-                        .test_id("qupath-in-close"),
-                ),
-        )
-        .child(muted(
-            "GeoJSON exported from QuPath: annotations become regions and detections become cells, matched to a field by the image’s name. A measurement table joins by Object ID.",
-        ));
-    let mut v = column().gap(px(look::GAP_8)).child(head);
+    let mut v = column().gap(px(look::GAP_8)).child(head(
+        "Bring from QuPath",
+        "GeoJSON exported from QuPath: annotations become regions and detections become cells, matched to a field by the image’s name. A measurement table joins by Object ID.",
+        a.cells.act(|wb| wb.images_qupath_close()),
+        q.busy,
+        "qupath-in-close",
+    ));
 
-    const FILE: f32 = 240.0;
-    const FIELD: f32 = 180.0;
-    const STATE: f32 = 190.0;
+    // The files: each one's field and what it holds.
+    const FILE: f32 = 230.0;
+    const FIELD: f32 = 170.0;
+    const HOLDS: f32 = 230.0;
     let heading = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mut b = table_box().child(
         table_row(true, false)
             .child(cell(Some(FILE), heading("File")))
             .child(cell(Some(FIELD), heading("Field")))
-            .child(cell(Some(STATE), heading(""))),
+            .child(cell(Some(HOLDS), heading("Holds"))),
     );
-    for (i, (path, field)) in q.files.iter().enumerate() {
-        let (field_text, state) = match field {
-            Some(f) if q.done.contains(f) => (field_label(page, f), "Brought in".to_string()),
-            Some(f) => (field_label(page, f), "Matched".to_string()),
-            None => ("—".to_string(), "No field by this name".to_string()),
+    let mut left_out = Vec::new();
+    for (i, f) in q.files.iter().enumerate() {
+        let (field, what, tone) = match &f.preview {
+            None => (
+                f.field
+                    .as_deref()
+                    .map_or("—".into(), |id| field_label(page, id)),
+                "Reading…".to_string(),
+                p.muted,
+            ),
+            Some(Ok(pr)) => {
+                let what = if q.done.contains(&pr.field) {
+                    format!("{} · brought in", holds(pr))
+                } else {
+                    holds(pr)
+                };
+                (field_label(page, &pr.field), what, p.muted)
+            }
+            Some(Err(err)) => {
+                left_out.push((file_name(&f.path).to_string(), err.clone()));
+                ("—".into(), "Left out".into(), p.warn)
+            }
         };
-        let tone = if field.is_none() { p.warn } else { p.muted };
         b = b.child(
             table_row(false, i % 2 == 1)
-                .child(cell(Some(FILE), t(file_name(path).to_string())))
-                .child(cell(Some(FIELD), t(field_text)))
-                .child(cell(Some(STATE), line(state, tone))),
+                .child(cell(Some(FILE), t(file_name(&f.path).to_string())))
+                .child(cell(Some(FIELD), t(field)))
+                .child(cell(Some(HOLDS), line(what, tone))),
         );
     }
-    v = v.child(scrolling_table(b, FILE + FIELD + STATE));
+    v = v.child(scrolling_table(b, FILE + FIELD + HOLDS));
 
-    let table = match &q.table {
+    // QuPath's classes, from every file, and what each becomes.
+    let mut classes: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    for pr in previews(q) {
+        for (c, (an, ce)) in &pr.classes {
+            let e = classes.entry(c.clone()).or_default();
+            e.0 += an;
+            e.1 += ce;
+        }
+    }
+    if !classes.is_empty() {
+        v = v.child(
+            row()
+                .child(t("QuPath’s classes").font_weight(FontWeight::MEDIUM))
+                .child(view().flex_1())
+                .child(line("From the files; change what each becomes.", p.muted)),
+        );
+        const CLASS: f32 = 170.0;
+        const BECOMES: f32 = 200.0;
+        const OBJECTS: f32 = 90.0;
+        let mut b = table_box().child(
+            table_row(true, false)
+                .child(cell(Some(CLASS), heading("Class in QuPath")))
+                .child(cell(Some(BECOMES), heading("Becomes")))
+                .child(number_cell(OBJECTS, "Objects")),
+        );
+        let names: BTreeSet<String> = q
+            .classes
+            .values()
+            .cloned()
+            .chain(classes.keys().map(|c| class_default(c)))
+            .chain(
+                area_facts::regions(page.analysis)
+                    .into_iter()
+                    .map(|r| r.name),
+            )
+            .filter(|n| !n.is_empty() && n != "Excluded")
+            .collect();
+        for (i, (class, (annotations, cells))) in classes.iter().enumerate() {
+            let shown = if class.is_empty() { "No class" } else { class };
+            let becomes: View = if *annotations == 0 {
+                view().child(line("Kept as a column", p.muted))
+            } else {
+                let now = q
+                    .classes
+                    .get(class)
+                    .cloned()
+                    .unwrap_or_else(|| class_default(class));
+                let value = match now.as_str() {
+                    "" => "Left out".to_string(),
+                    "Excluded" => "Excluded".to_string(),
+                    n => format!("Region: {n}"),
+                };
+                let item = |label: String, to: String| -> Option<(String, bool, Act)> {
+                    let on = to == now;
+                    let class = class.clone();
+                    let set = a.cells.act(move |wb| {
+                        wb.images_qupath_class(class.clone(), to.clone());
+                    });
+                    Some((label, on, set))
+                };
+                let mut items: Vec<_> = names
+                    .iter()
+                    .map(|n| item(format!("Region: {n}"), n.clone()))
+                    .collect();
+                items.push(None);
+                items.push(item("Excluded".into(), "Excluded".into()));
+                items.push(item("Left out".into(), String::new()));
+                dropdown_with(&value, 180.0, "qupath-class", items)
+            };
+            b = b.child(
+                table_row(false, i % 2 == 1)
+                    .child(cell(Some(CLASS), t(shown.to_string())))
+                    .child(cell(Some(BECOMES), becomes))
+                    .child(number_cell(OBJECTS, count(annotations + cells))),
+            );
+        }
+        v = v.child(scrolling_table(b, CLASS + BECOMES + OBJECTS));
+    }
+
+    let joined: u64 = previews(q).map(|p| p.joined).sum();
+    let detections: u64 = previews(q).map(|p| p.cells).sum();
+    v = v.child(muted(match &q.table {
         Some(path) => format!(
-            "Measurement table: {}, joined to the detections by Object ID.",
-            file_name(path)
+            "Measurement table: {}, joined to the detections by Object ID; {} of {} matched.",
+            file_name(path),
+            count(joined),
+            count(detections)
         ),
         None => "No measurement table picked: QuPath’s values aren’t kept.".to_string(),
-    };
-    v = v.child(muted(table));
-
-    let exclude = q.exclude;
-    let (regions, excluded) = (
-        a.cells.act(|wb| wb.images_qupath_exclude(false)),
-        a.cells.act(|wb| wb.images_qupath_exclude(true)),
-    );
+    }));
+    let set_exclude = a.cells.with(|wb, on: bool| wb.images_qupath_exclude(on));
     v = v.child(
-        row()
-            .child(t("Annotations become"))
-            .child(pill("Regions", !exclude, move || regions()).test_id("qupath-in-as-regions"))
-            .child(
-                pill("Excluded regions", exclude, move || excluded())
-                    .test_id("qupath-in-as-excluded"),
-            ),
+        row().child(
+            checkbox(
+                q.exclude,
+                "Bring every annotation in as an excluded region",
+                move |on| set_exclude(on),
+            )
+            .test_id("qupath-in-exclude"),
+        ),
     );
-
-    for (path, _) in q.files.iter().filter(|(_, f)| f.is_none()) {
-        let name = file_name(path);
-        let stem = name.split('.').next().unwrap_or(name);
+    for (name, err) in &left_out {
         v = v.child(mark_line(
             Mark::Warn,
-            format!(
-                "{name} names no field in this analysis: left out. Rename it as the field, or leave it ({stem})."
-            ),
+            format!("{name}: {err} Left out; rename it as the field, or leave it."),
             false,
         ));
     }
@@ -122,37 +250,40 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
         "QuPath’s project file (.qpdata) is never read: export GeoJSON from QuPath’s File → Export objects as GeoJSON. Nothing in your files changes.",
     ));
 
-    let matched = q.files.iter().filter(|(_, f)| f.is_some()).count();
-    let fields: BTreeSet<&String> = q.files.iter().filter_map(|(_, f)| f.as_ref()).collect();
-    if q.busy {
+    let fields: BTreeSet<&String> = previews(q).map(|p| &p.field).collect();
+    if q.previewing {
+        v = v.child(mark_line(Mark::Busy, "Reading the files…", false));
+    } else if q.busy && q.done.len() < fields.len() {
         v = v.child(mark_line(
             Mark::Busy,
             format!(
                 "Bringing in {} of {}…",
-                count(q.done.len() + 1),
-                count(matched)
+                count(q.done.len() as u64 + 1),
+                count(fields.len() as u64)
             ),
             false,
         ));
     } else if !q.done.is_empty() {
-        v = v.child(mark_line(
-            Mark::Ok,
-            format!("Brought in: {}.", words::n(q.done.len(), "field", "fields")),
-            false,
-        ));
-    } else if matched > 0 {
+        v = v
+            .child(mark_line(
+                Mark::Ok,
+                format!("Brought in: {}.", words::n(q.done.len(), "field", "fields")),
+                false,
+            ))
+            .child(cells_choice(page, a, detections));
+    } else if !fields.is_empty() {
         let cancel = a.cells.act(|wb| wb.images_qupath_close());
         let bring = a.cells.act(|wb| wb.images_qupath_import());
-        look::on_escape({
-            let cancel = cancel.clone();
-            move || cancel()
-        });
-        v = v.child(ask_row(
+        let question = if fields.len() == 1 {
+            "Bring 1 field’s regions and cells from QuPath?".to_string()
+        } else {
             format!(
-                "Bring {}’ regions and cells from QuPath?",
-                words::n(fields.len(), "field", "fields")
+                "Bring {} fields’ regions and cells from QuPath?",
+                count(fields.len() as u64)
             )
-            .replace("1 field’", "1 field’s"),
+        };
+        v = v.child(ask_row(
+            question,
             "Positive cells and the steps after it go out of date.",
             vec![
                 small_button("Cancel", Kind::Plain, true, move || cancel())
@@ -165,8 +296,137 @@ pub fn import_card(page: &Page, a: &Actions) -> Option<View> {
     Some(panel(v).test_id("qupath-in"))
 }
 
-/// The fields Save for QuPath… writes: all sample and control fields, or
-/// those a quality check flagged.
+/// After Bring In: QuPath's detections as the cells (`qpCells`), or the
+/// changes made in QuPath as fixes on cells already found (`qpBack`).
+fn cells_choice(page: &Page, a: &Actions, detections: u64) -> View {
+    let q = page.g.areas.qupath_in.as_ref();
+    let applied = q.map_or(0, |q| q.applied.len());
+    if applied > 0 {
+        return mark_line(
+            Mark::Ok,
+            format!(
+                "QuPath’s cells applied in {}: changes show as fixes “in QuPath” in Check the cells, with yours.",
+                words::n(applied, "field", "fields")
+            ),
+            false,
+        );
+    }
+    if detections == 0 {
+        return view().child(muted(
+            "No detections in these files: only the regions came in.",
+        ));
+    }
+    let found = super::super::facts::find(page.analysis).full.is_some();
+    let busy = q.is_some_and(|q| q.busy) || page.sending();
+    let (words_, label, id, use_detections) = if found {
+        (
+            "Cells changed in QuPath come back as fixes, matched by Object ID.".to_string(),
+            "Bring Back the Changes",
+            "qupath-in-apply",
+            false,
+        )
+    } else {
+        (
+            format!(
+                "Use QuPath’s {} detections as the cells: brightness is measured again here, inside their outlines.",
+                count(detections)
+            ),
+            "Use QuPath’s Cells",
+            "qupath-in-use-cells",
+            true,
+        )
+    };
+    let apply = a
+        .cells
+        .act(move |wb| wb.images_qupath_apply(use_detections));
+    row()
+        .child(t(words_).flex_1().min_w(px(0.0)))
+        .child(small_button(label, Kind::Primary, !busy, move || apply()).test_id(id))
+}
+
+/// Region fixes brought back from QuPath, each with Take Back
+/// (`undo_image_qupath_region`; a region's newer edit first).
+pub fn region_fixes(page: &Page, a: &Actions) -> Option<View> {
+    let fixes = area_facts::qupath_region_fixes(page.analysis);
+    if fixes.is_empty() {
+        return None;
+    }
+    let p = gp();
+    const FIX: f32 = 130.0;
+    const FIELD: f32 = 170.0;
+    const WHAT: f32 = 160.0;
+    const MADE: f32 = 90.0;
+    const BUTTON: f32 = 110.0;
+    let heading = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let mut b = table_box().child(
+        table_row(true, false)
+            .child(cell(Some(FIX), heading("Fix")))
+            .child(cell(Some(FIELD), heading("Field")))
+            .child(cell(Some(WHAT), heading("What")))
+            .child(cell(Some(MADE), heading("Made")))
+            .child(cell(Some(BUTTON), heading(""))),
+    );
+    // The newest fix of each region: only it can be taken back.
+    let newest: BTreeMap<String, String> = fixes
+        .iter()
+        .filter_map(|f| {
+            let region = f["after"]["id"]
+                .as_str()
+                .or_else(|| f["before"]["id"].as_str())?;
+            Some((region.to_string(), f["id"].as_str()?.to_string()))
+        })
+        .collect();
+    for (i, f) in fixes.iter().enumerate().rev() {
+        let id = f["id"].as_str().unwrap_or_default().to_string();
+        let (before, after) = (&f["before"], &f["after"]);
+        let kind = match (before.is_null(), after.is_null()) {
+            (true, false) => "Region added",
+            (false, true) => "Region removed",
+            _ => "Region reshaped",
+        };
+        let region = if after.is_null() { before } else { after };
+        let field = region["field"].as_str().unwrap_or_default();
+        let name = region["name"].as_str().unwrap_or("A region").to_string();
+        let last = newest.get(region["id"].as_str().unwrap_or_default()) == Some(&id);
+        let undo = a
+            .cells
+            .act(move |wb| wb.images_qupath_undo_region(id.clone()));
+        b = b.child(
+            table_row(false, i % 2 == 1)
+                .child(cell(Some(FIX), t(kind)))
+                .child(cell(Some(FIELD), t(field_label(page, field))))
+                .child(cell(Some(WHAT), t(name)))
+                .child(cell(Some(MADE), line("in QuPath", p.muted)))
+                .child(cell(
+                    Some(BUTTON),
+                    small_button(
+                        "Take Back",
+                        Kind::Plain,
+                        last && !page.sending(),
+                        move || undo(),
+                    )
+                    .tooltip(look::tip(if last {
+                        "Takes this change back"
+                    } else {
+                        "Take back the newer change to this region first"
+                    }))
+                    .test_id("qupath-region-undo"),
+                )),
+        );
+    }
+    Some(
+        column()
+            .gap(px(look::GAP_4))
+            .child(t("Brought back from QuPath").font_weight(FontWeight::MEDIUM))
+            .child(muted(
+                "Changes made in QuPath came back as fixes. Take Back undoes one; a region’s newer change goes first.",
+            ))
+            .child(scrolling_table(b, FIX + FIELD + WHAT + MADE + BUTTON)),
+    )
+}
+
+/// The fields Save for QuPath… writes: every field still in, or those a
+/// quality check flagged.
 pub fn export_fields(page: &Page, scope: QuPathScope) -> Vec<String> {
     let flagged: BTreeSet<&str> = page
         .imaging
@@ -189,27 +449,19 @@ pub fn export_fields(page: &Page, scope: QuPathScope) -> Vec<String> {
         .collect()
 }
 
+type Include = sandhill_proto::ImageQuPathExport;
+
 /// Save for QuPath…'s card.
 pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
     let out = page.g.areas.qupath_out.as_ref()?;
     let p = gp();
-    let close = a.cells.act(|wb| wb.images_qupath_out(false));
-    let mut v = column().gap(px(look::GAP_8)).child(
-        column()
-            .gap(px(look::GAP_4))
-            .child(
-                row()
-                    .child(bold("Save for QuPath".to_string()))
-                    .child(view().flex_1())
-                    .child(
-                        small_button("Close", Kind::Plain, !out.busy, move || close())
-                            .test_id("qupath-out-close"),
-                    ),
-            )
-            .child(muted(
-                "One GeoJSON per field, to drag onto the same image in QuPath. Each cell carries its measurements, its markers and its Object ID.",
-            )),
-    );
+    let mut v = column().gap(px(look::GAP_8)).child(head(
+        "Save for QuPath",
+        "One GeoJSON per field, to drag onto the same image in QuPath. Each cell carries its measurements, its markers and its Object ID.",
+        a.cells.act(|wb| wb.images_qupath_out(false)),
+        out.busy,
+        "qupath-out-close",
+    ));
     let all = export_fields(page, QuPathScope::All);
     let flagged = export_fields(page, QuPathScope::Flagged);
     let (to_all, to_flagged) = (
@@ -217,12 +469,13 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
         a.cells
             .act(|wb| wb.images_qupath_scope(QuPathScope::Flagged)),
     );
+    let label = |s: &str| t(s.to_string()).w(px(90.0)).flex_none();
     v = v.child(
         row()
-            .child(t("Fields"))
+            .child(label("Fields"))
             .child(
                 pill(
-                    &format!("All {}", count(all.len())),
+                    &format!("All {}", count(all.len() as u64)),
                     out.scope == QuPathScope::All,
                     move || to_all(),
                 )
@@ -230,24 +483,88 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
             )
             .child(
                 pill(
-                    &format!("Flagged ({})", count(flagged.len())),
+                    &format!("Flagged ({})", count(flagged.len() as u64)),
                     out.scope == QuPathScope::Flagged,
                     move || to_flagged(),
                 )
                 .test_id("qupath-out-flagged"),
             ),
     );
+    let inc = out.include.clone();
+    let tick = |on: bool, text: &str, id: &'static str, f: fn(&mut Include, bool)| {
+        let set = a
+            .cells
+            .with(move |wb, on: bool| wb.images_qupath_include(|i| f(i, on)));
+        checkbox(on, text, move |on| set(on)).test_id(id)
+    };
+    v = v.child(
+        row()
+            .child(label("Include"))
+            .child(tick(inc.cells, "Cells", "qupath-out-cells", |i, on| {
+                i.cells = on
+            }))
+            .child(tick(
+                inc.regions,
+                "Regions",
+                "qupath-out-regions",
+                |i, on| i.regions = on,
+            ))
+            .child(tick(
+                inc.exclusions,
+                "Excluded regions",
+                "qupath-out-exclusions",
+                |i, on| i.exclusions = on,
+            ))
+            .child(tick(
+                inc.vessels,
+                "Vessels",
+                "qupath-out-vessels",
+                |i, on| i.vessels = on,
+            )),
+    );
+    let (as_detections, as_annotations) = (
+        a.cells
+            .act(|wb| wb.images_qupath_include(|i| i.cells_as_annotations = false)),
+        a.cells
+            .act(|wb| wb.images_qupath_include(|i| i.cells_as_annotations = true)),
+    );
     let fields = export_fields(page, out.scope);
     v = v
+        .child(
+            row()
+                .child(label("Cells as"))
+                .child(
+                    pill("Detections", !inc.cells_as_annotations, move || {
+                        as_detections()
+                    })
+                    .test_id("qupath-out-detections"),
+                )
+                .child(
+                    pill("Annotations", inc.cells_as_annotations, move || {
+                        as_annotations()
+                    })
+                    .test_id("qupath-out-annotations"),
+                )
+                .child(line("Detections are QuPath’s cells.", p.muted)),
+        )
+        .child(
+            row()
+                .child(label("Into"))
+                .child(line("results/qupath/", p.muted)),
+        )
         .child(
             column()
                 .gap(px(3.0))
                 .child(t("Writes").font_weight(FontWeight::MEDIUM))
                 .child(line(
                     format!(
-                        "results/qupath/: {}, with cells, regions, excluded regions and vessels where they were measured",
-                        words::n(fields.len(), "GeoJSON file", "GeoJSON files")
+                        "results/qupath/: {}, a folder for each",
+                        words::n(fields.len(), "field’s GeoJSON", "fields’ GeoJSON")
                     ),
+                    p.muted,
+                ))
+                .child(line(
+                    "results/qupath/cells.csv: one row per cell, with the same Object IDs",
                     p.muted,
                 )),
         )
@@ -260,22 +577,18 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
     if out.busy {
         v = v.child(mark_line(
             Mark::Busy,
-            format!(
-                "Writing {} of {}…",
-                count(out.written.len() + 1),
-                count(fields.len())
-            ),
+            format!("Writing {}…", words::n(fields.len(), "field", "fields")),
             false,
         ));
     } else if !out.written.is_empty() {
-        let folder = out
-            .folder
-            .clone()
-            .unwrap_or_else(|| "results/qupath".into());
+        let cells = match (out.cells, &out.cells_table) {
+            (Some(n), Some(table)) => format!("; {} cells in {table}", count(n)),
+            _ => String::new(),
+        };
         v = v.child(mark_line(
             Mark::Ok,
             format!(
-                "Written: {} in {folder}.",
+                "Written: {}{cells}.",
                 words::n(out.written.len(), "field", "fields")
             ),
             false,
@@ -307,6 +620,28 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
     Some(panel(v).test_id("qupath-out"))
 }
 
-fn count(n: usize) -> String {
-    crate::quick::guided::count(n as u64)
+#[cfg(test)]
+mod tests {
+    use super::super::super::areas::QuPathPreview;
+    use super::*;
+
+    #[test]
+    fn a_preview_reads_its_classes_and_counts() {
+        let v = serde_json::json!({
+            "field": "f1",
+            "regions": [{"id": "a"}, {"id": "b"}],
+            "cells": 4102,
+            "joined": 4100,
+            "classes": {"Tumor": {"annotations": 2, "cells": 0}, "Positive": {"annotations": 0, "cells": 611}}
+        });
+        let p = QuPathPreview::read(&v);
+        assert_eq!(p.field, "f1");
+        assert_eq!(p.regions, 2);
+        assert_eq!(p.cells, 4102);
+        assert_eq!(p.classes["Positive"], (0, 611));
+        assert_eq!(holds(&p), "2 annotations · 4,102 detections");
+        assert_eq!(class_default("Tumor"), "Tumour");
+        assert_eq!(class_default("Ignore*"), "Excluded");
+        assert_eq!(class_default("Necrosis"), "Necrosis");
+    }
 }
