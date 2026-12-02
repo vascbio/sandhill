@@ -68,6 +68,15 @@ pub struct HandCount {
     pub marks: Vec<Vec<[f64; 2]>>,
 }
 
+/// What Check the cells shows open under its rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckDetail {
+    /// The bleed-through pairs, sample by sample.
+    Bleed,
+    /// Every fix, newest first.
+    Fixes,
+}
+
 /// A line while it is set: its value and how it was set.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LineDraft {
@@ -115,6 +124,8 @@ pub struct CellsGuide {
     pub hand: Option<HandCount>,
     /// Count a Few by Hand's clicks once finished, sent with Confirm.
     pub hand_done: Option<Vec<Vec<[f64; 2]>>>,
+    /// What is open under the rows.
+    pub check_detail: Option<CheckDetail>,
 
     // ---- Positive cells ----
     pub lines: Option<Result<Vec<MarkerLine>, String>>,
@@ -160,6 +171,7 @@ impl Default for CellsGuide {
             sending_model: None,
             hand: None,
             hand_done: None,
+            check_detail: None,
             lines: None,
             loading_lines: false,
             drafts: BTreeMap::new(),

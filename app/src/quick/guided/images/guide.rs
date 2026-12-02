@@ -90,6 +90,10 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
                 step.status,
                 pages::find_rail(page).unwrap_or_else(|| words::FIND_PURPOSE.into()),
             ),
+            GuidedStepId::CheckCells => (
+                step.status,
+                pages::check_rail(page).unwrap_or_else(|| words::CHECK_PURPOSE.into()),
+            ),
             _ => (step.status, String::new()),
         }
     })
@@ -134,6 +138,7 @@ pub fn body(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::Samples => pages::samples_body(page, &a),
         GuidedStepId::ImageQuality => pages::quality_body(page, &a),
         GuidedStepId::FindCells => pages::find_body(page, &a),
+        GuidedStepId::CheckCells => pages::check_body(page, &a),
         _ => view(),
     })
 }
@@ -147,6 +152,7 @@ pub fn footer(s: &Shown, step: &GuidedStep) -> Option<View> {
         GuidedStepId::Samples => pages::samples_footer(page, &a),
         GuidedStepId::ImageQuality => pages::quality_footer(page, &a),
         GuidedStepId::FindCells => pages::find_footer(page, &a),
+        GuidedStepId::CheckCells => pages::check_footer(page, &a),
         _ => view(),
     })
 }

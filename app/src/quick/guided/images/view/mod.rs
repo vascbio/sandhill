@@ -5,6 +5,7 @@
 
 mod addon;
 mod channels;
+mod check;
 mod find;
 mod images;
 mod quality;
@@ -20,6 +21,7 @@ use sandhill_proto::{
 };
 
 pub use channels::{channels_body, channels_footer};
+pub use check::{check_body, check_footer, check_rail};
 pub use find::{find_body, find_footer, find_rail};
 pub use images::{images_body, images_footer, rail as images_rail};
 pub use quality::{quality_body, quality_footer};

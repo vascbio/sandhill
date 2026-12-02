@@ -20,7 +20,6 @@ pub const CHANNELS_PURPOSE: &str = "each channel’s marker and colour";
 pub const SAMPLES_PURPOSE: &str = "groups, and what one sample is";
 pub const QUALITY_PURPOSE: &str = "every picture checked before measuring";
 pub const FIND_PURPOSE: &str = "an outline around every nucleus";
-#[allow(dead_code)] // The rail, once Check the cells lands.
 pub const CHECK_PURPOSE: &str = "the outlines, looked at and fixed";
 #[allow(dead_code)]
 pub const POSITIVE_PURPOSE: &str = "one line per marker, set once";

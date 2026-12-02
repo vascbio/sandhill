@@ -447,6 +447,58 @@ impl Workbench {
         );
     }
 
+    /// What Check the cells shows open under its rows.
+    pub fn images_check_detail(&self, detail: Option<super::cells::CheckDetail>) {
+        self.cells_update(|c| c.check_detail = detail);
+    }
+
+    /// A click on the patch being counted, in the field's pixels: a mark,
+    /// or one within `near` pixels taken back.
+    pub fn images_hand_mark(&self, x: f64, y: f64, near: f64) {
+        self.cells_update(|c| {
+            let Some(hand) = c.hand.as_mut() else {
+                return;
+            };
+            let Some(marks) = hand.marks.get_mut(hand.patch) else {
+                return;
+            };
+            match marks
+                .iter()
+                .position(|m| (m[0] - x).hypot(m[1] - y) <= near)
+            {
+                Some(i) => {
+                    marks.remove(i);
+                }
+                None => marks.push([x, y]),
+            }
+        });
+    }
+
+    /// Count a Few by Hand's Undo: the last mark on this patch.
+    pub fn images_hand_undo(&self) {
+        self.cells_update(|c| {
+            if let Some(hand) = c.hand.as_mut()
+                && let Some(marks) = hand.marks.get_mut(hand.patch)
+            {
+                marks.pop();
+            }
+        });
+    }
+
+    /// Next Patch, or (on the last) the counts kept for Continue.
+    pub fn images_hand_next(&self) {
+        self.cells_update(|c| {
+            let Some(hand) = c.hand.as_mut() else {
+                return;
+            };
+            if hand.patch + 1 < hand.marks.len() {
+                hand.patch += 1;
+            } else {
+                c.hand_done = c.hand.take().map(|h| h.marks);
+            }
+        });
+    }
+
     /// Count a Few by Hand: starts on the first patch, or ends.
     pub fn images_hand_count(&self, on: bool) {
         let patches = self
@@ -454,6 +506,9 @@ impl Workbench {
             .map(|a| facts::check(&a).manual_patches.len())
             .unwrap_or(0);
         self.cells_update(|c| {
+            if on {
+                c.hand_done = None;
+            }
             c.hand = on.then(|| super::cells::HandCount {
                 patch: 0,
                 marks: vec![Vec::new(); patches],

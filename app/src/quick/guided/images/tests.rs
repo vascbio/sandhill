@@ -394,6 +394,7 @@ fn Shown() -> impl IntoElement {
             pages::quality_footer(&page, &a),
         ),
         GuidedStepId::FindCells => (pages::find_body(&page, &a), pages::find_footer(&page, &a)),
+        GuidedStepId::CheckCells => (pages::check_body(&page, &a), pages::check_footer(&page, &a)),
         _ => (
             pages::images_body(&page, &a),
             pages::images_footer(&page, &a),

@@ -694,7 +694,7 @@ fn done(page: &Page, a: &Actions, run: &CellRun) -> View {
 
 /// Sample fields with under a tenth of their sample's median: (field,
 /// cells, the sample's median).
-fn low_fields(page: &Page, run: &CellRun) -> Vec<(String, u64, u64)> {
+pub(super) fn low_fields(page: &Page, run: &CellRun) -> Vec<(String, u64, u64)> {
     let mut by_sample: std::collections::BTreeMap<&str, Vec<(&str, u64)>> = Default::default();
     for f in &run.fields {
         if let Some(field) = page.imaging.fields.iter().find(|x| x.id == f.field)
@@ -1006,29 +1006,8 @@ pub fn find_footer(page: &Page, a: &Actions) -> View {
         );
     }
     // Run Again's question, in the row (question 508).
-    if c.find_again {
-        let fixes = facts::check(page.analysis).fixes();
-        let (cancel, go) = (
-            a.cells.act(|wb| wb.images_find_again_ask(false)),
-            a.cells.act(|wb| wb.images_find(false)),
-        );
-        look::on_escape({
-            let cancel = cancel.clone();
-            move || cancel()
-        });
-        return bar(
-            Mark::Warn,
-            format!(
-                "Find the cells again? The {} dropped; the excluded regions and the left-out fields are kept.",
-                words::n(fixes, "cell fix is", "cell fixes are")
-            ),
-            vec![
-                small_button("Cancel", Kind::Plain, true, move || cancel())
-                    .test_id("find-again-cancel"),
-                small_button("Find Again", Kind::Danger, !busy, move || go())
-                    .test_id("find-again-confirm"),
-            ],
-        );
+    if let Some(ask) = find_again_bar(page, a) {
+        return ask;
     }
     let change = {
         let open = a.cells.act(|wb| wb.images_change_find(true));
@@ -1189,5 +1168,59 @@ pub fn find_rail(page: &Page) -> Option<String> {
                 .sum()
         ),
         words::n(fields, "field", "fields")
+    ))
+}
+
+/// Find the cells again?, asked in the footer's row (question 508): what is
+/// dropped and what is kept. Escape is Cancel.
+pub(super) fn find_again_bar(page: &Page, a: &Actions) -> Option<View> {
+    if !page.g.cells.find_again {
+        return None;
+    }
+    let busy = page.sending() || page.g.running.is_some();
+    let check = facts::check(page.analysis);
+    let fixes = check.fixes();
+    let (cancel, go) = (
+        a.cells.act(|wb| wb.images_find_again_ask(false)),
+        a.cells.act(|wb| wb.images_find(false)),
+    );
+    look::on_escape({
+        let cancel = cancel.clone();
+        move || cancel()
+    });
+    let left_out = page.imaging.fields.iter().any(|f| f.exclusion.is_some());
+    let kept = match (check.regions() > 0, left_out) {
+        (true, true) => "the excluded regions and the left-out fields are kept",
+        (true, false) => "the excluded regions are kept",
+        (false, true) => "the left-out fields are kept",
+        (false, false) => "",
+    };
+    let dropped = (fixes > 0).then(|| {
+        format!(
+            "The {} dropped",
+            words::n(fixes, "cell fix is", "cell fixes are")
+        )
+    });
+    let message = match (dropped, kept.is_empty()) {
+        (Some(d), true) => format!("Find the cells again? {d}."),
+        (Some(d), false) => format!("Find the cells again? {d}; {kept}."),
+        (None, true) => "Find the cells again, with the same settings?".to_string(),
+        (None, false) => {
+            let mut kept = kept.to_string();
+            if let Some(first) = kept.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            format!("Find the cells again? {kept}.")
+        }
+    };
+    Some(bar(
+        Mark::Warn,
+        message,
+        vec![
+            small_button("Cancel", Kind::Plain, true, move || cancel())
+                .test_id("find-again-cancel"),
+            small_button("Find Again", Kind::Danger, !busy, move || go())
+                .test_id("find-again-confirm"),
+        ],
     ))
 }

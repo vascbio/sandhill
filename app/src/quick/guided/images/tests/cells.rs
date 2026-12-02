@@ -168,7 +168,7 @@ fn run_again_with_fixes_asks_in_the_row() {
         g.cells.find_again = true;
     });
     for want in [
-        "Find the cells again? The 2 cell fixes are dropped; the excluded regions and the left-out fields are kept.",
+        "Find the cells again? The 2 cell fixes are dropped.",
         "Cancel",
         "Find Again",
     ] {
@@ -290,4 +290,76 @@ fn channels_say_what_each_marker_is_measured_as() {
             .any(|t| t.starts_with("Whole cell: the nucleus grown by 5 µm.")),
         "{texts:?}"
     );
+}
+
+/// Cells found in every sample field, with fixes, a region and a pair
+/// rising together.
+fn checked() -> GuidedAnalysis {
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::FindCells).facts =
+        json!({"full": run(&[600, 620, 640, 30, 610, 600, 590, 605, 200])});
+    step(&mut a, GuidedStepId::CheckCells).facts = json!({
+        "patches": [{"field": "f1", "x": 10, "y": 10, "width": 320, "height": 320},
+                    {"field": "f3", "x": 10, "y": 10, "width": 320, "height": 320}],
+        "manual_patches": [{"field": "f2", "x": 10, "y": 10, "width": 320, "height": 320},
+                           {"field": "f5", "x": 10, "y": 10, "width": 320, "height": 320}],
+        "corrections": {"f1": [{"kind": "remove", "cell": 4, "at_ms": 1}, {"kind": "merge", "cells": [5, 6], "at_ms": 2}]},
+        "excluded_regions": {"f3": [{"outline": [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]], "at_ms": 3}]},
+        "bleed_through": [{"channels": [0, 1], "markers": ["DAPI", "CD31"], "correlation": 0.87,
+                           "by_sample": {"P01_N": 0.84, "P01_T": 0.91}, "fields": [], "note": ""}],
+        "autofluorescence": {"exclude": true, "excluded_cells": 312, "candidates": 312},
+    });
+    a
+}
+
+#[test]
+fn check_the_cells_lists_each_check_and_the_sheet() {
+    let i = imaging();
+    let texts = draw(i, checked(), GuidedStepId::CheckCells);
+    for want in [
+        "Check the cells",
+        "Cells found",
+        "Few cells in a field",
+        "Bright in every channel",
+        "Bleed-through",
+        "DAPI and CD31 rise and fall together in every sample (0.84 to 0.91 across cells): DAPI’s light may reach the CD31 channel.",
+        "Count a Few by Hand…",
+        "1 cell removed, 1 merged; 1 region excluded in P01_T · field 1.",
+        "Undo",
+        "Show the List",
+        "Check sheet",
+        "New Patches",
+        "2 warnings: look at each, then continue.",
+        "Find Again…",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn counting_by_hand_hides_the_outlines_and_counts_the_clicks() {
+    let i = imaging();
+    let texts = draw_with(
+        i,
+        checked(),
+        GuidedStepId::CheckCells,
+        |g: &mut ImagesGuide| {
+            g.cells.hand = Some(super::super::cells::HandCount {
+                patch: 1,
+                marks: vec![vec![[20.0, 20.0]; 52], vec![[40.0, 40.0]; 3]],
+            });
+        },
+    );
+    for want in [
+        "Count a Few by Hand · patch 2 of 2",
+        "3 nuclei marked on this patch",
+        "Patch 1: 52 marked.",
+        "Finish",
+        "Stop Counting",
+        "Counting by hand: patch 2 of 2",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
 }
