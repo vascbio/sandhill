@@ -574,39 +574,44 @@ impl Workbench {
                     || n.ends_with(".tsv")
                     || n.ends_with(".csv")
             },
-            |wb, paths| {
-                let fields: Vec<(String, String)> = wb.guide.images.with_untracked(|g| {
-                    g.imaging
-                        .as_ref()
-                        .map(|i| {
-                            i.fields
-                                .iter()
-                                .map(|f| (f.id.clone(), f.name.clone()))
-                                .collect()
-                        })
-                        .unwrap_or_default()
-                });
-                let (geo, tables): (Vec<_>, Vec<_>) = paths
-                    .into_iter()
-                    .partition(|p| !(p.ends_with(".tsv") || p.ends_with(".csv")));
-                let files = geo
-                    .into_iter()
-                    .map(|path| QuPathFile {
-                        field: match_field(&path, &fields),
-                        path,
-                        preview: None,
-                    })
-                    .collect();
-                wb.areas_update(|a| {
-                    a.qupath_in = Some(QuPathIn {
-                        files,
-                        table: tables.into_iter().next(),
-                        ..QuPathIn::default()
-                    });
-                });
-                wb.images_qupath_preview();
-            },
+            |wb, paths| wb.images_qupath_take(paths),
         );
+    }
+
+    /// The GeoJSON files (and a measurement table) brought from QuPath,
+    /// each matched to a field by its name, then previewed.
+    pub fn images_qupath_take(&self, paths: Vec<String>) {
+        let wb = self;
+        let fields: Vec<(String, String)> = wb.guide.images.with_untracked(|g| {
+            g.imaging
+                .as_ref()
+                .map(|i| {
+                    i.fields
+                        .iter()
+                        .map(|f| (f.id.clone(), f.name.clone()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        let (geo, tables): (Vec<_>, Vec<_>) = paths
+            .into_iter()
+            .partition(|p| !(p.ends_with(".tsv") || p.ends_with(".csv")));
+        let files = geo
+            .into_iter()
+            .map(|path| QuPathFile {
+                field: match_field(&path, &fields),
+                path,
+                preview: None,
+            })
+            .collect();
+        wb.areas_update(|a| {
+            a.qupath_in = Some(QuPathIn {
+                files,
+                table: tables.into_iter().next(),
+                ..QuPathIn::default()
+            });
+        });
+        wb.images_qupath_preview();
     }
 
     /// Each picked file read without saving (`plan_image_qupath_import`):
