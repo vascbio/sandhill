@@ -84,7 +84,9 @@ wins.
 
 - Immunofluorescence cell outlines (Juanjose, 2026-12-01, Q507–Q508,
   replacing part of Q470 and Q474). Sandhill records removals, merges,
-  splits and drawn cells in phase 2, with undo for the last fix. This
+  splits and drawn cells in phase 2. Undo takes back the last fix. Show
+  the List also takes back a chosen fix and its dependent fixes, with
+  both recorded (Q522, 2026-12-01). This
   replaces drawing missed cells through QuPath in phase 3. QuPath
   GeoJSON interchange still comes in phase 3. Cell fixes, excluded
   regions and left-out fields have separate records. A confirmed

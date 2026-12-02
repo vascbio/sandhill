@@ -51,10 +51,12 @@ pub(in crate::quick) struct Spec {
     probe: Option<fn(&Path) -> bool>,
 }
 
+type FinishAddon = fn(&Path, Option<&Path>) -> Result<()>;
+
 struct Addon {
     base: &'static Spec,
     pins: &'static LazyLock<Manifest>,
-    finish: Option<fn(&Path) -> Result<()>>,
+    finish: Option<FinishAddon>,
 }
 
 #[derive(Deserialize)]
@@ -446,6 +448,13 @@ impl Spec {
     fn pins(&self) -> Option<&'static Pins> {
         let manifest: &'static Manifest = self.manifest;
         manifest.platforms.get(platform())
+    }
+
+    pub(in crate::quick) fn archives(&self, platform: &str) -> Option<&[String]> {
+        self.manifest
+            .platforms
+            .get(platform)
+            .map(|pins| pins.packages.as_slice())
     }
 
     pub(in crate::quick) fn supported(&self) -> bool {
@@ -866,6 +875,15 @@ impl Spec {
         record_path: &Path,
         reviewed: &ReadsToolsPlan,
     ) -> Result<()> {
+        self.standalone_install_from(record_path, reviewed, None)
+    }
+
+    pub(in crate::quick) fn standalone_install_from(
+        &self,
+        record_path: &Path,
+        reviewed: &ReadsToolsPlan,
+        local: Option<&Path>,
+    ) -> Result<()> {
         let environment = self.environment()?;
         let current = self.plan(&environment);
         ensure!(
@@ -877,7 +895,7 @@ impl Spec {
                         || reviewed.state == ReadsToolsState::NeedsRepair)),
             "The tools have changed. Review the setup again."
         );
-        let _lease = self.ensure_installed(&environment, record_path, true, || {
+        let _lease = self.ensure_from(&environment, record_path, true, local, || {
             let space = self.space(&environment, &current)?;
             ensure!(
                 space.enough,
@@ -940,6 +958,17 @@ impl Spec {
         approved: bool,
         installing: impl FnOnce() -> Result<()>,
     ) -> Result<File> {
+        self.ensure_from(environment, record_path, approved, None, installing)
+    }
+
+    fn ensure_from(
+        &self,
+        environment: &Path,
+        record_path: &Path,
+        approved: bool,
+        local: Option<&Path>,
+        installing: impl FnOnce() -> Result<()>,
+    ) -> Result<File> {
         let pins = self.pins().context(self.unsupported)?;
         let target = self.prefix(environment);
         let current = self.lease(environment, true, true)?;
@@ -983,8 +1012,13 @@ impl Spec {
                     .and_then(|addon| addon.base.probe)
                     .is_none_or(|probe| probe(&target));
             if !finish_only {
-                let binary = Self::mamba(environment);
+                let binary =
+                    local.map_or_else(|| Self::mamba(environment), |root| root.join("micromamba"));
                 if !executable(&binary) {
+                    ensure!(
+                        local.is_none(),
+                        "The verified bundle is missing its installer."
+                    );
                     let temporary = binary.with_extension(self.download_extension());
                     let recipe = own::download_mamba(&temporary, platform());
                     let status = Command::new("/bin/bash")
@@ -1008,27 +1042,42 @@ impl Spec {
                 let mut text = String::from("@EXPLICIT\n");
                 let installation = self.installation_pins(add).context(self.unsupported)?;
                 for pin in &installation.packages {
-                    text.push_str(CHANNEL);
-                    text.push('/');
-                    text.push_str(pin);
+                    if let Some(root) = local {
+                        let archive = pin.rsplit('/').next().context("Missing package name.")?;
+                        let (name, md5) = archive
+                            .split_once('#')
+                            .context("Missing package checksum.")?;
+                        let path = root.join("conda").join(name);
+                        text.push_str(&crate::quick::images::transfer::file_url(&path));
+                        text.push('#');
+                        text.push_str(md5);
+                    } else {
+                        text.push_str(CHANNEL);
+                        text.push('/');
+                        text.push_str(pin);
+                    }
                     text.push('\n');
                 }
                 crate::files::write_atomic(&self.explicit(environment), text.as_bytes())?;
                 fs::create_dir_all(environment.join("home"))?;
                 fs::create_dir_all(environment.join("tmp"))?;
                 let args = self.command(environment, add);
-                let mut start = Command::new(&args[0]);
+                let mut start = Command::new(binary);
                 // Micromamba's package extractor can invoke micromamba again. It
                 // doesn't inherit the outer command's --no-rc or --no-env flags.
                 start
                     .args(&args[1..])
                     .env_clear()
-                    .envs(Self::install_environment(environment))
-                    .envs(crate::quick::sources::proxy_env());
+                    .envs(Self::install_environment(environment));
+                if local.is_some() {
+                    start.arg("--offline");
+                } else {
+                    start.envs(crate::quick::sources::proxy_env());
+                }
                 ensure!(start.status()?.success(), "{}", self.install_failed);
             }
             if let Some(finish) = finish {
-                finish(&target)?;
+                finish(&target, local)?;
             }
             ensure!(self.check(&target, pins), "{}", self.differs);
         }

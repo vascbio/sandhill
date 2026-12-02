@@ -1147,7 +1147,8 @@ Phase 2 screen answers (Juanjose, 2026-12-01, Q501–Q517).
   step. A graphics-chip failure stops the run and offers a fresh whole
   run on the processor or the chip.
 - Q507 and Q508. Check the cells offers Remove, Merge, Split and Draw,
-  with Undo for the last cell fix. Draw uses the same polygon tool as
+  with Undo for the last cell fix. Show the List can undo a chosen fix
+  and its dependent fixes (Q522, 2026-12-01). Draw uses the same polygon tool as
   Exclude a Region. This replaces Q470 and Q474's decision to draw missed
   cells through QuPath in phase 3. Find Again asks before dropping the
   cell fixes, keeps their history, and keeps regions and left-out fields.
@@ -1167,3 +1168,6 @@ Phase 2 screen answers (Juanjose, 2026-12-01, Q501–Q517).
   reason is shown and Test Anyway carries it into the result. Paper
   figures start with the field closest to each group's median for the
   first measure. Picking by eye stays available and is recorded.
+- Q522. Compare groups' Change… starts at Holm adjustment across measures
+  and warns below two fields or 100 cells. A sample with a value still
+  counts. The person can change all three settings.

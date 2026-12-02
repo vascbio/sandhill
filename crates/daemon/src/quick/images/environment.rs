@@ -10,8 +10,8 @@ use std::sync::LazyLock;
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
-    CellFinder, ImageModelReview, ImagingCellToolsReview, PlannedPackage, ReadsToolsPlan,
-    ReadsToolsState, SetupStep,
+    CellFinder, ImageModelReview, ImageToolsBundleTarget, ImageToolsPlatform,
+    ImagingCellToolsReview, PlannedPackage, ReadsToolsPlan, ReadsToolsState, SetupStep,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -80,6 +80,48 @@ impl Tools {
             CellFinder::Cellpose => Self::Cellpose,
             CellFinder::Classical => Self::Classical,
         }
+    }
+
+    fn finder(self) -> Option<CellFinder> {
+        match self {
+            Self::Readers => None,
+            Self::Classical => Some(CellFinder::Classical),
+            Self::InstanSeg => Some(CellFinder::InstanSeg),
+            Self::Cellpose => Some(CellFinder::Cellpose),
+        }
+    }
+
+    pub(super) fn bundle_target(self) -> Option<ImageToolsBundleTarget> {
+        let platform = match tools::platform() {
+            "osx-arm64" => ImageToolsPlatform::MacArm64,
+            "linux-64" => ImageToolsPlatform::Linux64,
+            _ => return None,
+        };
+        Some(ImageToolsBundleTarget {
+            platform,
+            finder: self.finder()?,
+        })
+    }
+
+    pub(super) fn wheel_urls(self, platform: &str) -> impl Iterator<Item = &'static str> {
+        self.locks()
+            .iter()
+            .filter_map(move |lock| lock.platforms.get(platform))
+            .flat_map(|platform| platform.pip.iter().map(|wheel| wheel.url.as_str()))
+    }
+
+    pub(super) fn model_archives(
+        self,
+    ) -> impl Iterator<Item = (&'static str, &'static str, &'static str, u64)> {
+        self.locks().iter().map(|lock| {
+            let model = &lock.model;
+            (
+                model.path.as_str(),
+                model.url.as_str(),
+                model.sha256.as_str(),
+                model.bytes,
+            )
+        })
     }
 
     pub(crate) fn active() -> Result<Self> {
@@ -207,14 +249,8 @@ impl Tools {
                 }
             }
         }
-        let finder = match self {
-            Self::Readers => None,
-            Self::Classical => Some(CellFinder::Classical),
-            Self::InstanSeg => Some(CellFinder::InstanSeg),
-            Self::Cellpose => Some(CellFinder::Cellpose),
-        };
         if let Some((download_bytes, installed_bytes, seconds, estimated)) =
-            finder.and_then(tools::imaging_measurements)
+            self.finder().and_then(tools::imaging_measurements)
         {
             review.measurement = Some(sandhill_proto::ImagingMeasurement {
                 download_bytes,
@@ -227,6 +263,7 @@ impl Tools {
             ImagingCellToolsReview {
                 imaging: review,
                 models: model_list,
+                bundle_target: selected.bundle_target(),
             },
             selected,
         ))
@@ -255,6 +292,7 @@ impl Tools {
         record: &Path,
         reviewed: &ReadsToolsPlan,
         model_file: Option<&Path>,
+        bundle_sha256: Option<&str>,
     ) -> Result<()> {
         let path = Self::progress_path(record);
         let layer = match self {
@@ -265,7 +303,7 @@ impl Tools {
         };
         let mut progress = json!({"state":"running","layer":layer});
         crate::files::write_atomic(&path, &serde_json::to_vec(&progress)?)?;
-        let result = self.install_approved(record, reviewed, model_file);
+        let result = self.install_approved(record, reviewed, model_file, bundle_sha256);
         if let Err(error) = &result {
             let kind = match super::cells::failure_kind(error, "cpu") {
                 "field_error" => "environment",
@@ -285,14 +323,24 @@ impl Tools {
         record: &Path,
         reviewed: &ReadsToolsPlan,
         model_file: Option<&Path>,
+        bundle_sha256: Option<&str>,
     ) -> Result<()> {
         // The request was reviewed for this exact layer. Preserve the
         // approved choice if an interrupted install needs a repair.
         let spec = self.spec();
         let environment = spec.environment()?;
         let fresh_readers = self == Self::Readers && !spec.prefix(&environment).exists();
+        let bundle = if let Some(sha256) = bundle_sha256 {
+            let target = self
+                .bundle_target()
+                .context("This review has no cell-finder bundle.")?;
+            let file = model_file.context("Choose the downloaded cell-finder bundle.")?;
+            Some(super::transfer::unpack(record, target, file, sha256)?)
+        } else {
+            None
+        };
         ensure!(
-            !self.locks().is_empty() || model_file.is_none(),
+            bundle.is_some() || !self.locks().is_empty() || model_file.is_none(),
             "Use a cell-finder review to import a model."
         );
         if self != Self::Readers {
@@ -300,12 +348,18 @@ impl Tools {
                 IMAGING.owned_directory(&environment) && spec.can_install(&environment),
                 "Make the microscope readers before adding cell-finding tools."
             );
-            if let Some(file) = model_file {
+            if bundle.is_none()
+                && let Some(file) = model_file
+            {
                 self.stage_model(&environment, file)?;
             }
             crate::files::write_atomic(&self.choice(&environment), b"requested\n")?;
         }
-        spec.standalone_install(record, reviewed)?;
+        spec.standalone_install_from(
+            record,
+            reviewed,
+            bundle.as_ref().map(|bundle| bundle.path()),
+        )?;
         if fresh_readers {
             for tools in [Self::Cellpose, Self::InstanSeg, Self::Classical] {
                 let marker = tools.choice(&environment);
@@ -387,7 +441,7 @@ impl Tools {
             .is_ok_and(|ok: bool| ok)
     }
 
-    fn install_wheels(self, prefix: &Path) -> Result<()> {
+    fn install_wheels(self, prefix: &Path, local: Option<&Path>) -> Result<()> {
         let scratch = tempfile::tempdir_in(prefix)?;
         let mut command = Command::new(prefix.join("bin/python"));
         command
@@ -404,14 +458,20 @@ impl Tools {
             .env_clear()
             .env("HOME", scratch.path())
             .env("TMPDIR", scratch.path())
-            .env("PATH", "/usr/bin:/bin")
-            .envs(crate::quick::sources::proxy_env());
-        for lock in self.locks() {
-            let platform = lock
-                .platforms
-                .get(tools::platform())
-                .context("Unsupported cell finder platform.")?;
-            command.args(platform.pip.iter().map(|wheel| &wheel.url));
+            .env("PATH", "/usr/bin:/bin");
+        if let Some(root) = local {
+            command.arg("--no-index");
+            for url in self.wheel_urls(tools::platform()) {
+                let name = url
+                    .rsplit('/')
+                    .next()
+                    .and_then(|tail| tail.split('#').next())
+                    .context("Missing wheel name.")?;
+                command.arg(root.join("wheels").join(name));
+            }
+        } else {
+            command.envs(crate::quick::sources::proxy_env());
+            command.args(self.wheel_urls(tools::platform()));
         }
         ensure!(
             command.status()?.success(),
@@ -420,9 +480,9 @@ impl Tools {
         Ok(())
     }
 
-    pub(super) fn finish(self, prefix: &Path) -> Result<()> {
+    pub(super) fn finish(self, prefix: &Path, local: Option<&Path>) -> Result<()> {
         if !self.packages_ready(prefix) {
-            self.install_wheels(prefix)?;
+            self.install_wheels(prefix, local)?;
         }
         let share = prefix.join("share");
         super::temp_files(&share)?;
@@ -435,6 +495,21 @@ impl Tools {
             .join("reviewed-models");
         for lock in self.locks() {
             let model = &lock.model;
+            if let Some(root) = local {
+                if !verified(&models.join(&model.path), &model.weights_sha256) {
+                    let mut copy = tempfile::NamedTempFile::new_in(&models)?;
+                    io::copy(
+                        &mut File::open(root.join("models").join(&model.path))?,
+                        copy.as_file_mut(),
+                    )?;
+                    ensure!(
+                        verified(copy.path(), &model.sha256),
+                        "The bundled model checksum changed."
+                    );
+                    publish_model(copy, &models, model, true)?;
+                }
+                continue;
+            }
             let file = [&model.weights_sha256, &model.sha256]
                 .into_iter()
                 .map(|digest| (staged.join(digest), digest))

@@ -5,6 +5,7 @@ mod cells;
 mod environment;
 mod files;
 mod quality;
+pub(crate) mod transfer;
 mod view;
 
 use std::ffi::OsStr;
@@ -24,8 +25,8 @@ pub(crate) use analysis::{
     set_exclusion,
 };
 pub(crate) use cells::{
-    OutlineRequest, comparison_plan, confirm, edit, outlines, progress, refresh_patches,
-    save_thresholds, set_markers, thresholds, undo,
+    OutlineRequest, cell_details, comparison_plan, confirm, edit, found_cells, outlines, progress,
+    read_sample_shares, refresh_patches, save_thresholds, set_markers, thresholds, undo,
 };
 pub(crate) use environment::Tools;
 pub(crate) use files::{find, sample_sheet};
@@ -103,12 +104,12 @@ pub(in crate::quick) fn probe_cellpose(prefix: &Path) -> bool {
     probe(prefix) && Tools::Cellpose.verify(prefix)
 }
 
-pub(in crate::quick) fn install_instanseg(prefix: &Path) -> Result<()> {
-    Tools::InstanSeg.finish(prefix)
+pub(in crate::quick) fn install_instanseg(prefix: &Path, local: Option<&Path>) -> Result<()> {
+    Tools::InstanSeg.finish(prefix, local)
 }
 
-pub(in crate::quick) fn install_cellpose(prefix: &Path) -> Result<()> {
-    Tools::Cellpose.finish(prefix)
+pub(in crate::quick) fn install_cellpose(prefix: &Path, local: Option<&Path>) -> Result<()> {
+    Tools::Cellpose.finish(prefix, local)
 }
 
 fn interpreter() -> Result<Option<(PathBuf, Option<std::fs::File>)>> {

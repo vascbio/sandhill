@@ -1440,11 +1440,22 @@ pub enum Call {
     RunImagingTools {
         review: String,
     },
-    /// Use a reviewed cell model archive or the verified weights already
-    /// copied to the device. The same package and licence review applies.
+    /// Use a copied tool bundle, cell model archive or verified weights.
     RunImagingToolsFromFile {
         review: String,
         model_file: String,
+        #[serde(default)]
+        bundle_sha256: Option<String>,
+    },
+    DownloadImageToolsBundle {
+        target: ImageToolsBundleTarget,
+    },
+    ReceiveImageToolsBundle {
+        review: String,
+        size: u64,
+        offset: u64,
+        #[serde(default)]
+        data: String,
     },
     PlanImageCellTools {
         finder: CellFinder,
@@ -1487,6 +1498,36 @@ pub enum Call {
         #[serde(default)]
         classical_trial: bool,
     },
+    /// Nucleus labels use the same cell IDs and flags as ReadImageOutlines.
+    ReadImageNucleusOutlines {
+        project: String,
+        field: String,
+        level: u32,
+        x: u32,
+        y: u32,
+        #[serde(default)]
+        trial: bool,
+        #[serde(default)]
+        classical_trial: bool,
+        #[serde(default)]
+        threshold: Option<CellThreshold>,
+        #[serde(default)]
+        second_threshold: Option<CellThreshold>,
+    },
+    ReadImageCellDetails {
+        project: String,
+        revision: u64,
+        field: String,
+        cell: u32,
+        #[serde(default)]
+        trial: bool,
+        #[serde(default)]
+        classical_trial: bool,
+    },
+    ReadImageFoundCells {
+        project: String,
+        revision: u64,
+    },
     ImageCellProgress {
         project: String,
     },
@@ -1499,6 +1540,12 @@ pub enum Call {
     UndoImageCellFix {
         project: String,
         revision: u64,
+    },
+    UndoListedImageCellFix {
+        project: String,
+        revision: u64,
+        field: String,
+        index: usize,
     },
     RefreshImageCheckPatches {
         project: String,
@@ -1525,6 +1572,10 @@ pub enum Call {
         thresholds: Vec<CellThreshold>,
         #[serde(default)]
         double_positive: Option<DoublePositive>,
+    },
+    ReadImageSampleShares {
+        project: String,
+        revision: u64,
     },
     CompareImageGroups {
         project: String,

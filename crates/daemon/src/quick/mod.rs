@@ -49,11 +49,11 @@ mod upgrades;
 /// (servers' files) use it too.
 pub use sources::proxy;
 
-fn hash_file(hash: &mut sha2::Sha256, path: &std::path::Path) -> std::io::Result<()> {
-    use sha2::Digest;
-    use std::io::Read;
+fn hash_file(hash: &mut impl sha2::Digest, path: &std::path::Path) -> std::io::Result<()> {
+    hash_reader(hash, std::fs::File::open(path)?)
+}
 
-    let mut file = std::fs::File::open(path)?;
+fn hash_reader(hash: &mut impl sha2::Digest, mut file: impl std::io::Read) -> std::io::Result<()> {
     let mut buffer = [0; 128 * 1024];
     loop {
         let n = file.read(&mut buffer)?;

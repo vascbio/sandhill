@@ -6,10 +6,17 @@ use sandhill_proto::*;
 use super::*;
 use crate::quick::images::{self, TileRequest, Tools, Work};
 
+fn same_image_project(job: &TerminalInfo, project: &Path, resolved: &Path) -> bool {
+    job.project.as_deref().map(Path::new).is_some_and(|path| {
+        path == project || path.canonicalize().is_ok_and(|path| path == resolved)
+    })
+}
+
 impl Daemon {
     pub(super) async fn image_call(&self, call: Call) -> Result<Value> {
         let record = self.install_record();
         let state = self.state.root().to_path_buf();
+        let nucleus = matches!(&call, Call::ReadImageNucleusOutlines { .. });
         match call {
             Call::FindImages { folder } => {
                 blocking(move || {
@@ -78,6 +85,56 @@ impl Daemon {
                     .any(|job| job.running && job.title == images::TOOLS_JOB);
                 blocking(move || Tools::progress(&record, running)).await
             }
+            Call::DownloadImageToolsBundle { target } => {
+                let (path, checksum) = images::transfer::download_paths(&record);
+                let executable = self.options.executable.clone();
+                let installing = self
+                    .quick_job_started({
+                        let path = path.clone();
+                        let checksum = checksum.clone();
+                        move |log| {
+                            crate::quick::install::launch(
+                                &executable,
+                                &record,
+                                crate::quick::install::Job::ImageToolsBundle(
+                                    target, path, checksum,
+                                ),
+                                log,
+                                "Download imaging cell-finder tools",
+                            )
+                        }
+                    })
+                    .await?;
+                Ok(serde_json::to_value(ImageToolsDownload {
+                    installing,
+                    path: path.to_string_lossy().into_owned(),
+                    checksum_file: checksum.to_string_lossy().into_owned(),
+                })?)
+            }
+            Call::ReceiveImageToolsBundle {
+                review,
+                size,
+                offset,
+                data,
+            } => {
+                let _gate = self.imaging_tools_gate.lock().await;
+                ensure!(
+                    self.imaging_tools_review
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(
+                            |(token, tools, _)| token == &review && *tools != Tools::Readers
+                        ),
+                    "Review sandhill-imaging before sending a cell-finder bundle."
+                );
+                blocking(move || {
+                    Ok(serde_json::to_value(images::transfer::receive(
+                        &record, &review, size, offset, &data,
+                    )?)?)
+                })
+                .await
+            }
             Call::RunImagingTools { ref review }
             | Call::RunImagingToolsFromFile { ref review, .. } => {
                 let _gate = self.imaging_tools_gate.lock().await;
@@ -96,18 +153,25 @@ impl Daemon {
                     .take()
                     .filter(|(token, ..)| token == review)
                     .context("Review sandhill-imaging before making changes.")?;
-                let model_file = match call {
-                    Call::RunImagingToolsFromFile { model_file, .. } => {
-                        Some(crate::files::resolve(&model_file)?)
-                    }
-                    _ => None,
+                let (model_file, bundle_sha256) = match call {
+                    Call::RunImagingToolsFromFile {
+                        model_file,
+                        bundle_sha256,
+                        ..
+                    } => (Some(crate::files::resolve(&model_file)?), bundle_sha256),
+                    _ => (None, None),
                 };
                 let executable = self.options.executable.clone();
                 self.quick_job(move |log| {
                     crate::quick::install::launch(
                         &executable,
                         &record,
-                        crate::quick::install::Job::ImagingTools(tools, plan, model_file),
+                        crate::quick::install::Job::ImagingTools(
+                            tools,
+                            plan,
+                            model_file,
+                            bundle_sha256,
+                        ),
                         log,
                         images::TOOLS_JOB,
                     )
@@ -166,6 +230,17 @@ impl Daemon {
                 threshold,
                 second_threshold,
                 classical_trial,
+            }
+            | Call::ReadImageNucleusOutlines {
+                project,
+                field,
+                trial,
+                level,
+                x,
+                y,
+                threshold,
+                second_threshold,
+                classical_trial,
             } => {
                 let project = self.reads_project(&project, "read cell outlines").await?;
                 let _limit = self.image_readers.acquire().await?;
@@ -179,6 +254,7 @@ impl Daemon {
                             classical_trial,
                             at: [level, x, y],
                             thresholds: [threshold, second_threshold],
+                            nucleus,
                         },
                     )
                 })
@@ -190,6 +266,40 @@ impl Daemon {
                     height,
                     encoding: "u32le".into(),
                 })?)
+            }
+            Call::ReadImageCellDetails {
+                project,
+                revision,
+                field,
+                cell,
+                trial,
+                classical_trial,
+            } => {
+                let project = self
+                    .reads_project(&project, "read cell measurements")
+                    .await?;
+                let _limit = self.image_readers.acquire().await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::cell_details(
+                        &project,
+                        revision,
+                        &field,
+                        cell,
+                        trial,
+                        classical_trial,
+                    )?)?)
+                })
+                .await
+            }
+            Call::ReadImageFoundCells { project, revision } => {
+                let project = self.reads_project(&project, "read the cells table").await?;
+                let _limit = self.image_readers.acquire().await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::found_cells(
+                        &record, &project, revision,
+                    )?)?)
+                })
+                .await
             }
             Call::EditImageCells {
                 project,
@@ -211,11 +321,25 @@ impl Daemon {
                 })
                 .await
             }
-            Call::UndoImageCellFix { project, revision } => {
-                let project = self.reads_project(&project, "undo a cell fix").await?;
+            Call::UndoImageCellFix {
+                ref project,
+                revision,
+            }
+            | Call::UndoListedImageCellFix {
+                ref project,
+                revision,
+                ..
+            } => {
+                let selected = match &call {
+                    Call::UndoListedImageCellFix { field, index, .. } => {
+                        Some((field.clone(), *index))
+                    }
+                    _ => None,
+                };
+                let project = self.reads_project(project, "undo a cell fix").await?;
                 blocking(move || {
                     Ok(serde_json::to_value(images::undo(
-                        &record, &project, revision,
+                        &record, &project, revision, selected,
                     )?)?)
                 })
                 .await
@@ -251,13 +375,14 @@ impl Daemon {
                 let project = self
                     .reads_project(&project, "read the cell job progress")
                     .await?;
+                let resolved = project.canonicalize()?;
                 let running = self.terminals.list().iter().any(|job| {
                     job.running
-                        && job.project.as_deref().map(Path::new) == Some(project.as_path())
                         && matches!(
                             job.title.as_str(),
                             "Find cells in microscope images" | "Try finding cells on a few fields"
                         )
+                        && same_image_project(job, &project, &resolved)
                 });
                 blocking(move || images::progress(&project, running)).await
             }
@@ -266,6 +391,18 @@ impl Daemon {
                     .reads_project(&project, "review image comparisons")
                     .await?;
                 blocking(move || images::comparison_plan(&project, revision)).await
+            }
+            Call::ReadImageSampleShares { project, revision } => {
+                let project = self
+                    .reads_project(&project, "read per-sample positive shares")
+                    .await?;
+                let _limit = self.image_readers.acquire().await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::read_sample_shares(
+                        &record, &project, revision,
+                    )?)?)
+                })
+                .await
             }
             Call::ImageThresholds {
                 project,
@@ -551,10 +688,11 @@ impl Daemon {
             .reads_project(path, "process images in this project")
             .await?;
         let _gate = self.imaging_tools_gate.lock().await;
+        let resolved = project.canonicalize()?;
         let running = self.terminals.list().iter().any(|job| {
             job.running
-                && job.project.as_deref().map(Path::new) == Some(project.as_path())
                 && Work::is_title(&job.title)
+                && same_image_project(job, &project, &resolved)
         });
         ensure!(!running, "An image job is already running here.");
         let record = self.install_record();

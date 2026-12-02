@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{PageUrl, ReadsToolsReview};
+use crate::{PageUrl, QuickInstalling, ReadsToolsReview};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImagingReview {
@@ -28,6 +28,36 @@ pub struct ImagingCellToolsReview {
     #[serde(flatten)]
     pub imaging: ImagingReview,
     pub models: Vec<ImageModelReview>,
+    #[serde(default)]
+    pub bundle_target: Option<ImageToolsBundleTarget>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ImageToolsPlatform {
+    #[serde(rename = "osx-arm64")]
+    MacArm64,
+    #[serde(rename = "linux-64")]
+    Linux64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageToolsBundleTarget {
+    pub platform: ImageToolsPlatform,
+    pub finder: CellFinder,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageToolsDownload {
+    #[serde(flatten)]
+    pub installing: QuickInstalling,
+    pub path: String,
+    pub checksum_file: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageToolsUpload {
+    pub path: String,
+    pub received: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,7 +318,15 @@ pub enum ImageGroupTest {
     MixedModel,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageMeasureAdjustment {
+    #[default]
+    Holm,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImageComparison {
     pub test: ImageGroupTest,
@@ -299,6 +337,58 @@ pub struct ImageComparison {
     /// Stable measure IDs returned by plan_image_comparison. Omission uses the defaults.
     pub measures: Option<Vec<String>>,
     pub test_anyway: Vec<String>,
+    pub adjustment: ImageMeasureAdjustment,
+    pub min_fields: u32,
+    pub min_cells: u32,
+}
+
+impl Default for ImageComparison {
+    fn default() -> Self {
+        Self {
+            test: ImageGroupTest::Automatic,
+            reference: None,
+            pairs: Vec::new(),
+            second_factor: None,
+            pair_factor: None,
+            measures: None,
+            test_anyway: Vec::new(),
+            adjustment: ImageMeasureAdjustment::Holm,
+            min_fields: 2,
+            min_cells: 100,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageFoundCells {
+    pub cells_table: String,
+    pub min_nucleus_um2: f64,
+    pub nucleus_sizes: Vec<ImageNucleusSizes>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageNucleusSizes {
+    pub field: String,
+    pub edges_um2: Vec<f64>,
+    pub counts: Vec<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageCellDetails {
+    pub cell: u32,
+    pub area_um2: f64,
+    pub nucleus_area_um2: Option<f64>,
+    pub mean: BTreeMap<u32, f64>,
+    pub excluded: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageSampleShare {
+    pub sample: String,
+    pub measure: String,
+    pub numerator: u64,
+    pub denominator: u64,
+    pub share: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
