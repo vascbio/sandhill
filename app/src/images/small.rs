@@ -54,12 +54,24 @@ pub fn small_view_outlined(
     crop: Option<[u32; 4]>,
     outlined: Option<OutlineSpec>,
 ) -> View {
-    small_view_with(wb, source, width, crop, outlined, None)
+    small_view_with(wb, source, width, crop, outlined, None, true)
+}
+
+/// A check sheet patch: outlined, its scale bar alone (the sheet's line
+/// names its length, so the label covers no cells).
+pub fn patch_view(
+    wb: &Workbench,
+    source: ImageSource,
+    width: f32,
+    crop: Option<[u32; 4]>,
+    outlined: Option<OutlineSpec>,
+) -> View {
+    small_view_with(wb, source, width, crop, outlined, None, false)
 }
 
 /// A whole field drawn as a picture for the paper (see [`Paper`]).
 pub fn paper_view(wb: &Workbench, source: ImageSource, width: f32, paper: Paper) -> View {
-    small_view_with(wb, source, width, None, None, Some(paper))
+    small_view_with(wb, source, width, None, None, Some(paper), true)
 }
 
 fn small_view_with(
@@ -69,6 +81,7 @@ fn small_view_with(
     crop: Option<[u32; 4]>,
     outlined: Option<OutlineSpec>,
     paper: Option<Paper>,
+    label: bool,
 ) -> View {
     let grey = paper.as_ref().and_then(|p| p.grey);
     let images = wb.images.clone();
@@ -168,9 +181,6 @@ fn small_view_with(
             })
             .collect();
         let scale = paper.as_ref().is_none_or(|p| p.scale_bar);
-        // The check sheet's patches show the bar alone (their line names
-        // its length); a picture for the paper keeps its label.
-        let label = paper.is_some() || f64::from(width) >= paint::COMPACT_BELOW;
         let (left, top) = (-part[0] * zoom, -part[1] * zoom);
         let level = geometry::level_for(zoom, opened.coarse());
         let box_ = (f64::from(width), f64::from(h));

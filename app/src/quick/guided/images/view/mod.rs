@@ -177,6 +177,30 @@ impl Do {
         )
     }
 
+    /// A check sheet patch: outlined, its scale bar alone (a black square
+    /// in drawings without a window).
+    pub fn patch(
+        &self,
+        field: String,
+        width: f32,
+        crop: [u32; 4],
+        spec: crate::images::outlines::OutlineSpec,
+    ) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        crate::images::small::patch_view(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            Some(crop),
+            Some(spec),
+        )
+    }
+
     /// A field drawn as a picture for the paper: one channel in grey or
     /// the merge (a black square in drawings without a window).
     pub fn paper(&self, field: String, width: f32, paper: crate::images::small::Paper) -> View {

@@ -260,7 +260,7 @@ fn a_stop_after_the_last_sample_says_so() {
     let failure = progress.failure.clone().unwrap();
     assert_eq!(
         super::super::cells_words::failure_head(&failure, Some(&progress)),
-        "Finding cells stopped after all 2 samples were done."
+        "Finding cells stopped after both samples were done."
     );
     progress.fields.truncate(2);
     assert_eq!(

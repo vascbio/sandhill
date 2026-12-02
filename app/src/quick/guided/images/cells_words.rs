@@ -316,7 +316,10 @@ pub fn failure_head(failure: &Failure, progress: Option<&CellProgress>) -> Strin
         (_, Some((d, t))) if d == t && t == 1 => {
             "Finding cells stopped after its sample was done.".into()
         }
-        (_, Some((d, t))) if d == t && t > 1 => {
+        (_, Some((d, t))) if d == t && t == 2 => {
+            "Finding cells stopped after both samples were done.".into()
+        }
+        (_, Some((d, t))) if d == t && t > 2 => {
             format!("Finding cells stopped after all {t} samples were done.")
         }
         (_, Some((_, 0))) => "Finding cells stopped.".into(),

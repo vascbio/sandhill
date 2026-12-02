@@ -468,6 +468,16 @@ pub fn finish(wb: &Workbench, doc: &Doc) {
 /// ⌘Z in the picture (Q522): Undo the Last Fix, when its button is shown
 /// and can be pressed. Says whether it did.
 pub fn undo(wb: &Workbench, doc: &Doc) -> bool {
+    // Only while the picture shows: its tab stays built behind the Guide,
+    // a diff or a folded editor, and ⌘Z there must not take a fix back.
+    let shown = untracked(|| {
+        !wb.guide_active()
+            && !wb.git.diff_shown.get()
+            && wb.layout.visible(crate::layout::Panel::Editor)
+    });
+    if !shown {
+        return false;
+    }
     let Some(k) = untracked(|| known(wb, doc)) else {
         return false;
     };

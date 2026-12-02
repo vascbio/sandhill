@@ -431,19 +431,9 @@ fn examples_row(
                 .child(t(number(e.value))),
         );
     }
-    // The close-ups show their bar alone: its length named here.
-    let bar = examples
-        .first()
-        .and_then(|e| page.imaging.fields.iter().find(|f| f.id == e.field))
-        .and_then(|f| f.pixel_x_um)
-        .and_then(|um| crate::images::paint::scale_words(60.0 * um));
     column()
         .gap(px(look::GAP_4))
-        .child(
-            row()
-                .child(t(label.to_string()).font_weight(FontWeight::MEDIUM))
-                .children(bar.map(|b| line(format!("each bar is {b}"), p.muted))),
-        )
+        .child(t(label.to_string()).font_weight(FontWeight::MEDIUM))
         .child(strip)
 }
 

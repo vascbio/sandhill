@@ -654,11 +654,11 @@ fn check_sheet(page: &Page, a: &Actions, check: &CheckFacts) -> View {
                 view()
                     .cursor_pointer()
                     .on_press(move || open(id.clone()))
-                    .child(a.cells.outlined(
+                    .child(a.cells.patch(
                         patch.field.clone(),
                         72.0,
-                        Some([patch.x, patch.y, patch.width, patch.height]),
-                        Some(spec),
+                        [patch.x, patch.y, patch.width, patch.height],
+                        spec,
                     )),
             );
         }
