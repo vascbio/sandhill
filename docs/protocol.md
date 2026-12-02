@@ -2017,19 +2017,26 @@ outline request only serves a current run or trial.
 |---|---|---|
 | `plan_image_cell_tools` | `finder` (`classical`, `instanseg` or `cellpose`) | `ImagingCellToolsReview` with `models` and, when an install is possible, a review token |
 | `run_imaging_tools` | `review` (the applicable reader or add-on token) | `QuickInstalling` |
-| `run_imaging_tools_from_file` | `review` (a cell-finder token), `model_file` (absolute path on the device) | `QuickInstalling` |
+| `download_image_tools_bundle` | `target` from the server's review | `{job, log, path, checksum_file}` on This Mac |
+| `receive_image_tools_bundle` | `review`, `size`, `offset`, optional base64 `data` | `{path, received}` on the server |
+| `run_imaging_tools_from_file` | `review` (a cell-finder token), `model_file` (absolute path on the device), optional `bundle_sha256` | `QuickInstalling` |
 | `image_tools_progress` | None | Current or most recent imaging tools job status, or null |
 | `set_image_cell_markers` | `project`, `revision`, `markers` | `GuidedImaging` |
 | `find_image_cells` | `project`, `revision`, `settings`, optional `trial`, `replace_fixes` and `allow_scheduler_node` (all false by default) | `QuickInstalling` |
 | `try_other_image_fields` | `project`, `revision`, optional `allow_scheduler_node` (false) | `QuickInstalling` |
 | `image_cell_progress` | `project` | Current or most recent find job status, or null |
 | `read_image_outlines` | `project`, `field`, `level`, `x`, `y`, optional `trial` and `classical_trial` (false), optional `threshold` and `second_threshold` | `{url: PageUrl, width, height, encoding: "u32le"}` |
+| `read_image_nucleus_outlines` | Same as `read_image_outlines` | Same tile format, using nucleus labels |
+| `read_image_cell_details` | `project`, `revision`, `field`, `cell`, optional `trial` and `classical_trial` (false) | `{cell, area_um2, nucleus_area_um2, mean, excluded}` or null |
+| `read_image_found_cells` | `project`, `revision` | `{cells_table, min_nucleus_um2, nucleus_sizes}` |
 | `edit_image_cells` | `project`, `revision`, `field`, `corrections` | `GuidedImaging` |
 | `undo_image_cell_fix` | `project`, `revision` | `GuidedImaging` |
+| `undo_listed_image_cell_fix` | `project`, `revision`, `field`, `index` (zero-based within the field's active fixes) | `GuidedImaging` |
 | `refresh_image_check_patches` | `project`, `revision` | `GuidedImaging` |
 | `confirm_image_cells` | `project`, `revision`, optional `hand_counts` (empty by default) | `GuidedImaging` |
 | `image_thresholds` | `project`, `revision`, optional `groups_hidden` (true) and `thresholds` (empty) | List of marker suggestions, histograms and examples |
 | `save_image_thresholds` | `project`, `revision`, `groups_hidden`, `thresholds`, optional `double_positive` | `GuidedImaging` |
+| `read_image_sample_shares` | `project`, `revision` | List of `{sample, measure, numerator, denominator, share}` for saved lines |
 | `plan_image_comparison` | `project`, `revision` | Comparison measures with defaults, cautions and required R package names |
 | `compare_image_groups` | `project`, `revision`, optional `comparison` and `allow_scheduler_node` | `QuickInstalling` |
 | `report_image_cells` | `project`, `revision`, optional `fields` (empty), optional `allow_scheduler_node` | `QuickInstalling` |
@@ -2054,13 +2061,37 @@ If present, `failure` has a `message` and a `kind` (`checksum`,
 `no_network`, `environment` or `interrupted`). The job log has the
 individual package and model steps.
 
-For Download on This Mac and Send, use `url` and `sha256` from the
-reviewed model, send the archive to the analysis's device, and pass the
-arrived path to `run_imaging_tools_from_file`. The same call accepts
-the exact extracted weights using `weights_sha256`. The daemon verifies
-the file against a model in that review before installing it. The model
-is copied into the managed environment. Already installed packages
-can be reused. Missing packages still need their pinned package sources.
+For Download on This Mac and Send, first get the server's cell-finder
+review and keep its token. `bundle_target` in the review gives `{platform,
+finder}` for the layer being installed or repaired. Platform is `linux-64`
+or `osx-arm64`. Pass `bundle_target` as `target` to
+`download_image_tools_bundle` on This Mac. The reply includes the usual
+job and log and the absolute `path` and `checksum_file`. Wait for exit 0.
+Read the checksum file as text and trim the final newline. It contains
+the ZIP's SHA-256 in lowercase hex. The ZIP contains the target's pinned
+Conda packages, wheels, model archives and a pinned installer. It can
+repair the whole reviewed layer even if the server needs to rebuild its
+reader prefix.
+
+Get the ZIP's `size` with `read_bytes` (`limit: 0`). On the server, send
+`receive_image_tools_bundle` with the same `size` and review token for
+every chunk. Read at most 1 MiB from This Mac per chunk and forward its
+`offset` and base64 `data`. The server's reply gives the next `received`
+offset and the absolute path where it is writing. Omit `data` to check
+that offset after an interrupted request. Resume with the same review
+token. Once `received == size`, call `run_imaging_tools_from_file` on the
+server with its `review`, the received `path` as `model_file`, and the
+Mac's checksum as `bundle_sha256`. The server verifies the ZIP, platform,
+finder and each file against its own pins before installing offline.
+After a successful install, the client can remove the transferred ZIP,
+the original ZIP and its checksum file with `delete_path`. For a retry
+that needs a new review, an already copied ZIP can be passed to
+`run_imaging_tools_from_file` with the new token.
+
+Without `bundle_sha256`, `run_imaging_tools_from_file` accepts a copied
+model archive or its exact extracted weights. It verifies the selected
+file against a model in that review and fetches any missing software
+from the usual package sources.
 
 **What to measure.** After saving the channel map, send the complete
 list of marker rows chosen for Positive cells. Each row is
@@ -2129,6 +2160,29 @@ Matches are one-to-one by overlap of at least half (IoU 0.5). The trial
 suggests the classical way at 95% of the InstanSeg nuclei.
 Saving a full run clears the trial and sets up Check the cells.
 
+`read_image_found_cells` works as soon as a full run is ready. It
+returns a project-relative `cells_table` CSV with a row per detected
+cell, including controls and excluded cells. Columns include `field`,
+`sample`, `role`, `cell`, centre `x` and `y`, `area_um2`,
+`nucleus_area_um2`, `roundness`, `edge`, `excluded`, `autofluorescent`,
+`display_only`, and `mean_<channel>` and `median_<channel>` for the
+zero-based Channels rows. Empty measurements are blank. The table
+includes the current cell fixes and autofluorescence exclusions. A
+CSV already returned stays a snapshot. Open the path using the usual
+file calls. While group names are hidden, hide identifying columns in
+the table as in the image strip.
+
+The same reply has `nucleus_sizes`, one `{field, edges_um2, counts}`
+histogram per found field. There are 56 equal-width bins starting at
+zero. Each field has its own upper edge, so use its supplied edges.
+The final bin includes its upper edge. Excluded cells, edge-touching
+cells and cells without a nucleus do not enter the histogram. Draw
+the dashed line at `min_nucleus_um2` in the reply.
+
+An analysis can be opened through a folder shortcut. Saved result
+paths stay project-relative and are checked under the resolved
+analysis directory.
+
 **Outlines.** Use the same zoom levels and tile positions as
 `read_image_tile`. Each pixel is an unsigned little-endian 32-bit word.
 The high 28 bits are a cell ID, zero for plain background. Bit 3 marks
@@ -2142,6 +2196,20 @@ outlines from an InstanSeg trial.
 Use the current revision and trial choice to invalidate the screen's
 tile cache. In Outlines by, send `threshold` alone for either marker or
 both threshold objects for Both. Use white for flag 5 in Both.
+
+`read_image_nucleus_outlines` uses the same flags, IDs and thresholds.
+Only pixels belonging to each nucleus carry the cell's ID. A drawn cell
+without a nucleus has no pixels in this layer. Include the layer in the
+screen's tile cache key.
+
+For the pointer readout, take the ID from the high 28 bits of either
+outline tile and pass it as `cell` to `read_image_cell_details`. The
+reply includes whole-cell area, optional nucleus area, and `mean`, an
+object from zero-based marker-channel row to background-corrected mean
+brightness in that marker's measured compartment. `excluded` is the
+current exclusion reason or null. Missing brightness channels are
+omitted. Background and unknown IDs return null. Cache details by
+project revision, field, run or trial choice, and cell ID.
 
 **Check the cells.** The step's `facts` has `patches` (up to three per sample),
 `manual_patches` (up to three) and `bleed_through`. A patch is
@@ -2184,12 +2252,18 @@ retained IDs. The phase 1 field exclusion call leaves out a whole field.
 Region polygons live in `facts.excluded_regions`.
 
 `undo_image_cell_fix` reverses the most recent active cell fix across
-the project and recomputes the field. Region and field exclusions stay
-in place. The undone entry goes into `facts.undone_fixes` with its
-`field`, the original `fix`, and undo `at_ms` and `revision`.
+the project. `undo_listed_image_cell_fix` selects a fix by its field
+and its current index in `facts.corrections[field]` at the supplied
+revision. Both recompute the field. A later fix in that field that uses
+any of the affected cell IDs is also undone, including fixes that depend on it
+in turn. Independent fixes replay with their original cell IDs. Region
+and field exclusions stay in place. Each undone entry goes into
+`facts.undone_fixes` with its `field`, original `fix`, undo `at_ms`,
+undo `revision`, and `reason` (`selected` or `depends_on_undone_fix`).
+Read the entries at the returned revision to show what was undone.
 Find Again requires `replace_fixes: true` when there are active fixes.
 Its successful result moves them to `facts.dropped_fixes` and keeps
-regions and field exclusions.
+undo history, regions and field exclusions.
 
 Hand counts are `{patch, marks}` using the returned `manual_patches`
 and full-resolution nucleus centres. Hide outlines until the final mark
@@ -2229,6 +2303,13 @@ run's folder under `results/tables/`. The per-cell CSV preserves the
 measured channels and the exclusion reason.
 Each `bleed_through` row lists its affected result IDs in `measures`.
 Show the named pair beside the relevant marker or double-positive result.
+`facts.sample_shares` gives `{sample, measure, numerator, denominator,
+share}` for each sample and positive-share measure (`positive_<channel>`
+or `double_positive`). Values pool the counts across the sample's kept
+fields. Controls are left out. `share` is a fraction from 0 to 1, or
+null when the denominator is zero. The double-positive row uses the
+chosen denominator. `read_image_sample_shares` also reads these values
+from analyses that saved lines before `sample_shares` was recorded.
 
 **Compare groups and report.** The sample group comes from Your samples.
 `comparison.test` is `automatic` (Welch for two groups, one-way ANOVA
@@ -2242,6 +2323,15 @@ The paired test needs `pair_factor`; the two-way test needs
 `label`, `selected`, `requires_confirmation` and `reason`.
 `comparison.measures` selects IDs in display order. The defaults select
 the saved positive shares, or cell counts when no markers were selected.
+`plan_image_comparison.defaults` gives `adjustment: "holm"`,
+`min_fields: 2`, and `min_cells: 100`. Send these same members in
+`comparison` to override them. `adjustment` is `holm` (applied across
+measures for each test and contrast) or `none`. The two floors are
+nonnegative integers. A sample below either floor is warned about and
+still counts whenever it has a value. Fields count when they have a
+value for that measure. The cell floor uses the denominator for shares
+and the contributing cells for other measures. The chosen settings are
+returned in `facts.comparison` and written in the report's methods.
 When acquisition settings followed the groups, an opted-in brightness
 measure also needs its ID in `comparison.test_anyway`. The result keeps
 the reason. Group comparisons use ggplot2, PubOmixR, emmeans and multcomp.
@@ -2249,8 +2339,9 @@ The mixed model also needs lme4.
 A comparison step returns its usual `figures`,
 `checks`, and `outputs`. Its `facts` gives `samples_table`,
 `comparisons_table`, package `versions` and `tests` with group means,
-effect sizes and confidence intervals when applicable, raw and Holm
-p-values, plus a sentence for each result. The output folder under
+effect sizes and confidence intervals when applicable, raw `p_value`
+and adjusted `p_holm` (null with `adjustment: "none"`), plus a sentence
+for each result. The output folder under
 `results/tables/` holds `samples.csv`, `comparisons.csv` and one
 `prism/<measure>.csv` per measure.
 Each test result carries `bleed_through` rows for its own `measure`.

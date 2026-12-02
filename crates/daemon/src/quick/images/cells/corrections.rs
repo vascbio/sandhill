@@ -1,6 +1,6 @@
 //! Replay field edits on the original labels and publish one immutable revision.
 
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{CellCorrection, GuidedAnalysis, GuidedImaging, ImageField};
@@ -40,40 +40,93 @@ pub(crate) fn edit(
     publish(record, project, analysis, checked, expected, field, before)
 }
 
-pub(crate) fn undo(record: &Path, project: &Path, expected: u64) -> Result<GuidedImaging> {
+pub(crate) fn undo(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    selected: Option<(String, usize)>,
+) -> Result<GuidedImaging> {
     let _worker = worker_lock(project)?;
     let analysis = read(project)?;
     revision(&analysis, expected)?;
     let fixes = cell_fixes(&analysis);
-    let (field, _) = fixes
-        .iter()
-        .filter_map(|(field, rows)| Some((field, rows.as_array()?.last()?)))
-        .max_by_key(|(field, fix)| (fix["revision"].as_u64(), fix["at_ms"].as_u64(), *field))
-        .context("There is no cell fix to undo.")?;
+    let (field, index) = match selected {
+        Some(selected) => selected,
+        None => fixes
+            .iter()
+            .filter_map(|(field, rows)| {
+                let rows = rows.as_array()?;
+                let last = rows.last()?;
+                Some((field, rows.len() - 1, last))
+            })
+            .max_by_key(|(field, _, fix)| (fix["revision"].as_u64(), fix["at_ms"].as_u64(), *field))
+            .map(|(field, index, _)| (field.clone(), index))
+            .context("There is no cell fix to undo.")?,
+    };
     let mut checked = analysis.steps[CHECK].facts.clone();
-    let rows = entries(&mut checked["corrections"], field)?;
-    let fix = rows.pop().context("There is no cell fix to undo.")?;
+    let rows = entries(&mut checked["corrections"], &field)?;
+    ensure!(index < rows.len(), "There is no cell fix at that position.");
+    let fix = rows.remove(index);
+    let mut affected: HashSet<_> = affected_cells(&fix).collect();
+    let timestamp = crate::journal::now_ms();
+    let mut undone = vec![json!({"field":field,"fix":fix,"at_ms":timestamp,
+        "revision":expected + 1,"reason":"selected"})];
+    let mut current = 0;
+    rows.retain(|later| {
+        let later_index = current;
+        current += 1;
+        if later_index < index {
+            return true;
+        }
+        if input_cells(later).any(|cell| affected.contains(&cell)) {
+            affected.extend(affected_cells(later));
+            undone.push(json!({"field":field,"fix":later,"at_ms":timestamp,
+                "revision":expected + 1,"reason":"depends_on_undone_fix"}));
+            false
+        } else {
+            true
+        }
+    });
     if rows.is_empty() {
         checked["corrections"]
             .as_object_mut()
             .context("Invalid cell fixes.")?
-            .remove(field);
+            .remove(&field);
     }
     if checked["undone_fixes"].is_null() {
         checked["undone_fixes"] = json!([]);
     }
-    checked["undone_fixes"].as_array_mut().context("Invalid undo history.")?.push(
-        json!({"field":field,"fix":fix,"at_ms":crate::journal::now_ms(),"revision":expected + 1}),
-    );
+    checked["undone_fixes"]
+        .as_array_mut()
+        .context("Invalid undo history.")?
+        .extend(undone);
     publish(
         record,
         project,
         analysis,
         checked,
         expected,
-        field,
+        &field,
         usize::MAX,
     )
+}
+
+fn input_cells(fix: &Value) -> impl Iterator<Item = u64> {
+    fix["cell"]
+        .as_u64()
+        .into_iter()
+        .chain(cell_ids(&fix["cells"]))
+}
+
+fn cell_ids(ids: &Value) -> impl Iterator<Item = u64> {
+    ids.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+}
+
+fn affected_cells(fix: &Value) -> impl Iterator<Item = u64> {
+    input_cells(fix).chain(cell_ids(&fix["result_cells"]))
 }
 
 fn entries<'a>(map: &'a mut Value, field: &str) -> Result<&'a mut Vec<Value>> {
@@ -124,12 +177,26 @@ fn publish(
     let changes = checked["corrections"][field]
         .as_array()
         .map_or(&[][..], Vec::as_slice);
+    let last_id = checked["undone_fixes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["field"] == field)
+        .flat_map(|row| cell_ids(&row["fix"]["result_cells"]))
+        .chain(
+            changes
+                .iter()
+                .flat_map(|row| cell_ids(&row["result_cells"])),
+        )
+        .max()
+        .unwrap_or(0);
     let mut result: Value = run(
         record,
         project,
         &json!({
             "task":"edit_cells", "field":data, "settings":found.settings,
             "source":source, "output":output.path(), "corrections":changes,
+            "last_fix_id":last_id,
             "regions":region_polygons(regions, field),
         }),
     )?;
@@ -141,8 +208,15 @@ fn publish(
             changes.len() == effects.len(),
             "The cell edit record is incomplete."
         );
-        for (change, effect) in changes.iter_mut().zip(effects).skip(first_new) {
-            change["result_cells"] = effect.clone();
+        for (index, (change, effect)) in changes.iter_mut().zip(effects).enumerate() {
+            if index >= first_new {
+                change["result_cells"] = effect.clone();
+            } else {
+                ensure!(
+                    change["result_cells"] == *effect,
+                    "A saved fix changed while replaying it."
+                );
+            }
         }
     }
     result["field"] = json!(field);

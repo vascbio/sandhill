@@ -196,7 +196,10 @@ where an older plan differs, this wins.
   review. Check and Repair restores the tools the person chose. The
   model is kept in Sandhill's environment and jobs use that copy
   offline. A reviewed archive or its exact weights can be supplied
-  from a file copied to the device. The networks use Apple's chip on
+  from a file copied to the device. Download on This Mac and Send also
+  bundles the reviewed software and models for the server's platform
+  and checks the copy against the pins before installing offline
+  (Q522, 2026-12-01). The networks use Apple's chip on
   a Mac and the processor on a Linux server by default. The device is
   recorded in the analysis.
 

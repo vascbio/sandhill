@@ -164,7 +164,9 @@ fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
 pub(crate) fn comparison_plan(project: &Path, expected: u64) -> Result<Value> {
     let analysis = read(project)?;
     revision(&analysis, expected)?;
+    let defaults = ImageComparison::default();
     Ok(json!({"measures":comparison_options(&analysis)?,
+        "defaults":{"adjustment":defaults.adjustment,"min_fields":defaults.min_fields,"min_cells":defaults.min_cells},
         "r_packages":["ggplot2","PubOmixR","emmeans","multcomp"], "mixed_model_packages":["lme4"]}))
 }
 
@@ -349,6 +351,13 @@ pub(in super::super) fn compare(
     let options = comparison_options(&analysis)?;
     let mut comparison = comparison.clone();
     let rows = design(state, &mut comparison)?;
+    let no_fields: Vec<_> = state
+        .samples
+        .rows
+        .iter()
+        .filter(|row| row.keep && row.usable_fields == 0)
+        .map(|row| &row.sample)
+        .collect();
     let measures = selected_measures(&comparison, &options)?;
     let labels: BTreeMap<_, _> = options
         .iter()
@@ -362,7 +371,7 @@ pub(in super::super) fn compare(
     let mut result = run_r(
         record,
         project,
-        &json!({"action":"compare_image_groups", "samples":rows,
+        &json!({"action":"compare_image_groups", "samples":rows, "no_fields":no_fields,
         "comparison":comparison,"measures":measures,"cells":table_path(project, positive, "cells_table")?,
         "fields":table_path(project, positive, "fields_table")?,
         "histograms":histograms, "thresholds":lines, "double_positive":positive.facts["double_positive"],
@@ -471,6 +480,14 @@ pub(in super::super) fn compare(
         }
     };
     let step = &mut analysis.steps[COMPARE];
+    let adjustment = match comparison.adjustment {
+        ImageMeasureAdjustment::Holm => {
+            "Holm adjustment was applied across measures for each test and contrast."
+        }
+        ImageMeasureAdjustment::None => "P-values were left unadjusted across measures.",
+    };
+    let min_fields = comparison.min_fields;
+    let min_cells = comparison.min_cells;
     step.status = if checks.is_empty() {
         GuidedStatus::Done
     } else {
@@ -481,7 +498,7 @@ pub(in super::super) fn compare(
     step.checks = checks;
     step.facts = result;
     step.methods = Some(format!(
-        "One sample represented {unit}. Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields. {test} Holm adjustment was applied across measures. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
+        "One sample represented {unit}. Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields. {test} {adjustment} Samples below {min_fields} usable fields or {min_cells} cells per measure were flagged and retained whenever a value was available. The cell floor for a positive share used its denominator. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
     ));
     invalidate(&mut analysis, REPORT);
     advance(project, analysis)?;

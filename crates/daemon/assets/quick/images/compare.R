@@ -18,6 +18,10 @@ sandhill_image_compare <- function(s, theme, palette) {
   levels_n <- function(v, group) table(factor(group[is.finite(v)], levels = ordered_groups))
   labels <- function(counts) stats::setNames(paste0(names(counts), "\nn = ", counts), names(counts))
   config <- s$comparison
+  adjust <- is.null(config$adjustment) || identical(config$adjustment, "holm")
+  min_fields <- if (is.null(config$min_fields)) 2L else config$min_fields
+  min_cells <- if (is.null(config$min_cells)) 100L else config$min_cells
+  for (sample in unlist(s$no_fields)) warn(paste(sample, "has no usable fields and no sample value."))
   set.seed(469)
   for (id in if (is.null(s$measures)) unique(fields$measure) else unlist(s$measures)) {
     f <- fields[fields$measure == id, , drop = FALSE]
@@ -39,11 +43,14 @@ sandhill_image_compare <- function(s, theme, palette) {
       } else if (sum(rows$denominator, na.rm = TRUE) > 0) {
         sum(rows$numerator, na.rm = TRUE) / sum(rows$denominator, na.rm = TRUE)
       } else NA_real_
-      if (nrow(rows) < 2L) warn(paste(rows$sample[1L], "has fewer than two usable fields."))
+      usable_fields <- sum(is.finite(rows$value))
+      if (usable_fields < min_fields) warn(sprintf("%s has fewer than %.0f usable fields for %s.",
+                                                   rows$sample[1L], min_fields, label))
       denominator <- sum(rows$denominator, na.rm = TRUE)
-      if (startsWith(id, "positive_") || identical(id, "double_positive")) {
-        if (denominator < 100L) warn(paste0(rows$sample[1L], " has fewer than 100 cells for ", label, "."))
-      }
+      measured_cells <- if (startsWith(id, "positive_") || identical(id, "double_positive")) denominator else
+        if (!is.null(column)) sum(is.finite(sub[[column]])) else sum(rows$cells)
+      if (measured_cells < min_cells) warn(sprintf("%s has fewer than %.0f cells for %s.",
+                                                   rows$sample[1L], min_cells, label))
       data.frame(sample = rows$sample[1L], group = rows$group[1L], measure = id, value = value,
                  fields = nrow(rows), cells = sum(rows$cells), denominator = denominator,
                  pair = rows$pair[1L], second = rows$second[1L])
@@ -246,14 +253,15 @@ sandhill_image_compare <- function(s, theme, palette) {
   }
   sample_table <- do.call(rbind, samples)
   tests <- do.call(rbind, tested)
-  tests$p_holm <- ave(tests$p_value, interaction(tests$test, tests$comparison, drop = TRUE),
-                      FUN = function(p) stats::p.adjust(p, method = "holm"))
+  tests$p_holm <- if (adjust) ave(tests$p_value, interaction(tests$test, tests$comparison, drop = TRUE),
+                                   FUN = function(p) stats::p.adjust(p, method = "holm")) else NA_real_
   tests$sentence <- vapply(seq_len(nrow(tests)), function(i) {
     r <- tests[i,]
     effect <- if (is.finite(r$difference)) sprintf(" Difference %s (95%% CI %s to %s).",
       format_number(r$difference), format_number(r$ci_low), format_number(r$ci_high)) else ""
-    probability <- if (is.finite(r$p_value)) sprintf(" p = %s (Holm across measures %s).",
-      format_number(r$p_value), format_number(r$p_holm)) else "."
+    probability <- if (!is.finite(r$p_value)) "." else if (adjust) sprintf(
+      " p = %s (Holm across measures %s).", format_number(r$p_value), format_number(r$p_holm)) else
+      sprintf(" p = %s.", format_number(r$p_value))
     paste0(r$label, ": ", r$group_means, ". ", r$test, if (nzchar(r$comparison)) paste("for", r$comparison), probability, effect)
   }, character(1))
   write.csv(sample_table, file.path(s$output,"samples.csv"), row.names = FALSE, na = "")

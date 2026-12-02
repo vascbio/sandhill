@@ -357,7 +357,9 @@ pub(crate) enum Job {
         super::images::Tools,
         sandhill_proto::ReadsToolsPlan,
         Option<PathBuf>,
+        #[serde(default)] Option<String>,
     ),
+    ImageToolsBundle(sandhill_proto::ImageToolsBundleTarget, PathBuf, PathBuf),
     Images(super::images::Work, PathBuf),
     ReadsReference(super::reads::reference::transfer::Download),
     ScsaDatabase(PathBuf),
@@ -514,8 +516,11 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     if let Job::ReadsReference(reference) = &job {
         return super::reads::reference::transfer::fetch(record_path, reference);
     }
-    if let Job::ImagingTools(tools, plan, file) = &job {
-        return tools.install(record_path, plan, file.as_deref());
+    if let Job::ImagingTools(tools, plan, file, sha256) = &job {
+        return tools.install(record_path, plan, file.as_deref(), sha256.as_deref());
+    }
+    if let Job::ImageToolsBundle(target, file, checksum) = &job {
+        return super::images::transfer::fetch(*target, file, checksum);
     }
     if let Job::Images(task, project) = &job {
         return super::images::work(record_path, project, task);
@@ -538,7 +543,11 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     match job {
         Job::Packages(plan) => super::package_plan::run(record_path, &plan),
         Job::Runtime(plan) => runtime_plan::run(record_path, &plan),
-        Job::ReadsTools(_) | Job::ReadsReference(_) | Job::Images(..) | Job::ImagingTools(..) => {
+        Job::ReadsTools(_)
+        | Job::ReadsReference(_)
+        | Job::Images(..)
+        | Job::ImagingTools(..)
+        | Job::ImageToolsBundle(..) => {
             unreachable!("handled before taking the install-record lock")
         }
         Job::ScsaDatabase(project) => super::scsa::download(&project),

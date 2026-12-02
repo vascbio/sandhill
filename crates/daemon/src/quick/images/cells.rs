@@ -5,6 +5,7 @@ mod statistics;
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -241,9 +242,14 @@ fn relative(project: &Path, path: &Path) -> Result<String> {
 }
 
 fn checked_path(project: &Path, relative: &str) -> Result<PathBuf> {
+    let project = project.canonicalize()?;
     let path = project.join(relative);
     ensure!(
-        relative.starts_with("results/") && path.canonicalize()? == path,
+        relative.starts_with("results/")
+            && Path::new(relative)
+                .components()
+                .all(|part| matches!(part, std::path::Component::Normal(_)))
+            && path.canonicalize()? == path,
         "The saved result has moved outside its analysis."
     );
     Ok(path)
@@ -706,6 +712,7 @@ fn find_run(
             dropped.push(json!({"revision":expected,"fixes":prior}));
         }
         data["dropped_fixes"] = json!(dropped);
+        data["undone_fixes"] = analysis.steps[CHECK].facts["undone_fixes"].clone();
         data["corrections"] = json!({});
         data["excluded_regions"] = json!(exclusions);
         let count: u64 = result.fields.iter().map(|f| u64::from(f.cells)).sum();
@@ -1015,6 +1022,139 @@ pub(crate) struct OutlineRequest {
     pub classical_trial: bool,
     pub at: [u32; 3],
     pub thresholds: [Option<CellThreshold>; 2],
+    pub nucleus: bool,
+}
+
+fn view_run(analysis: &GuidedAnalysis, trial: bool, classical_trial: bool) -> Result<CellRun> {
+    let facts = if trial {
+        finding(analysis)?
+    } else {
+        full_run(analysis)?
+    };
+    (if trial && classical_trial {
+        facts.classical_trial
+    } else if trial {
+        facts.trial
+    } else {
+        facts.full
+    })
+    .context("Find cells for this view first.")
+}
+
+pub(crate) fn cell_details(
+    project: &Path,
+    expected: u64,
+    field: &str,
+    cell: u32,
+    trial: bool,
+    classical_trial: bool,
+) -> Result<Option<ImageCellDetails>> {
+    let analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let found = view_run(&analysis, trial, classical_trial)?;
+    let row = found
+        .fields
+        .iter()
+        .find(|row| row.field == field)
+        .context("No cell outlines were found for this field.")?;
+    let source = checked_path(project, &format!("{}/cells.csv", row.folder))?;
+    let state = imaging(&analysis);
+    // The per-field worker file starts with the ID and has only numbers
+    // and fixed exclusion codes. Names are added in the combined table.
+    let mut input = BufReader::new(fs::File::open(source)?);
+    let mut header = String::new();
+    input.read_line(&mut header)?;
+    ensure!(
+        header.starts_with("cell,"),
+        "Invalid saved cell measurements."
+    );
+    let mut line = String::new();
+    while input.read_line(&mut line)? > 0 {
+        if line.split_once(',').and_then(|(id, _)| id.parse().ok()) == Some(cell) {
+            let values: BTreeMap<_, _> = header
+                .trim_end()
+                .split(',')
+                .zip(line.trim_end().split(','))
+                .collect();
+            let number = |key: &str| {
+                values
+                    .get(key)?
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|n| n.is_finite())
+            };
+            let excluded = match values.get("excluded").copied() {
+                Some(reason) if !reason.is_empty() => Some(reason.into()),
+                _ if state.settings.exclude_autofluorescence
+                    && values.get("autofluorescent") == Some(&"1") =>
+                {
+                    Some("autofluorescence".into())
+                }
+                _ => None,
+            };
+            let mean = state
+                .channel_map
+                .iter()
+                .enumerate()
+                .filter(|(_, marker)| marker.use_as == ImageChannelUse::Marker)
+                .filter_map(|(i, _)| Some((i as u32, number(&format!("mean_{i}"))?)))
+                .collect();
+            return Ok(Some(ImageCellDetails {
+                cell,
+                area_um2: number("area_um2").context("The measured cell area is missing.")?,
+                nucleus_area_um2: number("nucleus_area_um2"),
+                mean,
+                excluded,
+            }));
+        }
+        line.clear();
+    }
+    Ok(None)
+}
+
+pub(crate) fn found_cells(record: &Path, project: &Path, expected: u64) -> Result<ImageFoundCells> {
+    let _worker = worker_lock(project)?;
+    let analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let found = view_run(&analysis, false, false)?;
+    let inputs = table_inputs(project, &analysis, &found)?;
+    let channels: Vec<_> = (0..imaging(&analysis).channel_map.len()).collect();
+    let key = hex(&Sha256::digest(serde_json::to_vec(&(
+        &inputs,
+        &channels,
+        found.settings.min_nucleus_um2,
+    ))?));
+    let tables = project.join("results/tables");
+    temp_files(&project.join("results"))?;
+    temp_files(&tables)?;
+    let path = format!("results/tables/found-{key}");
+    let folder = project.join(&path);
+    let cells_table = format!("{path}/cells.csv");
+    let summary = format!("{path}/nucleus-sizes.json");
+    let nucleus_sizes = if folder.exists() {
+        checked_path(project, &cells_table)?;
+        serde_json::from_slice(&fs::read(checked_path(project, &summary)?)?)?
+    } else {
+        let output = bundle(project, "tables", ".found-")?;
+        let sizes: Vec<ImageNucleusSizes> = run(
+            record,
+            project,
+            &json!({"task":"found_cells",
+            "output":output.path(), "fields":inputs, "channels":channels,
+            "min_nucleus_um2":found.settings.min_nucleus_um2}),
+        )?;
+        crate::files::write_atomic(
+            &output.path().join("nucleus-sizes.json"),
+            &serde_json::to_vec(&sizes)?,
+        )?;
+        fs::rename(output.path(), &folder)?;
+        sizes
+    };
+    Ok(ImageFoundCells {
+        cells_table,
+        min_nucleus_um2: found.settings.min_nucleus_um2,
+        nucleus_sizes,
+    })
 }
 
 pub(crate) fn outlines(
@@ -1028,22 +1168,11 @@ pub(crate) fn outlines(
         classical_trial,
         at,
         thresholds,
+        nucleus,
     } = request;
     let analysis = read(project)?;
     let state = imaging(&analysis);
-    let facts = if trial {
-        finding(&analysis)?
-    } else {
-        full_run(&analysis)?
-    };
-    let found = (if trial && classical_trial {
-        facts.classical_trial
-    } else if trial {
-        facts.trial
-    } else {
-        facts.full
-    })
-    .context("Find cells for this view first.")?;
+    let found = view_run(&analysis, trial, classical_trial)?;
     let row = found
         .fields
         .iter()
@@ -1081,7 +1210,14 @@ pub(crate) fn outlines(
     let cache = source.join("tiles");
     temp_files(&cache)?;
     let auto = state.settings.exclude_autofluorescence;
-    let key = Sha256::digest(serde_json::to_vec(&(x, y, level, &thresholds, auto))?);
+    let key = Sha256::digest(serde_json::to_vec(&(
+        x,
+        y,
+        level,
+        &thresholds,
+        auto,
+        nucleus,
+    ))?);
     let output = cache.join(format!("{}.bin", hex(&key)));
     if !output
         .symlink_metadata()
@@ -1093,7 +1229,7 @@ pub(crate) fn outlines(
             project,
             &json!({"task":"outlines","source":source,
             "output":temporary.path(),"x":x,"y":y,"width":width,"height":height,"scale":scale,"threshold":thresholds[0],
-            "second_threshold":thresholds[1],"auto":auto}),
+            "second_threshold":thresholds[1],"auto":auto,"nucleus":nucleus}),
         )?;
         temporary.persist(&output)?;
     }
@@ -1431,4 +1567,26 @@ pub(crate) fn save_thresholds(
     let result = advance(project, analysis)?;
     let _ = output.keep();
     Ok(result)
+}
+
+pub(crate) fn read_sample_shares(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+) -> Result<Vec<ImageSampleShare>> {
+    let analysis = read(project)?;
+    revision(&analysis, expected)?;
+    ensure!(ready(&analysis, POSITIVE), "Save the positive lines first.");
+    let facts = &analysis.steps[POSITIVE].facts;
+    if let Some(shares) = facts.get("sample_shares") {
+        return Ok(serde_json::from_value(shares.clone())?);
+    }
+    let table = facts["fields_table"]
+        .as_str()
+        .context("The fields table is missing.")?;
+    run(
+        record,
+        project,
+        &json!({"task":"sample_shares", "path":checked_path(project, table)?}),
+    )
 }

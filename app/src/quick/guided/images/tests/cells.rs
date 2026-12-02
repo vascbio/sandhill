@@ -43,6 +43,7 @@ fn instanseg_review() -> ImagingCellToolsReview {
     }
     ImagingCellToolsReview {
         imaging,
+        bundle_target: None,
         models: vec![ImageModelReview {
             name: "fluorescence_nuclei_and_cells".into(),
             version: "0.1.1".into(),

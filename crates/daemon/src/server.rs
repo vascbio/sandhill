@@ -565,18 +565,25 @@ impl Daemon {
             | Call::FindImageCells { .. }
             | Call::TryOtherImageFields { .. }
             | Call::ReadImageOutlines { .. }
+            | Call::ReadImageNucleusOutlines { .. }
+            | Call::ReadImageCellDetails { .. }
+            | Call::ReadImageFoundCells { .. }
             | Call::EditImageCells { .. }
             | Call::UndoImageCellFix { .. }
+            | Call::UndoListedImageCellFix { .. }
             | Call::RefreshImageCheckPatches { .. }
             | Call::ImageCellProgress { .. }
             | Call::PlanImageComparison { .. }
             | Call::ConfirmImageCells { .. }
             | Call::ImageThresholds { .. }
             | Call::SaveImageThresholds { .. }
+            | Call::ReadImageSampleShares { .. }
             | Call::CompareImageGroups { .. }
             | Call::ReportImageCells { .. }
             | Call::RunImagingTools { .. }
             | Call::RunImagingToolsFromFile { .. }
+            | Call::DownloadImageToolsBundle { .. }
+            | Call::ReceiveImageToolsBundle { .. }
             | Call::FindImages { .. }
             | Call::CreateImaging { .. }
             | Call::ReadImages { .. }

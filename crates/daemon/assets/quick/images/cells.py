@@ -432,7 +432,7 @@ def edit_cells(params):
         nuclei, cells = masks
         bounds = {i: region for i, region in enumerate(ndimage.find_objects(cells), 1)
                   if region is not None}
-        next_id = max(bounds, default=0) + 1
+        next_id = max(max(bounds, default=0), params['last_fix_id']) + 1
         for edit in params['corrections']:
             kind = edit['kind']
             targets = edit.get('cells', [edit['cell']] if 'cell' in edit else [])
@@ -451,20 +451,22 @@ def edit_cells(params):
                                       for a, b in zip(first_box, second_box))
                 effects.append([first])
             else:
-                if next_id >= 1 << 28:
+                saved_ids = edit.get('result_cells')
+                new_id = saved_ids[-1] if saved_ids else next_id
+                if new_id in bounds or not 0 < new_id < 1 << 28:
                     raise ValueError("This field has reached its cell identifier limit.")
                 if kind == 'split':
                     cell = edit['cell']
                     roi = bounds[cell]
-                    split_cell(masks, roi, cell, next_id, edit['line'])
-                    effects.append([cell, next_id])
+                    split_cell(masks, roi, cell, new_id, edit['line'])
+                    effects.append([cell, new_id])
                 elif kind == 'draw':
-                    roi = draw_cell(nuclei, cells, edit, next_id)
-                    effects.append([next_id])
+                    roi = draw_cell(nuclei, cells, edit, new_id)
+                    effects.append([new_id])
                 else:
                     raise ValueError("Unknown cell fix.")
-                bounds[next_id] = roi
-                next_id += 1
+                bounds[new_id] = roi
+                next_id = max(next_id, new_id + 1)
         entries = get_entries(field['planes'], stack)
         measured = publish_cells(folder, field, entries, masks, spacing, params['settings'],
                                  params['regions'], removed)
@@ -533,7 +535,7 @@ def outlines(params):
     # Each pixel is id << 4 | flags. Interior and outline pixels both
     # have IDs for hit testing. Bit 0x8 denotes an outline.
     with ExitStack() as stack:
-        data = cell_labels(path / 'cells.tif', stack)
+        data = cell_labels(path / ('nuclei.tif' if params.get('nucleus') else 'cells.tif'), stack)
         left, top = start_x-scale, start_y-scale
         right = start_x + width*scale
         bottom = start_y + height*scale
@@ -656,6 +658,42 @@ def cell_thresholds(params):
     return answers
 
 
+def cell_columns(channels):
+    return ['field', 'sample', 'role', 'cell', 'x', 'y', 'nucleus_area_um2', 'area_um2',
+            'roundness', 'edge', 'excluded', 'autofluorescent', 'display_only',
+            *(f'{metric}_{c}' for c in channels for metric in ('mean', 'median'))]
+
+
+def found_cells(params):
+    summaries = []
+    with (Path(params['output'])/'cells.csv').open('w', newline='') as stream:
+        writer = csv.DictWriter(stream, cell_columns(params['channels']), extrasaction='ignore')
+        writer.writeheader()
+        for f in params['fields']:
+            sizes = []
+            for row in cell_rows(Path(f['folder'])/'cells.csv', f['auto']):
+                writer.writerow(dict(row, field=f['field'], sample=f['sample'], role=f['role']))
+                if not row['excluded'] and row['edge'] == '0' and row['nucleus_area_um2']:
+                    sizes.append(float(row['nucleus_area_um2']))
+            upper = max(1., params['min_nucleus_um2'] * 1.1, max(sizes, default=0.))
+            counts, edges = np.histogram(sizes, bins=56, range=(0., upper))
+            summaries.append(dict(field=f['field'], edges_um2=edges.tolist(), counts=counts.tolist()))
+    return summaries
+
+
+def sample_shares(path):
+    samples = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+    with open(path, newline='') as stream:
+        for row in csv.DictReader(stream):
+            measure = row['measure']
+            if measure.startswith('positive_') or measure == 'double_positive':
+                totals = samples[row['sample']][measure]
+                totals[0] += int(row['numerator'])
+                totals[1] += int(row['denominator'])
+    return [dict(sample=sample, measure=measure, numerator=n, denominator=d, share=n/d if d else None)
+            for sample, totals in sorted(samples.items()) for measure, (n, d) in totals.items()]
+
+
 def write_cell_tables(params):
     folder = Path(params['output'])
     extrema = []
@@ -667,10 +705,7 @@ def write_cell_tables(params):
     considered = 0
     rng = np.random.default_rng(496)
     with (folder/'cells.csv').open('w', newline='') as cell_file, (folder/'fields.csv').open('w', newline='') as field_file:
-        cell_columns = ['cell', 'x', 'y', 'nucleus_area_um2', 'area_um2', 'roundness', 'edge',
-                        'excluded', 'autofluorescent', 'display_only']
-        fields = ['field', 'sample', 'role', *cell_columns,
-                  *(f'{metric}_{c}' for c in params['channels'] for metric in ('mean','median')),
+        fields = [*cell_columns(params['channels']),
                   *(f'positive_{c}' for c in channels)]
         cells_csv = csv.DictWriter(cell_file, fields, extrasaction='ignore')
         fields_csv = csv.writer(field_file)
@@ -727,7 +762,8 @@ def write_cell_tables(params):
             field_row('cell_roundness', float(np.median(rounds)) if rounds else '')
             for c in channels:
                 denom = denominators[c]
-                field_row(f'positive_{c}', positives[c]/denom if denom else '',
+                measure = f'positive_{c}'
+                field_row(measure, positives[c]/denom if denom else '',
                           positives[c], denom)
                 field_row(f'brightness_{c}', float(np.median(measures[c])) if measures[c] else '')
             if double:
@@ -736,7 +772,7 @@ def write_cell_tables(params):
             extrema.append(dict(field=f['field'], cells=kept, sample=f['sample']))
     def share(n):
         return quadrants[3]/n if n else None
-    return dict(fields=extrema, quadrants=quadrants if double else None,
+    return dict(fields=extrema, sample_shares=sample_shares(folder/'fields.csv'), quadrants=quadrants if double else None,
                 scatter=scatter if double else None, double_shares=dict(
                     all=share(sum(quadrants)), first=share(quadrants[1]+quadrants[3]),
                     second=share(quadrants[2]+quadrants[3])) if double else None)

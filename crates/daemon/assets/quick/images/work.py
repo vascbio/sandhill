@@ -338,6 +338,8 @@ if __name__ == "__main__":
         "quality": quality, "tile": tile, "pixel": pixel,
         "probe_cells": probe_cells, "probe_classical": probe_classical,
         "find_cells": find_cells, "edit_cells": edit_cells,
+        "found_cells": found_cells,
+        "sample_shares": lambda p: sample_shares(p["path"]),
         "outlines": outlines, "hand_score": hand_score, "thresholds": cell_thresholds,
         "check_cell_data": check_cell_data, "nucleus_agreement": nucleus_agreement,
         "report_fields": representative_fields,
