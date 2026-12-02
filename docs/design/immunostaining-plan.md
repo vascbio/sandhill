@@ -11,9 +11,11 @@ designing them in full; and the plan comes first (question 457).
 
 **Status: approved for building (Juanjose, 2026-12-01, question 479:
 "approve, draw first"); phase 1's screens drawn and approved (Juanjose,
-2026-12-01, questions 480 to 494).** Phase 1 can be built from the
-drawings (`docs/design/ui/immunofluorescence/screens-page.html`), and he
-may still change any part of the plan.
+2026-12-01, questions 480 to 494); phase 2's screens drawn and approved
+(Juanjose, 2026-12-01, questions 501 to 517).** Phase 1 is built from its
+drawings (`docs/design/ui/immunofluorescence/screens-page.html`) and
+phase 2 from its own (`docs/design/ui/immunofluorescence/phase2-screens-page.html`),
+and he may still change any part of the plan.
 
 Juanjose answered all 15 questions on 2026-12-01 (questions 464 to 478 on
 his page), each with the recommended choice. So every recommendation in
@@ -21,6 +23,11 @@ this plan is now its choice; his answers are recorded under each question
 at the end. He then answered the drawings' 15 questions the same day
 (questions 480 to 494), each with the recommended choice; the text below
 says where they change or settle the plan, and they are listed at the end.
+Phase 2's drawings followed, and he answered their 17 questions the same
+day (questions 501 to 517), again each with the recommended choice; they
+are listed at the end too. One of them changes earlier answers: question
+507 brings Merge, Split and Draw into Sandhill, where questions 470 and
+474 had sent drawing a missed cell to QuPath.
 
 **Read** marks what was read in Sandhill's code or on the web on 2026-12-01
 (section 16). Sizes and times not marked read are **estimates** until
@@ -193,6 +200,8 @@ Read in the code and the decision files:
     cards only on request (Juanjose's choice, question 473).
 11. **QuPath:** Sandhill reads its GeoJSON and measurement tables and writes
     GeoJSON back; it doesn't replace it (Juanjose's choice, question 474).
+    A missed cell is drawn in Sandhill itself (question 507, which changed
+    questions 470 and 474).
 12. **Sandhill itself never sends an image anywhere.** An AI helper the
     person uses in the project can read its files, as in any project, so
     its conversation is told to leave microscope files alone (Juanjose's choice, question 478).
@@ -305,9 +314,12 @@ chosen says so in one line and is skipped.
    and for a vessel marker **Vessels**, with a **coverage** marker (section
    5). That choice joins the same table in phases 2 and 3, with the steps
    that use it; phase 1 asks only what each channel is for (Juanjose's
-   choice, question 487). Checked: the same channels in the same order in
-   every field (matched by name and wavelength, else asked), and a Nuclei
-   channel when cells are counted.
+   choice, question 487). Phase 2's menu offers only what is built (Whole
+   cell, Nucleus only, Not measured; question 501), and a marker known to
+   sit in the nucleus (Ki67, PCNA, EdU and the like) starts at Nucleus
+   only, marked Guess (question 502). Checked: the same channels in the
+   same order in every field (matched by name and wavelength, else asked),
+   and a Nuclei channel when cells are counted.
 3. **Your samples.** The existing step, with each sample's number of fields
    beside it. It asks once what one sample is (an animal, a person, or an
    independent experiment: cells grown and stained on another day), for
@@ -447,7 +459,12 @@ training source. The notice preserves the attribution. See the
   finder gets the diameter in pixels from the pixel size, so 20× and 40×
   pictures of the same tissue are treated alike.
 - **Try on a Few Fields** shows the outlines on three fields from different
-  samples before the whole run.
+  samples before the whole run. It is optional, beside the main action,
+  and suggests the classical way when it finds about 95% of InstanSeg's
+  nuclei (question 504). Cellpose is a third choice in Change…, its review
+  shown in the step (question 505). When the graphics chip fails during a
+  run, the run stops and offers the processor for every sample or the chip
+  again, so every sample is found on one device (question 506).
 
 ### How it runs
 
@@ -477,14 +494,22 @@ training source. The notice preserves the attribution. See the
 - **The image view** draws the outlines over every field, beside the check
   sheet of random patches from every sample (section 8).
 - **Fixes,** kept in the record and the report: Leave Out a Field…, Exclude
-  a Region, removing a wrong cell with a click, and Find Again with changed
-  settings.
+  a Region, removing a wrong cell with a click, merging two halves into one
+  cell, splitting one outline in two, drawing a missed cell, and Find Again
+  with changed settings (question 507).
+- **Find Again** asks first, then drops the cell fixes (they stay listed in
+  the record) and keeps excluded regions and left-out fields, which aren't
+  about cells (question 508).
 - **Count a Few by Hand** (optional): the person clicks every nucleus in
-  three random patches about 100 µm across; the report gets the share of
+  three random patches about 100 µm across, with Sandhill's outlines hidden
+  until they finish (question 509); the report gets the share of
   hand-marked nuclei Sandhill found and the share of its nuclei that were
   real ("found 97% of hand-marked nuclei; 95% of its nuclei were real").
-- **Drawing a missing cell** happens in QuPath, through its GeoJSON files
-  (Juanjose's choices, questions 470 and 474).
+- **Drawing a missing cell** was first sent to QuPath through its GeoJSON
+  files (questions 470 and 474). Juanjose's answer to question 507
+  (2026-12-01) changed that: Merge, Split and Draw are in Sandhill from
+  phase 2, Draw using Exclude a Region's tool, and QuPath stays for those
+  who use it.
 
 ## 5. Measures
 
@@ -533,7 +558,9 @@ With two lines, each cell falls into one of four quarters, shown as a
 scatter of one marker against the other on log scales, as flow cytometry
 does. The share is given out of all cells ("4% of cells are CD8+ Ki67+")
 or out of one marker's positive cells ("21% of CD8+ cells are Ki67+"), as
-the person picks.
+the person picks; out of the first marker's positive cells at first
+(question 513). A cell's brightness compared with a line is its mean; the
+median stays in the table (question 512).
 
 ### Positive area
 
@@ -601,7 +628,15 @@ gets a warning (**proposal**).
 - one sentence per measure: the group means, the difference with its 95%
   confidence interval, the test and its p-value, and n as samples (fields
   and cells in brackets). With 2 samples in a group the test runs, with a
-  line that only a large difference can show; with 1 it doesn't.
+  line that only a large difference can show; with 1 it doesn't;
+- three or more groups from matched experiments (the treatments repeated
+  together in each experiment, marked in Your samples): ANOVA with the
+  experiment as a block, then Dunnett's test (question 515);
+- brightness measures, when the microscope settings followed the groups,
+  are offered unticked with the reason; Test Anyway… keeps the choice, and
+  its result carries the warning (question 516). A bleed-through warning
+  is carried beside that pair's results here, in Positive cells and in the
+  report (question 510).
 
 **Plots,** in PubOmixR's style with D3 group colours: **a SuperPlot per
 measure** (Lord and others, Journal of Cell Biology 2020): each field a
@@ -681,14 +716,18 @@ picture, fitted or zoomed, from a whole-file copy on the Mac. **New:**
   outlines, side by side, so a few minutes of looking covers the whole
   experiment.
 - **Fixing:** Leave Out a Field…, Exclude a Region (drawn around a fold, a
-  tear, a bubble or an edge), and removing a wrong cell with a click.
+  tear, a bubble or an edge), removing a wrong cell with a click, and
+  Merge, Split and Draw (question 507).
 - **Thresholds:** the histogram with its draggable line, example cells
   beside it, and a field below whose outlines follow the line as it moves.
 - **Pictures for the paper:** chosen fields (one per group at first), each
   channel in grey and the merge, with the same brightness range per channel
   across groups, a scale bar and the channel names; saved as TIFF and PNG at
   full resolution and as PDF; the ranges go into the report, as journals
-  ask.
+  ask. The field closest to each group's median of the first measure is
+  chosen at first; choosing by hand is recorded as by eye (question 517).
+- **The autofluorescence switch** is one switch, shown in Image quality and
+  in Check the cells (question 511).
 
 **Reading only what is on screen:** when Your images reads a field, the
 daemon writes a display copy beside the results: each channel's projection
@@ -795,14 +834,15 @@ from the reader environment. InstanSeg itself is pinned to the PyPI
 wheel with its SHA-256 because conda-forge has no `instanseg-torch`
 package. Its dependencies come from the conda pins.
 
-The phase 2 implementation uses the provisional screen defaults where
-they affect the background, pending Juanjose's answers to Q501–Q517.
-It uses a finder-specific review, optional side-by-side trials,
+The phase 2 background work was built on the drawings' recommended
+choices, which Juanjose then chose for every question (Q501 to Q517,
+2026-12-01): a finder-specific review, optional side-by-side trials,
 one device per run, recorded removals and separate excluded regions,
 mean brightness for classification, the first marker as the default
 double-positive denominator, blocked ANOVA for matched experiments,
 confirmation for brightness tests with group-linked settings, and
-group-median paper fields. Merge, split and drawing await Q507.
+group-median paper fields. Merge, split and drawing come with Q507's
+answer (C), added after the rest.
 
 ### Only when the person asks
 
@@ -852,7 +892,8 @@ draw regions, count cells and score DAB. Sandhill works beside it
   the figures and the report.
 - **To QuPath:** Sandhill's cells and excluded regions as GeoJSON, which
   QuPath takes by drag and drop, so missing cells can be drawn there and
-  brought back.
+  brought back by those who work in QuPath. Since question 507 they can
+  also be drawn in Sandhill.
 - **Not read:** `data.qpdata`, which is Java object serialisation, readable
   only by QuPath's own code.
 - **The format** has no formal specification; QuPath 0.7.0's source is the
@@ -1362,6 +1403,9 @@ recommended choice; his answer follows each question.
    - napari (BSD-3) on request. Costs: another large program with its own
      window and habits.
    - **Juanjose, 2026-12-01, question 470:** the recommended choice.
+   - **Changed by question 507 (Juanjose, 2026-12-01):** Merge, Split and
+     Draw are in Sandhill from phase 2, Draw using Exclude a Region's tool;
+     QuPath stays for those who use it.
 
 8. **How is the image view drawn?**
    - **Recommended: natively in the app, from display tiles the daemon cuts,
@@ -1408,6 +1452,9 @@ recommended choice; his answer follows each question.
       versions.
     - No QuPath link. Costs: no route for drawing missing cells.
     - **Juanjose, 2026-12-01, question 474:** the recommended choice.
+    - **Changed by question 507 (Juanjose, 2026-12-01):** missing cells are
+      drawn in Sandhill; the GeoJSON round trip stays, in phase 3, for those
+      who draw in QuPath.
 
 12. **Which public human images do you open?**
     - **Recommended: the eight sets of section 11, about 12 GB by hand:
@@ -1503,3 +1550,54 @@ names the slices summed for brightness (the same number around each
 stack's sharpest, as many as the thinnest stack has) and shows the warning
 for a stack thicker than 10 µm, which the drawing of an 11 µm stack had
 left out.
+
+## Juanjose's answers on the phase 2 screens (2026-12-01)
+
+Questions 501 to 517, on
+`docs/design/ui/immunofluorescence/phase2-screens-page.html`; every
+recommended answer, and the drawings approved as drawn:
+- **Channels' Measure menu** offers only what is built: Whole cell,
+  Nucleus only and Not measured; the line under the table says positive
+  area and vessels come later (Q501).
+- **Nucleus or whole cell is guessed from the marker's name:** a short
+  list of markers that sit in the nucleus (Ki67, PCNA, phospho-histone H3,
+  EdU, BrdU, p53 and common transcription factors) starts at Nucleus only,
+  marked Guess until changed or continued (Q502).
+- **The review before cell finding follows the finder:** InstanSeg adds
+  PyTorch, InstanSeg and its model; the classical way adds only what it
+  needs; Try on a Few Fields compares with InstanSeg, so trying adds the
+  full add-on (Q503).
+- **Try on a Few Fields is optional,** beside the main action; it suggests
+  the classical way when it finds about 95% of InstanSeg's nuclei (Q504).
+- **Cellpose is a third choice in Find the cells' Change…,** its review,
+  licence line first, shown in the step (Q505).
+- **When the graphics chip fails during a run,** the run stops and offers
+  Find All Again on the Processor or Try the Graphics Chip Again, so every
+  sample is found on one device (Q506).
+- **Check the cells has Remove, Merge, Split and Draw** in Sandhill, Draw
+  using Exclude a Region's tool. This changes questions 470 and 474, which
+  had sent drawing a missed cell to QuPath in phase 3; QuPath's GeoJSON
+  stays for those who use it (Q507).
+- **Find Again asks first,** then drops the cell fixes, which stay listed
+  in the record, and keeps excluded regions and left-out fields (Q508).
+- **Count a Few by Hand hides Sandhill's outlines** until you finish (Q509).
+- **A bleed-through warning is carried** beside that pair's results in
+  Positive cells, Compare groups and the report (Q510).
+- **The autofluorescence switch is one switch** shown in Image quality and
+  in Check the cells; changing it never finds cells again, and puts
+  Positive cells and the steps after it out of date (Q511).
+- **A cell's brightness is its mean** for the line; the median stays in
+  the table (Q512).
+- **The double-positive share is given at first out of the first marker's
+  positive cells** ("15% of CD31+ cells are αSMA+"); out of all cells stays
+  a choice (Q513).
+- **Outlines with two markers** follow an "Outlines by" menu: one marker,
+  the other, or both, with double-positive cells in white (Q514).
+- **Three or more groups from matched experiments** get ANOVA with the
+  experiment as a block, then Dunnett's test (Q515).
+- **Brightness measures, when the microscope settings followed the
+  groups,** are offered unticked with the reason; Test Anyway… keeps the
+  choice, and its result carries the warning (Q516).
+- **The pictures for the paper start from the field closest to each
+  group's median** of the first measure; choosing by hand is one click away
+  and recorded as by eye (Q517).

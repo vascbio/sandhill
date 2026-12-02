@@ -408,8 +408,8 @@
   <header>
     <span class="gx-eyebrow">Sandhill · Immunofluorescence images · phase 2</span>
     <h1>Immunofluorescence phase 2: the screens</h1>
-    <p class="gx-lede">Phase 2, “Cells and markers”, drawn in the main window as phase 1 built it, at its real size (1470 × 956), in Light and Dark: Find the cells, Check the cells, Positive cells, Compare groups and the Report, with Channels’ new Measure column and the whole rail. 17 questions, each with a recommendation.</p>
-    <div class="gx-chips"><span class="gx-chip"><b>5</b> steps drawn</span><span class="gx-chip"><b>6</b> failures</span><span class="gx-chip"><b>17</b> questions</span><span class="gx-chip">plan: immunostaining-plan.md</span><span class="gx-chip">human images only, made up</span></div>
+    <p class="gx-lede">Phase 2, “Cells and markers”, drawn in the main window as phase 1 built it, at its real size (1470 × 956), in Light and Dark: Find the cells, Check the cells, Positive cells, Compare groups and the Report, with Channels’ new Measure column and the whole rail. Approved on 2026-12-01, with all 17 questions answered as recommended; phase 2’s screens are built from these drawings.</p>
+    <div class="gx-chips"><span class="gx-chip"><b>5</b> steps drawn</span><span class="gx-chip"><b>6</b> failures</span><span class="gx-chip"><b>17</b> questions answered</span><span class="gx-chip">approved 2026-12-01</span><span class="gx-chip">plan: immunostaining-plan.md</span><span class="gx-chip">human images only, made up</span></div>
   </header>
 
   <div class="gx-callout">
@@ -441,7 +441,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:340px">
     <section data-question="Q501" data-choice="built only">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Only what is built</h3>
       <p class="how">Whole cell, nucleus only, and Not measured. The line under the table says the rest comes later.</p>
       <div class="gx-frame"><div data-draw="o-measBuilt"></div></div>
@@ -454,12 +454,13 @@
   </div></gx-wide>
   <gx-question tag="Q501" title="Channels: what does the Measure menu offer in phase 2?">
     <p>Recommended: A. A menu item that can’t be chosen invites a click that does nothing; the line under the table already says what comes later.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Only what is built: Whole cell, Nucleus only and Not measured; the line under the table says the rest comes later.</p>
     <gx-choice value="built only" recommended>A. Only what is built<small>Whole cell, nucleus only, Not measured.</small></gx-choice>
     <gx-choice value="later greyed">B. Later ones shown greyed</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:400px">
     <section data-question="Q502" data-choice="guess from name">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Guessed from the marker’s name</h3>
       <p class="how">A short list of markers that sit in the nucleus (Ki67, PCNA, phospho-histone H3, EdU, BrdU, p53 and common transcription factors) starts at Nucleus only, marked Guess until changed or continued.</p>
       <div class="gx-frame"><div data-draw="o-guess"></div></div>
@@ -472,6 +473,7 @@
   </div></gx-wide>
   <gx-question tag="Q502" title="Channels: is nucleus or whole cell guessed from the marker’s name?">
     <p>Recommended: A. The plan measures a nuclear marker in the nucleus; a beginner wouldn’t know to change it, and the guess is marked like Your images’ guesses.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Guessed from the marker’s name: nuclear markers start at Nucleus only, marked Guess until changed or continued.</p>
     <gx-choice value="guess from name" recommended>A. Guessed from the name, marked Guess</gx-choice>
     <gx-choice value="whole cell">B. Whole cell until changed</gx-choice>
   </gx-question>
@@ -506,7 +508,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q503" data-choice="follows finder">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. The review follows the finder</h3>
       <p class="how">InstanSeg (the default) adds PyTorch, InstanSeg and its model, about 1 GB. If the classical way is chosen in Change… first, only scikit-image and shapely, about 40 MB.</p>
       <div class="gx-frame"><div data-draw="o-addFollow"></div></div>
@@ -519,12 +521,13 @@
   </div></gx-wide>
   <gx-question tag="Q503" title="Find the cells: does what is added follow the chosen way of finding cells?">
     <p>Recommended: A. A culture lab using the classical way never needs 1 GB of PyTorch. Try on a Few Fields compares with InstanSeg, so trying adds the full add-on.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. The review follows the finder: InstanSeg adds PyTorch, InstanSeg and its model; the classical way adds only what it needs.</p>
     <gx-choice value="follows finder" recommended>A. It follows the finder<small>About 1 GB for InstanSeg, about 40 MB for the classical way.</small></gx-choice>
     <gx-choice value="one add-on">B. One add-on with PyTorch, always</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q504" data-choice="optional">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Optional, beside the main action</h3>
       <p class="how">It runs InstanSeg and the classical way on 3 fields from 3 samples, and suggests the classical way when it finds about 95% of the same nuclei.</p>
       <div class="gx-frame"><div data-draw="o-tryOpt"></div></div>
@@ -537,12 +540,13 @@
   </div></gx-wide>
   <gx-question tag="Q504" title="Find the cells: is Try on a Few Fields required?">
     <p>Recommended: A. Check the cells already makes everyone look at outlines from every sample before anything is measured; a second forced look adds a step without adding safety.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Optional, beside the main action; it suggests the classical way at about 95% agreement.</p>
     <gx-choice value="optional" recommended>A. Optional<small>Suggests the classical way at about 95% agreement.</small></gx-choice>
     <gx-choice value="required">B. Required before the whole run</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:400px">
     <section data-question="Q505" data-choice="in the step">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. A third choice in Change…</h3>
       <p class="how">“Cellpose, on request…” beside InstanSeg and Classical; choosing it shows its review, licence line first, in the step.</p>
       <div class="gx-frame"><div data-draw="o-cpStep"></div></div>
@@ -555,12 +559,13 @@
   </div></gx-wide>
   <gx-question tag="Q505" title="Find the cells: where is Cellpose asked for?">
     <p>Recommended: A. The person who needs it is in Find the cells, looking at outlines that aren’t good enough; the review still stops it from installing unasked.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. A third choice in Change…, its review in the step.</p>
     <gx-choice value="in the step" recommended>A. A third choice in Change…, its review in the step</gx-choice>
     <gx-choice value="Settings only">B. Only from Settings → R and Python</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:400px">
     <section data-question="Q506" data-choice="stop">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Stop and ask</h3>
       <p class="how">Find All Again on the Processor, or Try the Graphics Chip Again. Every sample is found on one device.</p>
       <div class="gx-frame"><div data-draw="o-mpsStop"></div></div>
@@ -573,6 +578,7 @@
   </div></gx-wide>
   <gx-question tag="Q506" title="Find the cells: what happens when the graphics chip fails during a run?">
     <p>Recommended: A. The plan says the same device gives the same outlines and that devices may differ a little; mixing them puts a device difference between samples, possibly between groups.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Stop, and offer the processor for every sample or the chip again; every sample is found on one device.</p>
     <gx-choice value="stop" recommended>A. Stop, and offer the processor for all or the chip again</gx-choice>
     <gx-choice value="carry on">B. Carry on with the processor, naming both devices</gx-choice>
   </gx-question>
@@ -604,7 +610,7 @@
       <div class="gx-frame"><div data-draw="o-fixB"></div></div>
     </section>
     <section data-question="Q507" data-choice="merge split draw">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>C. Plus Merge, Split and Draw</h3>
       <p class="how">Draw uses Exclude a Region’s tool, so there is one way to draw. QuPath stays for those who use it.</p>
       <div class="gx-frame"><div data-draw="o-fixC"></div></div>
@@ -612,13 +618,14 @@
   </div></gx-wide>
   <gx-question tag="Q507" title="Check the cells: which fixes are in Sandhill?">
     <p>Questions 470 and 474 sent drawing a missed cell to QuPath through GeoJSON, which comes in phase 3, so phase 2 would have no way to add a missed cell. Recommended: C, which changes those answers: drawing a polygon is already built for Exclude a Region, and merge and split are the two errors Count a Few by Hand will show most.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> C. Remove, Merge, Split and Draw in Sandhill, Draw using Exclude a Region’s tool. This changes questions 470 and 474: a missed cell is drawn in Sandhill, and QuPath stays for those who use it.</p>
     <gx-choice value="as planned">A. As planned; drawing in QuPath later</gx-choice>
     <gx-choice value="merge split">B. Plus Merge and Split</gx-choice>
     <gx-choice value="merge split draw" recommended>C. Plus Merge, Split and Draw<small>Changes questions 470 and 474.</small></gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:630px">
     <section data-question="Q508" data-choice="drop fixes">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Ask; drop the cell fixes</h3>
       <p class="how">New outlines are new cells. Regions and left-out fields aren’t about cells, so they stay.</p>
       <div class="gx-frame"><div data-draw="o-faAsk"></div></div>
@@ -631,12 +638,13 @@
   </div></gx-wide>
   <gx-question tag="Q508" title="Check the cells: what does Find Again do to the fixes?">
     <p>Recommended: A. It is clear what happened and the record stays simple; the list of dropped fixes remains in the record for the report.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Ask first; drop the cell fixes, keep regions and left-out fields. The dropped fixes stay listed in the record.</p>
     <gx-choice value="drop fixes" recommended>A. Ask first; drop the cell fixes, keep regions and left-out fields</gx-choice>
     <gx-choice value="keep matching">B. Keep fixes whose cells are found again</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:260px">
     <section data-question="Q509" data-choice="hidden">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Hidden while clicking</h3>
       <div class="gx-frame"><div data-draw="o-handHide"></div></div>
     </section>
@@ -647,16 +655,19 @@
   </div></gx-wide>
   <gx-question tag="Q509" title="Count a Few by Hand: are Sandhill’s outlines shown while you click?">
     <p>Recommended: A. The count measures Sandhill against your eye; with outlines shown your eye follows them and the shares come out too good.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Hidden until you finish.</p>
     <gx-choice value="hidden" recommended>A. Hidden until you finish</gx-choice>
     <gx-choice value="shown">B. Shown</gx-choice>
   </gx-question>
   <gx-question tag="Q510" title="Bleed-through: where does a warning go?">
     <p>Recommended: A, as the “Bleed-through” tab’s last line says. A pair that leaks can make cells look double-positive or brighter, and that matters where the number is read, not only where it was checked.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Carried beside that pair’s results in Positive cells, Compare groups and the report.</p>
     <gx-choice value="carried" recommended>A. Carried beside that pair’s results in Positive cells, Compare groups and the report</gx-choice>
     <gx-choice value="here only">B. Only in Check the cells</gx-choice>
   </gx-question>
   <gx-question tag="Q511" title="Autofluorescence: one switch in two steps?">
     <p>Recommended: A. It is set in Image quality (question 494) and acts here; showing it in both places, as one switch, lets you change it where you see its effect. Changing it never finds cells again: it changes which cells count, so Positive cells and later go out of date.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. The same switch in Image quality and Check the cells.</p>
     <gx-choice value="same switch" recommended>A. The same switch in Image quality and Check the cells</gx-choice>
     <gx-choice value="Image quality only">B. Only in Image quality; Check the cells shows its effect</gx-choice>
   </gx-question>
@@ -675,12 +686,13 @@
   </gx-wide>
   <gx-question tag="Q512" title="Positive cells: is a cell’s brightness its mean or its median?">
     <p>Both are measured (section 5); one is compared with the line. Recommended: mean. CD31 sits on the cell’s edge, a thin rim of the ring grown around the nucleus: the median of that ring is mostly the dim inside, so real CD31 cells would fall below the line. The median stays in the table.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> Mean; the median stays in the table.</p>
     <gx-choice value="mean" recommended>Mean<small>Catches markers on the edge or in small patches.</small></gx-choice>
     <gx-choice value="median">Median<small>Steadier against one bright speck.</small></gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q513" data-choice="of first marker">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Out of the first marker’s positive cells</h3>
       <div class="gx-frame"><div data-draw="o-shareCD31"></div></div>
     </section>
@@ -691,12 +703,13 @@
   </div></gx-wide>
   <gx-question tag="Q513" title="Double-positive cells: out of what is the share given at first?">
     <p>The plan lets you pick; this is the first one shown. Recommended: A. “15% of CD31+ cells are αSMA+” answers the usual question (what share of these cells also carry that marker) and doesn’t shrink with the first marker’s own share.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Out of the first marker’s positive cells at first; out of all cells stays a choice.</p>
     <gx-choice value="of first marker" recommended>A. Out of the first marker’s positive cells</gx-choice>
     <gx-choice value="of all cells">B. Out of all cells</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:300px">
     <section data-question="Q514" data-choice="menu">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. An “Outlines by” menu</h3>
       <p class="how">CD31, αSMA, or both, with double-positive cells in white.</p>
       <div class="gx-frame"><div data-draw="o-olMenu"></div></div>
@@ -709,6 +722,7 @@
   </div></gx-wide>
   <gx-question tag="Q514" title="Outlines with two markers: how are they shown?">
     <p>Recommended: A. One outline per cell stays readable at any zoom, and it works for three markers the same way; two-tone outlines need a legend for every look.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. An “Outlines by” menu: one marker, the other, or both, double-positive cells in white.</p>
     <gx-choice value="menu" recommended>A. An “Outlines by” menu</gx-choice>
     <gx-choice value="two-tone">B. Two-tone outlines</gx-choice>
   </gx-question>
@@ -733,7 +747,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:330px">
     <section data-question="Q515" data-choice="blocked">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Experiment as a block</h3>
       <div class="gx-frame"><div data-draw="o-blocked"></div></div>
     </section>
@@ -744,12 +758,13 @@
   </div></gx-wide>
   <gx-question tag="Q515" title="Compare groups: 3 or more groups from matched experiments?">
     <p>When Your samples says the treatments were repeated together in each experiment, the experiment is like a person in the paired test. Recommended: A. One-way ANOVA ignores that a whole day ran high and can miss a real effect, as here (p = 0.45 against 0.02).</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. ANOVA with the experiment as a block, then Dunnett’s.</p>
     <gx-choice value="blocked" recommended>A. ANOVA with the experiment as a block, then Dunnett’s</gx-choice>
     <gx-choice value="one-way">B. One-way ANOVA, as section 6 lists</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:590px">
     <section data-question="Q516" data-choice="unticked">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Offered unticked, with the reason</h3>
       <div class="gx-frame"><div data-draw="o-brightOff"></div></div>
     </section>
@@ -760,6 +775,7 @@
   </div></gx-wide>
   <gx-question tag="Q516" title="Compare groups: brightness when the microscope settings followed the groups?">
     <p>Recommended: A. A p-value for a difference the gain could cause looks like a finding even with a warning beside it. Test Anyway… keeps the choice, and its result carries the warning.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. Offered unticked with the reason; Test Anyway… carries the warning.</p>
     <gx-choice value="unticked" recommended>A. Offered unticked with the reason; Test Anyway… carries the warning</gx-choice>
     <gx-choice value="tested">B. Ticked and tested, with the warning beside it</gx-choice>
   </gx-question>
@@ -775,6 +791,7 @@
   </gx-wide>
   <gx-question tag="Q517" title="Pictures for the paper: which field is chosen at first?">
     <p>Recommended: A. A field near the group’s median shows a typical result; journals and reviewers ask for “representative” pictures, and the choice is written into the report. Picking by hand stays one click away and is recorded as by eye.</p>
+    <p class="answered"><b>Answered 2026-12-01:</b> A. The field closest to each group’s median of the first measure; choosing by hand is recorded as by eye.</p>
     <gx-choice value="median" recommended>A. The field closest to each group’s median of the first measure</gx-choice>
     <gx-choice value="random">B. A field at random</gx-choice>
     <gx-choice value="none">C. None until you choose</gx-choice>
