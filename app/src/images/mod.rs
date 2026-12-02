@@ -349,6 +349,9 @@ pub(crate) struct MixKey {
     pub at: geometry::TileAt,
     /// Thumbnails mix a smaller copy.
     pub small: bool,
+    /// One channel alone in grey (the Report's pictures for the paper),
+    /// kept apart from the merge of the same tile.
+    pub grey: Option<usize>,
 }
 
 /// The raw values at a full-resolution pixel, in the channels' order.

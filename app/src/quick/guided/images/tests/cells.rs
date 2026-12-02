@@ -667,8 +667,14 @@ fn the_report_names_its_pictures_and_their_ranges() {
     a.report_file = Some("report.qmd".into());
     step(&mut a, GuidedStepId::Report).facts = json!({
         "panels": [
-            {"field": "f1", "name": "N", "channels": [{"marker": "DAPI", "range": {"low": 96.0, "high": 3210.0}}]},
-            {"field": "f3", "name": "T", "channels": [{"marker": "DAPI", "range": {"low": 96.0, "high": 3210.0}}]},
+            {"field": "f1", "name": "N", "channels": [
+                {"marker": "DAPI", "source": 0, "range": {"low": 96.0, "high": 3210.0}},
+                {"marker": "CD31", "source": 1, "range": {"low": 140.0, "high": 3870.0}},
+            ]},
+            {"field": "f3", "name": "T", "channels": [
+                {"marker": "DAPI", "source": 0, "range": {"low": 96.0, "high": 3210.0}},
+                {"marker": "CD31", "source": 1, "range": {"low": 140.0, "high": 3870.0}},
+            ]},
         ],
         "selection": "group_median",
         "representative_measure": "CD31+ cells",
@@ -686,7 +692,57 @@ fn the_report_names_its_pictures_and_their_ranges() {
         "96 to 3,210",
         "Written",
         "Write Again",
+        // The grid's heads (Q522): each channel in grey, then the merge.
+        "CD31",
+        "Merge",
+        "N",
+        "T",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+}
+
+#[test]
+fn the_rail_says_cell_finding_is_being_added() {
+    use super::super::view::{self as pages, Page};
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    let mut g = ImagesGuide {
+        imaging: Some(i.clone()),
+        ..ImagesGuide::default()
+    };
+    g.running = Some(super::super::Running {
+        work: super::super::Work::Tools,
+        job: crate::welcome::install_job::Job::new(
+            serde_json::from_value(json!({
+                "id": "j1", "kind": "job", "title": "Add cell finding", "cwd": "/",
+                "created_ms": 0, "running": true, "end": 0,
+            }))
+            .unwrap(),
+            None,
+            "Add cell finding".into(),
+        ),
+        started_ms: 0,
+        stop_asked: false,
+    });
+    g.cells.after_tools = Some(super::super::cells::AfterTools::Find);
+    let page = Page {
+        analysis: &a,
+        imaging: &i,
+        g: &g,
+        device: "This Mac",
+        server: false,
+        now_ms: 0,
+    };
+    assert_eq!(
+        pages::find_rail(&page).as_deref(),
+        Some("Adding cell finding…")
+    );
+    assert_ne!(pages::images_rail(&page), "Making sandhill-imaging…");
+    // Making sandhill-imaging itself still says so.
+    let mut making = g.clone();
+    making.cells.after_tools = None;
+    let page = Page { g: &making, ..page };
+    assert_eq!(pages::images_rail(&page), "Making sandhill-imaging…");
 }

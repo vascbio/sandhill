@@ -238,6 +238,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
             (g.cw, g.ch),
             level,
             false,
+            None,
         ))
     });
     let bar_doc = doc.clone();

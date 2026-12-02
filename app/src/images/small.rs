@@ -4,7 +4,7 @@
 //! those full-resolution pixels.
 
 use nsh_core::prelude::*;
-use sandhill_proto::{ImageLayer, ImageSource};
+use sandhill_proto::{ImageLayer, ImageRange, ImageSource};
 
 use super::geometry;
 use super::outlines::{self, OutlineSpec};
@@ -35,6 +35,16 @@ pub fn small_view(wb: &Workbench, source: ImageSource, width: f32, crop: Option<
     small_view_outlined(wb, source, width, crop, None)
 }
 
+/// How a picture for the paper is drawn (the Report): one channel alone
+/// in grey, or the merge; at the ranges the report records (by the
+/// field's channel); with the scale bar or without.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Paper {
+    pub grey: Option<u32>,
+    pub ranges: Vec<(u32, ImageRange)>,
+    pub scale_bar: bool,
+}
+
 /// A small view with the cells' outlines over it (phase 2: the trial's
 /// fields, the check sheet, Positive cells).
 pub fn small_view_outlined(
@@ -44,6 +54,23 @@ pub fn small_view_outlined(
     crop: Option<[u32; 4]>,
     outlined: Option<OutlineSpec>,
 ) -> View {
+    small_view_with(wb, source, width, crop, outlined, None)
+}
+
+/// A whole field drawn as a picture for the paper (see [`Paper`]).
+pub fn paper_view(wb: &Workbench, source: ImageSource, width: f32, paper: Paper) -> View {
+    small_view_with(wb, source, width, None, None, Some(paper))
+}
+
+fn small_view_with(
+    wb: &Workbench,
+    source: ImageSource,
+    width: f32,
+    crop: Option<[u32; 4]>,
+    outlined: Option<OutlineSpec>,
+    paper: Option<Paper>,
+) -> View {
+    let grey = paper.as_ref().and_then(|p| p.grey);
     let images = wb.images.clone();
     let draw_wb = wb.clone();
     // Built again as a step page shows: its field asked for again (the
@@ -73,9 +100,16 @@ pub fn small_view_outlined(
             },
             None => None,
         };
-        // Only the channels drawn: a Not used one costs no reader.
+        // Only the channels drawn: a Not used one costs no reader, and a
+        // grey picture reads its channel alone.
         let on = opened.starts_on(record.as_deref());
-        let channels: Vec<u32> = (0..on.len() as u32).filter(|c| on[*c as usize]).collect();
+        let channels: Vec<u32> = match grey {
+            Some(g) => vec![g]
+                .into_iter()
+                .filter(|g| (*g as usize) < on.len())
+                .collect(),
+            None => (0..on.len() as u32).filter(|c| on[*c as usize]).collect(),
+        };
         let f = &opened.field;
         let (part, zoom, _) = frame((f.width, f.height), width, crop);
         let coarse = opened.coarse();
@@ -120,14 +154,20 @@ pub fn small_view_outlined(
         let ranges: Vec<_> = (0..n)
             .map(|c| {
                 let own = f.ranges.get(c).copied().unwrap_or_default();
-                opened
-                    .shared
-                    .get(c)
-                    .copied()
-                    .filter(|r| r.high > r.low)
+                let given = paper.as_ref().and_then(|p| {
+                    p.ranges
+                        .iter()
+                        .find(|(at, _)| *at as usize == c)
+                        .map(|(_, r)| *r)
+                });
+                let usable = |r: &ImageRange| r.high > r.low;
+                given
+                    .filter(usable)
+                    .or_else(|| opened.shared.get(c).copied().filter(usable))
                     .unwrap_or(own)
             })
             .collect();
+        let scale = paper.as_ref().is_none_or(|p| p.scale_bar);
         let (left, top) = (-part[0] * zoom, -part[1] * zoom);
         let level = geometry::level_for(zoom, opened.coarse());
         let box_ = (f64::from(width), f64::from(h));
@@ -163,15 +203,16 @@ pub fn small_view_outlined(
                     box_,
                     level,
                     false,
+                    grey.map(|g| g as usize),
                 ))
                 .children(lines)
-                .child(paint::scale_bar(
-                    f.pixel_x_um,
-                    (left, top, pw, ph),
-                    zoom,
-                    box_,
-                    8.0,
-                )),
+                .children(
+                    scale
+                        .then(|| {
+                            paint::scale_bar(f.pixel_x_um, (left, top, pw, ph), zoom, box_, 8.0)
+                        })
+                        .flatten(),
+                ),
         )
     });
     view()

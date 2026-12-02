@@ -177,6 +177,23 @@ impl Do {
         )
     }
 
+    /// A field drawn as a picture for the paper: one channel in grey or
+    /// the merge (a black square in drawings without a window).
+    pub fn paper(&self, field: String, width: f32, paper: crate::images::small::Paper) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        crate::images::small::paper_view(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            paper,
+        )
+    }
+
     /// A step's saved figure, as the other Guides show it (its label
     /// alone in drawings without a window).
     pub fn figure(&self, step: GuidedStepId, figure: &sandhill_proto::GuidedFigure) -> View {

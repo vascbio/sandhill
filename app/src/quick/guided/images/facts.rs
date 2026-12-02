@@ -432,6 +432,8 @@ pub struct CompareFacts {
 pub struct PanelChannel {
     pub marker: String,
     pub range: Option<sandhill_proto::ImageRange>,
+    /// The field's own channel the marker is in.
+    pub source: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

@@ -35,18 +35,24 @@ pub fn data_colour(rgb_: [f32; 3]) -> AdaptiveColor {
     AdaptiveColor::new(c, c)
 }
 
-/// The mix a tile is drawn with.
-fn mixes(opened: &Opened, on: &[bool], ranges: &[ImageRange]) -> Vec<ChannelMix> {
+/// The mix a tile is drawn with; with `grey`, that channel alone in
+/// white.
+fn mixes(
+    opened: &Opened,
+    on: &[bool],
+    ranges: &[ImageRange],
+    grey: Option<usize>,
+) -> Vec<ChannelMix> {
     opened
         .colours
         .iter()
         .enumerate()
         .map(|(i, rgb)| {
-            ChannelMix::new(
-                *rgb,
-                ranges.get(i).copied().unwrap_or_default(),
-                on.get(i).copied().unwrap_or(true),
-            )
+            let range = ranges.get(i).copied().unwrap_or_default();
+            match grey {
+                Some(g) => ChannelMix::new([1.0; 3], range, i == g),
+                None => ChannelMix::new(*rgb, range, on.get(i).copied().unwrap_or(true)),
+            }
         })
         .collect()
 }
@@ -64,8 +70,9 @@ fn thin(values: &[f32], w: u32, h: u32, step: u32) -> (Vec<f32>, u32, u32) {
 }
 
 /// Tile `at` of `opened`'s `layer`, its channels mixed with `on` and
-/// `ranges`; none until every channel switched on has arrived. Tracks
-/// the tiles' arrival.
+/// `ranges` (or channel `grey` alone, in grey); none until every channel
+/// switched on has arrived. Tracks the tiles' arrival.
+#[allow(clippy::too_many_arguments)]
 pub fn mixed_tile(
     images: &Images,
     opened: &Opened,
@@ -74,8 +81,9 @@ pub fn mixed_tile(
     on: &[bool],
     ranges: &[ImageRange],
     small: bool,
+    grey: Option<usize>,
 ) -> Option<ImageSrc> {
-    let channels = mixes(opened, on, ranges);
+    let channels = mixes(opened, on, ranges, grey);
     let mut planes = Vec::with_capacity(channels.len());
     let mut size = None;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -105,6 +113,7 @@ pub fn mixed_tile(
         layer: layer_key(layer),
         at,
         small,
+        grey,
     };
     if let Some((sig, src)) = images.mixed.borrow().get(&key)
         && *sig == signature
@@ -194,14 +203,26 @@ pub fn tiles_view(
     (cw, ch): (f64, f64),
     level: u32,
     small: bool,
+    grey: Option<usize>,
 ) -> View {
     let f = &opened.field;
     let coarse = opened.coarse();
     let mut out = view().absolute().top(px(0.0)).left(px(0.0)).size_full();
     for at in geometry::all_tiles(f.width, f.height, opened.tile, coarse) {
-        let src = mixed_tile(images, opened, layer, at, on, ranges, small).or_else(|| {
+        let src = mixed_tile(images, opened, layer, at, on, ranges, small, grey).or_else(|| {
             (layer != ImageLayer::Finding)
-                .then(|| mixed_tile(images, opened, ImageLayer::Finding, at, on, ranges, small))
+                .then(|| {
+                    mixed_tile(
+                        images,
+                        opened,
+                        ImageLayer::Finding,
+                        at,
+                        on,
+                        ranges,
+                        small,
+                        grey,
+                    )
+                })
                 .flatten()
         });
         if let Some(src) = src {
@@ -211,7 +232,7 @@ pub fn tiles_view(
     if level < coarse {
         let shown = geometry::visible((left, top, 0.0, 0.0), zoom, (cw, ch));
         for at in geometry::tiles_in(f.width, f.height, opened.tile, level, shown) {
-            if let Some(src) = mixed_tile(images, opened, layer, at, on, ranges, false) {
+            if let Some(src) = mixed_tile(images, opened, layer, at, on, ranges, false, grey) {
                 out = out.child(placed(src, &at, left, top, zoom));
             }
         }
