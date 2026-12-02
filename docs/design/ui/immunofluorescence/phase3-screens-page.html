@@ -622,7 +622,7 @@
     </section>
   </div></gx-wide>
   <gx-question tag="Q539" title="Vessels: how are vessels at a field’s edge counted?">
-    <p>In this example 214 of 1,417 pieces touch an edge, enough to move density by several percent. Recommended: A, the standard unbiased counting frame. A whole section has no field edges, so it doesn’t apply there.</p>
+    <p>In this example 214 of 1,417 pieces touch a bottom or right edge and aren’t counted; counting every piece would raise density by about 18%. Recommended: A, the standard unbiased counting frame. A whole section has no field edges, so it doesn’t apply there.</p>
     <gx-choice value="counting frame" recommended>A. A counting frame<small>Top and left count, bottom and right don’t; edge vessels not sized.</small></gx-choice>
     <gx-choice value="every piece">B. Every piece counts</gx-choice>
   </gx-question>
@@ -2794,7 +2794,7 @@ function nvReview() {
   var L = [med('Use lab-server’s NVIDIA card for finding cells: PyTorch’s CUDA build and NVIDIA’s libraries, added to sandhill-imaging on lab-server.'),
     chk('warn', 'NVIDIA’s CUDA and cuDNN libraries come under NVIDIA’s own licence, not an open-source one: they may be used, not changed or passed on. Sandhill never copies them anywhere else.', 'w'),
     mu('Why on request: the processor finds the cells already (32 cores, about 40 minutes for this analysis). The card is faster, but brings software under NVIDIA’s terms.'),
-    '<span class="rsect">What it adds</span>' + pkl([['PyTorch 2.14, conda-forge’s CUDA 12 build, in place of the plain build', 'BSD-3 style'], ['NVIDIA CUDA 12 runtime libraries', 'NVIDIA’s licence'], ['NVIDIA cuDNN 9', 'NVIDIA’s licence; full terms to be read']]),
+    '<span class="rsect">What it adds</span>' + pkl([['PyTorch 2.14.1, conda-forge’s CUDA build, in place of the plain build', 'BSD-3-Clause'], ['NVIDIA’s CUDA runtime libraries', 'NVIDIA’s licence'], ['NVIDIA cuDNN', 'NVIDIA’s licence; full terms to be read']]),
     '<span class="rsect">The card</span>' + chk('ok', 'lab-server: NVIDIA RTX A6000, 48 GB, driver 580.65. The driver is lab-server’s own; Sandhill installs no driver.'),
     '<span class="rsect">In all</span><span>About 3.2 GB more to download · 2.1 TB free · about 8 minutes</span>' + mu('Sizes and times are estimates until they are measured.'),
     mu('Found cells are the same on the card and on the processor: at least 99% of nuclei match, checked on the first field before the rest run.')];
@@ -2814,7 +2814,7 @@ function bfReview() {
   var L = [med('Add Bio-Formats to sandhill-imaging on This Mac, for the 3 files the Python readers can’t open.'),
     chk('warn', 'Bio-Formats is under the GPL (version 2 or later), and it runs on Java. It reads your files; Sandhill’s own code stays separate from it.', 'w'),
     mu('Why on request: the Python readers open .czi, .lif, .nd2, .oir and OME-TIFF without Java. Bio-Formats is used only for the files they can’t open; it never replaces them.'),
-    '<span class="rsect">What it adds</span>' + pkl([['Bio-Formats 8.5.0 (bioformats_package.jar), checked by its SHA-256', 'GPL-2.0-or-later'], ['OpenJDK 21, conda-forge’s build', 'GPL-2.0 with the Classpath exception'], ['The libraries inside Bio-Formats’ package', 'listed by the build']]),
+    '<span class="rsect">What it adds</span>' + pkl([['Bio-Formats 8.5.0 (bioformats_package.jar), checked by its SHA-256', 'GPL-2.0-or-later'], ['OpenJDK 21, conda-forge’s build', 'GPL-2.0-or-later with the Classpath exception'], ['The libraries inside Bio-Formats’ package', 'listed by the build']]),
     '<span class="rsect">In all</span><span>About 250 MB to download · 812 GB free · about a minute</span>' + mu('Sizes and times are estimates until they are measured on both kinds of computer.'),
     mu('Pinned by Sandhill and fetched once; Bio-Formats fetches nothing by itself. It reads your files where they are and writes nothing beside them.')];
   return fcard('<div class="rbox">' + L.join('') + '</div>', foot('Bio-Formats, on request', 'none', RB('Cancel') + RB('Add Bio-Formats', 'pri')));
@@ -2824,7 +2824,7 @@ function settings3() {
     '<div class="w-hd mt">Devices</div><div class="w-it dev">' + I('device.mac', 14) + '<span class="flex">This Mac</span><span class="dot ok"></span></div><div class="w-it dev">' + I('device.linux', 14) + '<span class="flex">lab-server</span><span class="dot ok"></span></div><div class="w-it">' + I('add', 14) + 'Connect to Server…</div></div>';
   function sub(on, t, s) { return '<div class="w-row" style="padding-left:34px">' + (on ? mk('ok', 14) : '<span class="ring faint" style="margin:1px"></span>') + '<div class="t"><span' + (on ? '' : ' class="mu"') + '>' + t + '</span><span class="sm mu">' + s + '</span></div></div>'; }
   var rows = '<div class="w-row">' + mk('ok', 14) + '<div class="t"><span>Immunofluorescence images, guided (sandhill-imaging)</span><span class="sm mu">Made 2026-12-01 · Python 3.12, tifffile 2026.11.26, czifile 2026.11.26, nd2 0.12 and 59 more. sandhill-imaging matches Sandhill’s tested list.</span></div>' + B('Check and Repair') + '</div>' +
-    sub(true, 'Cell finding, added to sandhill-imaging', 'Added 2026-12-02 · PyTorch 2.14, instanseg-torch 0.1.2, InstanSeg’s fluorescence model 0.1.1, scikit-image 0.26.0, shapely 2.2.0.') +
+    sub(true, 'Cell finding, added to sandhill-imaging', 'Added 2026-12-02 · PyTorch 2.14.1, instanseg-torch 0.1.2, InstanSeg’s fluorescence model 0.1.1, scikit-image 0.26.0, shapely 2.2.0.') +
     sub(true, 'Bio-Formats, on request', 'Added 2026-12-02 · Bio-Formats 8.5.0 (GPL-2.0-or-later) and OpenJDK 21. Used only for files the Python readers can’t open.') +
     sub(false, 'Cellpose, on request', 'Not added. Its models are trained on images for non-commercial use; Find the cells offers it.') +
     sub(false, 'NVIDIA card, on request', 'Only on a device with an NVIDIA card: lab-server offers it in Find the cells.');
