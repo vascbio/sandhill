@@ -13,8 +13,9 @@
 //!   `image hand`: the hand on or off;
 //! - `image pointer X Y`: as if the pointer rested at that full-resolution
 //!   pixel;
-//! - `image cells on|off`, `image by found|first|second|both`: the Cells
-//!   section's switch and Outlines by; `image tool
+//! - `image cells on|off`, `image by found|first|second|both`, `image
+//!   layer cell|nucleus`: the Cells section's switch, Outlines by and
+//!   Cell or Nucleus; `image tool
 //!   look|remove|merge|split|draw|exclude`: the bar's fixing tools; `image
 //!   click X Y`: a click at that full-resolution pixel, by the tool;
 //!   `image finish`: Return (Merge's two cells, Draw's outline closed);
@@ -150,6 +151,14 @@ pub fn run(wb: &Workbench, args: &str) -> Result<String> {
                 Some("second") => By::Second,
                 Some("both") => By::Both,
                 _ => By::Found,
+            });
+        }
+        "layer" => {
+            let doc = doc(wb)?;
+            doc.cells.nucleus.set(match words.next() {
+                Some("nucleus") => true,
+                Some("cell") => false,
+                _ => bail!("image layer cell|nucleus"),
             });
         }
         "tool" => {
