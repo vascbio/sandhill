@@ -936,3 +936,34 @@ fn names_repeated_between_folders_say_which_folder() {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
 }
+
+#[test]
+fn two_samples_in_each_group_is_ticked_only_when_counted() {
+    let row = |name: &str, group: &str| {
+        let mut factors = BTreeMap::new();
+        factors.insert("group".to_string(), group.to_string());
+        (name.to_string(), factors)
+    };
+    // One sample and no group chosen: the record says nothing, so this
+    // says it is short instead of ticking it.
+    let (ok, short) = words::samples_ok(&[row("A", "")], None, &[1]);
+    assert!(!ok.iter().any(|l| l.starts_with("At least 2")));
+    assert_eq!(
+        short,
+        ["Only 1 sample: Compare groups needs at least 2 samples in each group."]
+    );
+    let (ok, short) = words::samples_ok(
+        &[row("A", "N"), row("B", "N"), row("C", "T")],
+        Some("group"),
+        &[3, 3, 3],
+    );
+    assert!(!ok.iter().any(|l| l.starts_with("At least 2")));
+    assert_eq!(
+        short,
+        ["T has only 1 sample: Compare groups needs at least 2 in each group."]
+    );
+    let four = [row("A", "N"), row("B", "N"), row("C", "T"), row("D", "T")];
+    let (ok, short) = words::samples_ok(&four, Some("group"), &[3, 3, 3, 3]);
+    assert!(short.is_empty());
+    assert_eq!(ok[0], "At least 2 samples in each group.");
+}

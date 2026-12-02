@@ -1188,13 +1188,52 @@ fn plural(word: &str, count: usize) -> String {
     }
 }
 
-/// The ticks when the record's checks have nothing to say.
-pub fn samples_ok(usable_fields: &[u32]) -> Vec<String> {
-    let mut lines = vec!["At least 2 samples in each group.".to_string()];
-    if let Some(span) = span(usable_fields.iter().copied()) {
-        lines.push(format!("Every sample has usable fields: {span} each."));
+/// When the record's checks have nothing to say: the ticks, and what is
+/// short. The record counts the samples in each group only once a group
+/// is chosen, so they are counted here before a tick says there are 2.
+pub fn samples_ok(
+    rows: &[(String, BTreeMap<String, String>)],
+    group: Option<&str>,
+    usable_fields: &[u32],
+) -> (Vec<String>, Vec<String>) {
+    let (mut ok, mut short) = (Vec::new(), Vec::new());
+    let mut levels: BTreeMap<&str, usize> = BTreeMap::new();
+    for (_, factors) in rows {
+        // A sample with no value for the group is the record's own check.
+        if let Some(level) = group.map_or(Some(""), |g| {
+            factors.get(g).map(String::as_str).filter(|l| !l.is_empty())
+        }) {
+            *levels.entry(level).or_default() += 1;
+        }
     }
-    lines
+    let few: Vec<(&str, usize)> = levels
+        .iter()
+        .filter(|(_, k)| **k < 2)
+        .map(|(l, k)| (*l, *k))
+        .collect();
+    if rows.len() < 2 {
+        short.push(format!(
+            "{}: Compare groups needs at least 2 samples in each group.",
+            if rows.is_empty() {
+                "No sample is kept"
+            } else {
+                "Only 1 sample"
+            }
+        ));
+    } else if few.is_empty() {
+        ok.push("At least 2 samples in each group.".to_string());
+    } else {
+        for (level, k) in few {
+            short.push(format!(
+                "{level} has only {}: Compare groups needs at least 2 in each group.",
+                n(k, "sample", "samples")
+            ));
+        }
+    }
+    if let Some(span) = span(usable_fields.iter().copied()) {
+        ok.push(format!("Every sample has usable fields: {span} each."));
+    }
+    (ok, short)
 }
 
 /// The Pairs card's line.
