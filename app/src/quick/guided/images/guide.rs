@@ -90,6 +90,9 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
                     (
                         if warnings > 0 {
                             GuidedStatus::Warning
+                        } else if step.status == GuidedStatus::Warning {
+                            // Every warning corrected.
+                            GuidedStatus::Done
                         } else {
                             step.status
                         },

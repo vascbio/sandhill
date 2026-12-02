@@ -663,12 +663,20 @@ pub fn quality_footer(page: &Page, a: &Actions) -> View {
         ),
         Some(quality) => {
             let (ok, message) = words::quality_footer(&quality);
+            // The next step not skipped: Find the cells, or Positive areas
+            // when only vessels are measured. A warning looked at doesn't
+            // stop it ("look at each, then continue").
+            let next = [GuidedStepId::FindCells, GuidedStepId::PositiveAreas]
+                .into_iter()
+                .find(|id| super::super::skipped(page.analysis, *id).is_none())
+                .unwrap_or(GuidedStepId::FindCells);
+            let open = a.open.clone();
             bar(
                 if ok { Mark::Ok } else { Mark::Warn },
                 message,
                 vec![
                     again,
-                    small_button("Continue", Kind::Primary, false, || {})
+                    small_button("Continue", Kind::Primary, !busy, move || open(next))
                         .test_id("guided-continue"),
                 ],
             )

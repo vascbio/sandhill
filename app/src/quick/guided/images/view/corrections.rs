@@ -86,6 +86,67 @@ pub fn card_settings(page: &Page, what: &str) -> Option<ImageCalibration> {
     }
 }
 
+/// The regions (field, ID) whose latest change came from QuPath: QuPath's
+/// own object IDs are kept for the round trip, so the record's fixes say
+/// which these are.
+fn qupath_regions(page: &Page) -> std::collections::BTreeSet<(String, String)> {
+    let mut last = BTreeMap::new();
+    for fix in area_facts::qupath_region_fixes(page.analysis) {
+        let after = &fix["after"];
+        let region = if after.is_null() {
+            &fix["before"]
+        } else {
+            after
+        };
+        if let (Some(field), Some(id)) = (region["field"].as_str(), region["id"].as_str()) {
+            let from_qupath = !after.is_null() && fix["source"] == "in QuPath";
+            last.insert((field.to_string(), id.to_string()), from_qupath);
+        }
+    }
+    last.into_iter()
+        .filter(|(_, q)| *q)
+        .map(|(k, _)| k)
+        .collect()
+}
+
+/// Where one name's regions came from, as drawn: "QuPath: Tumor",
+/// "QuPath: Ignore*; 1 drawn", "Drawn in Sandhill" or "The rest of the
+/// tissue".
+fn region_source(
+    of: &[&sandhill_proto::ImageRegion],
+    from_qupath: &std::collections::BTreeSet<(String, String)>,
+) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    let (mut drawn, mut rest) = (0, 0);
+    for r in of {
+        if from_qupath.contains(&(r.field.clone(), r.id.clone())) {
+            if !names.contains(&r.name.as_str()) {
+                names.push(&r.name);
+            }
+        } else if r.polygons.is_empty() {
+            rest += 1;
+        } else {
+            drawn += 1;
+        }
+    }
+    let mut parts = Vec::new();
+    if !names.is_empty() {
+        parts.push(format!("QuPath: {}", names.join(", ")));
+    }
+    match (parts.is_empty(), drawn, rest) {
+        (true, _, 0) => return "Drawn in Sandhill".into(),
+        (true, 0, _) => return "The rest of the tissue".into(),
+        _ => {}
+    }
+    if drawn > 0 {
+        parts.push(format!("{drawn} drawn"));
+    }
+    if rest > 0 {
+        parts.push(format!("the rest of the tissue in {rest}"));
+    }
+    parts.join("; ")
+}
+
 /// The sample fields corrected (all of them, every field the same way).
 fn sample_fields(page: &Page) -> usize {
     page.imaging
@@ -918,6 +979,7 @@ pub fn regions_box(page: &Page, a: &Actions) -> View {
     if regions.is_empty() {
         return v.child(muted("None yet."));
     }
+    let from_qupath = qupath_regions(page);
     // By name: the fields it is in, its tissue once measured, and where
     // it came from.
     let mut names: Vec<(String, bool)> = Vec::new();
@@ -960,14 +1022,7 @@ pub fn regions_box(page: &Page, a: &Actions) -> View {
             .map(|r| r.field.as_str())
             .collect::<std::collections::BTreeSet<_>>()
             .len();
-        let qupath = of.iter().filter(|r| r.id.starts_with("qupath")).count();
-        let rest = of.iter().filter(|r| r.polygons.is_empty()).count();
-        let from = match (qupath, of.len() - qupath) {
-            _ if rest > 0 && rest == of.len() => "The rest of the tissue".to_string(),
-            (0, _) => "Drawn in Sandhill".to_string(),
-            (_, 0) => "QuPath".to_string(),
-            (q, d) => format!("QuPath: {q}; {d} drawn"),
-        };
+        let from = region_source(&of, &from_qupath);
         let mm2 = tissue
             .and_then(|t| t.by_region.iter().find(|(name, _)| name == n))
             .map(|(_, s)| format!("{} mm²", words::number(s.tissue_um2 / 1e6, 2)))
@@ -1008,5 +1063,36 @@ mod tests {
     fn names_compare_by_their_letters_and_digits() {
         assert_eq!(key("CD31_only"), "cd31only");
         assert_eq!(key("α-SMA"), "sma");
+    }
+
+    #[test]
+    fn a_regions_source_reads_as_drawn() {
+        use sandhill_proto::{ImagePolygon, ImageRegion};
+        let region = |id: &str, field: &str, name: &str, drawn: bool| ImageRegion {
+            id: id.into(),
+            field: field.into(),
+            name: name.into(),
+            exclude: false,
+            polygons: if drawn {
+                vec![ImagePolygon {
+                    rings: vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]],
+                }]
+            } else {
+                Vec::new()
+            },
+        };
+        let from_qupath: std::collections::BTreeSet<_> =
+            [("f2".to_string(), "a1".to_string())].into();
+        let tumour = [
+            region("r1", "f1", "Tumour", true),
+            region("a1", "f2", "Tumour", true),
+        ];
+        let stroma = [region("r2", "f1", "Stroma", false)];
+        let source =
+            |of: &[ImageRegion]| region_source(&of.iter().collect::<Vec<_>>(), &from_qupath);
+        assert_eq!(source(&tumour), "QuPath: Tumour; 1 drawn");
+        assert_eq!(source(&tumour[..1]), "Drawn in Sandhill");
+        assert_eq!(source(&tumour[1..]), "QuPath: Tumour");
+        assert_eq!(source(&stroma), "The rest of the tissue");
     }
 }
