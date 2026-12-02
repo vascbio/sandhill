@@ -104,3 +104,14 @@ wins.
   exclusions. Drawn cell fixes from Q507 still happen in Sandhill.
   The optional Bio-Formats runtime reads originals on the device
   after its separate review.
+
+- Immunofluorescence files (Juanjose, 2026-12-02, Q534–Q535, Q542–Q545,
+  Q547). Corrections read originals and record reference file checksums.
+  Large-image display copies are prepared per channel as needed. Show
+  the estimated time and size for a large untiled image before making
+  its copy and store the actual time and size. Export each QuPath field
+  with stable Object IDs, full-resolution cell and nucleus coordinates,
+  and a CSV alongside the GeoJSON and measurement TSV. QuPath inputs
+  join by image and Object ID. Olympus fluorescence VSI uses the
+  optional Bio-Formats reader by window. Brightfield VSI belongs to
+  the whole-slide workflow.

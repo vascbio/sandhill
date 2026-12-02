@@ -100,3 +100,11 @@ are in `look.md`.
   `notices/sandhill-imaging.txt`. Area measurement reuses the
   reader environment's NumPy, SciPy and TIFF packages. QuPath
   geometry export reuses the cell finder's Shapely.
+
+- Immunofluorescence runtime reviews (Juanjose, 2026-12-02, Q546–Q547).
+  The NVIDIA review names the separately pinned CUDA 12.9 and cuDNN
+  9.28.1.4 builds alongside the device and driver. Bio-Formats keeps
+  its separate GPL-2.0-or-later review for fluorescence VSI. Area,
+  vessel and coverage measurements use the existing reader environment's
+  NumPy, SciPy, TIFF and image packages. QuPath cell geometry export
+  uses the classical cell tools' Shapely package.

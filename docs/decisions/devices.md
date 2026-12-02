@@ -220,3 +220,13 @@ where an older plan differs, this wins.
   default. Bio-Formats has its own reviewed runtime on Apple silicon
   and x86-64 Linux. Both are Sandhill-managed; they have independent
   Check and Repair, and image jobs run with the app closed.
+
+- Immunofluorescence large images and optional tools (Juanjose, 2026-12-02,
+  Q544–Q547). Read native tiles when present and prepare copies only
+  for channels in use. Ask before creating a large untiled copy. Area
+  work keeps completed mask blocks when stopped and can reuse them with
+  the same inputs. Detect the NVIDIA card, driver and compute capability
+  on the server and offer the pinned CUDA runtime with its review in
+  Find the cells and list it in Settings. Bio-Formats is a separate
+  reviewed addition and reads fluorescence VSI by window on the
+  measuring device.
