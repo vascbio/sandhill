@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     CellCompartment, CellFinder, CellPreparation, CellThresholdMethod, DoublePositive,
-    FindCellSettings, ImageGroupTest, ImagingCellToolsReview,
+    FindCellSettings, ImageGroupTest, ImageMeasureAdjustment, ImagingCellToolsReview,
 };
 
 use super::facts::{CellProgress, ComparisonPlan, MarkerLine, ToolsProgress};
@@ -148,6 +148,15 @@ pub struct CellsGuide {
     pub anyway_asked: Option<String>,
     pub test: ImageGroupTest,
     pub compare_change: bool,
+    /// Holm's adjustment across the measures, or none.
+    pub adjustment: ImageMeasureAdjustment,
+    /// What a sample needs before it is warned about: fields and cells.
+    pub min_fields: u32,
+    pub min_cells: u32,
+    /// Change…'s two boxes for them while it is open.
+    pub floors: Option<(Signal<String>, Signal<String>)>,
+    /// The settings above came from the last comparison or the plan.
+    pub compare_read: bool,
 
     // ---- Report ----
     /// Choose Other Fields…: the fields picked so far.
@@ -187,6 +196,11 @@ impl Default for CellsGuide {
             anyway_asked: None,
             test: ImageGroupTest::Automatic,
             compare_change: false,
+            adjustment: ImageMeasureAdjustment::Holm,
+            min_fields: 2,
+            min_cells: 100,
+            floors: None,
+            compare_read: false,
             choose: None,
         }
     }

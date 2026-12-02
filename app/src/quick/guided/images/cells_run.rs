@@ -737,6 +737,9 @@ impl Workbench {
             project: project.clone(),
             revision,
         });
+        let last = self
+            .guided_analysis()
+            .and_then(|a| facts::compare(&a).comparison);
         let wb = self.clone();
         self.task(async move {
             let read = read.await.map_err(|err| format!("{err:#}"));
@@ -744,6 +747,20 @@ impl Workbench {
                 return;
             }
             wb.cells_update(|c| {
+                // The last comparison's settings, else the plan's defaults.
+                if !c.compare_read {
+                    if let Some(last) = &last {
+                        c.adjustment = last.adjustment;
+                        c.min_fields = last.min_fields;
+                        c.min_cells = last.min_cells;
+                        c.compare_read = true;
+                    } else if let Ok(plan) = &read {
+                        c.adjustment = plan.defaults.adjustment;
+                        c.min_fields = plan.defaults.min_fields;
+                        c.min_cells = plan.defaults.min_cells;
+                        c.compare_read = true;
+                    }
+                }
                 if c.measures.is_none()
                     && let Ok(plan) = &read
                 {
@@ -783,12 +800,61 @@ impl Workbench {
         });
     }
 
+    /// Compare groups' Change… opened (its two boxes filled with what a
+    /// sample needs now) or closed, keeping what was typed.
+    pub fn images_compare_change(&self, open: bool) {
+        if open {
+            let (fields, cells) = self.cells_with(|c| (c.min_fields, c.min_cells));
+            let floors = self.in_window(|| {
+                (
+                    signal(fields.to_string()),
+                    signal(crate::quick::guided::count(u64::from(cells))),
+                )
+            });
+            self.cells_update(|c| {
+                c.floors = Some(floors);
+                c.compare_change = true;
+            });
+        } else {
+            self.images_compare_floors();
+            self.cells_update(|c| {
+                c.floors = None;
+                c.compare_change = false;
+            });
+        }
+    }
+
+    /// Change…'s two boxes read into what a sample needs; a box that isn't
+    /// a whole number keeps the last value.
+    pub fn images_compare_floors(&self) {
+        let Some((fields, cells)) = self.cells_with(|c| c.floors) else {
+            return;
+        };
+        let read = |s: Signal<String>| {
+            s.get_untracked()
+                .trim()
+                .replace([',', ' ', '\u{a0}', '\u{202f}'], "")
+                .parse::<u32>()
+                .ok()
+        };
+        let (f, n) = (read(fields), read(cells));
+        self.cells_update(|c| {
+            if let Some(f) = f {
+                c.min_fields = f;
+            }
+            if let Some(n) = n {
+                c.min_cells = n;
+            }
+        });
+    }
+
     /// Compare the Groups: the R job, with the matched-experiments column
     /// (question 515: blocked ANOVA then Dunnett's for three or more).
     pub fn images_compare(&self) {
         let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
             return;
         };
+        self.images_compare_floors();
         let (comparison, allow) = self.guide.images.with_untracked(|g| {
             let pair_factor = g
                 .imaging
@@ -800,6 +866,9 @@ impl Workbench {
                     pair_factor,
                     measures: g.cells.measures.clone(),
                     test_anyway: g.cells.test_anyway.clone(),
+                    adjustment: g.cells.adjustment,
+                    min_fields: g.cells.min_fields,
+                    min_cells: g.cells.min_cells,
                     ..ImageComparison::default()
                 },
                 g.allow_node,

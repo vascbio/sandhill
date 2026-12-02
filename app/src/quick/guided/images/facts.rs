@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 
 use sandhill_proto::{
     CellMarkerUse, CellPatch, CellThresholdMethod, DoublePositive, DoublePositiveDenominator,
-    FindCellSettings, GuidedAnalysis, GuidedStep, GuidedStepId, ImageRole,
+    FindCellSettings, GuidedAnalysis, GuidedStep, GuidedStepId, ImageComparison,
+    ImageMeasureAdjustment, ImageRole,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -396,8 +397,30 @@ pub struct MeasureOption {
 #[serde(default)]
 pub struct ComparisonPlan {
     pub measures: Vec<MeasureOption>,
+    pub defaults: ComparisonDefaults,
     pub r_packages: Vec<String>,
     pub mixed_model_packages: Vec<String>,
+}
+
+/// The plan's defaults: Holm's adjustment, and what a sample needs before
+/// it is warned about.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ComparisonDefaults {
+    pub adjustment: ImageMeasureAdjustment,
+    pub min_fields: u32,
+    pub min_cells: u32,
+}
+
+impl Default for ComparisonDefaults {
+    fn default() -> Self {
+        let d = ImageComparison::default();
+        ComparisonDefaults {
+            adjustment: d.adjustment,
+            min_fields: d.min_fields,
+            min_cells: d.min_cells,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -425,6 +448,8 @@ pub struct CompareFacts {
     pub selected_measures: Vec<String>,
     pub versions: BTreeMap<String, serde_json::Value>,
     pub bleed_through: Vec<Bleed>,
+    /// The settings the comparison ran with.
+    pub comparison: Option<ImageComparison>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

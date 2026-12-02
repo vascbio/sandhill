@@ -8,7 +8,7 @@
 //! its bleed-through warning (question 510).
 
 use nsh_core::prelude::*;
-use sandhill_proto::{GuidedStepId, ImageGroupTest};
+use sandhill_proto::{GuidedStepId, ImageGroupTest, ImageMeasureAdjustment};
 
 use super::super::facts::{self, CompareFacts, ComparisonPlan, MeasureOption};
 use super::super::{Work, run, words};
@@ -20,7 +20,7 @@ use crate::quick::guided::reads::view::{tick, title, top};
 use crate::quick::guided::view::{
     bold, check_line, column, look_at_note, plot_grid, prose, result_table, row, t,
 };
-use crate::quick::view::{gp, line, pill, small_button};
+use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
 const PROSE: &str = "Each sample gives one value per measure: its fields are pooled first, so people count as people, not as cells. The test compares those values.";
@@ -183,7 +183,11 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
         Some(Ok(plan)) => body
             .child(measures(page, a, plan))
             .child(muted(format!(
-                "Holm’s adjustment across the {} ticked. The rank tests and every field with the sample as a group are in Change….",
+                "{} across the {} ticked. The rank tests and every field with the sample as a group are in Change….",
+                match c.adjustment {
+                    ImageMeasureAdjustment::Holm => "Holm’s adjustment",
+                    ImageMeasureAdjustment::None => "No adjustment",
+                },
                 words::n(c.measures.as_ref().map_or(0, Vec::len), "measure", "measures")
             )))
             .child(muted(format!(
@@ -311,9 +315,38 @@ fn change(page: &Page, a: &Actions) -> View {
         pick(ImageGroupTest::RankSum),
         pick(ImageGroupTest::MixedModel),
     );
-    let close = a
-        .cells
-        .act(|wb| wb.guide.images.update(|g| g.cells.compare_change = false));
+    let close = a.cells.act(|wb| wb.images_compare_change(false));
+    let adjust = |to: ImageMeasureAdjustment| {
+        a.cells
+            .act(move |wb| wb.guide.images.update(|g| g.cells.adjustment = to))
+    };
+    let (holm, none) = (
+        adjust(ImageMeasureAdjustment::Holm),
+        adjust(ImageMeasureAdjustment::None),
+    );
+    let floors = c.floors.map(|(fields, cells)| {
+        let submit = a.cells.act(|wb| wb.images_compare_floors());
+        let submit2 = submit.clone();
+        row()
+            .child(t("A sample needs").w(px(160.0)).flex_none())
+            .child(
+                field(fields, "")
+                    .label("Fields a sample needs")
+                    .w(px(56.0))
+                    .on_submit(move |_: &str| submit())
+                    .test_id("compare-min-fields"),
+            )
+            .child(t("fields and"))
+            .child(
+                field(cells, "")
+                    .label("Cells a sample needs")
+                    .w(px(64.0))
+                    .on_submit(move |_: &str| submit2())
+                    .test_id("compare-min-cells"),
+            )
+            .child(t("cells"))
+            .child(line("Fewer: a warning, never a silent drop.", p.muted))
+    });
     column()
         .gap(px(look::GAP_6))
         .p(px(look::GAP_8))
@@ -343,9 +376,24 @@ fn change(page: &Page, a: &Actions) -> View {
             ),
         )
         .child(
+            row()
+                .child(t("Adjust across measures").w(px(160.0)).flex_none())
+                .child(pill(
+                    "Holm",
+                    c.adjustment == ImageMeasureAdjustment::Holm,
+                    move || holm(),
+                ))
+                .child(pill(
+                    "None",
+                    c.adjustment == ImageMeasureAdjustment::None,
+                    move || none(),
+                )),
+        )
+        .children(floors)
+        .child(
             row().child(t("Pool the fields").w(px(160.0)).flex_none()).child(
                 line(
-                    "Shares: all positive cells over all cells of the kept fields, so a nearly empty field weighs less. Brightness: the mean over the sample’s cells.",
+                    "Shares: all positive cells over all cells of the kept fields, so a nearly empty field weighs less. Brightness: the median over the sample’s cells.",
                     p.muted,
                 )
                 .max_w(px(540.0)),
@@ -452,6 +500,9 @@ fn results(
         }
     }
     let mut notes = column().gap(px(look::GAP_6));
+    if let Some(floor) = floor_line(done, step) {
+        notes = notes.child(mark_line(Mark::Ok, floor, true));
+    }
     if let Some(step) = step {
         for check in &step.checks {
             notes = notes.child(check_line(check));
@@ -463,6 +514,23 @@ fn results(
         "Whether one sample sits far from its group: each sample is a large dot, and a single one can move a small group’s mean."
     }));
     split(res, notes)
+}
+
+/// "Every sample has at least 2 fields and 100 cells.", when no sample
+/// was warned about for having fewer.
+pub fn floor_line(
+    done: &CompareFacts,
+    step: Option<&sandhill_proto::GuidedStep>,
+) -> Option<String> {
+    let c = done.comparison.as_ref()?;
+    let warned = step.is_some_and(|s| s.checks.iter().any(|k| k.text.contains("has fewer than")));
+    (!warned).then(|| {
+        format!(
+            "Every sample has at least {} and {}.",
+            words::n(c.min_fields as usize, "field", "fields"),
+            words::n(c.min_cells as usize, "cell", "cells")
+        )
+    })
 }
 
 pub fn compare_footer(page: &Page, a: &Actions) -> View {
@@ -479,13 +547,11 @@ pub fn compare_footer(page: &Page, a: &Actions) -> View {
     let c = &page.g.cells;
     let busy = page.sending() || page.g.running.is_some();
     let go = a.cells.act(|wb| {
-        wb.guide.images.update(|g| g.cells.compare_change = false);
+        wb.images_compare_change(false);
         wb.images_compare();
     });
     let change = {
-        let open = a
-            .cells
-            .act(|wb| wb.guide.images.update(|g| g.cells.compare_change = true));
+        let open = a.cells.act(|wb| wb.images_compare_change(true));
         small_button(
             "Change…",
             Kind::Plain,
