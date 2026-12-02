@@ -92,13 +92,23 @@ impl Workbench {
                     });
                     wb.images_follow(Work::Tools, job.job, Some(job.log), now_ms());
                 }
-                Err(err) => wb.images_update(|g| {
-                    g.sending = false;
-                    g.after_addon = None;
-                    if let Some(card) = g.addon.as_mut() {
-                        card.review = Some(Err(format!("{err:#}")));
+                Err(err) => {
+                    wb.images_update(|g| {
+                        g.sending = false;
+                        g.after_addon = None;
+                    });
+                    // Each device keeps one review: one read since in another
+                    // window is read again here, to be approved once more.
+                    if format!("{err:#}").contains("Review sandhill-imaging") {
+                        wb.images_addon_open(addon);
+                    } else {
+                        wb.images_update(|g| {
+                            if let Some(card) = g.addon.as_mut() {
+                                card.review = Some(Err(format!("{err:#}")));
+                            }
+                        });
                     }
-                }),
+                }
             }
         });
     }
