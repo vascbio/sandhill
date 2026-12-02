@@ -52,7 +52,9 @@ def load_qupath_table(path, ids):
             id = row['Object ID']
             if id in ids:
                 if id in table:
-                    raise ValueError('The measurement table repeats an Object ID for this field.')
+                    first_image = table[id].get('Image') or 'Unnamed image'
+                    next_image = row.get('Image') or 'Unnamed image'
+                    raise ValueError(f'QuPath Object ID {id} is repeated in the table for {first_image} and {next_image}.')
                 table[id] = row
         return table
 
@@ -69,10 +71,19 @@ def qupath_class(props):
     return ': '.join(classification.get('names') or [classification.get('name') or ''])
 
 
+def import_ids(folder):
+    index = folder/'object-ids.txt'
+    if index.is_file():
+        return set(index.read_text().splitlines())
+    with (folder/'objects.geojson').open() as stream:
+        return {feature['id'] for feature in geo_features(json.load(stream))}
+
+
 def qupath_import(params):
     with open(params['geojson'], encoding='utf-8-sig') as stream:
         features = geo_features(json.load(stream))
     regions, cells, seen, classes = [], {}, set(), defaultdict(lambda: {'annotations':0, 'cells':0})
+    annotations = {}
     for feature in features:
         if feature.get('type') != 'Feature':
             raise ValueError('The QuPath export contains an invalid object.')
@@ -85,8 +96,10 @@ def qupath_import(params):
         if not id or id in ('PathAnnotationObject', 'PathCellObject'):
             id = str(uuid.uuid4())
             feature['id'] = id
-        if not isinstance(id, str) or id in seen:
-            raise ValueError('QuPath Object IDs must be unique.')
+        if not isinstance(id, str) or any(ch in id for ch in ('\n','\r')):
+            raise ValueError('QuPath Object IDs must be single-line strings.')
+        if id in seen:
+            raise ValueError(f"QuPath Object ID {id} is repeated in {params['name']}.")
         seen.add(id)
         if kind == 'annotation':
             if (properties.get('metadata') or {}).get('Sandhill object') == 'vessel':
@@ -99,6 +112,7 @@ def qupath_import(params):
             if mapped is None:
                 mapped = {'tumor':'Tumour', 'tumour':'Tumour', 'stroma':'Stroma'}.get(name.casefold())
             title = mapped or properties.get('name') or name or 'QuPath region ' + str(len(regions)+1)
+            annotations[id] = properties.get('classification')
             regions.append(dict(id=id, field=params['field'], name=title, polygons=polygons,
                                 exclude=name.casefold() == 'excluded' or (mapped or '').casefold() == 'excluded'
                                 or (mapped is None and name.casefold().startswith('ignore')) or params['exclude']))
@@ -112,6 +126,14 @@ def qupath_import(params):
             classes[qupath_class(properties)]['cells'] += 1
         else:
             raise ValueError('Choose cells, detections or annotated regions in QuPath.')
+    collisions = []
+    for previous in params.get('previous', []):
+        shared = sorted(seen & import_ids(Path(previous['folder'])))
+        if shared:
+            listed = ', '.join(shared[:5]) + (f' and {len(shared)-5} more' if len(shared)>5 else '')
+            collisions.append(f"{params['name']} and {previous['name']}: {listed}")
+    if collisions:
+        raise ValueError('QuPath Object IDs repeat across images. ' + '. '.join(collisions))
     table = load_qupath_table(params['measurements'], cells.keys())
     if params['measurements'] and cells and not table:
         raise ValueError('No Object IDs in the table match the cells in this field.')
@@ -120,7 +142,8 @@ def qupath_import(params):
         with (folder / 'objects.geojson').open('w') as stream:
             json.dump(dict(type='FeatureCollection', features=features), stream, allow_nan=False)
         write_qupath_table(folder, cells, table, params['name'])
-    return dict(regions=regions, cells=len(cells), joined=len(table), classes=dict(classes))
+        (folder/'object-ids.txt').write_text(''.join(i+'\n' for i in sorted(seen)))
+    return dict(regions=regions, cells=len(cells), joined=len(table), classes=dict(classes), annotations=annotations)
 
 
 def mask_geometry(mask, y, x):
@@ -237,7 +260,7 @@ def source_boxes(labels):
     return boxes
 
 
-def region_feature(region):
+def region_feature(region, saved):
     polygons = []
     if not region['polygons']:
         return None
@@ -247,8 +270,10 @@ def region_feature(region):
         type='MultiPolygon', coordinates=polygons)
     # QuPath's class is what Bring from QuPath reads a region by: a region
     # written by name alone would come back as No class, left out.
-    p = dict(objectType='annotation', name=region['name'],
-             classification=dict(name='Excluded' if region['exclude'] else region['name']))
+    p = dict(objectType='annotation', name=region['name'])
+    classification = saved.get(region['id'], {'name':'Excluded' if region['exclude'] else region['name']})
+    if classification:
+        p['classification'] = classification
     return dict(type='Feature', id=region['id'], geometry=geometry, properties=p)
 
 
@@ -278,12 +303,17 @@ def combine_qupath_tables(params):
         with Path(each).open(newline='') as stream:
             header.extend(name for name in next(csv.reader(stream)) if name not in header)
     count = 0
+    seen = {}
     with Path(params['output']).open('w',newline='') as stream:
         writer = csv.DictWriter(stream, header)
         writer.writeheader()
         for each in params['tables']:
             with Path(each).open(newline='') as source:
                 for row in csv.DictReader(source):
+                    id, name = row['Object ID'], row['Image']
+                    if id in seen:
+                        raise ValueError(f'QuPath Object ID {id} is repeated for {seen[id]} and {name}.')
+                    seen[id] = name
                     writer.writerow(row)
                     count += 1
     return count
@@ -326,10 +356,36 @@ def cell_as_annotation(feature):
         metadata['Sandhill nucleus'] = json.dumps(nucleus, separators=(',', ':'))
 
 
+def export_counts(params, regions):
+    source, imported = params.get('source'), params.get('imported')
+    cells = 0
+    if source:
+        cells = sum(row['excluded'] != 'removed' for row in cell_rows(Path(source)/'cells.csv'))
+    elif imported:
+        with (Path(imported)/'objects.geojson').open() as stream:
+            cells = sum(qupath_type(f) != 'annotation' for f in geo_features(json.load(stream)))
+    vessels = 0
+    if params['vessels'] and params.get('vessels_table'):
+        with Path(params['vessels_table']).open(newline='') as stream:
+            vessels = sum(row['field'] == params['field'] and not row['region'] and row['channel'] in params['vessels']
+                          for row in csv.DictReader(stream))
+    exclusions = sum(r['exclude'] for r in regions)
+    return dict(cells=cells,vessels=vessels,regions=len(regions)-exclusions,exclusions=exclusions)
+
+
 def qupath_export(params):
     source = params.get('source')
+    if params['output'] is None:
+        return export_counts(params, [r for r in params['regions'] if r['polygons']])
+    imported_classes = {}
+    if params.get('prior_annotations'):
+        path = Path(params['prior_annotations'])/'objects.geojson'
+        with path.open() as stream:
+            imported_classes = {feature['id']:feature['properties'].get('classification')
+                                for feature in geo_features(json.load(stream)) if qupath_type(feature) == 'annotation'}
+    imported_classes.update(params['annotation_classes'])
+    regions = [f for r in params['regions'] if (f := region_feature(r,imported_classes)) is not None]
     folder = Path(params['output'])
-    regions = [f for r in params['regions'] if (f := region_feature(r)) is not None]
     cells, joined = {}, {}
     with ExitStack() as stack:
         vessels = list(qupath_vessels(params,stack))
@@ -385,10 +441,12 @@ def qupath_export(params):
     with (folder / 'objects.geojson').open('w') as stream:
         json.dump(dict(type='FeatureCollection', features=regions + vessels + list(cells.values())), stream, allow_nan=False)
     write_qupath_table(folder, cells, joined, params['name'])
-    with (folder/'measurements.tsv').open(newline='') as source, (folder/'cells.csv').open('w',newline='') as stream:
-        tsv = csv.reader(source, delimiter='\t')
-        csv.writer(stream).writerows(tsv)
-    return {'cells':len(cells), 'vessels':len(vessels)}
+    if cells:
+        with (folder/'measurements.tsv').open(newline='') as source, (folder/'cells.csv').open('w',newline='') as stream:
+            tsv = csv.reader(source, delimiter='\t')
+            csv.writer(stream).writerows(tsv)
+    exclusions = sum(r['exclude'] for r in params['regions'] if r['polygons'])
+    return {'cells':len(cells), 'vessels':len(vessels), 'regions':len(regions)-exclusions,'exclusions':exclusions}
 
 
 def sandhill_qupath_values(row):

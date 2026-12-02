@@ -951,6 +951,20 @@ def paper_panels(params):
                 np.maximum(patch, (level[..., None]*rgb).round().astype(np.uint8), out=patch)
             save(f"channel-{row['channel']+1}", label, Image.fromarray(gray))
         save('merge', ' + '.join(row['marker'] for row in active), Image.fromarray(merge))
+        vessel = params.get('vessels')
+        if vessel:
+            labels = cell_labels(Path(vessel['path']), stack)
+            for window in area_windows(shape):
+                expanded, core = halo(window, shape, (1,1))
+                values = labels[expanded]
+                padded = np.pad(values, 1)
+                edge = np.zeros(values.shape, bool)
+                h,w = values.shape
+                for dy,dx in ((-1,0),(1,0),(0,-1),(0,1)):
+                    edge |= values != padded[1+dy:1+dy+h,1+dx:1+dx+w]
+                outline = (values[core] != 0) & edge[core]
+                merge[window][outline] = (255, 216, 77)
+            save(f"vessels-{vessel['channel']+1}", vessel['marker'] + ' vessel outlines', Image.fromarray(merge))
     return dict(files=names, scale_um=scale_um)
 
 

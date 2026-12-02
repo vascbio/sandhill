@@ -224,10 +224,11 @@ pub(crate) enum Work {
     Quality,
     Calibrate(u64, sandhill_proto::ImageCalibration),
     Areas(u64, areas::AreaRequest),
+    Tissue(u64, sandhill_proto::ImageAreaSettings, Vec<String>),
     Find(u64, sandhill_proto::FindCellSettings, bool, bool),
     TryOtherFields(u64),
     Compare(u64, sandhill_proto::ImageComparison),
-    Report(u64, Vec<String>),
+    Report(u64, Vec<String>, #[serde(default)] Option<u32>),
 }
 
 impl Work {
@@ -237,6 +238,7 @@ impl Work {
             Self::Quality => "Check microscope images",
             Self::Calibrate(..) => "Calibrate microscope images",
             Self::Areas(..) => "Measure areas and vessels",
+            Self::Tissue(..) => "Prepare tissue preview",
             Self::Find(_, _, true, _) | Self::TryOtherFields(..) => {
                 "Try finding cells on a few fields"
             }
@@ -253,6 +255,7 @@ impl Work {
                 | "Check microscope images"
                 | "Calibrate microscope images"
                 | "Measure areas and vessels"
+                | "Prepare tissue preview"
                 | "Try finding cells on a few fields"
                 | "Find cells in microscope images"
                 | "Compare groups in microscope images"
@@ -269,11 +272,16 @@ pub(crate) fn work(record: &Path, project: &Path, task: &Work) -> Result<()> {
             calibration::apply(record, project, *revision, settings)
         }
         Work::Areas(revision, request) => areas::measure(record, project, *revision, request),
+        Work::Tissue(revision, settings, fields) => {
+            areas::preview::prepare_tissue(record, project, *revision, settings, fields)
+        }
         Work::Find(..) | Work::TryOtherFields(..) => cells::find(record, project, task),
         Work::Compare(revision, comparison) => {
             cells::compare(record, project, *revision, comparison)
         }
-        Work::Report(revision, fields) => cells::report(record, project, *revision, fields),
+        Work::Report(revision, fields, vessel) => {
+            cells::report(record, project, *revision, fields, *vessel)
+        }
     }
 }
 
@@ -290,6 +298,8 @@ pub(crate) fn can_run(project: &Path, work: &Work) -> Result<()> {
     }
     match work {
         Work::Calibrate(revision, settings) => calibration::validate(&stored, *revision, settings)?,
+        Work::Tissue(revision, ..) => analysis::revision(&stored, *revision)?,
+
         Work::Areas(revision, request) => {
             areas::can_run(&stored, *revision, &request.settings, &request.thresholds)?
         }
