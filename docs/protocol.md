@@ -2015,7 +2015,7 @@ outline request only serves a current run or trial.
 
 | Method | Parameters | Result |
 |---|---|---|
-| `plan_image_cell_tools` | `finder` (`instanseg` or `cellpose`) | `ImagingReview` with `models` and, when an install is possible, a review token |
+| `plan_image_cell_tools` | `finder` (`instanseg` or `cellpose`) | `ImagingCellToolsReview` with `models` and, when an install is possible, a review token |
 | `run_imaging_tools` | `review` (the applicable reader or add-on token) | `QuickInstalling` |
 | `run_imaging_tools_from_file` | `review` (a cell-finder token), `model_file` (absolute path on the device) | `QuickInstalling` |
 | `image_tools_progress` | None | Current or most recent imaging tools job status, or null |
@@ -2096,7 +2096,8 @@ An empty field is a `no_cells` warning when other sample fields have
 cells. A run with no cells in any sample field fails. On `graphics_chip`,
 `failure.devices` offers `cpu` and `default` for a fresh whole run.
 A failed run leaves the last published outlines available. Samples
-in a new full result are always from one device.
+in a new full result are always from one device. After an interruption,
+start a new find with the original settings to retry the run.
 
 `steps[find_cells].facts` contains separate `trial` and `full` objects.
 Each has `settings`, `device` (`mps` or `cpu`), `version` (finder),
@@ -2124,7 +2125,8 @@ tile cache. A `threshold` object selects one marker for colouring.
 
 **Check the cells.** The step's `facts` has `patches` (up to three per sample),
 `manual_patches` (up to three) and `bleed_through`. A patch is
-`{field, x, y, width, height}`, in full-resolution pixels. A
+`{field, x, y, width, height}`, in full-resolution pixels. Patch positions
+are reproducible within the same set of fields. A
 bleed-through row gives two zero-based Channels `channels`, their
 `correlation`, coefficients `by_sample`, affected `fields` and a
 `note`. This warning is carried into the later results.
@@ -2214,8 +2216,9 @@ field nearest its group's median for the first selected measure.
 The median comes from the per-sample values when Compare groups has run.
 Otherwise it comes from the available field values. The method and the
 measure are recorded. Explicit field IDs are recorded as chosen by eye.
-Panels come from full-resolution projections. The report step contains thumbnail figures and the
-methods path and panel settings under `facts`. Use `guided_read` to
+Panels come from full-resolution projections. The report step returns
+figure paths and records the methods path and panel settings under
+`facts`. Use `guided_read` to
 get `report_file`. A changed report is kept and a numbered report is
 written beside it.
 
