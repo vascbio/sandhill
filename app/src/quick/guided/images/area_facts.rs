@@ -127,16 +127,97 @@ pub struct AreaFacts {
     pub edge_excluded: Vec<serde_json::Value>,
     /// Each field's blocks, once measured in blocks.
     pub blocks: Option<serde_json::Value>,
-    /// The tissue found before any line (the tissue pass), for the first
-    /// page's tiles.
-    pub tissue: Option<TissueFacts>,
+    /// The tissue found before any line (`prepare_image_tissue`), for the
+    /// first page's tiles and pictures.
+    pub tissue_preview: Option<TissuePreview>,
     /// What a vessel profile measures, for every vessel measure.
     pub vessel_caution: Option<String>,
 }
 
-/// The tissue found in the sample fields, before any marker's line.
+/// The tissue pass as saved: the revision it is for, the settings it
+/// used, and each field's tissue.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
+pub struct TissuePreview {
+    pub revision: u64,
+    pub settings: Option<ImageAreaSettings>,
+    pub fields: BTreeMap<String, TissueField>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TissueField {
+    /// A count, read as a number so a float never loses the whole record.
+    pub tissue_pixels: f64,
+    pub tissue_um2: f64,
+}
+
+impl TissuePreview {
+    /// Still current: made at the record's revision with these settings
+    /// (a later save needs a new pass).
+    pub fn current(&self, revision: u64, settings: &ImageAreaSettings) -> bool {
+        self.revision == revision && self.settings.as_ref().is_none_or(|s| s == settings)
+    }
+}
+
+/// The current tissue pass, if any.
+pub fn tissue_preview(a: &GuidedAnalysis) -> Option<TissuePreview> {
+    let revision = a.imaging.as_ref()?.revision;
+    areas(a)
+        .tissue_preview
+        .filter(|p| p.revision == revision && !p.fields.is_empty())
+}
+
+/// The first page's tiles from the current tissue pass: the tissue, the
+/// fields' own area, the excluded regions in them, and the fields under
+/// half tissue.
+pub fn tissue(a: &GuidedAnalysis) -> Option<TissueFacts> {
+    let preview = tissue_preview(a)?;
+    let imaging = a.imaging.as_ref()?;
+    let excluded: Vec<ImageRegion> = regions(a).into_iter().filter(|r| r.exclude).collect();
+    let mut out = TissueFacts::default();
+    for (id, t) in &preview.fields {
+        let Some(f) = imaging.fields.iter().find(|f| &f.id == id) else {
+            continue;
+        };
+        let pixels = u64::from(f.width) * u64::from(f.height);
+        let um2 = f.pixel_x_um.unwrap_or(1.0) * f.pixel_y_um.unwrap_or(f.pixel_x_um.unwrap_or(1.0));
+        out.fields += 1;
+        out.tissue_um2 += t.tissue_um2;
+        out.fields_um2 += pixels as f64 * um2;
+        out.excluded_um2 += excluded
+            .iter()
+            .filter(|r| &r.field == id)
+            .flat_map(|r| &r.polygons)
+            .map(|p| polygon_pixels(p) * um2)
+            .sum::<f64>();
+        if pixels > 0 && t.tissue_pixels < 0.5 * pixels as f64 {
+            out.under_half.push(id.clone());
+        }
+    }
+    Some(out)
+}
+
+/// A polygon's area in pixels: its outer ring less its holes.
+fn polygon_pixels(p: &sandhill_proto::ImagePolygon) -> f64 {
+    let ring = |r: &Vec<[f64; 2]>| {
+        let n = r.len();
+        (0..n)
+            .map(|i| {
+                let (a, b) = (r[i], r[(i + 1) % n]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum::<f64>()
+            .abs()
+            / 2.0
+    };
+    let mut rings = p.rings.iter();
+    let outer = rings.next().map(ring).unwrap_or_default();
+    (outer - rings.map(ring).sum::<f64>()).max(0.0)
+}
+
+/// The tissue found in the sample fields, before any marker's line.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct TissueFacts {
     pub tissue_um2: f64,
     /// The fields' own area, tissue or not.

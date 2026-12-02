@@ -279,6 +279,25 @@ impl Do {
         )
     }
 
+    /// A small picture of `field` with the tissue pass's edge dashed, once
+    /// the pass has run (a black square in drawings without a window).
+    pub fn tissue_picture(&self, field: String, width: f32) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        let draw = wb.images_tissue_draw(&field);
+        crate::images::small::small_view_areas(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            None,
+            draw,
+        )
+    }
+
     /// `field`'s `channel` alone, in grey (a black square in drawings
     /// without a window).
     pub fn channel_picture(&self, field: String, width: f32, channel: u32) -> View {

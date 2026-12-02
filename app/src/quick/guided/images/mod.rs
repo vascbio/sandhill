@@ -92,6 +92,8 @@ pub enum Work {
     Calibrate,
     /// Measuring areas and vessels in every field.
     Areas,
+    /// Finding the tissue before any line (Positive areas' first page).
+    Tissue,
 }
 
 impl Work {
@@ -107,6 +109,7 @@ impl Work {
             Work::Report => "Write the immunofluorescence report",
             Work::Calibrate => "Calibrate microscope images",
             Work::Areas => "Measure areas and vessels",
+            Work::Tissue => "Prepare tissue preview",
         }
     }
 
@@ -121,6 +124,7 @@ impl Work {
             Work::Report,
             Work::Calibrate,
             Work::Areas,
+            Work::Tissue,
         ]
         .into_iter()
         .find(|w| w.title() == title)

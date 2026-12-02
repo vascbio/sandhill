@@ -309,9 +309,28 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
         .filter(|f| f.exclusion.is_some())
         .count();
     let mut checks = column().gap(px(look::GAP_6)).max_w(px(440.0));
-    // The tissue pass's tiles, once it has run.
-    let tissue = saved.tissue.as_ref().filter(|t| t.fields > 0);
-    if let Some(tf) = tissue {
+    // The tissue pass's tiles, once it has run at this revision.
+    let tissue = area_facts::tissue(page.analysis).filter(|t| t.fields > 0);
+    let finding = page.g.running(Work::Tissue);
+    if finding {
+        checks = checks.child(mark_line(Mark::Busy, tissue_progress(page), false));
+    } else if let Some((Work::Tissue, log)) = &page.g.failed {
+        let again = a.cells.act(|wb| wb.images_tissue_maybe(true));
+        checks = checks
+            .child(mark_line(
+                Mark::No,
+                "Finding the tissue stopped before the end.",
+                true,
+            ))
+            .child(muted(log.clone()))
+            .child(
+                row().child(
+                    small_button("Try Again", Kind::Plain, true, move || again())
+                        .test_id("areas-tissue-again"),
+                ),
+            );
+    }
+    if let Some(tf) = &tissue {
         checks = checks.child(
             view()
                 .flex_row()
@@ -351,7 +370,7 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             words::n(named, "region", "regions")
         )));
     }
-    if let Some(tf) = tissue {
+    if let Some(tf) = &tissue {
         let n = tf.under_half.len();
         if n > 0 {
             checks = checks.child(mark_line(
@@ -377,12 +396,17 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             ),
         );
     }
-    let field = page
-        .imaging
-        .fields
-        .iter()
-        .find(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
-        .map(|f| f.id.clone());
+    // A field at the tissue's edge, once the tissue is found.
+    let field = tissue
+        .as_ref()
+        .and_then(|t| t.under_half.first().cloned())
+        .or_else(|| {
+            page.imaging
+                .fields
+                .iter()
+                .find(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
+                .map(|f| f.id.clone())
+        });
     let mut row_ = view()
         .flex_row()
         .flex_wrap()
@@ -393,14 +417,21 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             column()
                 .gap(px(look::GAP_2))
                 .flex_none()
-                .child((a.picture)(field.clone(), 280.0, None))
+                .child(a.cells.tissue_picture(field.clone(), 280.0))
                 .child(
                     row()
                         .gap(px(look::GAP_4))
                         .child(t(words::field_place(page.imaging, &field)))
-                        // The picture shows no edge until the daemon's tissue
-                        // preview is drawn over it.
-                        .child(line("· the tissue is found when measured", gp().muted)),
+                        .child(line(
+                            if tissue.is_some() {
+                                "· the tissue’s edge, dashed"
+                            } else if finding {
+                                "· finding the tissue"
+                            } else {
+                                "· the tissue is found when measured"
+                            },
+                            gp().muted,
+                        )),
                 ),
         );
     }
@@ -446,6 +477,28 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
         .child(t(what_sentence(page)).max_w(px(WIDE)))
         .child(row_)
         .child(makes(&[("Plots", &plots), ("Tables", &tables)]))
+}
+
+/// "Finding the tissue: field 3 of 15", from the pass's log.
+fn tissue_progress(page: &Page) -> String {
+    let all = page
+        .imaging
+        .fields
+        .iter()
+        .filter(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
+        .count();
+    let done = page.g.running.as_ref().map_or(0, |r| {
+        r.job
+            .output
+            .lines()
+            .filter(|l| l.trim_start().starts_with("Preparing tissue for "))
+            .count()
+    });
+    if done == 0 || all == 0 {
+        "Finding the tissue in every field…".into()
+    } else {
+        format!("Finding the tissue: field {} of {all}…", done.min(all))
+    }
 }
 
 /// The line in use: set by eye, else the suggestion.
@@ -1182,6 +1235,11 @@ fn sample_table(page: &Page, tb: &AreaTables) -> Option<View> {
 pub fn areas_footer(page: &Page, a: &Actions) -> View {
     let g = &page.g.areas;
     let busy = page.sending() || page.g.running.is_some();
+    if page.g.running(Work::Tissue)
+        && let Some(v) = super::running_footer(page, a, tissue_progress(page), "finding the tissue")
+    {
+        return v;
+    }
     if page.g.running(Work::Areas) {
         let message = page
             .g

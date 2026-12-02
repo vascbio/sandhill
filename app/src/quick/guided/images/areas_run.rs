@@ -130,6 +130,10 @@ impl Workbench {
         if changed && read {
             self.images_area_lines();
         }
+        // Positive areas open: its first page's tissue, once a revision.
+        if self.with_quick_untracked(|q| q.step_open) == Some(Some(GuidedStepId::PositiveAreas)) {
+            self.images_tissue_maybe(false);
+        }
         let revision = imaging.revision;
         let have = self.areas_with(|a| a.tables.as_ref().map(|(r, _)| *r));
         match (&facts.areas_table, &facts.vessels_table) {
@@ -279,14 +283,15 @@ impl Workbench {
     }
 
     /// The edge to draw for `spec` on `field`: the marker's saved positive
-    /// area, once measured with that line (question 538). The daemon has
-    /// no edge for a line not yet measured, so then none.
+    /// area once measured with that line (question 538), else the
+    /// daemon's outline at the line not yet saved
+    /// (`read_image_area_line_tile`).
     pub fn images_area_draw(
         &self,
         field: &str,
         spec: &crate::images::areas::AreaSpec,
     ) -> Option<crate::images::areas::AreaDraw> {
-        use crate::images::areas::{AreaDraw, AreaLayer, rgb};
+        use crate::images::areas::{AreaDraw, AreaLayer, AreaSource, rgb};
         let project = self.project_path()?;
         let analysis = self.guided_analysis()?;
         let imaging = analysis.imaging.as_deref()?;
@@ -295,13 +300,17 @@ impl Workbench {
             crate::quick::guided::step(&analysis, GuidedStepId::PositiveAreas).map(|s| s.status),
             Some(sandhill_proto::GuidedStatus::Done | sandhill_proto::GuidedStatus::Warning)
         ) && saved.measured();
-        let line = saved
-            .thresholds
-            .iter()
-            .find(|t| t.channel == spec.channel)?;
-        if !measured || spec.line.is_some_and(|l| (l - line.value).abs() > 1e-9) {
-            return None;
-        }
+        let line = saved.thresholds.iter().find(|t| t.channel == spec.channel);
+        let source = match (line, spec.line) {
+            (Some(l), want) if measured && want.is_none_or(|v| (v - l.value).abs() <= 1e-9) => {
+                AreaSource::Saved
+            }
+            (_, Some(value)) => AreaSource::Line {
+                value,
+                settings: self.areas_with(|a| a.settings.clone()),
+            },
+            _ => return None,
+        };
         let colour = colour_hex(imaging, spec.channel);
         Some(AreaDraw {
             project,
@@ -309,10 +318,34 @@ impl Workbench {
             revision: imaging.revision,
             layers: vec![AreaLayer {
                 layer: sandhill_proto::ImageAreaLayer::Positive,
+                source,
                 channel: Some(spec.channel),
                 colour: rgb(&colour),
                 fill: false,
                 dashed: false,
+                covered: None,
+            }],
+            picked: None,
+        })
+    }
+
+    /// The tissue pass's edge on `field`, dashed, while it is current.
+    pub fn images_tissue_draw(&self, field: &str) -> Option<crate::images::areas::AreaDraw> {
+        use crate::images::areas::{AreaDraw, AreaLayer, AreaSource};
+        let project = self.project_path()?;
+        let analysis = self.guided_analysis()?;
+        let preview = area_facts::tissue_preview(&analysis)?;
+        preview.fields.contains_key(field).then(|| AreaDraw {
+            project,
+            field: field.to_string(),
+            revision: preview.revision,
+            layers: vec![AreaLayer {
+                layer: sandhill_proto::ImageAreaLayer::Tissue,
+                source: AreaSource::TissuePreview,
+                channel: None,
+                colour: [200, 200, 200],
+                fill: false,
+                dashed: true,
                 covered: None,
             }],
             picked: None,
@@ -923,8 +956,65 @@ impl Workbench {
         }) else {
             return;
         };
-        self.areas_update(|a| a.show_tissue = true);
         self.images_open_field(field);
+    }
+
+    /// Positive areas' first page: the tissue in every kept sample field,
+    /// found before any line (`prepare_image_tissue`), when the record
+    /// has no pass for this revision and these settings. Asked once a
+    /// revision; a stopped or failed pass waits for Try Again (`again`).
+    pub fn images_tissue_maybe(&self, again: bool) {
+        let Some(analysis) = self.guided_analysis() else {
+            return;
+        };
+        let Some(imaging) = analysis
+            .imaging
+            .as_deref()
+            .filter(|_| super::is_images(&analysis))
+        else {
+            return;
+        };
+        let status = |id| crate::quick::guided::step(&analysis, id).map(|s| s.status);
+        let ready = status(GuidedStepId::ImageQuality).is_some_and(crate::quick::guided::finished)
+            && imaging.quality.is_some();
+        let facts = area_facts::areas(&analysis);
+        let markers = area_facts::area_markers(&analysis).unwrap_or_default();
+        let measured = status(GuidedStepId::PositiveAreas)
+            .is_some_and(crate::quick::guided::finished)
+            && facts.measured();
+        let revision = imaging.revision;
+        let settings = self.areas_with(|a| a.settings.clone());
+        let current = facts
+            .tissue_preview
+            .as_ref()
+            .is_some_and(|p| p.current(revision, &settings));
+        let (busy, failed) = self.guide.images.with_untracked(|g| {
+            (
+                g.running.is_some() || g.sending,
+                matches!(g.failed, Some((Work::Tissue, _))),
+            )
+        });
+        let asked = self.areas_with(|a| a.tissue_asked == Some(revision));
+        if !ready || markers.is_empty() || measured || current || busy {
+            return;
+        }
+        if !again && (asked || failed) {
+            return;
+        }
+        let Some((project, revision, allow)) = self.areas_target() else {
+            return;
+        };
+        self.areas_update(|a| a.tissue_asked = Some(revision));
+        self.images_start(
+            Work::Tissue,
+            Call::PrepareImageTissue {
+                project,
+                revision,
+                settings,
+                fields: Vec::new(),
+                allow_scheduler_node: allow,
+            },
+        );
     }
 
     /// Save for QuPath…'s card, opened or put away.

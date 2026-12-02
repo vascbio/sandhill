@@ -1022,16 +1022,30 @@ fn positive_areas_first_page_shows_the_tissue_once_found() {
             s.facts = serde_json::json!({"area_markers": [{"channel": 1, "vessels": true, "coverage": 2}, {"channel": 2}]});
         }
         if s.id == GuidedStepId::PositiveAreas {
-            s.facts = serde_json::json!({"tissue": {
-                "tissue_um2": 5_650_000.0, "fields_um2": 7_635_000.0, "excluded_um2": 20_000.0,
-                "fields": 76, "under_half": ["f1", "f2", "f3", "f4"]}});
+            // The tissue pass at this revision: four fields under half
+            // tissue (of 1,048,576 pixels), and a 500 × 400 fold left out.
+            let fields: serde_json::Map<String, serde_json::Value> = (1..=8)
+                .map(|n| {
+                    let pixels = if n <= 4 { 400_000.0 } else { 1_000_000.0 };
+                    (
+                        format!("f{n}"),
+                        serde_json::json!({"folder": format!("areas/tissue-1/f{n}"),
+                            "tissue_pixels": pixels, "tissue_um2": pixels * 0.31 * 0.31, "blocks": []}),
+                    )
+                })
+                .collect();
+            s.facts = serde_json::json!({
+                "tissue_preview": {"revision": 3, "settings": null, "fields": fields},
+                "regions": [{"id": "r1", "field": "f1", "name": "Fold", "exclude": true,
+                    "polygons": [{"rings": [[[0.0, 0.0], [500.0, 0.0], [500.0, 400.0], [0.0, 400.0]]]}]}]
+            });
         }
     }
-    let texts = draw(i, a, GuidedStepId::PositiveAreas);
+    let texts = draw(i.clone(), a.clone(), GuidedStepId::PositiveAreas);
     for want in [
-        "5.65 mm²",
-        "tissue in 76 fields",
-        "74.0%",
+        "0.54 mm²",
+        "tissue in 8 fields",
+        "66.8%",
         "of the fields’ area",
         "0.02 mm²",
         "excluded",
@@ -1040,4 +1054,13 @@ fn positive_areas_first_page_shows_the_tissue_once_found() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+    // A later save: the pass is out of date, so no tiles.
+    let (mut later, mut a) = (i, a);
+    later.revision = 4;
+    a.imaging = Some(Box::new(later.clone()));
+    let texts = draw(later, a, GuidedStepId::PositiveAreas);
+    assert!(
+        !texts.iter().any(|t| t == "tissue in 8 fields"),
+        "{texts:?}"
+    );
 }

@@ -11,7 +11,7 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use sandhill_proto::{ImageAreaLayer, ImageSource};
 
-use super::areas::{AreaDraw, AreaLayer, rgb};
+use super::areas::{AreaDraw, AreaLayer, AreaSource, rgb};
 use super::geometry;
 use super::view as iv;
 use super::{Doc, Opened};
@@ -71,6 +71,9 @@ pub struct Known {
     pub field_vessels: Vec<Vessel>,
     /// Vessels left out at the counting edges, by vessel marker.
     pub left_out: Vec<(u32, u64)>,
+    /// Before measuring: the tissue pass's line for this field, shown in
+    /// place of the counts.
+    pub preview: Option<String>,
 }
 
 /// The shown field's areas, once Positive areas has measured.
@@ -83,17 +86,18 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
     let analysis = wb.with_quick(|q| q.analysis.clone()).flatten()?;
     let imaging = analysis.imaging.as_ref()?;
     let facts = area_facts::areas(&analysis);
+    let mine = wb
+        .guide
+        .images
+        .with(|g| g.project.as_deref() == Some(project.as_str()));
     if !facts.measured() || facts.thresholds.is_empty() {
-        return None;
+        return mine
+            .then(|| tissue_known(&analysis, project, field))
+            .flatten();
     }
-    let (mine, tables) = wb.guide.images.with(|g| {
-        (
-            g.project.as_deref() == Some(project.as_str()),
-            match &g.areas.tables {
-                Some((r, Ok(t))) if *r == imaging.revision => Some(t.clone()),
-                _ => None,
-            },
-        )
+    let tables = wb.guide.images.with(|g| match &g.areas.tables {
+        Some((r, Ok(t))) if *r == imaging.revision => Some(t.clone()),
+        _ => None,
     });
     if !mine {
         return None;
@@ -143,6 +147,7 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
         label: "Tissue edge".into(),
         layer: AreaLayer {
             layer: ImageAreaLayer::Tissue,
+            source: AreaSource::Saved,
             channel: None,
             colour: [200, 200, 200],
             fill: false,
@@ -158,6 +163,7 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
             label: format!("{n}+ area"),
             layer: AreaLayer {
                 layer: ImageAreaLayer::Positive,
+                source: AreaSource::Saved,
                 channel: Some(*c),
                 colour: *col,
                 fill: false,
@@ -179,6 +185,7 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
             },
             layer: AreaLayer {
                 layer: ImageAreaLayer::Vessels,
+                source: AreaSource::Saved,
                 channel: Some(*c),
                 colour: col,
                 fill: false,
@@ -202,6 +209,7 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
                 },
                 layer: AreaLayer {
                     layer: ImageAreaLayer::Rings,
+                    source: AreaSource::Saved,
                     channel: Some(*c),
                     colour: colour(*cc),
                     fill: true,
@@ -225,6 +233,59 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
         markers,
         vessels,
         field_vessels,
+        preview: None,
+    })
+}
+
+/// Before measuring: the tissue pass's edge alone, dashed, while it is
+/// current (Positive areas' Show the Tissue on Every Field).
+fn tissue_known(
+    analysis: &sandhill_proto::GuidedAnalysis,
+    project: String,
+    field: String,
+) -> Option<Known> {
+    let preview = area_facts::tissue_preview(analysis)?;
+    let found = preview.fields.get(&field)?;
+    let f = analysis
+        .imaging
+        .as_ref()?
+        .fields
+        .iter()
+        .find(|f| f.id == field)?;
+    let um2 = f.pixel_x_um.unwrap_or(1.0) * f.pixel_y_um.or(f.pixel_x_um).unwrap_or(1.0);
+    let all = f64::from(f.width) * f64::from(f.height) * um2;
+    let share = if all > 0.0 {
+        format!(", {} of the field", pct(found.tissue_um2 / all))
+    } else {
+        String::new()
+    };
+    Some(Known {
+        project,
+        field,
+        revision: preview.revision,
+        layers: vec![Listed {
+            key: "tissue".into(),
+            label: "Tissue edge".into(),
+            layer: AreaLayer {
+                layer: ImageAreaLayer::Tissue,
+                source: AreaSource::TissuePreview,
+                channel: None,
+                colour: [200, 200, 200],
+                fill: false,
+                dashed: true,
+                covered: None,
+            },
+            shown_first: true,
+        }],
+        markers: Vec::new(),
+        vessels: Vec::new(),
+        sum: None,
+        field_vessels: Vec::new(),
+        left_out: Vec::new(),
+        preview: Some(format!(
+            "{:.3} mm² of tissue{share}, found before any line.",
+            found.tissue_um2 / 1e6
+        )),
     })
 }
 
@@ -445,8 +506,9 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
                 move |v| switch_ui.on.set(v),
             )),
     );
+    let summary = k.preview.clone().unwrap_or_else(|| counts_line(&k));
     if !on {
-        return Some(s.child(iv::note(counts_line(&k))));
+        return Some(s.child(iv::note(summary)));
     }
     let hidden = ui.hidden.get().unwrap_or_else(|| {
         k.layers
@@ -473,6 +535,9 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
         );
     }
     s = s.child(ticks);
+    if k.preview.is_some() {
+        return Some(s.child(iv::note(summary)));
+    }
     let mut legend = view().gap(px(3.0));
     for (c, cover) in &k.vessels {
         let col = k
@@ -498,7 +563,7 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
         }
     }
     legend = legend.child(legend_item(super::outlines::SELECTED, false, "Picked"));
-    s = s.child(legend).child(iv::note(counts_line(&k)));
+    s = s.child(legend).child(iv::note(summary));
     let left: u64 = k.left_out.iter().map(|(_, n)| n).sum();
     if left > 0 {
         s = s.child(iv::note(format!(
@@ -568,6 +633,7 @@ mod tests {
                 vessel(16, true, false),
             ],
             left_out: vec![(1, 1)],
+            preview: None,
         };
         assert_eq!(
             counts_line(&k),

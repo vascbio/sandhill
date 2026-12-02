@@ -323,8 +323,9 @@ pub struct AreasGuide {
     pub change: bool,
     /// The saved tables, read for the results (the revision they are for).
     pub tables: Option<(u64, Result<AreaTables, String>)>,
-    /// The tissue shown on every field.
-    pub show_tissue: bool,
+    /// The record's revision the tissue pass was last asked at (asked
+    /// once a revision).
+    pub tissue_asked: Option<u64>,
     /// The measure's block progress (`read_image_area_progress`).
     pub progress: Option<serde_json::Value>,
 
@@ -355,7 +356,7 @@ impl Default for AreasGuide {
             settings: ImageAreaSettings::default(),
             change: false,
             tables: None,
-            show_tissue: false,
+            tissue_asked: None,
             bleed_scatter: None,
             progress: None,
             qupath_in: None,
