@@ -291,6 +291,15 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
     let pending = dynamic(move || super::cells::pending(&pending_wb, &pending_doc));
     let (regions_wb, regions_doc) = (wb.clone(), doc.clone());
     let regions = dynamic(move || super::regions::overlay(&regions_wb, &regions_doc));
+    let (pyr_wb, pyr_doc) = (wb.clone(), doc.clone());
+    effect(move || {
+        let _ = pyr_doc.opened.get();
+        let _ = pyr_doc.on.get();
+        untracked(|| super::pyramid::check(&pyr_wb, &pyr_doc));
+    });
+    let (card_wb, card_doc, map_wb, map_doc) = (wb.clone(), doc.clone(), wb.clone(), doc.clone());
+    let pyramid_card = dynamic(move || super::pyramid::card(&card_wb, &card_doc));
+    let overview = dynamic(move || super::pyramid::map(&map_wb, &map_doc));
     let (areas_wb, areas_doc) = (wb.clone(), doc.clone());
     let area_layers = dynamic(move || super::area_view::overlay(&areas_wb, &areas_doc));
     let (rpending_wb, rpending_doc) = (wb.clone(), doc.clone());
@@ -474,6 +483,8 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
         .child(failure)
         .child(pending)
         .child(region_pending)
+        .child(overview)
+        .child(pyramid_card)
 }
 
 /// The source point at the canvas's middle.
@@ -858,7 +869,18 @@ fn channels(wb: &Workbench, doc: &Doc) -> View {
             let names = file_names(&rows_doc, &opened);
             let analysis = rows_doc.in_analysis();
             let mut list = view().gap(px(look::GAP_8));
-            for i in 0..opened.field.channels.len() {
+            let n = opened.field.channels.len();
+            let unused =
+                |i: usize| uses.get(i).copied().flatten() == Some(ImageChannelUse::NotUsed);
+            let used = (0..n).filter(|i| !unused(*i)).count();
+            // Many channels (`thy-view`): only those used, and any turned
+            // on, until Show Other Channels….
+            let fold = analysis && n > 12 && used < n && !rows_doc.others.get();
+            let on = rows_doc.on.get();
+            for i in 0..n {
+                if fold && unused(i) && !on.get(i).copied().unwrap_or(false) {
+                    continue;
+                }
                 list = list.child(channel_row(
                     &rows_doc,
                     &tiles,
@@ -867,6 +889,29 @@ fn channels(wb: &Workbench, doc: &Doc) -> View {
                     uses.get(i).copied().flatten(),
                     names.get(i).cloned().flatten().filter(|_| analysis),
                 ));
+            }
+            if analysis && n > 12 && used < n {
+                let others = rows_doc.others.get();
+                let doc = rows_doc.clone();
+                list = list.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_6))
+                        .child(note(format!("{used} used of {n}.")))
+                        .child(
+                            crate::window::button(
+                                if others {
+                                    "Hide Other Channels"
+                                } else {
+                                    "Show Other Channels…"
+                                },
+                                false,
+                            )
+                            .test_id("image-other-channels")
+                            .on_press(move || doc.others.set(!others)),
+                        ),
+                );
             }
             Some(list)
         }))

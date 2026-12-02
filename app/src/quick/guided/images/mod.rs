@@ -218,6 +218,8 @@ pub struct ImagesGuide {
     pub error: Option<String>,
     pub draft: Option<ImagesDraft>,
     pub channels: Option<Vec<ChannelRow>>,
+    /// Channels' not-used rows all shown, not folded under "and N more".
+    pub channels_all: bool,
     pub samples: Option<SamplesDraft>,
     /// Bytes in the display copies, once asked.
     pub display_bytes: Option<u64>,

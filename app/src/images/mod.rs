@@ -28,6 +28,7 @@ pub mod geometry;
 pub mod mix;
 pub mod outlines;
 pub mod paint;
+pub mod pyramid;
 pub mod regions;
 pub mod review_hook;
 pub mod small;
@@ -259,6 +260,9 @@ pub struct DocInner {
     pub on: Signal<Vec<bool>>,
     /// In an analysis: the same range for every field (question 489).
     pub same: Signal<bool>,
+    /// With many channels, those not used are listed too (Show Other
+    /// Channels…).
+    pub others: Signal<bool>,
     /// The slice shown (zero-based); none: the projection.
     pub slice: Signal<Option<u32>>,
     /// Points per source pixel; none fits the picture.
@@ -283,6 +287,8 @@ pub struct DocInner {
     pub regions: regions::RegionsUi,
     /// Areas and vessels over the picture: shown, the layers, the vessel.
     pub areas: area_view::AreasUi,
+    /// Display copies for a large file's channels in use.
+    pub pyramid: pyramid::PyramidUi,
     /// The view's root, for the keyboard.
     pub root: ElementRef,
     /// Counts the opens: an older one's answer is dropped.
@@ -302,6 +308,7 @@ impl Doc {
                 ranges: signal(Vec::new()),
                 on: signal(Vec::new()),
                 same: signal(true),
+                others: signal(false),
                 slice: signal(None),
                 zoom: signal(None),
                 centre: signal(None),
@@ -315,6 +322,7 @@ impl Doc {
                 cells: cells::CellsUi::new(),
                 regions: regions::RegionsUi::new(),
                 areas: area_view::AreasUi::new(),
+                pyramid: pyramid::PyramidUi::new(),
                 root: element_ref(),
                 load: Cell::new(0),
             }))

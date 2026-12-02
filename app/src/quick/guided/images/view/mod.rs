@@ -107,6 +107,8 @@ pub struct Actions {
     /// A small picture of a field: its id, the width, and a close-up.
     pub picture: Picture,
     pub channel_use: Rc<dyn Fn(usize, ImageChannelUse)>,
+    /// Channels' folded not-used rows shown, or folded again.
+    pub channels_all: Rc<dyn Fn(bool)>,
     pub channel_colour: Rc<dyn Fn(usize, Option<String>)>,
     pub save_channels: Act,
     pub unit: Rc<dyn Fn(ImageSampleUnit)>,
@@ -327,6 +329,7 @@ impl Actions {
             open_field: Rc::new(|_| {}),
             picture: Rc::new(|_, w, _| black(w)),
             channel_use: Rc::new(|_, _| {}),
+            channels_all: Rc::new(|_| {}),
             channel_colour: Rc::new(|_, _| {}),
             save_channels: a.clone(),
             unit: Rc::new(|_| {}),

@@ -87,6 +87,7 @@ pub fn channels_body(page: &Page, a: &Actions) -> View {
         .gap(px(look::GAP_8))
         .min_w(px(0.0))
         .flex_shrink(1.0)
+        .children(used_line(a, rows))
         .child(channel_table(page, a, rows, template))
         .child(
             muted(words::measure_note(
@@ -108,6 +109,68 @@ pub fn channels_body(page: &Page, a: &Actions) -> View {
             .child(left)
             .child(mini(page, a, template)),
     )
+}
+
+/// Channels at which the used count and Mark All Not Used are shown, and
+/// past which most not-used rows fold (`thy-channels`).
+const MANY: usize = 6;
+const FOLD: usize = 12;
+const FOLD_KEEP: usize = 5;
+
+/// "Used: 3 of 44", with Mark All Not Used, for a file with many
+/// channels: the others stay in the file, untouched, and get no display
+/// copies.
+fn used_line(a: &Actions, rows: &[ChannelRow]) -> Option<View> {
+    if rows.len() <= MANY {
+        return None;
+    }
+    let used = rows
+        .iter()
+        .filter(|r| r.use_as != ImageChannelUse::NotUsed)
+        .count();
+    let set = a.channel_use.clone();
+    let n = rows.len();
+    Some(
+        row()
+            .gap(px(look::GAP_8))
+            .max_w(px(WIDE))
+            .child(
+                t(format!("Used: {used} of {n}"))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .test_id("channels-used"),
+            )
+            .child(view().flex_1())
+            .child(
+                small_button("Mark All Not Used", Kind::Plain, used > 0, move || {
+                    batch(|| {
+                        for ix in 0..n {
+                            set(ix, ImageChannelUse::NotUsed);
+                        }
+                    })
+                })
+                .test_id("channels-none-used"),
+            ),
+    )
+}
+
+/// Rows shown: every used row, and with many not used, the first few of
+/// them and how many more are folded.
+fn shown_rows(off: &[bool], all: bool) -> (Vec<usize>, usize) {
+    let unused = off.iter().filter(|o| **o).count();
+    if all || off.len() <= FOLD || unused <= FOLD_KEEP {
+        return ((0..off.len()).collect(), 0);
+    }
+    let mut kept = 0;
+    let shown = (0..off.len())
+        .filter(|ix| {
+            if !off[*ix] {
+                return true;
+            }
+            kept += 1;
+            kept <= FOLD_KEEP
+        })
+        .collect();
+    (shown, unused - FOLD_KEEP)
 }
 
 /// The small view: a field in the colours chosen, with Open in a Tab.
@@ -368,7 +431,13 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
             .child(cell(Some(USE), head("Use")))
             .child(cell(Some(MEASURE), head("Measure"))),
     );
-    for (ix, r) in rows.iter().enumerate() {
+    let off: Vec<bool> = rows
+        .iter()
+        .map(|r| r.use_as == ImageChannelUse::NotUsed)
+        .collect();
+    let (shown, folded) = shown_rows(&off, page.g.channels_all);
+    for ix in shown {
+        let r = &rows[ix];
         let channel = template.channels.get(ix);
         let colour = channel_colour(channel, r.colour.as_deref(), ix);
         let set_colour = a.channel_colour.clone();
@@ -463,6 +532,29 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
                 measure_cell(page, a, ix, r, rows, &areas),
             ));
         b = b.child(if off { row_view.opacity(0.6) } else { row_view });
+    }
+    let fold = a.channels_all.clone();
+    if folded > 0 {
+        b = b.child(
+            table_row(false, false).opacity(0.6).child(cell(
+                None,
+                row()
+                    .gap(px(look::GAP_8))
+                    .child(t(format!("and {folded} more, not used")))
+                    .child(
+                        small_button("Show Them", Kind::Plain, true, move || fold(true))
+                            .test_id("channels-show-unused"),
+                    ),
+            )),
+        );
+    } else if page.g.channels_all && rows.len() > FOLD {
+        b = b.child(
+            table_row(false, false).child(cell(
+                None,
+                small_button("Fold the Not Used", Kind::Plain, true, move || fold(false))
+                    .test_id("channels-fold-unused"),
+            )),
+        );
     }
     scrolling_table(b, NUM + NAME + LIGHT + COLOUR + MARKER + USE + MEASURE)
 }
@@ -625,4 +717,26 @@ fn guess_note(page: &Page, rows: &[ChannelRow]) -> String {
             .as_ref()
             .map(|(m, cover)| (m.as_str(), cover.as_deref())),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rows(used: usize, unused: usize) -> Vec<bool> {
+        (0..used + unused).map(|i| i >= used).collect()
+    }
+
+    #[test]
+    fn many_unused_channels_fold_under_one_row() {
+        // The thymus file: 3 used of 44, five not used shown, 36 folded.
+        let (shown, folded) = shown_rows(&rows(3, 41), false);
+        assert_eq!(shown, (0..8).collect::<Vec<_>>());
+        assert_eq!(folded, 36);
+        let (shown, folded) = shown_rows(&rows(3, 41), true);
+        assert_eq!((shown.len(), folded), (44, 0));
+        // A few channels never fold.
+        let (shown, folded) = shown_rows(&rows(2, 8), false);
+        assert_eq!((shown.len(), folded), (10, 0));
+    }
 }

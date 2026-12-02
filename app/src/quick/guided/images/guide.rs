@@ -271,6 +271,10 @@ pub fn actions(wb: &Workbench) -> Actions {
         channel_use: Rc::new(move |ix, use_as: ImageChannelUse| {
             wb16.images_edit_channel(ix, |row| row.use_as = use_as)
         }),
+        channels_all: {
+            let wb = wb.clone();
+            Rc::new(move |on| wb.guide.images.update(|g| g.channels_all = on))
+        },
         channel_colour: Rc::new(move |ix, colour| {
             wb17.images_edit_channel(ix, |row| row.colour = colour)
         }),
