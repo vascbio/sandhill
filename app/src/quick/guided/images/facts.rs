@@ -422,6 +422,30 @@ pub struct MeasureOption {
     pub selected: bool,
     pub requires_confirmation: bool,
     pub reason: Option<String>,
+    /// The marker's gain or exposure followed the groups: its result
+    /// carries this caution (question 548).
+    pub acquisition_warning: Option<String>,
+}
+
+impl MeasureOption {
+    /// An area or vessel measure, listed under Areas and vessels.
+    pub fn is_area(&self) -> bool {
+        is_area_measure(&self.id)
+    }
+}
+
+/// Area and vessel measures' ids, from Positive areas.
+pub fn is_area_measure(id: &str) -> bool {
+    id == "tissue_area"
+        || [
+            "area_fraction_",
+            "positive_area_",
+            "vessel_",
+            "vessels_covered_",
+            "ring_coverage_",
+        ]
+        .iter()
+        .any(|p| id.starts_with(p))
 }
 
 /// `plan_image_comparison`.
@@ -432,6 +456,124 @@ pub struct ComparisonPlan {
     pub defaults: ComparisonDefaults,
     pub r_packages: Vec<String>,
     pub mixed_model_packages: Vec<String>,
+    /// Each named region: the groups with it, and their samples (question
+    /// 541).
+    pub region_groups: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+}
+
+/// Two named regions compared within the samples that have both.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegionPair {
+    pub a: String,
+    pub b: String,
+    pub samples: usize,
+}
+
+/// What Compare groups can do with the regions (question 541).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RegionOptions {
+    /// Each pair of named regions some samples share.
+    pub pairs: Vec<RegionPair>,
+    /// Regions every group has: the groups compared inside them too.
+    pub within: Vec<String>,
+    /// Groups with no region at all: they stay on the whole tissue.
+    pub without: Vec<String>,
+}
+
+/// The groups of the samples kept, by Your samples' group column.
+pub fn group_names(imaging: &sandhill_proto::GuidedImaging) -> Vec<String> {
+    let s = &imaging.samples;
+    let mut names: Vec<String> = s
+        .group_factor
+        .as_ref()
+        .map(|g| {
+            s.rows
+                .iter()
+                .filter(|r| r.keep)
+                .filter_map(|r| r.factors.get(g).cloned())
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The regions' pairs and the regions every group has, in the order the
+/// regions were named.
+pub fn region_options(
+    order: &[String],
+    groups: &[String],
+    region_groups: &BTreeMap<String, BTreeMap<String, Vec<String>>>,
+) -> RegionOptions {
+    let mut names: Vec<&String> = order
+        .iter()
+        .filter(|n| region_groups.contains_key(*n))
+        .collect();
+    names.dedup();
+    for n in region_groups.keys() {
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    let samples = |r: &str| -> std::collections::BTreeSet<&String> {
+        region_groups
+            .get(r)
+            .map(|g| g.values().flatten().collect())
+            .unwrap_or_default()
+    };
+    let mut out = RegionOptions::default();
+    for (i, a) in names.iter().enumerate() {
+        for b in &names[i + 1..] {
+            let both = samples(a).intersection(&samples(b)).count();
+            if both > 0 {
+                out.pairs.push(RegionPair {
+                    a: (*a).clone(),
+                    b: (*b).clone(),
+                    samples: both,
+                });
+            }
+        }
+        if groups.len() >= 2
+            && groups
+                .iter()
+                .all(|g| region_groups[*a].get(g).is_some_and(|s| !s.is_empty()))
+        {
+            out.within.push((*a).clone());
+        }
+    }
+    if !names.is_empty() {
+        out.without = groups
+            .iter()
+            .filter(|g| !region_groups.values().any(|by| by.contains_key(*g)))
+            .cloned()
+            .collect();
+    }
+    out
+}
+
+/// The region pairs and regions a comparison sends: those ticked, or
+/// every pair when none were chosen yet, kept to what is offered.
+pub fn region_choice(
+    options: &RegionOptions,
+    pairs: Option<&[[String; 2]]>,
+    within: &[String],
+) -> (Vec<[String; 2]>, Vec<String>) {
+    let offered = |p: &[String; 2]| options.pairs.iter().any(|o| o.a == p[0] && o.b == p[1]);
+    let pairs = match pairs {
+        Some(p) => p.iter().filter(|p| offered(p)).cloned().collect(),
+        None => options
+            .pairs
+            .iter()
+            .map(|o| [o.a.clone(), o.b.clone()])
+            .collect(),
+    };
+    let within = within
+        .iter()
+        .filter(|r| options.within.contains(r))
+        .cloned()
+        .collect();
+    (pairs, within)
 }
 
 /// The plan's defaults: Holm's adjustment, and what a sample needs before
@@ -468,6 +610,20 @@ pub struct TestRow {
     /// (question 510).
     pub measure: String,
     pub bleed_through: Vec<Bleed>,
+    /// The measure a region's test came from, and the gain or exposure
+    /// caution it carries (questions 541 and 548); empty when none.
+    pub source_measure: Option<String>,
+    pub acquisition_warning: Option<String>,
+}
+
+impl TestRow {
+    /// The gain or exposure caution, if any.
+    pub fn caution(&self) -> Option<&str> {
+        self.acquisition_warning
+            .as_deref()
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+    }
 }
 
 /// Compare groups' facts.

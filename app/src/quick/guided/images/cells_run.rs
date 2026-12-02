@@ -841,6 +841,10 @@ impl Workbench {
                         c.adjustment = last.adjustment;
                         c.min_fields = last.min_fields;
                         c.min_cells = last.min_cells;
+                        if !last.region_pairs.is_empty() || !last.within_regions.is_empty() {
+                            c.region_pairs = Some(last.region_pairs.clone());
+                            c.within_regions = last.within_regions.clone();
+                        }
                         c.compare_read = true;
                     } else if let Ok(plan) = &read {
                         c.adjustment = plan.defaults.adjustment;
@@ -885,6 +889,49 @@ impl Workbench {
                 c.test_anyway.push(id.clone());
             }
             c.anyway_asked = None;
+        });
+    }
+
+    /// What Compare groups can do with the named regions (question 541).
+    pub fn images_region_options(&self) -> facts::RegionOptions {
+        let Some(analysis) = self.guided_analysis() else {
+            return facts::RegionOptions::default();
+        };
+        let order: Vec<String> = super::area_facts::regions(&analysis)
+            .into_iter()
+            .filter(|r| !r.exclude)
+            .map(|r| r.name)
+            .collect();
+        self.guide.images.with_untracked(|g| {
+            let (Some(imaging), Some(Ok(plan))) = (g.imaging.as_ref(), g.cells.plan.as_ref())
+            else {
+                return facts::RegionOptions::default();
+            };
+            facts::region_options(&order, &facts::group_names(imaging), &plan.region_groups)
+        })
+    }
+
+    /// Two regions compared within the same samples, ticked or not.
+    pub fn images_region_pair(&self, pair: [String; 2], on: bool) {
+        let options = self.images_region_options();
+        self.cells_update(|c| {
+            let (mut pairs, _) =
+                facts::region_choice(&options, c.region_pairs.as_deref(), &c.within_regions);
+            pairs.retain(|p| *p != pair);
+            if on {
+                pairs.push(pair);
+            }
+            c.region_pairs = Some(pairs);
+        });
+    }
+
+    /// The groups compared inside a region every group has, or not.
+    pub fn images_within_region(&self, region: String, on: bool) {
+        self.cells_update(|c| {
+            c.within_regions.retain(|r| *r != region);
+            if on {
+                c.within_regions.push(region);
+            }
         });
     }
 
@@ -943,7 +990,13 @@ impl Workbench {
             return;
         };
         self.images_compare_floors();
+        let options = self.images_region_options();
         let (comparison, allow) = self.guide.images.with_untracked(|g| {
+            let (region_pairs, within_regions) = facts::region_choice(
+                &options,
+                g.cells.region_pairs.as_deref(),
+                &g.cells.within_regions,
+            );
             let pair_factor = g
                 .imaging
                 .as_ref()
@@ -957,6 +1010,8 @@ impl Workbench {
                     adjustment: g.cells.adjustment,
                     min_fields: g.cells.min_fields,
                     min_cells: g.cells.min_cells,
+                    region_pairs,
+                    within_regions,
                     ..ImageComparison::default()
                 },
                 g.allow_node,

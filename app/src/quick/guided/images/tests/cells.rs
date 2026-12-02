@@ -861,7 +861,7 @@ fn change_sets_the_adjustment_and_says_so() {
         "Holm",
         "None",
         "Pool the fields",
-        "No adjustment across the 1 measure ticked. The rank tests and every field with the sample as a group are in Change….",
+        "No adjustment across the 1 measure ticked. Every measure is also in the tables, ticked or not. The rank tests and every field with the sample as a group are in Change….",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }

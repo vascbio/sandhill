@@ -52,14 +52,53 @@ const MAKES: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-/// Ready: the lines are saved, or no marker is measured.
-fn ready(page: &Page) -> bool {
+/// What must be saved first, if anything: Positive cells' lines (unless
+/// the cell steps are skipped or no marker is counted), and Positive
+/// areas' lines when areas or vessels are measured.
+fn waiting(page: &Page) -> Option<&'static str> {
     let done = |id| crate::quick::guided::finished(page.status(id));
-    done(GuidedStepId::PositiveCells)
+    let cells = super::super::skipped(page.analysis, GuidedStepId::PositiveCells).is_some()
+        || done(GuidedStepId::PositiveCells)
         || (done(GuidedStepId::CheckCells)
             && facts::channels(page.analysis)
                 .positive_cells
-                .is_some_and(|m| m.is_empty()))
+                .is_some_and(|m| m.is_empty()));
+    if !cells {
+        return Some("Save the lines in Positive cells first: the shares come from them.");
+    }
+    let areas =
+        super::super::area_facts::area_markers(page.analysis).is_some_and(|m| !m.is_empty());
+    (areas && !done(GuidedStepId::PositiveAreas))
+        .then_some("Save the lines in Positive areas first: the areas and vessels come from them.")
+}
+
+/// The regions' choices, from the plan (question 541).
+fn region_options(page: &Page, plan: &ComparisonPlan) -> facts::RegionOptions {
+    let order: Vec<String> = super::super::area_facts::regions(page.analysis)
+        .into_iter()
+        .filter(|r| !r.exclude)
+        .map(|r| r.name)
+        .collect();
+    facts::region_options(
+        &order,
+        &facts::group_names(page.imaging),
+        &plan.region_groups,
+    )
+}
+
+/// "CD31’s detector gain followed the groups", from the caution's
+/// sentences (question 548).
+pub fn caution_short(w: &str) -> String {
+    let parts: Vec<&str> = w
+        .split(". ")
+        .map(|s| s.trim().trim_end_matches('.'))
+        .filter(|s| s.contains("followed the groups"))
+        .collect();
+    if parts.is_empty() {
+        w.trim().trim_end_matches('.').to_string()
+    } else {
+        parts.join("; ")
+    }
 }
 
 /// The samples kept, and the groups they make.
@@ -138,10 +177,8 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
     if let Some(error) = &page.g.error {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
-    if !ready(page) {
-        return body.child(prose(PROSE)).child(muted(
-            "Save the lines in Positive cells first: the shares come from them.",
-        ));
+    if let Some(first) = waiting(page) {
+        return body.child(prose(PROSE)).child(muted(first));
     }
     if page.g.running(Work::Compare) {
         let progress = page
@@ -170,6 +207,26 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
             .max_w(px(WIDE))
             .test_id("compare-sentence"),
     );
+    if let Some(Ok(plan)) = &c.plan {
+        let options = region_options(page, plan);
+        let (pairs, _) =
+            facts::region_choice(&options, c.region_pairs.as_deref(), &c.within_regions);
+        let samples = options
+            .pairs
+            .iter()
+            .filter(|o| pairs.iter().any(|p| p[0] == o.a && p[1] == o.b))
+            .map(|o| o.samples)
+            .max();
+        if let Some(n) = samples {
+            body = body.child(
+                t(format!(
+                    "Regions are compared within the {}, paired by sample.",
+                    words::n(n, "sample that has them", "samples that have them")
+                ))
+                .max_w(px(WIDE)),
+            );
+        }
+    }
     if c.compare_change {
         body = body.child(change(page, a));
     }
@@ -183,7 +240,7 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
         Some(Ok(plan)) => body
             .child(measures(page, a, plan))
             .child(muted(format!(
-                "{} across the {} ticked. The rank tests and every field with the sample as a group are in Change….",
+                "{} across the {} ticked. Every measure is also in the tables, ticked or not. The rank tests and every field with the sample as a group are in Change….",
                 match c.adjustment {
                     ImageMeasureAdjustment::Holm => "Holm’s adjustment",
                     ImageMeasureAdjustment::None => "No adjustment",
@@ -199,63 +256,184 @@ pub fn compare_body(page: &Page, a: &Actions) -> View {
 }
 
 /// The measures, ticked or not; a brightness measure asks first
-/// (question 516).
+/// (question 516). With areas measured they are grouped as Cells and
+/// Areas and vessels, then the Regions (questions 541 and 548).
 fn measures(page: &Page, a: &Actions, plan: &ComparisonPlan) -> View {
-    let p = gp();
     let c = &page.g.cells;
-    let ticked = c.measures.clone().unwrap_or_default();
     let mut list = column()
         .gap(px(look::GAP_4))
         .max_w(px(WIDE + 120.0))
         .test_id("compare-measures");
-    list = list.child(t("Measures").font_weight(FontWeight::MEDIUM));
-    for m in &plan.measures {
-        let on = ticked.contains(&m.id);
-        let anyway = c.test_anyway.contains(&m.id);
-        if c.anyway_asked.as_deref() == Some(m.id.as_str()) {
-            list = list.child(anyway_row(a, m));
+    let areas = plan.measures.iter().any(MeasureOption::is_area);
+    let head = |s: &str| t(s.to_string()).font_weight(FontWeight::MEDIUM);
+    if !areas {
+        list = list.child(head("Measures"));
+    }
+    for (section, of_areas) in [("Cells", false), ("Areas and vessels", true)] {
+        let rows: Vec<&MeasureOption> = plan
+            .measures
+            .iter()
+            .filter(|m| m.is_area() == of_areas)
+            .collect();
+        if rows.is_empty() {
             continue;
         }
-        let id = m.id.clone();
-        let needs = m.requires_confirmation && !anyway;
+        if areas {
+            list = list.child(head(section));
+        }
+        for m in rows {
+            list = list.child(if c.anyway_asked.as_deref() == Some(m.id.as_str()) {
+                anyway_row(a, m)
+            } else {
+                measure_row(page, a, m)
+            });
+        }
+    }
+    let options = region_options(page, plan);
+    if !options.pairs.is_empty() || !options.within.is_empty() {
+        list = list
+            .child(head("Regions"))
+            .child(regions(page, a, &options));
+    }
+    list
+}
+
+/// One measure's row: its tick, name, and why it is unticked or what its
+/// result carries.
+fn measure_row(page: &Page, a: &Actions, m: &MeasureOption) -> View {
+    let p = gp();
+    let c = &page.g.cells;
+    let on = c.measures.as_ref().is_some_and(|t| t.contains(&m.id));
+    let anyway = c.test_anyway.contains(&m.id);
+    let id = m.id.clone();
+    let needs = m.requires_confirmation && !anyway;
+    let set = a
+        .cells
+        .with(move |wb, on: bool| wb.images_tick_measure(id.clone(), on, false));
+    let ask_id = m.id.clone();
+    let ask = a.cells.act(move |wb| {
+        let id = ask_id.clone();
+        wb.guide.images.update(|g| g.cells.anyway_asked = Some(id));
+    });
+    let caution = m
+        .acquisition_warning
+        .as_deref()
+        .filter(|w| !w.trim().is_empty());
+    let note = match (&m.reason, on, anyway, caution) {
+        (Some(r), true, true, _) => format!("Tested anyway: its result carries “{r}”."),
+        (Some(r), _, _, _) if m.requires_confirmation => format!("Not ticked: {r}"),
+        (Some(r), _, _, _) => r.clone(),
+        (None, _, _, Some(w)) => format!("{}: the result carries the warning.", caution_short(w)),
+        (None, _, _, None) => String::new(),
+    };
+    let warn = m.requires_confirmation || caution.is_some();
+    let mut r = view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_8))
+        .child(tick(Some(on), !needs || on, &m.label, move |v| set(v)))
+        .child(
+            t(m.label.clone())
+                .w(px(240.0))
+                .flex_none()
+                .text_color(if on { p.text } else { p.muted }),
+        )
+        .child(
+            line(note, if warn { p.warn } else { p.muted })
+                .flex_1()
+                .min_w(px(0.0)),
+        );
+    if needs && !on {
+        r = r.child(
+            small_button("Test Anyway…", Kind::Plain, true, move || ask())
+                .test_id(&format!("compare-anyway-{}", m.id)),
+        );
+    }
+    r
+}
+
+/// The Regions: two named regions within the same samples, the groups on
+/// the whole tissue as before, and inside a region every group has
+/// (question 541, drawn as `r-compare`).
+fn regions(page: &Page, a: &Actions, options: &facts::RegionOptions) -> View {
+    let p = gp();
+    let c = &page.g.cells;
+    let (pairs, within) =
+        facts::region_choice(options, c.region_pairs.as_deref(), &c.within_regions);
+    let groups = facts::group_names(page.imaging);
+    let groups_words = match groups.as_slice() {
+        [a, b] => format!("{b} against {a}"),
+        [] | [_] => "The groups".to_string(),
+        _ => format!("The {} groups", groups.len()),
+    };
+    let row_of =
+        |on: Option<bool>, usable: bool, label: String, note: String, set: Box<dyn Fn(bool)>| {
+            view()
+                .flex_row()
+                .items_start()
+                .gap(px(look::GAP_8))
+                .child(tick(on, usable, &label, set))
+                .child(
+                    t(label.clone())
+                        .w(px(240.0))
+                        .flex_none()
+                        .text_color(if on == Some(true) { p.text } else { p.muted }),
+                )
+                .child(line(note, p.muted).flex_1().min_w(px(0.0)))
+        };
+    let mut list = column().gap(px(look::GAP_4)).test_id("compare-regions");
+    for o in &options.pairs {
+        let pair = [o.a.clone(), o.b.clone()];
+        let on = pairs.contains(&pair);
         let set = a
             .cells
-            .with(move |wb, on: bool| wb.images_tick_measure(id.clone(), on, false));
-        let ask_id = m.id.clone();
-        let ask = a.cells.act(move |wb| {
-            let id = ask_id.clone();
-            wb.guide.images.update(|g| g.cells.anyway_asked = Some(id));
-        });
-        let note = match (&m.reason, on, anyway) {
-            (Some(r), true, true) => format!("Tested anyway: its result carries “{r}”."),
-            (Some(r), _, _) if m.requires_confirmation => format!("Not ticked: {r}"),
-            (Some(r), _, _) => r.clone(),
-            (None, _, _) => String::new(),
-        };
-        let warn = m.requires_confirmation;
-        let mut r = view()
-            .flex_row()
-            .items_start()
-            .gap(px(look::GAP_8))
-            .child(tick(Some(on), !needs || on, &m.label, move |v| set(v)))
-            .child(
-                t(m.label.clone())
-                    .w(px(240.0))
-                    .flex_none()
-                    .text_color(if on { p.text } else { p.muted }),
-            )
-            .child(
-                line(note, if warn { p.warn } else { p.muted })
-                    .flex_1()
-                    .min_w(px(0.0)),
-            );
-        if needs && !on {
-            r = r.child(
-                small_button("Test Anyway…", Kind::Plain, true, move || ask())
-                    .test_id(&format!("compare-anyway-{}", m.id)),
-            );
+            .with(move |wb, on: bool| wb.images_region_pair(pair.clone(), on));
+        list = list.child(row_of(
+            Some(on),
+            true,
+            format!("{} region against {}", o.a, o.b),
+            format!(
+                "The ticked measures, within the {}, each sample its own pair.",
+                words::n(o.samples, "sample that has both", "samples that have both")
+            ),
+            Box::new(move |v| set(v)),
+        ));
+    }
+    if groups.len() >= 2 {
+        list = list.child(row_of(
+            Some(true),
+            false,
+            format!("{groups_words}, whole tissue"),
+            "As before.".into(),
+            Box::new(|_| {}),
+        ));
+        for r in &options.within {
+            let on = within.contains(r);
+            let region = r.clone();
+            let set = a
+                .cells
+                .with(move |wb, on: bool| wb.images_within_region(region.clone(), on));
+            list = list.child(row_of(
+                Some(on),
+                true,
+                format!("{groups_words}, within {r}"),
+                "Offered because every group has this region.".into(),
+                Box::new(move |v| set(v)),
+            ));
         }
-        list = list.child(r);
+        if !options.without.is_empty() {
+            list = list.child(muted(format!(
+                "{} samples have no regions: {} stays on the whole tissue.",
+                words::and_list(
+                    &options
+                        .without
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                ),
+                groups_words
+            )));
+        }
     }
     list
 }
@@ -467,6 +645,10 @@ fn results(
                         .child(bold(format!("{}:", test.label)).flex_none())
                         .child(t(sentence(test)).flex_1().min_w(px(0.0))),
                 )
+                .children(test.caution().map(|w| {
+                    mark_line(Mark::Warn, format!("{}.", caution_short(w)), true)
+                        .test_id("compare-caution")
+                }))
                 .children(test.bleed_through.iter().map(|b| {
                     mark_line(
                         Mark::Warn,
@@ -524,6 +706,11 @@ fn results(
 /// is already in bold before it.
 pub fn sentence(test: &TestRow) -> String {
     let s = test.sentence.trim();
+    // The caution the daemon appends is shown on its own line.
+    let s = test
+        .caution()
+        .and_then(|w| s.strip_suffix(w))
+        .map_or(s, str::trim_end);
     s.strip_prefix(&format!("{}:", test.label))
         .map(str::trim_start)
         .unwrap_or(s)
@@ -591,10 +778,10 @@ pub fn compare_footer(page: &Page, a: &Actions) -> View {
         )
         .test_id("compare-change-open")
     };
-    if !ready(page) {
+    if let Some(first) = waiting(page) {
         return bar(
             Mark::Warn,
-            "Save the lines in Positive cells first.".into(),
+            first.split(":").next().unwrap_or(first).to_string() + ".",
             vec![
                 small_button("Compare Groups", Kind::Primary, false, || {}).test_id("compare-run"),
             ],
@@ -669,4 +856,81 @@ pub fn compare_rail(page: &Page) -> Option<String> {
         Some(_) => format!("{}: no clear difference", first.label),
         None => first.label.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::super::super::facts::{RegionPair, region_choice, region_options};
+    use super::*;
+
+    fn groups(rows: &[(&str, &str, &[&str])]) -> BTreeMap<String, BTreeMap<String, Vec<String>>> {
+        let mut out: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+        for (region, group, samples) in rows {
+            out.entry(region.to_string()).or_default().insert(
+                group.to_string(),
+                samples.iter().map(|s| s.to_string()).collect(),
+            );
+        }
+        out
+    }
+
+    #[test]
+    fn regions_pair_within_samples_and_groups_only_where_all_have_them() {
+        // Only tumour samples have Tumour and Stroma: one pair, no
+        // within-region comparison, Normal stays on the whole tissue.
+        let by = groups(&[
+            ("Tumour", "Tumour", &["P01_T", "P02_T", "P03_T"]),
+            ("Stroma", "Tumour", &["P01_T", "P02_T", "P03_T"]),
+        ]);
+        let order = ["Tumour".to_string(), "Stroma".to_string()];
+        let names = ["Normal".to_string(), "Tumour".to_string()];
+        let o = region_options(&order, &names, &by);
+        assert_eq!(
+            o.pairs,
+            vec![RegionPair {
+                a: "Tumour".into(),
+                b: "Stroma".into(),
+                samples: 3
+            }]
+        );
+        assert!(o.within.is_empty());
+        assert_eq!(o.without, vec!["Normal".to_string()]);
+        // Every pair is ticked until one is chosen.
+        let (pairs, _) = region_choice(&o, None, &[]);
+        assert_eq!(pairs, vec![["Tumour".to_string(), "Stroma".to_string()]]);
+        let (pairs, _) = region_choice(&o, Some(&[]), &[]);
+        assert!(pairs.is_empty());
+
+        // Stroma in both groups: offered inside Stroma, unticked at first.
+        let by = groups(&[
+            ("Stroma", "Tumour", &["P01_T"]),
+            ("Stroma", "Normal", &["P01_N"]),
+        ]);
+        let o = region_options(&["Stroma".to_string()], &names, &by);
+        assert!(o.pairs.is_empty());
+        assert_eq!(o.within, vec!["Stroma".to_string()]);
+        let (_, within) = region_choice(&o, None, &[]);
+        assert!(within.is_empty());
+        let (_, within) = region_choice(&o, None, &["Stroma".to_string(), "Gone".to_string()]);
+        assert_eq!(within, vec!["Stroma".to_string()]);
+    }
+
+    #[test]
+    fn the_gain_caution_reads_short() {
+        assert_eq!(
+            caution_short(
+                "CD31’s detector gain followed the groups. A shared threshold can give different results because of acquisition."
+            ),
+            "CD31’s detector gain followed the groups"
+        );
+        let row = TestRow {
+            label: "CD31+ area".into(),
+            sentence: "CD31+ area: 7.0% against 3.9%. CD31’s detector gain followed the groups. A shared threshold can give different results because of acquisition.".into(),
+            acquisition_warning: Some("CD31’s detector gain followed the groups. A shared threshold can give different results because of acquisition.".into()),
+            ..TestRow::default()
+        };
+        assert_eq!(sentence(&row), "7.0% against 3.9%.");
+    }
 }
