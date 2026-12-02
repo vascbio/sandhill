@@ -967,3 +967,37 @@ fn two_samples_in_each_group_is_ticked_only_when_counted() {
     assert!(short.is_empty());
     assert_eq!(ok[0], "At least 2 samples in each group.");
 }
+
+#[test]
+fn the_bleed_through_card_draws_the_controls_pixels() {
+    let mut i = imaging();
+    i.quality = Some(quality());
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut().take(3) {
+        s.status = GuidedStatus::Done;
+    }
+    let texts = draw_with(i, a, GuidedStepId::ImageQuality, |g| {
+        g.areas.card = Some(super::areas::Correction::Bleed);
+        g.areas.bleed_scatter = Some(super::area_facts::BleedScatter {
+            channels: vec![1, 2],
+            markers: vec!["CD31".into(), "aSMA".into()],
+            fraction: Some(0.072),
+            field: None,
+            pixels: (0..400)
+                .map(|k| {
+                    let v = f64::from(k) * 10.0;
+                    [v, v * 0.072]
+                })
+                .collect(),
+        });
+    });
+    for want in [
+        "7.2% of CD31’s light",
+        "CD31 channel",
+        "aSMA channel",
+        "4,000",
+        "Each pixel of the control’s tissue, its CD31 channel against its aSMA channel. The dashed line’s slope is the share of CD31’s light that reaches aSMA’s channel.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}

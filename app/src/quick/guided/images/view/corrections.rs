@@ -877,6 +877,39 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
             "Every dye pair is under the 5% mark: nothing needs correcting.",
         ));
     }
+    if let Some(sc) = page
+        .g
+        .areas
+        .bleed_scatter
+        .as_ref()
+        .filter(|s| !s.pixels.is_empty())
+    {
+        let from = sc.markers.first().cloned().unwrap_or_default();
+        let into = sc.markers.get(1).cloned().unwrap_or_default();
+        let mut pictures = row().items_start().gap(px(look::GAP_12));
+        pictures = pictures.child(bleed_scatter_view(sc));
+        if let (Some(field), Some(channel)) = (sc.field.clone(), sc.channels.get(1)) {
+            pictures = pictures.child(
+                column()
+                    .gap(px(look::GAP_2))
+                    .flex_none()
+                    .child(a.cells.channel_picture(field.clone(), 160.0, *channel))
+                    .child(
+                        line(
+                            format!(
+                                "{} · {into}’s channel",
+                                words::field_place(page.imaging, &field)
+                            ),
+                            p.muted,
+                        )
+                        .max_w(px(160.0)),
+                    ),
+            );
+        }
+        v = v.child(pictures).child(muted(format!(
+            "Each pixel of the control’s tissue, its {from} channel against its {into} channel. The dashed line’s slope is the share of {from}’s light that reaches {into}’s channel."
+        )));
+    }
     v = v.child(muted(
         "Correct Bleed-Through takes each measured share out of the channel it reaches, in every field, before anything is measured. A share under 5% is left alone. Without single-stained controls, Check the cells still compares the cells, as before.",
     ));
@@ -1095,4 +1128,162 @@ mod tests {
         assert_eq!(source(&tumour[1..]), "QuPath: Tumour");
         assert_eq!(source(&stroma), "The rest of the tissue");
     }
+}
+
+// ---- The bleed-through scatter ---------------------------------------------------
+
+/// A round step for an axis reaching `top` in about four steps.
+fn round_step(top: f64) -> f64 {
+    if top <= 0.0 || !top.is_finite() {
+        return 1.0;
+    }
+    let raw = top / 4.0;
+    let ten = 10_f64.powf(raw.log10().floor());
+    [1.0, 2.0, 2.5, 5.0, 10.0]
+        .into_iter()
+        .map(|k| k * ten)
+        .find(|s| *s >= raw)
+        .unwrap_or(10.0 * ten)
+}
+
+/// A colour as SVG wants it in the appearance now: "#rrggbb" and its
+/// opacity.
+fn svg_colour(c: AdaptiveColor) -> (String, f32) {
+    let c = if nsh_core::element::dark() {
+        c.dark
+    } else {
+        c.light
+    };
+    let rgb = c.to_rgb();
+    (
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            (rgb.r * 255.0).round() as u8,
+            (rgb.g * 255.0).round() as u8,
+            (rgb.b * 255.0).round() as u8
+        ),
+        c.a,
+    )
+}
+
+/// The control's tissue pixels, its stained channel against the channel
+/// its dye reaches, with the share as a dashed line through zero (as
+/// drawn: `bleedPx`). The words are views; the SVG draws only marks.
+pub fn bleed_scatter_view(s: &area_facts::BleedScatter) -> View {
+    const W: f32 = 300.0;
+    const H: f32 = 230.0;
+    let (x0, x1, y0, y1) = (44.0_f32, W - 18.0, 26.0_f32, H - 32.0);
+    let p = gp();
+    let from = s.markers.first().cloned().unwrap_or_default();
+    let into = s.markers.get(1).cloned().unwrap_or_default();
+    let top = |i: usize| {
+        s.pixels
+            .iter()
+            .map(|px| px[i])
+            .filter(|v| v.is_finite())
+            .fold(0.0_f64, f64::max)
+    };
+    let (sx, sy) = (round_step(top(0)), round_step(top(1)));
+    let (mx, my) = (
+        (top(0) / sx).ceil().max(1.0) * sx,
+        (top(1) / sy).ceil().max(1.0) * sy,
+    );
+    let x_of = move |v: f64| x0 + (v / mx).clamp(0.0, 1.0) as f32 * (x1 - x0);
+    let y_of = move |v: f64| y1 - (v / my).clamp(0.0, 1.0) as f32 * (y1 - y0);
+    // At most 2,000 dots, spread evenly over the sample.
+    let every = (s.pixels.len() / 2000).max(1);
+    let dots: Vec<(f32, f32)> = s
+        .pixels
+        .iter()
+        .step_by(every)
+        .filter(|px| px[0].is_finite() && px[1].is_finite())
+        .map(|px| (x_of(px[0]), y_of(px[1].max(0.0))))
+        .collect();
+    let fraction = s.fraction.unwrap_or(0.0).max(0.0);
+    // The dashed line from zero, to the right edge or the top.
+    let end = if fraction * mx > my {
+        my / fraction.max(1e-9)
+    } else {
+        mx
+    };
+    let line_end = (x_of(end), y_of(fraction * end));
+    let (muted, text_c) = (p.muted, p.text);
+    let line_c = p.line;
+    let markup = move || {
+        let (dot, dot_a) = svg_colour(muted);
+        let (ink, ink_a) = svg_colour(text_c);
+        let (axis, axis_a) = svg_colour(line_c);
+        let mut m = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">"#
+        );
+        for (x, y) in &dots {
+            m.push_str(&format!(
+                r#"<circle cx="{x:.1}" cy="{y:.1}" r="1.3" fill="{dot}" fill-opacity="{:.2}"/>"#,
+                dot_a * 0.55
+            ));
+        }
+        m.push_str(&format!(
+            r#"<line x1="{x0}" y1="{y1}" x2="{x1}" y2="{y1}" stroke="{axis}" stroke-opacity="{axis_a}"/>"#
+        ));
+        m.push_str(&format!(
+            r#"<line x1="{:.1}" y1="{:.1}" x2="{:.1}" y2="{:.1}" stroke="{ink}" stroke-opacity="{ink_a}" stroke-width="1.4" stroke-dasharray="5 3"/>"#,
+            x_of(0.0),
+            y_of(0.0),
+            line_end.0,
+            line_end.1
+        ));
+        m.push_str("</svg>");
+        nsh_core::element::ImageSrc::svg_markup(&m)
+    };
+    let small = |words: String| {
+        line(words, p.muted)
+            .text_size(move || px(look::small()))
+            .number_of_lines(1)
+    };
+    let at = |x: f32, y: f32, w: f32, child: Text| {
+        view()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(w))
+            .child(child)
+    };
+    let mut v = view()
+        .relative()
+        .w(px(W))
+        .h(px(H))
+        .flex_none()
+        .test_id("quality-bleed-scatter")
+        .child(nsh_core::element::svg(markup).w(px(W)).h(px(H)));
+    for k in 0..=((mx / sx).round() as i64) {
+        let value = k as f64 * sx;
+        v = v.child(at(
+            x_of(value) - 30.0,
+            y1 + 3.0,
+            60.0,
+            small(count(value.round() as usize)).w_full().text_center(),
+        ));
+    }
+    for k in 0..=((my / sy).round() as i64) {
+        let value = k as f64 * sy;
+        v = v.child(at(
+            0.0,
+            y_of(value) - 8.0,
+            x0 - 6.0,
+            small(count(value.round() as usize)).w_full().text_right(),
+        ));
+    }
+    v.child(at(
+        x0,
+        y1 + 17.0,
+        x1 - x0,
+        small(format!("{from} channel")).w_full().text_center(),
+    ))
+    .child(at(0.0, 2.0, W, small(format!("{into} channel"))))
+    .child(at(
+        x0 + 8.0,
+        y0,
+        x1 - x0 - 8.0,
+        t(format!("{} of {from}’s light", pct(fraction))).font_weight(FontWeight::SEMIBOLD),
+    ))
 }

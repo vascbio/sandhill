@@ -235,6 +235,8 @@ pub struct AreasGuide {
     pub stains: BTreeMap<String, u32>,
     /// Undo the Correction, asked in its row.
     pub undo_ask: Option<Correction>,
+    /// The control's pixels for the bleed-through card's scatter, once read.
+    pub bleed_scatter: Option<super::area_facts::BleedScatter>,
 
     // ---- Positive areas ----
     /// The lines read by `plan_image_areas` (blinded while hidden).
@@ -285,6 +287,7 @@ impl Default for AreasGuide {
             change: false,
             tables: None,
             show_tissue: false,
+            bleed_scatter: None,
             progress: None,
             qupath_in: None,
             qupath_out: None,

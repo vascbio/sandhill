@@ -161,6 +161,22 @@ pub struct CalibrationPair {
     pub suggest_correction: bool,
 }
 
+/// A single-stained control's tissue pixels for one dye pair: each its
+/// stained channel against the channel its dye reaches, for the
+/// bleed-through card's scatter.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BleedScatter {
+    /// From, into.
+    pub channels: Vec<u32>,
+    pub markers: Vec<String>,
+    pub fraction: Option<f64>,
+    /// The control field the pixels are from.
+    pub field: Option<String>,
+    /// [from, into] brightness, a sample of the tissue's pixels.
+    pub pixels: Vec<[f64; 2]>,
+}
+
 impl CalibrationPair {
     /// Correcting this direction is suggested.
     pub fn suggested(&self) -> bool {

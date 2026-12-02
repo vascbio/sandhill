@@ -279,6 +279,24 @@ impl Do {
         )
     }
 
+    /// `field`'s `channel` alone, in grey (a black square in drawings
+    /// without a window).
+    pub fn channel_picture(&self, field: String, width: f32, channel: u32) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        crate::images::small::channel_view(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            None,
+            channel,
+        )
+    }
+
     /// Opens a project file in a tab.
     pub fn open_file(&self, file: String) -> Act {
         self.act(move |wb| wb.open_file(file.clone()))
