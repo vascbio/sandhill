@@ -245,13 +245,15 @@ pub const COMPACT_BELOW: f64 = 160.0;
 
 /// The scale bar (`v-tab`): a round length about a sixth of the picture's
 /// width on screen, white with a shadow, at the bottom left of the
-/// picture's part on screen; none without a pixel size.
+/// picture's part on screen; none without a pixel size. Without `label`
+/// the bar alone: the words beside the picture name its length.
 pub fn scale_bar(
     pixel_um: Option<f64>,
     (left, top, pw, ph): (f64, f64, f64, f64),
     zoom: f64,
     (cw, ch): (f64, f64),
     inset: f64,
+    label: bool,
 ) -> Option<View> {
     let um = pixel_um.filter(|u| *u > 0.0)?;
     let x0 = left.max(0.0);
@@ -262,8 +264,9 @@ pub fn scale_bar(
     }
     let length = mix::scale_length(shown_pts / zoom * um)?;
     let bar = (length / um * zoom) as f32;
-    // On a small patch (the check sheet's, 72 points) the label is the
-    // smallest text and the bar thinner, so they cover less of the cells.
+    // On a small picture (the check sheet's 72-point patches, the Report's
+    // pictures for the paper) the bar is thinner and any label the
+    // smallest text, so they cover less of the cells.
     let compact = cw < COMPACT_BELOW;
     let inset = if compact {
         inset.min(f64::from(look::GAP_4))
@@ -287,7 +290,7 @@ pub fn scale_bar(
                     .bg(white)
                     .shadow_sm(),
             )
-            .child(
+            .children(label.then(|| {
                 text(mix::micrometres(length))
                     .text_size(move || {
                         px(if compact {
@@ -298,8 +301,8 @@ pub fn scale_bar(
                     })
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(white)
-                    .text_shadow_sm(),
-            ),
+                    .text_shadow_sm()
+            })),
     )
 }
 

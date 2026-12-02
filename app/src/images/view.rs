@@ -251,6 +251,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
             g.zoom,
             (g.cw, g.ch),
             16.0,
+            true,
         )
     });
     let failed_doc = doc.clone();

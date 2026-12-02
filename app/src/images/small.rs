@@ -168,6 +168,9 @@ fn small_view_with(
             })
             .collect();
         let scale = paper.as_ref().is_none_or(|p| p.scale_bar);
+        // The check sheet's patches show the bar alone (their line names
+        // its length); a picture for the paper keeps its label.
+        let label = paper.is_some() || f64::from(width) >= paint::COMPACT_BELOW;
         let (left, top) = (-part[0] * zoom, -part[1] * zoom);
         let level = geometry::level_for(zoom, opened.coarse());
         let box_ = (f64::from(width), f64::from(h));
@@ -209,7 +212,14 @@ fn small_view_with(
                 .children(
                     scale
                         .then(|| {
-                            paint::scale_bar(f.pixel_x_um, (left, top, pw, ph), zoom, box_, 8.0)
+                            paint::scale_bar(
+                                f.pixel_x_um,
+                                (left, top, pw, ph),
+                                zoom,
+                                box_,
+                                8.0,
+                                label,
+                            )
                         })
                         .flatten(),
                 ),

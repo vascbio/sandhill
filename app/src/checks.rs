@@ -65,6 +65,9 @@
 //!   with `mod`, `shift`, `alt` or `ctrl`), posted as the system posts
 //!   one, so the keymap and the menus see it (the keyboard stays with the
 //!   app that has it);
+//! - `mouse-drag X1 Y1 X2 Y2`: the mouse pressed at (X1, Y1), moved to
+//!   (X2, Y2) in steps and let go, in points from the top left of the
+//!   project window's content, posted as the system posts them;
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
@@ -628,6 +631,30 @@ async fn run(dir: &std::path::Path, line: &str) {
                 }
             }
         }
+        "mouse-drag" => {
+            let v: Vec<f64> = arg
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            let [x1, y1, x2, y2] = v[..] else {
+                log(dir, "mouse-drag needs X1 Y1 X2 Y2");
+                return;
+            };
+            const STEPS: u32 = 8;
+            for i in 0..=STEPS + 1 {
+                let (kind, t) = match i {
+                    0 => (Mouse::Down, 0.0),
+                    i if i <= STEPS => (Mouse::Drag, f64::from(i) / f64::from(STEPS)),
+                    _ => (Mouse::Up, 1.0),
+                };
+                let (x, y) = (x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+                if let Ok(Err(err)) = run_on_main_thread(move || mouse(kind, x, y)).await {
+                    log(dir, &err);
+                    return;
+                }
+                timer(Duration::from_millis(30)).await;
+            }
+        }
         "size" => {
             let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
             let (w, h) = (wh.next().unwrap_or(1680.0), wh.next().unwrap_or(1000.0));
@@ -872,6 +899,50 @@ fn press(keys: &str) -> Result<(), String> {
         .ok_or("press: AppKit made no key event")?;
         app.postEvent_atStart(&event, false);
     }
+    Ok(())
+}
+
+/// A mouse event `mouse-drag` posts.
+#[derive(Clone, Copy)]
+enum Mouse {
+    Down,
+    Drag,
+    Up,
+}
+
+/// The left button's `kind` at (`x`, `y`), points from the top left of the
+/// project window's content, posted to the app as the system posts it.
+fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{
+        NSApplication, NSEvent, NSEventModifierFlags, NSEventType,
+    };
+    use nsh_platform_macos::objc2_foundation::{NSPoint, NSProcessInfo};
+    let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    let window = app
+        .mainWindow()
+        .or_else(|| app.windows().iter().find(|w| w.isVisible()))
+        .ok_or("No window is shown")?;
+    let height = window.contentView().map_or(0.0, |v| v.frame().size.height);
+    let kind = match kind {
+        Mouse::Down => NSEventType::LeftMouseDown,
+        Mouse::Drag => NSEventType::LeftMouseDragged,
+        Mouse::Up => NSEventType::LeftMouseUp,
+    };
+    let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        kind,
+        NSPoint::new(x, height - y),
+        NSEventModifierFlags::empty(),
+        NSProcessInfo::processInfo().systemUptime(),
+        window.windowNumber(),
+        None,
+        0,
+        1,
+        if kind == NSEventType::LeftMouseUp { 0.0 } else { 1.0 },
+    )
+    .ok_or("mouse-drag: AppKit made no mouse event")?;
+    app.postEvent_atStart(&event, false);
     Ok(())
 }
 

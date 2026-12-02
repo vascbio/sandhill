@@ -676,7 +676,10 @@ fn check_sheet(page: &Page, a: &Actions, check: &CheckFacts) -> View {
             row()
                 .child(bold("Check sheet"))
                 .child(line(
-                    "Patches 100 µm across from each sample, chosen at random. A click opens the field.",
+                    format!(
+                        "Patches 100 µm across from each sample, chosen at random; each bar is {}. A click opens the field.",
+                        crate::images::paint::scale_words(100.0).unwrap_or_else(|| "20 µm".into())
+                    ),
                     p.muted,
                 ))
                 .child(
