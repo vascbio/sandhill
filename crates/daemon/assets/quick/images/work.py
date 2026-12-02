@@ -49,6 +49,13 @@ def sample_plane(entry, c, z, budget=224):
         h, w = (height+scale-1)//scale, (width+scale-1)//scale
         raw = entry['coarse_read'](c, z, slice(0,h), slice(0,w), native[scale])
         return raw[::max(1,(h+budget-1)//budget), ::max(1,(w+budget-1)//budget)].copy()
+    if budget == 223 and max(width,height) > 4000:
+        # A scout at opening reads a small set of patches across the image.
+        # Exact quantitative measures later read every relevant window.
+        ys = np.linspace(0, max(0,height-32), min(7,(height+31)//32), dtype=int)
+        xs = np.linspace(0, max(0,width-32), min(7,(width+31)//32), dtype=int)
+        return np.block([[window(entry,c,z,slice(y,min(y+32,height)),slice(x,min(x+32,width)))
+                          for x in xs] for y in ys])
     sx = max(1, (width + budget - 1)//budget)
     sy = max(1, (height + budget - 1)//budget)
     out = np.empty(((height + sy-1)//sy, (width + sx-1)//sx))
@@ -115,17 +122,56 @@ def histogram(entry, c, projection):
     return [[int(value), int(levels[value])] for value in np.flatnonzero(levels)] if exact else None
 
 
+def display_scales(entry):
+    shape = entry['height'], entry['width']
+    if max(shape) <= 4000 or (entry.get('tiff_tiled') and entry.get('native_levels')):
+        return []
+    first = 2 if entry.get('tiff_tiled') else 1
+    return [2**i for i in range(first.bit_length()-1, (max(shape)-1).bit_length()+1)
+            if 2**i == first or (max(shape)+2**i//2-1)//(2**i//2) > 256]
+
+
+def display_request(params):
+    plane = params['plane']
+    with ExitStack() as stack:
+        entry = get_entries([plane], stack)[0]
+        scales = display_scales(entry)
+        if not scales:
+            return dict(needs_copy=False, requires_approval=False, estimate=None, actual=None,
+                        tiled=bool(entry.get('tiff_tiled')), native_levels=sorted(entry.get('native_levels', {})))
+        stem = Path(plane['display_stem'])
+        done = stem.with_suffix('.json')
+        actual = json.loads(done.read_text()) if done.is_file() and not done.is_symlink() else None
+        needs_approval = not bool(entry.get('tiff_tiled'))
+        pixel = window(entry, plane['channel'], 0, slice(0,1), slice(0,1))
+        size = sum(((entry['height']+s-1)//s)*((entry['width']+s-1)//s)*pixel.itemsize+128 for s in scales)
+        estimate = dict(bytes=size, seconds=max(1., entry['height']*entry['width']*entry['slices']*pixel.itemsize/80e6),
+                        scales=scales)
+        if params.get('prepare'):
+            if needs_approval and actual is None and not params.get('approved'):
+                raise ValueError('Review the pyramid size and time before preparing this channel.')
+            import fcntl
+            lock = stem.with_suffix('.lock')
+            fd = os.open(lock, os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                actual = display_pyramid(entry, plane['channel'], stem)
+            finally:
+                os.close(fd)
+        return dict(needs_copy=actual is None, requires_approval=needs_approval and actual is None,
+                    estimate=estimate, actual=actual, tiled=not needs_approval, native_levels=[])
+
+
 def display_pyramid(entry, c, stem):
     shape = entry['height'], entry['width']
     if max(shape) <= 4000 or not stem:
         return None
     path = Path(stem)
     metadata = path.with_suffix('.json')
-    first = 2 if entry.get('tiff_tiled') else 1
-    if entry.get('tiff_tiled') and entry.get('native_levels'):
+    scales = display_scales(entry)
+    if not scales:
         return None
-    scales = [2**i for i in range(first.bit_length()-1, (max(shape)-1).bit_length()+1)]
-    scales = [s for s in scales if s == first or (max(shape)+s//2-1)//(s//2) > 256]
+    first = scales[0]
     def output(scale):
         return path.with_suffix('.npy') if scale == 1 else path.with_name(path.name + f'-s{scale}.npy')
     cached = [output(s) for s in scales]
@@ -171,16 +217,9 @@ def summarise(entry, display_stem, index):
     highlights = []
     for c in range(len(entry["channels"])):
         stem = f"{display_stem}-{index}-{c}" if display_stem else None
-        pyramid = display_pyramid(entry, c, stem)
+        pyramid = None
         large = max(entry['width'], entry['height']) > 4000
-        if large and entry['slices'] == 1 and pyramid:
-            factor = pyramid['scales'][0]
-            cache = stem + ('.npy' if factor == 1 else f'-s{factor}.npy')
-            raw = np.load(cache, mmap_mode='r', allow_pickle=False)
-            slices = [np.asarray(raw[::max(1,(raw.shape[0]+223)//224),
-                                     ::max(1,(raw.shape[1]+223)//224)]).copy()]
-        else:
-            slices = [sample_plane(entry, c, z, budget=223 if large else 224) for z in range(entry["slices"])]
+        slices = [sample_plane(entry, c, z, budget=223 if large else 224) for z in range(entry["slices"])]
         focus = [focus_score(plane) for plane in slices]
         maximum = np.maximum.reduce(slices)
         # For unusually large non-integer ranges and for choosing one slice
@@ -369,13 +408,42 @@ def quality(params):
     return records
 
 
+def section_focus(field, plane, entry):
+    blocks = []
+    for y,x in area_windows((field['height'],field['width']), 2048):
+        width,height = x.stop-x.start,y.stop-y.start
+        # Read distributed patches inside the block, without materializing
+        # a full multi-channel view or interpreting tile boundaries as blur.
+        scores = []
+        for a in np.linspace(y.start,max(y.start,y.stop-96),3,dtype=int):
+            for b in np.linspace(x.start,max(x.start,x.stop-96),3,dtype=int):
+                signal = plane_data(field,plane,entry,{'kind':'finding'},
+                    slice(a,min(a+96,y.stop)),slice(b,min(b+96,x.stop)))
+                score = focus_score(signal)
+                if score is not None:
+                    scores.append(score)
+        blocks.append(dict(x=x.start,y=y.start,width=width,height=height,
+                           focus=float(np.median(scores)) if scores else None))
+    good = [b['focus'] for b in blocks if b['focus'] is not None]
+    if good:
+        median = np.median(good)
+        lower = float(median - 3*np.median(np.abs(np.asarray(good)-median)))
+        for b in blocks:
+            b['flagged'] = b['focus'] is not None and b['focus'] < lower
+    return blocks
+
+
 def quality_field(field):
     channels = []
     projected = []
     planes = field["planes"]
     with ExitStack() as stack:
         entries = get_entries(planes, stack)
+        stitched = max(field['width'],field['height']) > 4000 and any(e.get('tiff_tiled') for e in entries)
+        blocks = []
         nuclei = field["nuclei"]
+        if stitched and nuclei is not None:
+            blocks = section_focus(field,planes[nuclei],entries[nuclei])
         focus_stack = [sample_plane(entries[nuclei], planes[nuclei]["channel"], z)
                        for z in range(field["slices"])] if nuclei is not None else None
         for i, (plane, entry) in enumerate(zip(planes, entries, strict=True)):
@@ -407,9 +475,9 @@ def quality_field(field):
                             raw = window(entry, plane["channel"], z, slice(y,end_y),slice(x,end_x))
                             sat += np.count_nonzero(mask & (raw >= ceiling))
                             num += np.count_nonzero(mask)
-            channels.append(dict(background=float(np.quantile(projection,.20)), corner=corner/middle if middle > 0 else None,
+            channels.append(dict(background=float(np.quantile(projection,.20)), corner=corner/middle if middle > 0 and not stitched else None,
                                  saturated=sat/num if num else None, dim=float(np.quantile(projection,.999))/ceiling if ceiling else None))
-    score = focus_score(projected[field["nuclei"]]) if field["nuclei"] is not None else None
+    score = focus_score(projected[field["nuclei"]]) if field["nuclei"] is not None and not stitched else None
     if len(field["auto_channels"]) >= 2:
         bright = []
         for c in field["auto_channels"]:
@@ -425,7 +493,7 @@ def quality_field(field):
                    min(field["height"]-1,round(y*(field["height"]//224+bool(field["height"]%224))))] for y,x in yx]
     else:
         count, count_hit, points = 0, 0, []
-    return dict(field=field["id"], channels=channels, focus=score, objects=count, hits=count_hit, points=points)
+    return dict(field=field["id"], channels=channels, focus=score, objects=count, hits=count_hit, points=points, stitched=stitched, blocks=blocks)
 
 
 def probe():
@@ -446,12 +514,12 @@ if __name__ == "__main__":
     task = params.pop("task")
     actions = {
         "probe": lambda _: probe(), "inspect": lambda p: detect(p["path"], p.get("display_stem")),
-        "quality": quality, "tile": tile, "pixel": pixel,
+        "quality": quality, "tile": tile, "pixel": pixel, "display_request":display_request,
         "image_calibration": image_calibration, "calibration_tile": calibration_tile, "area_suggestions": area_suggestions,
         "measure_areas": measure_field, "area_tables": area_tables, "area_overlay": area_overlay,
-        "qupath_import": qupath_import, "qupath_export": qupath_export, "qupath_measures": qupath_measures,
+        "qupath_import": qupath_import, "qupath_tables":combine_qupath_tables, "qupath_export": qupath_export, "qupath_changes": match_qupath_changes,
         "probe_cells": probe_cells, "probe_classical": probe_classical, "probe_cuda": probe_cuda,
-        "find_cells": find_cells, "edit_cells": edit_cells,
+        "find_cells": find_cells, "edit_cells": edit_cells, "remeasure_cells": remeasure_cells,
         "found_cells": found_cells,
         "sample_shares": lambda p: sample_shares(p["path"]),
         "outlines": outlines, "hand_score": hand_score, "thresholds": cell_thresholds,

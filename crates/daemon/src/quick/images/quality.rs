@@ -22,6 +22,10 @@ struct Measurement {
     hits: u64,
     #[serde(default)]
     points: Vec<[u32; 2]>,
+    #[serde(default)]
+    stitched: bool,
+    #[serde(default)]
+    blocks: Vec<Value>,
 }
 
 #[derive(Deserialize)]
@@ -134,6 +138,8 @@ pub(super) fn check(record: &Path, project: &Path) -> Result<()> {
                 objects: 0,
                 hits: 0,
                 points: Vec::new(),
+                stitched: false,
+                blocks: Vec::new(),
             }));
         }
     }
@@ -149,6 +155,13 @@ pub(super) fn check(record: &Path, project: &Path) -> Result<()> {
     } else {
         GuidedStatus::Done
     };
+    analysis.steps[3].facts["stitched_blocks"] = json!(
+        results
+            .iter()
+            .filter(|row| row.stitched)
+            .map(|row| (row.field.as_str(), &row.blocks))
+            .collect::<BTreeMap<_, _>>()
+    );
     imaging_mut(&mut analysis).quality = Some(quality);
     advance(project, analysis)?;
     Ok(())
@@ -275,6 +288,16 @@ fn summarise(state: &GuidedImaging, measured: &[Measurement]) -> ImageQuality {
         "These fields use less than a sixteenth of their channels' range. Noise weighs more.",
         "No measured channel was below the dimness mark.",
     ));
+    let stitched: Vec<_> = valid
+        .iter()
+        .filter(|row| row.stitched)
+        .map(|row| row.field.clone())
+        .collect();
+    if !stitched.is_empty() {
+        checks.push(ImageCheck { id:"stitched_quality".into(), status:Note,
+            text:"Stitched sections use focus by block. Uneven light is evaluated on individual microscope fields.".into(),
+            fields:stitched,findings:Vec::new() });
+    }
     checks.push(row("uneven_light", Warning, uneven, "A corner is below 70% of the middle's brightness. Correct all fields the same way or leave out a field with a reason.", "No measured corner was below the uneven illumination mark."));
 
     let focus: Vec<_> = valid

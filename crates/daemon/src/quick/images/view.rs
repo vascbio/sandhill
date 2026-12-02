@@ -114,6 +114,8 @@ fn analysis_target(project: &Path, field: &str) -> Result<Selection> {
         .iter()
         .map(|&c| selected.ranges.get(c).copied().unwrap_or_default())
         .collect();
+    let cache = display_folder(project)?;
+    super::temp_files(&cache)?;
     let planes = selected
         .planes
         .iter()
@@ -132,7 +134,6 @@ fn analysis_target(project: &Path, field: &str) -> Result<Selection> {
             .map(|p| file_identity(Path::new(p["path"].as_str().unwrap_or_default())))
             .collect::<Result<Vec<_>>>()?,
     ))?;
-    let cache = display_folder(project)?;
     Ok(Selection::Ready(Target {
         ranges,
         projection: state.settings.projection,
@@ -415,6 +416,31 @@ pub(crate) fn tile(
         temp.persist(&file)?;
     }
     Ok((file, width, height))
+}
+
+pub(crate) fn display_request(
+    record: &Path,
+    state: &Path,
+    source: &ImageSource,
+    channel: u32,
+    prepare: bool,
+    approved: bool,
+) -> Result<Value> {
+    let (target, _) = ready(record, state, source, ImageLayer::Finding)?;
+    let plane = target
+        .planes
+        .get(channel as usize)
+        .context("Choose an image channel.")?;
+    ensure!(
+        plane["display_stem"].is_string(),
+        "The display cache is unavailable."
+    );
+    super::run(
+        record,
+        &target.cwd,
+        &json!({"task":"display_request","plane":plane,
+        "prepare":prepare,"approved":approved}),
+    )
 }
 
 pub(crate) fn pixel(

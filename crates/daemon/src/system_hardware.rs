@@ -39,7 +39,7 @@ fn parse_nvidia_smi(text: &str) -> Vec<GpuStats> {
 
 /// Drain both pipes while waiting. Nonblocking reads also bound inherited pipes.
 #[cfg(any(target_os = "linux", test))]
-fn command_output(program: &str, args: &[&str]) -> std::io::Result<String> {
+pub(crate) fn command_output(program: &str, args: &[&str]) -> std::io::Result<String> {
     use std::io::{Error, ErrorKind, Read};
     use std::os::fd::AsRawFd;
     use std::process::{Command, Stdio};

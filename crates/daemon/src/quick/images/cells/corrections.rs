@@ -3,7 +3,9 @@
 use std::{collections::HashSet, path::Path};
 
 use anyhow::{Context, Result, ensure};
-use sandhill_proto::{CellCorrection, GuidedAnalysis, GuidedImaging, ImageField};
+use sandhill_proto::{
+    CellCorrection, FindCellSettings, GuidedAnalysis, GuidedImaging, GuidedStatus, ImageField,
+};
 use serde_json::{Value, json};
 
 use super::{
@@ -38,6 +40,107 @@ pub(crate) fn edit(
         }
     }
     publish(record, project, analysis, checked, expected, field, before)
+}
+
+pub(crate) fn apply_qupath(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    field_id: &str,
+    use_detections: bool,
+    complete: bool,
+    settings: FindCellSettings,
+) -> Result<GuidedImaging> {
+    let _worker = worker_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let field = image(&analysis, field_id)?;
+    let identity = &field
+        .planes
+        .first()
+        .context("This field has no source plane.")?
+        .sha256;
+    let import = &analysis.steps[super::super::areas::STEP].facts["qupath"][field_id];
+    ensure!(
+        import["field_sha256"] == *identity,
+        "Import this field's QuPath objects first."
+    );
+    let imported = checked_path(
+        project,
+        import["folder"]
+            .as_str()
+            .context("Missing QuPath objects.")?,
+    )?;
+    let current = super::qupath_source(project, &analysis, field_id)?;
+    ensure!(
+        !use_detections || current.is_none(),
+        "Use QuPath fixes for a field that already has cells."
+    );
+    ensure!(
+        use_detections || current.is_some(),
+        "Find the cells or choose Use QuPath detections first."
+    );
+    let mut changes: Vec<Value> = run(
+        record,
+        project,
+        &json!({"task":"qupath_changes","imported":imported,
+        "source":current,"thresholds":super::super::qupath::thresholds(&analysis),"identity":format!("{identity}:{field_id}"),"complete":complete}),
+    )?;
+    if changes.is_empty() {
+        return Ok(imaging(&analysis).clone());
+    }
+    let mut blank = None;
+    if current.is_none() {
+        let dir = bundle(project, "cells", "qupath-base-")?;
+        let folder = relative(project, dir.path())?;
+        let mut found = super::finding(&analysis)?;
+        let full = found.full.get_or_insert_with(|| super::CellRun {
+            settings,
+            device: "cpu".into(),
+            model: None,
+            version: "QuPath detections".into(),
+            runtime_version: "QuPath GeoJSON".into(),
+            fields: Vec::new(),
+        });
+        full.fields.retain(|f| f.field != field_id);
+        full.fields.push(super::FoundField {
+            field: field_id.into(),
+            folder,
+            cells: 0,
+            autofluorescence: 0,
+            background: Default::default(),
+            diameter_um: None,
+            original_folder: None,
+        });
+        analysis.steps[FIND].status = GuidedStatus::Done;
+        analysis.steps[FIND].facts = json!(found);
+        if analysis.steps[FIND].methods.is_none() {
+            analysis.steps[FIND].methods = Some("QuPath detections supplied the outlines. Sandhill measured the original pixels within them.".into());
+        }
+        blank = Some(dir);
+    }
+    let mut checked = analysis.steps[CHECK].facts.clone();
+    if checked["excluded_regions"].is_null() {
+        checked["excluded_regions"] = json!({});
+    }
+    if checked["corrections"].is_null() {
+        checked["corrections"] = json!({});
+    }
+    let fixes = entries(&mut checked["corrections"], field_id)?;
+    let first = fixes.len();
+    for change in &mut changes {
+        change["source"] = json!("in QuPath");
+        change["revision"] = json!(expected + 1);
+        change["at_ms"] = json!(crate::journal::now_ms());
+    }
+    fixes.extend(changes);
+    let state = publish(
+        record, project, analysis, checked, expected, field_id, first,
+    )?;
+    if let Some(blank) = blank {
+        let _ = blank.keep();
+    }
+    Ok(state)
 }
 
 pub(crate) fn undo(
@@ -231,6 +334,11 @@ fn publish(
     checked["bleed_through"] = fresh["bleed_through"].clone();
     checked["used_single_stained"] = fresh["used_single_stained"].clone();
     checked["autofluorescence"] = fresh["autofluorescence"].clone();
+    if checked["manual_patches"].is_null() {
+        checked["manual_patches"] = fresh["manual_patches"].clone();
+        checked["patches"] = fresh["patches"].clone();
+        checked["blind_samples"] = fresh["blind_samples"].clone();
+    }
     // The old score described the previous labels. The marks remain
     // available for review against the corrected outlines.
     checked["hand_score"] = Value::Null;

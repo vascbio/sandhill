@@ -17,6 +17,7 @@ impl Daemon {
         let record = self.install_record();
         let state = self.state.root().to_path_buf();
         let nucleus = matches!(&call, Call::ReadImageNucleusOutlines { .. });
+        let preview_qupath = matches!(&call, Call::PlanImageQuPathImport { .. });
         match call {
             Call::FindImages { folder } => {
                 blocking(move || {
@@ -83,7 +84,11 @@ impl Daemon {
                     None
                 };
                 *self.imaging_tools_review.lock().unwrap() = approval;
-                Ok(serde_json::to_value(review)?)
+                let mut reply = serde_json::to_value(review)?;
+                if tools == Tools::Nvidia {
+                    reply["nvidia"] = images::graphics_review();
+                }
+                Ok(reply)
             }
             Call::ImageToolsProgress => {
                 let running = self
@@ -485,6 +490,21 @@ impl Daemon {
                 })
                 .await
             }
+            Call::SaveImageSingleStains {
+                project,
+                revision,
+                single_stains,
+            } => {
+                let project = self
+                    .reads_project(&project, "save the single-stained controls")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(
+                        images::calibration::save_single_stains(&project, revision, single_stains)?,
+                    )?)
+                })
+                .await
+            }
             Call::CalibrateImages {
                 project,
                 revision,
@@ -565,6 +585,16 @@ impl Daemon {
                 )
                 .await
             }
+            Call::ReadImageAreaProgress { project } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let resolved = project.canonicalize()?;
+                let running = self.terminals.list().iter().any(|job| {
+                    job.running
+                        && job.title == "Measure areas and vessels"
+                        && same_image_project(job, &project, &resolved)
+                });
+                blocking(move || images::areas::progress(&project, running)).await
+            }
             Call::ReadImageAreaOverlay {
                 project,
                 revision,
@@ -603,10 +633,23 @@ impl Daemon {
                 geojson,
                 measurements,
                 exclude,
+                class_regions,
+            }
+            | Call::PlanImageQuPathImport {
+                project,
+                revision,
+                field,
+                geojson,
+                measurements,
+                exclude,
+                class_regions,
             } => {
-                let project = self
-                    .reads_project(&project, "import QuPath objects and measurements")
-                    .await?;
+                let project = if preview_qupath {
+                    PathBuf::from(projects::normalize(&project)?)
+                } else {
+                    self.reads_project(&project, "import QuPath objects and measurements")
+                        .await?
+                };
                 blocking(move || {
                     let geojson = files::resolve(&geojson)?;
                     let measurements = measurements.as_deref().map(files::resolve).transpose()?;
@@ -619,8 +662,65 @@ impl Daemon {
                             geojson: &geojson,
                             measurements: measurements.as_deref(),
                             exclude,
+                            class_regions,
                         },
+                        preview_qupath,
                     )
+                })
+                .await
+            }
+            Call::ApplyImageQuPath {
+                project,
+                revision,
+                field,
+                use_detections,
+                complete,
+                settings,
+            } => {
+                let project = self
+                    .reads_project(&project, "apply the QuPath object changes")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::apply_qupath(
+                        &record,
+                        &project,
+                        revision,
+                        &field,
+                        use_detections,
+                        complete,
+                        settings,
+                    )?)?)
+                })
+                .await
+            }
+            Call::UndoImageQuPathRegion {
+                project,
+                revision,
+                fix,
+            } => {
+                let project = self
+                    .reads_project(&project, "undo the QuPath region fix")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::qupath::undo_region(
+                        &project,
+                        revision,
+                        fix.parse()?,
+                    )?)?)
+                })
+                .await
+            }
+            Call::ExportImageQuPathFields {
+                project,
+                revision,
+                fields,
+                include,
+            } => {
+                let project = self
+                    .reads_project(&project, "export fields for QuPath")
+                    .await?;
+                blocking(move || {
+                    images::qupath::export_fields(&record, &project, revision, &fields, &include)
                 })
                 .await
             }
@@ -628,11 +728,15 @@ impl Daemon {
                 project,
                 revision,
                 field,
+                include,
             } => {
                 let project = self
                     .reads_project(&project, "export QuPath objects and measurements")
                     .await?;
-                blocking(move || images::qupath::export(&record, &project, revision, &field)).await
+                blocking(move || {
+                    images::qupath::export(&record, &project, revision, &field, &include)
+                })
+                .await
             }
             Call::CompareImageGroups {
                 project,
@@ -803,6 +907,28 @@ impl Daemon {
                     Ok(serde_json::to_value(images::open(
                         &record, &state, &source,
                     )?)?)
+                })
+                .await
+            }
+            Call::PlanImageDisplayPyramid { source, channel } => {
+                let _limit = self.image_readers.acquire().await?;
+                blocking(move || {
+                    images::display_request(&record, &state, &source, channel, false, false)
+                })
+                .await
+            }
+            Call::PrepareImageDisplayPyramid {
+                source,
+                channel,
+                approved,
+            } => {
+                let _limit = self.image_readers.acquire().await?;
+                if let ImageSource::Analysis { project, .. } = &source {
+                    self.reads_project(project, "prepare the image channel display")
+                        .await?;
+                }
+                blocking(move || {
+                    images::display_request(&record, &state, &source, channel, true, approved)
                 })
                 .await
             }

@@ -21,7 +21,7 @@ use super::analysis::{
 use super::{Tools, Work, interpreter, run, temp_files};
 use crate::quick::guided::record_lock;
 
-pub(crate) use corrections::{edit, undo};
+pub(crate) use corrections::{apply_qupath, edit, undo};
 pub(crate) use statistics::comparison_plan;
 pub(super) use statistics::{compare, report};
 
@@ -105,6 +105,54 @@ fn full_run(analysis: &GuidedAnalysis) -> Result<Finding> {
     finding(analysis)
 }
 
+pub(super) fn refresh_brightness(
+    record: &Path,
+    project: &Path,
+    analysis: &mut GuidedAnalysis,
+) -> Result<Option<TempDir>> {
+    if !ready(analysis, FIND) {
+        return Ok(None);
+    }
+    let mut facts = finding(analysis)?;
+    let Some(found) = facts.full.as_mut() else {
+        return Ok(None);
+    };
+    let dir = bundle(project, "cells", "calibrated-")?;
+    let exclusions = analysis.steps[CHECK].facts["excluded_regions"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    for (index, entry) in found.fields.iter_mut().enumerate() {
+        let field = super::areas::field(imaging(analysis), &entry.field)?;
+        let data = field_job(project, analysis, field, &found.settings)?;
+        let folder = dir.path().join(format!("field-{}", index + 1));
+        temp_files(&folder)?;
+        let source = checked_path(project, &entry.folder)?;
+        let mut measured: Value = run(
+            record,
+            project,
+            &json!({"task":"remeasure_cells","source":source,
+            "field":data,"settings":found.settings,"regions":region_polygons(&exclusions,&field.id),"output":folder}),
+        )?;
+        measured["field"] = json!(entry.field);
+        measured["folder"] = json!(relative(project, &folder)?);
+        measured["original_folder"] =
+            json!(entry.original_folder.as_ref().unwrap_or(&entry.folder));
+        measured["diameter_um"] = json!(entry.diameter_um);
+        *entry = serde_json::from_value(measured)?;
+    }
+    analysis.steps[FIND].outputs = found
+        .fields
+        .iter()
+        .map(|e| format!("{}/cells.tif", e.folder))
+        .collect();
+    let updated = check_data(record, project, analysis, found)?;
+    analysis.steps[CHECK].facts["autofluorescence"] = updated["autofluorescence"].clone();
+    analysis.steps[CHECK].facts["bleed_through"] = updated["bleed_through"].clone();
+    analysis.steps[FIND].facts = json!(facts);
+    Ok(Some(dir))
+}
+
 pub(super) fn qupath_source(
     project: &Path,
     analysis: &GuidedAnalysis,
@@ -171,6 +219,40 @@ pub(super) fn suggested_compartments(markers: &[ImageMarker]) -> Vec<Value> {
         .collect()
 }
 
+pub(super) fn suggested_areas(markers: &[ImageMarker]) -> Vec<Value> {
+    let matches = |name: &str, labels: &[&str]| {
+        let key: String = name
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect();
+        labels.contains(&key.as_str())
+    };
+    let vessel = [
+        "cd31",
+        "pecam1",
+        "endomucin",
+        "emcn",
+        "vecadherin",
+        "cd144",
+        "vwf",
+    ];
+    let coverage = [
+        "αsma", "asma", "sma", "alphasma", "acta2", "ng2", "cspg4", "pdgfrb", "pdgfrβ",
+    ];
+    let rows = markers
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.use_as == ImageChannelUse::Marker);
+    let cover = rows
+        .clone()
+        .find(|(_, m)| matches(&m.marker, &coverage))
+        .map(|(i, _)| i);
+    rows.filter(|(_, m)| matches(&m.marker, &vessel))
+        .map(|(i, _)| json!({"channel":i,"vessels":true,"positive_area":true,"coverage":cover,"guess":true}))
+        .collect()
+}
+
 pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
     match work {
         Work::Find(expected, settings, trial, replace_fixes) => {
@@ -230,9 +312,7 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
         Work::Compare(expected, comparison) => {
             revision(analysis, *expected)?;
             ensure!(
-                ready(analysis, POSITIVE)
-                    || super::areas::ready(analysis)
-                    || super::qupath::ready(analysis),
+                ready(analysis, POSITIVE) || super::areas::ready(analysis),
                 "Confirm Positive cells or measure Positive areas before comparing groups."
             );
             statistics::validate_comparison(analysis, comparison)?;
@@ -240,9 +320,7 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
         Work::Report(expected, _) => {
             revision(analysis, *expected)?;
             ensure!(
-                ready(analysis, POSITIVE)
-                    || super::areas::ready(analysis)
-                    || super::qupath::ready(analysis),
+                ready(analysis, POSITIVE) || super::areas::ready(analysis),
                 "Confirm Positive cells or measure Positive areas before writing the report."
             );
         }
@@ -885,6 +963,7 @@ pub(super) fn blind_codes(analysis: &GuidedAnalysis) -> BTreeMap<String, String>
 fn table_inputs(project: &Path, analysis: &GuidedAnalysis, found: &CellRun) -> Result<Vec<Value>> {
     let state = imaging(analysis);
     let codes = blind_codes(analysis);
+    let regions = super::areas::regions(analysis)?;
     found
         .fields
         .iter()
@@ -895,10 +974,12 @@ fn table_inputs(project: &Path, analysis: &GuidedAnalysis, found: &CellRun) -> R
                 .find(|f| f.id == entry.field)
                 .context("A found field is no longer in the analysis.")?;
             let folder = checked_path(project, &entry.folder)?;
+            let selected: Vec<_> = regions.iter().filter(|r| r.field == field.id && !r.exclude).collect();
+            let exclusions: Vec<_> = regions.iter().filter(|r| r.field == field.id && r.exclude).collect();
             Ok(
                 json!({"field":field.id,"folder":folder,"sample":field.sample,"role":field.role,
             "auto":state.settings.exclude_autofluorescence,
-            "group":super::quality::group(state, field),"blind":codes.get(&field.sample)}),
+            "regions":selected,"exclusions":exclusions, "group":super::quality::group(state, field),"blind":codes.get(&field.sample)}),
             )
         })
         .collect()
@@ -1553,7 +1634,7 @@ pub(crate) fn save_thresholds(
         record,
         project,
         &json!({"task":"write_cell_tables","output":output.path(),
-        "thresholds":saved,"double_positive":double_positive,"fields":table_inputs(project, &analysis, &found)?,
+        "thresholds":saved,"marker_names":saved.iter().map(|line| (line.channel, &imaging(&analysis).channel_map[line.channel as usize].marker)).collect::<BTreeMap<_,_>>(),"double_positive":double_positive,"fields":table_inputs(project, &analysis, &found)?,
             "channels": (0..imaging(&analysis).channel_map.len()).collect::<Vec<_>>() }),
     )?;
     summary["thresholds"] = json!(facts);
@@ -1567,6 +1648,18 @@ pub(crate) fn save_thresholds(
     };
     summary["bleed_through"] = measured_bleed(&pairs, &saved, double_positive.as_ref());
     checks.extend(bleed_checks(&summary["bleed_through"]));
+    if summary["qupath_agreement"]["disagreement"]
+        .as_f64()
+        .is_some_and(|v| v > 0.05)
+    {
+        checks.push(warning(format!(
+            "Sandhill and QuPath disagreed on {:.1}% of comparable classifications.",
+            100.0
+                * summary["qupath_agreement"]["disagreement"]
+                    .as_f64()
+                    .unwrap()
+        )));
+    }
     let tables =
         ["cells.csv", "fields.csv"].map(|name| relative(project, &output.path().join(name)));
     let [cells, fields] = tables;

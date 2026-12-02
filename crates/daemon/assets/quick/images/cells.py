@@ -233,8 +233,9 @@ def find_cells(params):
     with ExitStack() as stack:
         entries = get_entries(field['planes'], stack)
         finder, version = make_finder(params)
+        untouched = dict(field, correction=None)
         def window_data(y, x):
-            return [image_plane(field, entries, i, finding, y, x) for i in channels]
+            return [image_plane(untouched, entries, i, finding, y, x) for i in channels]
         diameter = settings.get('nucleus_diameter_um')
         if diameter is None:
             height, width = shape
@@ -398,7 +399,7 @@ def publish_cells(folder, field, entries, masks, spacing, settings, regions, rem
                 and mask[int(y)-rim[0].start, int(x)-rim[1].start] for rim, mask in regions)
             candidate = len(auto_high) >= 2 and all(auto_high)
             row['autofluorescent'] = int(candidate)
-            row['excluded'] = 'region' if in_region else 'removed' if i in removed else ''
+            row['excluded'] = 'removed' if i in removed else 'region' if in_region else ''
             writer.writerow(row)
             count += 1
             excluded += int(candidate and not row['excluded'])
@@ -431,12 +432,14 @@ def edit_cells(params):
     shape = field['height'], field['width']
     spacing = np.asarray(field['spacing'][::-1])
     removed, effects = set(), []
+    stored = read_qupath_cells(source)
     with ExitStack() as stack:
         masks = start_masks(folder, shape, stack)
-        for mask, filename in zip(masks, ('nuclei.tif', 'cells.tif')):
-            original = cell_labels(source / filename, stack)
-            for y, y2, x, x2 in cell_windows(*shape, 256):
-                mask[y:y2, x:x2] = original[y:y2, x:x2]
+        if (source/'cells.tif').is_file():
+            for mask, filename in zip(masks, ('nuclei.tif', 'cells.tif')):
+                original = cell_labels(source / filename, stack)
+                for y, y2, x, x2 in cell_windows(*shape, 256):
+                    mask[y:y2, x:x2] = original[y:y2, x:x2]
         nuclei, cells = masks
         bounds = {i: region for i, region in enumerate(ndimage.find_objects(cells), 1)
                   if region is not None}
@@ -449,6 +452,30 @@ def edit_cells(params):
             if kind == 'remove':
                 removed.add(edit['cell'])
                 effects.append([])
+            elif kind in ('qupath', 'qupath_group'):
+                group = edit['changes'] if kind == 'qupath_group' else [edit]
+                if kind == 'qupath_group':
+                    for cell in targets:
+                        for mask in masks:
+                            view = mask[bounds[cell]]
+                            view[view == cell] = 0
+                saved = iter(edit.get('result_cells', []))
+                written = []
+                for change in group:
+                    known = change.get('cell')
+                    if change['change'] == 'remove':
+                        removed.add(known)
+                        continue
+                    saved_id = next(saved, None)
+                    cell = known or saved_id or next_id
+                    if not known and cell in bounds:
+                        raise ValueError('This QuPath cell ID is already in use.')
+                    if change['change'] != 'measurements':
+                        bounds[cell] = apply_qupath_geometry(masks, bounds, change['feature'], cell, removed)
+                    stored[str(cell)] = dict(feature=change['feature'], values=change['values'])
+                    written.append(cell)
+                    next_id = max(next_id, cell+1)
+                effects.append(written)
             elif kind == 'merge':
                 first, second = edit['cells']
                 first_box, second_box = bounds[first], bounds.pop(second)
@@ -478,7 +505,36 @@ def edit_cells(params):
         entries = get_entries(field['planes'], stack)
         measured = publish_cells(folder, field, entries, masks, spacing, params['settings'],
                                  params['regions'], removed)
+        if stored:
+            (folder/'qupath_cells.json').write_text(json.dumps(stored))
         return dict(measured, fix_results=effects)
+
+
+def remeasure_cells(params):
+    field, settings = params['field'], params['settings']
+    folder, source = Path(params['output']), Path(params['source'])
+    shape = field['height'], field['width']
+    spacing = np.asarray(field['spacing'][::-1])
+    removed = {int(row['cell']) for row in cell_rows(source/'cells.csv') if row['excluded'] == 'removed'}
+    with ExitStack() as stack:
+        masks = start_masks(folder, shape, stack)
+        for mask, name in zip(masks, ('nuclei.tif','cells.tif'), strict=True):
+            labels = cell_labels(source/name, stack)
+            for window in area_windows(shape):
+                mask[window] = labels[window]
+        entries = get_entries(field['planes'], stack)
+        result = publish_cells(folder, field, entries, masks, spacing, settings, params['regions'], removed)
+        if (source/'qupath_cells.json').is_file():
+            shutil.copyfile(source/'qupath_cells.json', folder/'qupath_cells.json')
+        return result
+
+
+def cell_in_region(row, region, regions):
+    # Cell table centroids index pixel centers. Use the same scan conversion
+    # as the region's pixel measures.
+    x, y = int(float(row['x'])), int(float(row['y']))
+    window = slice(y,y+1), slice(x,x+1)
+    return included_pixels(region, regions, window)[0,0]
 
 
 def split_cell(masks, roi, cell, new_id, line):
@@ -591,7 +647,8 @@ def hand_score(params):
 def accepted_rows(fields):
     for field in fields:
         for row in cell_rows(Path(field['folder'])/'cells.csv', field['auto']):
-            if not row['excluded'] and not int(row['display_only']):
+            if (not row['excluded'] and not int(row['display_only'])
+                    and not any(cell_in_region(row, region, []) for region in field.get('exclusions', []))):
                 yield field, row
 
 
@@ -693,6 +750,8 @@ def sample_shares(path):
     samples = defaultdict(lambda: defaultdict(lambda: [0, 0]))
     with open(path, newline='') as stream:
         for row in csv.DictReader(stream):
+            if row.get('region'):
+                continue
             measure = row['measure']
             if measure.startswith('positive_') or measure == 'double_positive':
                 totals = samples[row['sample']][measure]
@@ -700,6 +759,32 @@ def sample_shares(path):
                 totals[1] += int(row['denominator'])
     return [dict(sample=sample, measure=measure, numerator=n, denominator=d, share=n/d if d else None)
             for sample, totals in sorted(samples.items()) for measure, (n, d) in totals.items()]
+
+
+def numeric_qupath_agreement(pairs):
+    result = {}
+    for name, values in pairs.items():
+        original, measured = np.asarray(values).T
+        enough = len(values) >= 2 and np.ptp(original) > 0 and np.ptp(measured) > 0
+        result[name] = dict(compared=len(values),
+                            correlation=float(np.corrcoef(original, measured)[0,1]) if enough else None)
+    return result
+
+
+def record_qupath_numeric(row, prior, pairs, markers):
+    equivalents = {'cell: area µm^2':'area_um2', 'nucleus: area µm^2':'nucleus_area_um2'}
+    for channel, marker in markers.items():
+        equivalents[f'cell: {marker.casefold()} mean'] = f'mean_{channel}'
+        equivalents[f'nucleus: {marker.casefold()} mean'] = f'mean_{channel}'
+    for name, value in prior.items():
+        key = equivalents.get(name.casefold().replace('μ','µ'))
+        if key and row.get(key):
+            try:
+                a,b = float(value),float(row[key])
+            except ValueError:
+                continue
+            if np.isfinite(a) and np.isfinite(b):
+                pairs[name].append((a,b))
 
 
 def write_cell_tables(params):
@@ -712,21 +797,33 @@ def write_cell_tables(params):
     scatter = []
     considered = 0
     rng = np.random.default_rng(496)
+    imported = {f['field']: read_qupath_cells(Path(f['folder'])) for f in params['fields']}
+    extra_columns = sorted({name for cells in imported.values() for cell in cells.values() for name in cell['values']})
+    agreement = [0, 0]
+    numeric = defaultdict(list)
     with (folder/'cells.csv').open('w', newline='') as cell_file, (folder/'fields.csv').open('w', newline='') as field_file:
         fields = [*cell_columns(params['channels']),
-                  *(f'positive_{c}' for c in channels)]
+                  *(f'positive_{c}' for c in channels), 'region', 'region_name', 'qupath_object_id', 'qupath_class',
+                  *('QuPath: '+name for name in extra_columns)]
         cells_csv = csv.DictWriter(cell_file, fields, extrasaction='ignore')
         fields_csv = csv.writer(field_file)
         cells_csv.writeheader()
-        fields_csv.writerow(['field', 'sample', 'measure', 'numerator', 'denominator', 'value', 'cells'])
-        for f in params['fields']:
+        fields_csv.writerow(['field', 'sample', 'measure', 'numerator', 'denominator', 'value', 'cells', 'region', 'region_name'])
+        scopes = [(f, region) for f in params['fields'] for region in [None]+f.get('regions', [])]
+        for f, region in scopes:
+            identity = [region['id'], region['name']] if region else ['', '']
             kept = 0
             sizes, rounds = [], []
             measures = defaultdict(list)
             positives = defaultdict(int)
             denominators = defaultdict(int)
             for row in cell_rows(Path(f['folder'])/'cells.csv', f['auto']):
-                row.update(field=f['field'], sample=f['sample'], role=f['role'])
+                if region and not cell_in_region(row, region, f['regions']):
+                    continue
+                if not row['excluded'] and any(cell_in_region(row, omitted, []) for omitted in f.get('exclusions', [])):
+                    row['excluded'] = 'region'
+                row.update(field=f['field'], sample=f['sample'], role=f['role'],
+                           region=identity[0], region_name=identity[1])
                 if not row['excluded']:
                     kept += 1
                     if not int(row['edge']):
@@ -747,7 +844,7 @@ def write_cell_tables(params):
                         left, right = (row.get(f'positive_{c}') for c in (a,b))
                         if left is not None and right is not None:
                             index = left + 2*right
-                            if f['role'] == 'sample':
+                            if f['role'] == 'sample' and not region:
                                 quadrants[index] += 1
                                 considered += 1
                                 point = [float(log_intensity(float(row[f'mean_{c}']))) for c in (a,b)]
@@ -760,11 +857,34 @@ def write_cell_tables(params):
                             if denom == 'all' or (left if denom == 'first' else right):
                                 denominators['double_positive'] += 1
                                 positives['double_positive'] += left * right
+                prior = imported[f['field']].get(row['cell'])
+                if prior:
+                    feature = prior['feature']
+                    label = qupath_class(feature['properties'])
+                    row.update({'QuPath: '+name:value for name,value in prior['values'].items()})
+                    row.update(qupath_object_id=feature['id'], qupath_class=label)
+                    parts = [p.strip().casefold() for p in label.split(':')]
+                    candidates = [c for c in channels if params['marker_names'].get(str(c),'').casefold() in parts]
+                    if len(channels) == 1 and not candidates:
+                        candidates = channels
+                    if not region and f['role'] == 'sample' and not row['excluded']:
+                        record_qupath_numeric(row, prior['values'], numeric, params['marker_names'])
+                        for c in candidates:
+                            name = params['marker_names'].get(str(c),'').casefold()
+                            outcome = None
+                            if name in parts and parts.index(name)+1 < len(parts):
+                                outcome = parts[parts.index(name)+1]
+                            if outcome is None and len(channels) == 1:
+                                outcome = parts[-1]
+                            positive = row.get(f'positive_{c}')
+                            if positive is not None and outcome in ('positive','negative'):
+                                agreement[1] += 1
+                                agreement[0] += positive == (outcome == 'positive')
                 cells_csv.writerow(row)
             if f['role'] != 'sample':
                 continue
             def field_row(name, value, n='', d=''):
-                fields_csv.writerow([f['field'], f['sample'], name, n, d, value, kept])
+                fields_csv.writerow([f['field'], f['sample'], name, n, d, value, kept, *identity])
             field_row('cell_count', kept, kept, 1)
             field_row('cell_area', float(np.median(sizes)) if sizes else '')
             field_row('cell_roundness', float(np.median(rounds)) if rounds else '')
@@ -777,10 +897,12 @@ def write_cell_tables(params):
             if double:
                 numerator, denominator = positives['double_positive'], denominators['double_positive']
                 field_row('double_positive', numerator/denominator if denominator else '', numerator, denominator)
-            extrema.append(dict(field=f['field'], cells=kept, sample=f['sample']))
+            if region is None:
+                extrema.append(dict(field=f['field'], cells=kept, sample=f['sample']))
     def share(n):
         return quadrants[3]/n if n else None
-    return dict(fields=extrema, sample_shares=sample_shares(folder/'fields.csv'), quadrants=quadrants if double else None,
+    return dict(fields=extrema, qupath_agreement=dict(matched=agreement[0], compared=agreement[1], numeric=numeric_qupath_agreement(numeric),
+                disagreement=1-agreement[0]/agreement[1] if agreement[1] else None), sample_shares=sample_shares(folder/'fields.csv'), quadrants=quadrants if double else None,
                 scatter=scatter if double else None, double_shares=dict(
                     all=share(sum(quadrants)), first=share(quadrants[1]+quadrants[3]),
                     second=share(quadrants[2]+quadrants[3])) if double else None)

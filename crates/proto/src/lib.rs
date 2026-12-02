@@ -1590,6 +1590,11 @@ pub enum Call {
         revision: u64,
         regions: Vec<ImageRegion>,
     },
+    SaveImageSingleStains {
+        project: String,
+        revision: u64,
+        single_stains: std::collections::BTreeMap<String, u32>,
+    },
     CalibrateImages {
         project: String,
         revision: u64,
@@ -1628,6 +1633,9 @@ pub enum Call {
         #[serde(default)]
         allow_scheduler_node: bool,
     },
+    ReadImageAreaProgress {
+        project: String,
+    },
     ReadImageAreaOverlay {
         project: String,
         revision: u64,
@@ -1638,21 +1646,68 @@ pub enum Call {
         x: u32,
         y: u32,
     },
-    #[serde(rename = "import_image_qupath")]
-    ImportImageQuPath {
+    #[serde(rename = "plan_image_qupath_import")]
+    PlanImageQuPathImport {
         project: String,
         revision: u64,
+        #[serde(default)]
         field: String,
         geojson: String,
         measurements: Option<String>,
         #[serde(default)]
         exclude: bool,
+        #[serde(default)]
+        class_regions: std::collections::BTreeMap<String, String>,
+    },
+    #[serde(rename = "import_image_qupath")]
+    ImportImageQuPath {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        field: String,
+        geojson: String,
+        measurements: Option<String>,
+        #[serde(default)]
+        exclude: bool,
+        #[serde(default)]
+        class_regions: std::collections::BTreeMap<String, String>,
     },
     #[serde(rename = "export_image_qupath")]
     ExportImageQuPath {
         project: String,
         revision: u64,
         field: String,
+        #[serde(default)]
+        include: ImageQuPathExport,
+    },
+
+    #[serde(rename = "export_image_qupath_fields")]
+    ExportImageQuPathFields {
+        project: String,
+        revision: u64,
+        fields: Vec<String>,
+        #[serde(default)]
+        include: ImageQuPathExport,
+    },
+
+    #[serde(rename = "apply_image_qupath")]
+    ApplyImageQuPath {
+        project: String,
+        revision: u64,
+        field: String,
+        #[serde(default)]
+        use_detections: bool,
+        #[serde(default)]
+        complete: bool,
+        #[serde(default)]
+        settings: FindCellSettings,
+    },
+
+    #[serde(rename = "undo_image_qupath_region")]
+    UndoImageQuPathRegion {
+        project: String,
+        revision: u64,
+        fix: String,
     },
 
     CompareImageGroups {
@@ -1751,6 +1806,16 @@ pub enum Call {
     },
     OpenImage {
         source: ImageSource,
+    },
+    PlanImageDisplayPyramid {
+        source: ImageSource,
+        channel: u32,
+    },
+    PrepareImageDisplayPyramid {
+        source: ImageSource,
+        channel: u32,
+        #[serde(default)]
+        approved: bool,
     },
     ReadImageTile {
         source: ImageSource,

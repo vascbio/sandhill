@@ -41,6 +41,9 @@ def bioformats(path, stack):
     kinds = {'uint8':'u1','uint16':'u2','uint32':'u4','int8':'i1','int16':'i2','int32':'i4','float':'f4','double':'f8'}
     for i, (shape, kind) in enumerate(series):
         width, height, nc, nz, nt, samples, bits, little, interleaved = shape
+        vsi_rgb = Path(path).suffix.casefold() == '.vsi' and samples > 1
+        if vsi_rgb and all(d[0][5] > 1 for d in series):
+            raise ValueError('Olympus VSI brightfield is handled by the whole-slide workflow.')
         dtype = np.dtype(('<' if little else '>')+kinds[kind])
         attributes, channels, settings, stage = ome_info(root, i)
         pixel = tuple(spacing(attributes.get('PhysicalSize'+d), attributes.get('PhysicalSize'+d+'Unit','µm')) for d in 'XYZ')
@@ -61,4 +64,4 @@ def bioformats(path, stack):
         yield image('TCZSYX', (nt,nc,nz,samples,height,width), dtype, read,
                     name=attr(root.findall('Image')[i], 'Name') if root is not None and i < len(root.findall('Image')) else None,
                     channels=channels, pixel=pixel, stage=stage, settings=settings,
-                    display=samples in (3,4) and bits <= 8)
+                    display=samples in (3,4) and bits <= 8, thumbnail=vsi_rgb)

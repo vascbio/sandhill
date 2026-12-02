@@ -87,6 +87,8 @@ class AreaComponents:
         for ys, xs in area_windows(shape):
             ids, count = ndimage.label(source((ys, xs)), structure)
             first = len(parents)-1
+            if first+count > 20_000_000:
+                raise ValueError('There are too many disconnected pieces to join within the memory limit.')
             parents.extend(range(first+1, first+count+1))
             sizes.extend(np.bincount(ids.ravel(), minlength=count+1)[1:])
             ids = ids.astype(np.uint32)

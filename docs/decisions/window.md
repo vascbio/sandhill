@@ -1182,3 +1182,36 @@ results. Compare groups pools whole fields within each biological sample
 light (Q492), with one recorded flat-field per channel. The measured
 bleed-through from single stains follows the affected measures into
 Compare groups and the Report (Q510).
+
+Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
+
+- Q532–Q533. Channels has one Measure menu with ticks for the cell
+  compartment, positive area, vessels and coverage. Vessel and coverage
+  marker names suggest choices marked as guesses, in the same way as
+  the nucleus and whole-cell guesses.
+- Q534–Q536. Correct All Fields the Same Way refreshes brightness,
+  positive areas and vessels while keeping cell outlines and fixes.
+  Positive cells and subsequent results become out of date. Flat-field
+  correction uses the sample fields or the lab's bright and dark reference
+  images. Single-stained controls have a stained marker in Your samples.
+  The directional leakage is shown with the control. Correction starts off
+  and is suggested above 5%.
+- Q537–Q539. A marker has a separate pixel line for positive area, vessels
+  or coverage, starting with the control. Positive area shows its outline
+  in the marker's colour. Vessel profiles touching the top or left count
+  unless they touch the bottom or right. The number left out is recorded.
+  Sizes use complete profiles.
+- Q540–Q541. Name regions before measurements in Image quality. A region
+  can be a drawn shape, a QuPath annotation or the rest of the tissue.
+  Exclusions apply to all regions. Measure the whole tissue and each
+  region for cells as well as areas and vessels. Compare two named
+  regions within the same samples. Compare groups inside a region when
+  each group has measurements there. Keep the whole-tissue comparison.
+- Q542–Q543. Remeasure QuPath outlines with the confirmed Sandhill lines.
+  Keep QuPath's values and classes in the table and warn above 5%
+  classification disagreement. Record QuPath changes as undoable fixes
+  whose source reads “in QuPath”.
+- Q548. Gain that follows the groups carries a caution on the marker's
+  positive cells, positive areas and vessels in the comparison results
+  and the Report. Exposure differences that follow the groups carry
+  the same caution.

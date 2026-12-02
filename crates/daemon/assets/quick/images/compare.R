@@ -4,13 +4,20 @@ sandhill_image_compare <- function(s, theme, palette) {
                      colClasses = c(field = "character", sample = "character"))
   fields <- if (!is.null(s$fields)) read_fields(s$fields) else NULL
   areas <- if (!is.null(s$area_fields)) read_fields(s$area_fields) else NULL
-  if (!is.null(areas)) areas <- areas[is.na(areas$region) | areas$region == "", , drop = FALSE]
-  columns <- c("field","sample","measure","value","numerator","denominator","cells")
+
+  columns <- c("field","sample","measure","value","numerator","denominator","cells","region_name")
   object_fields <- if (!is.null(s$object_fields)) read_fields(s$object_fields) else NULL
   objects <- if (!is.null(s$objects)) read_fields(s$objects) else NULL
-  fields <- do.call(rbind, lapply(Filter(Negate(is.null), list(fields, areas, object_fields)), function(tab) tab[columns]))
+  fields <- do.call(rbind, lapply(Filter(Negate(is.null), list(fields, areas, object_fields)), function(tab) {
+    if (!"region_name" %in% names(tab)) tab$region_name <- rep("", nrow(tab))
+    tab$region_name[is.na(tab$region_name)] <- ""
+    tab[columns]
+  }))
   vessels <- if (!is.null(s$vessels)) read_fields(s$vessels) else NULL
-  if (!is.null(vessels)) vessels <- vessels[is.na(vessels$region) | vessels$region == "", , drop = FALSE]
+  if (!is.null(vessels)) {
+    vessels$region_name[is.na(vessels$region_name)] <- ""
+    if ("counted" %in% names(vessels)) vessels <- vessels[toupper(as.character(vessels$counted)) == "TRUE", , drop = FALSE]
+  }
   cells <- if (!is.null(s$cells)) read.csv(s$cells, check.names = FALSE,
                     colClasses = c(field = "character", sample = "character", excluded = "character")) else
                     data.frame(field = character(), sample = character(), excluded = character(), role = character())
@@ -19,14 +26,16 @@ sandhill_image_compare <- function(s, theme, palette) {
   cells <- cells[(is.na(cells$excluded) | cells$excluded == "") & cells$role == "sample", , drop = FALSE]
   specs <- c(s$area_measures, s$object_measures)
   area_spec <- if (length(specs)) stats::setNames(specs, vapply(specs, function(row) row$id, character(1))) else list()
-  ordered_groups <- unique(design$group)
+  if (!"region_name" %in% names(cells)) cells$region_name <- rep("", nrow(cells))
+  cells$region_name[is.na(cells$region_name)] <- ""
+  groups_whole <- unique(design$group)
   measured <- character()
   figures <- list()
   tested <- list()
   samples <- list()
   notes <- character()
   format_number <- function(x) if (is.finite(x)) format(signif(x, 3), trim = TRUE) else "NA"
-  is_share <- function(id) startsWith(id, "positive_") || identical(id, "double_positive") ||
+  is_share <- function(id) grepl("^positive_[0-9]+$", id) || identical(id, "double_positive") ||
     grepl("^(area_fraction|vessels_covered|ring_coverage)_", id)
   warn <- function(text) notes <<- unique(c(notes, text))
   levels_n <- function(v, group) table(factor(group[is.finite(v)], levels = ordered_groups))
@@ -37,17 +46,46 @@ sandhill_image_compare <- function(s, theme, palette) {
   min_cells <- if (is.null(config$min_cells)) 100L else config$min_cells
   for (sample in unlist(s$no_fields)) warn(paste(sample, "has no usable fields and no sample value."))
   set.seed(469)
-  for (id in if (is.null(s$measures)) unique(fields$measure) else unlist(s$measures)) {
+  requested <- if (is.null(s$measures)) unique(fields$measure) else unlist(s$measures)
+  scopes <- c(list(list()), lapply(config$region_pairs, function(pair) list(pair=unlist(pair))),
+              lapply(config$within_regions, function(region) list(region=region)))
+  for (scope_index in seq_along(scopes)) for (id in requested) {
+    scope <- scopes[[scope_index]]
+    mode_test <- config$test
+    ordered_groups <- groups_whole
     f <- fields[fields$measure == id, , drop = FALSE]
     label <- s$labels[[id]]
     if (is.null(label)) label <- id
+    key <- id
+    if (length(scope$pair)) {
+      a <- scope$pair[1L]; b <- scope$pair[2L]
+      f <- f[f$region_name %in% c(a,b) & is.finite(f$value), , drop=FALSE]
+      complete <- intersect(f$sample[f$region_name == a], f$sample[f$region_name == b])
+      f <- f[f$sample %in% complete, , drop=FALSE]
+      f$pair <- f$sample
+      f$group <- f$region_name
+      ordered_groups <- c(a,b)
+      mode_test <- "paired"
+      label <- paste(label, "·", a, "and", b, "within samples")
+    } else if (!is.null(scope$region)) {
+      f <- f[f$region_name == scope$region, , drop=FALSE]
+      if (!all(ordered_groups %in% f$group[is.finite(f$value)])) {
+        if (nrow(f)) warn(paste(label, "has no measured value for", scope$region, "in every group."))
+        next
+      }
+      label <- paste(label, "·", scope$region)
+    } else {
+      f <- f[f$region_name == "", , drop=FALSE]
+    }
+    if (!nrow(f)) next
+    if (scope_index > 1L) key <- paste0("region_", scope_index, "_", id)
     share <- is_share(id)
     area_config <- area_spec[[id]]
     brightness <- grepl("^brightness_", id)
     column <- if (brightness) sub("^brightness_", "mean_", id) else
       switch(id, cell_area = "area_um2", cell_roundness = "roundness", NULL)
-    pooled <- do.call(rbind, lapply(split(f, f$sample), function(rows) {
-      sub <- cells[cells$sample == rows$sample[1L], , drop = FALSE]
+    pooled <- do.call(rbind, lapply(split(f, interaction(f$sample, f$region_name, drop=TRUE)), function(rows) {
+      sub <- cells[cells$sample == rows$sample[1L] & cells$region_name == rows$region_name[1L], , drop = FALSE]
       if (brightness) {
         is_positive <- sub[[sub("^brightness_", "positive_", id)]]
         sub <- sub[which(is_positive == 1), , drop = FALSE]
@@ -56,7 +94,10 @@ sandhill_image_compare <- function(s, theme, palette) {
       value <- if (identical(area_config$pooling, "sum")) {
         sum(rows$numerator, na.rm = TRUE)
       } else if (identical(area_config$pooling, "median_vessel")) {
-        use <- vessels$sample == rows$sample[1L] & vessels$channel == area_config$channel
+        use <- vessels$sample == rows$sample[1L] & vessels$channel == area_config$channel &
+          vessels$region_name == rows$region_name[1L]
+        if (area_config$vessel_column != "ring_fraction" && "edges" %in% names(vessels))
+          use <- use & (is.na(vessels$edges) | vessels$edges == "")
         v <- vessels[use, area_config$vessel_column]
         if (any(is.finite(v))) stats::median(v, na.rm = TRUE) else NA_real_
       } else if (identical(area_config$pooling, "median_object")) {
@@ -76,12 +117,12 @@ sandhill_image_compare <- function(s, theme, palette) {
         if (!is.null(column)) sum(is.finite(sub[[column]])) else sum(rows$cells)
       if (is.null(area_config) && measured_cells < min_cells) warn(sprintf("%s has fewer than %.0f cells for %s.",
                                                    rows$sample[1L], min_cells, label))
-      data.frame(sample = rows$sample[1L], group = rows$group[1L], measure = id, value = value,
+      data.frame(sample = rows$sample[1L], group = rows$group[1L], measure = key, value = value, region = rows$region_name[1L],
                  fields = nrow(rows), cells = sum(rows$cells), denominator = denominator,
                  pair = rows$pair[1L], second = rows$second[1L])
     }))
     if (is.null(pooled)) next
-    samples[[id]] <- pooled
+    samples[[key]] <- pooled
     valid <- pooled[is.finite(pooled$value), , drop = FALSE]
     n <- levels_n(pooled$value, pooled$group)
     valid$group <- factor(valid$group, levels = ordered_groups)
@@ -95,14 +136,14 @@ sandhill_image_compare <- function(s, theme, palette) {
               mean_text, used[[g]], sum(valid$fields[valid$group == g]), cells_text)
     }, character(1)), collapse = "; ")
     conclusion <- function(test, p = NA_real_, effect = NA_real_, low = NA_real_, high = NA_real_, pair = "") {
-      data.frame(measure = id, label = label, test = test, comparison = pair, p_value = p,
+      data.frame(measure = key, source_measure=id, label = label, test = test, comparison = pair, p_value = p,
                  difference = effect, ci_low = low, ci_high = high, group_means = means_text())
     }
     try_result <- function(expr) tryCatch(expr, error = function(e) {
       warn(paste0(label, ": ", conditionMessage(e)))
       conclusion("No test")
     })
-    test <- config$test
+    test <- mode_test
     if (length(n) < 2L || any(n < 2L)) {
       if (length(n) > 1L) warn(paste(label, "needs at least two samples with values in every group."))
       result <- conclusion("No test")
@@ -187,10 +228,10 @@ sandhill_image_compare <- function(s, theme, palette) {
         })
       }
     }
-    tested[[id]] <- result
+    tested[[key]] <- result
     if (!nrow(valid)) next
-    measured <- c(measured, id)
-    stem <- paste0(s$prefix, "-", id)
+    measured <- c(measured, key)
+    stem <- paste0(s$prefix, "-", key)
     f$group <- factor(f$group, levels = ordered_groups)
     f <- f[is.finite(f$value), , drop = FALSE]
     # One hue per group, with sample-specific luminance for both kinds of dot.
@@ -298,6 +339,10 @@ sandhill_image_compare <- function(s, theme, palette) {
       ggplot2::labs(x = paste(marker$label, "pixel intensity (signed log)"), y = "Sampled tissue pixels") + theme()
     save_area(plot, paste0(s$prefix, "-area-threshold-", marker$channel), paste(marker$label, "area threshold"))
   }
+  if (!is.null(vessels)) {
+    vessels <- vessels[vessels$region_name == "", , drop=FALSE]
+    if ("edges" %in% names(vessels)) vessels <- vessels[is.na(vessels$edges) | vessels$edges == "", , drop=FALSE]
+  }
   if (!is.null(vessels) && nrow(vessels)) for (channel in unique(vessels$channel)) {
     rows <- merge(vessels[vessels$channel == channel, ], design, by = "sample", sort = FALSE)
     if (!nrow(rows)) next
@@ -318,7 +363,7 @@ sandhill_image_compare <- function(s, theme, palette) {
                                    FUN = function(p) stats::p.adjust(p, method = "holm")) else NA_real_
   tests$sentence <- vapply(seq_len(nrow(tests)), function(i) {
     r <- tests[i,]
-    share <- is_share(r$measure)
+    share <- is_share(r$source_measure)
     scale <- if (share) 100 else 1
     unit <- if (share) " percentage points" else ""
     effect <- if (is.finite(r$difference)) sprintf(" Difference %s%s (95%% CI %s to %s).",
@@ -330,12 +375,18 @@ sandhill_image_compare <- function(s, theme, palette) {
     contrast <- if (nzchar(r$comparison)) paste0(" for ", r$comparison) else ""
     paste0(r$label, ": ", r$group_means, ". ", r$test, contrast, probability, effect)
   }, character(1))
+  tests$acquisition_warning <- vapply(tests$source_measure, function(id) {
+    warning <- s$acquisition[[id]]
+    if (is.null(warning)) "" else warning
+  }, character(1))
+  marked <- nzchar(tests$acquisition_warning)
+  tests$sentence[marked] <- paste(tests$sentence[marked], tests$acquisition_warning[marked])
   write.csv(sample_table, file.path(s$output,"samples.csv"), row.names = FALSE, na = "")
   write.csv(tests, file.path(s$output,"comparisons.csv"), row.names = FALSE, na = "")
   dir.create(file.path(s$output,"prism"))
   for (id in names(samples)) {
     rows <- samples[[id]]
-    groups <- split(rows$value, factor(rows$group, levels = ordered_groups))
+    groups <- split(rows$value, factor(rows$group, levels = unique(rows$group)))
     height <- max(lengths(groups))
     for (g in names(groups)) length(groups[[g]]) <- height
     write.csv(as.data.frame(groups, optional = TRUE), file.path(s$output, "prism", paste0(id, ".csv")),

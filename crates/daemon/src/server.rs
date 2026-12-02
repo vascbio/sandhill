@@ -582,12 +582,18 @@ impl Daemon {
             | Call::SetImageAreaMarkers { .. }
             | Call::SaveImageRegions { .. }
             | Call::CalibrateImages { .. }
+            | Call::SaveImageSingleStains { .. }
             | Call::ReadImageCalibrationTile { .. }
             | Call::PlanImageAreas { .. }
             | Call::MeasureImageAreas { .. }
             | Call::ReadImageAreaOverlay { .. }
+            | Call::ReadImageAreaProgress { .. }
             | Call::ImportImageQuPath { .. }
+            | Call::PlanImageQuPathImport { .. }
+            | Call::ApplyImageQuPath { .. }
+            | Call::UndoImageQuPathRegion { .. }
             | Call::ExportImageQuPath { .. }
+            | Call::ExportImageQuPathFields { .. }
             | Call::CompareImageGroups { .. }
             | Call::ReportImageCells { .. }
             | Call::RunImagingTools { .. }
@@ -607,6 +613,8 @@ impl Daemon {
             | Call::SetImageExclusion { .. }
             | Call::OpenImage { .. }
             | Call::ReadImageTile { .. }
+            | Call::PlanImageDisplayPyramid { .. }
+            | Call::PrepareImageDisplayPyramid { .. }
             | Call::ReadImagePixel { .. }
             | Call::ImageDisplayStorage { .. }
             | Call::DeleteImageDisplays { .. }) => self.image_call(call).await?,

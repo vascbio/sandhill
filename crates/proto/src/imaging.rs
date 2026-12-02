@@ -304,8 +304,14 @@ pub struct ImageAreaMarker {
     pub channel: u32,
     #[serde(default)]
     pub vessels: bool,
+    #[serde(default = "area_selected")]
+    pub positive_area: bool,
     /// A separate marker's Channels row. Its threshold also measures positive area.
     pub coverage: Option<u32>,
+}
+
+fn area_selected() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -352,6 +358,28 @@ pub struct ImageRegion {
     pub polygons: Vec<ImagePolygon>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageQuPathExport {
+    pub cells: bool,
+    pub regions: bool,
+    pub exclusions: bool,
+    pub vessels: bool,
+    pub cells_as_annotations: bool,
+}
+
+impl Default for ImageQuPathExport {
+    fn default() -> Self {
+        Self {
+            cells: true,
+            regions: true,
+            exclusions: true,
+            vessels: false,
+            cells_as_annotations: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImageCalibration {
@@ -359,6 +387,14 @@ pub struct ImageCalibration {
     pub unmix: bool,
     /// Field ID to the one stained marker's confirmed Channels row.
     pub single_stains: BTreeMap<String, u32>,
+    /// Optional single-channel bright slide and dark reference by Channels row.
+    pub flat_references: BTreeMap<String, ImageFlatReference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageFlatReference {
+    pub bright: String,
+    pub dark: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -420,6 +456,10 @@ pub struct ImageComparison {
     pub adjustment: ImageMeasureAdjustment,
     pub min_fields: u32,
     pub min_cells: u32,
+    /// Named region pairs compared within the same biological sample.
+    pub region_pairs: Vec<[String; 2]>,
+    /// Regions present in every group, for optional between-group comparisons.
+    pub within_regions: Vec<String>,
 }
 
 impl Default for ImageComparison {
@@ -435,6 +475,8 @@ impl Default for ImageComparison {
             adjustment: ImageMeasureAdjustment::Holm,
             min_fields: 2,
             min_cells: 100,
+            region_pairs: Vec::new(),
+            within_regions: Vec::new(),
         }
     }
 }

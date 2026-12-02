@@ -28,17 +28,49 @@ fn jar_ok(prefix: &Path) -> bool {
         && crate::quick::guided::file_sha256(&jar).is_ok_and(|sha| sha == JAR_SHA)
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn driver_version(value: &str) -> Option<[u32; 3]> {
+    let mut parts = value.split('.');
+    Some([
+        parts.next()?.parse().ok()?,
+        parts.next()?.parse().ok()?,
+        parts.next().unwrap_or("0").parse().ok()?,
+    ])
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_cards(lines: &str) -> Vec<serde_json::Value> {
+    lines.lines().filter_map(|line| {
+        let mut parts = line.rsplitn(3, ',').map(str::trim);
+        let capability: f64 = parts.next()?.parse().ok()?;
+        let driver = parts.next()?;
+        let name = parts.next()?;
+        let supported = capability >= 8.0 && driver_version(driver).is_some_and(|v| v >= [525,60,13]);
+        Some(json!({"name":name,"driver":driver,"compute_capability":capability,"supported":supported}))
+    }).collect()
+}
+
+fn cards() -> Vec<serde_json::Value> {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    return crate::system_hardware::command_output(
+        "nvidia-smi",
+        &[
+            "--query-gpu=name,driver_version,compute_cap",
+            "--format=csv,noheader,nounits",
+        ],
+    )
+    .map_or_else(|_| Vec::new(), |text| parse_cards(&text));
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    Vec::new()
+}
+
 fn graphics_device() -> bool {
-    cfg!(all(target_os = "linux", target_arch = "x86_64"))
-        && Command::new("nvidia-smi")
-            .args(["--query-gpu=compute_cap", "--format=csv,noheader,nounits"])
-            .output()
-            .is_ok_and(|output| {
-                output.status.success()
-                    && String::from_utf8_lossy(&output.stdout)
-                        .lines()
-                        .any(|line| line.trim().parse::<f32>().is_ok_and(|v| v >= 8.0))
-            })
+    cards().iter().any(|c| c["supported"] == true)
+}
+
+pub(crate) fn graphics_review() -> serde_json::Value {
+    json!({"cards":cards(),"cuda":IMAGING_CUDA.version_of("cuda-version"),
+        "cudnn":IMAGING_CUDA.version_of("libcudnn"),"minimum_driver":"525.60.13","minimum_compute_capability":8.0})
 }
 
 pub(super) fn review(tool: Tools, record: &Path) -> Result<(ImagingCellToolsReview, Tools)> {
@@ -81,7 +113,7 @@ pub(super) fn review(tool: Tools, record: &Path) -> Result<(ImagingCellToolsRevi
             }
             Tools::Nvidia => {
                 if !graphics_device() {
-                    review.tools.problems.push("A Linux server with an NVIDIA card of compute capability 8.0 or newer is needed.".into());
+                    review.tools.problems.push("A Linux server needs an NVIDIA card of compute capability 8.0 and driver 525.60.13 or newer.".into());
                 }
                 if IMAGING_CELLS.plan(&IMAGING_CELLS.environment()?).state != ReadsToolsState::Ready
                     && Tools::InstanSeg
@@ -230,4 +262,18 @@ pub(super) fn cuda() -> Result<(PathBuf, File)> {
 pub(in crate::quick) fn probe_cuda(prefix: &Path) -> bool {
     let command = Command::new(prefix.join("bin/python"));
     super::run_python(command, &json!({"task":"probe_cuda"})).is_ok_and(|ready: bool| ready)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn cards_report_names_drivers_and_capabilities() {
+        let rows = super::parse_cards(
+            "NVIDIA test A, 525.60.13, 8.0\nNVIDIA test B, 525.59.99, 9.0\nolder, 585.2, 7.5",
+        );
+        assert_eq!(rows[0]["driver"], "525.60.13");
+        assert_eq!(rows[0]["supported"], true);
+        assert_eq!(rows[1]["supported"], false);
+        assert_eq!(rows[2]["supported"], false);
+    }
 }
