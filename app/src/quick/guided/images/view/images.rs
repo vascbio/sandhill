@@ -251,16 +251,31 @@ fn display_choice(page: &Page, a: &Actions) -> View {
             .child(mark_line(Mark::Ok, words::WITHOUT_BRIGHTNESS, false))
             .child(row().child(files));
     }
+    // Areas need the pixel size: typed above first, when the pictures
+    // don't carry it.
     let without = a.without_brightness.clone();
-    row().child(files).child(
+    row().child(files).child(after_pixel(page, move |typed| {
+        let without = without.clone();
         small_button(
             "Go On Without Brightness",
             Kind::Primary,
-            !busy,
+            !busy && typed,
             move || without(),
         )
-        .test_id("images-without-brightness"),
-    )
+        .test_id("images-without-brightness")
+    }))
+}
+
+/// A button that waits for the pixel size when the files don't carry it:
+/// `make(typed)` drawn again on its own as it is typed, so the pixel
+/// field keeps the keyboard.
+fn after_pixel(page: &Page, make: impl Fn(bool) -> View + 'static) -> View {
+    let needs = words::needs_pixel(page.imaging);
+    let pixel = page.g.draft.as_ref().map(|d| d.pixel);
+    view().flex_none().child(dynamic(move || {
+        let typed = !needs || pixel.is_some_and(|p| !p.get().trim().is_empty());
+        make(typed)
+    }))
 }
 
 /// Channels in separate files (drawn as `f-sep`): how they were joined,
@@ -356,7 +371,6 @@ fn endings_editor(page: &Page, a: &Actions, joined: &[words::Joined]) -> View {
         move || cancel(None)
     });
     let (read, usual, submit) = (a.endings.clone(), a.endings.clone(), a.endings.clone());
-    let ready = !words::parse_endings(&typed.get()).is_empty();
     let mut buttons = row().child(
         small_button("Cancel", Kind::Plain, true, move || cancel(None))
             .test_id("images-endings-cancel"),
@@ -369,15 +383,19 @@ fn endings_editor(page: &Page, a: &Actions, joined: &[words::Joined]) -> View {
             .test_id("images-endings-usual"),
         );
     }
-    buttons = buttons.child(
+    // Drawn again on its own as the endings are typed, so the field keeps
+    // the keyboard.
+    buttons = buttons.child(view().child(dynamic(move || {
+        let ready = !words::parse_endings(&typed.get()).is_empty();
+        let read = read.clone();
         small_button(
             "Read Again with These Endings",
             Kind::Primary,
             ready && !busy,
             move || read(words::parse_endings(&typed.get_untracked())),
         )
-        .test_id("images-endings-read"),
-    );
+        .test_id("images-endings-read")
+    })));
     column()
         .gap(px(look::GAP_6))
         .max_w(px(WIDE))
@@ -962,30 +980,28 @@ pub fn images_footer(page: &Page, a: &Actions) -> View {
                     .collect()
             })
             .unwrap_or_default();
-        let changed = move || {
+        let changed = std::rc::Rc::new(move || {
             rows.iter().any(|(name, was, now, role)| {
                 name.get_untracked().trim() != was || now.get_untracked() != *role
             })
-        };
+        });
         let (open, confirm) = (a.open.clone(), a.confirm.clone());
         return bar(
             Mark::Ok,
             "Ready to continue".into(),
             vec![
                 read_again,
-                small_button(
-                    "Continue",
-                    Kind::Primary,
-                    !busy && !pixel_missing,
-                    move || {
+                after_pixel(page, move |typed| {
+                    let (open, confirm, changed) = (open.clone(), confirm.clone(), changed.clone());
+                    small_button("Continue", Kind::Primary, !busy && typed, move || {
                         if changed() {
                             confirm(Some(sandhill_proto::GuidedStepId::Channels));
                         } else {
                             open(sandhill_proto::GuidedStepId::Channels);
                         }
-                    },
-                )
-                .test_id("guided-continue"),
+                    })
+                    .test_id("guided-continue")
+                }),
             ],
         );
     }
@@ -1003,13 +1019,16 @@ pub fn images_footer(page: &Page, a: &Actions) -> View {
         },
         vec![
             read_again,
-            small_button(
-                "Confirm the Samples",
-                Kind::Primary,
-                !busy && !pixel_missing && !display,
-                move || confirm(None),
-            )
-            .test_id("images-confirm"),
+            after_pixel(page, move |typed| {
+                let confirm = confirm.clone();
+                small_button(
+                    "Confirm the Samples",
+                    Kind::Primary,
+                    !busy && typed && !display,
+                    move || confirm(None),
+                )
+                .test_id("images-confirm")
+            }),
             small_button("Continue", Kind::Plain, false, || {}).test_id("guided-continue"),
         ],
     )
