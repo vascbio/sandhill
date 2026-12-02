@@ -8,7 +8,7 @@ pub(crate) mod areas;
 mod channels;
 pub(crate) mod check;
 pub(crate) mod compare;
-mod corrections;
+pub(crate) mod corrections;
 pub(crate) mod find;
 mod images;
 mod positive;

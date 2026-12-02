@@ -1207,6 +1207,27 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
             });
         }
         "images-own-flat" => wb.images_area_own_flat(on(arg)?),
+        // `images-calibrate flat|bleed|unmix`: the cards' Correct All
+        // Fields, Measure and Correct Bleed-Through.
+        "images-calibrate" => {
+            use crate::quick::guided::images::view::{Page, corrections};
+            let analysis = wb.guided_analysis().ok_or("no analysis is open")?;
+            let imaging = analysis.imaging.as_deref().ok_or("no images yet")?;
+            let settings = g
+                .with_untracked(|g| {
+                    let page = Page {
+                        analysis: &analysis,
+                        imaging,
+                        g,
+                        device: "",
+                        server: false,
+                        now_ms: 0,
+                    };
+                    corrections::card_settings(&page, arg)
+                })
+                .ok_or_else(|| format!("flat, bleed or unmix, not {arg:?}"))?;
+            wb.images_calibrate(settings);
+        }
         "images-stain" => {
             let channel = rest
                 .parse::<u32>()

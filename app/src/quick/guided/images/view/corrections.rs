@@ -54,6 +54,38 @@ fn with(page: &Page, f: impl FnOnce(&mut ImageCalibration)) -> ImageCalibration 
     s
 }
 
+/// What a card's button sends: `flat` (Correct All Fields, with the lab's
+/// own pictures when chosen), `bleed` (Measure) or `unmix` (Correct
+/// Bleed-Through). The check aid's `images-calibrate` sends the same.
+pub fn card_settings(page: &Page, what: &str) -> Option<ImageCalibration> {
+    match what {
+        "flat" => {
+            let refs = if page.g.areas.own_flat {
+                references(page)
+            } else {
+                BTreeMap::new()
+            };
+            Some(with(page, move |s| {
+                s.flat_field = true;
+                s.flat_references = refs;
+            }))
+        }
+        "bleed" => {
+            let stains = stains(page);
+            Some(with(page, |s| {
+                for (f, c) in &stains {
+                    if let Some(c) = c {
+                        s.single_stains.insert(f.clone(), *c);
+                    }
+                }
+                s.unmix = false;
+            }))
+        }
+        "unmix" => Some(with(page, |s| s.unmix = true)),
+        _ => None,
+    }
+}
+
 /// The sample fields corrected (all of them, every field the same way).
 fn sample_fields(page: &Page) -> usize {
     page.imaging
@@ -522,15 +554,7 @@ fn flat_card(page: &Page, a: &Actions) -> View {
         ));
     if !on {
         let cancel = a.cells.act(|wb| wb.images_area_card(None));
-        let refs = if own {
-            references(page)
-        } else {
-            BTreeMap::new()
-        };
-        let settings = with(page, move |s| {
-            s.flat_field = true;
-            s.flat_references = refs;
-        });
+        let settings = card_settings(page, "flat").unwrap_or_default();
         let go = a.cells.act(move |wb| wb.images_calibrate(settings.clone()));
         let busy = page.sending() || page.g.running.is_some();
         v = v.child(ask_row(
@@ -785,14 +809,7 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
     let cancel = a.cells.act(|wb| wb.images_area_card(None));
     let all_chosen = stains.values().all(Option::is_some) && !stains.is_empty();
     if !measured {
-        let settings = with(page, |s| {
-            for (f, c) in &stains {
-                if let Some(c) = c {
-                    s.single_stains.insert(f.clone(), *c);
-                }
-            }
-            s.unmix = false;
-        });
+        let settings = card_settings(page, "bleed").unwrap_or_default();
         let go = a.cells.act(move |wb| wb.images_calibrate(settings.clone()));
         v = v.child(ask_row(
             format!(
@@ -810,7 +827,7 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
     } else if cal.as_ref().is_some_and(|c| !c.settings.unmix) {
         let covered: Vec<u32> = stains.values().flatten().copied().collect();
         let every = markers.iter().all(|m| covered.contains(m));
-        let settings = with(page, |s| s.unmix = true);
+        let settings = card_settings(page, "unmix").unwrap_or_default();
         let go = a.cells.act(move |wb| wb.images_calibrate(settings.clone()));
         if !every {
             v = v.child(mark_line(
