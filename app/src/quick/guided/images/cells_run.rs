@@ -159,9 +159,13 @@ impl Workbench {
     /// A Measure menu's choice for Channels row `ix`.
     pub fn images_measure(&self, ix: usize, choice: Option<sandhill_proto::CellCompartment>) {
         self.cells_update(|c| {
-            if let Some(m) = c.measure.as_mut().and_then(|m| m.get_mut(ix)) {
-                *m = Measure::Chosen(choice);
+            // Before Channels is first saved the record has no channel map,
+            // so the rows are still guesses: grow the list to this row.
+            let m = c.measure.get_or_insert_with(Vec::new);
+            if m.len() <= ix {
+                m.resize(ix + 1, Measure::Guess);
             }
+            m[ix] = Measure::Chosen(choice);
         });
     }
 

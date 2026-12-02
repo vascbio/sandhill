@@ -1278,7 +1278,7 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         "images-state" => {
             let state = g.with_untracked(|g| {
                 format!(
-                    "images: revision {:?}, fields {}, aside {}, review {:?}, running {:?}, failed {:?}, error {:?}, sending {}",
+                    "images: revision {:?}, fields {}, aside {}, review {:?}, running {:?}, failed {:?}, error {:?}, sending {}, measure {:?}, area picks {:?}",
                     g.imaging.as_ref().map(|i| i.revision),
                     g.imaging.as_ref().map_or(0, |i| i.fields.len()),
                     g.imaging.as_ref().map_or(0, |i| i.aside.len()),
@@ -1287,6 +1287,8 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
                     g.failed,
                     g.error,
                     g.sending,
+                    g.cells.measure,
+                    g.areas.picks,
                 )
             });
             return Ok(Some(state));

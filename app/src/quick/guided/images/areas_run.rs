@@ -200,11 +200,13 @@ impl Workbench {
     /// A row's areas and vessels chosen in Measure (question 532).
     pub fn images_area_pick(&self, row: usize, choice: AreaChoice) {
         self.areas_update(|a| {
-            if let Some(picks) = a.picks.as_mut()
-                && let Some(p) = picks.get_mut(row)
-            {
-                *p = AreaPick::Chosen(choice);
+            // As Measure's cells: before Channels' first save the record has
+            // no channel map, so grow the list to this row.
+            let picks = a.picks.get_or_insert_with(Vec::new);
+            if picks.len() <= row {
+                picks.resize(row + 1, AreaPick::Guess);
             }
+            picks[row] = AreaPick::Chosen(choice);
         });
     }
 
