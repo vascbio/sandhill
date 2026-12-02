@@ -1757,3 +1757,15 @@ recommended answer, and the drawings approved as drawn:
   Image quality rows drawn on `phase2-screens-page.html` and
   `screens-page.html` (each with a note under its answers); the app's
   wording follows with the phase 3 screens.
+
+On the built phase 3 screens, Juanjose chose all four recommendations
+(2026-12-02).
+
+- **Q563.** Build the missing daemon pieces before the phase 3 hand check.
+- **Q564.** Start marker names without the dye. “CD31 AF532” starts as
+  “CD31”. New analyses use these names in phase 2 result columns as well,
+  and the nucleus guess recognizes “FOXP3 eF570” as FOXP3.
+- **Q565.** Add endomucin (EMCN) and VE-cadherin (CDH5, CD144) to the
+  shared vessel guesses. Recognize VE-cadherin with or without its hyphen.
+- **Q566.** Rebuild the app after the daemon pieces and their screen
+  wiring are complete.
