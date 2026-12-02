@@ -1100,6 +1100,9 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
                     out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
                 }
             }
+            if step.id == GuidedStepId::PositiveAreas {
+                super::images::areas::vessel_count::report(&mut out, &step.facts);
+            }
             if let Some(tests) = step
                 .facts
                 .get("tests")

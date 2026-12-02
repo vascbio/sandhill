@@ -1590,6 +1590,18 @@ pub enum Call {
         revision: u64,
         regions: Vec<ImageRegion>,
     },
+    SaveImageVesselSquares {
+        project: String,
+        revision: u64,
+        channel: u32,
+        squares: Vec<ImageVesselSquare>,
+    },
+    ConfirmImageVesselSquares {
+        project: String,
+        revision: u64,
+        channel: u32,
+        counts: Vec<ImageVesselHandCount>,
+    },
     SaveImageSingleStains {
         project: String,
         revision: u64,

@@ -490,6 +490,39 @@ impl Daemon {
                 })
                 .await
             }
+            Call::SaveImageVesselSquares {
+                project,
+                revision,
+                channel,
+                squares,
+            } => {
+                let project = self
+                    .reads_project(&project, "place vessel counting squares")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::areas::vessel_count::save(
+                        &project, revision, channel, squares,
+                    )?)?)
+                })
+                .await
+            }
+            Call::ConfirmImageVesselSquares {
+                project,
+                revision,
+                channel,
+                counts,
+            } => {
+                let project = self
+                    .reads_project(&project, "confirm vessel hand counts")
+                    .await?;
+                let _limit = self.image_readers.acquire().await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::areas::vessel_count::confirm(
+                        &record, &project, revision, channel, counts,
+                    )?)?)
+                })
+                .await
+            }
             Call::SaveImageSingleStains {
                 project,
                 revision,
