@@ -1601,3 +1601,12 @@ recommended answer, and the drawings approved as drawn:
 - **The pictures for the paper start from the field closest to each
   group's median** of the first measure; choosing by hand is one click away
   and recorded as by eye (Q517).
+
+Two more, asked once the screens were built, answered as built:
+- **While the names are hidden, the no-primary control is called
+  "Control"** in the image view's strip, tab, bar and read row, as
+  Positive cells calls it. The stand-in letters go only to the samples in
+  the sample table (Q520).
+- **The names stay hidden while lines are loaded but not saved,** whether
+  or not the Positive cells page is open. That includes after a cell fix
+  puts saved lines out of date, until they are saved again (Q521).
