@@ -773,7 +773,9 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 ///   `images-find-on cpu|chip` (a graphics-chip failure's buttons),
 ///   `images-find-again-ask on|off`; Check the cells'
 ///   `images-check-detail bleed|fixes|none`, `images-fix-remove FIELD
-///   CELL`, `images-undo-fix`, `images-new-patches`, `images-hand on|off`
+///   CELL`, `images-undo-fix`, `images-undo-ask FIELD INDEX|none` (Undo…
+///   in the list), `images-undo-listed FIELD INDEX`, `images-new-patches`,
+///   `images-hand on|off`
 ///   (Count a Few by Hand), `images-hand-mark X Y` (inside the
 ///   patch, in its pixels), `images-hand-next`,
 ///   `images-confirm-cells` (Continue); Positive cells' `images-lines`,
@@ -1085,6 +1087,13 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
             );
         }
         "images-undo-fix" => wb.images_undo_fix(),
+        "images-undo-ask" => {
+            let asked = (!first.is_empty() && first != "none")
+                .then(|| index(rest).map(|i| (first.to_string(), i)))
+                .transpose()?;
+            g.update(|g| g.cells.undo_asked = asked);
+        }
+        "images-undo-listed" => wb.images_undo_listed_fix(first.to_string(), index(rest)?),
         "images-new-patches" => wb.images_new_patches(),
         "images-hand" => wb.images_hand_count(on(arg)?),
         "images-hand-mark" => {

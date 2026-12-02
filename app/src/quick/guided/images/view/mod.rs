@@ -5,7 +5,7 @@
 
 mod addon;
 mod channels;
-mod check;
+pub(crate) mod check;
 pub(crate) mod compare;
 mod find;
 mod images;

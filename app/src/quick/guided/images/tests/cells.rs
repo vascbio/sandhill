@@ -358,6 +358,64 @@ fn check_the_cells_lists_each_check_and_the_sheet() {
 }
 
 #[test]
+fn undo_in_the_list_says_which_later_fixes_go_too() {
+    use super::super::cells::CheckDetail;
+    use super::super::view::check::dependents;
+    // Remove 4; split 7 into 7 and 9; remove 9 (needs the split); merge 5
+    // and 6 (independent); remove 7 (needs the split too).
+    let fixes: Vec<serde_json::Value> = serde_json::from_value(json!([
+        {"kind": "remove", "cell": 4, "result_cells": []},
+        {"kind": "split", "cell": 7, "result_cells": [7, 9]},
+        {"kind": "remove", "cell": 9, "result_cells": []},
+        {"kind": "merge", "cells": [5, 6], "result_cells": [5]},
+        {"kind": "remove", "cell": 7, "result_cells": []},
+    ]))
+    .unwrap();
+    assert_eq!(dependents(&fixes, 0), 0);
+    assert_eq!(dependents(&fixes, 1), 2);
+    assert_eq!(dependents(&fixes, 3), 0);
+    assert_eq!(dependents(&fixes, 9), 0);
+    let mut a = checked();
+    let s = step(&mut a, GuidedStepId::CheckCells);
+    s.facts["corrections"]["f1"] = json!(fixes);
+    s.facts["undone_fixes"] = json!([{"field": "f1", "fix": {"kind": "draw"}, "at_ms": 9, "revision": 30, "reason": "depends_on_undone_fix"}]);
+    let texts = draw_with(
+        imaging(),
+        a.clone(),
+        GuidedStepId::CheckCells,
+        |g: &mut ImagesGuide| {
+            g.cells.check_detail = Some(CheckDetail::Fixes);
+            g.cells.undo_asked = Some(("f1".into(), 1));
+        },
+    );
+    for want in [
+        "Undo P01_N · field 1 · cell 7 split in two?",
+        "Also undoes the 2 later fixes in this field that use its cells; the field is measured again.",
+        "Cancel",
+        "Undo…",
+        "Undone",
+        "P01_N · field 1 · a missed cell drawn, with the fix whose cells it used",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    let texts = draw_with(
+        imaging(),
+        a,
+        GuidedStepId::CheckCells,
+        |g: &mut ImagesGuide| {
+            g.cells.check_detail = Some(CheckDetail::Fixes);
+            g.cells.undo_asked = Some(("f1".into(), 0));
+        },
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "The field is measured again; no later fix uses its cells."),
+        "{texts:?}"
+    );
+}
+
+#[test]
 fn counting_by_hand_hides_the_outlines_and_counts_the_clicks() {
     let i = imaging();
     let texts = draw_with(

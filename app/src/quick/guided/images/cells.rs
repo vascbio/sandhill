@@ -126,6 +126,9 @@ pub struct CellsGuide {
     pub hand_done: Option<Vec<Vec<[f64; 2]>>>,
     /// What is open under the rows.
     pub check_detail: Option<CheckDetail>,
+    /// Undo… on one fix in the list, asked in its row: its field and its
+    /// place among the field's fixes.
+    pub undo_asked: Option<(String, usize)>,
 
     // ---- Positive cells ----
     pub lines: Option<Result<Vec<MarkerLine>, String>>,
@@ -186,6 +189,7 @@ impl Default for CellsGuide {
             hand: None,
             hand_done: None,
             check_detail: None,
+            undo_asked: None,
             lines: None,
             loading_lines: false,
             drafts: BTreeMap::new(),

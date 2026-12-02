@@ -342,6 +342,21 @@ impl Workbench {
         );
     }
 
+    /// Undo… in the list: one fix taken back, with the later fixes in its
+    /// field that use its cells (`undo_listed_image_cell_fix`).
+    pub fn images_undo_listed_fix(&self, field: String, index: usize) {
+        self.cells_update(|c| c.undo_asked = None);
+        self.images_save(
+            move |project, revision| Call::UndoListedImageCellFix {
+                project,
+                revision,
+                field: field.clone(),
+                index,
+            },
+            None,
+        );
+    }
+
     /// New Patches: the check sheet's patches chosen again (the hand
     /// counts stay).
     pub fn images_new_patches(&self) {

@@ -202,7 +202,7 @@ pub fn check_body(page: &Page, a: &Actions) -> View {
         Some(CheckDetail::Bleed) if !check.bleed_through.is_empty() => {
             body = body.child(bleed_detail(&check));
         }
-        Some(CheckDetail::Fixes) => body = body.child(fix_list(page, &check)),
+        Some(CheckDetail::Fixes) => body = body.child(fix_list(page, a, &check)),
         _ => {}
     }
     if let Some(done) = &c.hand_done {
@@ -546,67 +546,196 @@ fn bleed_detail(check: &CheckFacts) -> View {
     v
 }
 
-/// Every fix, newest first: the field, what was done, when.
-fn fix_list(page: &Page, check: &CheckFacts) -> View {
+/// What a fix did, in words: "cell 1,204 removed".
+pub fn fix_words(fix: &serde_json::Value) -> String {
+    match fix["kind"].as_str() {
+        Some("remove") => format!("cell {} removed", count(fix["cell"].as_u64().unwrap_or(0))),
+        Some("merge") => {
+            let cells: Vec<String> = fix["cells"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c.as_u64())
+                .map(count)
+                .collect();
+            format!("cells {} merged", cells.join(" and "))
+        }
+        Some("split") => format!(
+            "cell {} split in two",
+            count(fix["cell"].as_u64().unwrap_or(0))
+        ),
+        Some("draw") => "a missed cell drawn".to_string(),
+        _ => "a fix".to_string(),
+    }
+}
+
+/// The cell IDs a fix used (`cell`, `cells`) and those it left
+/// (`result_cells`).
+fn fix_cells(fix: &serde_json::Value) -> (Vec<u64>, Vec<u64>) {
+    let list = |v: &serde_json::Value| -> Vec<u64> {
+        v.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_u64)
+            .collect()
+    };
+    let mut used = list(&fix["cells"]);
+    used.extend(fix["cell"].as_u64());
+    (used, list(&fix["result_cells"]))
+}
+
+/// How many later fixes in the same field go with fix `index`: those
+/// that use its cells, or the cells of one that goes, as the daemon
+/// undoes them.
+pub fn dependents(fixes: &[serde_json::Value], index: usize) -> usize {
+    let Some(first) = fixes.get(index) else {
+        return 0;
+    };
+    let (used, left) = fix_cells(first);
+    let mut affected: std::collections::BTreeSet<u64> = used.into_iter().chain(left).collect();
+    let mut n = 0;
+    for fix in fixes.iter().skip(index + 1) {
+        let (used, left) = fix_cells(fix);
+        if used.iter().any(|c| affected.contains(c)) {
+            n += 1;
+            affected.extend(used);
+            affected.extend(left);
+        }
+    }
+    n
+}
+
+/// Every fix, newest first: the field, what was done, when, and Undo…
+/// asked in its row; then the fixes undone.
+fn fix_list(page: &Page, a: &Actions, check: &CheckFacts) -> View {
     let p = gp();
-    let mut rows: Vec<(i64, String)> = Vec::new();
+    let busy = page.sending() || page.g.running.is_some();
+    let when_of = |at: i64| {
+        use chrono::TimeZone;
+        chrono::Local
+            .timestamp_millis_opt(at)
+            .single()
+            .map(|t| t.format("%-d %b, %H:%M").to_string())
+            .unwrap_or_default()
+    };
+    // (time, words, the fix's field and place among its field's fixes)
+    let mut rows: Vec<(i64, String, Option<(String, usize)>)> = Vec::new();
     for (field, fixes) in &check.corrections {
         let place = words::field_place(page.imaging, field);
-        for fix in fixes {
-            let what = match fix["kind"].as_str() {
-                Some("remove") => {
-                    format!("cell {} removed", count(fix["cell"].as_u64().unwrap_or(0)))
-                }
-                Some("merge") => {
-                    let cells: Vec<String> = fix["cells"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|c| c.as_u64())
-                        .map(count)
-                        .collect();
-                    format!("cells {} merged", cells.join(" and "))
-                }
-                Some("split") => format!(
-                    "cell {} split in two",
-                    count(fix["cell"].as_u64().unwrap_or(0))
-                ),
-                Some("draw") => "a missed cell drawn".to_string(),
-                _ => "a fix".to_string(),
-            };
+        for (i, fix) in fixes.iter().enumerate() {
             rows.push((
                 fix["at_ms"].as_i64().unwrap_or(0),
-                format!("{place} · {what}"),
+                format!("{place} · {}", fix_words(fix)),
+                Some((field.clone(), i)),
             ));
         }
     }
     for (field, regions) in &check.excluded_regions {
         let place = words::field_place(page.imaging, field);
         for r in regions {
-            rows.push((r.at_ms, format!("{place} · a region excluded")));
+            rows.push((r.at_ms, format!("{place} · a region excluded"), None));
         }
     }
     rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let asked = page.g.cells.undo_asked.clone();
     let mut v = column().gap(px(look::GAP_2)).test_id("check-fix-list");
-    for (at, what) in rows {
-        let when = {
-            use chrono::TimeZone;
-            chrono::Local
-                .timestamp_millis_opt(at)
-                .single()
-                .map(|t| t.format("%-d %b, %H:%M").to_string())
-                .unwrap_or_default()
-        };
-        v = v.child(
-            row()
-                .gap(px(look::GAP_8))
-                .child(t(what))
-                .child(line(when, p.muted)),
-        );
+    for (at, what, fix) in rows {
+        if let Some((field, index)) = fix.as_ref()
+            && asked.as_ref() == Some(&(field.clone(), *index))
+        {
+            let later = check
+                .corrections
+                .get(field)
+                .map_or(0, |f| dependents(f, *index));
+            let note = if later > 0 {
+                format!(
+                    "Also undoes the {} in this field that {} its cells; the field is measured again.",
+                    words::n(later, "later fix", "later fixes"),
+                    if later == 1 { "uses" } else { "use" }
+                )
+            } else {
+                "The field is measured again; no later fix uses its cells.".to_string()
+            };
+            let cancel = a
+                .cells
+                .act(|wb| wb.guide.images.update(|g| g.cells.undo_asked = None));
+            let (field_, index_) = (field.clone(), *index);
+            let go = a
+                .cells
+                .act(move |wb| wb.images_undo_listed_fix(field_.clone(), index_));
+            look::on_escape({
+                let cancel = cancel.clone();
+                move || cancel()
+            });
+            v = v.child(
+                row()
+                    .gap(px(look::GAP_8))
+                    .px(px(look::GAP_6))
+                    .bg(p.ink(look::ROW_HOVER))
+                    .rounded(px(look::CONTROL_RADIUS))
+                    .test_id("check-undo-ask")
+                    .child(t(format!("Undo {what}?")).font_weight(FontWeight::SEMIBOLD))
+                    .child(line(note, p.muted))
+                    .child(
+                        small_button("Cancel", Kind::Plain, true, move || cancel())
+                            .test_id("check-undo-cancel"),
+                    )
+                    .child(
+                        small_button("Undo", Kind::Danger, !busy, move || go())
+                            .test_id("check-undo-confirm"),
+                    ),
+            );
+            continue;
+        }
+        let mut r = row()
+            .gap(px(look::GAP_8))
+            .child(t(what))
+            .child(line(when_of(at), p.muted));
+        if let Some((field, index)) = fix {
+            let ask = a.cells.act(move |wb| {
+                let asked = Some((field.clone(), index));
+                wb.guide.images.update(|g| g.cells.undo_asked = asked);
+            });
+            r = r.child(
+                small_button("Undo…", Kind::Plain, !busy, move || ask())
+                    .test_id(&format!("check-undo-fix-{index}")),
+            );
+        }
+        v = v.child(r);
     }
-    v.child(muted(
-        "Every fix is kept in the record with the field, the cell and the time, and listed in the report. Undo takes back the last one.",
-    ))
+    v = v.child(muted(
+        "Every fix is kept in the record with the field, the cell and the time, and listed in the report. Undo takes back the last one; Undo… in a row takes back that one.",
+    ));
+    // The fixes undone, newest first.
+    let mut undone: Vec<&serde_json::Value> = check.undone_fixes.iter().collect();
+    undone.sort_by_key(|u| std::cmp::Reverse(u["at_ms"].as_i64().unwrap_or(0)));
+    if !undone.is_empty() {
+        v = v.child(
+            t("Undone")
+                .font_weight(FontWeight::MEDIUM)
+                .mt(px(look::GAP_6)),
+        );
+        for u in undone {
+            let place = words::field_place(page.imaging, u["field"].as_str().unwrap_or_default());
+            let why = if u["reason"].as_str() == Some("depends_on_undone_fix") {
+                ", with the fix whose cells it used"
+            } else {
+                ""
+            };
+            v = v.child(
+                row()
+                    .gap(px(look::GAP_8))
+                    .child(
+                        t(format!("{place} · {}{why}", fix_words(&u["fix"]))).text_color(p.muted),
+                    )
+                    .child(line(
+                        format!("undone {}", when_of(u["at_ms"].as_i64().unwrap_or(0))),
+                        p.muted,
+                    )),
+            );
+        }
+    }
+    v
 }
 
 /// The check sheet: patches 100 µm across from every sample, with their
