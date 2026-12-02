@@ -1088,48 +1088,6 @@ pub fn panel(content: View) -> View {
         .child(content)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_compare_by_their_letters_and_digits() {
-        assert_eq!(key("CD31_only"), "cd31only");
-        assert_eq!(key("α-SMA"), "sma");
-    }
-
-    #[test]
-    fn a_regions_source_reads_as_drawn() {
-        use sandhill_proto::{ImagePolygon, ImageRegion};
-        let region = |id: &str, field: &str, name: &str, drawn: bool| ImageRegion {
-            id: id.into(),
-            field: field.into(),
-            name: name.into(),
-            exclude: false,
-            polygons: if drawn {
-                vec![ImagePolygon {
-                    rings: vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]],
-                }]
-            } else {
-                Vec::new()
-            },
-        };
-        let from_qupath: std::collections::BTreeSet<_> =
-            [("f2".to_string(), "a1".to_string())].into();
-        let tumour = [
-            region("r1", "f1", "Tumour", true),
-            region("a1", "f2", "Tumour", true),
-        ];
-        let stroma = [region("r2", "f1", "Stroma", false)];
-        let source =
-            |of: &[ImageRegion]| region_source(&of.iter().collect::<Vec<_>>(), &from_qupath);
-        assert_eq!(source(&tumour), "QuPath: Tumour; 1 drawn");
-        assert_eq!(source(&tumour[..1]), "Drawn in Sandhill");
-        assert_eq!(source(&tumour[1..]), "QuPath: Tumour");
-        assert_eq!(source(&stroma), "The rest of the tissue");
-    }
-}
-
 // ---- The bleed-through scatter ---------------------------------------------------
 
 /// A round step for an axis reaching `top` in about four steps.
@@ -1286,4 +1244,46 @@ pub fn bleed_scatter_view(s: &area_facts::BleedScatter) -> View {
         x1 - x0 - 8.0,
         t(format!("{} of {from}’s light", pct(fraction))).font_weight(FontWeight::SEMIBOLD),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_compare_by_their_letters_and_digits() {
+        assert_eq!(key("CD31_only"), "cd31only");
+        assert_eq!(key("α-SMA"), "sma");
+    }
+
+    #[test]
+    fn a_regions_source_reads_as_drawn() {
+        use sandhill_proto::{ImagePolygon, ImageRegion};
+        let region = |id: &str, field: &str, name: &str, drawn: bool| ImageRegion {
+            id: id.into(),
+            field: field.into(),
+            name: name.into(),
+            exclude: false,
+            polygons: if drawn {
+                vec![ImagePolygon {
+                    rings: vec![vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]]],
+                }]
+            } else {
+                Vec::new()
+            },
+        };
+        let from_qupath: std::collections::BTreeSet<_> =
+            [("f2".to_string(), "a1".to_string())].into();
+        let tumour = [
+            region("r1", "f1", "Tumour", true),
+            region("a1", "f2", "Tumour", true),
+        ];
+        let stroma = [region("r2", "f1", "Stroma", false)];
+        let source =
+            |of: &[ImageRegion]| region_source(&of.iter().collect::<Vec<_>>(), &from_qupath);
+        assert_eq!(source(&tumour), "QuPath: Tumour; 1 drawn");
+        assert_eq!(source(&tumour[..1]), "Drawn in Sandhill");
+        assert_eq!(source(&tumour[1..]), "QuPath: Tumour");
+        assert_eq!(source(&stroma), "The rest of the tissue");
+    }
 }
