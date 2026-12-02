@@ -1171,3 +1171,14 @@ Phase 2 screen answers (Juanjose, 2026-12-01, Q501–Q517).
 - Q522. Compare groups' Change… starts at Holm adjustment across measures
   and warns below two fields or 100 cells. A sample with a value still
   counts. The person can change all three settings.
+
+Phase 3 background (Juanjose, 2026-12-02, Q530). Channels chooses
+Positive area and vessels per marker (Q487, 2026-12-01), with another
+marker for coverage. Positive areas keeps one line per marker across
+the experiment, hidden group names by default and the control or by-eye
+choice recorded (Q466). Each drawn or imported region gets its own
+results. Compare groups pools whole fields within each biological sample
+(Q469). Image quality offers Correct All Fields the Same Way for uneven
+light (Q492), with one recorded flat-field per channel. The measured
+bleed-through from single stains follows the affected measures into
+Compare groups and the Report (Q510).

@@ -1,10 +1,14 @@
 //! Read-only microscope image processing on the device holding the originals.
 
+mod addons;
 mod analysis;
+pub(crate) mod areas;
+pub(crate) mod calibration;
 mod cells;
 mod environment;
 mod files;
 mod quality;
+pub(crate) mod qupath;
 pub(crate) mod transfer;
 mod view;
 
@@ -20,6 +24,7 @@ use serde_json::{Value, json};
 
 use super::reads::tools::IMAGING;
 
+pub(in crate::quick) use addons::probe_cuda;
 pub(crate) use analysis::{
     change_folder, create, save_channels, save_endings, save_images, save_quality, save_samples,
     set_exclusion,
@@ -36,6 +41,16 @@ const PYTHON: &str = concat!(
     include_str!("../../../assets/quick/images/readers.py"),
     "\n",
     include_str!("../../../assets/quick/images/cells.py"),
+    "\n",
+    include_str!("../../../assets/quick/images/area_blocks.py"),
+    "\n",
+    include_str!("../../../assets/quick/images/area_quality.py"),
+    "\n",
+    include_str!("../../../assets/quick/images/areas.py"),
+    "\n",
+    include_str!("../../../assets/quick/images/qupath.py"),
+    "\n",
+    include_str!("../../../assets/quick/images/bioformats.py"),
     "\n",
     include_str!("../../../assets/quick/images/work.py"),
 );
@@ -135,7 +150,12 @@ fn interpreter() -> Result<Option<(PathBuf, Option<std::fs::File>)>> {
 }
 
 fn run<T: for<'a> Deserialize<'a>>(record: &Path, cwd: &Path, args: &Value) -> Result<T> {
-    let (python, _lease) = interpreter()?.context("Make sandhill-imaging to read these images.")?;
+    let (python, _lease) = if args["device"] == "cuda" {
+        let (python, lease) = addons::cuda()?;
+        (python, Some(lease))
+    } else {
+        interpreter()?.context("Make sandhill-imaging to read these images.")?
+    };
     let mut command = Command::new(python);
     command.current_dir(cwd);
     if let Some(lock) = super::own_lock::current(record)
@@ -143,10 +163,18 @@ fn run<T: for<'a> Deserialize<'a>>(record: &Path, cwd: &Path, args: &Value) -> R
     {
         command = image_command;
     }
-    run_python(command, args)
+    run_worker(command, args, true)
 }
 
-fn run_python<T: for<'a> Deserialize<'a>>(mut command: Command, args: &Value) -> Result<T> {
+fn run_python<T: for<'a> Deserialize<'a>>(command: Command, args: &Value) -> Result<T> {
+    run_worker(command, args, false)
+}
+
+fn run_worker<T: for<'a> Deserialize<'a>>(
+    mut command: Command,
+    args: &Value,
+    fallback: bool,
+) -> Result<T> {
     let scratch = tempfile::tempdir()?;
     command
         .args(["-IB", "-c", PYTHON])
@@ -160,6 +188,9 @@ fn run_python<T: for<'a> Deserialize<'a>>(mut command: Command, args: &Value) ->
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    let _java = fallback
+        .then(|| addons::bioformats(&mut command, scratch.path()))
+        .transpose()?;
     let mut child = command
         .spawn()
         .context("Couldn't start the microscope image reader.")?;
@@ -189,6 +220,8 @@ fn run_python<T: for<'a> Deserialize<'a>>(mut command: Command, args: &Value) ->
 pub(crate) enum Work {
     Read,
     Quality,
+    Calibrate(u64, sandhill_proto::ImageCalibration),
+    Areas(u64, areas::AreaRequest),
     Find(u64, sandhill_proto::FindCellSettings, bool, bool),
     TryOtherFields(u64),
     Compare(u64, sandhill_proto::ImageComparison),
@@ -200,6 +233,8 @@ impl Work {
         match self {
             Self::Read => "Read microscope images",
             Self::Quality => "Check microscope images",
+            Self::Calibrate(..) => "Calibrate microscope images",
+            Self::Areas(..) => "Measure areas and vessels",
             Self::Find(_, _, true, _) | Self::TryOtherFields(..) => {
                 "Try finding cells on a few fields"
             }
@@ -214,6 +249,8 @@ impl Work {
             title,
             "Read microscope images"
                 | "Check microscope images"
+                | "Calibrate microscope images"
+                | "Measure areas and vessels"
                 | "Try finding cells on a few fields"
                 | "Find cells in microscope images"
                 | "Compare groups in microscope images"
@@ -226,6 +263,10 @@ pub(crate) fn work(record: &Path, project: &Path, task: &Work) -> Result<()> {
     match task {
         Work::Read => analysis::read_inputs(record, project),
         Work::Quality => quality::check(record, project),
+        Work::Calibrate(revision, settings) => {
+            calibration::apply(record, project, *revision, settings)
+        }
+        Work::Areas(revision, request) => areas::measure(record, project, *revision, request),
         Work::Find(..) | Work::TryOtherFields(..) => cells::find(record, project, task),
         Work::Compare(revision, comparison) => {
             cells::compare(record, project, *revision, comparison)
@@ -245,7 +286,13 @@ pub(crate) fn can_run(project: &Path, work: &Work) -> Result<()> {
             "Confirm Your images, Channels, and Your samples before checking the images."
         );
     }
-    cells::can_run(&stored, work)?;
+    match work {
+        Work::Calibrate(revision, settings) => calibration::validate(&stored, *revision, settings)?,
+        Work::Areas(revision, request) => {
+            areas::can_run(&stored, *revision, &request.settings, &request.thresholds)?
+        }
+        _ => cells::can_run(&stored, work)?,
+    }
     ensure!(
         interpreter()?.is_some(),
         "Make sandhill-imaging to read these images."

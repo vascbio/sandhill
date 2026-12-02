@@ -366,6 +366,58 @@ pub(in crate::quick) static IMAGING_POSE: Spec = Spec {
     ..IMAGING
 };
 
+static IMAGING_BIOFORMATS_PINS: LazyLock<Manifest> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../assets/quick/sandhill-imaging-bioformats.json"
+    ))
+    .expect("the shipped Bio-Formats Java pins")
+});
+
+static IMAGING_CUDA_PINS: LazyLock<Manifest> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../assets/quick/sandhill-imaging-nvidia.json"
+    ))
+    .expect("the shipped NVIDIA imaging pins")
+});
+
+pub(in crate::quick) static IMAGING_BIOFORMATS: Spec = Spec {
+    name: "sandhill-imaging-bioformats",
+    directory: "imaging-bioformats-tools",
+    manifest: &IMAGING_BIOFORMATS_PINS,
+    requested: &[("Java", "openjdk", "lib/jvm/bin/java")],
+    reason: "Read microscope images with Bio-Formats",
+    purpose: "Bio-Formats fallback for microscope images",
+    noun: "Bio-Formats tools",
+    unsupported: "Bio-Formats is offered on Apple silicon and Intel or AMD Linux.",
+    ready: "The pinned Bio-Formats Java runtime is ready.",
+    differs: "The Java runtime differs from the reviewed packages.",
+    repair_step: "Repair the pinned Bio-Formats runtime",
+    install_step: "Add OpenJDK and its pinned dependencies",
+    probe: None,
+    ..IMAGING
+};
+
+pub(in crate::quick) static IMAGING_CUDA: Spec = Spec {
+    name: "sandhill-imaging-nvidia",
+    directory: "imaging-nvidia-tools",
+    manifest: &IMAGING_CUDA_PINS,
+    requested: &[
+        ("PyTorch", "pytorch", "bin/python"),
+        ("CUDA", "cuda-version", "bin/python"),
+        ("cuDNN", "libcudnn", "bin/python"),
+    ],
+    reason: "Find cells with the reviewed NVIDIA runtime",
+    purpose: "NVIDIA support for imaging",
+    noun: "NVIDIA imaging tools",
+    unsupported: "NVIDIA imaging is offered on Intel or AMD Linux.",
+    ready: "The pinned NVIDIA imaging runtime is ready.",
+    differs: "The NVIDIA runtime differs from the reviewed packages.",
+    repair_step: "Repair the pinned NVIDIA runtime",
+    install_step: "Add the reviewed CUDA and PyTorch packages",
+    probe: Some(crate::quick::images::probe_cuda),
+    ..IMAGING
+};
+
 pub(in crate::quick) fn imaging_measurements(
     finder: sandhill_proto::CellFinder,
 ) -> Option<(u64, u64, f64, bool)> {
@@ -385,7 +437,13 @@ pub(in crate::quick) fn imaging_measurements(
 }
 
 /// Every pinned environment, for Sandhill's Files and removal.
-pub(in crate::quick) static ALL: [&Spec; 3] = [&RNASEQ, &NEXTFLOW, &IMAGING];
+pub(in crate::quick) static ALL: [&Spec; 5] = [
+    &RNASEQ,
+    &NEXTFLOW,
+    &IMAGING,
+    &IMAGING_BIOFORMATS,
+    &IMAGING_CUDA,
+];
 
 pub(in crate::quick) fn platform() -> &'static str {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {

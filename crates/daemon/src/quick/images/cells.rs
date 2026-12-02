@@ -67,14 +67,14 @@ struct Finding {
     can_try_other_fields: bool,
 }
 
-fn ready(analysis: &GuidedAnalysis, step: usize) -> bool {
+pub(super) fn ready(analysis: &GuidedAnalysis, step: usize) -> bool {
     matches!(
         analysis.steps[step].status,
         GuidedStatus::Done | GuidedStatus::Warning
     )
 }
 
-fn invalidate(analysis: &mut GuidedAnalysis, first: usize) {
+pub(super) fn invalidate(analysis: &mut GuidedAnalysis, first: usize) {
     for step in &mut analysis.steps[first..] {
         if step.status != GuidedStatus::NotRun {
             step.status = GuidedStatus::OutOfDate;
@@ -103,6 +103,21 @@ fn finding(analysis: &GuidedAnalysis) -> Result<Finding> {
 fn full_run(analysis: &GuidedAnalysis) -> Result<Finding> {
     ensure!(ready(analysis, FIND), "Find the cells first.");
     finding(analysis)
+}
+
+pub(super) fn qupath_source(
+    project: &Path,
+    analysis: &GuidedAnalysis,
+    field: &str,
+) -> Result<Option<PathBuf>> {
+    if !ready(analysis, FIND) {
+        return Ok(None);
+    }
+    finding(analysis)?
+        .full
+        .and_then(|run| run.fields.into_iter().find(|entry| entry.field == field))
+        .map(|entry| checked_path(project, &entry.folder))
+        .transpose()
 }
 
 fn chosen_markers(analysis: &GuidedAnalysis) -> Result<Vec<CellMarkerUse>> {
@@ -184,6 +199,13 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
                         .is_none_or(|n| n >= 0.1 && finite(n, 200.0)),
                 "Enter a positive nucleus diameter and valid area and growth in µm."
             );
+            if settings.device == CellDevice::Nvidia {
+                ensure!(
+                    settings.finder == CellFinder::InstanSeg,
+                    "The reviewed NVIDIA tools use InstanSeg."
+                );
+                super::addons::cuda()?;
+            }
             if let CellBackground::RollingBall { radius_um } = settings.background {
                 ensure!(
                     (0.1..=200.0).contains(&radius_um),
@@ -208,16 +230,20 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
         Work::Compare(expected, comparison) => {
             revision(analysis, *expected)?;
             ensure!(
-                ready(analysis, POSITIVE),
-                "Confirm Positive cells before comparing groups."
+                ready(analysis, POSITIVE)
+                    || super::areas::ready(analysis)
+                    || super::qupath::ready(analysis),
+                "Confirm Positive cells or measure Positive areas before comparing groups."
             );
             statistics::validate_comparison(analysis, comparison)?;
         }
         Work::Report(expected, _) => {
             revision(analysis, *expected)?;
             ensure!(
-                ready(analysis, POSITIVE),
-                "Confirm Positive cells before writing the report."
+                ready(analysis, POSITIVE)
+                    || super::areas::ready(analysis)
+                    || super::qupath::ready(analysis),
+                "Confirm Positive cells or measure Positive areas before writing the report."
             );
         }
         _ => (),
@@ -225,7 +251,7 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
     Ok(())
 }
 
-fn bundle(project: &Path, collection: &str, prefix: &str) -> Result<TempDir> {
+pub(super) fn bundle(project: &Path, collection: &str, prefix: &str) -> Result<TempDir> {
     let results = project.join("results");
     temp_files(&results)?;
     let folder = results.join(collection);
@@ -233,7 +259,7 @@ fn bundle(project: &Path, collection: &str, prefix: &str) -> Result<TempDir> {
     Ok(Builder::new().prefix(prefix).tempdir_in(folder)?)
 }
 
-fn relative(project: &Path, path: &Path) -> Result<String> {
+pub(super) fn relative(project: &Path, path: &Path) -> Result<String> {
     Ok(path
         .strip_prefix(project)?
         .to_str()
@@ -241,7 +267,7 @@ fn relative(project: &Path, path: &Path) -> Result<String> {
         .into())
 }
 
-fn checked_path(project: &Path, relative: &str) -> Result<PathBuf> {
+pub(super) fn checked_path(project: &Path, relative: &str) -> Result<PathBuf> {
     let project = project.canonicalize()?;
     let path = project.join(relative);
     ensure!(
@@ -319,7 +345,8 @@ fn field_job(
         json!({"id":field.id,"planes":planes,"width":field.width,"height":field.height,"slices":field.slices,
         "nuclei":nuclei,"edges":edges,"measurements":measurements,"spacing":spacing,
         "sharpest":field.sharpest,"sum_first":field.sum_first,"sum_count":field.sum_count,
-        "projection":state.settings.projection,"display_only":field.display_only}),
+        "projection":state.settings.projection,"display_only":field.display_only,
+        "correction":super::calibration::for_field(analysis,field)?}),
     )
 }
 
@@ -391,8 +418,9 @@ pub(super) fn failure_kind(error: &anyhow::Error, device: &str) -> &'static str 
         "no_cells"
     } else if text.contains("checksum") || text.contains("model is missing or has changed") {
         "checksum"
-    } else if device == "mps"
+    } else if matches!(device, "mps" | "cuda")
         && (text.contains("mps")
+            || text.contains("cuda")
             || text.contains("gpu acceleration")
             || text.contains("out of memory")
             || text.contains("metal"))
@@ -435,7 +463,9 @@ pub(super) fn failure_kind(error: &anyhow::Error, device: &str) -> &'static str 
 }
 
 fn cell_device(settings: &FindCellSettings) -> &'static str {
-    if cfg!(target_os = "macos")
+    if settings.device == CellDevice::Nvidia {
+        "cuda"
+    } else if cfg!(target_os = "macos")
         && settings.finder != CellFinder::Classical
         && settings.device == CellDevice::Default
     {
@@ -481,7 +511,7 @@ pub(super) fn find(record: &Path, project: &Path, work: &Work) -> Result<()> {
     }
     if let Err(error) = &outcome {
         progress["failure"] = json!({"kind":failure_kind(error, device),"message":format!("{error:#}"),
-            "devices": if failure_kind(error, device) == "graphics_chip" { json!(["cpu","default"]) } else { json!([]) }});
+            "devices": if failure_kind(error, device) == "graphics_chip" { json!(["cpu",if device == "cuda" { "nvidia" } else { "default" }]) } else { json!([]) }});
     }
     save_progress(project, &progress)?;
     outcome
@@ -573,10 +603,10 @@ fn find_run(
     save_progress(project, progress)?;
     println!(
         "Finding cells on {}.",
-        if device == "mps" {
-            "Apple's graphics chip"
-        } else {
-            "the processor"
+        match device {
+            "mps" => "Apple's graphics chip",
+            "cuda" => "an NVIDIA card",
+            _ => "the processor",
         }
     );
     let mut samples = HashSet::new();
@@ -803,7 +833,7 @@ fn find_methods(analysis: &GuidedAnalysis, run: &CellRun) -> String {
     )
 }
 
-fn warning(text: String) -> GuidedCheck {
+pub(super) fn warning(text: String) -> GuidedCheck {
     GuidedCheck {
         outcome: GuidedOutcome::Warning,
         text,
@@ -831,9 +861,12 @@ fn letters(mut index: usize) -> String {
     }
 }
 
-fn blind_codes(analysis: &GuidedAnalysis) -> BTreeMap<String, String> {
+pub(super) fn blind_codes(analysis: &GuidedAnalysis) -> BTreeMap<String, String> {
     let mut map: BTreeMap<String, String> =
         serde_json::from_value(analysis.steps[CHECK].facts["blind_samples"].clone())
+            .or_else(|_| {
+                serde_json::from_value(analysis.steps[CHANNELS].facts["area_blind_samples"].clone())
+            })
             .unwrap_or_default();
     let mut names: Vec<_> = imaging(analysis)
         .samples
@@ -889,7 +922,8 @@ fn check_data(
         project,
         &json!({"task":"check_cell_data",
         "fields":table_inputs(project, analysis, found)?,"channels":channels,
-        "has_single_stained":state.fields.iter().any(|f| f.role == ImageRole::SingleStained && f.exclusion.is_none())}),
+        "has_single_stained":super::calibration::recorded_pairs(analysis).as_array().is_some_and(|pairs| !pairs.is_empty()),
+        "measured_bleed":super::calibration::flagged_pairs(super::calibration::recorded_pairs(analysis))}),
     )?;
     name_bleed(state, &mut facts["bleed_through"]);
     let mut candidates: Vec<_> = sample_fields(state).collect();
@@ -1337,15 +1371,17 @@ fn checked_methods(facts: &Value) -> String {
 }
 
 fn bleed_checks(pairs: &Value) -> Vec<GuidedCheck> {
-    pairs.as_array().into_iter().flatten().map(|pair| {
+    let mut checks = super::calibration::warnings(pairs);
+    checks.extend(pairs.as_array().into_iter().flatten().filter(|pair| pair["fraction"].is_null()).map(|pair| {
         let names = pair["markers"].as_array().into_iter().flatten()
             .filter_map(Value::as_str).collect::<Vec<_>>();
         let subject = if names.is_empty() { "Some marker pairs".into() } else { names.join(" and ") };
         warning(format!("{subject} rose and fell together. Single-stained controls can tell whether this is bleed-through."))
-    }).collect()
+    }));
+    checks
 }
 
-fn name_bleed(state: &GuidedImaging, pairs: &mut Value) {
+pub(super) fn name_bleed(state: &GuidedImaging, pairs: &mut Value) {
     for row in pairs.as_array_mut().into_iter().flatten() {
         row["markers"] = json!(
             row["channels"]
@@ -1523,11 +1559,13 @@ pub(crate) fn save_thresholds(
     summary["thresholds"] = json!(facts);
     summary["groups_hidden"] = json!(groups_hidden);
     summary["double_positive"] = json!(double_positive);
-    summary["bleed_through"] = measured_bleed(
-        &analysis.steps[CHECK].facts["bleed_through"],
-        &saved,
-        double_positive.as_ref(),
-    );
+    let calibration = super::calibration::recorded_pairs(&analysis);
+    let pairs = if calibration.as_array().is_some_and(|p| !p.is_empty()) {
+        json!(super::calibration::flagged_pairs(calibration))
+    } else {
+        analysis.steps[CHECK].facts["bleed_through"].clone()
+    };
+    summary["bleed_through"] = measured_bleed(&pairs, &saved, double_positive.as_ref());
     checks.extend(bleed_checks(&summary["bleed_through"]));
     let tables =
         ["cells.csv", "fields.csv"].map(|name| relative(project, &output.path().join(name)));

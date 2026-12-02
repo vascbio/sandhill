@@ -212,17 +212,37 @@ def tiff(path, stack):
             pixel[2] = spacing(ij["spacing"], ij.get("unit", "µm"))
         rgb = sizes.get("S", 1) in (3, 4)
         display = (rgb and page.bitspersample <= 8) or int(page.compression) in (6, 7, 33007, 34892) or int(page.photometric) == 3
-        # Keep RGB, discard alpha. A TIFF SubIFD pyramid is handled by the
-        # first level here; tile requests use its Zarr chunk interface.
-        store = level.aszarr()
-        stack.callback(store.close)
-        array = zarr.open(store, mode="r")
-        if not isinstance(array, zarr.Array):
-            array = array["0"]
-        read = lambda c, z, y, x, a=array, dims=dims, sizes=sizes: read_window(a, dims, sizes, c, z, y, x)
+        # Use memory mapping for contiguous TIFFs. Compressed tiles or
+        # strips stay with tifffile's windowed Zarr interface.
+        opened = {}
+        def level_read(c, z, y, x, level_index, series=series, i=i, opened=opened):
+            level = series.levels[level_index]
+            dims = level.axes
+            sizes = dict(zip(dims, level.shape, strict=True))
+            if level_index not in opened:
+                try:
+                    array = tifffile.memmap(path, series=i, level=level_index, mode='r')
+                    stack.callback(array._mmap.close)
+                except (ValueError, OSError, TypeError):
+                    store = level.aszarr(level=0)
+                    stack.callback(store.close)
+                    array = zarr.open(store, mode="r")
+                    if not isinstance(array, zarr.Array):
+                        array = array["0"]
+                opened[level_index] = array
+            return read_window(opened[level_index], dims, sizes, c, z, y, x)
+        read = lambda c, z, y, x, reader=level_read: reader(c, z, y, x, 0)
         entry = image(dims, level.shape, level.dtype, read, name=series.name, channels=channels,
                       pixel=pixel, stage=stage, settings=settings, display=display,
                       thumbnail=bool(page.is_reduced))
+        entry['tiff_tiled'] = page.is_tiled
+        entry['coarse_read'] = level_read
+        dimensions = [dict(zip(item.axes, item.shape, strict=True)) for item in series.levels]
+        entry['native_levels'] = {scale: index for index, dims in enumerate(dimensions[1:], 1)
+                                  for scale in (2**k for k in range(1, 20))
+                                  if dims.get('X') == (entry['width']+scale-1)//scale and
+                                  dims.get('Y') == (entry['height']+scale-1)//scale and
+                                  all(dims.get(axis,1) == dimensions[0].get(axis,1) for axis in 'CSZT')}
         if rgb and sizes["S"] == 4:
             entry["channels"] = entry["channels"][:3]
         if not channels and np.dtype(level.dtype).kind == "u":
@@ -465,14 +485,23 @@ def picture(path, stack):
                 lambda c,z,y,x: array[y,x,c] if array.ndim == 3 else array[y,x], display=True)
 
 
-def open_reader(path, stack):
+def open_reader(path, stack, fallback=False):
     from importlib.metadata import version
+    import os
+
+    if fallback:
+        if not os.environ.get('SANDHILL_BIOFORMATS_JAVA'):
+            raise ValueError('Review Bio-Formats to read this image.')
+        return 'Bio-Formats 8.5.0', bioformats(path, stack)
 
     ext = Path(path).suffix.lower()
-    name, reader = {
+    match = {
         ".tif": ("tifffile", tiff), ".tiff": ("tifffile", tiff),
         ".czi": ("czifile", czi), ".lif": ("liffile", lif), ".nd2": ("nd2", nikon),
         ".oir": ("oirfile", olympus), ".jpg": ("pillow", picture),
         ".jpeg": ("pillow", picture), ".png": ("pillow", picture),
-    }[ext]
+    }.get(ext)
+    if match is None:
+        raise ValueError('This format needs the optional Bio-Formats reader.')
+    name, reader = match
     return version(name), reader(path, stack)

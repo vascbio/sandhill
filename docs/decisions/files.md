@@ -93,3 +93,14 @@ wins.
   Find Again archives the fixes and keeps regions and field exclusions.
   Paper panels use the field chosen in Report (Q517) and are written
   as TIFF, PNG and PDF.
+
+- Immunofluorescence areas (Juanjose, 2026-12-02, Q530, building
+  Q468, Q471, Q472 and Q474 from 2026-12-01). Read stitched images
+  in parts and keep separate fields separate. Read native OME-TIFF tiles
+  when present. Keep a one-time display pyramid when the original has
+  no usable levels. QuPath GeoJSON keeps full-resolution coordinates,
+  cell and nucleus outlines and object IDs. Measurement TSV or CSV
+  joins by Object ID. Annotations can be measured or used as
+  exclusions. Drawn cell fixes from Q507 still happen in Sandhill.
+  The optional Bio-Formats runtime reads originals on the device
+  after its separate review.

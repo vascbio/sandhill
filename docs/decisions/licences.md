@@ -88,3 +88,15 @@ are in `look.md`.
   Classical shows the scikit-image and Shapely BSD-3-Clause pins and
   their dependencies. Cellpose keeps its separate non-commercial
   review in Find the cells.
+
+- Immunofluorescence optional runtimes (Juanjose, 2026-12-02, Q530,
+  building Q472 and Q473 from 2026-12-01). Bio-Formats 8.5.0
+  (GPL-2.0-or-later) uses the pinned upstream bundle and conda-forge
+  OpenJDK 21 (GPL-2.0-or-later with Classpath exception). The NVIDIA
+  review names CUDA and cuDNN's terms separately from PyTorch's
+  BSD-3-Clause licence. They are fetched directly from their pinned
+  sources after review. The archive list and third-party notices are
+  in `crates/daemon/assets/quick/sandhill-imaging-*.json` and
+  `notices/sandhill-imaging.txt`. Area measurement reuses the
+  reader environment's NumPy, SciPy and TIFF packages. QuPath
+  geometry export reuses the cell finder's Shapely.

@@ -28,7 +28,7 @@ enum Selection {
     Ready(Target),
 }
 
-fn key(value: &impl serde::Serialize) -> Result<String> {
+pub(super) fn key(value: &impl serde::Serialize) -> Result<String> {
     Ok(hex(&Sha256::digest(serde_json::to_vec(value)?)))
 }
 
@@ -155,12 +155,6 @@ fn standalone(record: &Path, state: &Path, path: &Path, series: u32) -> Result<S
         Some("tiff") if plain_tiff(&path) == Some(true) => {
             return Ok(Selection::Early(ImageOpen::PlainPicture));
         }
-        Some("ims" | "vsi") => {
-            return Ok(Selection::Early(ImageOpen::Unsupported {
-                reason: "This format has no reader in Images in and checked.".into(),
-                export: export(&path),
-            }));
-        }
         _ => {}
     }
     if super::interpreter()?.is_none() {
@@ -174,12 +168,14 @@ fn standalone(record: &Path, state: &Path, path: &Path, series: u32) -> Result<S
     let cache = cache.join(&identity);
     super::temp_files(&cache)?;
     let descriptor = cache.join("fields.json");
+    let stem = cache.join("source");
     let entries = if let Ok(bytes) = fs::read(&descriptor)
         && let Ok(entries) = serde_json::from_slice::<Vec<ScanEntry>>(&bytes)
+        && entries.iter().any(|entry| entry.error.is_none())
     {
         entries
     } else {
-        match analysis::inspect(record, &path, None) {
+        match analysis::inspect(record, &path, Some(&stem)) {
             Ok(entries) => {
                 crate::files::write_atomic(&descriptor, &serde_json::to_vec(&entries)?)?;
                 entries
@@ -245,7 +241,10 @@ fn standalone(record: &Path, state: &Path, path: &Path, series: u32) -> Result<S
     let planes = chosen
         .planes
         .iter()
-        .map(|plane| json!({"path":path,"series":plane.series,"channel":plane.channel}))
+        .map(|plane| {
+            let display = cache.join(format!("source-{}-{}", plane.series, plane.channel));
+            json!({"path":path,"series":plane.series,"channel":plane.channel,"display_stem":display,"bioformats":plane.reader_version.starts_with("Bio-Formats ")})
+        })
         .collect();
     Ok(Selection::Ready(Target {
         ranges: chosen.ranges.clone(),
@@ -349,20 +348,19 @@ pub(crate) struct TileRequest {
     pub(crate) y: u32,
 }
 
-pub(crate) fn tile(
-    record: &Path,
-    state: &Path,
-    source: &ImageSource,
-    request: TileRequest,
-) -> Result<(PathBuf, u32, u32)> {
-    let (target, field) = ready(record, state, source, request.layer)?;
+pub(super) fn tile_geometry(
+    field: &ImageField,
+    level: u32,
+    tile_x: u32,
+    tile_y: u32,
+) -> Result<(u32, u32, u32, u32, u32)> {
     let start = |tile: u32, scale: u32, full_size: u32| {
         tile.checked_mul(IMAGE_TILE_SIZE)?
             .checked_mul(scale)
             .filter(|pixel| *pixel < full_size)
     };
     let scale = 1_u32
-        .checked_shl(request.level)
+        .checked_shl(level)
         .filter(|scale| {
             *scale
                 <= field
@@ -372,11 +370,21 @@ pub(crate) fn tile(
                     .unwrap_or(u32::MAX)
         })
         .context("Choose a tile level for this image.")?;
-    let x = start(request.x, scale, field.width).context("The tile is past the image's width.")?;
-    let y =
-        start(request.y, scale, field.height).context("The tile is past the image's height.")?;
+    let x = start(tile_x, scale, field.width).context("The tile is past the image's width.")?;
+    let y = start(tile_y, scale, field.height).context("The tile is past the image's height.")?;
     let width = (field.width - x).div_ceil(scale).min(IMAGE_TILE_SIZE);
     let height = (field.height - y).div_ceil(scale).min(IMAGE_TILE_SIZE);
+    Ok((x, y, width, height, scale))
+}
+
+pub(crate) fn tile(
+    record: &Path,
+    state: &Path,
+    source: &ImageSource,
+    request: TileRequest,
+) -> Result<(PathBuf, u32, u32)> {
+    let (target, field) = ready(record, state, source, request.layer)?;
+    let (x, y, width, height, scale) = tile_geometry(&field, request.level, request.x, request.y)?;
     let plane = target
         .planes
         .get(request.channel as usize)
@@ -435,7 +443,7 @@ pub(super) fn display_folder(project: &Path) -> Result<PathBuf> {
     Ok(analysis::results(project)?.join(DISPLAY_FOLDER))
 }
 
-pub(super) fn projection(project: &Path, plane: &ImagePlane) -> Option<PathBuf> {
+pub(super) fn display_stem(project: &Path, plane: &ImagePlane) -> Option<PathBuf> {
     if plane.sha256.len() != 64 || !plane.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
     }
@@ -448,13 +456,10 @@ pub(super) fn projection(project: &Path, plane: &ImagePlane) -> Option<PathBuf> 
     {
         return None;
     }
-    let file = folder.join(format!(
-        "{}-{}-{}.npy",
+    Some(folder.join(format!(
+        "{}-{}-{}",
         plane.sha256, plane.series, plane.channel
-    ));
-    file.symlink_metadata()
-        .is_ok_and(|meta| meta.is_file())
-        .then_some(file)
+    )))
 }
 
 pub(crate) fn storage(project: &Path) -> Result<u64> {

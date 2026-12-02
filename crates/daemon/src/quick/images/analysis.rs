@@ -136,6 +136,8 @@ pub(super) fn downstream(analysis: &mut GuidedAnalysis, index: usize) {
         }
     }
     imaging_mut(analysis).quality = None;
+    analysis.steps[3].facts = serde_json::Value::Null;
+    analysis.steps[3].methods = None;
     super::cells::forget_trial(analysis);
 }
 
@@ -154,6 +156,8 @@ pub(super) struct Highlight {
     values: Vec<f64>,
     histogram: Option<Vec<(f64, f64)>>,
     slice_values: Vec<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pyramid: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -307,10 +311,6 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
             input.bytes = Some(metadata.len());
             modified = Some([metadata.mtime(), metadata.mtime_nsec()]);
             input.sha256 = guided::file_sha256(&path)?;
-            ensure!(
-                !matches!(candidate.format.as_str(), "ims" | "vsi"),
-                "This format has no reader in Images in and checked."
-            );
             if thumbnail {
                 put_aside(
                     &mut aside,
@@ -501,6 +501,23 @@ pub(super) fn read_inputs(record: &Path, project: &Path) -> Result<()> {
         imaging(&analysis).fields.len(),
         imaging(&analysis).aside.len()
     ));
+    analysis.steps[0].facts["display_pyramids"] = json!(
+        highlights
+            .iter()
+            .filter_map(|(id, values)| {
+                let ranges: Vec<_> = values
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, channel)| {
+                        let mut info = channel.pyramid.clone()?;
+                        info["channel"] = json!(i);
+                        Some(info)
+                    })
+                    .collect();
+                (!ranges.is_empty()).then_some((id, ranges))
+            })
+            .collect::<BTreeMap<_, _>>()
+    );
     let readable = !imaging(&analysis).fields.is_empty();
     let mut compressed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     serde_json::to_writer(&mut compressed, &highlights)?;
@@ -1247,8 +1264,10 @@ pub(super) fn source_channel(
             "The original changed since Your images read it. Read the images again."
         );
     }
-    let display = super::view::projection(project, plane);
-    Ok(json!({"path":path,"series":plane.series,"channel":plane.channel,"display":display}))
+    let display_stem = super::view::display_stem(project, plane);
+    Ok(
+        json!({"path":path,"series":plane.series,"channel":plane.channel,"display_stem":display_stem,"bioformats":plane.reader_version.starts_with("Bio-Formats ")}),
+    )
 }
 
 /// Change the Endings…: the person's own channel endings, saved before the

@@ -1636,3 +1636,27 @@ On the page of the built screens (2026-12-01), every recommended answer:
   every channel in Count a Few by Hand, "Picked", the count of fixes,
   Merge and Draw finished from a bar, the lines saved together, and the
   methods opened as a file.
+
+## Phase 3 background (2026-12-02)
+
+Juanjose chose to draw the screens while the background was built (Q530).
+The background uses sections 5 and 7's proposed physical distances and
+areas. The small-hole floor for vessel lumens is 5 µm². Coverage uses the
+external ring inside the kept tissue, with the vessel and its lumen
+excluded. Each included region is measured independently and whole
+fields are pooled for sample comparisons. The tissue default uses the
+nuclei and active channels; a culture that covers the field can use the
+whole field. Flat-field correction and single-stain unmixing are separate
+choices, off at first. The quality check records the leakage before any
+unmixing.
+
+Area measures reuse the pinned numerical and TIFF packages. The Bio-Formats
+add-on uses conda-forge OpenJDK 21 and the unmodified upstream 8.5.0 jar.
+On Apple silicon the runtime download is about 234 MB and the resulting
+files are about 404 MB. Installing Java from local archives took 1.10 s.
+The jar took 25.00 s to download on the test Mac. The Linux archives total
+about 300 MB and contain about 642 MB of files. The NVIDIA InstanSeg
+profile's conda archives total about 4.04 GB and contain 10.29 GB of files.
+The Linux install times in the reviews are estimates. The archive sizes
+come from the pinned package records and each archive's file inventory.
+The public image and QuPath hand gates remain in section 13.

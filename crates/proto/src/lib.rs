@@ -1437,6 +1437,9 @@ pub enum Call {
     /// a make or repair is available.
     PlanPipelineTools,
     PlanImagingTools,
+    PlanImagingAddon {
+        addon: ImagingAddon,
+    },
     RunImagingTools {
         review: String,
     },
@@ -1577,6 +1580,81 @@ pub enum Call {
         project: String,
         revision: u64,
     },
+    SetImageAreaMarkers {
+        project: String,
+        revision: u64,
+        markers: Vec<ImageAreaMarker>,
+    },
+    SaveImageRegions {
+        project: String,
+        revision: u64,
+        regions: Vec<ImageRegion>,
+    },
+    CalibrateImages {
+        project: String,
+        revision: u64,
+        settings: ImageCalibration,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    ReadImageCalibrationTile {
+        project: String,
+        revision: u64,
+        field: String,
+        layer: ImageLayer,
+        channel: u32,
+        level: u32,
+        x: u32,
+        y: u32,
+    },
+    PlanImageAreas {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        groups_hidden: Option<bool>,
+        #[serde(default)]
+        settings: ImageAreaSettings,
+        #[serde(default)]
+        thresholds: Vec<CellThreshold>,
+    },
+    MeasureImageAreas {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        groups_hidden: Option<bool>,
+        #[serde(default)]
+        settings: ImageAreaSettings,
+        thresholds: Vec<CellThreshold>,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    ReadImageAreaOverlay {
+        project: String,
+        revision: u64,
+        field: String,
+        layer: ImageAreaLayer,
+        channel: Option<u32>,
+        level: u32,
+        x: u32,
+        y: u32,
+    },
+    #[serde(rename = "import_image_qupath")]
+    ImportImageQuPath {
+        project: String,
+        revision: u64,
+        field: String,
+        geojson: String,
+        measurements: Option<String>,
+        #[serde(default)]
+        exclude: bool,
+    },
+    #[serde(rename = "export_image_qupath")]
+    ExportImageQuPath {
+        project: String,
+        revision: u64,
+        field: String,
+    },
+
     CompareImageGroups {
         project: String,
         revision: u64,

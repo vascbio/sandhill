@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::quick::reads::tools::{
-    self, IMAGING, IMAGING_CELLS, IMAGING_CLASSICAL, IMAGING_POSE, Spec,
+    self, IMAGING, IMAGING_BIOFORMATS, IMAGING_CELLS, IMAGING_CLASSICAL, IMAGING_CUDA,
+    IMAGING_POSE, Spec,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -26,6 +27,8 @@ pub(crate) enum Tools {
     Classical,
     InstanSeg,
     Cellpose,
+    BioFormats,
+    Nvidia,
 }
 
 #[derive(Deserialize)]
@@ -84,14 +87,14 @@ impl Tools {
 
     fn finder(self) -> Option<CellFinder> {
         match self {
-            Self::Readers => None,
+            Self::Readers | Self::BioFormats | Self::Nvidia => None,
             Self::Classical => Some(CellFinder::Classical),
             Self::InstanSeg => Some(CellFinder::InstanSeg),
             Self::Cellpose => Some(CellFinder::Cellpose),
         }
     }
 
-    pub(super) fn bundle_target(self) -> Option<ImageToolsBundleTarget> {
+    pub(crate) fn bundle_target(self) -> Option<ImageToolsBundleTarget> {
         let platform = match tools::platform() {
             "osx-arm64" => ImageToolsPlatform::MacArm64,
             "linux-64" => ImageToolsPlatform::Linux64,
@@ -144,6 +147,7 @@ impl Tools {
             Self::Classical => ".classical-requested",
             Self::InstanSeg => ".instanseg-requested",
             Self::Cellpose => ".cellpose-requested",
+            Self::BioFormats | Self::Nvidia => unreachable!("independent environments"),
         })
     }
 
@@ -153,6 +157,8 @@ impl Tools {
             Self::Classical => &IMAGING_CLASSICAL,
             Self::InstanSeg => &IMAGING_CELLS,
             Self::Cellpose => &IMAGING_POSE,
+            Self::BioFormats => &IMAGING_BIOFORMATS,
+            Self::Nvidia => &IMAGING_CUDA,
         }
     }
 
@@ -160,7 +166,7 @@ impl Tools {
         static CELL_LOCKS: [&LazyLock<Lock>; 1] = [&CELLS];
         static POSE_LOCKS: [&LazyLock<Lock>; 2] = [&CELLS, &POSE];
         match self {
-            Self::Readers | Self::Classical => &[],
+            Self::Readers | Self::Classical | Self::BioFormats | Self::Nvidia => &[],
             Self::InstanSeg => &CELL_LOCKS,
             Self::Cellpose => &POSE_LOCKS,
         }
@@ -171,6 +177,9 @@ impl Tools {
     }
 
     pub(crate) fn review(self, record: &Path) -> Result<(ImagingCellToolsReview, Self)> {
+        if matches!(self, Self::BioFormats | Self::Nvidia) {
+            return super::addons::review(self, record);
+        }
         let active = Self::active()?;
         let selected = if (self == Self::InstanSeg && active == Self::Cellpose)
             || (self == Self::Classical
@@ -300,10 +309,19 @@ impl Tools {
             Self::Classical => "classical",
             Self::InstanSeg => "instanseg",
             Self::Cellpose => "cellpose",
+            Self::BioFormats => "bio_formats",
+            Self::Nvidia => "nvidia",
         };
         let mut progress = json!({"state":"running","layer":layer});
         crate::files::write_atomic(&path, &serde_json::to_vec(&progress)?)?;
-        let result = self.install_approved(record, reviewed, model_file, bundle_sha256);
+        let result = if matches!(self, Self::BioFormats | Self::Nvidia) {
+            if model_file.is_some() || bundle_sha256.is_some() {
+                anyhow::bail!("This tool is installed directly from its review.");
+            }
+            super::addons::install(self, record, reviewed)
+        } else {
+            self.install_approved(record, reviewed, model_file, bundle_sha256)
+        };
         if let Err(error) = &result {
             let kind = match super::cells::failure_kind(error, "cpu") {
                 "field_error" => "environment",
@@ -427,7 +445,7 @@ impl Tools {
         self.packages_ready(prefix)
     }
 
-    fn packages_ready(self, prefix: &Path) -> bool {
+    pub(super) fn packages_ready(self, prefix: &Path) -> bool {
         let versions: BTreeMap<_, _> = self
             .locks()
             .iter()
@@ -441,7 +459,7 @@ impl Tools {
             .is_ok_and(|ok: bool| ok)
     }
 
-    fn install_wheels(self, prefix: &Path, local: Option<&Path>) -> Result<()> {
+    pub(super) fn install_wheels(self, prefix: &Path, local: Option<&Path>) -> Result<()> {
         let scratch = tempfile::tempdir_in(prefix)?;
         let mut command = Command::new(prefix.join("bin/python"));
         command

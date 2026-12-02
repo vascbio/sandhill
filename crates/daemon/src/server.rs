@@ -559,6 +559,7 @@ impl Daemon {
             Call::PipelineWorkFolder => self.pipeline_work_folder().await?,
             Call::SetPipelineWorkFolder { folder } => self.set_pipeline_work_folder(folder).await?,
             call @ (Call::PlanImagingTools
+            | Call::PlanImagingAddon { .. }
             | Call::PlanImageCellTools { .. }
             | Call::ImageToolsProgress
             | Call::SetImageCellMarkers { .. }
@@ -578,6 +579,15 @@ impl Daemon {
             | Call::ImageThresholds { .. }
             | Call::SaveImageThresholds { .. }
             | Call::ReadImageSampleShares { .. }
+            | Call::SetImageAreaMarkers { .. }
+            | Call::SaveImageRegions { .. }
+            | Call::CalibrateImages { .. }
+            | Call::ReadImageCalibrationTile { .. }
+            | Call::PlanImageAreas { .. }
+            | Call::MeasureImageAreas { .. }
+            | Call::ReadImageAreaOverlay { .. }
+            | Call::ImportImageQuPath { .. }
+            | Call::ExportImageQuPath { .. }
             | Call::CompareImageGroups { .. }
             | Call::ReportImageCells { .. }
             | Call::RunImagingTools { .. }

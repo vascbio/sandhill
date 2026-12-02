@@ -42,10 +42,18 @@ impl Daemon {
                 )
                 .await
             }
-            Call::PlanImagingTools | Call::PlanImageCellTools { .. } => {
+            Call::PlanImagingTools
+            | Call::PlanImageCellTools { .. }
+            | Call::PlanImagingAddon { .. } => {
                 let _gate = self.imaging_tools_gate.lock().await;
                 let tools = match call {
                     Call::PlanImageCellTools { finder } => Tools::for_finder(finder),
+                    Call::PlanImagingAddon {
+                        addon: ImagingAddon::BioFormats,
+                    } => Tools::BioFormats,
+                    Call::PlanImagingAddon {
+                        addon: ImagingAddon::Nvidia,
+                    } => Tools::Nvidia,
                     _ => Tools::Readers,
                 };
                 let in_use = self
@@ -124,7 +132,7 @@ impl Daemon {
                         .unwrap()
                         .as_ref()
                         .is_some_and(
-                            |(token, tools, _)| token == &review && *tools != Tools::Readers
+                            |(token, tools, _)| token == &review && tools.bundle_target().is_some()
                         ),
                     "Review sandhill-imaging before sending a cell-finder bundle."
                 );
@@ -446,6 +454,185 @@ impl Daemon {
                     )?)?)
                 })
                 .await
+            }
+            Call::SetImageAreaMarkers {
+                project,
+                revision,
+                markers,
+            } => {
+                let project = self
+                    .reads_project(&project, "choose markers for areas and vessels")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::areas::set_markers(
+                        &project, revision, markers,
+                    )?)?)
+                })
+                .await
+            }
+            Call::SaveImageRegions {
+                project,
+                revision,
+                regions,
+            } => {
+                let project = self
+                    .reads_project(&project, "save regions in microscope images")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::areas::save_regions(
+                        &project, revision, regions,
+                    )?)?)
+                })
+                .await
+            }
+            Call::CalibrateImages {
+                project,
+                revision,
+                settings,
+                allow_scheduler_node,
+            } => {
+                self.image_work(
+                    &project,
+                    Work::Calibrate(revision, settings),
+                    allow_scheduler_node,
+                )
+                .await
+            }
+            Call::ReadImageCalibrationTile {
+                project,
+                revision,
+                field,
+                layer,
+                channel,
+                level,
+                x,
+                y,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let _limit = self.image_readers.acquire().await?;
+                let request = TileRequest {
+                    layer,
+                    channel,
+                    level,
+                    x,
+                    y,
+                };
+                let (file, width, height) = blocking(move || {
+                    images::calibration::tile(&record, &project, revision, &field, request)
+                })
+                .await?;
+                let url = self.pages.serve(&file).await?;
+                Ok(serde_json::to_value(ImageTile {
+                    url,
+                    width,
+                    height,
+                    encoding: "f64le".into(),
+                })?)
+            }
+            Call::PlanImageAreas {
+                project,
+                revision,
+                groups_hidden,
+                settings,
+                thresholds,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let _limit = self.image_readers.acquire().await?;
+                let request = images::areas::AreaRequest {
+                    settings,
+                    thresholds,
+                    groups_hidden: groups_hidden.unwrap_or(true),
+                };
+                blocking(move || images::areas::plan(&record, &project, revision, &request)).await
+            }
+            Call::MeasureImageAreas {
+                project,
+                revision,
+                groups_hidden,
+                settings,
+                thresholds,
+                allow_scheduler_node,
+            } => {
+                let request = images::areas::AreaRequest {
+                    settings,
+                    thresholds,
+                    groups_hidden: groups_hidden.unwrap_or(true),
+                };
+                self.image_work(
+                    &project,
+                    Work::Areas(revision, request),
+                    allow_scheduler_node,
+                )
+                .await
+            }
+            Call::ReadImageAreaOverlay {
+                project,
+                revision,
+                field,
+                layer,
+                channel,
+                level,
+                x,
+                y,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let _limit = self.image_readers.acquire().await?;
+                let request = images::areas::OverlayRequest {
+                    layer,
+                    channel,
+                    level,
+                    x,
+                    y,
+                };
+                let (file, width, height) = blocking(move || {
+                    images::areas::overlay(&record, &project, revision, &field, &request)
+                })
+                .await?;
+                let url = self.pages.serve(&file).await?;
+                Ok(serde_json::to_value(ImageTile {
+                    url,
+                    width,
+                    height,
+                    encoding: "u32le".into(),
+                })?)
+            }
+            Call::ImportImageQuPath {
+                project,
+                revision,
+                field,
+                geojson,
+                measurements,
+                exclude,
+            } => {
+                let project = self
+                    .reads_project(&project, "import QuPath objects and measurements")
+                    .await?;
+                blocking(move || {
+                    let geojson = files::resolve(&geojson)?;
+                    let measurements = measurements.as_deref().map(files::resolve).transpose()?;
+                    images::qupath::import(
+                        &record,
+                        &project,
+                        revision,
+                        images::qupath::Import {
+                            field: &field,
+                            geojson: &geojson,
+                            measurements: measurements.as_deref(),
+                            exclude,
+                        },
+                    )
+                })
+                .await
+            }
+            Call::ExportImageQuPath {
+                project,
+                revision,
+                field,
+            } => {
+                let project = self
+                    .reads_project(&project, "export QuPath objects and measurements")
+                    .await?;
+                blocking(move || images::qupath::export(&record, &project, revision, &field)).await
             }
             Call::CompareImageGroups {
                 project,

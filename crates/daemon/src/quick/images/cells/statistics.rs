@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 use sandhill_proto::*;
 use serde_json::{Value, json};
 
+use super::super::{areas, qupath};
 use super::*;
 use crate::quick::{guided, own_lock};
 
@@ -88,13 +89,18 @@ fn table_path(project: &Path, positive: &GuidedStep, key: &str) -> Result<PathBu
 
 fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
     ensure!(
-        ready(analysis, POSITIVE),
-        "Confirm Positive cells before comparing groups."
+        ready(analysis, POSITIVE) || areas::ready(analysis) || qupath::ready(analysis),
+        "Confirm Positive cells or measure Positive areas before comparing groups."
     );
     let state = imaging(analysis);
-    let thresholds = analysis.steps[POSITIVE].facts["thresholds"]
-        .as_array()
-        .context("No saved thresholds.")?;
+    let empty = Vec::new();
+    let thresholds = if ready(analysis, POSITIVE) {
+        analysis.steps[POSITIVE].facts["thresholds"]
+            .as_array()
+            .context("No saved thresholds.")?
+    } else {
+        &empty
+    };
     let option = |id: String, label: String, selected: bool, reason: Option<String>| json!({"id":id,"label":label,"selected":selected,"requires_confirmation":reason.is_some(),"reason":reason});
     let mut options = Vec::new();
     for threshold in thresholds {
@@ -109,7 +115,7 @@ fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
             None,
         ));
     }
-    if !analysis.steps[POSITIVE].facts["double_positive"].is_null() {
+    if ready(analysis, POSITIVE) && !analysis.steps[POSITIVE].facts["double_positive"].is_null() {
         options.push(option(
             "double_positive".into(),
             "Double-positive share".into(),
@@ -158,21 +164,38 @@ fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
             reason,
         ));
     }
-    options.extend([
-        option(
-            "cell_count".into(),
-            "Cells counted".into(),
-            thresholds.is_empty(),
-            None,
-        ),
-        option("cell_area".into(), "Cell area (µm²)".into(), false, None),
-        option(
-            "cell_roundness".into(),
-            "Cell roundness".into(),
-            false,
-            None,
-        ),
-    ]);
+    if ready(analysis, POSITIVE) {
+        options.extend([
+            option(
+                "cell_count".into(),
+                "Cells counted".into(),
+                thresholds.is_empty(),
+                None,
+            ),
+            option("cell_area".into(), "Cell area (µm²)".into(), false, None),
+            option(
+                "cell_roundness".into(),
+                "Cell roundness".into(),
+                false,
+                None,
+            ),
+        ]);
+    }
+    if areas::ready(analysis) {
+        options.extend(
+            analysis.steps[areas::STEP].facts["measures"]
+                .as_array()
+                .context("No saved area measures.")?
+                .iter()
+                .cloned(),
+        );
+    }
+    options.extend(qupath::options(analysis).cloned());
+    if !options.iter().any(|row| row["selected"] == true)
+        && let Some(first) = options.first_mut()
+    {
+        first["selected"] = json!(true);
+    }
     Ok(options)
 }
 
@@ -361,7 +384,14 @@ pub(in super::super) fn compare(
     let _worker = worker_lock(project)?;
     let mut analysis = read(project)?;
     can_run(&analysis, &Work::Compare(expected, comparison.clone()))?;
+    let has_cells = ready(&analysis, POSITIVE);
     let positive = &analysis.steps[POSITIVE];
+    let area = areas::ready(&analysis).then_some(&analysis.steps[areas::STEP].facts);
+    let area_path = |key: &str| {
+        area.and_then(|row| row[key].as_str())
+            .map(|path| checked_path(project, path))
+            .transpose()
+    };
     let state = imaging(&analysis);
     let options = comparison_options(&analysis)?;
     let mut comparison = comparison.clone();
@@ -378,20 +408,38 @@ pub(in super::super) fn compare(
         .iter()
         .filter_map(|row| Some((row["id"].as_str()?, row["label"].as_str()?)))
         .collect();
-    let lines: Vec<CellThreshold> = serde_json::from_value(positive.facts["thresholds"].clone())?;
-    let histograms = super::suggestions(record, project, &analysis, true, &lines)?;
+    let (lines, histograms, marker_labels) = if has_cells {
+        let lines =
+            serde_json::from_value::<Vec<CellThreshold>>(positive.facts["thresholds"].clone())?;
+        let histograms = super::suggestions(record, project, &analysis, true, &lines)?;
+        (lines, histograms, marker_rows(&analysis)?)
+    } else {
+        (Vec::new(), Vec::new(), Vec::new())
+    };
     let output = bundle(project, "tables", "image-groups-")?;
     let plots = bundle(project, "figures", ".image-plots-")?;
     let positive_plots = bundle(project, "figures", ".image-positive-plots-")?;
+    let area_plots = bundle(project, "figures", ".image-area-plots-")?;
     let prefix = format!("image-{}", uuid::Uuid::new_v4().simple());
+    let object_tables = tempfile::tempdir()?;
+    let options_objects: Vec<_> = qupath::options(&analysis).collect();
+    if !options_objects.is_empty() {
+        qupath::numeric(record, project, &analysis, &object_tables)?;
+    }
+    let object_path = |name| (!options_objects.is_empty()).then(|| object_tables.path().join(name));
     let mut result = run_r(
         record,
         project,
         &json!({"action":"compare_image_groups", "samples":rows, "no_fields":no_fields,
-        "comparison":comparison,"measures":measures,"cells":table_path(project, positive, "cells_table")?,
-        "fields":table_path(project, positive, "fields_table")?,
+        "comparison":comparison,"measures":measures,
+        "cells":has_cells.then(|| table_path(project, positive, "cells_table")).transpose()?,
+        "fields":has_cells.then(|| table_path(project, positive, "fields_table")).transpose()?,
+        "area_fields":area_path("comparison_fields_table")?, "vessels":area_path("vessels_table")?,
+        "object_fields":object_path("object_fields.csv"),"objects":object_path("objects.csv"),"object_measures":options_objects,
+        "area_measures":area.map(|a| &a["measures"]), "area_histograms":area.map(|a| &a["histograms"]),
+        "area_thresholds":area.map(|a| &a["thresholds"]), "area_plots":area_plots.path(),
         "histograms":histograms, "thresholds":lines, "double_positive":positive.facts["double_positive"],
-        "scatter":positive.facts["scatter"], "marker_labels":marker_rows(&analysis)?,
+        "scatter":has_cells.then(|| &positive.facts["scatter"]), "marker_labels":marker_labels,
         "plots":plots.path(),"positive_plots":positive_plots.path(),
         "output":output.path(),"prefix":prefix,"labels":labels}),
     )?;
@@ -400,6 +448,7 @@ pub(in super::super) fn compare(
     let folder = figures_folder(project)?;
     let mut files = publish_figures(plots.path(), &folder)?;
     let positive_files = publish_figures(positive_plots.path(), &folder)?;
+    let area_files = publish_figures(area_plots.path(), &folder)?;
     for file in ["samples.csv", "comparisons.csv"] {
         files.push(relative(project, &output.path().join(file))?);
     }
@@ -431,7 +480,7 @@ pub(in super::super) fn compare(
             )));
         }
     }
-    let bleed = positive_bleed(&analysis)?;
+    let bleed = all_bleed(&analysis)?;
     let affected = |pair: &&Value| {
         pair["measures"]
             .as_array()
@@ -447,7 +496,7 @@ pub(in super::super) fn compare(
             .filter(affected)
             .collect::<Vec<_>>()
     );
-    checks.extend(super::bleed_checks(&pairs));
+    checks.extend(bleed_checks(&pairs));
     for test in result["tests"].as_array_mut().into_iter().flatten() {
         test["bleed_through"] = json!(
             pairs
@@ -492,12 +541,17 @@ pub(in super::super) fn compare(
             "A mixed model used field values with a random intercept for the sample."
         }
     };
-    let positive = &mut analysis.steps[POSITIVE];
-    positive.figures = positive_figures;
-    positive
-        .outputs
-        .retain(|file| !file.starts_with("results/figures/"));
-    positive.outputs.extend(positive_files);
+    if has_cells {
+        save_figures(
+            &mut analysis.steps[POSITIVE],
+            positive_figures,
+            positive_files,
+        );
+    }
+    if areas::ready(&analysis) {
+        let area_figures = published_figures(&result["area_figures"], &area_files)?;
+        save_figures(&mut analysis.steps[areas::STEP], area_figures, area_files);
+    }
     let step = &mut analysis.steps[COMPARE];
     let adjustment = match comparison.adjustment {
         ImageMeasureAdjustment::Holm => {
@@ -517,12 +571,19 @@ pub(in super::super) fn compare(
     step.checks = checks;
     step.facts = result;
     step.methods = Some(format!(
-        "One sample represented {unit}. Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields. {test} {adjustment} Samples below {min_fields} usable fields or {min_cells} cells per measure were flagged and retained whenever a value was available. The cell floor for a positive share used its denominator. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
+        "One sample represented {unit}. Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields. {test} {adjustment} Samples below {min_fields} usable fields or {min_cells} cells per measure were flagged and retained whenever a value was available. The cell floor for a positive share used its denominator. Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Imported QuPath measures used medians over objects. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
     ));
     invalidate(&mut analysis, REPORT);
     advance(project, analysis)?;
     let _ = output.keep();
     Ok(())
+}
+
+fn save_figures(step: &mut GuidedStep, figures: Vec<GuidedFigure>, files: Vec<String>) {
+    step.figures = figures;
+    step.outputs
+        .retain(|file| !file.starts_with("results/figures/"));
+    step.outputs.extend(files);
 }
 
 fn report_fields<'a>(
@@ -553,11 +614,25 @@ fn report_fields<'a>(
             .iter()
             .map(|f| json!({"field":f.id, "group":super::super::quality::group(state,f)}))
             .collect::<Vec<_>>();
+        let area_table = analysis.steps[areas::STEP].facts["comparison_fields_table"].as_str();
+        let objects = tempfile::tempdir()?;
+        let fields_table = if measure.starts_with("qupath_") {
+            qupath::numeric(record, project, analysis, &objects)?;
+            objects.path().join("object_fields.csv")
+        } else if super::ready(analysis, POSITIVE)
+            && !analysis.steps[areas::STEP].facts["measures"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["id"] == measure))
+        {
+            table_path(project, positive, "fields_table")?
+        } else {
+            checked_path(project, area_table.context("No current area table.")?)?
+        };
         let ids: Vec<String> = run(
             record,
             project,
             &json!({"task":"report_fields",
-            "fields":table_path(project, positive,"fields_table")?,"samples":samples,"measure":measure,"candidates":candidates}),
+            "fields":fields_table,"samples":samples,"measure":measure,"candidates":candidates}),
         )?;
         (ids, Some(measure))
     } else {
@@ -646,6 +721,39 @@ fn positive_bleed(analysis: &GuidedAnalysis) -> Result<Value> {
     Ok(pairs)
 }
 
+fn all_bleed(analysis: &GuidedAnalysis) -> Result<Value> {
+    let mut pairs = Vec::new();
+    if ready(analysis, POSITIVE) {
+        pairs.extend(
+            positive_bleed(analysis)?
+                .as_array()
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
+    }
+    if areas::ready(analysis) {
+        pairs.extend(
+            analysis.steps[areas::STEP].facts["bleed_through"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
+    }
+    Ok(json!(pairs))
+}
+
+fn bleed_checks(pairs: &Value) -> Vec<GuidedCheck> {
+    let mut unique = Vec::new();
+    for check in super::bleed_checks(pairs) {
+        if !unique.contains(&check) {
+            unique.push(check);
+        }
+    }
+    unique
+}
+
 pub(in super::super) fn report(
     record: &Path,
     project: &Path,
@@ -658,10 +766,7 @@ pub(in super::super) fn report(
     let state = imaging(&analysis);
     let (report_fields, representative_measure) =
         report_fields(record, project, &analysis, fields)?;
-    let settings = full_run(&analysis)?
-        .full
-        .context("Find the cells first.")?
-        .settings;
+
     let reference = template(&state.fields).context("No fields are available.")?;
     let plots = bundle(project, "figures", ".image-paper-")?;
     let prefix = format!("paper-{}", uuid::Uuid::new_v4().simple());
@@ -670,7 +775,12 @@ pub(in super::super) fn report(
     for (i, field) in report_fields.into_iter().enumerate() {
         println!("Drawing paper figures for {}", field.name);
         let work = tempfile::tempdir()?;
-        let data = field_job(project, &analysis, field, &settings)?;
+        let mut data = areas::field_data(project, &analysis, field)?;
+        ensure!(
+            data["spacing"][0].is_number(),
+            "Enter the pixel calibration before drawing paper panels."
+        );
+        data["correction"] = super::super::calibration::for_field(&analysis, field)?;
         let channels = report_channel_ranges(state, reference, field);
         let images: Value = run(
             record,
@@ -715,11 +825,11 @@ pub(in super::super) fn report(
         "{chosen} Acquisition metadata, calibration, slice selection, field roles, exclusions, original SHA-256 values and reader versions are in {}. Missing settings are shown as unknown.",
         IMAGE_FIELDS
     );
-    let bleed = positive_bleed(&analysis)?;
+    let bleed = all_bleed(&analysis)?;
     analysis.steps[0].methods = Some(images_method);
     analysis.steps[REPORT].status = GuidedStatus::Done;
     analysis.steps[REPORT].figures = figures;
-    analysis.steps[REPORT].checks = super::bleed_checks(&bleed);
+    analysis.steps[REPORT].checks = bleed_checks(&bleed);
     analysis.steps[REPORT].facts = json!({"panels":panels,"selection":if fields.is_empty() {"group_median"} else {"by_eye"},"representative_measure":representative_measure,"methods_file":relative(project, &methods_file)?, "bleed_through":bleed});
     analysis.steps[REPORT].methods = Some(methods);
     let mut text = String::from("# Methods\n\n");

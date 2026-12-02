@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 from scipy import ndimage
 
@@ -41,6 +42,13 @@ def window(entry, c, z, y, x):
 
 def sample_plane(entry, c, z, budget=224):
     width, height = entry["width"], entry["height"]
+    native = entry.get('native_levels', {})
+    choose = [s for s in native if s*budget <= min(width, height)]
+    if choose and budget != 224:
+        scale = max(choose)
+        h, w = (height+scale-1)//scale, (width+scale-1)//scale
+        raw = entry['coarse_read'](c, z, slice(0,h), slice(0,w), native[scale])
+        return raw[::max(1,(h+budget-1)//budget), ::max(1,(w+budget-1)//budget)].copy()
     sx = max(1, (width + budget - 1)//budget)
     sy = max(1, (height + budget - 1)//budget)
     out = np.empty(((height + sy-1)//sy, (width + sx-1)//sx))
@@ -107,10 +115,72 @@ def histogram(entry, c, projection):
     return [[int(value), int(levels[value])] for value in np.flatnonzero(levels)] if exact else None
 
 
+def display_pyramid(entry, c, stem):
+    shape = entry['height'], entry['width']
+    if max(shape) <= 4000 or not stem:
+        return None
+    path = Path(stem)
+    metadata = path.with_suffix('.json')
+    first = 2 if entry.get('tiff_tiled') else 1
+    if entry.get('tiff_tiled') and entry.get('native_levels'):
+        return None
+    scales = [2**i for i in range(first.bit_length()-1, (max(shape)-1).bit_length()+1)]
+    scales = [s for s in scales if s == first or (max(shape)+s//2-1)//(s//2) > 256]
+    def output(scale):
+        return path.with_suffix('.npy') if scale == 1 else path.with_name(path.name + f'-s{scale}.npy')
+    cached = [output(s) for s in scales]
+    if metadata.is_file() and all(file.is_file() for file in cached):
+        with metadata.open() as f:
+            return json.load(f)
+    source = window(entry,c,0,slice(0,1),slice(0,1))
+    needed = sum(((shape[0]+s-1)//s)*((shape[1]+s-1)//s)*source.itemsize for s in scales)
+    disk = shutil.disk_usage(path.parent)
+    if disk.free < min(20_000_000_000, disk.total//10) + needed:
+        raise ValueError('There is not enough free space to prepare the display pyramid.')
+    start = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix='.pyramid-', dir=path.parent) as scratch:
+        staged = [Path(scratch)/file.name for file in cached]
+        destination = np.lib.format.open_memmap(staged[0], mode='w+', dtype=source.dtype,
+                             shape=tuple((n+first-1)//first for n in shape))
+        for y, x in area_windows(shape, 1024):
+            raw = window(entry, c, 0, y, x).copy()
+            for z in range(1, entry['slices']):
+                np.maximum(raw, window(entry, c, z, y, x), out=raw)
+            destination[y.start//first:(y.stop+first-1)//first,
+                        x.start//first:(x.stop+first-1)//first] = raw[::first, ::first]
+        for scale, file in zip(scales[1:], staged[1:], strict=True):
+            ratio = scale//first
+            result = np.lib.format.open_memmap(file, mode='w+', dtype=source.dtype,
+                               shape=tuple((n+scale-1)//scale for n in shape))
+            for y, x in area_windows(result.shape):
+                result[y,x] = destination[y.start*ratio:y.stop*ratio:ratio,x.start*ratio:x.stop*ratio:ratio]
+            result.flush()
+            del result
+        destination.flush()
+        del destination
+        for source, target in zip(staged, cached, strict=True):
+            os.replace(source, target)
+        history = dict(bytes=sum(p.stat().st_size for p in cached), seconds=time.monotonic()-start, scales=scales)
+        record = Path(scratch)/'pyramid.json'
+        record.write_text(json.dumps(history))
+        os.replace(record, metadata)
+    return history
+
+
 def summarise(entry, display_stem, index):
     highlights = []
     for c in range(len(entry["channels"])):
-        slices = [sample_plane(entry, c, z) for z in range(entry["slices"])]
+        stem = f"{display_stem}-{index}-{c}" if display_stem else None
+        pyramid = display_pyramid(entry, c, stem)
+        large = max(entry['width'], entry['height']) > 4000
+        if large and entry['slices'] == 1 and pyramid:
+            factor = pyramid['scales'][0]
+            cache = stem + ('.npy' if factor == 1 else f'-s{factor}.npy')
+            raw = np.load(cache, mmap_mode='r', allow_pickle=False)
+            slices = [np.asarray(raw[::max(1,(raw.shape[0]+223)//224),
+                                     ::max(1,(raw.shape[1]+223)//224)]).copy()]
+        else:
+            slices = [sample_plane(entry, c, z, budget=223 if large else 224) for z in range(entry["slices"])]
         focus = [focus_score(plane) for plane in slices]
         maximum = np.maximum.reduce(slices)
         # For unusually large non-integer ranges and for choosing one slice
@@ -119,8 +189,8 @@ def summarise(entry, display_stem, index):
             ys = np.linspace(0, values.shape[0]-1, min(48, values.shape[0]), dtype=int)
             xs = np.linspace(0, values.shape[1]-1, min(48, values.shape[1]), dtype=int)
             return values[np.ix_(ys,xs)].ravel().tolist()
-        projection = f"{display_stem}-{index}-{c}.npy" if display_stem else None
-        counts = histogram(entry,c,projection)
+        projection = stem + '.npy' if stem else None
+        counts = histogram(entry,c,projection) if not large else None
         if counts:
             cumulative = np.cumsum([n for _,n in counts])
             low, high = (counts[np.searchsorted(cumulative,cumulative[-1]*q)][0] for q in [.001, .999])
@@ -129,14 +199,27 @@ def summarise(entry, display_stem, index):
             rng = range_of(maximum)
         highlights.append(dict(focus=focus, range=rng, histogram=counts,
                                values=grid(maximum) if counts is None else [],
-                               slice_values=[grid(plane) for plane in slices]))
+                               slice_values=[grid(plane) for plane in slices], pyramid=pyramid))
     return highlights
 
 
 def detect(path, display_stem=None):
+    fallback = os.environ.get('SANDHILL_BIOFORMATS_JAVA')
+    try:
+        native = detect_with_reader(path, display_stem)
+    except Exception:
+        if not fallback:
+            raise
+        return detect_with_reader(path, display_stem, True)
+    if fallback and not any('error' not in entry for entry in native):
+        return detect_with_reader(path, display_stem, True)
+    return native
+
+
+def detect_with_reader(path, display_stem, fallback=False):
     result = []
     with ExitStack() as stack:
-        version, entries = open_reader(path, stack)
+        version, entries = open_reader(path, stack, fallback)
         index = 0
         while True:
             try:
@@ -150,7 +233,7 @@ def detect(path, display_stem=None):
                 break
             try:
                 highlights = summarise(entry,display_stem,index) if not entry["thumbnail"] else []
-                item = {k:v for k,v in entry.items() if k != "read"}
+                item = {k:v for k,v in entry.items() if k not in ("read", "coarse_read")}
                 item.update(series=index, version=version, highlights=highlights)
                 result.append(item)
             except Exception as error:
@@ -165,10 +248,12 @@ def get_entries(planes, stack):
     result = []
     for plane in planes:
         path = plane["path"]
-        if path not in readers:
-            _, entries = open_reader(path, stack)
-            readers[path] = (entries, [])
-        reader, opened = readers[path]
+        fallback = plane.get("bioformats", False)
+        key = path, fallback
+        if key not in readers:
+            _, entries = open_reader(path, stack, fallback)
+            readers[key] = (entries, [])
+        reader, opened = readers[key]
         while len(opened) <= plane["series"]:
             opened.append(next(reader))
         result.append(opened[plane["series"]])
@@ -177,6 +262,17 @@ def get_entries(planes, stack):
 
 def plane_data(field, plane, entry, layer, y, x):
     c = plane["channel"]
+    if plane.get("display_stem") and ((field["projection"] == "projection" and layer["kind"] == "finding")
+            or field["slices"] == 1):
+        if c not in entry.setdefault('projections', {}):
+            try:
+                path = plane["display_stem"] + '.npy'
+                entry['projections'][c] = np.load(path, mmap_mode='r', allow_pickle=False) if not Path(path).is_symlink() else None
+            except (OSError, ValueError):
+                entry['projections'][c] = None
+        prepared = entry['projections'][c]
+        if prepared is not None:
+            return np.asarray(prepared[y,x])
     if layer["kind"] == "slice":
         return window(entry, c, layer["z"], y, x)
     if field["projection"] == "sharpest":
@@ -202,15 +298,30 @@ def tile(params):
     # Draw coarse levels using an anchored grid, never allocating a full
     # field. Full resolution preserves each exact value.
     out = np.empty((height, width), dtype="<f8")
-    if params["layer"]["kind"] == "finding" and field["projection"] == "projection" and plane.get("display"):
-        try:
-            raw = np.load(plane["display"], mmap_mode="r", allow_pickle=False)
-            raw[y:y+height*scale:scale,x:x+width*scale:scale].astype("<f8").tofile(params["output"])
-            return None
-        except (OSError, ValueError):
-            pass
+    layer = params["layer"]
+    if (layer["kind"] == "finding" and field["projection"] == "projection") or field["slices"] == 1:
+        name = plane.get("display_stem")
+        if name:
+            for factor in (2**i for i in range(scale.bit_length()-1, -1, -1)):
+                path = name + ('.npy' if factor == 1 else f'-s{factor}.npy')
+                try:
+                    if Path(path).is_symlink():
+                        continue
+                    raw = np.load(path, mmap_mode='r', allow_pickle=False)
+                    step = scale//factor
+                    raw[y//factor:y//factor+height*step:step, x//factor:x//factor+width*step:step].astype("<f8").tofile(params["output"])
+                    return None
+                except (OSError, ValueError):
+                    continue
     with ExitStack() as stack:
         entry = get_entries([plane], stack)[0]
+        native = entry.get('native_levels', {})
+        if scale > 1 and native:
+            factor = max((s for s in native if s <= scale), default=1)
+            if factor > 1:
+                level = native[factor]
+                y, x, scale = y//factor, x//factor, scale//factor
+                entry = dict(entry, read=lambda c,z,y,x,reader=entry['coarse_read']: reader(c,z,y,x,level))
         batch = max(1, 1024//scale)
         for row in range(0, height, batch):
             end_row = min(row + batch, height)
@@ -336,7 +447,10 @@ if __name__ == "__main__":
     actions = {
         "probe": lambda _: probe(), "inspect": lambda p: detect(p["path"], p.get("display_stem")),
         "quality": quality, "tile": tile, "pixel": pixel,
-        "probe_cells": probe_cells, "probe_classical": probe_classical,
+        "image_calibration": image_calibration, "calibration_tile": calibration_tile, "area_suggestions": area_suggestions,
+        "measure_areas": measure_field, "area_tables": area_tables, "area_overlay": area_overlay,
+        "qupath_import": qupath_import, "qupath_export": qupath_export, "qupath_measures": qupath_measures,
+        "probe_cells": probe_cells, "probe_classical": probe_classical, "probe_cuda": probe_cuda,
         "find_cells": find_cells, "edit_cells": edit_cells,
         "found_cells": found_cells,
         "sample_shares": lambda p: sample_shares(p["path"]),

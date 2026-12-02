@@ -210,3 +210,13 @@ where an older plan differs, this wins.
   the classical finder. Cellpose has a separate review in the step.
   A graphics-chip error stops the whole run. Retry uses one device
   for every sample, with a choice of the processor or the chip.
+
+- Immunofluorescence areas and vessels (Juanjose, 2026-12-02, Q530,
+  building Q464, Q468, Q471 and Q473). Pixel measurements run in blocks
+  on the image's device. A large untiled original gets a display pyramid
+  with its time and size recorded. A tiled TIFF can serve its native
+  levels. NVIDIA has a separate reviewed runtime for InstanSeg on
+  x86-64 Linux with a supported card. Processor remains the Linux
+  default. Bio-Formats has its own reviewed runtime on Apple silicon
+  and x86-64 Linux. Both are Sandhill-managed; they have independent
+  Check and Repair, and image jobs run with the app closed.

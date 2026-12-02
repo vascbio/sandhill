@@ -33,6 +33,13 @@ pub struct ImagingCellToolsReview {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImagingAddon {
+    BioFormats,
+    Nvidia,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ImageToolsPlatform {
     #[serde(rename = "osx-arm64")]
     MacArm64,
@@ -87,6 +94,7 @@ pub enum CellDevice {
     #[default]
     Default,
     Cpu,
+    Nvidia,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,6 +296,78 @@ pub struct CellThreshold {
     pub channel: u32,
     pub value: f64,
     pub method: CellThresholdMethod,
+}
+
+/// Measurements selected on a confirmed Channels row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageAreaMarker {
+    pub channel: u32,
+    #[serde(default)]
+    pub vessels: bool,
+    /// A separate marker's Channels row. Its threshold also measures positive area.
+    pub coverage: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageAreaSettings {
+    pub whole_field: bool,
+    pub smoothing_um: f64,
+    pub min_positive_um2: f64,
+    pub close_gap_um: f64,
+    pub fill_hole_um2: f64,
+    pub min_vessel_um2: f64,
+    pub ring_um: f64,
+    pub covered_fraction: f64,
+}
+
+impl Default for ImageAreaSettings {
+    fn default() -> Self {
+        Self {
+            whole_field: false,
+            smoothing_um: 1.0,
+            min_positive_um2: 5.0,
+            close_gap_um: 1.0,
+            fill_hole_um2: 5.0,
+            min_vessel_um2: 20.0,
+            ring_um: 3.0,
+            covered_fraction: 0.2,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImagePolygon {
+    /// Exterior first, then holes. Pairs are full-resolution [x, y] image coordinates.
+    pub rings: Vec<Vec<[f64; 2]>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageRegion {
+    pub id: String,
+    pub field: String,
+    pub name: String,
+    #[serde(default)]
+    pub exclude: bool,
+    pub polygons: Vec<ImagePolygon>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageCalibration {
+    pub flat_field: bool,
+    pub unmix: bool,
+    /// Field ID to the one stained marker's confirmed Channels row.
+    pub single_stains: BTreeMap<String, u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageAreaLayer {
+    Tissue,
+    Positive,
+    Vessels,
+    Rings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

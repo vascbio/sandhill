@@ -1,12 +1,24 @@
 # Compare the samples, with their fields shown in the SuperPlots.
 sandhill_image_compare <- function(s, theme, palette) {
-  fields <- read.csv(s$fields, check.names = FALSE,
+  read_fields <- function(path) read.csv(path, check.names = FALSE,
                      colClasses = c(field = "character", sample = "character"))
-  cells <- read.csv(s$cells, check.names = FALSE,
-                    colClasses = c(field = "character", sample = "character", excluded = "character"))
+  fields <- if (!is.null(s$fields)) read_fields(s$fields) else NULL
+  areas <- if (!is.null(s$area_fields)) read_fields(s$area_fields) else NULL
+  if (!is.null(areas)) areas <- areas[is.na(areas$region) | areas$region == "", , drop = FALSE]
+  columns <- c("field","sample","measure","value","numerator","denominator","cells")
+  object_fields <- if (!is.null(s$object_fields)) read_fields(s$object_fields) else NULL
+  objects <- if (!is.null(s$objects)) read_fields(s$objects) else NULL
+  fields <- do.call(rbind, lapply(Filter(Negate(is.null), list(fields, areas, object_fields)), function(tab) tab[columns]))
+  vessels <- if (!is.null(s$vessels)) read_fields(s$vessels) else NULL
+  if (!is.null(vessels)) vessels <- vessels[is.na(vessels$region) | vessels$region == "", , drop = FALSE]
+  cells <- if (!is.null(s$cells)) read.csv(s$cells, check.names = FALSE,
+                    colClasses = c(field = "character", sample = "character", excluded = "character")) else
+                    data.frame(field = character(), sample = character(), excluded = character(), role = character())
   design <- do.call(rbind, lapply(s$samples, as.data.frame, stringsAsFactors = FALSE))
   fields <- merge(fields, design, by = "sample", sort = FALSE)
   cells <- cells[(is.na(cells$excluded) | cells$excluded == "") & cells$role == "sample", , drop = FALSE]
+  specs <- c(s$area_measures, s$object_measures)
+  area_spec <- if (length(specs)) stats::setNames(specs, vapply(specs, function(row) row$id, character(1))) else list()
   ordered_groups <- unique(design$group)
   measured <- character()
   figures <- list()
@@ -14,7 +26,8 @@ sandhill_image_compare <- function(s, theme, palette) {
   samples <- list()
   notes <- character()
   format_number <- function(x) if (is.finite(x)) format(signif(x, 3), trim = TRUE) else "NA"
-  is_share <- function(id) startsWith(id, "positive_") || identical(id, "double_positive")
+  is_share <- function(id) startsWith(id, "positive_") || identical(id, "double_positive") ||
+    grepl("^(area_fraction|vessels_covered|ring_coverage)_", id)
   warn <- function(text) notes <<- unique(c(notes, text))
   levels_n <- function(v, group) table(factor(group[is.finite(v)], levels = ordered_groups))
   labels <- function(counts) stats::setNames(paste0(names(counts), "\nn = ", counts), names(counts))
@@ -29,6 +42,7 @@ sandhill_image_compare <- function(s, theme, palette) {
     label <- s$labels[[id]]
     if (is.null(label)) label <- id
     share <- is_share(id)
+    area_config <- area_spec[[id]]
     brightness <- grepl("^brightness_", id)
     column <- if (brightness) sub("^brightness_", "mean_", id) else
       switch(id, cell_area = "area_um2", cell_roundness = "roundness", NULL)
@@ -39,7 +53,16 @@ sandhill_image_compare <- function(s, theme, palette) {
         sub <- sub[which(is_positive == 1), , drop = FALSE]
       }
       if (!is.null(column) && !brightness) sub <- sub[sub$edge == 0, , drop = FALSE]
-      value <- if (identical(id, "cell_count")) sum(rows$cells) else if (!is.null(column)) {
+      value <- if (identical(area_config$pooling, "sum")) {
+        sum(rows$numerator, na.rm = TRUE)
+      } else if (identical(area_config$pooling, "median_vessel")) {
+        use <- vessels$sample == rows$sample[1L] & vessels$channel == area_config$channel
+        v <- vessels[use, area_config$vessel_column]
+        if (any(is.finite(v))) stats::median(v, na.rm = TRUE) else NA_real_
+      } else if (identical(area_config$pooling, "median_object")) {
+        values <- objects$value[objects$sample == rows$sample[1L] & objects$measure == id]
+        if (length(values)) stats::median(values) else NA_real_
+      } else if (identical(id, "cell_count")) sum(rows$cells) else if (!is.null(column)) {
         v <- sub[[column]]
         if (is.null(v) || !any(is.finite(v))) NA_real_ else median(v, na.rm = TRUE)
       } else if (sum(rows$denominator, na.rm = TRUE) > 0) {
@@ -51,7 +74,7 @@ sandhill_image_compare <- function(s, theme, palette) {
       denominator <- sum(rows$denominator, na.rm = TRUE)
       measured_cells <- if (share) denominator else
         if (!is.null(column)) sum(is.finite(sub[[column]])) else sum(rows$cells)
-      if (measured_cells < min_cells) warn(sprintf("%s has fewer than %.0f cells for %s.",
+      if (is.null(area_config) && measured_cells < min_cells) warn(sprintf("%s has fewer than %.0f cells for %s.",
                                                    rows$sample[1L], min_cells, label))
       data.frame(sample = rows$sample[1L], group = rows$group[1L], measure = id, value = value,
                  fields = nrow(rows), cells = sum(rows$cells), denominator = denominator,
@@ -67,9 +90,9 @@ sandhill_image_compare <- function(s, theme, palette) {
     means_text <- function() paste(vapply(names(used), function(g) {
       value <- group_means[[g]]
       mean_text <- if (share) paste0(format_number(100 * value), "%") else format_number(value)
-      sprintf("%s mean %s (n = %d samples, %d fields, %d cells)", g,
-              mean_text, used[[g]], sum(valid$fields[valid$group == g]),
-              sum(valid$cells[valid$group == g]))
+      cells_text <- if (is.null(area_config)) paste0(", ", sum(valid$cells[valid$group == g]), " cells") else ""
+      sprintf("%s mean %s (n = %d samples, %d fields%s)", g,
+              mean_text, used[[g]], sum(valid$fields[valid$group == g]), cells_text)
     }, character(1)), collapse = "; ")
     conclusion <- function(test, p = NA_real_, effect = NA_real_, low = NA_real_, high = NA_real_, pair = "") {
       data.frame(measure = id, label = label, test = test, comparison = pair, p_value = p,
@@ -257,6 +280,38 @@ sandhill_image_compare <- function(s, theme, palette) {
                     y = paste(labels_q[[as.character(ch[2L])]], "brightness (signed log)")) + theme()
     save_plot(paste0(s$prefix,"-quadrants"), "Double-positive cells", p)
   }
+  area_figures <- list()
+  save_area <- function(plot, stem, label) {
+    for (ext in c("png", "pdf")) ggplot2::ggsave(file.path(s$area_plots, paste0(stem, ".", ext)),
+       plot, width = 5, height = 4, dpi = 300, bg = "white")
+    area_figures[[length(area_figures)+1L]] <<- list(file = paste0(stem, ".png"), label = label)
+  }
+  for (marker in s$area_histograms) {
+    limit <- Filter(function(line) line$channel == marker$channel, s$area_thresholds)
+    if (!length(marker$histogram$counts) || !length(limit)) next
+    edges <- unlist(marker$histogram$edges)
+    bins <- data.frame(left = head(edges, -1L), right = tail(edges, -1L),
+                       count = unlist(marker$histogram$counts))
+    plot <- ggplot2::ggplot(bins) +
+      ggplot2::geom_rect(ggplot2::aes(xmin = left, xmax = right, ymin = 0, ymax = count), fill = "grey65") +
+      ggplot2::geom_vline(xintercept = signed_log(limit[[1L]]$value), linetype = "dashed", colour = "grey30") +
+      ggplot2::labs(x = paste(marker$label, "pixel intensity (signed log)"), y = "Sampled tissue pixels") + theme()
+    save_area(plot, paste0(s$prefix, "-area-threshold-", marker$channel), paste(marker$label, "area threshold"))
+  }
+  if (!is.null(vessels) && nrow(vessels)) for (channel in unique(vessels$channel)) {
+    rows <- merge(vessels[vessels$channel == channel, ], design, by = "sample", sort = FALSE)
+    if (!nrow(rows)) next
+    medians <- aggregate(area_um2 ~ sample + group, rows, median)
+    rows$group <- factor(rows$group, levels = ordered_groups)
+    medians$group <- factor(medians$group, levels = ordered_groups)
+    label <- s$labels[[paste0("vessel_size_", channel)]]
+    plot <- ggplot2::ggplot(rows, ggplot2::aes(group, area_um2)) +
+      ggplot2::geom_jitter(alpha = .22, width = .18, height = 0, size = 1.2) +
+      ggplot2::geom_point(data = medians, ggplot2::aes(fill = group), shape = 21, size = 3) +
+      ggplot2::scale_fill_manual(values = palette(rows$group)) +
+      ggplot2::labs(x = NULL, y = label) + theme(legend = "none")
+    save_area(plot, paste0(s$prefix, "-vessel-sizes-", channel), label)
+  }
   sample_table <- do.call(rbind, samples)
   tests <- do.call(rbind, tested)
   tests$p_holm <- if (adjust) ave(tests$p_value, interaction(tests$test, tests$comparison, drop = TRUE),
@@ -288,6 +343,6 @@ sandhill_image_compare <- function(s, theme, palette) {
   }
   versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "emmeans", "multcomp", "lme4"), function(pkg)
     if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else "absent")
-  list(figures = I(figures), positive_figures = I(positive_figures), warnings = I(notes), tests = tests,
+  list(figures = I(figures), positive_figures = I(positive_figures), area_figures = I(area_figures), warnings = I(notes), tests = tests,
        versions = as.list(c(R = as.character(getRversion()), versions)), measures = I(measured))
 }

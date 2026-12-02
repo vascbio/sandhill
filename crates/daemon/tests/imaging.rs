@@ -1692,6 +1692,30 @@ for sample in range(7):
             .iter()
             .any(|entry| entry["channels"] == serde_json::json!([1, 2]))
     );
+    // A real finder export uses one UUID per label and retains the
+    // extents of the cell and nucleus through the QuPath exchange.
+    let field_id = found.steps[4].facts["full"]["fields"][0]["field"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let exported: Value = client
+        .call(Call::ExportImageQuPath {
+            project: project.clone(),
+            revision: call(&found),
+            field: field_id,
+        })
+        .await
+        .unwrap();
+    let path = Path::new(&project).join(exported["geojson"].as_str().unwrap());
+    let features: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let features = features["features"].as_array().unwrap();
+    assert_eq!(features.len(), 8);
+    assert!(
+        features
+            .iter()
+            .all(|cell| cell["nucleusGeometry"].is_object()
+                && uuid::Uuid::parse_str(cell["id"].as_str().unwrap()).is_ok())
+    );
     let job_progress: Value = client
         .call(Call::ImageCellProgress {
             project: project.clone(),
@@ -2642,4 +2666,638 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
     let tests = blocked["tests"].as_array().unwrap();
     assert!(tests.iter().any(|r| r["test"] == "Blocked ANOVA"));
     assert_eq!(tests.iter().filter(|r| r["test"] == "Dunnett").count(), 4);
+}
+
+#[tokio::test]
+async fn areas_and_vessels_across_tiles_with_regions_controls_and_report() {
+    use serde_json::json;
+
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let originals = root.join("tissue");
+    fs::create_dir(&originals).unwrap();
+    let fixture = r#"
+from pathlib import Path
+import sys
+import numpy as np
+import tifffile
+
+folder = Path(sys.argv[1])
+y, x = np.mgrid[:96,:544]
+radius = np.hypot(x-512, y-45)
+lamp = .52 + .48 * np.exp(-((x-272)/185)**2-((y-48)/80)**2)
+for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01', 'SingleSMA_field01'):
+    nuclear = np.full(x.shape, 400.)
+    cd31, sma = np.zeros(x.shape), np.zeros(x.shape)
+    if name.startswith(('A_', 'B_')):
+        cd31[(radius <= 13) & (radius >= 6)] = 2800
+        cd31[(x-100)**2 + (y-32)**2 < 7**2] = 2800
+        sma[(radius > 13) & (radius <= 17)] = 2400
+    if name.startswith('SingleCD31'):
+        cd31[(x % 50 < 17)] = 2500
+    if name.startswith('SingleSMA'):
+        sma[(x % 50 < 17)] = 2400
+    pixels = np.stack([nuclear, 200+cd31, 180+sma+.1*cd31]) * lamp
+    tifffile.imwrite(folder / (name+'.ome.tif'), pixels.astype(np.uint16), tile=(32,32),
+                     compression='deflate', metadata={'axes':'CYX','PhysicalSizeX':1.,'PhysicalSizeY':1.,
+                     'Channel':{'Name':['DAPI','CD31','SMA']}})
+"#;
+    let generate = common::python_command(&python)
+        .args(["-c", fixture])
+        .arg(&originals)
+        .output()
+        .unwrap();
+    assert!(
+        generate.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generate.stderr)
+    );
+    let (client, _daemon) = daemon(&root, true).await;
+    let (project, guide) =
+        create_and_read(&client, &root, "Areas and vessels", &originals, None).await;
+    let img = guide.imaging.unwrap();
+    let find = |stem: &str| {
+        img.fields
+            .iter()
+            .find(|f| f.name.starts_with(stem))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let field = find("A_");
+    let single_cd31 = find("SingleCD31");
+    let single_sma = find("SingleSMA");
+    let assignments = [
+        (find("NoPrimary"), ImageRole::NoPrimary),
+        (single_cd31.clone(), ImageRole::SingleStained),
+        (single_sma.clone(), ImageRole::SingleStained),
+    ]
+    .into_iter()
+    .map(|(field, role)| ImageAssignment {
+        field,
+        sample: "Control".into(),
+        role,
+    })
+    .collect();
+    let img: GuidedImaging = client
+        .call(Call::SaveImages {
+            project: project.clone(),
+            revision: img.revision,
+            assignments,
+            projection: ImageProjection::Projection,
+            field_choice: FieldChoice::RandomOrFixed,
+            manual_pixel_um: None,
+            without_brightness: None,
+        })
+        .await
+        .unwrap();
+    let markers = [
+        ("DAPI", ImageChannelUse::Nuclei),
+        ("CD31", ImageChannelUse::Marker),
+        ("SMA", ImageChannelUse::Marker),
+    ]
+    .into_iter()
+    .map(|(name, use_as)| ImageMarker {
+        marker: name.into(),
+        use_as,
+        colour: None,
+        source_channels: Default::default(),
+    })
+    .collect();
+    let img: GuidedImaging = client
+        .call(Call::SaveImageChannels {
+            project: project.clone(),
+            revision: img.revision,
+            markers,
+        })
+        .await
+        .unwrap();
+    let mut samples = img.samples.clone();
+    samples.group_factor = Some("Group".into());
+    samples.unit = Some(ImageSampleUnit::Person);
+
+    for row in &mut samples.rows {
+        row.factors
+            .insert("Group".into(), format!("Hidden {}", row.sample));
+    }
+    let _: GuidedImaging = client
+        .call(Call::SaveImageSamples {
+            project: project.clone(),
+            revision: img.revision,
+            samples,
+        })
+        .await
+        .unwrap();
+    finished(
+        &client,
+        client
+            .call(Call::CheckImages {
+                project: project.clone(),
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let revision = |guide: &GuidedAnalysis| guide.imaging.as_ref().unwrap().revision;
+    let guide = read(&client, &project).await;
+    finished(
+        &client,
+        client
+            .call(Call::CalibrateImages {
+                project: project.clone(),
+                revision: revision(&guide),
+                allow_scheduler_node: false,
+                settings: ImageCalibration {
+                    flat_field: true,
+                    unmix: true,
+                    single_stains: [(single_cd31, 1), (single_sma, 2)].into_iter().collect(),
+                },
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let guide = read(&client, &project).await;
+    let model = &guide.steps[3].facts["calibration"]["model"];
+    let fraction = model["pairs"][0]["fraction"].as_f64().unwrap();
+    assert!((0.07..0.14).contains(&fraction), "{model}");
+    assert!(
+        model["flat"]["0"][0][0].as_f64().unwrap() < model["flat"]["0"][7][7].as_f64().unwrap()
+    );
+    let corrected: ImageTile = client
+        .call(Call::ReadImageCalibrationTile {
+            project: project.clone(),
+            revision: revision(&guide),
+            field: field.clone(),
+            layer: ImageLayer::Finding,
+            channel: 0,
+            level: 0,
+            x: 0,
+            y: 0,
+        })
+        .await
+        .unwrap();
+    let corrected = tile_values(corrected).await;
+    assert!((corrected[0] - corrected[40 * 256 + 210]).abs() < 25.0);
+    let guide: GuidedAnalysis = client
+        .call(Call::SetImageAreaMarkers {
+            project: project.clone(),
+            revision: revision(&guide),
+            markers: vec![ImageAreaMarker {
+                channel: 1,
+                vessels: true,
+                coverage: Some(2),
+            }],
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        guide.steps[1].facts["area_markers"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let square = |id: &str, x: f64, y: f64, w: f64, exclude| ImageRegion {
+        id: id.into(),
+        field: field.clone(),
+        name: id.into(),
+        exclude,
+        polygons: vec![ImagePolygon {
+            rings: vec![vec![[x, y], [x + w, y], [x + w, y + w], [x, y + w]]],
+        }],
+    };
+    let guide: GuidedAnalysis = client
+        .call(Call::SaveImageRegions {
+            project: project.clone(),
+            revision: revision(&guide),
+            regions: vec![
+                square("Vessel square", 492., 25., 40., false),
+                square("Fold", 89., 21., 22., true),
+            ],
+        })
+        .await
+        .unwrap();
+    let settings = ImageAreaSettings {
+        whole_field: true,
+        smoothing_um: 0.,
+        ..Default::default()
+    };
+    let plan: Value = client
+        .call(Call::PlanImageAreas {
+            project: project.clone(),
+            revision: revision(&guide),
+            groups_hidden: None,
+            settings: settings.clone(),
+            thresholds: vec![],
+        })
+        .await
+        .unwrap();
+    assert_eq!(plan["suggestions"][0]["method"], "control");
+    assert_eq!(plan["suggestions"][0]["groups"], json!({}));
+    assert!(!plan.to_string().contains("Hidden "));
+    let thresholds = (1..=2)
+        .map(|channel| CellThreshold {
+            channel,
+            value: 800.,
+            method: CellThresholdMethod::Manual,
+        })
+        .collect();
+    finished(
+        &client,
+        client
+            .call(Call::MeasureImageAreas {
+                project: project.clone(),
+                revision: revision(&guide),
+                groups_hidden: None,
+                settings,
+                thresholds,
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let guide = read(&client, &project).await;
+    assert_eq!(guide.steps[6].status, GuidedStatus::NotRun);
+    let facts = &guide.steps[7].facts;
+    assert_eq!(facts["groups_hidden"], true);
+    let table = |name: &str| {
+        fs::read_to_string(Path::new(&project).join(facts[name].as_str().unwrap())).unwrap()
+    };
+    let profiles = table("vessels_table");
+    let selected: Vec<_> = profiles.lines().filter(|r| r.starts_with(&field)).collect();
+    assert_eq!(selected.len(), 2, "{profiles}");
+    for row in selected {
+        let columns: Vec<_> = row.split(',').collect();
+        assert_eq!(columns[10].parse::<f64>().unwrap(), 109., "{row}");
+        assert!(columns[13].parse::<f64>().unwrap() > 0.9, "{row}");
+    }
+    let tile: ImageTile = client
+        .call(Call::ReadImageAreaOverlay {
+            project: project.clone(),
+            revision: revision(&guide),
+            field: field.clone(),
+            layer: ImageAreaLayer::Vessels,
+            channel: Some(1),
+            level: 0,
+            x: 2,
+            y: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!((tile.width, tile.height), (32, 96));
+    assert!(
+        tile_bytes(&tile)
+            .await
+            .as_chunks::<4>()
+            .0
+            .contains(&[1, 0, 0, 0])
+    );
+    let plan: Value = client
+        .call(Call::PlanImageComparison {
+            project: project.clone(),
+            revision: revision(&guide),
+        })
+        .await
+        .unwrap();
+    assert!(
+        plan["measures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"] == "vessel_density_1")
+    );
+    let has_r = std::env::var_os("SANDHILL_TEST_RSCRIPT").is_some_and(|exe| {
+        std::process::Command::new(exe).args(["--vanilla","-e",
+            "quit(status=as.integer(!all(vapply(c('jsonlite','ggplot2','emmeans','multcomp','PubOmixR'),requireNamespace,logical(1),quietly=TRUE))))"])
+            .status().is_ok_and(|status| status.success())
+    });
+    if has_r {
+        finished(
+            &client,
+            client
+                .call(Call::CompareImageGroups {
+                    project: project.clone(),
+                    revision: revision(&guide),
+                    comparison: ImageComparison::default(),
+                    allow_scheduler_node: false,
+                })
+                .await
+                .unwrap(),
+        )
+        .await;
+    } else {
+        eprintln!(
+            "skipping area comparison: set SANDHILL_TEST_RSCRIPT with the comparison packages in a private R library"
+        );
+    }
+    let guide = read(&client, &project).await;
+    finished(
+        &client,
+        client
+            .call(Call::ReportImageCells {
+                project: project.clone(),
+                revision: revision(&guide),
+                fields: vec![field],
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let guide = read(&client, &project).await;
+    let report = fs::read_to_string(Path::new(&project).join(guide.report_file.unwrap())).unwrap();
+    assert!(report.contains("Vessels closed gaps") && report.contains("Single-stained controls"));
+}
+
+#[tokio::test]
+async fn untiled_display_pyramid_and_native_tiff_subifd() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let originals = root.join("originals");
+    fs::create_dir(&originals).unwrap();
+    let fixture = r#"
+from pathlib import Path
+import sys
+import numpy as np
+import tifffile
+root = Path(sys.argv[1])
+data = np.arange(48*4098, dtype=np.uint16).reshape(48,4098)
+tifffile.imwrite(root/'untiled.ome.tif', data, metadata={'axes':'YX'})
+with tifffile.TiffWriter(root/'native.ome.tif', ome=True) as tif:
+    tif.write(data, metadata={'axes':'YX'}, tile=(32,32), subifds=1)
+    tif.write((data[::2,::2]+1).astype('uint16'), tile=(32,32), subfiletype=1)
+"#;
+    let generated = common::python_command(&python)
+        .args(["-c", fixture])
+        .arg(&originals)
+        .output()
+        .unwrap();
+    assert!(
+        generated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    let (client, _daemon) = daemon(&root, true).await;
+    let (project, guide) = create_and_read(&client, &root, "Pyramids", &originals, None).await;
+    let img = guide.imaging.unwrap();
+    let untiled = img
+        .fields
+        .iter()
+        .find(|f| f.name.starts_with("untiled"))
+        .unwrap();
+    let native = img
+        .fields
+        .iter()
+        .find(|f| f.name.starts_with("native"))
+        .unwrap();
+    let info = &guide.steps[0].facts["display_pyramids"][&untiled.id][0];
+    assert!(info["bytes"].as_u64().unwrap() > 390_000, "{info}");
+    assert!(info["seconds"].as_f64().unwrap() > 0.);
+    assert!(guide.steps[0].facts["display_pyramids"][&native.id].is_null());
+    for (f, expected) in [(native, 513.), (untiled, 512.)] {
+        let tile: ImageTile = client
+            .call(Call::ReadImageTile {
+                source: ImageSource::Analysis {
+                    project: project.clone(),
+                    field: f.id.clone(),
+                },
+                layer: ImageLayer::Finding,
+                channel: 0,
+                level: 1,
+                x: 1,
+                y: 0,
+            })
+            .await
+            .unwrap();
+        assert_eq!(tile_values(tile).await[0], expected);
+    }
+    finished(
+        &client,
+        client
+            .call(Call::ReadImages {
+                project: project.clone(),
+                allow_scheduler_node: false,
+                channel_endings: None,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        read(&client, &project).await.steps[0].facts["display_pyramids"][&untiled.id][0],
+        *info
+    );
+}
+
+#[tokio::test]
+async fn qupath_regions_and_cells_keep_full_resolution_coordinates_and_table_ids() {
+    use serde_json::json;
+
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let originals = root.join("originals");
+    fs::create_dir(&originals).unwrap();
+    let output = common::python_command(&python).args(["-c",
+        "import numpy as np, tifffile, sys; tifffile.imwrite(sys.argv[1], np.ones((40,40), dtype=np.uint16), metadata={'axes':'YX','PhysicalSizeX':0.5,'PhysicalSizeY':0.5})"])
+        .arg(originals.join("Field_field01.ome.tif")).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let (client, _daemon) = daemon(&root, true).await;
+    let (project, guide) =
+        create_and_read(&client, &root, "QuPath exchange", &originals, None).await;
+    let state = guide.imaging.unwrap();
+    let field = state.fields[0].id.clone();
+    let cell = json!({
+        "type":"Feature","id":"18dcc11b-6a16-4086-9d97-ad26a28328c9",
+        "geometry":{"type":"Polygon","coordinates":[[[4.125,4.5],[11.75,4.5],[11.75,11.],[4.125,11.],[4.125,4.5]]]},
+        "nucleusGeometry":{"type":"Polygon","coordinates":[[[5.,5.],[7.,5.],[7.,7.],[5.,7.],[5.,5.]]]},
+        "properties":{"objectType":"cell","classification":{"name":"CD31","color":[22,77,11]},
+                      "measurements":{"Cell: Area µm^2":19.4,"Missing":"NaN"}}
+    });
+    let region = json!({
+        "type":"Feature","id":"9b795a87-ff43-4d9e-b305-c04d77c71b01",
+        "geometry":{"type":"Polygon","coordinates":[
+            [[3.,3.],[28.,3.],[28.,24.],[3.,24.],[3.,3.]], [[15.,7.],[15.,12.],[20.,12.],[20.,7.],[15.,7.]]
+        ]},
+        "properties":{"objectType":"annotation","name":"Tissue with hole"}
+    });
+    let geojson = root.join("field.geojson");
+    fs::write(
+        &geojson,
+        serde_json::to_vec(&json!({"type":"FeatureCollection","features":[cell,region]})).unwrap(),
+    )
+    .unwrap();
+    let table = root.join("measurements.tsv");
+    fs::write(&table, "Image\tObject ID\tChannel mean\nFirst\t18dcc11b-6a16-4086-9d97-ad26a28328c9\t150.25\nOther\t10ccf1d9-c000-407b-8953-72561f520c03\t89\n").unwrap();
+    let imported: Value = client
+        .call(Call::ImportImageQuPath {
+            project: project.clone(),
+            revision: state.revision,
+            field: field.clone(),
+            geojson: geojson.to_str().unwrap().into(),
+            measurements: Some(table.to_str().unwrap().into()),
+            exclude: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(imported["import"]["cells"], 1);
+    assert_eq!(imported["import"]["joined"], 1);
+    let guide = read(&client, &project).await;
+    assert_eq!(
+        guide.steps[7].facts["regions"][0]["polygons"][0]["rings"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    let exported: Value = client
+        .call(Call::ExportImageQuPath {
+            project: project.clone(),
+            revision: imported["revision"].as_u64().unwrap(),
+            field,
+        })
+        .await
+        .unwrap();
+    let result: Value = serde_json::from_slice(
+        &fs::read(Path::new(&project).join(exported["geojson"].as_str().unwrap())).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(result["features"][1], cell);
+    assert_eq!(result["features"][0]["geometry"], region["geometry"]);
+    let table =
+        fs::read_to_string(Path::new(&project).join(exported["measurements"].as_str().unwrap()))
+            .unwrap();
+    assert!(table.contains("150.25") && !table.contains("72561f520c03"));
+}
+
+#[tokio::test]
+async fn separate_bioformats_and_nvidia_reviews_and_optional_java_reader() {
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (client, _daemon) = daemon(&root, true).await;
+    let nvidia: ImagingCellToolsReview = client
+        .call(Call::PlanImagingAddon {
+            addon: ImagingAddon::Nvidia,
+        })
+        .await
+        .unwrap();
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        assert_eq!(
+            nvidia.imaging.tools.plan.state,
+            ReadsToolsState::Unsupported
+        );
+        assert!(nvidia.imaging.tools.review.is_none());
+    } else {
+        assert!(
+            nvidia.imaging.licences.contains_key("CUDA")
+                && nvidia.imaging.licences.contains_key("cuDNN")
+        );
+        assert!(nvidia.imaging.measurement.as_ref().unwrap().download_bytes > 4_000_000_000);
+    }
+    let bio: ImagingCellToolsReview = client
+        .call(Call::PlanImagingAddon {
+            addon: ImagingAddon::BioFormats,
+        })
+        .await
+        .unwrap();
+    if bio.imaging.tools.plan.state == ReadsToolsState::Unsupported {
+        return;
+    }
+    assert!(bio.imaging.licences["Bio-Formats"].starts_with("GPL-2.0-or-later"));
+    assert!(bio.imaging.measurement.as_ref().unwrap().download_bytes > 234_000_000);
+    if std::env::var_os("SANDHILL_TEST_BIOFORMATS_INSTALL").is_none() {
+        eprintln!(
+            "skipping Bio-Formats install: set SANDHILL_TEST_BIOFORMATS_INSTALL to allow package downloads to a temporary home"
+        );
+        return;
+    }
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let review = bio
+        .imaging
+        .tools
+        .review
+        .expect("space and a review token for Bio-Formats");
+    finished_by(
+        &client,
+        client.call(Call::RunImagingTools { review }).await.unwrap(),
+        0,
+        Duration::from_secs(240),
+    )
+    .await;
+    let file = root.join("Reader fallback.ims");
+    let output = common::python_command(&python)
+        .args([
+            "-c",
+            r#"
+import io,sys
+from pathlib import Path
+import numpy as np,tifffile
+stack=io.BytesIO()
+tifffile.imwrite(stack,np.arange(32*48,dtype=np.uint16).reshape(32,48),
+    resolution=(10000/.75,20000),resolutionunit='CENTIMETER',metadata=None)
+Path(sys.argv[1]).write_bytes(stack.getvalue())
+"#,
+        ])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let source = ImageSource::File {
+        path: file.to_str().unwrap().into(),
+        series: 0,
+    };
+    let open: ImageOpen = client
+        .call(Call::OpenImage {
+            source: source.clone(),
+        })
+        .await
+        .unwrap();
+    let ImageOpen::Ready { fields, .. } = open else {
+        panic!("{open:?}");
+    };
+    assert_eq!(fields[0].planes[0].reader_version, "Bio-Formats 8.5.0");
+    assert!((fields[0].pixel_x_um.unwrap() - 0.75).abs() < 1e-9);
+    let pixels: Vec<f64> = client
+        .call(Call::ReadImagePixel {
+            source,
+            layer: ImageLayer::Finding,
+            x: 4,
+            y: 20,
+        })
+        .await
+        .unwrap();
+    assert_eq!(pixels, [964.]);
 }

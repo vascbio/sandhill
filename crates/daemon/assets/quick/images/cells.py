@@ -70,6 +70,11 @@ def estimate_diameter(arrays, spacing):
     return float(2 * np.sqrt(np.median(plausible) / np.pi)) if len(plausible) else 10.
 
 
+def probe_cuda(_params):
+    import torch
+    return torch.version.cuda is not None and torch.version.cuda.startswith('12.9')
+
+
 def make_finder(params):
     method, device = params['settings']['finder'], params['device']
     if method == 'classical':
@@ -83,6 +88,11 @@ def make_finder(params):
             raise ValueError("Apple GPU cell finding needs macOS 14 or newer.")
     if device == 'mps' and not torch.backends.mps.is_available():
         raise ValueError("Apple GPU acceleration is unavailable. Run again with Processor selected.")
+    if device == 'cuda':
+        cards = [i for i in range(torch.cuda.device_count()) if torch.cuda.get_device_capability(i) >= (8,0)]
+        if not cards:
+            raise ValueError('CUDA could not open a supported NVIDIA card. Run again on the processor.')
+        torch.cuda.set_device(cards[0])
     model = Path(params['model'])
     if not model.is_file():
         raise ValueError("The local model is missing. Use Check and Repair.")
@@ -169,18 +179,16 @@ def matched_labels(nuclei, cells, spacing, settings):
 
 
 def image_plane(field, entries, channel, layer, y, x):
-    plane = field['planes'][channel]
-    entry = entries[channel]
     y0, y2, dy = y.indices(field['height'])
     x0, x2, dx = x.indices(field['width'])
     if dx == 1 and dy == 1:
-        return plane_data(field, plane, entry, layer, slice(y0, y2), slice(x0, x2))
+        return corrected_window(field, entries, [channel], slice(y0, y2), slice(x0, x2), layer)[channel]
     out = np.empty((len(range(y0, y2, dy)), len(range(x0, x2, dx))))
     bh, bw = max(dy, 512//dy*dy), max(dx, 512//dx*dx)
     for top in range(y0, y2, bh):
         for left in range(x0, x2, bw):
-            data = plane_data(field, plane, entry, layer,
-                              slice(top, min(y2, top+bh)), slice(left, min(x2, left+bw)))
+            data = corrected_window(field, entries, [channel], slice(top, min(y2, top+bh)),
+                                    slice(left, min(x2, left+bw)), layer)[channel]
             sampled = data[::dy, ::dx]
             row, col = (top-y0)//dy, (left-x0)//dx
             out[row:row+sampled.shape[0], col:col+sampled.shape[1]] = sampled
@@ -828,7 +836,7 @@ def check_cell_data(params):
     fields = [f for f in params['fields'] if f['role'] == 'sample']
     channels = params['channels']
     if params['has_single_stained']:
-        return dict(bleed_through=[], used_single_stained=True)
+        return dict(bleed_through=params.get('measured_bleed', []), used_single_stained=True)
     pair_values = defaultdict(list)
     for field in fields:
         rows = [r for r in cell_rows(Path(field['folder'])/'cells.csv', field['auto']) if not r['excluded']]
@@ -904,7 +912,7 @@ def representative_fields(params):
     values, pool = defaultdict(list), defaultdict(list)
     with open(params['fields'], newline='') as stream:
         for row in csv.DictReader(stream):
-            if row['measure'] == measure and row['value'] and row['field'] in candidates:
+            if not row.get('region') and row['measure'] == measure and row['value'] and row['field'] in candidates:
                 values[candidates[row['field']]].append((float(row['value']),row['field']))
     if params['samples']:
         with open(params['samples'], newline='') as stream:

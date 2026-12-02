@@ -275,7 +275,7 @@ fn summarise(state: &GuidedImaging, measured: &[Measurement]) -> ImageQuality {
         "These fields use less than a sixteenth of their channels' range. Noise weighs more.",
         "No measured channel was below the dimness mark.",
     ));
-    checks.push(row("uneven_light", Warning, uneven, "A corner is below 70% of the middle's brightness. Correction comes with Positive areas. Keep the field or leave it out with a reason.", "No measured corner was below the uneven illumination mark."));
+    checks.push(row("uneven_light", Warning, uneven, "A corner is below 70% of the middle's brightness. Correct all fields the same way or leave out a field with a reason.", "No measured corner was below the uneven illumination mark."));
 
     let focus: Vec<_> = valid
         .iter()
@@ -473,7 +473,7 @@ fn summarise(state: &GuidedImaging, measured: &[Measurement]) -> ImageQuality {
         "Some samples have under a third of the usual number of usable fields.",
         "Field counts are balanced across the samples in use.",
     ));
-    checks.push(ImageCheck { id:"bleed_through".into(), status:Later, text:"Checks that compare cells' brightness come with Check the cells. Single-stain checks come later.".into(), fields:Vec::new(), findings:Vec::new() });
+    checks.push(ImageCheck { id:"bleed_through".into(), status:Later, text:"Choose single-stained controls to measure bleed-through. Check the cells can flag correlated brightness without them.".into(), fields:Vec::new(), findings:Vec::new() });
 
     let (mut settings, missing, different_fields) = compare_settings(state);
     let mut settings_check = row(

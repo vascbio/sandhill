@@ -1837,7 +1837,7 @@ checks, study notes, the TSV path, and two report paths. Fractions are
 The `immunofluorescence` Guide runs on the daemon that holds the images.
 Its step IDs, in order, are `images`, `channels`, `samples`, `image-quality`,
 `find-cells`, `check-cells`, `positive-cells`, `positive-areas`, `compare-groups`
-and `report`. The last six are names for later phases. Use `guided_read`
+and `report`. Use `guided_read`
 for the current `GuidedAnalysis` and its `imaging` object on reopening or after
 a job. Image edits go through the calls below. A save takes the current
 `imaging.revision` and returns the updated `GuidedImaging` with its new
@@ -1999,7 +1999,7 @@ source `channel`, `value`, `limit`, `example_field` and example pixel
 if pixels could not be checked, `read_error`. Leave Out a Field uses the
 field ID. A field exclusion or upstream edit invalidates Image quality.
 Uneven light is a warning. The autofluorescence setting is saved for when
-cells are found. The bleed-through row has status `later`.
+cells are found. The bleed-through row describes how to check before controls are assigned.
 `settings_by_group` rows have `setting`, optional marker-order `channel`,
 `values` (group to value and count) and `differs_by_group`. Only differences
 supported by recorded settings mark a comparison as group-linked.
@@ -2363,6 +2363,197 @@ figure paths and records the methods path and panel settings under
 `facts`, along with named `bleed_through` pairs. Use `guided_read` to
 get `report_file`. A changed report is kept and a numbered report is
 written beside it.
+
+### Areas and vessels
+
+Use the current `imaging.revision` for these calls. The two saves below
+return the whole `GuidedAnalysis`, including the new revision and the
+step facts they changed. Reload with `guided_read` after a job. Use the
+usual job log, exit status and Stop action. A cancelled or stale job
+leaves the previously saved results in place.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `set_image_area_markers` | `project`, `revision`, `markers` | `GuidedAnalysis` |
+| `save_image_regions` | `project`, `revision`, `regions` | `GuidedAnalysis` |
+| `calibrate_images` | `project`, `revision`, `settings`, optional `allow_scheduler_node` (false) | `QuickInstalling` for the calibration job |
+| `read_image_calibration_tile` | `project`, `revision`, `field`, `layer`, `channel`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding: "f64le"}` |
+| `plan_image_areas` | `project`, `revision`, optional `groups_hidden` (true), `settings` and `thresholds` (empty) | `{markers, settings, suggestions}` |
+| `measure_image_areas` | `project`, `revision`, optional `groups_hidden` (true) and `settings`, `thresholds`, optional `allow_scheduler_node` (false) | `QuickInstalling` for the measurement job |
+| `read_image_area_overlay` | `project`, `revision`, `field`, `layer`, optional `channel`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding: "u32le"}` |
+| `import_image_qupath` | `project`, `revision`, `field`, `geojson`, optional `measurements`, optional `exclude` (false) | `{revision, import}` |
+| `export_image_qupath` | `project`, `revision`, `field` | `{geojson, measurements, cells, regions}` |
+
+**Channels.** Save the channel map first, then send the area selections.
+An area marker is `{channel, vessels, coverage}`. `channel` is the
+zero-based Channels row. Every selected row measures positive area.
+`vessels` defaults to false. `coverage` is the Channels row of another
+marker or null. It is available for a vessel marker. The daemon adds the
+coverage marker to the threshold list if it was omitted. Read selections
+from `channels.facts.area_markers`. Use an empty list to clear the
+selections. Cell compartments continue to use `set_image_cell_markers`.
+Rerunning Channels resets selections, so save both selections after a
+changed channel map.
+
+**Regions.** Send the full region list. Each entry is
+`{id, field, name, exclude, polygons}`. IDs are unique within the analysis
+and the client keeps the same ID when editing a region. A polygon is
+`{rings: [[[x,y], ...], ...]}`. Its first ring is the exterior, then any
+holes. Rings can be open or explicitly closed. Pairs are full-resolution
+pixel coordinates from the top left. `exclude: false` (default) measures
+that region in its own rows. `exclude: true` removes its pixels from the
+whole field and all measured regions. Phase 2's excluded regions are
+also applied. The daemon saves the list in `positive-areas.facts.regions`.
+Each included region is measured independently. Group comparisons use
+whole-field rows so overlapping regions contribute one field's values.
+
+**Calibration.** Run Image quality first. Send
+`settings: {flat_field, unmix, single_stains}`, with switches off by
+default. `single_stains` maps field IDs to Channels rows. A field must be
+marked Single-stained in Your images. Select the stained marker in each
+control and keep the other channels available for measuring leaked
+light. The job estimates directional leakage with the stated controls
+and flags pairs above 5%. Unmixing requires a usable control for each
+marker channel and an invertible mixing matrix. Flat-field correction
+estimates one smooth surface per channel from sample fields and applies
+it to every original field in normalized image coordinates. The two
+corrections both run before measurement. Pictures saved for display are
+measured as rendered.
+
+`image-quality.facts.calibration` contains the submitted `settings`
+and the `model`, including per-channel `flat` surfaces, `matrix`,
+`baselines`, and `pairs: [{channels, markers, fraction, fields}]`.
+Channels in these facts are confirmed Channels rows. The
+`single_stained_bleed` check summarizes measured pairs. A correction
+change puts cell and area results out of date. A control-only measurement
+update puts threshold results and later steps out of date. Upstream
+changes that invalidate Image quality also clear its calibration. For a
+before-and-after view, use `read_image_tile` for the original and
+`read_image_calibration_tile` for the current correction. The latter
+takes a confirmed Channels row and the `finding` or `brightness` layer.
+Tile coordinates, levels and encoding use the same conventions as the
+image view. Raw pointer readings still use `read_image_pixel`.
+
+**Thresholds and masks.** Both area calls take `settings` with these
+defaults.
+
+| Key | Default |
+|---|---:|
+| `whole_field` | false (estimate tissue from nuclei and overall signal) |
+| `smoothing_um` | 1 |
+| `min_positive_um2` | 5 |
+| `close_gap_um` | 1 |
+| `fill_hole_um2` | 5 |
+| `min_vessel_um2` | 20 |
+| `ring_um` | 3 |
+| `covered_fraction` | 0.2 |
+
+An area threshold uses the same `{channel, value, method}` shape as a
+cell threshold. The value is in corrected, smoothed projection units.
+The suggested `control` line uses the 99th percentile of sampled tissue
+pixels in no-primary and isotype fields. `otsu` uses signed-log sample
+pixels pooled across kept fields, with a weak line flagged. Both
+automatic methods are rechecked when the job runs. Send `manual` for an
+adjusted line or to confirm a weak Otsu suggestion. Measurement needs
+one finite threshold per selected marker. Separate marker uses each
+have their own saved lines.
+
+`suggestions` contains rows with `channel`, `label`, `suggestion`
+(number or null), `method`, `weak`, `control_pixels`, `control_fields`
+(sampled pixel count by field ID), `control_level`, `histogram`,
+`control_histogram`, `groups` and `examples`. Each histogram has signed-log
+`edges`, `counts`, `pixels` and `positive` for the supplied or suggested
+line. This is a bounded sample for setting the line. The saved area counts
+full-resolution pixels. Examples give `{field, sample, value, x, y, above}`
+from either side of the line. The default sends coded sample letters in
+examples and an empty `groups` object. The app should hide names in its
+field strip, titles and overlays too. Full area tables carry the saved
+sample names. Show them after the thresholds are saved.
+
+The area step's `facts` include `settings`, `thresholds` with the marker
+name and `control_fields`, `groups_hidden`, `regions`, `histograms`,
+`field_count`, `fields` (output directory by field ID), `measures`,
+`bleed_through`, `areas_table`, `vessels_table` and
+`comparison_fields_table`. Paths are relative to the project. The CSVs
+contain `field`, `sample`, optional `region` and `region_name`. The area
+table has a tissue row with no channel and rows per marker, with
+`tissue_um2`, `positive_um2`, `positive_fraction`. The vessel table has one
+row per profile, with `channel`, optional `coverage_channel`, `vessel`,
+`area_um2`, `diameter_um`, `longest_um`, optional `lumen_um2`,
+`ring_um2`, `ring_positive_um2`, `ring_fraction` and `covered`. A
+fraction with an empty denominator is blank. The comparison table holds
+values and their pooling numerators and denominators. Area tiles are
+available for current saved results. Use `tissue`, `positive`,
+`vessels` or `rings` for the layer. Omit channel for tissue, use the
+marker row for positive and the vessel marker row for vessels and rings.
+Zero is outside the mask, one means inside a binary mask, and a
+positive vessel or ring pixel is labelled with its profile number in
+the whole-field vessel table. Rings may overlap, in which case the
+tile labels the first profile and the table still counts each ring
+independently.
+
+**QuPath.** Select the target field by its image name and series in the
+app. Send absolute paths on the daemon's device to its GeoJSON export
+and optional QuPath CSV or TSV. Tables join by `Object ID`. Unmatched
+rows for other images are ignored. GeoJSON uses full-resolution pixel
+coordinates and accepts Polygon and MultiPolygon, including holes.
+Imported annotations become named regions. `exclude: true` imports the
+annotations as exclusions. The same choice is represented by QuPath
+classification `Excluded`. Cells retain their UUID, cell and nucleus
+geometry, classification and measurements. The import record has
+`folder`, `geojson`, `measurements`, `cells`, `joined`, `field_sha256`
+and source checksums. It is available at
+`positive-areas.facts.qupath[field]`. A later import replaces that
+field's imported cell snapshot and updates its matching region IDs.
+Export writes both files to a new project-relative results folder.
+It includes current measured and corrected Sandhill cells, saved
+annotations and any imported cells. Imported cells with a matching
+UUID take precedence. Imported geometries are retained as vectors and
+are available from the GeoJSON file for display. The export is an
+interchange result, so opening it in QuPath does not change the image
+or the analysis.
+
+**Compare groups and Report.** `plan_image_comparison`,
+`compare_image_groups` and `report_image_cells` also accept an
+areas-only analysis. Comparison IDs are `tissue_area`,
+`area_fraction_<channel>`, `positive_area_<channel>`,
+`vessel_count_<channel>`, `vessel_density_<channel>`,
+`vessel_size_<channel>`, `vessel_diameter_<channel>`,
+`vessel_width_<channel>`, `vessel_lumen_<channel>`,
+`vessels_covered_<channel>` and `ring_coverage_<channel>` when
+available. The positive-area share, vessel density and covered share
+are selected initially. Cells and areas can be compared together.
+Samples pool the tissue denominators for area share and density, and
+pool vessels for size and ring coverage medians. Numeric QuPath
+measurements appear as additional choices prefixed `qupath_` and pool
+by sample median. The report includes the area tables, methods and
+available comparisons. Compare groups writes the area histograms and
+vessel size plots to the Positive areas step's figures.
+
+**Large images.** The tile request is unchanged. Native TIFF sublevels
+with the matching scale are read through their tiles. A large untiled
+input gets a windowed display pyramid. A tiled input without sublevels
+gets the coarse display levels. `images.facts.display_pyramids` maps
+field IDs to per-channel `{channel, bytes, seconds, scales}` for built
+copies. The timings describe the creation of the copy and persist when
+reused. Deleting the display cache allows it to be rebuilt. Tile and
+analysis requests use the same source pixel coordinates at every level.
+
+**Optional runtimes.** Call `plan_imaging_addon {addon}` with
+`bio_formats` or `nvidia`. It returns `ImagingCellToolsReview` with the
+runtime pins, applicable licences, sizes, timing and a one-use review
+token if the runtime can be added or repaired. Use
+`run_imaging_tools {review}` with that token. `image_tools_progress`
+uses layers `bio_formats` and `nvidia`. Each runtime has its own
+installation and review. No analysis job adds either runtime.
+Bio-Formats is an offline fallback when the primary reader cannot open
+a file. Rerun Your images or reopen the file after adding it. Its
+version is recorded on each affected plane. NVIDIA is for InstanSeg on
+Linux x86-64 with a supported NVIDIA card (compute capability 8.0 or
+later) and a working CUDA driver. Send `settings.device: "nvidia"`
+to use it for a whole Find run. The default server device remains the
+processor. NVIDIA errors offer a fresh run with `cpu` or `nvidia`.
+
 
 ## Windows and agents' edits
 
