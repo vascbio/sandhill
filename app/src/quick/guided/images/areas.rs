@@ -183,6 +183,10 @@ pub struct QuPathOut {
     pub into: Option<nsh_core::prelude::Signal<String>>,
     /// What Save would write, as the daemon counts it (none until asked).
     pub plan: Option<QuPathPlan>,
+    /// The plan asked for last: an older answer is dropped.
+    pub plan_asked: u64,
+    /// Where the last save wrote, as the daemon says.
+    pub written_into: Option<String>,
     /// Fields written, the combined table and its cells.
     pub written: Vec<String>,
     pub cells_table: Option<String>,
@@ -203,15 +207,80 @@ pub enum QuPathScope {
 /// Where Save for QuPath writes, unless Into says otherwise.
 pub const QUPATH_INTO: &str = "results/qupath/";
 
-/// What Save for QuPath would write, as the daemon counts it: the files
-/// in order, and the objects in them (none: not counted).
-#[derive(Clone, Debug, Default, serde::Deserialize, PartialEq)]
-#[serde(default)]
+/// What Save for QuPath would write, as the daemon counts it
+/// (`plan_image_qupath_export`): the files, and the objects in them.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct QuPathPlan {
+    /// The files' names, when the daemon names them.
     pub files: Vec<String>,
+    pub geojson_files: u64,
     pub cells: Option<u64>,
     pub regions: Option<u64>,
+    pub exclusions: Option<u64>,
     pub vessels: Option<u64>,
+}
+
+impl QuPathPlan {
+    pub fn read(v: &serde_json::Value) -> Self {
+        let files = v["fields"]
+            .as_object()
+            .map(|m| {
+                m.values()
+                    .filter_map(|f| f["geojson"].as_str())
+                    .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        QuPathPlan {
+            files,
+            geojson_files: v["geojson_files"].as_u64().unwrap_or_default(),
+            cells: v["cells"].as_u64(),
+            regions: v["regions"].as_u64(),
+            exclusions: v["exclusions"].as_u64(),
+            vessels: v["vessels"].as_u64(),
+        }
+    }
+}
+
+/// The fields Save for QuPath writes: every field still in, those a
+/// quality check flagged, or the one the image view showed last.
+pub fn qupath_fields(
+    imaging: &sandhill_proto::GuidedImaging,
+    scope: QuPathScope,
+    this: Option<&str>,
+) -> Vec<String> {
+    let flagged: std::collections::BTreeSet<&str> = imaging
+        .quality
+        .as_ref()
+        .map(|q| {
+            q.checks
+                .iter()
+                .filter(|c| c.status == sandhill_proto::ImageCheckStatus::Warning)
+                .flat_map(|c| c.fields.iter().map(String::as_str))
+                .collect()
+        })
+        .unwrap_or_default();
+    imaging
+        .fields
+        .iter()
+        .filter(|f| f.exclusion.is_none())
+        .filter(|f| match scope {
+            QuPathScope::All => true,
+            QuPathScope::Flagged => flagged.contains(f.id.as_str()),
+            QuPathScope::This => this == Some(f.id.as_str()),
+        })
+        .map(|f| f.id.clone())
+        .collect()
+}
+
+/// Into as typed, without its last slash; the usual folder when empty.
+pub fn qupath_into(typed: &str) -> String {
+    let t = typed.trim().trim_end_matches('/');
+    if t.is_empty() {
+        QUPATH_INTO.trim_end_matches('/').to_string()
+    } else {
+        t.to_string()
+    }
 }
 
 /// Phase 3's part of a window's immunofluorescence Guide.

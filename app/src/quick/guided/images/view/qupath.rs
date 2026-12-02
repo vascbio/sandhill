@@ -9,7 +9,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use nsh_core::prelude::*;
-use sandhill_proto::ImageCheckStatus;
 
 use super::super::area_facts;
 use super::super::areas::{QUPATH_INTO, QuPathPreview, QuPathScope, class_default};
@@ -425,32 +424,9 @@ pub fn region_fixes(page: &Page, a: &Actions) -> Option<View> {
     )
 }
 
-/// The fields Save for QuPath… writes: every field still in, those a
-/// quality check flagged, or the one the image view showed last.
+/// The fields Save for QuPath… writes (see [`qupath_fields`]).
 pub fn export_fields(page: &Page, scope: QuPathScope, this: Option<&str>) -> Vec<String> {
-    let flagged: BTreeSet<&str> = page
-        .imaging
-        .quality
-        .as_ref()
-        .map(|q| {
-            q.checks
-                .iter()
-                .filter(|c| c.status == ImageCheckStatus::Warning)
-                .flat_map(|c| c.fields.iter().map(String::as_str))
-                .collect()
-        })
-        .unwrap_or_default();
-    page.imaging
-        .fields
-        .iter()
-        .filter(|f| f.exclusion.is_none())
-        .filter(|f| match scope {
-            QuPathScope::All => true,
-            QuPathScope::Flagged => flagged.contains(f.id.as_str()),
-            QuPathScope::This => this == Some(f.id.as_str()),
-        })
-        .map(|f| f.id.clone())
-        .collect()
+    super::super::areas::qupath_fields(page.imaging, scope, this)
 }
 
 /// The regions Save for QuPath writes for `fields`, as the record has them.
@@ -485,7 +461,7 @@ pub fn writes_line(
         format!("{into}/")
     };
     let mut parts = vec![words::n(
-        plan.map_or(fields, |p| p.files.len()),
+        plan.map_or(fields, |p| p.geojson_files as usize),
         "file",
         "files",
     )];
@@ -494,7 +470,13 @@ pub fn writes_line(
             parts.push(format!("{} {}", count(n), if n == 1 { one } else { many }));
         }
     };
-    let regions = plan.and_then(|p| p.regions).or(Some(regions));
+    let regions = plan
+        .and_then(|p| {
+            let r = p.regions.filter(|_| include.regions).unwrap_or(0);
+            let e = p.exclusions.filter(|_| include.exclusions).unwrap_or(0);
+            p.regions.or(p.exclusions).map(|_| r + e)
+        })
+        .or(Some(regions));
     add(include.cells, plan.and_then(|p| p.cells), "cell", "cells");
     add(
         include.regions || include.exclusions,
@@ -695,8 +677,12 @@ pub fn export_card(page: &Page, a: &Actions) -> Option<View> {
         v = v.child(mark_line(
             Mark::Ok,
             format!(
-                "Written: {}{cells}.",
-                words::n(out.written.len(), "field", "fields")
+                "Written: {}{}{cells}.",
+                words::n(out.written.len(), "field", "fields"),
+                out.written_into
+                    .as_ref()
+                    .map(|f| format!(" into {f}"))
+                    .unwrap_or_default()
             ),
             false,
         ));
@@ -771,13 +757,15 @@ mod tests {
                 "P01_T_field01.geojson".into(),
                 "P06_T_field06.geojson".into(),
             ],
+            geojson_files: 76,
             cells: Some(48_210),
-            regions: Some(76),
+            regions: Some(70),
+            exclusions: Some(6),
             vessels: Some(1_203),
         };
         assert_eq!(
             writes_line(76, &include, "results/qupath/", Some(&plan), 0),
-            "results/qupath/P01_T_field01.geojson … P06_T_field06.geojson: 2 files, 48,210 cells, 76 regions, 1,203 vessels"
+            "results/qupath/P01_T_field01.geojson … P06_T_field06.geojson: 76 files, 48,210 cells, 76 regions, 1,203 vessels"
         );
         let none = Include {
             vessels: false,
@@ -786,7 +774,7 @@ mod tests {
         };
         assert_eq!(
             writes_line(1, &none, "out", Some(&plan), 0),
-            "out/P01_T_field01.geojson … P06_T_field06.geojson: 2 files, 76 regions"
+            "out/P01_T_field01.geojson … P06_T_field06.geojson: 76 files, 76 regions"
         );
     }
 }

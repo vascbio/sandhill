@@ -906,6 +906,60 @@ impl Workbench {
                 ..QuPathOut::default()
             })
         });
+        if open {
+            self.images_qupath_plan();
+        }
+    }
+
+    /// Save for QuPath's counts, asked again as its fields or ticks change
+    /// (`plan_image_qupath_export`: nothing is written).
+    pub fn images_qupath_plan(&self) {
+        let (Some(daemon), Some((project, revision, _)), Some(analysis)) =
+            (self.daemon(), self.areas_target(), self.guided_analysis())
+        else {
+            return;
+        };
+        let Some(imaging) = analysis.imaging.as_deref() else {
+            return;
+        };
+        let Some((fields, include)) = self.areas_with(|a| {
+            a.qupath_out.as_ref().map(|o| {
+                (
+                    super::areas::qupath_fields(imaging, o.scope, o.this_field.as_deref()),
+                    o.include.clone(),
+                )
+            })
+        }) else {
+            return;
+        };
+        let mut asked = 0;
+        self.areas_update(|a| {
+            if let Some(o) = a.qupath_out.as_mut() {
+                o.plan_asked += 1;
+                asked = o.plan_asked;
+                o.plan = None;
+            }
+        });
+        if fields.is_empty() {
+            return;
+        }
+        let wb = self.clone();
+        self.task(async move {
+            let got = daemon
+                .call::<serde_json::Value>(Call::PlanImageQuPathExport {
+                    project,
+                    revision,
+                    fields,
+                    include,
+                    into: None,
+                })
+                .await;
+            wb.areas_update(|a| {
+                if let Some(o) = a.qupath_out.as_mut().filter(|o| o.plan_asked == asked) {
+                    o.plan = got.ok().map(|v| super::areas::QuPathPlan::read(&v));
+                }
+            });
+        });
     }
 
     /// Save for QuPath's fields: all, or those a check flagged.
@@ -915,6 +969,7 @@ impl Workbench {
                 out.scope = scope;
             }
         });
+        self.images_qupath_plan();
     }
 
     /// Save for QuPath's Include and Cells as.
@@ -924,6 +979,7 @@ impl Workbench {
                 f(&mut out.include);
             }
         });
+        self.images_qupath_plan();
     }
 
     /// Save for QuPath: one GeoJSON per field with a measurement table, and
@@ -933,12 +989,20 @@ impl Workbench {
         else {
             return;
         };
-        let include = self.areas_with(|a| {
+        let (include, into) = self.areas_with(|a| {
             a.qupath_out
                 .as_ref()
-                .map(|o| o.include.clone())
+                .map(|o| {
+                    (
+                        o.include.clone(),
+                        super::areas::qupath_into(
+                            &o.into.map(|s| s.get_untracked()).unwrap_or_default(),
+                        ),
+                    )
+                })
                 .unwrap_or_default()
         });
+        let usual = super::areas::qupath_into("");
         self.areas_update(|a| {
             let out = a.qupath_out.get_or_insert_with(QuPathOut::default);
             out.busy = true;
@@ -947,14 +1011,27 @@ impl Workbench {
         });
         let wb = self.clone();
         self.task(async move {
-            let done = daemon
-                .call::<serde_json::Value>(Call::ExportImageQuPathFields {
-                    project,
-                    revision,
-                    fields,
-                    include,
-                })
-                .await;
+            // Into: the usual folder, or one the lab chose (it must exist).
+            let done = if into == usual {
+                daemon
+                    .call::<serde_json::Value>(Call::ExportImageQuPathFields {
+                        project,
+                        revision,
+                        fields,
+                        include,
+                    })
+                    .await
+            } else {
+                daemon
+                    .call::<serde_json::Value>(Call::ExportImageQuPathInto {
+                        project,
+                        revision,
+                        fields,
+                        into,
+                        include,
+                    })
+                    .await
+            };
             wb.areas_update(|a| {
                 let Some(out) = a.qupath_out.as_mut() else {
                     return;
@@ -968,6 +1045,7 @@ impl Workbench {
                             .unwrap_or_default();
                         out.cells_table = answer["cells_table"].as_str().map(str::to_string);
                         out.cells = answer["cells"].as_u64();
+                        out.written_into = answer["into"].as_str().map(str::to_string);
                     }
                     Err(err) => out.error = Some(format!("{err:#}")),
                 }
