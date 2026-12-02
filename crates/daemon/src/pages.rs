@@ -86,6 +86,20 @@ impl Pages {
         self.serve(&file).await
     }
 
+    /// Keeps a bounded cache for unsaved image outline tiles served to the view.
+    pub async fn serve_image_preview(&self, bytes: &[u8]) -> Result<PageUrl> {
+        let hash = sandhill_proto::hex(&Sha256::digest(bytes));
+        let previews = self.dir.with_file_name("image-previews");
+        let folder = previews.join(hash);
+        std::fs::create_dir_all(&folder)?;
+        let file = folder.join("tile.bin");
+        if !file.is_file() {
+            crate::files::write_atomic(&file, bytes)?;
+            prune(&previews, 128);
+        }
+        self.serve(&file).await
+    }
+
     /// The server's port, started the first time.
     async fn port(&self) -> Result<u16> {
         let key = self.key.clone();

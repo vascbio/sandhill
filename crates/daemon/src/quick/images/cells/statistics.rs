@@ -897,10 +897,14 @@ pub(in super::super) fn report(
     project: &Path,
     expected: u64,
     fields: &[String],
+    vessel_channel: Option<u32>,
 ) -> Result<()> {
     let _worker = worker_lock(project)?;
     let mut analysis = read(project)?;
-    can_run(&analysis, &Work::Report(expected, fields.to_vec()))?;
+    can_run(
+        &analysis,
+        &Work::Report(expected, fields.to_vec(), vessel_channel),
+    )?;
     let state = imaging(&analysis);
     let (report_fields, representative_measure) =
         report_fields(record, project, &analysis, fields)?;
@@ -920,10 +924,17 @@ pub(in super::super) fn report(
         );
         data["correction"] = super::super::calibration::for_field(&analysis, field)?;
         let channels = report_channel_ranges(state, reference, field);
+        let vessels = vessel_channel.map(|channel| -> Result<_> {
+            let area = &analysis.steps[areas::STEP].facts;
+            let folder = area["fields"][&field.id].as_str().context("Measure vessels in the selected field first.")?;
+            let mask = checked_path(project, folder)?.join(format!("vessels-{channel}.tif"));
+            ensure!(mask.symlink_metadata().is_ok_and(|m| m.is_file()), "Measure the selected vessel marker in this field first.");
+            Ok(json!({"path":mask,"channel":channel,"marker":areas::marker(state, channel)?.marker}))
+        }).transpose()?;
         let images: Value = run(
             record,
             project,
-            &json!({"task":"paper_panels","field":data,"channels":channels,"output":work.path()}),
+            &json!({"task":"paper_panels","field":data,"channels":channels,"vessels":vessels,"output":work.path()}),
         )?;
         for file in images["files"]
             .as_array()
@@ -939,7 +950,7 @@ pub(in super::super) fn report(
                 ));
             }
         }
-        panels.push(json!({"field":field.id,"name":field.name,"channels":channels,"scale_um":images["scale_um"]}));
+        panels.push(json!({"field":field.id,"name":field.name,"channels":channels,"scale_um":images["scale_um"],"vessel_channel":vessel_channel}));
     }
     let _guard = record_lock(project)?;
     revision(&read(project)?, expected)?;

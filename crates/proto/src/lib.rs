@@ -1614,6 +1614,14 @@ pub enum Call {
         #[serde(default)]
         allow_scheduler_node: bool,
     },
+    ReadImageBleedScatter {
+        project: String,
+        revision: u64,
+        source_channel: u32,
+        receiving_channel: u32,
+        #[serde(default)]
+        field: Option<String>,
+    },
     ReadImageCalibrationTile {
         project: String,
         revision: u64,
@@ -1647,6 +1655,35 @@ pub enum Call {
     },
     ReadImageAreaProgress {
         project: String,
+    },
+    PrepareImageTissue {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        settings: ImageAreaSettings,
+        #[serde(default)]
+        fields: Vec<String>,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    ReadImageTissuePreviewTile {
+        project: String,
+        revision: u64,
+        field: String,
+        level: u32,
+        x: u32,
+        y: u32,
+    },
+    ReadImageAreaLineTile {
+        project: String,
+        revision: u64,
+        field: String,
+        #[serde(default)]
+        settings: ImageAreaSettings,
+        threshold: CellThreshold,
+        level: u32,
+        x: u32,
+        y: u32,
     },
     ReadImageAreaOverlay {
         project: String,
@@ -1702,6 +1739,26 @@ pub enum Call {
         include: ImageQuPathExport,
     },
 
+    #[serde(rename = "plan_image_qupath_export")]
+    PlanImageQuPathExport {
+        project: String,
+        revision: u64,
+        fields: Vec<String>,
+        #[serde(default)]
+        include: ImageQuPathExport,
+        #[serde(default)]
+        into: Option<String>,
+    },
+    #[serde(rename = "export_image_qupath_into")]
+    ExportImageQuPathInto {
+        project: String,
+        revision: u64,
+        fields: Vec<String>,
+        into: String,
+        #[serde(default)]
+        include: ImageQuPathExport,
+    },
+
     #[serde(rename = "apply_image_qupath")]
     ApplyImageQuPath {
         project: String,
@@ -1739,6 +1796,16 @@ pub enum Call {
         revision: u64,
         #[serde(default)]
         fields: Vec<String>,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    ReportImagePaper {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        fields: Vec<String>,
+        #[serde(default)]
+        vessel_channel: Option<u32>,
         #[serde(default)]
         allow_scheduler_node: bool,
     },

@@ -586,9 +586,13 @@ impl Daemon {
             | Call::CalibrateImages { .. }
             | Call::SaveImageSingleStains { .. }
             | Call::ReadImageCalibrationTile { .. }
+            | Call::ReadImageBleedScatter { .. }
             | Call::PlanImageAreas { .. }
             | Call::MeasureImageAreas { .. }
             | Call::ReadImageAreaOverlay { .. }
+            | Call::PrepareImageTissue { .. }
+            | Call::ReadImageTissuePreviewTile { .. }
+            | Call::ReadImageAreaLineTile { .. }
             | Call::ReadImageAreaProgress { .. }
             | Call::ImportImageQuPath { .. }
             | Call::PlanImageQuPathImport { .. }
@@ -596,8 +600,11 @@ impl Daemon {
             | Call::UndoImageQuPathRegion { .. }
             | Call::ExportImageQuPath { .. }
             | Call::ExportImageQuPathFields { .. }
+            | Call::PlanImageQuPathExport { .. }
+            | Call::ExportImageQuPathInto { .. }
             | Call::CompareImageGroups { .. }
             | Call::ReportImageCells { .. }
+            | Call::ReportImagePaper { .. }
             | Call::RunImagingTools { .. }
             | Call::RunImagingToolsFromFile { .. }
             | Call::DownloadImageToolsBundle { .. }

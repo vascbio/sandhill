@@ -2041,6 +2041,7 @@ outline request only serves a current run or trial.
 | `plan_image_comparison` | `project`, `revision` | Comparison measures with defaults, cautions and required R package names |
 | `compare_image_groups` | `project`, `revision`, optional `comparison` and `allow_scheduler_node` | `QuickInstalling` |
 | `report_image_cells` | `project`, `revision`, optional `fields` (empty), optional `allow_scheduler_node` | `QuickInstalling` |
+| `report_image_paper` | `project`, `revision`, optional `fields`, `vessel_channel`, and `allow_scheduler_node` | `QuickInstalling` |
 
 **Cell tools.** The classical review adds scikit-image, Shapely and
 their dependencies to the reader environment. It returns an empty
@@ -2382,9 +2383,13 @@ leaves the previously saved measurement tables in place.
 | `save_image_single_stains` | `project`, `revision`, `single_stains` | `GuidedAnalysis` |
 | `calibrate_images` | `project`, `revision`, `settings`, optional `allow_scheduler_node` (false) | `QuickInstalling` for the calibration job |
 | `read_image_calibration_tile` | `project`, `revision`, `field`, `layer`, `channel`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding: "f64le"}` |
+| `read_image_bleed_scatter` | `project`, `revision`, `source_channel`, `receiving_channel`, optional `field` | Single-stained control scatter |
 | `plan_image_areas` | `project`, `revision`, optional `groups_hidden` (true), `settings` and `thresholds` (empty) | `{markers, settings, suggestions}` |
 | `measure_image_areas` | `project`, `revision`, optional `groups_hidden` (true) and `settings`, `thresholds`, optional `allow_scheduler_node` (false) | `QuickInstalling` for the measurement job |
 | `read_image_area_progress` | `project` | Current field's block progress or null |
+| `prepare_image_tissue` | `project`, `revision`, optional `settings`, `fields`, and `allow_scheduler_node` | `QuickInstalling` for a tissue-only pass |
+| `read_image_tissue_preview_tile` | `project`, `revision`, `field`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding: "u32le"}` |
+| `read_image_area_line_tile` | `project`, `revision`, `field`, `threshold`, `level`, `x`, `y`, optional `settings` | `{url: PageUrl, width, height, encoding: "u32le"}` |
 | `read_image_area_overlay` | `project`, `revision`, `field`, `layer`, optional `channel`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding: "u32le"}` |
 | `plan_image_display_pyramid` | `source: ImageSource`, `channel` | Display-copy plan |
 | `prepare_image_display_pyramid` | `source: ImageSource`, `channel`, optional `approved` (false) | Display-copy plan with actual values once built |
@@ -2392,8 +2397,10 @@ leaves the previously saved measurement tables in place.
 | `import_image_qupath` | `project`, `revision`, `geojson`, optional `field`, `measurements`, `exclude` (false) and `class_regions` ({}) | `{revision, field, import}` |
 | `apply_image_qupath` | `project`, `revision`, `field`, optional `use_detections` (false), `complete` (false) and `settings: FindCellSettings` | `GuidedImaging` |
 | `undo_image_qupath_region` | `project`, `revision`, `fix` (fix UUID) | `GuidedAnalysis` |
-| `export_image_qupath_fields` | `project`, `revision`, `fields`, optional `include` | `{fields, cells_table, cells}` with a combined cell CSV |
-| `export_image_qupath` | `project`, `revision`, `field`, optional `include` | `{geojson, measurements, cells_table, cells, regions, vessels}` |
+| `plan_image_qupath_export` | `project`, `revision`, `fields`, optional `include` and `into` | Exact export counts and destination, without writing files |
+| `export_image_qupath_into` | `project`, `revision`, `fields`, `into`, optional `include` | Same as the batch export, in the selected folder |
+| `export_image_qupath_fields` | `project`, `revision`, `fields`, optional `include` | `{fields, cells_table, cells, into}` with a combined cell CSV when cells were written |
+| `export_image_qupath` | `project`, `revision`, `field`, optional `include` | `{geojson, measurements, cells_table, cells, regions, exclusions, vessels}` |
 
 **Channels.** The Measure menu combines cell compartment, positive-area,
 vessel and coverage choices. Save the channel map, then apply
@@ -2408,7 +2415,9 @@ even if positive area is off. The daemon includes an omitted coverage
 row with `positive_area: false`. Read the selections from
 `channels.facts.area_markers`. The name-based guesses are in
 `channels.facts.suggested_area_markers` with the same keys and
-`guess: true`, alongside the cell guesses. Save choices to accept them.
+`guess: true`, alongside the cell guesses. Marker guesses leave out dye suffixes and
+recognize endomucin (EMCN) and VE-cadherin (CDH5 or CD144), including
+VE-cadherin without its hyphen. Save choices to accept them.
 Send an empty list to clear the pixel choices. A changed channel map
 resets the saved selections.
 
@@ -2459,6 +2468,15 @@ subsequent results become stale. For a before-and-after view, call
 confirmed Channels row and its layer is `finding` or `brightness`.
 Use `read_image_pixel` for a raw pointer reading.
 
+For a focused scatter use `read_image_bleed_scatter`, supplying the
+source and the receiving Channels rows in that order. With a field ID
+it returns one control. With no field it returns every available
+control for the pair. The response is
+`{channels, markers, fraction, suggest_correction, correction_applied, controls}`.
+Each control is `{field, fraction, points}`, where `points` holds up
+to 256 pairs `[source_intensity, receiving_intensity]` after subtracting
+background in each channel, before bleed-through correction.
+
 **Thresholds and masks.** Both area calls use these settings.
 
 | Key | Default |
@@ -2504,6 +2522,29 @@ Vessels and rings carry the whole-tissue vessel's profile ID. In an
 overlap the tile carries the first ID, while the table describes each
 ring.
 
+**Tissue and drag previews.** For the first Positive areas page, run
+`prepare_image_tissue` with current area `settings`. Omit `fields`
+to prepare all kept sample fields, or send the visible field IDs.
+The job computes tissue and applies exclusions without setting a
+marker line or completing the Positive areas step. Reload with
+`guided_read` to get `positive-areas.facts.tissue_preview` as
+`{revision, settings, fields}`. Each field contains `folder`,
+`tissue_pixels`, `tissue_um2` and a `blocks` array with source
+coordinates and `tissue_pixels`. Call `read_image_tissue_preview_tile`
+with that revision to get a binary tissue tile. A later revision
+requires a current tissue pass. After measurement, use the saved
+tissue layer from `read_image_area_overlay`.
+
+Use `read_image_area_line_tile` while the line is being dragged. Its
+`threshold` is `{channel, value, method}`. The preview uses the
+submitted numeric value regardless of method. It returns an outline
+on the same tile grid, with one at an outline pixel and zero elsewhere.
+The preview uses current corrections, tissue and exclusions. Whole
+profile processing and the positive-area minimum component size
+apply when the line is measured. A drag request saves no threshold.
+A completed vessel measure may include `vessel_caution`, an
+informational note also included in the methods.
+
 **Vessel hand count.** Save up to five placements for one confirmed
 vessel Channels row. A placement is `{id, field, centre, region?}`.
 `centre: [x,y]` is in full-resolution pixels and `region` is an optional
@@ -2534,6 +2575,8 @@ previous scores. The Report includes the saved per-square differences.
 `field` lets the daemon match the GeoJSON filename to a unique field
 or original filename. The input paths are absolute on the daemon's device.
 The preview returns proposed regions and per-class `{annotations, cells}` counts.
+If a QuPath object ID is already recorded for a different image,
+the preview and import name the images and list the repeated IDs.
 The table is optional CSV or TSV and joins by Object ID. Coordinates
 are full-resolution pixels and polygon holes and MultiPolygon are
 supported. `class_regions` maps a QuPath class name to a region name.
@@ -2567,16 +2610,25 @@ disagreement over 5% adds a check.
 Export accepts `include: {cells, regions, exclusions, vessels,
 cells_as_annotations}`. Cells, regions and exclusions default to
 on, vessels and cells-as-annotations to off. Vessel outlines are
-QuPath annotations with stable IDs. Cell annotations carry nucleus
+QuPath annotations with stable IDs. Imported annotation classes keep
+their original spelling and colour even if the region was renamed
+for use in Sandhill. Cell annotations carry nucleus
 geometry in their metadata for reimport. Positive cells uses the
 confirmed lines for exported classes. Imported classes are preserved.
 Export returns paths relative to a new folder within `results/qupath`
 for the requested field, with stable Object IDs, annotations, live
-cells, measurement TSV and `cells.csv`. Unapplied imports can be
-exported before Find. The reply's `cells`, `regions` and `vessels` are counts. Use the batch call
-for a list of field IDs, including All or Flagged from the app. It
-returns the same reply per field, keyed by ID, and a combined
-project-relative `cells_table` with its total cell count.
+cells, measurement TSV and `cells.csv` when cells were written. Unapplied imports can be
+exported before Find. The reply counts cells, included regions, exclusions and vessels separately.
+Use the batch call for a list of field IDs, including one ID for This field.
+The plan describes the parent `into` folder, `geojson_files`, `cells`,
+`regions`, `exclusions`, `vessels`, `writes_cells_table`, and counts per
+field in `fields`. Its default folder is `results/qupath`. To use a
+different existing folder, pass its project-relative path or absolute
+path on the analysis device and use `export_image_qupath_into`.
+An export writes into a new subfolder, returned as `into`. It returns
+the per-field replies in `fields` and a combined `cells_table` path
+or null when zero cells were written. Paths inside the project are
+project-relative. Paths outside it are absolute.
 
 **Compare groups and Report.** The same endpoints accept cells, areas
 or both. Area measure IDs include `tissue_area`,
@@ -2598,15 +2650,27 @@ profiles for sample medians. A group-linked gain or exposure marks
 the affected threshold-based options and tests with
 `acquisition_warning`. The warning is carried in results, the
 comparison CSV and report text. Report includes the area tables,
-methods, comparisons and available figures.
+methods, comparisons and available figures. Use `report_image_paper`
+to include vessel outlines for a measured `vessel_channel`. It uses
+the same field selection as `report_image_cells` and adds PNG,
+TIFF and PDF overlays to the Report outputs. Each panel records its
+`vessel_channel` or null. After the report job, use
+`guided_report {project, render: true}` for Make the HTML. Its
+`GuidedReportWritten` gives the editable `file` and the rendered HTML
+path in `rendered`. The rendered page includes the figures and hand
+counts and keeps the picture files in the Report outputs.
 
 **Large images.** The tile request is unchanged. Native TIFF
 sublevels with the matching scale use the source tiles. Call
 `plan_image_display_pyramid` for a channel when it comes into use.
 The reply is `{needs_copy, requires_approval, estimate, actual,
-tiled, native_levels}`. The channel is zero-based in the image view's
+tiled, native_levels, space}`. The channel is zero-based in the image view's
 source. `estimate` is null or `{bytes, seconds, scales}`, and
-`actual` is null or `{bytes, seconds, scales}`. Prompt
+`actual` is null or `{bytes, seconds, scales}`. When a copy is
+needed, `space` is `{free_bytes, reserve_bytes, required_bytes,
+can_prepare}`. The reserve is the smaller of 20 GB and one tenth
+of the destination filesystem. Preparing the copy checks space
+again. A native or previously built pyramid has `space: null`. Prompt
 for approval if `requires_approval` is true, then call
 `prepare_image_display_pyramid`. The same request prepares a tiled
 source's missing coarse levels with no prompt. Prepared copies are

@@ -303,12 +303,21 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
             );
             statistics::validate_comparison(analysis, comparison)?;
         }
-        Work::Report(expected, _) => {
+        Work::Report(expected, _, vessel) => {
             revision(analysis, *expected)?;
             ensure!(
                 ready(analysis, POSITIVE) || super::areas::ready(analysis),
                 "Confirm Positive cells or measure Positive areas before writing the report."
             );
+            if let Some(channel) = vessel {
+                ensure!(
+                    super::areas::ready(analysis)
+                        && super::areas::choices(analysis)?
+                            .iter()
+                            .any(|marker| marker.channel == *channel && marker.vessels),
+                    "Measure this vessel marker before drawing its outlines."
+                );
+            }
         }
         _ => (),
     }

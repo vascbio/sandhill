@@ -286,6 +286,38 @@ pub(super) fn apply(
     Ok(())
 }
 
+pub(crate) fn scatter(
+    project: &Path,
+    expected: u64,
+    channels: [u32; 2],
+    field: Option<&str>,
+) -> Result<Value> {
+    let analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let calibration = &analysis.steps[STEP].facts["calibration"];
+    let pair = calibration["model"]["pairs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|pair| pair["channels"] == json!(channels))
+        .context("Measure this pair from its single-stained controls first.")?;
+    let controls: Vec<_> = pair["controls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| field.is_none_or(|id| row["field"] == id))
+        .collect();
+    ensure!(
+        !controls.is_empty(),
+        "Choose a measured control for this pair."
+    );
+    Ok(
+        json!({"channels":channels,"markers":pair["markers"],"fraction":pair["fraction"],
+        "suggest_correction":pair["suggest_correction"],"controls":controls,
+        "correction_applied": calibration["settings"]["unmix"] == true && pair["suggest_correction"] == true}),
+    )
+}
+
 pub(super) fn for_field(analysis: &GuidedAnalysis, f: &ImageField) -> Result<Value> {
     let model = &analysis.steps[STEP].facts["calibration"]["model"];
     if f.display_only || model.is_null() {
