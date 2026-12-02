@@ -884,7 +884,8 @@ mod tests {
             ("Tumour", "Tumour", &["P01_T", "P02_T", "P03_T"]),
             ("Stroma", "Tumour", &["P01_T", "P02_T", "P03_T"]),
         ]);
-        let order = ["Tumour".to_string(), "Stroma".to_string()];
+        // Two fields each with both regions: the names repeat per field.
+        let order = ["Tumour", "Stroma", "Tumour", "Stroma"].map(String::from);
         let names = ["Normal".to_string(), "Tumour".to_string()];
         let o = region_options(&order, &names, &by);
         assert_eq!(

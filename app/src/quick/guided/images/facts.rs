@@ -506,11 +506,13 @@ pub fn region_options(
     groups: &[String],
     region_groups: &BTreeMap<String, BTreeMap<String, Vec<String>>>,
 ) -> RegionOptions {
-    let mut names: Vec<&String> = order
-        .iter()
-        .filter(|n| region_groups.contains_key(*n))
-        .collect();
-    names.dedup();
+    // Each field lists its regions, so names repeat: keep the first of each.
+    let mut names: Vec<&String> = Vec::new();
+    for n in order.iter().filter(|n| region_groups.contains_key(*n)) {
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
     for n in region_groups.keys() {
         if !names.contains(&n) {
             names.push(n);
