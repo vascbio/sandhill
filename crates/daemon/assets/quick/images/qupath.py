@@ -245,9 +245,10 @@ def region_feature(region):
         polygons.append([ring if ring[0] == ring[-1] else ring + [ring[0]] for ring in p['rings']])
     geometry = dict(type='Polygon', coordinates=polygons[0]) if len(polygons) == 1 else dict(
         type='MultiPolygon', coordinates=polygons)
-    p = dict(objectType='annotation', name=region['name'])
-    if region['exclude']:
-        p['classification'] = dict(name='Excluded')
+    # QuPath's class is what Bring from QuPath reads a region by: a region
+    # written by name alone would come back as No class, left out.
+    p = dict(objectType='annotation', name=region['name'],
+             classification=dict(name='Excluded' if region['exclude'] else region['name']))
     return dict(type='Feature', id=region['id'], geometry=geometry, properties=p)
 
 

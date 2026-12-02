@@ -3608,6 +3608,11 @@ async fn qupath_regions_and_cells_keep_full_resolution_coordinates_and_table_ids
     .unwrap();
     assert_eq!(result["features"][1], cell);
     assert_eq!(result["features"][0]["geometry"], region["geometry"]);
+    // Written with its region as QuPath's class, so it comes back as one.
+    assert_eq!(
+        result["features"][0]["properties"]["classification"]["name"],
+        "Tumour"
+    );
     let table =
         fs::read_to_string(Path::new(&project).join(exported["measurements"].as_str().unwrap()))
             .unwrap();
