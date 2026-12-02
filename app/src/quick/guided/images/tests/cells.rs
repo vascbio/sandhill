@@ -495,7 +495,7 @@ fn a_weak_suggestion_asks_for_the_line_by_eye() {
     );
     for want in [
         "No clear dim and bright groups: 412 is a weak suggestion. Set the line by eye, with the examples.",
-        "Set αSMA’s line: click the histogram or type a value.",
+        "Set αSMA’s line: drag it on the histogram or type a value.",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }

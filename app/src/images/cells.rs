@@ -465,6 +465,25 @@ pub fn finish(wb: &Workbench, doc: &Doc) {
     }
 }
 
+/// ⌘Z in the picture (Q522): Undo the Last Fix, when its button is shown
+/// and can be pressed. Says whether it did.
+pub fn undo(wb: &Workbench, doc: &Doc) -> bool {
+    let Some(k) = untracked(|| known(wb, doc)) else {
+        return false;
+    };
+    if !can_undo(&k) {
+        return false;
+    }
+    wb.images_undo_fix();
+    true
+}
+
+/// Undo the Last Fix can be pressed: a fix to take back, nothing being
+/// found or saved, and not while counting by hand (the section is hidden).
+fn can_undo(k: &Known) -> bool {
+    k.any_fixes && !k.busy && !k.counting
+}
+
 /// Split's line or Draw's points, in the selection's yellow, with the
 /// pointer's next point (tracked).
 pub fn marks(doc: &Doc) -> Option<View> {
@@ -818,11 +837,13 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
     s = s.child(iv::note(ui.tool.get().hint().into()));
     if k.any_fixes {
         let wb = wb.clone();
-        let b = crate::window::button("Undo the Last Fix", false).test_id("image-cells-undo");
-        s = s.child(view().flex_row().child(if k.busy {
-            b.opacity(0.5).disabled(true)
-        } else {
+        let b = crate::window::button("Undo the Last Fix", false)
+            .tooltip(look::tip("Undo the Last Fix (⌘Z)"))
+            .test_id("image-cells-undo");
+        s = s.child(view().flex_row().child(if can_undo(&k) {
             b.on_press(move || wb.images_undo_fix())
+        } else {
+            b.opacity(0.5).disabled(true)
         }));
     }
     Some(s)
@@ -863,6 +884,20 @@ mod tests {
         assert_eq!(by_now(&known(1), By::Second), By::Found);
         assert_eq!(by_now(&known(1), By::First), By::First);
         assert_eq!(by_now(&known(2), By::Both), By::Both);
+    }
+
+    #[test]
+    fn command_z_undoes_only_when_the_button_can() {
+        let mut k = known(0);
+        assert!(can_undo(&k));
+        k.busy = true;
+        assert!(!can_undo(&k));
+        k.busy = false;
+        k.counting = true;
+        assert!(!can_undo(&k));
+        k.counting = false;
+        k.any_fixes = false;
+        assert!(!can_undo(&k));
     }
 
     #[test]

@@ -7,7 +7,6 @@
 //! group, the two markers against each other and the double-positive
 //! share out of the first marker's positive cells.
 
-use std::cell::Cell;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
@@ -321,10 +320,7 @@ fn setting(page: &Page, a: &Actions, l: &MarkerLine) -> View {
     let set_typed = set.clone();
     numbers = numbers.child(
         row()
-            .child(line(
-                "Click the histogram to move the line, or type it:",
-                p.muted,
-            ))
+            .child(line("Drag the line on the histogram, or type it:", p.muted))
             .child(field(typed, "Value").w(px(80.0)).test_id("positive-type"))
             .child(
                 small_button("Set", Kind::Plain, true, move || {
@@ -443,7 +439,8 @@ fn examples_row(
 
 /// A histogram in signed log units: bars, the control's cells as a faint
 /// outline behind them, the line, and the suggestion as a dotted mark
-/// once the line moved. A click sets the line by eye.
+/// once the line moved. With `on_set`, the line is set by eye: a click
+/// puts it there, a drag moves it (Q522) and sets it where the drag ends.
 pub fn histogram_view(
     h: &Histogram,
     control: Option<&Histogram>,
@@ -451,15 +448,14 @@ pub fn histogram_view(
     ghost: Option<f64>,
     colour: AdaptiveColor,
     (w, hh): (f32, f32),
-    on_click: Option<Rc<dyn Fn(f64)>>,
+    on_set: Option<Rc<dyn Fn(f64)>>,
 ) -> View {
     let p = gp();
     let (lo, hi) = match (h.edges.first(), h.edges.last()) {
         (Some(lo), Some(hi)) if hi > lo => (*lo, *hi),
         _ => (0.0, 1.0),
     };
-    let x_of = |u: f64| ((u - lo) / (hi - lo)).clamp(0.0, 1.0) as f32 * w;
-    let max = h.counts.iter().copied().max().unwrap_or(1).max(1) as f32;
+    let x_of = move |u: f64| ((u - lo) / (hi - lo)).clamp(0.0, 1.0) as f32 * w;
     let plot_h = hh - 18.0;
     let mut plot = view().relative().w(px(w)).h(px(plot_h)).flex_none();
     if let Some(c) = control {
@@ -483,24 +479,6 @@ pub fn histogram_view(
             );
         }
     }
-    for (i, n) in h.counts.iter().enumerate() {
-        if h.edges.len() <= i + 1 || *n == 0 {
-            continue;
-        }
-        let (x0, x1) = (x_of(h.edges[i]), x_of(h.edges[i + 1]));
-        let bh = plot_h * *n as f32 / max;
-        let above = value.is_some_and(|v| h.edges[i] >= slog(v));
-        plot = plot.child(
-            view()
-                .absolute()
-                .left(px(x0))
-                .top(px(plot_h - bh))
-                .w(px((x1 - x0 - 1.0).max(1.0)))
-                .h(px(bh))
-                .bg(colour)
-                .opacity(if above { 0.95 } else { 0.4 }),
-        );
-    }
     if let Some(g) = ghost {
         let x = x_of(slog(g));
         let mut dots = view()
@@ -521,27 +499,13 @@ pub fn histogram_view(
         }
         plot = plot.child(dots);
     }
-    if let Some(v) = value {
-        let x = x_of(slog(v));
-        plot = plot.child(
-            view()
-                .absolute()
-                .left(px(x - 1.0))
-                .top(px(0.0))
-                .w(px(2.0))
-                .h(px(plot_h))
-                .bg(p.text),
-        );
-        if let Some(s) = share_above(h, v) {
-            plot = plot.child(
-                view()
-                    .absolute()
-                    .left(px((x + 6.0).min(w - 60.0)))
-                    .top(px(2.0))
-                    .child(t(pct(s)).font_weight(FontWeight::SEMIBOLD)),
-            );
-        }
-    }
+    // The bars and the line, drawn from where the line is shown: the saved
+    // or set value, or the pointer's while a drag moves it.
+    let shown = signal(value);
+    let hist = h.clone();
+    plot = plot.child(dynamic(move || {
+        bars_and_line(&hist, shown.get(), colour, x_of, (w, plot_h))
+    }));
     // The axis: brightness at round numbers.
     let mut axis = view().relative().w(px(w)).h(px(16.0));
     for tick in [10.0, 100.0, 1_000.0, 10_000.0, 100_000.0] {
@@ -563,19 +527,90 @@ pub fn histogram_view(
         .border_b(px(0.0))
         .child(plot.border_b(px(1.0)).border_b_color(p.line))
         .child(axis);
-    if let Some(set) = on_click {
-        let at = Rc::new(Cell::new(0.0_f64));
-        let at2 = at.clone();
+    if let Some(set) = on_set {
+        let at = move |x: f32| value_at(x, w, (lo, hi));
         chart = chart
-            .cursor(Cursor::Crosshair)
+            .cursor(Cursor::ColResize)
             .test_id("positive-histogram")
-            .on_mouse_move(move |e: &MouseEvent| at2.set(f64::from(e.position.x.0)))
-            .on_press(move || {
-                let u = lo + at.get() / f64::from(w) * (hi - lo);
-                set(unslog(u).max(0.0));
-            });
+            .claim_touches(TouchClaim::on_start())
+            .keep_touches(true)
+            .on_responder_grant(move |e: &ResponderEvent| shown.set(Some(at(e.location.x.0))))
+            .on_responder_move(move |e: &ResponderEvent| shown.set(Some(at(e.location.x.0))))
+            .on_responder_release(move |_: &ResponderEvent| {
+                if let Some(v) = shown.get_untracked() {
+                    set(v);
+                }
+            })
+            .on_responder_terminate(move |_: &ResponderEvent| shown.set(value));
     }
     chart
+}
+
+/// The brightness at `x` points across a histogram `w` wide spanning
+/// `lo..hi` in signed log units (never below 0).
+pub fn value_at(x: f32, w: f32, (lo, hi): (f64, f64)) -> f64 {
+    let share = f64::from((x / w.max(1.0)).clamp(0.0, 1.0));
+    unslog(lo + share * (hi - lo)).max(0.0)
+}
+
+/// The histogram's bars, bright above the line, and the line with the
+/// share above it.
+fn bars_and_line(
+    h: &Histogram,
+    value: Option<f64>,
+    colour: AdaptiveColor,
+    x_of: impl Fn(f64) -> f32,
+    (w, plot_h): (f32, f32),
+) -> View {
+    let p = gp();
+    let max = h.counts.iter().copied().max().unwrap_or(1).max(1) as f32;
+    let mut out = view()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .w(px(w))
+        .h(px(plot_h));
+    for (i, n) in h.counts.iter().enumerate() {
+        if h.edges.len() <= i + 1 || *n == 0 {
+            continue;
+        }
+        let (x0, x1) = (x_of(h.edges[i]), x_of(h.edges[i + 1]));
+        let bh = plot_h * *n as f32 / max;
+        let above = value.is_some_and(|v| h.edges[i] >= slog(v));
+        out = out.child(
+            view()
+                .absolute()
+                .left(px(x0))
+                .top(px(plot_h - bh))
+                .w(px((x1 - x0 - 1.0).max(1.0)))
+                .h(px(bh))
+                .bg(colour)
+                .opacity(if above { 0.95 } else { 0.4 }),
+        );
+    }
+    if let Some(v) = value {
+        let x = x_of(slog(v));
+        out = out.child(
+            view()
+                .absolute()
+                .left(px(x - 1.0))
+                .top(px(0.0))
+                .w(px(2.0))
+                .h(px(plot_h))
+                .bg(p.text)
+                .test_id("positive-histogram-line"),
+        );
+        if let Some(s) = share_above(h, v) {
+            out = out.child(
+                view()
+                    .absolute()
+                    .left(px((x + 6.0).min(w - 60.0)))
+                    .top(px(2.0))
+                    .child(t(pct(s)).font_weight(FontWeight::SEMIBOLD)),
+            );
+        }
+    }
+    out
 }
 
 /// The saved lines: the shares, the lines by group, the double positive.
@@ -947,7 +982,7 @@ pub fn positive_footer(page: &Page, a: &Actions) -> View {
             format!("{}: {}, {}.{next}", l.label, number(v), source_words(m))
         }
         _ => format!(
-            "Set {}’s line: click the histogram or type a value.",
+            "Set {}’s line: drag it on the histogram or type a value.",
             l.label
         ),
     };
@@ -1006,4 +1041,21 @@ pub fn positive_rail(page: &Page) -> Option<String> {
         words::and_list(&names),
         if names.len() == 1 { "line" } else { "lines" }
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_across_the_histogram_reads_brightness_on_the_log_scale() {
+        let span = (0.0, slog(10_000.0));
+        assert_eq!(value_at(0.0, 400.0, span), 0.0);
+        assert!((value_at(400.0, 400.0, span) - 10_000.0).abs() < 1e-6);
+        // Halfway along a log scale is about the square root.
+        assert!((value_at(200.0, 400.0, span) - 99.0).abs() < 1.5);
+        // Past either end stays at the ends.
+        assert_eq!(value_at(-30.0, 400.0, span), 0.0);
+        assert!((value_at(460.0, 400.0, span) - 10_000.0).abs() < 1e-6);
+    }
 }

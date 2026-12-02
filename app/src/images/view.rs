@@ -306,6 +306,18 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
             },
         );
     }
+    // ⌘Z: Undo the Last Fix (Q522), while the picture has the keyboard.
+    let (undo_wb, undo_doc) = (wb.clone(), doc.clone());
+    on_key_with(
+        "mod+z",
+        KeyOptions {
+            when: nsh_core::keymap::When::NotEditing,
+            ..Default::default()
+        },
+        move |_| {
+            super::cells::undo(&undo_wb, &undo_doc);
+        },
+    );
     let press_wb = wb.clone();
     let (layout_doc, move_doc, wheel_doc, pinch_doc) =
         (doc.clone(), doc.clone(), doc.clone(), doc.clone());

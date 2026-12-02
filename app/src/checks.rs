@@ -61,6 +61,10 @@
 //!   title, frame and content size in points, as AppKit has them;
 //! - `place-main W H`: put the visible check windows on the U28H75x;
 //!   `fullscreen`: the project window in or out of full screen;
+//! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter
+//!   with `mod`, `shift`, `alt` or `ctrl`), posted as the system posts
+//!   one, so the keymap and the menus see it (the keyboard stays with the
+//!   app that has it);
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
@@ -610,6 +614,20 @@ async fn run(dir: &std::path::Path, line: &str) {
                 }
             }
         }
+        "press" => {
+            let keys = arg.clone();
+            match run_on_main_thread(move || press(&keys)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    log(dir, &err);
+                    return;
+                }
+                Err(err) => {
+                    log(dir, &format!("{err:?}"));
+                    return;
+                }
+            }
+        }
         "size" => {
             let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
             let (w, h) = (wh.next().unwrap_or(1680.0), wh.next().unwrap_or(1000.0));
@@ -798,6 +816,62 @@ fn full_screen() -> Result<(), String> {
         .or_else(|| app.windows().iter().find(|w| w.isVisible()))
         .ok_or("No window is shown")?;
     window.toggleFullScreen(None);
+    Ok(())
+}
+
+/// `keys` (`mod+z`) pressed and let go in the project window: posted to
+/// the app as the system posts a key, so the keymap's monitor and the
+/// menus' key equivalents see it, without taking the keyboard.
+fn press(keys: &str) -> Result<(), String> {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{
+        NSApplication, NSEvent, NSEventModifierFlags, NSEventType,
+    };
+    use nsh_platform_macos::objc2_foundation::{NSPoint, NSProcessInfo, NSString};
+    // The US layout's key codes of the letters, a to z.
+    const CODES: [u16; 26] = [
+        0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16,
+        6,
+    ];
+    let mut flags = NSEventModifierFlags::empty();
+    let mut parts: Vec<&str> = keys.split('+').collect();
+    let letter = parts.pop().unwrap_or_default();
+    for m in parts {
+        flags |= match m {
+            "mod" | "cmd" => NSEventModifierFlags::Command,
+            "shift" => NSEventModifierFlags::Shift,
+            "alt" => NSEventModifierFlags::Option,
+            "ctrl" => NSEventModifierFlags::Control,
+            other => return Err(format!("press: {other} is not a modifier")),
+        };
+    }
+    let code = match letter.as_bytes() {
+        [c @ b'a'..=b'z'] => CODES[usize::from(c - b'a')],
+        _ => return Err(format!("press: {letter} is not a letter from a to z")),
+    };
+    let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    let window = app
+        .mainWindow()
+        .or_else(|| app.windows().iter().find(|w| w.isVisible()))
+        .ok_or("No window is shown")?;
+    let chars = NSString::from_str(letter);
+    for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+        let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            kind,
+            NSPoint::new(0.0, 0.0),
+            flags,
+            NSProcessInfo::processInfo().systemUptime(),
+            window.windowNumber(),
+            None,
+            &chars,
+            &chars,
+            false,
+            code,
+        )
+        .ok_or("press: AppKit made no key event")?;
+        app.postEvent_atStart(&event, false);
+    }
     Ok(())
 }
 
