@@ -608,6 +608,41 @@ fn compare_groups_unticks_brightness_and_asks_to_test_anyway() {
 }
 
 #[test]
+fn change_sets_the_adjustment_and_says_so() {
+    let texts = draw_with(
+        imaging(),
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.cells.compare_change = true;
+            g.cells.adjustment = sandhill_proto::ImageMeasureAdjustment::None;
+        },
+    );
+    for want in [
+        "Adjust across measures",
+        "Holm",
+        "None",
+        "Pool the fields",
+        "No adjustment across the 1 measure ticked. The rank tests and every field with the sample as a group are in Change….",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    // The plan's defaults read from the daemon's answer.
+    let read: super::super::facts::ComparisonPlan = serde_json::from_value(
+        json!({"defaults": {"adjustment": "none", "min_fields": 3, "min_cells": 50}}),
+    )
+    .unwrap();
+    assert_eq!(
+        read.defaults.adjustment,
+        sandhill_proto::ImageMeasureAdjustment::None
+    );
+    assert_eq!((read.defaults.min_fields, read.defaults.min_cells), (3, 50));
+    assert_eq!(plan().defaults.min_cells, 100);
+}
+
+#[test]
 fn missing_r_packages_say_which_and_where_to_install_them() {
     let i = imaging();
     let texts = draw_with(
@@ -641,15 +676,56 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
     s.status = GuidedStatus::Done;
     s.facts = json!({
         "tests": [{"label": "CD31+ cells", "test": "paired", "comparison": "T vs N", "p_value": 0.0001, "p_holm": 0.0001,
-                   "sentence": "14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
+                   "sentence": "CD31+ cells: 14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
                    "measure": "positive_1",
                    "bleed_through": [{"channels": [0, 1], "markers": ["DAPI", "CD31"], "correlation": 0.87, "by_sample": {"P01_N": 0.84, "P01_T": 0.91}}]}],
         "samples_table": "results/tables/image-compare-1/samples.csv",
+        "selected_measures": ["positive_1"],
+        "comparison": {"test": "paired", "adjustment": "holm", "min_fields": 2, "min_cells": 100},
     });
+    // The record's figures carry Positive cells' too: only the SuperPlots
+    // show.
+    s.figures = serde_json::from_value(json!([
+        {"file": "results/figures/image-1-positive_1.png", "label": "CD31+ cells"},
+        {"file": "results/figures/image-1-threshold-1.png", "label": "CD31 threshold"},
+    ]))
+    .unwrap();
+    let done = super::super::facts::compare(&a);
+    use super::super::view::compare::{floor_line, is_superplot};
+    assert!(is_superplot(
+        &done,
+        "results/figures/image-1-positive_1.png"
+    ));
+    assert!(!is_superplot(
+        &done,
+        "results/figures/image-1-threshold-1.png"
+    ));
+    assert!(!is_superplot(
+        &done,
+        "results/figures/image-1-quadrants.png"
+    ));
+    // A sample below either floor is warned about instead.
+    let mut warned = a.clone();
+    step(&mut warned, GuidedStepId::CompareGroups).checks = vec![sandhill_proto::GuidedCheck {
+        outcome: sandhill_proto::GuidedOutcome::Warning,
+        text: "P01_N has fewer than 100 cells for CD31+ cells.".into(),
+    }];
+    assert_eq!(
+        floor_line(
+            &done,
+            warned
+                .steps
+                .iter()
+                .find(|s| s.id == GuidedStepId::CompareGroups)
+        ),
+        None
+    );
     let texts = draw(i, a, GuidedStepId::CompareGroups);
     for want in [
         "CD31+ cells:",
+        // The sentence's own "CD31+ cells:" is left out: it is in bold.
         "14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
+        "Every sample has at least 2 fields and 100 cells.",
         "Bleed-through: DAPI and CD31 rise and fall together in every sample (0.84 to 0.91 across cells): DAPI’s light may reach the CD31 channel.",
         "Per sample",
         "Ready to write the report",
@@ -663,8 +739,9 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
 fn the_report_names_its_pictures_and_their_ranges() {
     let i = imaging();
     let mut a = compared_ready();
-    step(&mut a, GuidedStepId::CompareGroups).facts =
-        json!({"tests": [{"label": "CD31+ cells", "sentence": "Higher in T."}]});
+    step(&mut a, GuidedStepId::CompareGroups).facts = json!({"tests": [
+        {"label": "CD31+ cells", "sentence": "Higher in T.", "measure": "positive_1"}
+    ]});
     a.report_file = Some("report.qmd".into());
     step(&mut a, GuidedStepId::Report).facts = json!({
         "panels": [
@@ -678,7 +755,7 @@ fn the_report_names_its_pictures_and_their_ranges() {
             ]},
         ],
         "selection": "group_median",
-        "representative_measure": "CD31+ cells",
+        "representative_measure": "positive_1",
         "methods_file": "results/methods.md",
     });
     let texts = draw(i, a, GuidedStepId::Report);
@@ -689,7 +766,7 @@ fn the_report_names_its_pictures_and_their_ranges() {
         "Open the Methods",
         "Pictures for the paper",
         "Choose Other Fields…",
-        "The field closest to each group’s median of CD31+ cells.",
+        "The field closest to each group’s median (CD31+ cells).",
         "96 to 3,210",
         "Written",
         "Write Again",

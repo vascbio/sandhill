@@ -153,8 +153,9 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
             "The field closest to each group’s median{}.",
             report
                 .representative_measure
-                .as_ref()
-                .map(|m| format!(" of {m}"))
+                .as_deref()
+                .and_then(|m| measure_label(page, m))
+                .map(|m| format!(" ({m})"))
                 .unwrap_or_default()
         ),
     };
@@ -408,4 +409,24 @@ pub fn report_rail(page: &Page) -> Option<String> {
         .report_file
         .as_ref()
         .map(|f| format!("{} written", file_name(f)))
+}
+
+/// A measure's name as Compare groups shows it ("Ki67-positive share"),
+/// from its ID (`positive_1`); none when no step has named it.
+pub fn measure_label(page: &Page, id: &str) -> Option<String> {
+    let compared = facts::compare(page.analysis);
+    compared
+        .tests
+        .iter()
+        .find(|t| t.measure == id)
+        .map(|t| t.label.clone())
+        .or_else(|| match &page.g.cells.plan {
+            Some(Ok(plan)) => plan
+                .measures
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.label.clone()),
+            _ => None,
+        })
+        .filter(|l| !l.trim().is_empty())
 }

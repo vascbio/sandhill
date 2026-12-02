@@ -6,7 +6,7 @@
 mod addon;
 mod channels;
 mod check;
-mod compare;
+pub(crate) mod compare;
 mod find;
 mod images;
 mod positive;
@@ -220,6 +220,14 @@ impl Do {
 
     /// A step's saved figure, as the other Guides show it (its label
     /// alone in drawings without a window).
+    /// Asks for `step`'s saved figures not read yet, so its thumbnails
+    /// fill in.
+    pub fn sync_figures(&self, step: &sandhill_proto::GuidedStep) {
+        if let Some(wb) = &self.0 {
+            wb.sync_guide_figures(step);
+        }
+    }
+
     pub fn figure(&self, step: GuidedStepId, figure: &sandhill_proto::GuidedFigure) -> View {
         match &self.0 {
             Some(wb) => crate::quick::guided::view::thumbnail(wb, step, figure),

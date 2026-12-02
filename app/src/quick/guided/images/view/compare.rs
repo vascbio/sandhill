@@ -10,7 +10,7 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{GuidedStepId, ImageGroupTest, ImageMeasureAdjustment};
 
-use super::super::facts::{self, CompareFacts, ComparisonPlan, MeasureOption};
+use super::super::facts::{self, CompareFacts, ComparisonPlan, MeasureOption, TestRow};
 use super::super::{Work, run, words};
 use super::{
     Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer, split,
@@ -460,10 +460,12 @@ fn results(
                 .gap(px(look::GAP_2))
                 .max_w(px(WIDE))
                 .child(
-                    row()
+                    view()
+                        .flex_row()
+                        .items_start()
                         .gap(px(look::GAP_4))
-                        .child(bold(format!("{}:", test.label)))
-                        .child(t(test.sentence.clone()).flex_1().min_w(px(0.0))),
+                        .child(bold(format!("{}:", test.label)).flex_none())
+                        .child(t(sentence(test)).flex_1().min_w(px(0.0))),
                 )
                 .children(test.bleed_through.iter().map(|b| {
                     mark_line(
@@ -474,15 +476,17 @@ fn results(
                 })),
         );
     }
-    if let Some(step) = step
-        && !step.figures.is_empty()
-    {
-        res = res.child(plot_grid(
-            step.figures
-                .iter()
-                .map(|f| a.cells.figure(GuidedStepId::CompareGroups, f))
-                .collect(),
-        ));
+    if let Some(step) = step {
+        a.cells.sync_figures(step);
+        let plots: Vec<_> = step
+            .figures
+            .iter()
+            .filter(|f| is_superplot(done, &f.file))
+            .map(|f| a.cells.figure(GuidedStepId::CompareGroups, f))
+            .collect();
+        if !plots.is_empty() {
+            res = res.child(plot_grid(plots));
+        }
     }
     for (label, file) in [
         ("Per sample", &done.samples_table),
@@ -514,6 +518,33 @@ fn results(
         "Whether one sample sits far from its group: each sample is a large dot, and a single one can move a small group’s mean."
     }));
     split(res, notes)
+}
+
+/// A test's sentence without the measure's name it starts with: the name
+/// is already in bold before it.
+pub fn sentence(test: &TestRow) -> String {
+    let s = test.sentence.trim();
+    s.strip_prefix(&format!("{}:", test.label))
+        .map(str::trim_start)
+        .unwrap_or(s)
+        .to_string()
+}
+
+/// A SuperPlot of a measure compared, by its file's ending
+/// (`…-positive_1.png`): the record's figures also carry Positive cells'.
+pub fn is_superplot(done: &CompareFacts, file: &str) -> bool {
+    let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
+    let measures = if done.selected_measures.is_empty() {
+        done.tests
+            .iter()
+            .map(|t| t.measure.as_str())
+            .collect::<Vec<_>>()
+    } else {
+        done.selected_measures.iter().map(String::as_str).collect()
+    };
+    measures
+        .iter()
+        .any(|m| !m.is_empty() && stem.ends_with(&format!("-{m}")))
 }
 
 /// "Every sample has at least 2 fields and 100 cells.", when no sample
