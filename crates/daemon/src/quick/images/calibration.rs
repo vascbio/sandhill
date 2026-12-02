@@ -365,6 +365,11 @@ pub(super) fn warnings(pairs: &Value) -> Vec<GuidedCheck> {
 }
 
 pub(super) fn area_warnings(analysis: &GuidedAnalysis, markers: &[ImageAreaMarker]) -> Value {
+    // Corrected in every field before the areas were measured: they carry
+    // no bleed-through warning, and pass none on to Compare groups.
+    if analysis.steps[STEP].facts["calibration"]["settings"]["unmix"] == true {
+        return json!([]);
+    }
     let mut pairs = flagged_pairs(recorded_pairs(analysis));
     for pair in &mut pairs {
         let contains = |c: u32| {

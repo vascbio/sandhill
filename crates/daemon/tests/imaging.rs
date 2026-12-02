@@ -3034,6 +3034,16 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
     finished(&client, client.call(area_job()).await.unwrap()).await;
     let guide = read(&client, &project).await;
     assert_eq!(guide.steps[6].status, GuidedStatus::NotRun);
+    // Bleed-through was corrected in every field before measuring, so the
+    // areas carry no bleed-through warning.
+    assert!(
+        guide.steps[7]
+            .checks
+            .iter()
+            .all(|check| !check.text.contains("bleed-through from")),
+        "{:?}",
+        guide.steps[7].checks
+    );
     let facts = &guide.steps[7].facts;
     assert_eq!(facts["groups_hidden"], true);
     let table = |name: &str| {
