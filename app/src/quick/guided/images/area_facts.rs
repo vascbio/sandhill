@@ -130,6 +130,8 @@ pub struct AreaFacts {
     /// The tissue found before any line (the tissue pass), for the first
     /// page's tiles.
     pub tissue: Option<TissueFacts>,
+    /// What a vessel profile measures, for every vessel measure.
+    pub vessel_caution: Option<String>,
 }
 
 /// The tissue found in the sample fields, before any marker's line.
@@ -210,6 +212,29 @@ pub struct BleedScatter {
     pub field: Option<String>,
     /// [from, into] brightness, a sample of the tissue's pixels.
     pub pixels: Vec<[f64; 2]>,
+}
+
+impl BleedScatter {
+    /// `read_image_bleed_scatter`'s reply: every control's points, the
+    /// first control's field for its picture.
+    pub fn read(v: &serde_json::Value) -> Self {
+        let controls = v["controls"].as_array().cloned().unwrap_or_default();
+        let pixels = controls
+            .iter()
+            .flat_map(|c| c["points"].as_array().cloned().unwrap_or_default())
+            .filter_map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?]))
+            .collect();
+        BleedScatter {
+            channels: serde_json::from_value(v["channels"].clone()).unwrap_or_default(),
+            markers: serde_json::from_value(v["markers"].clone()).unwrap_or_default(),
+            fraction: v["fraction"].as_f64(),
+            field: controls
+                .first()
+                .and_then(|c| c["field"].as_str())
+                .map(str::to_string),
+            pixels,
+        }
+    }
 }
 
 impl CalibrationPair {

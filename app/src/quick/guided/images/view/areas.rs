@@ -832,6 +832,10 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             notes = notes.child(mark_line(Mark::Warn, check.text.clone(), true));
         }
     }
+    // What a vessel profile is: a note, not a warning.
+    if let Some(caution) = &saved.vessel_caution {
+        notes = notes.child(mark_line(Mark::Note, caution.clone(), true));
+    }
     notes = notes.child(look_at_note(
         "Whether the edge follows the vessel walls in a field of each group, not the background between them. The image view shows it on every field.",
     ));

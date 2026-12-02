@@ -447,6 +447,54 @@ impl Workbench {
             a.card = card;
             a.undo_ask = None;
         });
+        if card == Some(Correction::Bleed) {
+            self.images_bleed_scatter();
+        }
+    }
+
+    /// The bleed-through card's scatter: the measured pair to look at (the
+    /// first above the 5% mark, else the largest share), its controls'
+    /// pixels read with `read_image_bleed_scatter`.
+    pub fn images_bleed_scatter(&self) {
+        let (Some(daemon), Some((project, revision, _)), Some(analysis)) =
+            (self.daemon(), self.areas_target(), self.guided_analysis())
+        else {
+            return;
+        };
+        let Some(pairs) = area_facts::calibration(&analysis).map(|c| c.model.pairs) else {
+            return;
+        };
+        let pair = pairs
+            .iter()
+            .find(|p| p.suggested())
+            .or_else(|| {
+                pairs.iter().max_by(|a, b| {
+                    a.fraction
+                        .unwrap_or_default()
+                        .total_cmp(&b.fraction.unwrap_or_default())
+                })
+            })
+            .cloned();
+        let Some(pair) = pair.filter(|p| p.channels.len() == 2) else {
+            return;
+        };
+        let wb = self.clone();
+        self.task(async move {
+            let got = daemon
+                .call::<serde_json::Value>(Call::ReadImageBleedScatter {
+                    project: project.clone(),
+                    revision,
+                    source_channel: pair.channels[0],
+                    receiving_channel: pair.channels[1],
+                    field: None,
+                })
+                .await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let scatter = got.ok().map(|v| area_facts::BleedScatter::read(&v));
+            wb.areas_update(|a| a.bleed_scatter = scatter);
+        });
     }
 
     /// Undo the Correction, asked in its row; none puts the question away.
