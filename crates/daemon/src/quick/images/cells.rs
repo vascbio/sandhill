@@ -147,43 +147,8 @@ pub(super) fn suggested_compartments(markers: &[ImageMarker]) -> Vec<Value> {
         .enumerate()
         .filter(|(_, marker)| marker.use_as == ImageChannelUse::Marker)
         .map(|(i, marker)| {
-            let name: String = marker
-                .marker
-                .chars()
-                .filter(char::is_ascii_alphanumeric)
-                .map(|c| c.to_ascii_lowercase())
-                .collect();
-            let compartment = if matches!(
-                name.as_str(),
-                "ki67"
-                    | "mki67"
-                    | "pcna"
-                    | "phh3"
-                    | "phosphohistoneh3"
-                    | "histoneh3"
-                    | "edu"
-                    | "brdu"
-                    | "p53"
-                    | "tp53"
-                    | "laminb1"
-                    | "foxp3"
-                    | "sox2"
-                    | "sox9"
-                    | "pax6"
-                    | "oct4"
-                    | "nanog"
-                    | "gata3"
-                    | "tbet"
-                    | "stat3"
-                    | "myod"
-                    | "nkx21"
-                    | "ttf1"
-            ) || name.starts_with("phosphohistoneh3")
-            {
-                CellCompartment::Nucleus
-            } else {
-                CellCompartment::WholeCell
-            };
+            // The same list as the Channels screen's live Guess.
+            let compartment = CellCompartment::guess(&marker.marker);
             json!({"channel":i,"compartment":compartment,
                 "guess":compartment == CellCompartment::Nucleus})
         })

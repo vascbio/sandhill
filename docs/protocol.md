@@ -2073,6 +2073,13 @@ choices against the new revision.
 The `guess: true` entry is a recognized nuclear marker. Initialize its
 menu to Nucleus only and show Guess until changed or continued. Send the
 chosen rows on Continue. Not measured omits the row.
+The list is `CellCompartment::guess` in `sandhill-proto` (Ki67, PCNA,
+phospho-histone H3, EdU, BrdU, p53, γH2AX, 53BP1 and common
+transcription factors such as FOXP3, SOX2, GATA3, OLIG2, ERG, the
+oestrogen, progesterone and androgen receptors and NeuN). Names are
+compared by their ASCII letters and digits, lower case. The Mac app
+uses the same function on the name being typed, before Channels is
+saved.
 
 **Finding.** Omitted members of `settings` use InstanSeg,
 `device: "default"`, `preparation: "tissue"`, `nucleus_diameter_um: null`,

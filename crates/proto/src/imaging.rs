@@ -111,6 +111,94 @@ pub enum CellCompartment {
     WholeCell,
 }
 
+impl CellCompartment {
+    /// The compartment a marker's name suggests (Juanjose, 2026-12-01,
+    /// question 502): the nucleus for a short list of markers that sit
+    /// there, else the whole cell. Names are compared by their ASCII
+    /// letters and digits, lower case, so "Ki-67" reads "ki67" and γH2AX
+    /// reads "h2ax". The daemon's suggestions and the Channels screen's
+    /// Guess both come from here.
+    pub fn guess(marker: &str) -> CellCompartment {
+        let name: String = marker
+            .chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect();
+        if NUCLEAR.contains(&name.as_str()) || name.starts_with("phosphohistoneh3") {
+            CellCompartment::Nucleus
+        } else {
+            CellCompartment::WholeCell
+        }
+    }
+}
+
+/// Markers that sit in the nucleus: Ki67, PCNA, phospho-histone H3, EdU,
+/// BrdU, p53, γH2AX, 53BP1 and common transcription factors.
+const NUCLEAR: &[&str] = &[
+    "ki67",
+    "mki67",
+    "pcna",
+    "phh3",
+    "ph3",
+    "histoneh3",
+    "phosphohistoneh3",
+    "h3s10p",
+    "edu",
+    "brdu",
+    "p53",
+    "tp53",
+    "p21",
+    "h2ax",
+    "gh2ax",
+    "gammah2ax",
+    "53bp1",
+    "laminb1",
+    "foxp3",
+    "foxa1",
+    "foxa2",
+    "gata3",
+    "gata4",
+    "gata6",
+    "sox2",
+    "sox9",
+    "sox10",
+    "sox17",
+    "olig2",
+    "pax6",
+    "pax7",
+    "pax8",
+    "myod",
+    "myod1",
+    "myog",
+    "oct4",
+    "pou5f1",
+    "nanog",
+    "tcf1",
+    "tcf7",
+    "runx2",
+    "erg",
+    "fli1",
+    "nkx21",
+    "ttf1",
+    "cdx2",
+    "hnf4a",
+    "er",
+    "eralpha",
+    "esr1",
+    "pr",
+    "pgr",
+    "ar",
+    "wt1",
+    "neun",
+    "tbr1",
+    "tbr2",
+    "eomes",
+    "tbet",
+    "tbx21",
+    "prox1",
+    "stat3",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CellMarkerUse {
     /// Zero-based row in the confirmed Channels table.
@@ -507,4 +595,36 @@ pub struct ImageTile {
     pub height: u32,
     /// "u32le" or "f64le", row-major. No display stretch is applied.
     pub encoding: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CellCompartment;
+
+    #[test]
+    fn marker_names_guess_their_compartment() {
+        for nuclear in [
+            "Ki67",
+            "Ki-67",
+            "PCNA",
+            "γH2AX",
+            "FOXP3",
+            "ER",
+            "NeuN",
+            "Phospho-Histone H3 (Ser10)",
+        ] {
+            assert_eq!(
+                CellCompartment::guess(nuclear),
+                CellCompartment::Nucleus,
+                "{nuclear}"
+            );
+        }
+        for whole in ["CD31", "Vimentin", "GFAP", "Erk", "Green", ""] {
+            assert_eq!(
+                CellCompartment::guess(whole),
+                CellCompartment::WholeCell,
+                "{whole}"
+            );
+        }
+    }
 }
