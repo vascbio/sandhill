@@ -19,6 +19,7 @@
 //! - `cells`, `facts` and `cells_run`: phase 2's state, what its steps keep
 //!   in the record, and its calls.
 
+pub(crate) mod bundle_send;
 pub(crate) mod cells;
 pub(crate) mod cells_run;
 pub(crate) mod cells_words;

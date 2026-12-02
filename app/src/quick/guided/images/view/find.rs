@@ -8,6 +8,7 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{CellDevice, CellFinder, GuidedStepId, ImageRole, ReadsToolsState};
 
+use super::super::bundle_send::{BundleSend, DOWNLOAD_AND_SEND};
 use super::super::cells::{AfterTools, FindDraft};
 use super::super::cells_words as cw;
 use super::super::facts::{self, CellProgress, CellRun, Failure, FindFacts};
@@ -24,6 +25,7 @@ use crate::quick::guided::reads::view::{
     ok_line, scrolling_table, table_box, table_row, title, top,
 };
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
+use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
@@ -388,18 +390,91 @@ fn failure_card(page: &Page, a: &Actions, f: &Failure, progress: Option<&CellPro
             b
         }
         "checksum" | "no_network" => {
-            if f.kind == "no_network" {
-                v = v.child(muted(format!(
-                    "{} needs to reach GitHub once to fetch the model; it is checked by its SHA-256.",
-                    page.device
-                )));
-            }
-            vec![button(
+            let again = button(
                 "Try Again",
                 "find-tools-again",
                 a.cells
                     .act(move |wb| wb.images_cell_make(finder, AfterTools::Find)),
-            )]
+            );
+            if f.kind == "no_network" && page.server {
+                // Download on This Mac and Send, as references are sent.
+                v = v.child(muted(format!(
+                    "Download it on This Mac and send it to {}; it is checked by its SHA-256 there.",
+                    page.device
+                )));
+                let (send, stop) = (
+                    a.cells.act(move |wb| wb.images_send_bundle(finder)),
+                    a.cells.act(|wb| wb.images_stop_bundle()),
+                );
+                let send_button = |label: &str| {
+                    let send = send.clone();
+                    small_button(label, Kind::Plain, !page.sending(), move || send())
+                        .test_id("find-send-bundle")
+                };
+                match &page.g.cells.send {
+                    None => vec![send_button(DOWNLOAD_AND_SEND), again],
+                    Some(BundleSend::Downloading { job, stopping }) => {
+                        v = v.child(mark_line(
+                            Mark::Busy,
+                            "Downloading the add-on on This Mac…",
+                            false,
+                        ));
+                        if let Some(last) = job.as_ref().and_then(|j| {
+                            j.output
+                                .lines()
+                                .rev()
+                                .find(|l| !l.trim().is_empty())
+                                .map(str::to_owned)
+                        }) {
+                            v = v.child(muted(last));
+                        }
+                        vec![
+                            small_button("Stop Download", Kind::Plain, !*stopping, move || stop())
+                                .test_id("find-send-stop"),
+                        ]
+                    }
+                    Some(BundleSend::Sending {
+                        received,
+                        size,
+                        stopping,
+                    }) => {
+                        v = v.child(mark_line(
+                            Mark::Busy,
+                            format!(
+                                "Sending to {} · {} of {}",
+                                page.device,
+                                decimal_size(*received),
+                                decimal_size(*size)
+                            ),
+                            false,
+                        ));
+                        vec![
+                            small_button("Stop Sending", Kind::Plain, !*stopping, move || stop())
+                                .test_id("find-send-stop"),
+                        ]
+                    }
+                    Some(BundleSend::Stopped(message)) => {
+                        v = v.child(muted(*message));
+                        vec![send_button("Send Again"), again]
+                    }
+                    Some(BundleSend::Failed(err)) => {
+                        v = v.child(mark_line(
+                            Mark::No,
+                            format!("{DOWNLOAD_AND_SEND} stopped: {err}"),
+                            true,
+                        ));
+                        vec![send_button(DOWNLOAD_AND_SEND), again]
+                    }
+                }
+            } else {
+                if f.kind == "no_network" {
+                    v = v.child(muted(format!(
+                        "{} needs to reach GitHub once to fetch the model; it is checked by its SHA-256.",
+                        page.device
+                    )));
+                }
+                vec![again]
+            }
         }
         "environment" => vec![button(
             "Check and Repair",

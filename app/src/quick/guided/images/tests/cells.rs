@@ -11,7 +11,7 @@ use sandhill_proto::{
 
 use super::super::ImagesGuide;
 use super::super::facts::{CellProgress, Failure, ProgressField};
-use super::{analysis, draw, draw_with, imaging};
+use super::{analysis, draw, draw_on, draw_with, imaging};
 
 /// The first four steps done.
 fn ready(a: &mut GuidedAnalysis) {
@@ -246,6 +246,91 @@ fn failed(kind: &str) -> CellProgress {
             devices: vec!["cpu".into(), "default".into()],
         }),
         warning: None,
+    }
+}
+
+/// The add-on stopped on a server that couldn't reach GitHub.
+fn no_network(g: &mut ImagesGuide) {
+    g.cells.tools = Some(super::super::facts::ToolsProgress {
+        layer: "instanseg".into(),
+        state: "failed".into(),
+        failure: Some(Failure {
+            kind: "no_network".into(),
+            message: "lab-server couldn’t reach GitHub to fetch InstanSeg’s model.".into(),
+            devices: Vec::new(),
+        }),
+    });
+    g.failed = Some((super::super::Work::Tools, String::new()));
+}
+
+#[test]
+fn a_server_without_the_internet_gets_the_add_on_from_this_mac() {
+    use super::super::bundle_send::BundleSend;
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    let texts = draw_on(
+        i.clone(),
+        a.clone(),
+        GuidedStepId::FindCells,
+        no_network,
+        true,
+    );
+    for want in [
+        "Adding cell finding stopped.",
+        "Download it on This Mac and send it to lab-server; it is checked by its SHA-256 there.",
+        "Download on This Mac and Send",
+        "Try Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    // On This Mac there is nothing to send.
+    let texts = draw_on(
+        i.clone(),
+        a.clone(),
+        GuidedStepId::FindCells,
+        no_network,
+        false,
+    );
+    assert!(
+        !texts.iter().any(|t| t == "Download on This Mac and Send"),
+        "{texts:?}"
+    );
+    let texts = draw_on(
+        i.clone(),
+        a.clone(),
+        GuidedStepId::FindCells,
+        |g| {
+            no_network(g);
+            g.cells.send = Some(BundleSend::Sending {
+                received: 400_000_000,
+                size: 1_000_000_000,
+                stopping: false,
+            });
+        },
+        true,
+    );
+    for want in ["Sending to lab-server · 400 MB of 1.0 GB", "Stop Sending"] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    let texts = draw_on(
+        i,
+        a,
+        GuidedStepId::FindCells,
+        |g| {
+            no_network(g);
+            g.cells.send = Some(BundleSend::Stopped(
+                "Sending stopped. Sending again picks up from the last part the server received.",
+            ));
+        },
+        true,
+    );
+    for want in [
+        "Sending stopped. Sending again picks up from the last part the server received.",
+        "Send Again",
+        "Try Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
 }
 

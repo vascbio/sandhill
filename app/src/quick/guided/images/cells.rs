@@ -118,8 +118,8 @@ pub struct CellsGuide {
     pub show_classical: bool,
     /// Find the cells again?, asked in the footer's row (question 508).
     pub find_again: bool,
-    /// Download on This Mac and Send: a line on its progress.
-    pub sending_model: Option<String>,
+    /// Download on This Mac and Send, once started.
+    pub send: Option<super::bundle_send::BundleSend>,
     /// The found cells' table and nucleus sizes (`read_image_found_cells`),
     /// and the Find and Check facts they were read for.
     pub found: Option<Result<ImageFoundCells, String>>,
@@ -190,7 +190,7 @@ impl Default for CellsGuide {
             after_tools: None,
             show_classical: false,
             find_again: false,
-            sending_model: None,
+            send: None,
             found: None,
             found_for: None,
             hand: None,
