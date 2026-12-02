@@ -156,6 +156,50 @@ fn found_cells_show_their_numbers_and_a_low_field() {
     );
 }
 
+/// Two fields' nucleus sizes with their own edges: 0 to 40 and 0 to 80
+/// µm², 4 bins each.
+fn found_cells() -> sandhill_proto::ImageFoundCells {
+    serde_json::from_value(json!({
+        "cells_table": "results/tables/image-cells-1/cells.csv",
+        "min_nucleus_um2": 15.0,
+        "nucleus_sizes": [
+            {"field": "f1", "edges_um2": [0.0, 10.0, 20.0, 30.0, 40.0], "counts": [1, 2, 3, 4]},
+            {"field": "f2", "edges_um2": [0.0, 20.0, 40.0, 60.0, 80.0], "counts": [5, 6, 7, 8]},
+        ],
+    }))
+    .unwrap()
+}
+
+#[test]
+fn found_cells_show_the_nucleus_sizes_and_the_cells_table() {
+    use super::super::view::find::pooled_sizes;
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::FindCells).facts = json!({
+        "full": run(&[600, 620, 640, 610, 600, 590, 605, 600, 610]),
+    });
+    let found = found_cells();
+    let (edges, counts) = pooled_sizes(&found.nucleus_sizes, 4);
+    assert_eq!(edges, vec![0.0, 20.0, 40.0, 60.0, 80.0]);
+    // f1's middles 5, 15 → bin 0; 25, 35 → bin 1; f2's go bin for bin.
+    assert_eq!(counts, vec![1 + 2 + 5, 3 + 4 + 6, 7, 8]);
+    assert_eq!(pooled_sizes(&[], 56), (Vec::new(), Vec::new()));
+    let texts = draw_with(i, a, GuidedStepId::FindCells, |g: &mut ImagesGuide| {
+        g.cells.found = Some(Ok(found_cells()));
+    });
+    for want in [
+        "Nucleus sizes",
+        "smallest kept 15 µm²",
+        "Nucleus area (µm²)",
+        "Cells",
+        "Open Table",
+        "The outlines, next, in Check the cells: patches from every sample, before anything is measured. In Nucleus sizes the dashed line is the smallest nucleus kept; real nuclei should sit to its right.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
 #[test]
 fn run_again_with_fixes_asks_in_the_row() {
     let i = imaging();

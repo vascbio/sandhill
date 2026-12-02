@@ -17,6 +17,21 @@ use super::cells::{AfterTools, CellsGuide, FindDraft, LineDraft, Measure};
 use super::facts::{self, CellProgress, ComparisonPlan, MarkerLine, ToolsProgress};
 use crate::workbench::{Workbench, now_ms};
 
+/// What the found cells depend on: Find's full run and Check's fixes.
+fn found_key(analysis: &GuidedAnalysis) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for id in [
+        sandhill_proto::GuidedStepId::FindCells,
+        sandhill_proto::GuidedStepId::CheckCells,
+    ] {
+        if let Some(s) = super::super::step(analysis, id) {
+            s.facts.to_string().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 impl Workbench {
     fn cells_update(&self, f: impl FnOnce(&mut CellsGuide)) {
         self.guide.images.update(|g| f(&mut g.cells));
@@ -89,6 +104,14 @@ impl Workbench {
         let no_markers = facts::channels(analysis)
             .positive_cells
             .is_some_and(|m| m.is_empty());
+        // The found cells' table and nucleus sizes, read again when Find's
+        // run or Check's fixes change.
+        if find.full.is_some() {
+            let key = found_key(analysis);
+            if self.cells_with(|c| c.found_for) != Some(key) {
+                self.images_found_cells(key);
+            }
+        }
         // Each sample's shares, read for lines saved before the record kept
         // them.
         let read = self.cells_with(|c| c.shares.is_some());
@@ -639,6 +662,28 @@ impl Workbench {
                 c.loading_lines = false;
                 c.lines = Some(read);
             });
+        });
+    }
+
+    /// The found cells: a snapshot of the cells table and each field's
+    /// nucleus sizes (`read_image_found_cells`).
+    pub fn images_found_cells(&self, key: u64) {
+        let (Some(daemon), Some(project), Some(revision)) =
+            (self.daemon(), self.project_path(), self.images_revision())
+        else {
+            return;
+        };
+        self.cells_update(|c| c.found_for = Some(key));
+        let read = daemon.call::<sandhill_proto::ImageFoundCells>(Call::ReadImageFoundCells {
+            project: project.clone(),
+            revision,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await.map_err(|err| format!("{err:#}"));
+            if wb.project_path().as_deref() == Some(&project) {
+                wb.cells_update(|c| c.found = Some(read));
+            }
         });
     }
 

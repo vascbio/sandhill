@@ -9,7 +9,8 @@ use std::collections::BTreeMap;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     CellCompartment, CellFinder, CellPreparation, CellThresholdMethod, DoublePositive,
-    FindCellSettings, ImageGroupTest, ImageMeasureAdjustment, ImagingCellToolsReview,
+    FindCellSettings, ImageFoundCells, ImageGroupTest, ImageMeasureAdjustment,
+    ImagingCellToolsReview,
 };
 
 use super::facts::{CellProgress, ComparisonPlan, MarkerLine, SampleShare, ToolsProgress};
@@ -119,6 +120,10 @@ pub struct CellsGuide {
     pub find_again: bool,
     /// Download on This Mac and Send: a line on its progress.
     pub sending_model: Option<String>,
+    /// The found cells' table and nucleus sizes (`read_image_found_cells`),
+    /// and the Find and Check facts they were read for.
+    pub found: Option<Result<ImageFoundCells, String>>,
+    pub found_for: Option<u64>,
 
     // ---- Check the cells ----
     pub hand: Option<HandCount>,
@@ -186,6 +191,8 @@ impl Default for CellsGuide {
             show_classical: false,
             find_again: false,
             sending_model: None,
+            found: None,
+            found_for: None,
             hand: None,
             hand_done: None,
             check_detail: None,

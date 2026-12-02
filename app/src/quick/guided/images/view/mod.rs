@@ -7,7 +7,7 @@ mod addon;
 mod channels;
 pub(crate) mod check;
 pub(crate) mod compare;
-mod find;
+pub(crate) mod find;
 mod images;
 mod positive;
 mod quality;
@@ -216,6 +216,16 @@ impl Do {
             width,
             paper,
         )
+    }
+
+    /// The sample names are hidden while a positive line is set (never in
+    /// drawings without a window).
+    pub fn names_hidden(&self) -> bool {
+        let Some(wb) = &self.0 else {
+            return false;
+        };
+        wb.project_path()
+            .is_some_and(|p| wb.images_hidden_names(&p).is_some())
     }
 
     /// A step's saved figure, as the other Guides show it (its label
