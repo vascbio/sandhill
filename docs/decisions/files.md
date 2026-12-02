@@ -82,7 +82,12 @@ wins.
   On their own they can be used for counts and areas (481). If a reader
   cannot open a file, show the reason and how to export as OME-TIFF (482).
 
-- Immunofluorescence cell outlines (Juanjose, 2026-12-01, questions
-  470 and 474). Removals and excluded regions are recorded in the analysis.
-  QuPath GeoJSON interchange comes in phase 3. The phase 2 report writes
-  paper panels as TIFF, PNG and PDF.
+- Immunofluorescence cell outlines (Juanjose, 2026-12-01, Q507–Q508,
+  replacing part of Q470 and Q474). Sandhill records removals, merges,
+  splits and drawn cells in phase 2, with undo for the last fix. This
+  replaces drawing missed cells through QuPath in phase 3. QuPath
+  GeoJSON interchange still comes in phase 3. Cell fixes, excluded
+  regions and left-out fields have separate records. A confirmed
+  Find Again archives the fixes and keeps regions and field exclusions.
+  Paper panels use the field chosen in Report (Q517) and are written
+  as TIFF, PNG and PDF.

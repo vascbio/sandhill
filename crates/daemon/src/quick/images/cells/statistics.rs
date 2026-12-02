@@ -409,11 +409,36 @@ pub(in super::super) fn compare(
             )));
         }
     }
-    let bleed = positive.facts["bleed_through"].clone();
-    if bleed.as_array().is_some_and(|rows| !rows.is_empty()) {
-        checks.push(warning("Correlated marker brightness can affect positivity and brightness results. Single-stained controls can tell whether this is bleed-through.".into()));
+    let bleed = positive_bleed(&analysis)?;
+    let affected = |pair: &&Value| {
+        pair["measures"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|id| measures.iter().any(|measure| id == measure.as_str()))
+    };
+    let pairs = json!(
+        bleed
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(affected)
+            .collect::<Vec<_>>()
+    );
+    checks.extend(super::bleed_checks(&pairs));
+    for test in result["tests"].as_array_mut().into_iter().flatten() {
+        test["bleed_through"] = json!(
+            pairs
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|pair| pair["measures"]
+                    .as_array()
+                    .is_some_and(|ids| ids.contains(&test["measure"])))
+                .collect::<Vec<_>>()
+        );
     }
-    result["bleed_through"] = bleed;
+    result["bleed_through"] = pairs;
     result["selected_measures"] = json!(measures);
     result["comparison"] = json!(comparison);
     result["samples_table"] = json!(relative(project, &output.path().join("samples.csv"))?);
@@ -576,6 +601,15 @@ fn report_channel_ranges(
         .collect()
 }
 
+fn positive_bleed(analysis: &GuidedAnalysis) -> Result<Value> {
+    let facts = &analysis.steps[POSITIVE].facts;
+    let lines: Vec<CellThreshold> = serde_json::from_value(facts["thresholds"].clone())?;
+    let both: Option<DoublePositive> = serde_json::from_value(facts["double_positive"].clone())?;
+    let mut pairs = super::measured_bleed(&facts["bleed_through"], &lines, both.as_ref());
+    super::name_bleed(imaging(analysis), &mut pairs);
+    Ok(pairs)
+}
+
 pub(in super::super) fn report(
     record: &Path,
     project: &Path,
@@ -645,10 +679,12 @@ pub(in super::super) fn report(
         "{chosen} Acquisition metadata, calibration, slice selection, field roles, exclusions, original SHA-256 values and reader versions are in {}. Missing settings are shown as unknown.",
         IMAGE_FIELDS
     );
+    let bleed = positive_bleed(&analysis)?;
     analysis.steps[0].methods = Some(images_method);
     analysis.steps[REPORT].status = GuidedStatus::Done;
     analysis.steps[REPORT].figures = figures;
-    analysis.steps[REPORT].facts = json!({"panels":panels,"selection":if fields.is_empty() {"group_median"} else {"by_eye"},"representative_measure":representative_measure,"methods_file":relative(project, &methods_file)?});
+    analysis.steps[REPORT].checks = super::bleed_checks(&bleed);
+    analysis.steps[REPORT].facts = json!({"panels":panels,"selection":if fields.is_empty() {"group_median"} else {"by_eye"},"representative_measure":representative_measure,"methods_file":relative(project, &methods_file)?, "bleed_through":bleed});
     analysis.steps[REPORT].methods = Some(methods);
     let mut text = String::from("# Methods\n\n");
     for step in &analysis.steps {

@@ -1466,6 +1466,12 @@ pub enum Call {
         #[serde(default)]
         allow_scheduler_node: bool,
     },
+    TryOtherImageFields {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
     ReadImageOutlines {
         project: String,
         field: String,
@@ -1489,6 +1495,14 @@ pub enum Call {
         revision: u64,
         field: String,
         corrections: Vec<CellCorrection>,
+    },
+    UndoImageCellFix {
+        project: String,
+        revision: u64,
+    },
+    RefreshImageCheckPatches {
+        project: String,
+        revision: u64,
     },
     ConfirmImageCells {
         project: String,

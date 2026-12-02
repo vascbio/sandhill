@@ -1131,7 +1131,39 @@ corrections and a hand count, and flags correlated marker brightness
 when there are no single-stained controls. The Image quality
 autofluorescence choice acts on the cells. Channels chooses Positive
 cells in the nucleus or whole cell. One threshold is set per marker
-across the experiment, with groups hidden by default. Double-positive
-shares can use all cells or those positive for either marker.
+across the experiment, with groups hidden by default. The double-positive
+share starts with the first marker's positive cells as its base (Q513).
 Comparisons use samples as the unit and show fields and samples in
 SuperPlots. The Report keeps the methods and same-brightness paper panels.
+
+Phase 2 screen answers (Juanjose, 2026-12-01, Q501–Q517).
+
+- Q501 and Q502. Measure offers Whole cell, Nucleus only and Not measured.
+  Recognized nuclear markers start at Nucleus only, marked Guess until
+  changed or continued.
+- Q503–Q506. Setup follows the finder. Try on a Few Fields is optional.
+  The comparison trial suggests the classical way at 95% agreement.
+  Cellpose is the third finder in Change… and shows its review in the
+  step. A graphics-chip failure stops the run and offers a fresh whole
+  run on the processor or the chip.
+- Q507 and Q508. Check the cells offers Remove, Merge, Split and Draw,
+  with Undo for the last cell fix. Draw uses the same polygon tool as
+  Exclude a Region. This replaces Q470 and Q474's decision to draw missed
+  cells through QuPath in phase 3. Find Again asks before dropping the
+  cell fixes, keeps their history, and keeps regions and left-out fields.
+- Q509–Q511. Count a Few by Hand hides the outlines until the person
+  finishes. Bleed-through warnings name the marker pair beside affected
+  results in Positive cells, Compare groups and the Report. Image
+  quality and Check the cells share one autofluorescence switch.
+  Changing it puts Positive cells and later steps out of date.
+- Q512–Q514. A line uses the cell's mean brightness. The median stays in
+  the table. Double-positive share defaults to the first marker's
+  positive cells, with the second marker and all cells as choices.
+  Outlines by offers either marker or both, with double-positive
+  outlines white in the combined view.
+- Q515–Q517. Three or more matched groups use ANOVA with the experiment
+  as a block, followed by Dunnett's comparisons. Brightness measures
+  start unticked when microscope settings follow the groups. The
+  reason is shown and Test Anyway carries it into the result. Paper
+  figures start with the field closest to each group's median for the
+  first measure. Picking by eye stays available and is recorded.

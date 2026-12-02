@@ -336,7 +336,8 @@ if __name__ == "__main__":
     actions = {
         "probe": lambda _: probe(), "inspect": lambda p: detect(p["path"], p.get("display_stem")),
         "quality": quality, "tile": tile, "pixel": pixel,
-        "probe_cells": probe_cells, "find_cells": find_cells, "edit_cells": edit_cells,
+        "probe_cells": probe_cells, "probe_classical": probe_classical,
+        "find_cells": find_cells, "edit_cells": edit_cells,
         "outlines": outlines, "hand_score": hand_score, "thresholds": cell_thresholds,
         "check_cell_data": check_cell_data, "nucleus_agreement": nucleus_agreement,
         "report_fields": representative_fields,

@@ -199,3 +199,11 @@ where an older plan differs, this wins.
   from a file copied to the device. The networks use Apple's chip on
   a Mac and the processor on a Linux server by default. The device is
   recorded in the analysis.
+
+- Immunofluorescence cell-finder setup and retry (Juanjose, 2026-12-01,
+  Q503–Q506). The classical review adds the pinned scikit-image and
+  Shapely packages and their dependencies. InstanSeg adds PyTorch and
+  its model. The comparison trial is optional and uses InstanSeg and
+  the classical finder. Cellpose has a separate review in the step.
+  A graphics-chip error stops the whole run. Retry uses one device
+  for every sample, with a choice of the processor or the chip.

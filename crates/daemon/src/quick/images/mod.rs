@@ -24,8 +24,8 @@ pub(crate) use analysis::{
     set_exclusion,
 };
 pub(crate) use cells::{
-    OutlineRequest, comparison_plan, confirm, edit, outlines, progress, save_thresholds,
-    set_markers, thresholds,
+    OutlineRequest, comparison_plan, confirm, edit, outlines, progress, refresh_patches,
+    save_thresholds, set_markers, thresholds, undo,
 };
 pub(crate) use environment::Tools;
 pub(crate) use files::{find, sample_sheet};
@@ -91,6 +91,12 @@ pub(in crate::quick) fn probe(prefix: &Path) -> bool {
 
 pub(in crate::quick) fn probe_instanseg(prefix: &Path) -> bool {
     probe(prefix) && Tools::InstanSeg.verify(prefix)
+}
+
+pub(in crate::quick) fn probe_classical(prefix: &Path) -> bool {
+    let mut command = Command::new(prefix.join("bin/python"));
+    command.current_dir(prefix);
+    run_python(command, &json!({"task":"probe_classical"})).is_ok_and(|value: bool| value)
 }
 
 pub(in crate::quick) fn probe_cellpose(prefix: &Path) -> bool {
@@ -183,6 +189,7 @@ pub(crate) enum Work {
     Read,
     Quality,
     Find(u64, sandhill_proto::FindCellSettings, bool, bool),
+    TryOtherFields(u64),
     Compare(u64, sandhill_proto::ImageComparison),
     Report(u64, Vec<String>),
 }
@@ -192,7 +199,9 @@ impl Work {
         match self {
             Self::Read => "Read microscope images",
             Self::Quality => "Check microscope images",
-            Self::Find(_, _, true, _) => "Try finding cells on a few fields",
+            Self::Find(_, _, true, _) | Self::TryOtherFields(..) => {
+                "Try finding cells on a few fields"
+            }
             Self::Find(..) => "Find cells in microscope images",
             Self::Compare(..) => "Compare groups in microscope images",
             Self::Report(..) => "Write the immunofluorescence report",
@@ -216,9 +225,7 @@ pub(crate) fn work(record: &Path, project: &Path, task: &Work) -> Result<()> {
     match task {
         Work::Read => analysis::read_inputs(record, project),
         Work::Quality => quality::check(record, project),
-        Work::Find(revision, settings, trial, replace_fixes) => {
-            cells::find(record, project, *revision, settings, *trial, *replace_fixes)
-        }
+        Work::Find(..) | Work::TryOtherFields(..) => cells::find(record, project, task),
         Work::Compare(revision, comparison) => {
             cells::compare(record, project, *revision, comparison)
         }

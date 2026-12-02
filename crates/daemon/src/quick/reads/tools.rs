@@ -216,6 +216,13 @@ static IMAGING_CELL_ADDITIONS: LazyLock<Manifest> = LazyLock::new(|| {
     .expect("the shipped InstanSeg pins")
 });
 
+static IMAGING_CLASSICAL_ADDITIONS: LazyLock<Manifest> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../assets/quick/sandhill-imaging-classical.json"
+    ))
+    .expect("the shipped classical image tools")
+});
+
 static IMAGING_POSE_ADDITIONS: LazyLock<Manifest> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
         "../../../assets/quick/sandhill-imaging-cellpose.json"
@@ -255,6 +262,8 @@ fn with_additions(base: &Manifest, additions: &Manifest) -> Manifest {
 
 static IMAGING_CELL_PINS: LazyLock<Manifest> =
     LazyLock::new(|| with_additions(&IMAGING_PINS, &IMAGING_CELL_ADDITIONS));
+static IMAGING_CLASSICAL_PINS: LazyLock<Manifest> =
+    LazyLock::new(|| with_additions(&IMAGING_PINS, &IMAGING_CLASSICAL_ADDITIONS));
 static IMAGING_POSE_PINS: LazyLock<Manifest> =
     LazyLock::new(|| with_additions(&IMAGING_CELL_PINS, &IMAGING_POSE_ADDITIONS));
 
@@ -314,6 +323,28 @@ pub(in crate::quick) static IMAGING_CELLS: Spec = Spec {
     ..IMAGING
 };
 
+pub(in crate::quick) static IMAGING_CLASSICAL: Spec = Spec {
+    manifest: &IMAGING_CLASSICAL_PINS,
+    addon: Some(&Addon {
+        base: &IMAGING,
+        pins: &IMAGING_CLASSICAL_ADDITIONS,
+        finish: None,
+    }),
+    requested: &[
+        ("scikit-image", "scikit-image", "bin/python"),
+        ("Shapely", "shapely", "bin/python"),
+    ],
+    reason: "Find and check cells with the classical image tools",
+    purpose: "Classical cell finding",
+    noun: "the classical image tools",
+    ready: "Ready to find cells the classical way.",
+    differs: "The classical image tools differ from the review.",
+    repair_step: "Repair the pinned readers and classical image tools",
+    install_step: "Add the pinned scikit-image and Shapely tools",
+    probe: Some(crate::quick::images::probe_classical),
+    ..IMAGING
+};
+
 pub(in crate::quick) static IMAGING_POSE: Spec = Spec {
     manifest: &IMAGING_POSE_PINS,
     addon: Some(&Addon {
@@ -333,11 +364,13 @@ pub(in crate::quick) static IMAGING_POSE: Spec = Spec {
     ..IMAGING
 };
 
-pub(in crate::quick) fn imaging_measurements(cellpose: bool) -> Option<(u64, u64, f64, bool)> {
-    let pins = (if cellpose {
-        &*IMAGING_POSE_ADDITIONS
-    } else {
-        &*IMAGING_CELL_ADDITIONS
+pub(in crate::quick) fn imaging_measurements(
+    finder: sandhill_proto::CellFinder,
+) -> Option<(u64, u64, f64, bool)> {
+    let pins = (match finder {
+        sandhill_proto::CellFinder::Classical => &*IMAGING_CLASSICAL_ADDITIONS,
+        sandhill_proto::CellFinder::InstanSeg => &*IMAGING_CELL_ADDITIONS,
+        sandhill_proto::CellFinder::Cellpose => &*IMAGING_POSE_ADDITIONS,
     })
     .platforms
     .get(platform())?;
@@ -550,8 +583,11 @@ impl Spec {
             } else {
                 self.addon.is_none_or(|addon| addon.base.binaries(prefix))
                     && record::conda_builds(prefix).is_ok_and(|installed| {
-                        if self.directory == IMAGING.directory && self.addon.is_none() {
-                            // Reader Check still works after either approved add-on.
+                        if self.directory == IMAGING.directory
+                            && (self.addon.is_none() || std::ptr::eq(self, &IMAGING_CLASSICAL))
+                        {
+                            // Reader and classical checks also work with the
+                            // already installed packages from a larger add-on.
                             let base = builds(pins);
                             let upgraded = IMAGING_POSE.pins().map(builds).unwrap_or_default();
                             base.keys().all(|name| installed.contains_key(name))
@@ -720,7 +756,9 @@ impl Spec {
                 }
                 .into(),
                 expected: Some(
-                    if self.addon.is_some() {
+                    if std::ptr::eq(self, &IMAGING_CLASSICAL) {
+                        "scikit-image and Shapely can import."
+                    } else if self.addon.is_some() {
                         "The pinned cell tools import and the local model matches its checksum."
                     } else {
                         "The readers can import and read a TIFF."

@@ -1,0 +1,32 @@
+{
+  "platforms": {
+    "osx-arm64": {
+      "download_bytes": 22259623,
+      "installed_bytes": 62452947,
+      "seconds": 3.7,
+      "estimated": true,
+      "packages": [
+        "conda-forge/osx-arm64/geos-3.14.1-ha834cd8_0.conda#e7480ad364d7a5bf03812ba272c39707",
+        "conda-forge/osx-arm64/shapely-2.2.0-py312h545b819_1.conda#e74260cabfe16e136abde8dbf78422d1",
+        "conda-forge/noarch/networkx-3.7-pyhc364b38_0.conda#ddc679d85e7c9c3738efd303b6580c69",
+        "conda-forge/noarch/imageio-2.38.2-pyh5ded981_0.conda#f7d238aa9f5fb7f92e6deb97b0702c59",
+        "conda-forge/noarch/lazy-loader-0.6-pyhd8ed1ab_0.conda#4ed11ec126e6da490282edfd0673fea0",
+        "conda-forge/osx-arm64/scikit-image-0.26.0-np2py312h7a8c01c_1.conda#735712f0d85d0b41a522d9c69d3f571b"
+      ]
+    },
+    "linux-64": {
+      "download_bytes": 23343893,
+      "installed_bytes": 65495041,
+      "seconds": 3.8,
+      "estimated": true,
+      "packages": [
+        "conda-forge/linux-64/geos-3.14.1-h55b0958_0.conda#5f856b72ca9cd5b5b4a1c43551804622",
+        "conda-forge/linux-64/shapely-2.2.0-np2py312h224e744_2.conda#c89c76fe2aa0b35631ea0255902f27fd",
+        "conda-forge/noarch/networkx-3.7-pyhc364b38_0.conda#ddc679d85e7c9c3738efd303b6580c69",
+        "conda-forge/noarch/imageio-2.38.2-pyh5ded981_0.conda#f7d238aa9f5fb7f92e6deb97b0702c59",
+        "conda-forge/noarch/lazy-loader-0.6-pyhd8ed1ab_0.conda#4ed11ec126e6da490282edfd0673fea0",
+        "conda-forge/linux-64/scikit-image-0.26.0-np2py312hd613345_1.conda#ce319ff6bff3b5bd171567ab4bb1e462"
+      ]
+    }
+  }
+}

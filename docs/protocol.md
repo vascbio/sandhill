@@ -2015,15 +2015,18 @@ outline request only serves a current run or trial.
 
 | Method | Parameters | Result |
 |---|---|---|
-| `plan_image_cell_tools` | `finder` (`instanseg` or `cellpose`) | `ImagingCellToolsReview` with `models` and, when an install is possible, a review token |
+| `plan_image_cell_tools` | `finder` (`classical`, `instanseg` or `cellpose`) | `ImagingCellToolsReview` with `models` and, when an install is possible, a review token |
 | `run_imaging_tools` | `review` (the applicable reader or add-on token) | `QuickInstalling` |
 | `run_imaging_tools_from_file` | `review` (a cell-finder token), `model_file` (absolute path on the device) | `QuickInstalling` |
 | `image_tools_progress` | None | Current or most recent imaging tools job status, or null |
 | `set_image_cell_markers` | `project`, `revision`, `markers` | `GuidedImaging` |
 | `find_image_cells` | `project`, `revision`, `settings`, optional `trial`, `replace_fixes` and `allow_scheduler_node` (all false by default) | `QuickInstalling` |
+| `try_other_image_fields` | `project`, `revision`, optional `allow_scheduler_node` (false) | `QuickInstalling` |
 | `image_cell_progress` | `project` | Current or most recent find job status, or null |
 | `read_image_outlines` | `project`, `field`, `level`, `x`, `y`, optional `trial` and `classical_trial` (false), optional `threshold` and `second_threshold` | `{url: PageUrl, width, height, encoding: "u32le"}` |
 | `edit_image_cells` | `project`, `revision`, `field`, `corrections` | `GuidedImaging` |
+| `undo_image_cell_fix` | `project`, `revision` | `GuidedImaging` |
+| `refresh_image_check_patches` | `project`, `revision` | `GuidedImaging` |
 | `confirm_image_cells` | `project`, `revision`, optional `hand_counts` (empty by default) | `GuidedImaging` |
 | `image_thresholds` | `project`, `revision`, optional `groups_hidden` (true) and `thresholds` (empty) | List of marker suggestions, histograms and examples |
 | `save_image_thresholds` | `project`, `revision`, `groups_hidden`, `thresholds`, optional `double_positive` | `GuidedImaging` |
@@ -2031,8 +2034,10 @@ outline request only serves a current run or trial.
 | `compare_image_groups` | `project`, `revision`, optional `comparison` and `allow_scheduler_node` | `QuickInstalling` |
 | `report_image_cells` | `project`, `revision`, optional `fields` (empty), optional `allow_scheduler_node` | `QuickInstalling` |
 
-**Cell tools.** The classical finder uses the reader environment. The
-InstanSeg review adds PyTorch and its model. Cellpose is a separate
+**Cell tools.** The classical review adds scikit-image, Shapely and
+their dependencies to the reader environment. It returns an empty
+`models` list. The InstanSeg review adds PyTorch and its model.
+Cellpose is a separate
 request after InstanSeg is ready. Show its non-commercial training-data
 terms before sending the review token. Each `models` entry has `name`,
 `version`, `licence`, `url`, `bytes`, `sha256` (download), and
@@ -2043,8 +2048,8 @@ finder. A reader repair may restore previously approved add-ons and then
 also lists their models. The model provenance is recorded in the analysis
 when it runs.
 
-`image_tools_progress` returns `layer` (`readers`, `instanseg` or
-`cellpose`) and `state` (`running`, `done`, `failed` or `stopped`).
+`image_tools_progress` returns `layer` (`readers`, `classical`,
+`instanseg` or `cellpose`) and `state` (`running`, `done`, `failed` or `stopped`).
 If present, `failure` has a `message` and a `kind` (`checksum`,
 `no_network`, `environment` or `interrupted`). The job log has the
 individual package and model steps.
@@ -2064,8 +2069,10 @@ and `compartment` is `nucleus` or `whole_cell`. An empty list keeps cell
 counts and shapes. The list is at `steps[channels].facts.positive_cells`.
 Saving the channel map again clears the list so the screen can save the
 choices against the new revision.
-`facts.suggested_compartments` suggests a compartment from a short list of
-recognized nuclear marker names. The suggestions do not select measurements.
+`facts.suggested_compartments` entries are `{channel, compartment, guess}`.
+The `guess: true` entry is a recognized nuclear marker. Initialize its
+menu to Nucleus only and show Guess until changed or continued. Send the
+chosen rows on Continue. Not measured omits the row.
 
 **Finding.** Omitted members of `settings` use InstanSeg,
 `device: "default"`, `preparation: "tissue"`, `nucleus_diameter_um: null`,
@@ -2080,10 +2087,15 @@ outside cells for culture and the darkest tenth of the estimated tissue
 for sections. Advanced settings can send
 `{"kind":"rolling_ball","radius_um":20}` for local background.
 Use the same `allow_scheduler_node` rule as `check_images`. The job log
-shows the device and current sample and field. A trial selects up to three
-fields from different samples. An InstanSeg trial also runs the classical
-finder on those fields. A classical trial alone uses only the readers.
-A full run also measures negative controls.
+shows the device and current sample and field. A trial is optional and
+selects up to three fields from different samples. For Try on a Few
+Fields with a side-by-side comparison, review InstanSeg and send
+`finder: "instanseg", trial: true`. That trial also runs the classical
+finder on those fields. A classical-only trial uses the classical tools.
+`try_other_image_fields` reuses the current trial's settings and prefers
+fields it did not use. Use `steps[find_cells].facts.can_try_other_fields`
+to enable the action and watch the same progress call. A full run also
+measures negative controls.
 
 `image_cell_progress` returns `state` (`running`, `done`, `failed`
 or `stopped`), `device`, `finder`, `revision`, `trial`,
@@ -2121,14 +2133,18 @@ second, and 5 both. The cell ID is present on interior pixels for click
 selection. Use `trial: true, classical_trial: true` for the other
 outlines from an InstanSeg trial.
 Use the current revision and trial choice to invalidate the screen's
-tile cache. A `threshold` object selects one marker for colouring.
+tile cache. In Outlines by, send `threshold` alone for either marker or
+both threshold objects for Both. Use white for flag 5 in Both.
 
 **Check the cells.** The step's `facts` has `patches` (up to three per sample),
 `manual_patches` (up to three) and `bleed_through`. A patch is
 `{field, x, y, width, height}`, in full-resolution pixels. Patch positions
-are reproducible within the same set of fields. A
+stay selected until New Patches or a new full run. Call
+`refresh_image_check_patches` to choose new check sheet patches.
+The action keeps the hand-count patches, marks and scores. It returns
+an error if the current fields offer no alternative patch. A
 bleed-through row gives two zero-based Channels `channels`, their
-`correlation`, coefficients `by_sample`, affected `fields` and a
+`markers` names, `correlation`, coefficients `by_sample`, affected `fields` and a
 `note`. This warning is carried into the later results.
 `used_single_stained: true` means there were single-stained
 controls, and the no-control heuristic was skipped. The correction
@@ -2141,16 +2157,36 @@ the saved cells and invalidates Positive cells and later results.
 effective excluded count.
 
 `corrections` is a list of objects tagged with `kind`. Coordinates are
-`[x,y]` image pixels. Use `remove {cell}` or `exclude_region {outline}`.
-The daemon keeps timestamped removals by field in `facts.corrections`
-and polygons in `facts.excluded_regions`. The phase 1 field exclusion
-call leaves out a whole field. A correction invalidates a previous
-confirmation and later results. If cell fixes exist, Find Again requires
-`replace_fixes: true`. Its successful result moves the old fixes to
-`facts.dropped_fixes` and keeps regions and field exclusions.
+`[x,y]` full-resolution image pixels. Send the edits in order.
+
+| Edit kind | Fields | Effect |
+|---|---|---|
+| `remove` | `cell` | Marks the selected cell as excluded and keeps its outline |
+| `merge` | `cells: [first, second]` | Combines the two cells and their nuclear masks using the first ID |
+| `split` | `cell`, `line: [[x0,y0],[x1,y1]]` | Splits the selected cell and its nuclear mask along a straight cut that crosses the whole outline |
+| `draw` | `outline`, optional `nucleus` | Adds a cell from the outline polygon and measures a nuclear compartment if a separate inner polygon is supplied |
+| `exclude_region` | `outline` | Leaves out cells whose centres fall inside the polygon |
+
+A drawn cell must use unoccupied pixels. Split and Draw allocate new
+IDs. Each save recomputes the field measurements and invalidates the
+previous check confirmation and later results. Refresh the outlines
+and use the returned revision. The daemon keeps fixes by field in
+`facts.corrections` with `kind`, the submitted geometry or cell IDs,
+`at_ms`, `revision`, and `result_cells` containing the new or
+retained IDs. The phase 1 field exclusion call leaves out a whole field.
+Region polygons live in `facts.excluded_regions`.
+
+`undo_image_cell_fix` reverses the most recent active cell fix across
+the project and recomputes the field. Region and field exclusions stay
+in place. The undone entry goes into `facts.undone_fixes` with its
+`field`, the original `fix`, and undo `at_ms` and `revision`.
+Find Again requires `replace_fixes: true` when there are active fixes.
+Its successful result moves them to `facts.dropped_fixes` and keeps
+regions and field exclusions.
 
 Hand counts are `{patch, marks}` using the returned `manual_patches`
-and full-resolution nucleus centres. The score matches each click
+and full-resolution nucleus centres. Hide outlines until the final mark
+is placed. The score matches each click
 inside a found nucleus at most once and records `hand_marked`, `found`,
 `matched`, `missed`, `extra`, `merged`, `recall`, and `precision`
 under `facts.hand_score`, with counts by patch in `patches`. Either
@@ -2184,6 +2220,8 @@ sampled `scatter` in the same log units, `double_shares`, `cells_table`
 (`cells.csv`), and `fields_table` (`fields.csv`). Both CSVs are in the
 run's folder under `results/tables/`. The per-cell CSV preserves the
 measured channels and the exclusion reason.
+Each `bleed_through` row lists its affected result IDs in `measures`.
+Show the named pair beside the relevant marker or double-positive result.
 
 **Compare groups and report.** The sample group comes from Your samples.
 `comparison.test` is `automatic` (Welch for two groups, one-way ANOVA
@@ -2208,6 +2246,7 @@ effect sizes and confidence intervals when applicable, raw and Holm
 p-values, plus a sentence for each result. The output folder under
 `results/tables/` holds `samples.csv`, `comparisons.csv` and one
 `prism/<measure>.csv` per measure.
+Each test result carries `bleed_through` rows for its own `measure`.
 
 `report_image_cells` writes a Quarto report, a methods file under
 `results/`, and full-size PNG, TIFF and PDF paper figures under
@@ -2218,7 +2257,7 @@ Otherwise it comes from the available field values. The method and the
 measure are recorded. Explicit field IDs are recorded as chosen by eye.
 Panels come from full-resolution projections. The report step returns
 figure paths and records the methods path and panel settings under
-`facts`. Use `guided_read` to
+`facts`, along with named `bleed_through` pairs. Use `guided_read` to
 get `report_file`. A changed report is kept and a numbered report is
 written beside it.
 

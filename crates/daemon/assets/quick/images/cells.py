@@ -106,6 +106,12 @@ def import_version(name):
     return version(name)
 
 
+def probe_classical(_params):
+    import shapely
+    import skimage.segmentation
+    return shapely.__version__ == '2.2.0' and skimage.__version__ == '0.26.0'
+
+
 def predict(finder, params, arrays, spacing, diameter):
     method = params['settings']['finder']
     if finder is None:
@@ -261,11 +267,12 @@ def find_cells(params):
     return dict(result, diameter_um=diameter, runtime_version=version)
 
 
-def background(field, entries, cells, settings):
+def background(field, entries, cells, settings, removed):
     sy = max(1, math.ceil(field['height']/512))
     sx = max(1, math.ceil(field['width']/512))
     sample = slice(None, None, sy), slice(None, None, sx)
-    outside = cells[sample] == 0
+    labels = cells[sample]
+    outside = (labels == 0) | np.isin(labels, list(removed))
     tissue = tissue_mask([image_plane(field, entries, field['nuclei'],
                                       {'kind': 'finding'}, *sample)])
     values = {}
@@ -287,9 +294,9 @@ def background(field, entries, cells, settings):
     return values
 
 
-def publish_cells(folder, field, entries, masks, spacing, settings, regions):
+def publish_cells(folder, field, entries, masks, spacing, settings, regions, removed=()):
     nuclei, cells = masks
-    values = background(field, entries, cells, settings) if not field['display_only'] else {}
+    values = background(field, entries, cells, settings, removed) if not field['display_only'] else {}
     ball = settings['background']
     rolling = ball['kind'] == 'rolling_ball'
     if rolling:
@@ -383,10 +390,10 @@ def publish_cells(folder, field, entries, masks, spacing, settings, regions):
                 and mask[int(y)-rim[0].start, int(x)-rim[1].start] for rim, mask in regions)
             candidate = len(auto_high) >= 2 and all(auto_high)
             row['autofluorescent'] = int(candidate)
-            row['excluded'] = 'region' if in_region else ''
+            row['excluded'] = 'region' if in_region else 'removed' if i in removed else ''
             writer.writerow(row)
             count += 1
-            excluded += int(candidate and not in_region)
+            excluded += int(candidate and not row['excluded'])
     label_file(folder / 'nuclei.tif', nuclei)
     label_file(folder / 'cells.tif', cells)
     return dict(cells=count, autofluorescence=excluded, background={} if rolling else values)
@@ -411,37 +418,95 @@ def cell_rows(path, auto=False):
 
 
 def edit_cells(params):
-    source = Path(params['source'])
-    folder = Path(params['output'])
-    removed = {edit['cell'] for edit in params['corrections'] if edit['kind'] == 'remove'}
-    regions = [polygon_mask(edit['outline'], params['shape'])
-               for edit in params['corrections'] if edit['kind'] == 'exclude_region']
-    edited = set()
-    candidates = 0
-    for filename in ('nuclei.tif', 'cells.tif'):
-        os.link(source / filename, folder / filename)
-    with (source/'cells.csv').open(newline='') as before, (folder/'cells.csv').open('w', newline='') as after:
-        source_rows = csv.DictReader(before)
-        target = csv.DictWriter(after, source_rows.fieldnames)
-        target.writeheader()
-        count = 0
-        for row in source_rows:
-            cell = int(row['cell'])
-            if cell in removed and not row['excluded']:
-                edited.add(cell)
-                row['excluded'] = 'removed'
-            y, x = float(row['y']), float(row['x'])
-            for (ry, rx), mask in regions:
-                if (ry.start <= y < ry.stop and rx.start <= x < rx.stop
-                        and mask[int(y)-ry.start, int(x)-rx.start]):
-                    row['excluded'] = 'region'
-                    break
-            candidates += int(row.get('autofluorescent') == '1' and not row['excluded'])
-            target.writerow(row)
-            count += 1
-    if removed != edited:
-        raise ValueError("A removed cell is unavailable or was already left out.")
-    return dict(cells=count, autofluorescence=candidates)
+    source, folder = Path(params['source']), Path(params['output'])
+    field = params['field']
+    shape = field['height'], field['width']
+    spacing = np.asarray(field['spacing'][::-1])
+    removed, effects = set(), []
+    with ExitStack() as stack:
+        masks = start_masks(folder, shape, stack)
+        for mask, filename in zip(masks, ('nuclei.tif', 'cells.tif')):
+            original = cell_labels(source / filename, stack)
+            for y, y2, x, x2 in cell_windows(*shape, 256):
+                mask[y:y2, x:x2] = original[y:y2, x:x2]
+        nuclei, cells = masks
+        bounds = {i: region for i, region in enumerate(ndimage.find_objects(cells), 1)
+                  if region is not None}
+        next_id = max(bounds, default=0) + 1
+        for edit in params['corrections']:
+            kind = edit['kind']
+            targets = edit.get('cells', [edit['cell']] if 'cell' in edit else [])
+            if any(cell not in bounds or cell in removed for cell in targets):
+                raise ValueError("A selected cell is unavailable or was already removed.")
+            if kind == 'remove':
+                removed.add(edit['cell'])
+                effects.append([])
+            elif kind == 'merge':
+                first, second = edit['cells']
+                first_box, second_box = bounds[first], bounds.pop(second)
+                for image in masks:
+                    view = image[second_box]
+                    view[view == second] = first
+                bounds[first] = tuple(slice(min(a.start, b.start), max(a.stop, b.stop))
+                                      for a, b in zip(first_box, second_box))
+                effects.append([first])
+            else:
+                if next_id >= 1 << 28:
+                    raise ValueError("This field has reached its cell identifier limit.")
+                if kind == 'split':
+                    cell = edit['cell']
+                    roi = bounds[cell]
+                    split_cell(masks, roi, cell, next_id, edit['line'])
+                    effects.append([cell, next_id])
+                elif kind == 'draw':
+                    roi = draw_cell(nuclei, cells, edit, next_id)
+                    effects.append([next_id])
+                else:
+                    raise ValueError("Unknown cell fix.")
+                bounds[next_id] = roi
+                next_id += 1
+        entries = get_entries(field['planes'], stack)
+        measured = publish_cells(folder, field, entries, masks, spacing, params['settings'],
+                                 params['regions'], removed)
+        return dict(measured, fix_results=effects)
+
+
+def split_cell(masks, roi, cell, new_id, line):
+    (x0, y0), (x1, y1) = line
+    dx, dy = x1-x0, y1-y0
+    y, x = np.ogrid[roi[0].start:roi[0].stop, roi[1].start:roi[1].stop]
+    cross = dx*(y-y0) - dy*(x-x0)
+    next_side = cross > 0
+    owned = masks[1][roi] == cell
+    along = (dx*(x-x0) + dy*(y-y0)) / (dx*dx+dy*dy)
+    cut = along[owned & (np.abs(cross) <= max(abs(dx), abs(dy))/2)]
+    if (not cut.size or cut.min() < 0 or cut.max() > 1 or
+            not np.any(owned & next_side) or not np.any(owned & ~next_side)):
+        raise ValueError("Draw the split line all the way across the selected cell.")
+    for image in masks:
+        view = image[roi]
+        view[(view == cell) & next_side] = new_id
+
+
+def draw_cell(nuclei, cells, edit, cell):
+    from shapely.geometry import Polygon
+    outline = Polygon(edit['outline'])
+    if not outline.is_valid or outline.area <= 0:
+        raise ValueError("Draw one closed cell outline without crossings.")
+    roi, region = polygon_mask(edit['outline'], cells.shape)
+    current = cells[roi]
+    if np.any(current[region]):
+        raise ValueError("The drawn outline overlaps an existing cell.")
+    current[region] = cell
+    if edit.get('nucleus') is not None:
+        nucleus = Polygon(edit['nucleus'])
+        if not nucleus.is_valid or nucleus.area <= 0 or not outline.covers(nucleus):
+            raise ValueError("Draw the nucleus wholly inside the cell outline.")
+        bounds, mask = polygon_mask(edit['nucleus'], cells.shape)
+        if np.any(cells[bounds][mask] != cell):
+            raise ValueError("Draw the nucleus wholly inside the cell outline.")
+        nuclei[bounds][mask] = cell
+    return roi
 
 
 def outlines(params):
