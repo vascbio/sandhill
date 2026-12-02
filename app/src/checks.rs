@@ -51,7 +51,8 @@
 //!   the order they opened);
 //! - `shot NAME`: save a picture of each of the app's windows as
 //!   `<folder>/NAME-<n>.png`, as the window server composites it;
-//! - `wait MS`: wait before the next command;
+//! - `wait MS`: wait before the next command; `theme light|dark`: the
+//!   windows in Light or Dark at once (not saved);
 //! - `pick PATH|PATH…`: the next file or folder chooser answers with
 //!   these paths instead of showing the Mac's open panel;
 //! - `latency`: log the daemon-to-screen times measured so far;
@@ -59,6 +60,7 @@
 //!   reports are at least 1650 × 962); `frames`: log each visible window's
 //!   title, frame and content size in points, as AppKit has them;
 //! - `place-main W H`: put the visible check windows on the U28H75x;
+//!   `fullscreen`: the project window in or out of full screen;
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
@@ -343,6 +345,12 @@ async fn run(dir: &std::path::Path, line: &str) {
             let ms: u64 = arg.parse().unwrap_or(1000);
             timer(Duration::from_millis(ms)).await;
         }
+        // Light or Dark at once, not saved: each state pictured in both.
+        "theme" => set_color_scheme(match arg.as_str() {
+            "dark" => Appearance::Dark,
+            "light" => Appearance::Light,
+            _ => Appearance::System,
+        }),
         // A Start page has no link of its own: the folder opens in its place.
         "folder" if crate::shell::is_start(&wb()) => crate::shell::open_project(&wb().host, &arg),
         "folder" => wb().open_project(arg.clone()),
@@ -588,6 +596,20 @@ async fn run(dir: &std::path::Path, line: &str) {
                 }
             }
         }
+        "fullscreen" => {
+            let toggled = run_on_main_thread(full_screen).await;
+            match toggled {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    log(dir, &err);
+                    return;
+                }
+                Err(err) => {
+                    log(dir, &format!("{err:?}"));
+                    return;
+                }
+            }
+        }
         "size" => {
             let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
             let (w, h) = (wh.next().unwrap_or(1680.0), wh.next().unwrap_or(1000.0));
@@ -757,6 +779,25 @@ fn place_on_main(width: f64, height: f64) -> Result<(), String> {
     {
         win.setFrame_display(frame, true);
     }
+    Ok(())
+}
+
+/// The project window in or out of macOS full screen (View → Enter Full
+/// Screen), for the full-screen pictures: a window in full screen leaves
+/// it; otherwise the main window enters it.
+fn full_screen() -> Result<(), String> {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{NSApplication, NSWindowStyleMask};
+    let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    let window = app
+        .windows()
+        .iter()
+        .find(|w| w.isVisible() && w.styleMask().contains(NSWindowStyleMask::FullScreen))
+        .or_else(|| app.mainWindow())
+        .or_else(|| app.windows().iter().find(|w| w.isVisible()))
+        .ok_or("No window is shown")?;
+    window.toggleFullScreen(None);
     Ok(())
 }
 

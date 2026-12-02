@@ -774,7 +774,8 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 ///   `images-find-again-ask on|off`; Check the cells'
 ///   `images-check-detail bleed|fixes|none`, `images-fix-remove FIELD
 ///   CELL`, `images-undo-fix`, `images-new-patches`, `images-hand on|off`
-///   (Count a Few by Hand), `images-hand-mark X Y`, `images-hand-next`,
+///   (Count a Few by Hand), `images-hand-mark X Y` (inside the
+///   patch, in its pixels), `images-hand-next`,
 ///   `images-confirm-cells` (Continue); Positive cells' `images-lines`,
 ///   `images-line CHANNEL VALUE` (typed), `images-show-line N`,
 ///   `images-names-hidden on|off`, `images-save-lines`,
@@ -1088,7 +1089,19 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         "images-hand-mark" => {
             let x = first.parse::<f64>().map_err(|_| "images-hand-mark X Y")?;
             let y = rest.parse::<f64>().map_err(|_| "images-hand-mark X Y")?;
-            wb.images_hand_mark(x, y, 6.0);
+            // X and Y inside the patch shown, in its pixels, as a click.
+            let now = g.with_untracked(|g| g.cells.hand.as_ref().map(|h| h.patch));
+            let patch = wb
+                .guided_analysis()
+                .zip(now)
+                .and_then(|(a, i)| {
+                    crate::quick::guided::images::facts::check(&a)
+                        .manual_patches
+                        .get(i)
+                        .cloned()
+                })
+                .ok_or("Count a Few by Hand isn't open")?;
+            wb.images_hand_mark(f64::from(patch.x) + x, f64::from(patch.y) + y, 6.0);
         }
         "images-hand-next" => wb.images_hand_next(),
         "images-confirm-cells" => wb.images_confirm_cells(),
