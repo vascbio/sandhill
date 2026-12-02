@@ -892,7 +892,9 @@ async fn channel_files_join_past_an_imagexpress_id_and_by_the_persons_endings() 
     fs::create_dir(&express).unwrap();
     fs::create_dir(&named).unwrap();
     // BBBC006's names: <plate>_<well>_s<site>_w<channel><GUID>.tif, a new
-    // GUID for every file; and a lab's own "-DAPI" and "-Actin".
+    // GUID for every file; and a lab's own "-DAPI" and "-Actin". BBBC006
+    // keeps each focus level in its own archive, so the same names come
+    // in two folders, z_15 and z_16, side by side.
     let write = r#"
 import sys, uuid
 from pathlib import Path
@@ -900,12 +902,13 @@ import numpy as np
 import tifffile
 express, named = Path(sys.argv[1]), Path(sys.argv[2])
 rng = np.random.default_rng(6)
-for well in ['a01', 'a02']:
-    for site in [1, 2]:
-        for channel in [1, 2]:
-            pixels = rng.integers(100, 3000, size=(26, 34), dtype=np.uint16)
-            name = f'mcf-z-stacks-03212011_{well}_s{site}_w{channel}{uuid.uuid4()}.tif'
-            tifffile.imwrite(express / name, pixels)
+names = {(well, site, channel): f'mcf-z-stacks-03212011_{well}_s{site}_w{channel}{uuid.uuid4()}.tif'
+         for well in ['a01', 'a02'] for site in [1, 2] for channel in [1, 2]}
+for z in ['z_15', 'z_16']:
+    (express / z).mkdir()
+    for name in names.values():
+        pixels = rng.integers(100, 3000, size=(26, 34), dtype=np.uint16)
+        tifffile.imwrite(express / z / name, pixels)
 for field in ['fieldA', 'fieldB']:
     for stain in ['DAPI', 'Actin']:
         tifffile.imwrite(named / f'{field}-{stain}.tif',
@@ -927,19 +930,19 @@ for field in ['fieldA', 'fieldB']:
     let (_, analysis) =
         create_and_read(&client, &root, "ImageXpress analysis", &express, None).await;
     let imaging = analysis.imaging.unwrap();
-    assert_eq!(imaging.fields.len(), 4, "{:?}", imaging.aside);
+    // Two focus levels of 2 wells × 2 sites: the same names in two folders
+    // never join across them.
+    assert_eq!(imaging.fields.len(), 8, "{:?}", imaging.aside);
     for field in &imaging.fields {
         assert_eq!(field.channels.len(), 2);
-        assert_eq!(
-            field
-                .planes
-                .iter()
-                .map(|p| p.file.as_str())
-                .collect::<std::collections::HashSet<_>>()
-                .len(),
-            2,
-            "one file per channel"
-        );
+        let files: std::collections::HashSet<&str> =
+            field.planes.iter().map(|p| p.file.as_str()).collect();
+        assert_eq!(files.len(), 2, "one file per channel");
+        let folders: std::collections::HashSet<&str> = files
+            .iter()
+            .map(|f| f.rsplit_once('/').map_or("", |(dir, _)| dir))
+            .collect();
+        assert_eq!(folders.len(), 1, "one focus level's folder: {files:?}");
         assert!(field.sample.starts_with("mcf-z-stacks-03212011_a0"));
         assert_eq!(
             field
