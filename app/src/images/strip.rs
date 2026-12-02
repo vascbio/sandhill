@@ -76,11 +76,17 @@ pub struct Strip {
 
 impl Strip {
     pub fn from_imaging(imaging: &GuidedImaging) -> Strip {
+        Strip::corrected(imaging, &[])
+    }
+
+    /// As [`Strip::from_imaging`], without the checks a correction has
+    /// dealt with: uneven light once every field is flat-field corrected.
+    pub fn corrected(imaging: &GuidedImaging, done: &[&str]) -> Strip {
         let flagged: Vec<&str> = imaging
             .quality
             .iter()
             .flat_map(|q| &q.checks)
-            .filter(|c| flags(c))
+            .filter(|c| flags(c) && !done.contains(&c.id.as_str()))
             .flat_map(|c| {
                 c.fields
                     .iter()
@@ -405,6 +411,9 @@ pub(crate) mod tests {
         assert_eq!(shown.len(), 4);
         assert_eq!(shown[1], ("P01_T".to_string(), vec![3, 4, 5]));
         assert!(strip.field("P02_T-1").unwrap().flagged);
+        // A warning a correction dealt with flags nothing.
+        let corrected = Strip::corrected(&imaging(), &["saturation"]);
+        assert!(!corrected.field("P02_T-1").unwrap().flagged);
         assert!(strip.field("P01_N-2").unwrap().left_out);
         assert_eq!(
             strip.field("P01_T-1").unwrap().group.as_deref(),

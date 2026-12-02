@@ -347,9 +347,10 @@ impl Doc {
         Opened::layer(self.slice.get())
     }
 
-    /// Takes the analysis record: the strip follows it.
-    fn set_record(&self, imaging: Option<GuidedImaging>) {
-        let strip = imaging.as_ref().map(|i| Rc::new(Strip::from_imaging(i)));
+    /// Takes the analysis record: the strip follows it, without the
+    /// warnings a correction has dealt with ([`corrected_checks`]).
+    fn set_record(&self, imaging: Option<GuidedImaging>, done: &[&str]) {
+        let strip = imaging.as_ref().map(|i| Rc::new(Strip::corrected(i, done)));
         batch(|| {
             self.record.set(imaging.map(Rc::new));
             self.strip.set(strip);
@@ -754,8 +755,11 @@ pub fn open_field(wb: &Workbench, project: String, field: String) {
                 project: project.clone(),
             })
             .await;
-        let imaging = match read {
-            Ok(analysis) => analysis.imaging.map(|b| *b),
+        let (imaging, done) = match read {
+            Ok(analysis) => (
+                analysis.imaging.as_deref().cloned(),
+                corrected_checks(&analysis),
+            ),
             Err(err) => {
                 wb2.notice
                     .problem(format!("The field couldn’t be opened: {err:#}"));
@@ -796,7 +800,7 @@ pub fn open_field(wb: &Workbench, project: String, field: String) {
             // Its tab comes in front of the Guide, as a press on it does.
             wb2.guide.selected.set(false);
             doc.project.set(Some(project.clone()));
-            doc.set_record(Some(imaging));
+            doc.set_record(Some(imaging), &done);
             go_field(&wb2, &doc, &field);
             return;
         }
@@ -806,7 +810,7 @@ pub fn open_field(wb: &Workbench, project: String, field: String) {
             wb2.images.doc.set(Some(doc.clone()));
         });
         doc.project.set(Some(project.clone()));
-        doc.set_record(Some(imaging));
+        doc.set_record(Some(imaging), &done);
         start(
             &wb2,
             &doc,
@@ -851,7 +855,7 @@ fn start(wb: &Workbench, doc: &Doc, source: Option<ImageSource>) {
                             project: project.clone(),
                         })
                         .await
-                    && let Some(imaging) = analysis.imaging
+                    && let Some(imaging) = analysis.imaging.as_deref()
                     && let Some(field) = imaging
                         .fields
                         .iter()
@@ -862,7 +866,7 @@ fn start(wb: &Workbench, doc: &Doc, source: Option<ImageSource>) {
                         field: field.id.clone(),
                     });
                     doc2.project.set(Some(project));
-                    doc2.set_record(Some(*imaging));
+                    doc2.set_record(Some(imaging.clone()), &corrected_checks(&analysis));
                 }
                 if found.is_none() {
                     files::read_folder(&wb2, &rel);
@@ -1004,6 +1008,19 @@ impl DocInner {
     }
 }
 
+/// Image quality's checks a correction has dealt with, so the strip flags
+/// none of their fields: uneven light once every field is flat-field
+/// corrected (Image quality counts them the same way).
+fn corrected_checks(analysis: &GuidedAnalysis) -> Vec<&'static str> {
+    let flat = crate::quick::guided::images::area_facts::calibration(analysis)
+        .is_some_and(|c| c.settings.flat_field);
+    if flat {
+        vec!["uneven_light"]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Reads the analysis record again for the strip.
 fn refresh_record(wb: &Workbench, doc: &Doc, project: String) {
     let Some(daemon) = wb.daemon() else {
@@ -1014,9 +1031,9 @@ fn refresh_record(wb: &Workbench, doc: &Doc, project: String) {
         if let Ok(analysis) = daemon
             .call::<GuidedAnalysis>(Call::GuidedRead { project })
             .await
-            && let Some(imaging) = analysis.imaging
+            && let Some(imaging) = analysis.imaging.as_deref()
         {
-            doc.set_record(Some(*imaging));
+            doc.set_record(Some(imaging.clone()), &corrected_checks(&analysis));
         }
     });
 }

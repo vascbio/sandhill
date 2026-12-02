@@ -193,7 +193,7 @@ fn analysis_doc(wb: &Workbench) -> Doc {
     wb.open_file.set(Some(rel.to_string()));
     let doc = Doc::new(wb, rel, &format!("{PROJECT}/{rel}"));
     doc.project.set(Some(PROJECT.into()));
-    doc.set_record(Some(record));
+    doc.set_record(Some(record), &[]);
     let source = ImageSource::Analysis {
         project: PROJECT.into(),
         field: "P01_T-3".into(),
