@@ -164,6 +164,17 @@ async fn imaging_review_and_missing_outside_reader() {
                 .iter()
                 .all(|p| !p.name.contains("torch"))
         );
+        let classical: ImagingCellToolsReview = client
+            .call(Call::PlanImageCellTools {
+                finder: CellFinder::Classical,
+            })
+            .await
+            .unwrap();
+        assert!(classical.models.is_empty());
+        let pins = &classical.imaging.tools.pinned_packages;
+        assert!(pins.iter().any(|p| p.name == "scikit-image"));
+        assert!(pins.iter().any(|p| p.name == "shapely"));
+        assert!(pins.iter().all(|p| !p.name.contains("torch")));
         for finder in [CellFinder::InstanSeg, CellFinder::Cellpose] {
             let add: ImagingCellToolsReview = client
                 .call(Call::PlanImageCellTools { finder })
@@ -751,6 +762,27 @@ async fn imaging_install_records_and_repairs_the_isolated_prefix() {
     let review: ImagingReview = client.call(Call::PlanImagingTools).await.unwrap();
     assert_eq!(review.tools.plan.state, ReadsToolsState::Ready);
     assert!(review.tools.installed.is_some() && python.is_file());
+    let classical = || Call::PlanImageCellTools {
+        finder: CellFinder::Classical,
+    };
+    let review: ImagingCellToolsReview = client.call(classical()).await.unwrap();
+    assert!(review.models.is_empty());
+    assert!(
+        review.imaging.tools.problems.is_empty(),
+        "{:?}",
+        review.imaging.tools.problems
+    );
+    let setup = client
+        .call(Call::RunImagingTools {
+            review: review.imaging.tools.review.unwrap(),
+        })
+        .await
+        .unwrap();
+    finished(&client, setup).await;
+    let review: ImagingCellToolsReview = client.call(classical()).await.unwrap();
+    assert_eq!(review.imaging.tools.plan.state, ReadsToolsState::Ready);
+    assert!(review.imaging.tools.installed.is_some());
+    assert!(!prefix.join("share/sandhill-models").exists());
     let check = || Call::PlanImageCellTools {
         finder: CellFinder::InstanSeg,
     };
@@ -806,6 +838,8 @@ async fn imaging_install_records_and_repairs_the_isolated_prefix() {
     let ready: ImagingCellToolsReview = client.call(check()).await.unwrap();
     assert!(model.is_file());
     assert_eq!(ready.imaging.tools.plan.state, ReadsToolsState::Ready);
+    let review: ImagingCellToolsReview = client.call(classical()).await.unwrap();
+    assert_eq!(review.imaging.tools.plan.state, ReadsToolsState::Ready);
     let readers: ImagingReview = client.call(Call::PlanImagingTools).await.unwrap();
     assert_eq!(readers.tools.plan.state, ReadsToolsState::Ready);
 }
@@ -1268,7 +1302,7 @@ for sample in range(7):
                 image[z,2,rr < 100] = 47 + 240*b + 3*i + z*10
         name = f'S{sample}_field{field+1:02}' if sample < 6 else 'Negative_field01'
         tifffile.imwrite(out / (name+'.ome.tif'), image, metadata={
-            'axes':'ZCYX','PhysicalSizeX':.5,'PhysicalSizeY':.5,'PhysicalSizeZ':1.,
+            'axes':'ZCYX','PhysicalSizeX':.72,'PhysicalSizeY':.72,'PhysicalSizeZ':1.,
             'Channel':{'Name':['DAPI','Green','Red']},
             'Plane':{'ExposureTime':[100 if sample < 3 else 200]*6,'ExposureTimeUnit':['ms']*6}})
 "#;
@@ -1311,7 +1345,7 @@ for sample in range(7):
         .unwrap();
     let markers = [
         ("DAPI", ImageChannelUse::Nuclei),
-        ("M1", ImageChannelUse::Marker),
+        ("PCNA", ImageChannelUse::Marker),
         ("M2", ImageChannelUse::Marker),
     ]
     .into_iter()
@@ -1330,6 +1364,12 @@ for sample in range(7):
         })
         .await
         .unwrap();
+    let channels = &read(&client, &project).await.steps[1].facts;
+    assert_eq!(
+        channels["suggested_compartments"][0],
+        serde_json::json!({"channel":1,"compartment":"nucleus","guess":true})
+    );
+    assert_eq!(channels["suggested_compartments"][1]["guess"], false);
     let img: GuidedImaging = client
         .call(Call::SetImageCellMarkers {
             project: project.clone(),
@@ -1435,10 +1475,35 @@ for sample in range(7):
         read(&client, &project).await.steps[4].facts,
         trial.steps[4].facts
     );
+    assert_eq!(trial.steps[4].facts["can_try_other_fields"], true);
     finished(
         &client,
         client
-            .call(find(call(&trial), settings.clone(), false, false))
+            .call(Call::TryOtherImageFields {
+                project: project.clone(),
+                revision: call(&trial),
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let other = read(&client, &project).await;
+    let previous = trial.steps[4].facts["trial"]["fields"].as_array().unwrap();
+    let next = other.steps[4].facts["trial"]["fields"].as_array().unwrap();
+    assert_eq!(next.len(), 3);
+    assert!(
+        next.iter()
+            .all(|n| !previous.iter().any(|p| n["field"] == p["field"]))
+    );
+    assert_eq!(
+        other.steps[4].facts["trial"]["settings"],
+        trial.steps[4].facts["trial"]["settings"]
+    );
+    finished(
+        &client,
+        client
+            .call(find(call(&other), settings.clone(), false, false))
             .await
             .unwrap(),
     )
@@ -1502,24 +1567,187 @@ for sample in range(7):
             .iter()
             .any(|b| u32::from_le_bytes(*b) & 8 > 0)
     );
-    let edits = vec![
-        CellCorrection::Remove {
-            cell: at(24, 26) >> 4,
-        },
-        CellCorrection::ExcludeRegion {
-            outline: vec![[15., 62.], [32., 62.], [32., 80.], [15., 80.]],
-        },
-    ];
-    let edit = |rev| Call::EditImageCells {
+    let refreshed: GuidedImaging = client
+        .call(Call::RefreshImageCheckPatches {
+            project: project.clone(),
+            revision: call(&found),
+        })
+        .await
+        .unwrap();
+    let new_patches = read(&client, &project).await;
+    assert_ne!(
+        new_patches.steps[5].facts["patches"],
+        found.steps[5].facts["patches"]
+    );
+    assert_eq!(
+        new_patches.steps[5].facts["manual_patches"],
+        found.steps[5].facts["manual_patches"]
+    );
+    assert_eq!(new_patches.steps[4].facts, found.steps[4].facts);
+    let edit = |rev, corrections| Call::EditImageCells {
         project: project.clone(),
         revision: rev,
         field: field.clone(),
-        corrections: edits.clone(),
+        corrections,
     };
-    let fixed: GuidedImaging = client.call(edit(call(&found))).await.unwrap();
+    let rows = |analysis: &GuidedAnalysis| {
+        let entry = analysis.steps[4].facts["full"]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["field"] == field)
+            .unwrap();
+        let csv = fs::read_to_string(
+            Path::new(&project)
+                .join(entry["folder"].as_str().unwrap())
+                .join("cells.csv"),
+        )
+        .unwrap();
+        let mut lines = csv.lines();
+        let keys: Vec<_> = lines.next().unwrap().split(',').collect();
+        lines
+            .map(|line| {
+                let values: std::collections::BTreeMap<_, _> = keys
+                    .iter()
+                    .zip(line.split(','))
+                    .map(|(key, value)| (key.to_string(), value.to_string()))
+                    .collect();
+                (values["cell"].parse::<u32>().unwrap(), values)
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let before = rows(&found);
+    let [left, right, split] = [at(52, 26) >> 4, at(80, 26) >> 4, at(108, 26) >> 4];
+    let merged: GuidedImaging = client
+        .call(edit(
+            refreshed.revision,
+            vec![CellCorrection::Merge {
+                cells: [left, right],
+            }],
+        ))
+        .await
+        .unwrap();
+    let merged_state = read(&client, &project).await;
+    let merged_rows = rows(&merged_state);
+    let area = |values: &std::collections::BTreeMap<String, String>| {
+        values["area_um2"].parse::<f64>().unwrap()
+    };
+    assert!(!merged_rows.contains_key(&right));
+    assert!(
+        (area(&merged_rows[&left]) - area(&before[&left]) - area(&before[&right])).abs() < 1e-6
+    );
+    assert_ne!(merged_rows[&left]["mean_1"], before[&left]["mean_1"]);
+    let invalid: Result<GuidedImaging, _> = client
+        .call(edit(
+            merged.revision,
+            vec![CellCorrection::Split {
+                cell: split,
+                line: [[108., 26.], [108., 29.]],
+            }],
+        ))
+        .await;
+    assert!(
+        invalid
+            .unwrap_err()
+            .to_string()
+            .contains("all the way across")
+    );
+    let divided: GuidedImaging = client
+        .call(edit(
+            merged.revision,
+            vec![CellCorrection::Split {
+                cell: split,
+                line: [[108., 12.], [108., 40.]],
+            }],
+        ))
+        .await
+        .unwrap();
+    let divided_state = read(&client, &project).await;
+    let ids = &divided_state.steps[5].facts["corrections"][&field][1]["result_cells"];
+    let split_new = ids[1].as_u64().unwrap() as u32;
+    let divided_rows = rows(&divided_state);
+    assert!(
+        (area(&divided_rows[&split]) + area(&divided_rows[&split_new]) - area(&before[&split]))
+            .abs()
+            < 1e-6
+    );
+    assert!(
+        divided_rows[&split_new]["nucleus_area_um2"]
+            .parse::<f64>()
+            .unwrap()
+            > 0.
+    );
+    let polygon = vec![[14., 93.], [22., 93.], [22., 101.], [14., 101.]];
+    let drawn: GuidedImaging = client
+        .call(edit(
+            divided.revision,
+            vec![
+                CellCorrection::Draw {
+                    outline: polygon.clone(),
+                    nucleus: Some(vec![[16., 95.], [20., 95.], [20., 99.], [16., 99.]]),
+                },
+                CellCorrection::ExcludeRegion {
+                    outline: vec![[15., 62.], [32., 62.], [32., 80.], [15., 80.]],
+                },
+            ],
+        ))
+        .await
+        .unwrap();
+    let drawn_state = read(&client, &project).await;
+    let drawn_id = drawn_state.steps[5].facts["corrections"][&field][2]["result_cells"][0]
+        .as_u64()
+        .unwrap() as u32;
+    let drawn_rows = rows(&drawn_state);
+    assert!(area(&drawn_rows[&drawn_id]) > 0.);
+    assert!(!drawn_rows[&drawn_id]["nucleus_area_um2"].is_empty());
+    let undone: GuidedImaging = client
+        .call(Call::UndoImageCellFix {
+            project: project.clone(),
+            revision: drawn.revision,
+        })
+        .await
+        .unwrap();
+    let undone_state = read(&client, &project).await;
+    assert_eq!(
+        undone_state.steps[5].facts["undone_fixes"][0]["fix"]["kind"],
+        "draw"
+    );
+    assert!(!rows(&undone_state).contains_key(&drawn_id));
+    assert_eq!(
+        rows(&undone_state)[&(at(24, 70) >> 4)]["excluded"],
+        "region"
+    );
+    assert_ne!(
+        drawn_state.steps[4].facts["full"]["fields"],
+        undone_state.steps[4].facts["full"]["fields"]
+    );
+    assert_eq!(
+        undone_state.steps[5].facts["patches"],
+        new_patches.steps[5].facts["patches"]
+    );
+    let fixed: GuidedImaging = client
+        .call(edit(
+            undone.revision,
+            vec![
+                CellCorrection::Draw {
+                    outline: polygon,
+                    nucleus: None,
+                },
+                CellCorrection::Remove {
+                    cell: at(24, 26) >> 4,
+                },
+            ],
+        ))
+        .await
+        .unwrap();
+    let fixed_state = read(&client, &project).await;
+    assert!(rows(&fixed_state)[&drawn_id]["nucleus_area_um2"].is_empty());
     assert!(
         client
-            .call::<GuidedImaging>(edit(call(&found)))
+            .call::<GuidedImaging>(Call::UndoImageCellFix {
+                project: project.clone(),
+                revision: drawn.revision,
+            })
             .await
             .is_err()
     );
@@ -1540,7 +1768,7 @@ for sample in range(7):
             .as_array()
             .unwrap()
             .len(),
-        1
+        4
     );
     assert_eq!(
         c.steps[5].facts["excluded_regions"][&field]
@@ -1583,14 +1811,27 @@ for sample in range(7):
             revision: checked.revision,
             groups_hidden: true,
             thresholds,
-            double_positive: Some(DoublePositive {
-                channels: [1, 2],
-                denominator: DoublePositiveDenominator::First,
-            }),
+            double_positive: Some(
+                serde_json::from_value(serde_json::json!({"channels":[1,2]})).unwrap(),
+            ),
         })
         .await
         .unwrap();
     let positive = read(&client, &project).await;
+    assert_eq!(
+        positive.steps[6].facts["double_positive"]["denominator"],
+        "first"
+    );
+    assert_eq!(
+        positive.steps[6].facts["bleed_through"][0]["markers"],
+        serde_json::json!(["PCNA", "M2"])
+    );
+    assert!(
+        positive.steps[6].facts["bleed_through"][0]["measures"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("double_positive"))
+    );
     assert!(positive.steps[6].facts["quadrants"][3].as_u64().unwrap() > 0);
     assert!(
         Path::new(&project)
@@ -1638,6 +1879,8 @@ for sample in range(7):
         .await;
         let compared = read(&client, &project).await;
         let tests = compared.steps[8].facts["tests"].as_array().unwrap();
+        assert!(tests.iter().any(|r| r["measure"] == "double_positive"
+            && r["bleed_through"][0]["markers"] == serde_json::json!(["PCNA", "M2"])));
         assert!(tests.iter().any(|r| r["test"] == "Welch's t-test"));
         assert!(
             tests
@@ -1687,6 +1930,8 @@ for sample in range(7):
     let report_path = Path::new(&project).join(after.report_file.as_ref().unwrap());
     let text = fs::read_to_string(&report_path).unwrap();
     assert!(text.contains("Pictures for the paper") && text.contains("threshold"));
+    assert!(text.contains("PCNA and M2 rose and fell together"));
+    assert!(text.contains("removed 1, merged 1, split 1, and drew 1"));
     assert!(after.steps[9].outputs.iter().any(|p| p.ends_with(".tiff")));
     fs::write(&report_path, "Kept by the researcher").unwrap();
     finished(&client, client.call(report(call(&after))).await.unwrap()).await;
@@ -1751,6 +1996,13 @@ for sample in range(7):
             .unwrap()
             .len(),
         1
+    );
+    assert_eq!(
+        fluorescent.steps[5].facts["dropped_fixes"][0]["fixes"][&field]
+            .as_array()
+            .unwrap()
+            .len(),
+        4
     );
 
     // When the locally pinned model is provided, exercise both device

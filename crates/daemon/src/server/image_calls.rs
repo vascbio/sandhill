@@ -38,7 +38,7 @@ impl Daemon {
             Call::PlanImagingTools | Call::PlanImageCellTools { .. } => {
                 let _gate = self.imaging_tools_gate.lock().await;
                 let tools = match call {
-                    Call::PlanImageCellTools { finder } => Tools::for_finder(finder)?,
+                    Call::PlanImageCellTools { finder } => Tools::for_finder(finder),
                     _ => Tools::Readers,
                 };
                 let in_use = self
@@ -144,6 +144,18 @@ impl Daemon {
                 )
                 .await
             }
+            Call::TryOtherImageFields {
+                project,
+                revision,
+                allow_scheduler_node,
+            } => {
+                self.image_work(
+                    &project,
+                    Work::TryOtherFields(revision),
+                    allow_scheduler_node,
+                )
+                .await
+            }
             Call::ReadImageOutlines {
                 project,
                 field,
@@ -195,6 +207,26 @@ impl Daemon {
                         revision,
                         &field,
                         &corrections,
+                    )?)?)
+                })
+                .await
+            }
+            Call::UndoImageCellFix { project, revision } => {
+                let project = self.reads_project(&project, "undo a cell fix").await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::undo(
+                        &record, &project, revision,
+                    )?)?)
+                })
+                .await
+            }
+            Call::RefreshImageCheckPatches { project, revision } => {
+                let project = self
+                    .reads_project(&project, "choose new cell check patches")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::refresh_patches(
+                        &project, revision,
                     )?)?)
                 })
                 .await

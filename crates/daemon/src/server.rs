@@ -563,8 +563,11 @@ impl Daemon {
             | Call::ImageToolsProgress
             | Call::SetImageCellMarkers { .. }
             | Call::FindImageCells { .. }
+            | Call::TryOtherImageFields { .. }
             | Call::ReadImageOutlines { .. }
             | Call::EditImageCells { .. }
+            | Call::UndoImageCellFix { .. }
+            | Call::RefreshImageCheckPatches { .. }
             | Call::ImageCellProgress { .. }
             | Call::PlanImageComparison { .. }
             | Call::ConfirmImageCells { .. }

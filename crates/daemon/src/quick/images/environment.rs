@@ -16,11 +16,14 @@ use sandhill_proto::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::quick::reads::tools::{self, IMAGING, IMAGING_CELLS, IMAGING_POSE, Spec};
+use crate::quick::reads::tools::{
+    self, IMAGING, IMAGING_CELLS, IMAGING_CLASSICAL, IMAGING_POSE, Spec,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) enum Tools {
     Readers,
+    Classical,
     InstanSeg,
     Cellpose,
 }
@@ -71,11 +74,11 @@ static POSE: LazyLock<Lock> = LazyLock::new(|| {
 });
 
 impl Tools {
-    pub(crate) fn for_finder(finder: CellFinder) -> Result<Self> {
+    pub(crate) fn for_finder(finder: CellFinder) -> Self {
         match finder {
-            CellFinder::InstanSeg => Ok(Self::InstanSeg),
-            CellFinder::Cellpose => Ok(Self::Cellpose),
-            CellFinder::Classical => anyhow::bail!("The classical finder only needs the readers."),
+            CellFinder::InstanSeg => Self::InstanSeg,
+            CellFinder::Cellpose => Self::Cellpose,
+            CellFinder::Classical => Self::Classical,
         }
     }
 
@@ -84,7 +87,7 @@ impl Tools {
         if !IMAGING.prefix(&environment).is_dir() {
             return Ok(Self::Readers);
         }
-        Ok([Self::Cellpose, Self::InstanSeg]
+        Ok([Self::Cellpose, Self::InstanSeg, Self::Classical]
             .into_iter()
             .find(|tools| {
                 std::fs::read_to_string(tools.choice(&environment))
@@ -96,6 +99,7 @@ impl Tools {
     fn choice(self, environment: &Path) -> PathBuf {
         environment.join(match self {
             Self::Readers => ".sandhill-imaging-managed",
+            Self::Classical => ".classical-requested",
             Self::InstanSeg => ".instanseg-requested",
             Self::Cellpose => ".cellpose-requested",
         })
@@ -104,6 +108,7 @@ impl Tools {
     pub(super) fn spec(self) -> &'static Spec {
         match self {
             Self::Readers => &IMAGING,
+            Self::Classical => &IMAGING_CLASSICAL,
             Self::InstanSeg => &IMAGING_CELLS,
             Self::Cellpose => &IMAGING_POSE,
         }
@@ -113,7 +118,7 @@ impl Tools {
         static CELL_LOCKS: [&LazyLock<Lock>; 1] = [&CELLS];
         static POSE_LOCKS: [&LazyLock<Lock>; 2] = [&CELLS, &POSE];
         match self {
-            Self::Readers => &[],
+            Self::Readers | Self::Classical => &[],
             Self::InstanSeg => &CELL_LOCKS,
             Self::Cellpose => &POSE_LOCKS,
         }
@@ -126,6 +131,9 @@ impl Tools {
     pub(crate) fn review(self, record: &Path) -> Result<(ImagingCellToolsReview, Self)> {
         let active = Self::active()?;
         let selected = if (self == Self::InstanSeg && active == Self::Cellpose)
+            || (self == Self::Classical
+                && matches!(active, Self::InstanSeg | Self::Cellpose)
+                && self.spec().plan(&IMAGING.environment()?).state == ReadsToolsState::NeedsRepair)
             || (self == Self::Readers
                 && active != Self::Readers
                 && IMAGING.plan(&IMAGING.environment()?).state != ReadsToolsState::Ready)
@@ -160,7 +168,7 @@ impl Tools {
         if self != Self::Readers {
             let prerequisite = match self {
                 Self::Cellpose if active != Self::Cellpose => Some(&IMAGING_CELLS),
-                Self::InstanSeg if active == Self::Readers => Some(&IMAGING),
+                Self::InstanSeg | Self::Classical if active == Self::Readers => Some(&IMAGING),
                 _ => None,
             };
             if let Some(base) = prerequisite
@@ -170,11 +178,11 @@ impl Tools {
                 review.tools.problems.push(if self == Self::Cellpose {
                     "Make or repair the InstanSeg tools before adding Cellpose.".into()
                 } else {
-                    "Make or repair the microscope readers before adding InstanSeg.".into()
+                    "Make or repair the microscope readers before adding cell finding.".into()
                 });
             }
         }
-        if can_install && selected != Self::Readers {
+        if can_install && !model_list.is_empty() {
             review.tools.plan.steps.push(SetupStep {
                 what: "Install the pinned Python wheels and verify the model download".into(),
                 command: model_list
@@ -199,9 +207,14 @@ impl Tools {
                 }
             }
         }
-        if self != Self::Readers
-            && let Some((download_bytes, installed_bytes, seconds, estimated)) =
-                tools::imaging_measurements(self == Self::Cellpose)
+        let finder = match self {
+            Self::Readers => None,
+            Self::Classical => Some(CellFinder::Classical),
+            Self::InstanSeg => Some(CellFinder::InstanSeg),
+            Self::Cellpose => Some(CellFinder::Cellpose),
+        };
+        if let Some((download_bytes, installed_bytes, seconds, estimated)) =
+            finder.and_then(tools::imaging_measurements)
         {
             review.measurement = Some(sandhill_proto::ImagingMeasurement {
                 download_bytes,
@@ -246,6 +259,7 @@ impl Tools {
         let path = Self::progress_path(record);
         let layer = match self {
             Self::Readers => "readers",
+            Self::Classical => "classical",
             Self::InstanSeg => "instanseg",
             Self::Cellpose => "cellpose",
         };
@@ -278,7 +292,7 @@ impl Tools {
         let environment = spec.environment()?;
         let fresh_readers = self == Self::Readers && !spec.prefix(&environment).exists();
         ensure!(
-            self != Self::Readers || model_file.is_none(),
+            !self.locks().is_empty() || model_file.is_none(),
             "Use a cell-finder review to import a model."
         );
         if self != Self::Readers {
@@ -293,7 +307,7 @@ impl Tools {
         }
         spec.standalone_install(record, reviewed)?;
         if fresh_readers {
-            for tools in [Self::Cellpose, Self::InstanSeg] {
+            for tools in [Self::Cellpose, Self::InstanSeg, Self::Classical] {
                 let marker = tools.choice(&environment);
                 if marker.is_file() {
                     crate::files::write_atomic(&marker, b"off\n")?;

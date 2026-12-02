@@ -130,8 +130,24 @@ pub struct CellPatch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CellCorrection {
-    Remove { cell: u32 },
-    ExcludeRegion { outline: Vec<[f64; 2]> },
+    Remove {
+        cell: u32,
+    },
+    Merge {
+        cells: [u32; 2],
+    },
+    Split {
+        cell: u32,
+        line: [[f64; 2]; 2],
+    },
+    Draw {
+        outline: Vec<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nucleus: Option<Vec<[f64; 2]>>,
+    },
+    ExcludeRegion {
+        outline: Vec<[f64; 2]>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -1,5 +1,6 @@
 //! The cells and markers steps use immutable, revision-addressed results.
 
+mod corrections;
 mod statistics;
 
 use std::collections::{BTreeMap, HashSet};
@@ -19,6 +20,7 @@ use super::analysis::{
 use super::{Tools, Work, interpreter, run, temp_files};
 use crate::quick::guided::record_lock;
 
+pub(crate) use corrections::{edit, undo};
 pub(crate) use statistics::comparison_plan;
 pub(super) use statistics::{compare, report};
 
@@ -38,6 +40,8 @@ struct FoundField {
     autofluorescence: u32,
     background: BTreeMap<u32, f64>,
     diameter_um: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    original_folder: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -58,6 +62,8 @@ struct Finding {
     classical_trial: Option<CellRun>,
     #[serde(default)]
     trial_agreement: Option<Value>,
+    #[serde(default)]
+    can_try_other_fields: bool,
 }
 
 fn ready(analysis: &GuidedAnalysis, step: usize) -> bool {
@@ -80,6 +86,7 @@ pub(super) fn forget_trial(analysis: &mut GuidedAnalysis) {
         facts.remove("trial");
         facts.remove("classical_trial");
         facts.remove("trial_agreement");
+        facts.remove("can_try_other_fields");
     }
 }
 
@@ -134,7 +141,7 @@ pub(crate) fn set_markers(
     advance(project, analysis)
 }
 
-pub(super) fn suggested_compartments(markers: &[ImageMarker]) -> Vec<CellMarkerUse> {
+pub(super) fn suggested_compartments(markers: &[ImageMarker]) -> Vec<Value> {
     markers
         .iter()
         .enumerate()
@@ -148,16 +155,37 @@ pub(super) fn suggested_compartments(markers: &[ImageMarker]) -> Vec<CellMarkerU
                 .collect();
             let compartment = if matches!(
                 name.as_str(),
-                "ki67" | "mki67" | "phh3" | "histoneh3" | "laminb1"
-            ) {
+                "ki67"
+                    | "mki67"
+                    | "pcna"
+                    | "phh3"
+                    | "phosphohistoneh3"
+                    | "histoneh3"
+                    | "edu"
+                    | "brdu"
+                    | "p53"
+                    | "tp53"
+                    | "laminb1"
+                    | "foxp3"
+                    | "sox2"
+                    | "sox9"
+                    | "pax6"
+                    | "oct4"
+                    | "nanog"
+                    | "gata3"
+                    | "tbet"
+                    | "stat3"
+                    | "myod"
+                    | "nkx21"
+                    | "ttf1"
+            ) || name.starts_with("phosphohistoneh3")
+            {
                 CellCompartment::Nucleus
             } else {
                 CellCompartment::WholeCell
             };
-            CellMarkerUse {
-                channel: i as u32,
-                compartment,
-            }
+            json!({"channel":i,"compartment":compartment,
+                "guess":compartment == CellCompartment::Nucleus})
         })
         .collect()
 }
@@ -196,6 +224,20 @@ pub(super) fn can_run(analysis: &GuidedAnalysis, work: &Work) -> Result<()> {
                     "Enter a rolling-ball radius between 0.1 and 200 µm."
                 );
             }
+        }
+        Work::TryOtherFields(expected) => {
+            revision(analysis, *expected)?;
+            let trial = finding(analysis)?
+                .trial
+                .context("Try on a Few Fields first.")?;
+            ensure!(
+                can_try_other_fields(imaging(analysis), &trial.fields),
+                "There is no other field available for this trial."
+            );
+            can_run(
+                analysis,
+                &Work::Find(*expected, trial.settings, true, false),
+            )?;
         }
         Work::Compare(expected, comparison) => {
             revision(analysis, *expected)?;
@@ -327,9 +369,18 @@ fn seed(field: &str, salt: &str) -> u64 {
     u64::from_le_bytes(hash[..8].try_into().expect("sha256 prefix"))
 }
 
-fn select_trials(state: &GuidedImaging) -> Vec<&ImageField> {
+fn can_try_other_fields(state: &GuidedImaging, previous: &[FoundField]) -> bool {
+    sample_fields(state).any(|field| previous.iter().all(|used| used.field != field.id))
+}
+
+fn select_trials<'a>(state: &'a GuidedImaging, previous: &[FoundField]) -> Vec<&'a ImageField> {
     let mut fields: Vec<_> = sample_fields(state).collect();
-    fields.sort_by_key(|field| seed(&field.id, "trial"));
+    fields.sort_by_key(|field| {
+        (
+            previous.iter().any(|used| used.field == field.id),
+            seed(&field.id, "trial"),
+        )
+    });
     let mut seen = HashSet::new();
     fields
         .into_iter()
@@ -423,26 +474,31 @@ fn cell_device(settings: &FindCellSettings) -> &'static str {
     }
 }
 
-pub(super) fn find(
-    record: &Path,
-    project: &Path,
-    expected: u64,
-    settings: &FindCellSettings,
-    trial: bool,
-    replace_fixes: bool,
-) -> Result<()> {
+pub(super) fn find(record: &Path, project: &Path, work: &Work) -> Result<()> {
     let _worker = worker_lock(project)?;
+    let previous;
+    let retry;
+    let work = if let Work::TryOtherFields(expected) = work {
+        let analysis = read(project)?;
+        can_run(&analysis, work)?;
+        let last = finding(&analysis)?
+            .trial
+            .context("Try on a Few Fields first.")?;
+        retry = Work::Find(*expected, last.settings, true, false);
+        previous = last.fields;
+        &retry
+    } else {
+        previous = Vec::new();
+        work
+    };
+    let Work::Find(expected, settings, trial, _) = work else {
+        unreachable!()
+    };
     let device = cell_device(settings);
     let mut progress = json!({"state":"running","device":device,"finder":settings.finder,
         "revision":expected,"trial":trial,"elapsed_seconds":0,"fields":[]});
     save_progress(project, &progress)?;
-    let outcome = find_run(
-        record,
-        project,
-        settings,
-        &Work::Find(expected, settings.clone(), trial, replace_fixes),
-        &mut progress,
-    );
+    let outcome = find_run(record, project, settings, work, &previous, &mut progress);
     progress["state"] = json!(if outcome.is_ok() { "done" } else { "failed" });
     if outcome.is_ok()
         && progress["fields"]
@@ -472,6 +528,7 @@ fn find_run(
     project: &Path,
     settings: &FindCellSettings,
     work: &Work,
+    previous: &[FoundField],
     progress: &mut Value,
 ) -> Result<()> {
     let Work::Find(expected, _, trial, _) = work else {
@@ -487,6 +544,18 @@ fn find_run(
         .cloned()
         .unwrap_or_default();
     let local = if settings.finder == CellFinder::Classical {
+        let (python, lease) =
+            interpreter()?.context("Make sandhill-imaging before finding cells.")?;
+        if lease.is_some() {
+            let prefix = python
+                .parent()
+                .and_then(Path::parent)
+                .context("Couldn't find the imaging environment.")?;
+            ensure!(
+                super::probe_classical(prefix),
+                "Review the classical cell tools in sandhill-imaging. Use Check and Repair if they were already added."
+            );
+        }
         None
     } else {
         let (python, lease) =
@@ -495,7 +564,7 @@ fn find_run(
             .parent()
             .and_then(Path::parent)
             .context("Couldn't find the imaging environment.")?;
-        Some((Tools::for_finder(settings.finder)?.model(prefix)?, lease))
+        Some((Tools::for_finder(settings.finder).model(prefix)?, lease))
     };
     let model_path = local.as_ref().map(|((path, ..), _)| path);
     let model = local.as_ref().map(|((_, name, version, checksum), _)| {
@@ -503,7 +572,7 @@ fn find_run(
     });
     let version = super::environment::finder_version(settings.finder);
     let fields = if trial {
-        select_trials(state)
+        select_trials(state, previous)
     } else {
         let mut selected: Vec<_> = sample_fields(state)
             .chain(state.fields.iter().filter(|f| {
@@ -641,6 +710,7 @@ fn find_run(
     };
     let mut facts = finding(&analysis)?;
     if trial {
+        let more = can_try_other_fields(state, &result.fields);
         facts.trial = Some(result);
         let scipy = super::environment::finder_version(CellFinder::Classical);
         facts.classical_trial = (!classical.is_empty()).then(|| CellRun {
@@ -659,6 +729,7 @@ fn find_run(
             "reference":reference_count,"share":matched as f64/reference_count as f64,
             "suggest_classical":matched as f64/reference_count as f64 >= 0.95})
         });
+        facts.can_try_other_fields = more;
     } else {
         let mut data = check_data(record, project, &analysis, &result)?;
         let prior = cell_fixes(&analysis);
@@ -696,6 +767,7 @@ fn find_run(
         facts.trial = None;
         facts.classical_trial = None;
         facts.trial_agreement = None;
+        facts.can_try_other_fields = false;
     }
     analysis.steps[FIND].facts = serde_json::to_value(facts)?;
     let _guard = record_lock(project)?;
@@ -847,22 +919,11 @@ fn check_data(
         "fields":table_inputs(project, analysis, found)?,"channels":channels,
         "has_single_stained":state.fields.iter().any(|f| f.role == ImageRole::SingleStained && f.exclusion.is_none())}),
     )?;
+    name_bleed(state, &mut facts["bleed_through"]);
     let mut candidates: Vec<_> = sample_fields(state).collect();
     candidates.sort_by_key(|f| seed(&f.id, "check"));
     let eligible = |f: &&ImageField| found.fields.iter().any(|entry| entry.field == f.id);
-    let mut by_sample: BTreeMap<&str, Vec<&ImageField>> = BTreeMap::new();
-    for field in candidates.iter().copied().filter(eligible) {
-        by_sample.entry(&field.sample).or_default().push(field);
-    }
-    let mut patches = Vec::new();
-    for fields in by_sample.values() {
-        for i in 0..3 {
-            let sample = patch(state, fields[i % fields.len()], &format!("check-{i}"));
-            if !patches.contains(&sample) {
-                patches.push(sample);
-            }
-        }
-    }
+    let patches = sheet_patches(state, found, "check");
     let manual_patches: Vec<_> = candidates
         .iter()
         .copied()
@@ -883,6 +944,11 @@ fn check_data(
         .get("dropped_fixes")
         .cloned()
         .unwrap_or_else(|| json!([]));
+    facts["undone_fixes"] = analysis.steps[CHECK]
+        .facts
+        .get("undone_fixes")
+        .cloned()
+        .unwrap_or_else(|| json!([]));
     facts["blind_samples"] = json!(blind_codes(analysis));
     let left_out = if state.settings.exclude_autofluorescence {
         found
@@ -898,6 +964,45 @@ fn check_data(
     Ok(facts)
 }
 
+fn sheet_patches(state: &GuidedImaging, found: &CellRun, salt: &str) -> Vec<CellPatch> {
+    let fields: HashSet<_> = found.fields.iter().map(|row| row.field.as_str()).collect();
+    let mut by_sample: BTreeMap<&str, Vec<&ImageField>> = BTreeMap::new();
+    for field in sample_fields(state).filter(|field| fields.contains(field.id.as_str())) {
+        by_sample.entry(&field.sample).or_default().push(field);
+    }
+    let mut patches = Vec::new();
+    for fields in by_sample.values_mut() {
+        fields.sort_by_key(|field| seed(&field.id, salt));
+        for i in 0..3 {
+            let candidate = patch(state, fields[i % fields.len()], &format!("{salt}-{i}"));
+            if !patches.contains(&candidate) {
+                patches.push(candidate);
+            }
+        }
+    }
+    patches
+}
+
+pub(crate) fn refresh_patches(project: &Path, expected: u64) -> Result<GuidedImaging> {
+    let _worker = worker_lock(project)?;
+    let _guard = record_lock(project)?;
+    let mut analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let found = full_run(&analysis)?.full.context("Find the cells first.")?;
+    let state = imaging(&analysis);
+    let previous: Vec<CellPatch> =
+        serde_json::from_value(analysis.steps[CHECK].facts["patches"].clone())?;
+    for _ in 0..8 {
+        let patches = sheet_patches(state, &found, &uuid::Uuid::new_v4().to_string());
+        if patches.len() != previous.len() || patches.iter().any(|patch| !previous.contains(patch))
+        {
+            analysis.steps[CHECK].facts["patches"] = json!(patches);
+            return advance(project, analysis);
+        }
+    }
+    anyhow::bail!("There are no other patches large enough to show in these fields.")
+}
+
 pub(super) fn apply_auto_switch(
     record: &Path,
     project: &Path,
@@ -911,6 +1016,12 @@ pub(super) fn apply_auto_switch(
         step.facts["autofluorescence"] = fresh["autofluorescence"].clone();
         step.facts["bleed_through"] = fresh["bleed_through"].clone();
         if matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning) {
+            step.checks = bleed_checks(&step.facts["bleed_through"]);
+            step.status = if step.checks.is_empty() {
+                GuidedStatus::Done
+            } else {
+                GuidedStatus::Warning
+            };
             step.methods = Some(checked_methods(&step.facts));
         }
     }
@@ -1024,107 +1135,6 @@ pub(crate) fn outlines(
     Ok((output, width, height))
 }
 
-pub(crate) fn edit(
-    record: &Path,
-    project: &Path,
-    expected: u64,
-    field: &str,
-    corrections: &[CellCorrection],
-) -> Result<GuidedImaging> {
-    let _worker = worker_lock(project)?;
-    let mut analysis = read(project)?;
-    revision(&analysis, expected)?;
-    let mut facts = full_run(&analysis)?;
-    let found = facts.full.as_mut().context("Find the cells first.")?;
-    let index = found
-        .fields
-        .iter()
-        .position(|entry| entry.field == field)
-        .context("Unknown field with outlines.")?;
-    let state = imaging(&analysis);
-    let image = state
-        .fields
-        .iter()
-        .find(|row| row.id == field)
-        .context("Unknown image field.")?;
-    validate_corrections(image, corrections)?;
-    let mut fixes = cell_fixes(&analysis);
-    let mut regions = analysis.steps[CHECK].facts["excluded_regions"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    let source = checked_path(project, &found.fields[index].folder)?;
-    let output = bundle(project, "cells", "corrected-")?;
-    let mut result: Value = run(
-        record,
-        project,
-        &json!({"task":"edit_cells",
-        "shape":[image.height,image.width],"source":source,"output":output.path(),"corrections":corrections}),
-    )?;
-    result["field"] = json!(field);
-    result["folder"] = json!(relative(project, output.path())?);
-    result["diameter_um"] = json!(found.fields[index].diameter_um);
-    result["background"] = json!(found.fields[index].background);
-    found.fields[index] = serde_json::from_value(result)?;
-    let timestamp = crate::journal::now_ms();
-    for correction in corrections {
-        let (list, entry) = match correction {
-            CellCorrection::Remove { cell } => (
-                &mut fixes,
-                json!({"kind":"remove","cell":cell,"at_ms":timestamp}),
-            ),
-            CellCorrection::ExcludeRegion { outline } => {
-                (&mut regions, json!({"outline":outline,"at_ms":timestamp}))
-            }
-        };
-        list.entry(field)
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
-            .context("Invalid correction record.")?
-            .push(entry);
-    }
-    let mut check = check_data(record, project, &analysis, found)?;
-    check["corrections"] = json!(fixes);
-    check["excluded_regions"] = json!(regions);
-    analysis.steps[FIND].outputs = found
-        .fields
-        .iter()
-        .map(|row| format!("{}/cells.tif", row.folder))
-        .collect();
-    analysis.steps[FIND].facts = json!(facts);
-    analysis.steps[CHECK].facts = check;
-    invalidate(&mut analysis, CHECK);
-    let _guard = record_lock(project)?;
-    revision(&read(project)?, expected)?;
-    let updated = advance(project, analysis)?;
-    let _ = output.keep();
-    Ok(updated)
-}
-
-fn validate_corrections(field: &ImageField, corrections: &[CellCorrection]) -> Result<()> {
-    ensure!(
-        (1..=256).contains(&corrections.len()),
-        "Send between 1 and 256 cell corrections."
-    );
-    let in_field = |[x, y]: [f64; 2]| {
-        (0.0..f64::from(field.width)).contains(&x) && (0.0..f64::from(field.height)).contains(&y)
-    };
-    let polygon = |points: &[[f64; 2]]| {
-        (3..=4096).contains(&points.len()) && points.iter().copied().all(in_field)
-    };
-    for correction in corrections {
-        let valid = match correction {
-            CellCorrection::Remove { cell } => *cell > 0,
-            CellCorrection::ExcludeRegion { outline } => polygon(outline),
-        };
-        ensure!(
-            valid,
-            "The cell correction is outside the field or has invalid geometry."
-        );
-    }
-    Ok(())
-}
-
 pub(crate) fn confirm(
     record: &Path,
     project: &Path,
@@ -1179,14 +1189,7 @@ pub(crate) fn confirm(
     let step = &mut analysis.steps[CHECK];
     step.facts["hand_counts"] = json!(hand_counts);
     step.facts["hand_score"] = score.clone();
-    let bleed = step.facts["bleed_through"]
-        .as_array()
-        .context("No cell checks are available.")?;
-    step.checks = if bleed.is_empty() {
-        Vec::new()
-    } else {
-        vec![warning("Some marker pairs rose and fell together. Single-stained controls can tell whether this is bleed-through.".into())]
-    };
+    step.checks = bleed_checks(&step.facts["bleed_through"]);
     step.methods = Some(checked_methods(&step.facts));
     step.status = if step.checks.is_empty() {
         GuidedStatus::Done
@@ -1200,12 +1203,21 @@ pub(crate) fn confirm(
 }
 
 fn checked_methods(facts: &Value) -> String {
-    let edits = facts["corrections"]
+    let mut counts = BTreeMap::new();
+    for correction in facts["corrections"]
         .as_object()
         .into_iter()
         .flat_map(|f| f.values())
-        .map(|v| v.as_array().map_or(0, Vec::len))
-        .sum::<usize>();
+        .filter_map(Value::as_array)
+        .flatten()
+        .filter_map(|row| row["kind"].as_str())
+    {
+        *counts.entry(correction).or_insert(0) += 1;
+    }
+    let removed = counts.get("remove").copied().unwrap_or_default();
+    let merged = counts.get("merge").copied().unwrap_or_default();
+    let split = counts.get("split").copied().unwrap_or_default();
+    let drawn = counts.get("draw").copied().unwrap_or_default();
     let left_out = facts["autofluorescence"]["excluded_cells"]
         .as_u64()
         .unwrap_or_default();
@@ -1219,7 +1231,67 @@ fn checked_methods(facts: &Value) -> String {
         _ => String::new(),
     };
     format!(
-        "Outlines were reviewed on up to three sampled patches per sample. {edits} corrections were recorded. {left_out} cells were left out by the autofluorescence switch.{manual}"
+        "Outlines were reviewed on up to three sampled patches per sample. Cell fixes removed {removed}, merged {merged}, split {split}, and drew {drawn}. {left_out} cells were left out by the autofluorescence switch.{manual}"
+    )
+}
+
+fn bleed_checks(pairs: &Value) -> Vec<GuidedCheck> {
+    pairs.as_array().into_iter().flatten().map(|pair| {
+        let names = pair["markers"].as_array().into_iter().flatten()
+            .filter_map(Value::as_str).collect::<Vec<_>>();
+        let subject = if names.is_empty() { "Some marker pairs".into() } else { names.join(" and ") };
+        warning(format!("{subject} rose and fell together. Single-stained controls can tell whether this is bleed-through."))
+    }).collect()
+}
+
+fn name_bleed(state: &GuidedImaging, pairs: &mut Value) {
+    for row in pairs.as_array_mut().into_iter().flatten() {
+        row["markers"] = json!(
+            row["channels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_u64)
+                .filter_map(|id| state.channel_map.get(id as usize))
+                .map(|marker| &marker.marker)
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+fn measured_bleed(
+    pairs: &Value,
+    saved: &[CellThreshold],
+    double: Option<&DoublePositive>,
+) -> Value {
+    json!(
+        pairs
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|pair| {
+                let channels: Vec<_> = pair["channels"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(Value::as_u64)
+                    .map(|id| id as u32)
+                    .collect();
+                let mut measures = Vec::new();
+                for threshold in saved.iter().filter(|line| channels.contains(&line.channel)) {
+                    measures.push(format!("positive_{}", threshold.channel));
+                    measures.push(format!("brightness_{}", threshold.channel));
+                }
+                if double.is_some_and(|both| both.channels.iter().any(|id| channels.contains(id))) {
+                    measures.push("double_positive".into());
+                }
+                if measures.is_empty() {
+                    return None;
+                }
+                let mut row = pair.clone();
+                row["measures"] = json!(measures);
+                Some(row)
+            })
+            .collect::<Vec<_>>()
     )
 }
 
@@ -1350,19 +1422,12 @@ pub(crate) fn save_thresholds(
     summary["thresholds"] = json!(facts);
     summary["groups_hidden"] = json!(groups_hidden);
     summary["double_positive"] = json!(double_positive);
-    summary["bleed_through"] = analysis.steps[CHECK].facts["bleed_through"].clone();
-    if let Some(bleed) = summary["bleed_through"].as_array() {
-        for row in bleed {
-            if row["channels"].as_array().is_some_and(|channels| {
-                channels
-                    .iter()
-                    .any(|c| saved.iter().any(|t| *c == t.channel))
-            }) {
-                checks.push(warning("Some measured markers rose and fell together. Single-stained controls can tell whether this is bleed-through.".into()));
-                break;
-            }
-        }
-    }
+    summary["bleed_through"] = measured_bleed(
+        &analysis.steps[CHECK].facts["bleed_through"],
+        &saved,
+        double_positive.as_ref(),
+    );
+    checks.extend(bleed_checks(&summary["bleed_through"]));
     let tables =
         ["cells.csv", "fields.csv"].map(|name| relative(project, &output.path().join(name)));
     let [cells, fields] = tables;

@@ -1,0 +1,204 @@
+//! Replay field edits on the original labels and publish one immutable revision.
+
+use std::path::Path;
+
+use anyhow::{Context, Result, ensure};
+use sandhill_proto::{CellCorrection, GuidedAnalysis, GuidedImaging, ImageField};
+use serde_json::{Value, json};
+
+use super::{
+    CHECK, FIND, advance, bundle, cell_fixes, check_data, checked_path, field_job, full_run,
+    imaging, invalidate, read, record_lock, region_polygons, relative, revision, run, worker_lock,
+};
+
+pub(crate) fn edit(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    field: &str,
+    corrections: &[CellCorrection],
+) -> Result<GuidedImaging> {
+    let _worker = worker_lock(project)?;
+    let analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let image = image(&analysis, field)?;
+    validate(image, corrections)?;
+    let mut checked = analysis.steps[CHECK].facts.clone();
+    let before = checked["corrections"][field].as_array().map_or(0, Vec::len);
+    let timestamp = crate::journal::now_ms();
+    for correction in corrections {
+        if let CellCorrection::ExcludeRegion { outline } = correction {
+            entries(&mut checked["excluded_regions"], field)?
+                .push(json!({"outline":outline,"at_ms":timestamp}));
+        } else {
+            let mut entry = serde_json::to_value(correction)?;
+            entry["at_ms"] = json!(timestamp);
+            entry["revision"] = json!(expected + 1);
+            entries(&mut checked["corrections"], field)?.push(entry);
+        }
+    }
+    publish(record, project, analysis, checked, expected, field, before)
+}
+
+pub(crate) fn undo(record: &Path, project: &Path, expected: u64) -> Result<GuidedImaging> {
+    let _worker = worker_lock(project)?;
+    let analysis = read(project)?;
+    revision(&analysis, expected)?;
+    let fixes = cell_fixes(&analysis);
+    let (field, _) = fixes
+        .iter()
+        .filter_map(|(field, rows)| Some((field, rows.as_array()?.last()?)))
+        .max_by_key(|(field, fix)| (fix["revision"].as_u64(), fix["at_ms"].as_u64(), *field))
+        .context("There is no cell fix to undo.")?;
+    let mut checked = analysis.steps[CHECK].facts.clone();
+    let rows = entries(&mut checked["corrections"], field)?;
+    let fix = rows.pop().context("There is no cell fix to undo.")?;
+    if rows.is_empty() {
+        checked["corrections"]
+            .as_object_mut()
+            .context("Invalid cell fixes.")?
+            .remove(field);
+    }
+    if checked["undone_fixes"].is_null() {
+        checked["undone_fixes"] = json!([]);
+    }
+    checked["undone_fixes"].as_array_mut().context("Invalid undo history.")?.push(
+        json!({"field":field,"fix":fix,"at_ms":crate::journal::now_ms(),"revision":expected + 1}),
+    );
+    publish(
+        record,
+        project,
+        analysis,
+        checked,
+        expected,
+        field,
+        usize::MAX,
+    )
+}
+
+fn entries<'a>(map: &'a mut Value, field: &str) -> Result<&'a mut Vec<Value>> {
+    let row = map
+        .as_object_mut()
+        .context("Invalid cell edits.")?
+        .entry(field)
+        .or_insert_with(|| json!([]));
+    row.as_array_mut().context("Invalid field edits.")
+}
+
+fn image<'a>(analysis: &'a GuidedAnalysis, field: &str) -> Result<&'a ImageField> {
+    imaging(analysis)
+        .fields
+        .iter()
+        .find(|row| row.id == field)
+        .context("Unknown image field.")
+}
+
+fn publish(
+    record: &Path,
+    project: &Path,
+    mut analysis: GuidedAnalysis,
+    mut checked: Value,
+    expected: u64,
+    field: &str,
+    first_new: usize,
+) -> Result<GuidedImaging> {
+    let mut facts = full_run(&analysis)?;
+    let found = facts.full.as_mut().context("Find the cells first.")?;
+    let entry = found
+        .fields
+        .iter_mut()
+        .find(|row| row.field == field)
+        .context("Unknown field with outlines.")?;
+    let data = field_job(
+        project,
+        &analysis,
+        image(&analysis, field)?,
+        &found.settings,
+    )?;
+    let original = entry.original_folder.as_deref().unwrap_or(&entry.folder);
+    let source = checked_path(project, original)?;
+    let output = bundle(project, "cells", "corrected-")?;
+    let regions = checked["excluded_regions"]
+        .as_object()
+        .context("Invalid excluded regions.")?;
+    let changes = checked["corrections"][field]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    let mut result: Value = run(
+        record,
+        project,
+        &json!({
+            "task":"edit_cells", "field":data, "settings":found.settings,
+            "source":source, "output":output.path(), "corrections":changes,
+            "regions":region_polygons(regions, field),
+        }),
+    )?;
+    if let Some(changes) = checked["corrections"][field].as_array_mut() {
+        let effects = result["fix_results"]
+            .as_array()
+            .context("Missing cell edit results.")?;
+        ensure!(
+            changes.len() == effects.len(),
+            "The cell edit record is incomplete."
+        );
+        for (change, effect) in changes.iter_mut().zip(effects).skip(first_new) {
+            change["result_cells"] = effect.clone();
+        }
+    }
+    result["field"] = json!(field);
+    result["folder"] = json!(relative(project, output.path())?);
+    result["original_folder"] = json!(original);
+    result["diameter_um"] = json!(entry.diameter_um);
+    *entry = serde_json::from_value(result)?;
+    let fresh = check_data(record, project, &analysis, found)?;
+    checked["bleed_through"] = fresh["bleed_through"].clone();
+    checked["used_single_stained"] = fresh["used_single_stained"].clone();
+    checked["autofluorescence"] = fresh["autofluorescence"].clone();
+    // The old score described the previous labels. The marks remain
+    // available for review against the corrected outlines.
+    checked["hand_score"] = Value::Null;
+    analysis.steps[FIND].outputs = found
+        .fields
+        .iter()
+        .map(|row| format!("{}/cells.tif", row.folder))
+        .collect();
+    analysis.steps[FIND].facts = json!(facts);
+    analysis.steps[CHECK].facts = checked;
+    invalidate(&mut analysis, CHECK);
+    let _guard = record_lock(project)?;
+    revision(&read(project)?, expected)?;
+    let updated = advance(project, analysis)?;
+    let _ = output.keep();
+    Ok(updated)
+}
+
+fn validate(field: &ImageField, corrections: &[CellCorrection]) -> Result<()> {
+    ensure!(
+        (1..=256).contains(&corrections.len()),
+        "Send between 1 and 256 cell edits."
+    );
+    let in_field = |[x, y]: [f64; 2]| {
+        (0.0..f64::from(field.width)).contains(&x) && (0.0..f64::from(field.height)).contains(&y)
+    };
+    let polygon = |points: &[[f64; 2]]| {
+        (3..=4096).contains(&points.len()) && points.iter().copied().all(in_field)
+    };
+    for correction in corrections {
+        let valid = match correction {
+            CellCorrection::Remove { cell } => *cell > 0,
+            CellCorrection::Merge { cells: [a, b] } => *a > 0 && *b > 0 && a != b,
+            CellCorrection::Split { cell, line } => {
+                *cell > 0 && line[0] != line[1] && line.iter().copied().all(in_field)
+            }
+            CellCorrection::Draw { outline, nucleus } => {
+                polygon(outline) && nucleus.as_deref().is_none_or(polygon)
+            }
+            CellCorrection::ExcludeRegion { outline } => polygon(outline),
+        };
+        ensure!(
+            valid,
+            "The cell edit is outside the field or has invalid geometry."
+        );
+    }
+    Ok(())
+}

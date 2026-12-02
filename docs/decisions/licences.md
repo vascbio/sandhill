@@ -83,3 +83,8 @@ are in `look.md`.
   environment. Cellpose 4.2.1.1 with `cpsam_v2` has its own review
   and is only offered for non-commercial work (CC BY-NC training
   data). The pins, checksums and notices sit beside the reader pins.
+
+- Finder-specific imaging reviews (Juanjose, 2026-12-01, Q503 and Q505).
+  Classical shows the scikit-image and Shapely BSD-3-Clause pins and
+  their dependencies. Cellpose keeps its separate non-commercial
+  review in Find the cells.
