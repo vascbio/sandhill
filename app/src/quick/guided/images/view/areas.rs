@@ -1058,48 +1058,57 @@ fn sample_table(page: &Page, tb: &AreaTables) -> Option<View> {
     if tb.by_sample.is_empty() {
         return None;
     }
-    const SAMPLE: f32 = 120.0;
-    const NUM: f32 = 120.0;
+    // Each column is as wide as its longest text, as drawn, so the
+    // table fits beside the notes instead of being cut off.
+    let fit = |texts: &[&str], least: f32| {
+        let longest = texts.iter().map(|s| s.chars().count()).max().unwrap_or(0);
+        (longest as f32 * look::body() * 0.56 + 2.0 * look::GAP_8).max(least)
+    };
     let m = markers(page);
     let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
-    let mut header = table_row(true, false).child(super::cell(Some(SAMPLE), head("Sample".into())));
-    let mut width = SAMPLE;
+    let samples: Vec<&str> = tb.by_sample.iter().map(|(s, _)| s.as_str()).collect();
+    let sample = fit(&[&samples[..], &["Sample"]].concat(), 72.0);
+    let mut names = Vec::new();
     for c in &m {
-        header = header.child(super::number_cell(
-            NUM,
-            format!("{}+ area", label(page, c.channel)),
-        ));
-        width += NUM;
+        names.push(format!("{}+ area", label(page, c.channel)));
     }
     for c in m.iter().filter(|c| c.vessels) {
-        header = header.child(super::number_cell(NUM, "Vessels per mm²"));
-        width += NUM;
+        names.push("Vessels per mm²".to_string());
         if c.coverage.is_some() {
-            header = header.child(super::number_cell(NUM, "Covered"));
-            width += NUM;
+            names.push("Covered".to_string());
         }
     }
+    let widths: Vec<f32> = names
+        .iter()
+        .map(|n| fit(&[n.as_str(), "100.0%"], 72.0))
+        .collect();
+    let width = sample + widths.iter().sum::<f32>();
+    let mut header = table_row(true, false).child(super::cell(Some(sample), head("Sample".into())));
+    for (n, w) in names.into_iter().zip(&widths) {
+        header = header.child(super::number_cell(*w, n));
+    }
     let mut b = table_box().child(header);
-    for (i, (sample, sum)) in tb.by_sample.iter().enumerate() {
+    for (i, (name, sum)) in tb.by_sample.iter().enumerate() {
         let mut r = table_row(false, i % 2 == 1)
-            .child(super::cell(Some(SAMPLE), super::cell_text(sample.clone())));
+            .child(super::cell(Some(sample), super::cell_text(name.clone())));
+        let mut w = widths.iter().copied();
         for c in &m {
             r = r.child(super::number_cell(
-                NUM,
+                w.next().unwrap_or(72.0),
                 sum.share(c.channel).map(pct).unwrap_or_else(|| "—".into()),
             ));
         }
         for c in m.iter().filter(|c| c.vessels) {
             r = r.child(super::number_cell(
-                NUM,
-                tb.density(c.channel, Some(sample))
+                w.next().unwrap_or(72.0),
+                tb.density(c.channel, Some(name))
                     .map(|d| count(d.round() as u64))
                     .unwrap_or_else(|| "—".into()),
             ));
             if c.coverage.is_some() {
                 r = r.child(super::number_cell(
-                    NUM,
-                    tb.vessels_of(c.channel, Some(sample))
+                    w.next().unwrap_or(72.0),
+                    tb.vessels_of(c.channel, Some(name))
                         .covered_share()
                         .map(|s| format!("{:.0}%", s * 100.0))
                         .unwrap_or_else(|| "—".into()),

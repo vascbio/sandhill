@@ -162,7 +162,7 @@ fn body(w: &Welcome, wb: &Workbench) -> AnyElement {
         .flex_1()
         .min_h(px(0.0))
         .w_full()
-        .element_ref(&w.content_scroll)
+        .element_ref(&w.page_scroll())
         .test_id("start-scroll")
         .child(
             view()
