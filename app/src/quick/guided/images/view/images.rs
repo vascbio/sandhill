@@ -36,7 +36,9 @@ pub enum Phase {
 
 pub fn phase(page: &Page) -> Phase {
     let g = page.g;
-    if g.running(Work::Tools) {
+    // The cell finding add-on is added by the same kind of job; Find the
+    // cells shows that one, not Your images.
+    if g.running(Work::Tools) && g.cells.after_tools.is_none() {
         return Phase::Making;
     }
     if g.running(Work::Read) {

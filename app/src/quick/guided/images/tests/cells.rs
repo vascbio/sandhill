@@ -252,6 +252,24 @@ fn each_failure_has_its_way_forward() {
 }
 
 #[test]
+fn a_stop_after_the_last_sample_says_so() {
+    let mut progress = failed("graphics_chip");
+    for row in &mut progress.fields {
+        row.state = "done".into();
+    }
+    let failure = progress.failure.clone().unwrap();
+    assert_eq!(
+        super::super::cells_words::failure_head(&failure, Some(&progress)),
+        "Finding cells stopped after all 2 samples were done."
+    );
+    progress.fields.truncate(2);
+    assert_eq!(
+        super::super::cells_words::failure_head(&failure, Some(&progress)),
+        "Finding cells stopped after its sample was done."
+    );
+}
+
+#[test]
 fn change_offers_the_three_finders_and_the_sizes_in_microns() {
     let i = imaging();
     let mut a = analysis(&i, true);

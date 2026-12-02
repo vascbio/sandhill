@@ -621,10 +621,10 @@ fn done(page: &Page, a: &Actions, run: &CellRun) -> View {
             Mark::Ok,
             format!(
                 "Every field has nuclei; each cell is measured in {}.",
-                if markers == 1 {
-                    "the marker channel".to_string()
-                } else {
-                    format!("all {markers} marker channels")
+                match markers {
+                    1 => "the marker channel".to_string(),
+                    2 => "both marker channels".to_string(),
+                    _ => format!("all {markers} marker channels"),
                 }
             ),
             false,
@@ -1134,6 +1134,9 @@ pub fn find_footer(page: &Page, a: &Actions) -> View {
 
 /// The rail's line for Find the cells.
 pub fn find_rail(page: &Page) -> Option<String> {
+    if page.g.running(Work::Tools) && page.g.cells.after_tools.is_some() {
+        return Some("Adding cell finding…".into());
+    }
     if let Some(p) = page
         .g
         .cells

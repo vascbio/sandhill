@@ -312,6 +312,14 @@ pub fn failure_head(failure: &Failure, progress: Option<&CellProgress>) -> Strin
         return "Adding cell finding stopped.".into();
     }
     match (failure.kind.as_str(), done) {
+        // Every sample was done: it stopped while finishing, after them.
+        (_, Some((d, t))) if d == t && t == 1 => {
+            "Finding cells stopped after its sample was done.".into()
+        }
+        (_, Some((d, t))) if d == t && t > 1 => {
+            format!("Finding cells stopped after all {t} samples were done.")
+        }
+        (_, Some((_, 0))) => "Finding cells stopped.".into(),
         ("interrupted", Some((d, t))) => format!(
             "Finding cells stopped before the end: {d} of {} were done.",
             n(t, "sample", "samples")

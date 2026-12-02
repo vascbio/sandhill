@@ -219,6 +219,9 @@ pub fn tiles_view(
     out
 }
 
+/// Pictures narrower than this, in points, get the compact scale bar.
+pub const COMPACT_BELOW: f64 = 160.0;
+
 /// The scale bar (`v-tab`): a round length about a sixth of the picture's
 /// width on screen, white with a shadow, at the bottom left of the
 /// picture's part on screen; none without a pixel size.
@@ -238,6 +241,14 @@ pub fn scale_bar(
     }
     let length = mix::scale_length(shown_pts / zoom * um)?;
     let bar = (length / um * zoom) as f32;
+    // On a small patch (the check sheet's, 72 points) the label is the
+    // smallest text and the bar thinner, so they cover less of the cells.
+    let compact = cw < COMPACT_BELOW;
+    let inset = if compact {
+        inset.min(f64::from(look::GAP_4))
+    } else {
+        inset
+    };
     let bottom = (ch - (top + ph).min(ch)).max(0.0) + inset;
     let white = white();
     Some(
@@ -248,10 +259,22 @@ pub fn scale_bar(
             .items_center()
             .gap(px(look::GAP_2))
             .test_id("image-scale-bar")
-            .child(view().w(px(bar)).h(px(3.0)).bg(white).shadow_sm())
+            .child(
+                view()
+                    .w(px(bar))
+                    .h(px(if compact { 2.0 } else { 3.0 }))
+                    .bg(white)
+                    .shadow_sm(),
+            )
             .child(
                 text(mix::micrometres(length))
-                    .text_size(move || px(look::small()))
+                    .text_size(move || {
+                        px(if compact {
+                            look::badge()
+                        } else {
+                            look::small()
+                        })
+                    })
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(white)
                     .text_shadow_sm(),
