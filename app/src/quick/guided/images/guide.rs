@@ -75,13 +75,24 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
             GuidedStepId::ImageQuality => match &imaging.quality {
                 Some(q) => {
                     let (warnings, _) = words::quality_counts(q);
+                    // Regions named before measuring show here (`r-rail`).
+                    let mut names: Vec<String> = Vec::new();
+                    for r in super::area_facts::regions(page.analysis) {
+                        if !r.exclude && !names.contains(&r.name) {
+                            names.push(r.name);
+                        }
+                    }
+                    let mut line = words::quality_rail(q);
+                    if !names.is_empty() {
+                        line = format!("{line} · Regions: {}", names.join(", "));
+                    }
                     (
                         if warnings > 0 {
                             GuidedStatus::Warning
                         } else {
                             step.status
                         },
-                        words::quality_rail(q),
+                        line,
                     )
                 }
                 None => (step.status, words::QUALITY_PURPOSE.into()),
