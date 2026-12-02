@@ -1,4 +1,4 @@
-//! The phase 1 Guide, a real isolated reader, and the signed tile response.
+//! The imaging Guide with isolated readers, cell finders and signed tiles.
 mod common;
 
 use std::fs;
@@ -1755,12 +1755,12 @@ for sample in range(7):
 
     // When the locally pinned model is provided, exercise both device
     // settings using made-up pixels and verify what the record says.
-    let model = python
+    let models = python
         .parent()
         .and_then(Path::parent)
         .unwrap()
-        .join("share/sandhill-models/instanseg.pt");
-    if model.is_file() {
+        .join("share/sandhill-models");
+    if models.join("instanseg.pt").is_file() {
         let cpu = FindCellSettings {
             device: CellDevice::Cpu,
             ..Default::default()
@@ -1791,6 +1791,27 @@ for sample in range(7):
     } else {
         eprintln!(
             "skipping the InstanSeg trials: the pinned model is missing from the test environment"
+        );
+    }
+    if models.join("cpsam_v2").is_file() {
+        let ready = read(&client, &project).await;
+        let settings = FindCellSettings {
+            finder: CellFinder::Cellpose,
+            ..Default::default()
+        };
+        finished(
+            &client,
+            client
+                .call(find(call(&ready), settings, true, false))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let tried = read(&client, &project).await;
+        assert_eq!(tried.steps[4].facts["trial"]["model"]["name"], "cpsam_v2");
+    } else {
+        eprintln!(
+            "skipping the Cellpose trial: the optional model is missing from the test environment"
         );
     }
 }
