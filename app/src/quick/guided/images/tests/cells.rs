@@ -519,6 +519,12 @@ fn saved_lines_show_the_shares_and_the_double_positive() {
         "double_shares": {"all": 0.018, "first": 0.15, "second": 0.26},
         "fields_table": "results/tables/image-cells-1/fields.csv",
         "scatter": [[5.0, 4.0], [6.5, 6.1]],
+        "sample_shares": [
+            {"sample": "P01_N", "measure": "positive_1", "numerator": 309, "denominator": 3912, "share": 0.079},
+            {"sample": "P01_N", "measure": "positive_2", "numerator": 227, "denominator": 3912, "share": 0.058},
+            {"sample": "P01_N", "measure": "double_positive", "numerator": 28, "denominator": 309, "share": 0.0906},
+            {"sample": "P01_T", "measure": "positive_1", "numerator": 0, "denominator": 0, "share": null},
+        ],
     });
     let texts = draw_with(i, a, GuidedStepId::PositiveCells, |g: &mut ImagesGuide| {
         g.cells.lines = Some(Ok(vec![
@@ -534,6 +540,18 @@ fn saved_lines_show_the_shares_and_the_double_positive() {
         "15.0% of CD31+ cells are αSMA+.",
         "That is 1.8% of all cells.",
         "CD31 against αSMA",
+        // Each sample's shares, the double-positive out of CD31+ cells.
+        "Each sample",
+        "Sample",
+        "Cells",
+        "CD31+",
+        "αSMA+ of CD31+",
+        "P01_N",
+        "3,912",
+        "7.9%",
+        "9.1%",
+        "P01_T",
+        "—",
         "Positive cells by field",
         "Both lines saved",
         "Change…",

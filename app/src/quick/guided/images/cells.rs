@@ -12,7 +12,7 @@ use sandhill_proto::{
     FindCellSettings, ImageGroupTest, ImageMeasureAdjustment, ImagingCellToolsReview,
 };
 
-use super::facts::{CellProgress, ComparisonPlan, MarkerLine, ToolsProgress};
+use super::facts::{CellProgress, ComparisonPlan, MarkerLine, SampleShare, ToolsProgress};
 
 /// One Channels row's Measure (questions 501 and 502).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +138,9 @@ pub struct CellsGuide {
     pub double: Option<DoublePositive>,
     /// Change… on the saved lines: set them again.
     pub editing_lines: bool,
+    /// Each sample's shares read from the daemon, for lines saved before
+    /// the record kept them.
+    pub shares: Option<Result<Vec<SampleShare>, String>>,
 
     // ---- Compare groups ----
     pub plan: Option<Result<ComparisonPlan, String>>,
@@ -190,6 +193,7 @@ impl Default for CellsGuide {
             shown: 0,
             double: None,
             editing_lines: false,
+            shares: None,
             plan: None,
             measures: None,
             test_anyway: Vec::new(),

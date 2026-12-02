@@ -366,6 +366,21 @@ pub struct PositiveFacts {
     pub fields_table: Option<String>,
     pub fields: Vec<FieldCount>,
     pub bleed_through: Vec<Bleed>,
+    /// Each sample's share per measure, its kept fields pooled.
+    pub sample_shares: Vec<SampleShare>,
+}
+
+/// One sample's share for one measure (`positive_<channel>` or
+/// `double_positive`): `numerator` of `denominator` cells, `share` from 0
+/// to 1 (none when the denominator is 0).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SampleShare {
+    pub sample: String,
+    pub measure: String,
+    pub numerator: u64,
+    pub denominator: u64,
+    pub share: Option<f64>,
 }
 
 impl PositiveFacts {

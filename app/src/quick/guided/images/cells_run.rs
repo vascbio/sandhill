@@ -89,6 +89,12 @@ impl Workbench {
         let no_markers = facts::channels(analysis)
             .positive_cells
             .is_some_and(|m| m.is_empty());
+        // Each sample's shares, read for lines saved before the record kept
+        // them.
+        let read = self.cells_with(|c| c.shares.is_some());
+        if positive_done && positive.sample_shares.is_empty() && (!read || changed) {
+            self.images_sample_shares();
+        }
         let planned = self.cells_with(|c| c.plan.is_some());
         if (positive_done || (checked && no_markers)) && (!planned || changed) {
             self.images_compare_plan();
@@ -618,6 +624,27 @@ impl Workbench {
                 c.loading_lines = false;
                 c.lines = Some(read);
             });
+        });
+    }
+
+    /// Each sample's shares from the saved lines (`read_image_sample_shares`).
+    pub fn images_sample_shares(&self) {
+        let (Some(daemon), Some(project), Some(revision)) =
+            (self.daemon(), self.project_path(), self.images_revision())
+        else {
+            return;
+        };
+        self.cells_update(|c| c.shares = Some(Ok(Vec::new())));
+        let read = daemon.call::<Vec<facts::SampleShare>>(Call::ReadImageSampleShares {
+            project: project.clone(),
+            revision,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await.map_err(|err| format!("{err:#}"));
+            if wb.project_path().as_deref() == Some(&project) {
+                wb.cells_update(|c| c.shares = Some(read));
+            }
         });
     }
 

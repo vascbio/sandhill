@@ -21,7 +21,9 @@ use super::{Actions, Mark, Page, WIDE, bar, mark_line, muted, split, tile, toggl
 use crate::images::outlines::OutlineSpec;
 use crate::look;
 use crate::quick::guided::count;
-use crate::quick::guided::reads::view::{ok_line, title};
+use crate::quick::guided::reads::view::{
+    numeric_cell, ok_line, scrolling_table, table_box, table_row, title,
+};
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -718,6 +720,9 @@ fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts) -> View {
         );
     }
     results = results.child(figs);
+    if let Some(table) = shares_table(page, saved) {
+        results = results.child(table);
+    }
     if let Some(table) = saved.fields_table.clone() {
         let open = a.cells.act(move |wb| wb.open_file(table.clone()));
         results = results.child(crate::quick::guided::view::result_table(
@@ -757,6 +762,120 @@ fn saved_view(page: &Page, a: &Actions, saved: &PositiveFacts) -> View {
         "Whether the line sits in the dip between dim and bright cells in both groups. A line inside one group’s bright cells moves its share a lot.",
     ));
     column().gap(px(look::GAP_8)).child(split(results, notes))
+}
+
+/// Each sample's shares: the record's, else those read for lines saved
+/// before it kept them. A column per marker, then the double-positive
+/// share out of what was chosen; controls are left out.
+pub fn shares_table(page: &Page, saved: &PositiveFacts) -> Option<View> {
+    let shares: &[facts::SampleShare] = if saved.sample_shares.is_empty() {
+        match &page.g.cells.shares {
+            Some(Ok(s)) => s,
+            _ => &[],
+        }
+    } else {
+        &saved.sample_shares
+    };
+    if shares.is_empty() {
+        return None;
+    }
+    // The measures, in the lines' order, then both.
+    let mut measures: Vec<(String, String)> = saved
+        .thresholds
+        .iter()
+        .map(|s| (format!("positive_{}", s.channel), format!("{}+", s.marker)))
+        .collect();
+    if let Some(d) = &saved.double_positive {
+        let name = |ch: u32| {
+            saved
+                .thresholds
+                .iter()
+                .find(|s| s.channel == ch)
+                .map(|s| format!("{}+", s.marker))
+                .unwrap_or_else(|| format!("channel {}+", ch + 1))
+        };
+        let [a, b] = d.channels;
+        let label = match d.denominator {
+            DoublePositiveDenominator::First => format!("{} of {}", name(b), name(a)),
+            DoublePositiveDenominator::Second => format!("{} of {}", name(a), name(b)),
+            DoublePositiveDenominator::All => "Both".to_string(),
+        };
+        measures.push(("double_positive".into(), label));
+    }
+    measures.retain(|(id, _)| shares.iter().any(|s| s.measure == *id));
+    // The samples in Your samples' order.
+    let s = &page.imaging.samples;
+    let mut samples: Vec<String> = s
+        .rows
+        .iter()
+        .map(|r| r.sample.clone())
+        .filter(|n| shares.iter().any(|x| x.sample == *n))
+        .collect();
+    for x in shares {
+        if !samples.contains(&x.sample) {
+            samples.push(x.sample.clone());
+        }
+    }
+    let group_of = |sample: &str| {
+        s.group_factor.as_ref().and_then(|g| {
+            s.rows
+                .iter()
+                .find(|r| r.sample == sample)
+                .and_then(|r| r.factors.get(g).cloned())
+        })
+    };
+    let group_head = s.group_factor.clone();
+    let (sample_w, group_w, cells_w, share_w) = (120.0, 100.0, 80.0, 110.0);
+    let mut head = table_row(true, false).child(super::cell(Some(sample_w), bold("Sample")));
+    if let Some(g) = &group_head {
+        head = head.child(super::cell(Some(group_w), bold(g.clone())));
+    }
+    head = head.child(numeric_cell(cells_w, bold("Cells")));
+    for (_, label) in &measures {
+        head = head.child(numeric_cell(share_w, bold(label.clone())));
+    }
+    let mut table = table_box().test_id("positive-shares").child(head);
+    for (i, sample) in samples.iter().enumerate() {
+        let of = |id: &str| {
+            shares
+                .iter()
+                .find(|x| x.sample == *sample && x.measure == id)
+        };
+        // All the sample's cells: the first marker's denominator.
+        let cells = measures
+            .iter()
+            .filter(|(id, _)| id.starts_with("positive_"))
+            .find_map(|(id, _)| of(id))
+            .map(|x| count(x.denominator))
+            .unwrap_or_else(|| "—".into());
+        let mut r =
+            table_row(false, i % 2 == 1).child(super::cell(Some(sample_w), t(sample.clone())));
+        if group_head.is_some() {
+            r = r.child(super::cell(
+                Some(group_w),
+                t(group_of(sample).unwrap_or_default()),
+            ));
+        }
+        r = r.child(numeric_cell(cells_w, t(cells)));
+        for (id, _) in &measures {
+            let v = of(id)
+                .and_then(|x| x.share)
+                .map(pct)
+                .unwrap_or_else(|| "—".into());
+            r = r.child(numeric_cell(share_w, t(v)));
+        }
+        table = table.child(r);
+    }
+    let width = sample_w
+        + if group_head.is_some() { group_w } else { 0.0 }
+        + cells_w
+        + share_w * measures.len() as f32;
+    Some(
+        column()
+            .gap(px(look::GAP_4))
+            .child(t("Each sample").font_weight(FontWeight::MEDIUM))
+            .child(scrolling_table(table, width)),
+    )
 }
 
 /// The two markers against each other, each cell a dot.
