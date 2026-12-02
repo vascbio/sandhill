@@ -226,35 +226,15 @@ pub(super) fn suggested_compartments(markers: &[ImageMarker]) -> Vec<Value> {
 }
 
 pub(super) fn suggested_areas(markers: &[ImageMarker]) -> Vec<Value> {
-    let matches = |name: &str, labels: &[&str]| {
-        let key: String = name
-            .chars()
-            .filter(|c| c.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect();
-        labels.contains(&key.as_str())
-    };
-    let vessel = [
-        "cd31",
-        "pecam1",
-        "endomucin",
-        "emcn",
-        "vecadherin",
-        "cd144",
-        "vwf",
-    ];
-    let coverage = [
-        "αsma", "asma", "sma", "alphasma", "acta2", "ng2", "cspg4", "pdgfrb", "pdgfrβ",
-    ];
     let rows = markers
         .iter()
         .enumerate()
         .filter(|(_, m)| m.use_as == ImageChannelUse::Marker);
     let cover = rows
         .clone()
-        .find(|(_, m)| matches(&m.marker, &coverage))
+        .find(|(_, m)| AreaRole::guess(&m.marker) == AreaRole::Coverage)
         .map(|(i, _)| i);
-    rows.filter(|(_, m)| matches(&m.marker, &vessel))
+    rows.filter(|(_, m)| AreaRole::guess(&m.marker) == AreaRole::Vessels)
         .map(|(i, _)| json!({"channel":i,"vessels":true,"positive_area":true,"coverage":cover,"guess":true}))
         .collect()
 }
@@ -1010,7 +990,7 @@ fn check_data(
         &json!({"task":"check_cell_data",
         "fields":table_inputs(project, analysis, found)?,"channels":channels,
         "has_single_stained":super::calibration::recorded_pairs(analysis).as_array().is_some_and(|pairs| !pairs.is_empty()),
-        "measured_bleed":super::calibration::flagged_pairs(super::calibration::recorded_pairs(analysis))}),
+        "measured_bleed":super::calibration::uncorrected_pairs(analysis)}),
     )?;
     name_bleed(state, &mut facts["bleed_through"]);
     let mut candidates: Vec<_> = sample_fields(state).collect();
@@ -1648,7 +1628,7 @@ pub(crate) fn save_thresholds(
     summary["double_positive"] = json!(double_positive);
     let calibration = super::calibration::recorded_pairs(&analysis);
     let pairs = if calibration.as_array().is_some_and(|p| !p.is_empty()) {
-        json!(super::calibration::flagged_pairs(calibration))
+        json!(super::calibration::uncorrected_pairs(&analysis))
     } else {
         analysis.steps[CHECK].facts["bleed_through"].clone()
     };

@@ -2773,7 +2773,7 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
     let markers = [
         ("DAPI", ImageChannelUse::Nuclei),
         ("CD31", ImageChannelUse::Marker),
-        ("SMA", ImageChannelUse::Marker),
+        ("aSMA AF555", ImageChannelUse::Marker),
     ]
     .into_iter()
     .map(|(name, use_as)| ImageMarker {

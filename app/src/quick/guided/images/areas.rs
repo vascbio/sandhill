@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use sandhill_proto::{CellThresholdMethod, ImageAreaSettings};
+use sandhill_proto::{AreaRole, CellThresholdMethod, ImageAreaSettings};
 
 use super::area_facts::{AreaLine, AreaTables};
 use super::cells::LineDraft;
@@ -37,77 +37,18 @@ pub enum AreaPick {
     Chosen(AreaChoice),
 }
 
-/// What the name says a marker is for (question 533). A local list until
-/// the shared guess lands beside `CellCompartment::guess` (the Codex
-/// thread's work).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AreaRole {
-    /// CD31, CD34, vWF, podocalyxin, lectin.
-    Vessels,
-    /// αSMA, desmin, NG2, PDGFRβ.
-    Coverage,
-    Other,
-}
-
-/// A marker's name as compared: lower case, Greek letters spelled as
-/// Latin ones, only letters and digits.
-fn key(name: &str) -> String {
-    name.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'α' => 'a',
-            'β' => 'b',
-            c => c,
-        })
-        .filter(char::is_ascii_alphanumeric)
-        .collect()
-}
-
-pub fn role_of(name: &str) -> AreaRole {
-    const VESSELS: &[&str] = &[
-        "cd31",
-        "pecam1",
-        "pecam",
-        "cd34",
-        "vwf",
-        "vonwillebrandfactor",
-        "podocalyxin",
-        "podxl",
-        "lectin",
-        "uea1",
-        "ulexlectin",
-        "tomatolectin",
-        "isolectinb4",
-        "ib4",
-    ];
-    const COVERAGE: &[&str] = &[
-        "asma", "sma", "acta2", "desmin", "des", "ng2", "cspg4", "pdgfrb",
-    ];
-    let k = key(name);
-    if k.is_empty() {
-        return AreaRole::Other;
-    }
-    if VESSELS.contains(&k.as_str()) {
-        AreaRole::Vessels
-    } else if COVERAGE.contains(&k.as_str()) {
-        AreaRole::Coverage
-    } else {
-        AreaRole::Other
-    }
-}
-
 /// Each marker row's guess: a vessel marker is measured as area and
 /// vessels, covered by the first coverage marker; a coverage marker as
 /// area. `markers` are (Channels row, name) for the rows used as markers.
 pub fn guesses(markers: &[(usize, String)]) -> BTreeMap<usize, AreaChoice> {
     let cover = markers
         .iter()
-        .find(|(_, n)| role_of(n) == AreaRole::Coverage)
+        .find(|(_, n)| AreaRole::guess(n) == AreaRole::Coverage)
         .map(|(i, _)| *i as u32);
     markers
         .iter()
         .map(|(i, n)| {
-            let choice = match role_of(n) {
+            let choice = match AreaRole::guess(n) {
                 AreaRole::Vessels => AreaChoice {
                     area: true,
                     vessels: true,
@@ -350,19 +291,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn vessel_and_coverage_markers_are_guessed_from_their_names() {
-        for name in ["CD31", "cd-31", "PECAM-1", "vWF", "Podocalyxin", "Lectin"] {
-            assert_eq!(role_of(name), AreaRole::Vessels, "{name}");
-        }
-        for name in ["αSMA", "aSMA", "SMA", "Desmin", "NG2", "PDGFRβ", "PDGFRb"] {
-            assert_eq!(role_of(name), AreaRole::Coverage, "{name}");
-        }
-        for name in ["Ki67", "CD8", "DAPI", ""] {
-            assert_eq!(role_of(name), AreaRole::Other, "{name}");
-        }
-    }
-
-    #[test]
     fn a_vessel_marker_is_covered_by_the_coverage_marker() {
         let g = guesses(&[(1, "CD31".into()), (2, "αSMA".into()), (3, "Ki67".into())]);
         assert_eq!(
@@ -384,5 +312,8 @@ mod tests {
         assert!(!g[&3].any());
         let alone = guesses(&[(1, "CD34".into())]);
         assert_eq!(alone[&1].coverage, None);
+        // The thymus file's names carry their dye (question 533's drawing).
+        let dyed = guesses(&[(1, "CD31 AF532".into()), (2, "aSMA AF555".into())]);
+        assert!(dyed[&1].vessels && dyed[&1].coverage == Some(2));
     }
 }

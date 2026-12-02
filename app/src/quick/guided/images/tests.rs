@@ -261,6 +261,10 @@ fn channel_settings_show_ranges_and_unknowns() {
     let uses = words::suggested_uses(&imaging().fields[0].channels);
     assert_eq!(uses[0], sandhill_proto::ImageChannelUse::Nuclei);
     assert_eq!(uses[1], sandhill_proto::ImageChannelUse::Marker);
+    // A dye after the marker's name is left out (question 533's drawing).
+    let mut dyed = imaging().fields[0].channels[1].clone();
+    dyed.name = Some("CD31 AF532".into());
+    assert_eq!(words::suggested_marker(&dyed, 1), "CD31");
 }
 
 #[test]

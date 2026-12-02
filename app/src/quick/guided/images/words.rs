@@ -960,9 +960,10 @@ pub fn channel_name(channel: &ImageChannel, index: usize) -> String {
         .unwrap_or_else(|| format!("Channel {}", index + 1))
 }
 
-/// A suggested marker name from the file's: DAPI and Hoechst as they are.
+/// A suggested marker name from the file's, without a dye written after
+/// it: "CD31 AF532" starts as "CD31" (question 533's drawing).
 pub fn suggested_marker(channel: &ImageChannel, index: usize) -> String {
-    channel_name(channel, index)
+    sandhill_proto::without_dye(&channel_name(channel, index)).to_string()
 }
 
 /// A suggested use: the bluest channel (DAPI, Hoechst) is the nuclei's.

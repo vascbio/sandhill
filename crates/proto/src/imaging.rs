@@ -157,7 +157,7 @@ impl CellCompartment {
     /// reads "h2ax". The daemon's suggestions and the Channels screen's
     /// Guess both come from here.
     pub fn guess(marker: &str) -> CellCompartment {
-        let name: String = marker
+        let name: String = without_dye(marker)
             .chars()
             .filter(char::is_ascii_alphanumeric)
             .map(|c| c.to_ascii_lowercase())
@@ -236,6 +236,111 @@ const NUCLEAR: &[&str] = &[
     "prox1",
     "stat3",
 ];
+
+/// What a marker's name says it is for in areas and vessels (Juanjose,
+/// 2026-12-02, question 533). The daemon's suggestions and the Channels
+/// screen's Guess both come from here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AreaRole {
+    /// CD31, CD34, vWF, podocalyxin, lectin.
+    Vessels,
+    /// αSMA, desmin, NG2, PDGFRβ.
+    Coverage,
+    Other,
+}
+
+impl AreaRole {
+    /// Names are compared without a dye after them ("CD31 AF532"), lower
+    /// case, Greek letters spelled as Latin ones, only letters and digits:
+    /// "αSMA", "aSMA" and "a-SMA" all read "asma".
+    pub fn guess(marker: &str) -> AreaRole {
+        let name: String = without_dye(marker)
+            .chars()
+            .flat_map(char::to_lowercase)
+            .map(|c| match c {
+                'α' => 'a',
+                'β' => 'b',
+                c => c,
+            })
+            .filter(char::is_ascii_alphanumeric)
+            .collect();
+        if VESSEL_MARKERS.contains(&name.as_str()) {
+            AreaRole::Vessels
+        } else if COVERAGE_MARKERS.contains(&name.as_str()) {
+            AreaRole::Coverage
+        } else {
+            AreaRole::Other
+        }
+    }
+}
+
+const VESSEL_MARKERS: &[&str] = &[
+    "cd31",
+    "pecam1",
+    "pecam",
+    "cd34",
+    "vwf",
+    "vonwillebrandfactor",
+    "podocalyxin",
+    "podxl",
+    "lectin",
+    "uea1",
+    "ulexlectin",
+    "tomatolectin",
+    "isolectinb4",
+    "ib4",
+];
+
+const COVERAGE_MARKERS: &[&str] = &[
+    "asma", "sma", "alphasma", "acta2", "desmin", "des", "ng2", "cspg4", "pdgfrb",
+];
+
+/// A channel's name with the dye written after its marker taken off, for
+/// guessing and for the marker name Channels starts from: "CD31 AF532"
+/// reads "CD31", "Keratin 5 Alexa Fluor 488" reads "Keratin 5" and
+/// "FOXP3_eF570" reads "FOXP3". The thymus file's channels are named this
+/// way (question 533's drawing). A name that is only a dye stays whole.
+pub fn without_dye(name: &str) -> &str {
+    let name = name.trim();
+    let separator = |c: char| c.is_whitespace() || matches!(c, '_' | '-');
+    let mut rest = name;
+    while let Some((cut, sep)) = rest.char_indices().rev().find(|(_, c)| separator(*c)) {
+        let head = rest[..cut].trim_end_matches(separator);
+        if head.is_empty() || !is_dye(&rest[cut + sep.len_utf8()..]) {
+            break;
+        }
+        rest = head;
+    }
+    if is_dye(rest) { name } else { rest }
+}
+
+/// A word naming a dye: AF532, Alexa (Fluor) 488, eF570, Cy3, FITC, or a
+/// bare emission wavelength such as 488.
+fn is_dye(word: &str) -> bool {
+    let word: String = word
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    let digits = word.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let letters = &word[..word.len() - digits.len()];
+    if !digits.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    match (letters, digits.len()) {
+        ("", 3) => digits
+            .parse::<u32>()
+            .is_ok_and(|nm| (350..=850).contains(&nm)),
+        (
+            "a" | "af" | "alexa" | "alexafluor" | "ef" | "efluor" | "atto" | "dylight" | "dy"
+            | "opal" | "cf" | "bv" | "jf" | "irdye",
+            3..,
+        ) => true,
+        ("cy", 1..=2) => true,
+        ("alexa" | "fluor" | "alexafluor" | "efluor" | "fitc" | "tritc", 0) => true,
+        _ => false,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CellMarkerUse {
@@ -811,7 +916,64 @@ pub struct ImageTile {
 
 #[cfg(test)]
 mod tests {
-    use super::CellCompartment;
+    use super::{AreaRole, CellCompartment, without_dye};
+
+    #[test]
+    fn a_dye_after_the_marker_is_left_out() {
+        for (name, marker) in [
+            ("CD31 AF532", "CD31"),
+            ("aSMA AF555", "aSMA"),
+            ("FOXP3 eF570", "FOXP3"),
+            ("CD8a_AF700", "CD8a"),
+            ("Keratin 5 AF488", "Keratin 5"),
+            ("Keratin 5 Alexa Fluor 488", "Keratin 5"),
+            ("CD31 (Alexa 647)", "CD31"),
+            ("Collagen IV-Cy3", "Collagen IV"),
+            ("Vimentin 488", "Vimentin"),
+            ("  CD31  ", "CD31"),
+            ("Ki-67", "Ki-67"),
+            ("PECAM-1", "PECAM-1"),
+            ("PD-L1", "PD-L1"),
+            ("Phospho-Histone H3 (Ser10)", "Phospho-Histone H3 (Ser10)"),
+            ("AF488", "AF488"),
+            ("Alexa Fluor 488", "Alexa Fluor 488"),
+            ("Hoechst", "Hoechst"),
+            ("", ""),
+        ] {
+            assert_eq!(without_dye(name), marker, "{name}");
+        }
+    }
+
+    #[test]
+    fn vessel_and_coverage_markers_are_guessed_from_their_names() {
+        for name in [
+            "CD31",
+            "cd-31",
+            "PECAM-1",
+            "vWF",
+            "Podocalyxin",
+            "Lectin",
+            "CD34",
+            "CD31 AF532",
+        ] {
+            assert_eq!(AreaRole::guess(name), AreaRole::Vessels, "{name}");
+        }
+        for name in [
+            "αSMA",
+            "aSMA",
+            "SMA",
+            "Desmin",
+            "NG2",
+            "PDGFRβ",
+            "PDGFRb",
+            "aSMA AF555",
+        ] {
+            assert_eq!(AreaRole::guess(name), AreaRole::Coverage, "{name}");
+        }
+        for name in ["Ki67", "CD8", "DAPI", "CD3 AF594", ""] {
+            assert_eq!(AreaRole::guess(name), AreaRole::Other, "{name}");
+        }
+    }
 
     #[test]
     fn marker_names_guess_their_compartment() {
@@ -824,6 +986,7 @@ mod tests {
             "ER",
             "NeuN",
             "Phospho-Histone H3 (Ser10)",
+            "FOXP3 eF570",
         ] {
             assert_eq!(
                 CellCompartment::guess(nuclear),
