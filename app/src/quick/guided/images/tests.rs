@@ -1037,7 +1037,6 @@ fn positive_areas_first_page_shows_the_tissue_once_found() {
         "excluded",
         "4 fields are under half tissue. They count by their tissue only, so they weigh less in their sample.",
         "Show the Tissue on Every Field",
-        "· the tissue’s edge, dashed",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }

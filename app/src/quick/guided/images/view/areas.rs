@@ -398,14 +398,9 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
                     row()
                         .gap(px(look::GAP_4))
                         .child(t(words::field_place(page.imaging, &field)))
-                        .child(line(
-                            if tissue.is_some() {
-                                "· the tissue’s edge, dashed"
-                            } else {
-                                "· the tissue is found when measured"
-                            },
-                            gp().muted,
-                        )),
+                        // The picture shows no edge until the daemon's tissue
+                        // preview is drawn over it.
+                        .child(line("· the tissue is found when measured", gp().muted)),
                 ),
         );
     }
