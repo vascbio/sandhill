@@ -351,11 +351,47 @@ impl Doc {
     /// warnings a correction has dealt with ([`corrected_checks`]).
     fn set_record(&self, imaging: Option<GuidedImaging>, done: &[&str]) {
         let strip = imaging.as_ref().map(|i| Rc::new(Strip::corrected(i, done)));
+        let on = self.opened.get_untracked().and_then(|opened| {
+            let before = self.record.with_untracked(|r| opened.uses(r.as_deref()));
+            follow_uses(
+                self.on.get_untracked(),
+                &before,
+                &opened.uses(imaging.as_ref()),
+            )
+        });
         batch(|| {
             self.record.set(imaging.map(Rc::new));
             self.strip.set(strip);
+            if let Some(on) = on {
+                self.on.set(on);
+            }
         });
     }
+}
+
+/// The ticks after Channels changed what the channels are for: one newly
+/// marked Not used goes off, and one taken back into use comes on; ticks
+/// set by hand stay otherwise. None when nothing changes.
+pub(crate) fn follow_uses(
+    mut on: Vec<bool>,
+    before: &[Option<ImageChannelUse>],
+    after: &[Option<ImageChannelUse>],
+) -> Option<Vec<bool>> {
+    if on.len() != before.len() || before.len() != after.len() || before == after {
+        return None;
+    }
+    let not_used = |u: &Option<ImageChannelUse>| *u == Some(ImageChannelUse::NotUsed);
+    let mut changed = false;
+    for (i, (b, a)) in before.iter().zip(after).enumerate() {
+        let to = match (not_used(b), not_used(a)) {
+            (false, true) => false,
+            (true, false) => true,
+            _ => continue,
+        };
+        changed |= on[i] != to;
+        on[i] = to;
+    }
+    changed.then_some(on)
 }
 
 /// A mixed tile's key: the source, layer and place.

@@ -83,12 +83,33 @@ pub fn check(wb: &Workbench, doc: &Doc) {
         return;
     }
     let on = doc.on.get_untracked();
+    let shown = |i: usize| on.get(i).copied().unwrap_or(true);
+    // Channels turned off (marked Not used in Channels, or by hand) leave
+    // a question not yet answered, and are planned again when turned on.
+    let off: Vec<u32> = opened
+        .field
+        .planes
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !shown(*i))
+        .map(|(_, p)| p.channel)
+        .collect();
+    for c in &off {
+        ui.planned.borrow_mut().remove(&(key.clone(), *c));
+    }
+    ui.state.update(|s| {
+        if let State::Ask { channels, .. } = s
+            && channels.iter().any(|c| off.contains(c))
+        {
+            *s = drop_channels(s.clone(), &off);
+        }
+    });
     let channels: Vec<u32> = opened
         .field
         .planes
         .iter()
         .enumerate()
-        .filter(|(i, _)| on.get(*i).copied().unwrap_or(true))
+        .filter(|(i, _)| shown(*i))
         .map(|(_, p)| p.channel)
         .filter(|c| ui.planned.borrow_mut().insert((key.clone(), *c)))
         .collect();
@@ -99,9 +120,9 @@ pub fn check(wb: &Workbench, doc: &Doc) {
     let wb2 = wb.clone();
     let doc = doc.clone();
     wb.task(async move {
-        let mut ask: Vec<u32> = Vec::new();
-        let (mut bytes, mut seconds) = (0_u64, 0.0_f64);
         let mut quiet = Vec::new();
+        // Each channel joins the question as its answer comes: the card
+        // shows after the first, not after every channel was planned.
         for c in channels {
             let Ok(plan) = daemon
                 .call::<serde_json::Value>(Call::PlanImageDisplayPyramid {
@@ -113,9 +134,13 @@ pub fn check(wb: &Workbench, doc: &Doc) {
                 continue;
             };
             if plan["requires_approval"].as_bool() == Some(true) {
-                ask.push(c);
-                bytes += plan["estimate"]["bytes"].as_u64().unwrap_or(0);
-                seconds += plan["estimate"]["seconds"].as_f64().unwrap_or(0.0);
+                ask(
+                    &doc,
+                    &key,
+                    c,
+                    plan["estimate"]["bytes"].as_u64().unwrap_or(0),
+                    plan["estimate"]["seconds"].as_f64().unwrap_or(0.0),
+                );
             } else if plan["needs_copy"].as_bool() == Some(true) {
                 quiet.push(c);
             }
@@ -133,26 +158,61 @@ pub fn check(wb: &Workbench, doc: &Doc) {
                 .tiles
                 .forget_failures(&doc.pyramid.source.borrow());
         }
-        if !ask.is_empty() {
-            doc.pyramid.state.update(|s| match s {
-                State::Ask {
-                    channels,
-                    bytes: b,
-                    seconds: t,
-                } => {
-                    channels.extend(ask);
-                    *b += bytes;
-                    *t += seconds;
-                }
-                State::NotNow | State::Making(_) => {}
-                other => {
-                    *other = State::Ask {
-                        channels: ask,
-                        bytes,
-                        seconds,
-                    }
-                }
-            });
+    });
+}
+
+/// The question without `off`'s channels, its size and time cut by the
+/// same share (one file's channels each cost the same); none left, no
+/// question.
+fn drop_channels(state: State, off: &[u32]) -> State {
+    let State::Ask {
+        channels,
+        bytes,
+        seconds,
+    } = state
+    else {
+        return state;
+    };
+    let before = channels.len().max(1);
+    let kept: Vec<u32> = channels.into_iter().filter(|c| !off.contains(c)).collect();
+    if kept.is_empty() {
+        return State::Quiet;
+    }
+    let share = kept.len() as f64 / before as f64;
+    State::Ask {
+        bytes: (bytes as f64 * share).round() as u64,
+        seconds: seconds * share,
+        channels: kept,
+    }
+}
+
+/// One more channel waits for the question: added to it, or the question
+/// asked for it. While a pyramid is being made it is planned again
+/// afterwards, and asked about then.
+fn ask(doc: &Doc, key: &str, channel: u32, bytes: u64, seconds: f64) {
+    doc.pyramid.state.update(|s| match s {
+        State::Ask {
+            channels,
+            bytes: b,
+            seconds: t,
+        } => {
+            channels.push(channel);
+            *b += bytes;
+            *t += seconds;
+        }
+        State::Making(_) => {
+            doc.pyramid
+                .planned
+                .borrow_mut()
+                .remove(&(key.to_string(), channel));
+        }
+        State::NotNow => {}
+        other => {
+            *other = State::Ask {
+                channels: vec![channel],
+                bytes,
+                seconds,
+            }
         }
     });
 }
@@ -192,6 +252,8 @@ pub fn make(wb: &Workbench, doc: &Doc) {
         }
         wb2.images.tiles.forget_failures(&key);
         doc.pyramid.state.set(State::Made { bytes, seconds });
+        // Channels that came in while it was being made.
+        check(&wb2, &doc);
     });
 }
 
@@ -447,5 +509,24 @@ mod tests {
         assert_eq!(size(390_000), "about 1 MB");
         assert_eq!(time(360.0), "about 6 minutes");
         assert_eq!(time(30.0), "about a minute");
+    }
+
+    #[test]
+    fn channels_turned_off_leave_the_question() {
+        let ask = State::Ask {
+            channels: vec![0, 1, 2, 3],
+            bytes: 400,
+            seconds: 8.0,
+        };
+        assert_eq!(
+            drop_channels(ask.clone(), &[1, 3, 9]),
+            State::Ask {
+                channels: vec![0, 2],
+                bytes: 200,
+                seconds: 4.0
+            }
+        );
+        assert_eq!(drop_channels(ask, &[0, 1, 2, 3]), State::Quiet);
+        assert_eq!(drop_channels(State::NotNow, &[0]), State::NotNow);
     }
 }
