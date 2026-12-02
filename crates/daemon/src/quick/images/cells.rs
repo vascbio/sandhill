@@ -196,7 +196,13 @@ pub(crate) fn set_markers(
             "Choose Positive cells once for each marker channel."
         );
     }
-    if chosen_markers(&analysis)? == markers {
+    // "Not counted" for every marker is a choice too (a vessels-only
+    // analysis): an empty list is saved once, not taken as nothing chosen.
+    let saved = analysis.steps[CHANNELS]
+        .facts
+        .get("positive_cells")
+        .is_some();
+    if saved && chosen_markers(&analysis)? == markers {
         return Ok(imaging(&analysis).clone());
     }
     analysis.steps[CHANNELS].facts["positive_cells"] = json!(markers);
