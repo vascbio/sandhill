@@ -21,7 +21,6 @@ pub const SAMPLES_PURPOSE: &str = "groups, and what one sample is";
 pub const QUALITY_PURPOSE: &str = "every picture checked before measuring";
 pub const FIND_PURPOSE: &str = "an outline around every nucleus";
 pub const CHECK_PURPOSE: &str = "the outlines, looked at and fixed";
-#[allow(dead_code)]
 pub const POSITIVE_PURPOSE: &str = "one line per marker, set once";
 #[allow(dead_code)]
 pub const COMPARE_PURPOSE: &str = "the samples compared, one value each";
@@ -1532,4 +1531,13 @@ pub fn signed(value: f64, places: usize) -> String {
 /// A size a file gives as 0 (or less) is unknown, never 0.
 pub fn known(value: Option<f64>) -> Option<f64> {
     value.filter(|v| *v > 0.0)
+}
+
+/// "CD31", "CD31 and αSMA", "CD31, αSMA and Ki67".
+pub fn and_list(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }

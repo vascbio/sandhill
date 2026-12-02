@@ -395,6 +395,10 @@ fn Shown() -> impl IntoElement {
         ),
         GuidedStepId::FindCells => (pages::find_body(&page, &a), pages::find_footer(&page, &a)),
         GuidedStepId::CheckCells => (pages::check_body(&page, &a), pages::check_footer(&page, &a)),
+        GuidedStepId::PositiveCells => (
+            pages::positive_body(&page, &a),
+            pages::positive_footer(&page, &a),
+        ),
         _ => (
             pages::images_body(&page, &a),
             pages::images_footer(&page, &a),

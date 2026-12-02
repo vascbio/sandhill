@@ -136,6 +136,8 @@ pub struct CellsGuide {
     /// The marker whose line is shown (its place among the lines).
     pub shown: usize,
     pub double: Option<DoublePositive>,
+    /// Change… on the saved lines: set them again.
+    pub editing_lines: bool,
 
     // ---- Compare groups ----
     pub plan: Option<Result<ComparisonPlan, String>>,
@@ -178,6 +180,7 @@ impl Default for CellsGuide {
             groups_hidden: true,
             shown: 0,
             double: None,
+            editing_lines: false,
             plan: None,
             measures: None,
             test_anyway: Vec::new(),

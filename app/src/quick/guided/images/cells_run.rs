@@ -51,6 +51,68 @@ impl Workbench {
             self.cells_update(|c| c.measure_pending = false);
             self.images_send_markers(None);
         }
+        // Positive cells: the saved lines as drafts the first time, and the
+        // lines read once the cells are checked (again after a change).
+        let positive = facts::positive(analysis);
+        self.cells_update(|c| {
+            if c.drafts.is_empty() && c.lines.is_none() {
+                for line in &positive.thresholds {
+                    if line.method == sandhill_proto::CellThresholdMethod::Manual {
+                        c.drafts.insert(
+                            line.channel,
+                            LineDraft {
+                                value: line.value,
+                                method: line.method,
+                            },
+                        );
+                    }
+                }
+                if !positive.thresholds.is_empty() {
+                    c.groups_hidden = positive.groups_hidden;
+                }
+                if let Some(d) = &positive.double_positive {
+                    c.double = Some(d.clone());
+                }
+            }
+        });
+        let checked = super::super::step(analysis, sandhill_proto::GuidedStepId::CheckCells)
+            .is_some_and(|s| super::super::finished(s.status));
+        let (none, loading) = self.cells_with(|c| (c.lines.is_none(), c.loading_lines));
+        if checked && !loading && (none || changed) {
+            self.images_lines();
+        }
+    }
+
+    /// The marker whose line is shown.
+    pub fn images_show_line(&self, ix: usize) {
+        self.cells_update(|c| c.shown = ix);
+    }
+
+    /// The double-positive share's denominator (question 513), saved with
+    /// the lines.
+    pub fn images_double_denominator(&self, d: sandhill_proto::DoublePositiveDenominator) {
+        let lines = self.cells_with(|c| match &c.lines {
+            Some(Ok(l)) if l.len() >= 2 => Some([l[0].channel, l[1].channel]),
+            _ => None,
+        });
+        let Some(channels) = lines else {
+            return;
+        };
+        self.cells_update(|c| {
+            let channels = c.double.as_ref().map_or(channels, |d| d.channels);
+            c.double = Some(DoublePositive {
+                channels,
+                denominator: d,
+            });
+        });
+        if let Err(e) = self.images_save_lines() {
+            self.images_update(|g| g.error = Some(e));
+        }
+    }
+
+    /// Change… on the saved lines, or back to them.
+    pub fn images_edit_lines(&self, on: bool) {
+        self.cells_update(|c| c.editing_lines = on);
     }
 
     /// A Measure menu's choice for Channels row `ix`.
@@ -606,6 +668,7 @@ impl Workbench {
             });
             Ok((thresholds, c.groups_hidden, double))
         })?;
+        self.cells_update(|c| c.editing_lines = false);
         self.images_save(
             move |project, revision| Call::SaveImageThresholds {
                 project,

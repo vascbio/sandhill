@@ -363,3 +363,162 @@ fn counting_by_hand_hides_the_outlines_and_counts_the_clicks() {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
 }
+
+fn histogram(peak: usize) -> super::super::facts::Histogram {
+    let edges: Vec<f64> = (0..=20).map(|i| 2.0 + i as f64 * 0.4).collect();
+    let counts: Vec<u64> = (0..20)
+        .map(|i| {
+            if i == peak {
+                400
+            } else if i == 15 {
+                60
+            } else {
+                10
+            }
+        })
+        .collect();
+    super::super::facts::Histogram {
+        cells: counts.iter().sum(),
+        positive: 70,
+        edges,
+        counts,
+    }
+}
+
+fn marker_line(
+    channel: u32,
+    label: &str,
+    method: &str,
+    weak: bool,
+) -> super::super::facts::MarkerLine {
+    serde_json::from_value(json!({
+        "channel": channel,
+        "label": label,
+        "suggestion": 412.0,
+        "method": method,
+        "weak": weak,
+        "control_cells": 1212,
+        "control_histogram": histogram_json(5),
+        "histogram": histogram_json(6),
+        "examples": [
+            {"field": "f1", "sample": "Sample A", "cell": 3, "x": 100.0, "y": 120.0, "above": false, "value": 390.0},
+            {"field": "f3", "sample": "Sample C", "cell": 8, "x": 200.0, "y": 80.0, "above": true, "value": 455.0},
+        ],
+    }))
+    .unwrap()
+}
+
+fn histogram_json(peak: usize) -> serde_json::Value {
+    let h = histogram(peak);
+    json!({"edges": h.edges, "counts": h.counts, "positive": h.positive, "cells": h.cells})
+}
+
+/// Cells checked, so Positive cells opens.
+fn lines_ready() -> GuidedAnalysis {
+    let mut a = checked();
+    step(&mut a, GuidedStepId::CheckCells).status = GuidedStatus::Done;
+    a
+}
+
+#[test]
+fn a_line_is_set_from_the_control_with_group_names_hidden() {
+    let i = imaging();
+    let texts = draw_with(
+        i,
+        lines_ready(),
+        GuidedStepId::PositiveCells,
+        |g: &mut ImagesGuide| {
+            g.cells.lines = Some(Ok(vec![
+                marker_line(1, "CD31", "control", false),
+                marker_line(2, "αSMA", "otsu", true),
+            ]));
+        },
+    );
+    for want in [
+        "Positive cells",
+        "CD31",
+        "αSMA",
+        "Set from",
+        "The control",
+        "All cells",
+        "By eye",
+        "Group names hidden",
+        "Just below the line",
+        "Just above the line",
+        "Sample A",
+        "Next Marker",
+        "Save the Lines",
+        "CD31: 412, from the control. αSMA is next.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("Line 412 · 99% of the control’s 1,212 cells are below it")),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_weak_suggestion_asks_for_the_line_by_eye() {
+    let i = imaging();
+    let texts = draw_with(
+        i,
+        lines_ready(),
+        GuidedStepId::PositiveCells,
+        |g: &mut ImagesGuide| {
+            g.cells.lines = Some(Ok(vec![
+                marker_line(1, "CD31", "control", false),
+                marker_line(2, "αSMA", "otsu", true),
+            ]));
+            g.cells.shown = 1;
+        },
+    );
+    for want in [
+        "No clear dim and bright groups: 412 is a weak suggestion. Set the line by eye, with the examples.",
+        "Set αSMA’s line: click the histogram or type a value.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn saved_lines_show_the_shares_and_the_double_positive() {
+    let i = imaging();
+    let mut a = lines_ready();
+    let s = step(&mut a, GuidedStepId::PositiveCells);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "thresholds": [
+            {"channel": 1, "value": 412.0, "method": "control", "marker": "CD31", "control_cells": 1212, "groups_hidden": true},
+            {"channel": 2, "value": 268.0, "method": "manual", "marker": "αSMA", "groups_hidden": true},
+        ],
+        "groups_hidden": true,
+        "double_positive": {"channels": [1, 2], "denominator": "first"},
+        "quadrants": [800, 100, 50, 18],
+        "double_shares": {"all": 0.018, "first": 0.15, "second": 0.26},
+        "fields_table": "results/tables/image-cells-1/fields.csv",
+        "scatter": [[5.0, 4.0], [6.5, 6.1]],
+    });
+    let texts = draw_with(i, a, GuidedStepId::PositiveCells, |g: &mut ImagesGuide| {
+        g.cells.lines = Some(Ok(vec![
+            marker_line(1, "CD31", "control", false),
+            marker_line(2, "αSMA", "otsu", false),
+        ]));
+    });
+    for want in [
+        "CD31+ cells",
+        "αSMA+ cells",
+        "both",
+        "Share out of",
+        "15.0% of CD31+ cells are αSMA+.",
+        "That is 1.8% of all cells.",
+        "CD31 against αSMA",
+        "Positive cells by field",
+        "Both lines saved",
+        "Change…",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
