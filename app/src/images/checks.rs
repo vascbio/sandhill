@@ -170,7 +170,13 @@ pub fn run(wb: &Workbench, args: &str) -> Result<String> {
             let doc = doc(wb)?;
             let x: u32 = number(words.next(), "x")?;
             let y: u32 = number(words.next(), "y")?;
+            let field = doc.opened.get_untracked().context("the file isn't open")?;
+            let (w, h) = (field.field.width, field.field.height);
+            if x >= w || y >= h {
+                bail!("{x}, {y} is outside the field ({w} by {h} pixels)");
+            }
             doc.pointer.set(Some((x, y)));
+            doc.cells.over.set(true);
             super::cells::press(wb, &doc);
         }
         "finish" => super::cells::finish(wb, &doc(wb)?),

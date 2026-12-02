@@ -112,6 +112,10 @@ pub struct CellsUi {
     pub picked: Signal<Vec<u32>>,
     /// Split's line or Draw's points, in full-resolution pixels.
     pub points: Signal<Vec<(f64, f64)>>,
+    /// The pointer is over the picture. The pointer keeps the last pixel
+    /// it was over, so a click on the black around the picture checks
+    /// this and does nothing.
+    pub over: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl Default for CellsUi {
@@ -128,6 +132,7 @@ impl CellsUi {
             tool: signal(Tool::Look),
             picked: signal(Vec::new()),
             points: signal(Vec::new()),
+            over: std::rc::Rc::new(std::cell::Cell::new(false)),
         }
     }
 
@@ -348,7 +353,7 @@ pub fn press(wb: &Workbench, doc: &Doc) {
     let Some(k) = untracked(|| known(wb, doc)) else {
         return;
     };
-    if k.counting || !doc.cells.on.get_untracked() {
+    if k.counting || !doc.cells.on.get_untracked() || !doc.cells.over.get() {
         return;
     }
     let Some((x, y)) = doc.pointer.get_untracked() else {
@@ -706,13 +711,13 @@ fn legend(k: &Known, by: By, opened: &Opened) -> View {
     v
 }
 
-/// "612 cells in this field · 3 fixes · 1 region excluded".
+/// "612 cells found in this field · 3 fixes · 1 region excluded".
 fn counts_line(k: &Known) -> String {
     use crate::quick::guided::images::words::n;
     let mut parts = Vec::new();
     if let Some(cells) = k.cells {
         parts.push(format!(
-            "{} in this field",
+            "{} found in this field",
             n(cells as usize, "cell", "cells")
         ));
     }
@@ -864,7 +869,7 @@ mod tests {
     fn the_counts_line_names_fixes_and_regions() {
         assert_eq!(
             counts_line(&known(0)),
-            "612 cells in this field · 3 fixes · 1 region excluded"
+            "612 cells found in this field · 3 fixes · 1 region excluded"
         );
     }
 }

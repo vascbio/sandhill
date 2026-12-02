@@ -69,7 +69,7 @@ pub fn place(wb: &Workbench, doc: &Doc) -> (String, String) {
             .project
             .get()
             .and_then(|p| wb.images_hidden_names(&p))
-            .map(|names| names.get(&sample).cloned().unwrap_or_default());
+            .map(|names| super::hidden_name(&names, &sample));
         if let Some(name) = hidden {
             let (bold, _) = words::analysis_place(&name, index, count, &rel, None);
             return (bold, "· names hidden while the line is set".into());

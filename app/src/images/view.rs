@@ -352,6 +352,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
                 g.zoom,
                 (f64::from(e.position.x.0), f64::from(e.position.y.0)),
             );
+            move_doc.cells.over.set(at.is_some());
             if at.is_some() && move_doc.pointer.get_untracked() != at {
                 move_doc.pointer.set(at);
             }
@@ -625,7 +626,7 @@ fn read_row(wb: &Workbench, doc: &Doc) -> View {
             let facts = match doc.project.get().and_then(|p| wb.images_hidden_names(&p)) {
                 Some(names) => {
                     let mut field = opened.field.clone();
-                    field.sample = names.get(&field.sample).cloned().unwrap_or_default();
+                    field.sample = super::hidden_name(&names, &field.sample);
                     words::facts(&field, None, analysis)
                 }
                 None => words::facts(&opened.field, opened.group.as_deref(), analysis),

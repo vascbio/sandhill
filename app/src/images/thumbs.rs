@@ -117,7 +117,7 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
         .child(dynamic(move || {
             let hidden = hidden_names(&filter_wb, &filter_doc);
             let label = match (filter_doc.filter.get(), &hidden) {
-                (Filter::Sample(s), Some(names)) => names.get(&s).cloned().unwrap_or_default(),
+                (Filter::Sample(s), Some(names)) => super::hidden_name(names, &s),
                 (Filter::Group(_), Some(_)) => "One group".into(),
                 (filter, _) => filter.label(),
             };
@@ -167,7 +167,7 @@ pub fn strip_view(wb: &Workbench, doc: &Doc) -> View {
                     .gap(px(look::GAP_2))
                     .child(
                         text(match &hidden {
-                            Some(names) => names.get(&sample).cloned().unwrap_or_default(),
+                            Some(names) => super::hidden_name(names, &sample),
                             None => sample,
                         })
                         .text_size(move || px(look::caption()))
@@ -306,7 +306,7 @@ fn thumbnail(wb: &Workbench, doc: &Doc, strip: &Strip, i: usize) -> View {
                     )
                 })
             },
-            |names| names.get(&field.sample).cloned().unwrap_or_default(),
+            |names| super::hidden_name(&names, &field.sample),
         )))
         .on_press(move || super::go_field(&press_wb, &press_doc, &go))
         .child(picture)

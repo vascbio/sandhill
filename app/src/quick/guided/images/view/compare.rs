@@ -367,9 +367,10 @@ fn failure(page: &Page, a: &Actions, log: &str) -> View {
         .map(|(_, rest)| rest.trim().trim_end_matches('.').to_string());
     match missing {
         Some(list) => {
+            // The project's computer's R and Python, as the other guides do.
             let open = a
                 .cells
-                .act(|_| crate::welcome::show_page(crate::welcome::Page::Ready));
+                .act(|wb| crate::welcome::show_page_on(crate::welcome::Page::Ready, &wb.host));
             column()
                 .gap(px(look::GAP_6))
                 .test_id("compare-missing")
@@ -381,7 +382,8 @@ fn failure(page: &Page, a: &Actions, log: &str) -> View {
                 )))
                 .child(
                     small_button("Open R and Python", Kind::Plain, true, move || open())
-                        .test_id("compare-open-r"),
+                        .test_id("compare-open-r")
+                        .self_start(),
                 )
         }
         None => column()

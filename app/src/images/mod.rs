@@ -376,6 +376,17 @@ struct Record {
     stale: bool,
 }
 
+/// A sample's stand-in name while names are hidden (`names`, from
+/// `images_hidden_names`). The daemon gives letters to the samples of the
+/// sample table only; the no-primary control is "Control", as Positive
+/// cells calls it.
+pub fn hidden_name(names: &std::collections::BTreeMap<String, String>, sample: &str) -> String {
+    names
+        .get(sample)
+        .cloned()
+        .unwrap_or_else(|| "Control".to_string())
+}
+
 /// The window's image tabs and what they share.
 #[derive(Clone)]
 pub struct Images {
@@ -436,7 +447,7 @@ impl Images {
         let (index, _) = strip.in_sample(&field).unwrap_or((0, 1));
         Some(format!(
             "{} · field {}",
-            names.get(sample).cloned().unwrap_or_default(),
+            hidden_name(names, sample),
             index + 1
         ))
     }
