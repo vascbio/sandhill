@@ -342,7 +342,7 @@ fn is_dye(word: &str) -> bool {
             3..,
         ) => true,
         ("cy", 1..=2) => true,
-        ("alexa" | "fluor" | "alexafluor" | "efluor" | "fitc" | "tritc", 0) => true,
+        ("alexa" | "fluor" | "alexafluor" | "efluor" | "fitc" | "tritc" | "apc", 0) => true,
         _ => false,
     }
 }
