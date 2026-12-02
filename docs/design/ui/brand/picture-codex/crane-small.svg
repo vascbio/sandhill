@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="42 39 544 637" role="img" aria-labelledby="small-title">
+  <title id="small-title">Small crane with sweeping wings and one planted foot</title>
+  <!-- The foot and the bent leg remain separated at 16 px. -->
+  <g fill="none" stroke="var(--leg, #142844)" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke-width="29" d="M280 479 L277 638 M242 650 Q268 651 277 638 Q291 650 317 648"/>
+    <path stroke-width="26" d="M337 473 Q307 512 253 541 L205 577 L219 592"/>
+  </g>
+  <path fill="var(--far, #142844)" d="
+    M284 429 C246 402 224 357 214 305 C203 231 141 174 127 61
+    C175 104 206 177 225 235 Q215 161 233 94 C255 135 255 217 253 257
+    C272 215 290 175 313 159 C312 221 278 278 269 312
+    Q294 285 336 258 C325 308 300 336 280 366 L310 404 Z"/>
+  <!-- Three long fingers on the near wing and three falling tail plumes. -->
+  <path fill="var(--body, #142844)" d="
+    M214 384 C246 398 263 376 283 342 C308 299 335 271 368 228
+    C406 179 426 114 482 53 C478 112 452 166 424 201
+    C469 175 504 123 545 108 C531 163 482 215 446 242
+    C491 224 539 177 573 175 C551 234 505 268 454 289
+    C499 284 530 259 558 257 C536 317 480 344 436 354
+    C472 354 496 343 518 338 C492 388 455 421 404 432
+    C445 448 479 481 494 523 C469 509 446 500 429 498
+    Q459 545 451 578 Q426 543 402 529 Q405 572 379 595
+    C380 558 355 537 336 521 C267 530 231 505 202 469
+    C182 447 167 424 168 394 Q171 375 188 375 Z"/>
+  <path fill="var(--accent, #67b7a4)" d="M279 414 C276 379 306 348 329 318 Q358 279 388 259 C373 285 371 321 337 356 Q304 386 279 414 Z"/>
+  <path fill="var(--bill, #142844)" d="M151 250 C137 258 81 281 54 307 C87 299 132 287 162 274 Z"/>
+  <path fill="var(--neck, #142844)" stroke="var(--neck-edge, #142844)" stroke-width="9" stroke-linejoin="round" d="
+    M134 258 C152 226 195 231 215 256 C235 281 227 315 207 336
+    C188 357 192 378 227 402 L180 424 C154 412 145 384 157 355
+    C166 335 182 319 189 299 C194 282 184 269 168 271 C152 281 141 280 134 258 Z"/>
+  <path fill="var(--crown, #fc6a5d)" d="M137 252 C146 232 162 225 180 226 C195 226 205 233 203 239 C193 248 166 248 154 253 Q143 257 137 252 Z"/>
+</svg>
