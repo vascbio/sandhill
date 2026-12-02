@@ -1,0 +1,581 @@
+//! Areas and vessels on the image view (`v-view`; phase 3): the layers
+//! Positive areas measured, over the picture (the tissue's edge dashed,
+//! each marker's positive area as an edge in its colour, the vessels, and
+//! the coverage rings filled, covered or not); an Areas and vessels
+//! section on the right with a tick per layer, the legend and this
+//! field's counts; and a click on a vessel picks it.
+
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{ImageAreaLayer, ImageSource};
+
+use super::areas::{AreaDraw, AreaLayer, rgb};
+use super::geometry;
+use super::view as iv;
+use super::{Doc, Opened};
+use crate::look::{self, palette};
+use crate::quick::guided::images::area_facts::{self, AreaSum, AreaTables, Vessel};
+use crate::quick::guided::images::view::toggle;
+use crate::workbench::Workbench;
+
+/// A document's areas: shown or not, the layers hidden, the vessel picked.
+#[derive(Clone)]
+pub struct AreasUi {
+    pub on: Signal<bool>,
+    /// Layers unticked, by key; none yet: the vessel markers' own positive
+    /// area is unticked (the vessels show it).
+    pub hidden: Signal<Option<BTreeSet<String>>>,
+    pub picked: Signal<Option<u32>>,
+}
+
+impl Default for AreasUi {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AreasUi {
+    pub fn new() -> Self {
+        AreasUi {
+            on: signal(true),
+            hidden: signal(None),
+            picked: signal(None),
+        }
+    }
+}
+
+/// One layer the section lists.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    pub key: String,
+    pub label: String,
+    pub layer: AreaLayer,
+    /// Shown unless ticked otherwise.
+    pub shown_first: bool,
+}
+
+/// What Positive areas measured for the shown field (tracked).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Known {
+    pub project: String,
+    pub field: String,
+    pub revision: u64,
+    pub layers: Vec<Listed>,
+    /// Markers by Channels row: name and colour.
+    pub markers: Vec<(u32, String, [u8; 3])>,
+    /// The vessel markers and their coverage marker.
+    pub vessels: Vec<(u32, Option<u32>)>,
+    pub sum: Option<AreaSum>,
+    pub field_vessels: Vec<Vessel>,
+    /// Vessels left out at the counting edges, by vessel marker.
+    pub left_out: Vec<(u32, u64)>,
+}
+
+/// The shown field's areas, once Positive areas has measured.
+pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
+    let project = doc.project.get()?;
+    let field = match doc.source.get()? {
+        ImageSource::Analysis { field, .. } => field,
+        ImageSource::File { .. } => return None,
+    };
+    let analysis = wb.with_quick(|q| q.analysis.clone()).flatten()?;
+    let imaging = analysis.imaging.as_ref()?;
+    let facts = area_facts::areas(&analysis);
+    if !facts.measured() || facts.thresholds.is_empty() {
+        return None;
+    }
+    let (mine, tables) = wb.guide.images.with(|g| {
+        (
+            g.project.as_deref() == Some(project.as_str()),
+            match &g.areas.tables {
+                Some((r, Ok(t))) if *r == imaging.revision => Some(t.clone()),
+                _ => None,
+            },
+        )
+    });
+    if !mine {
+        return None;
+    }
+    let colour = |c: u32| {
+        rgb(&crate::quick::guided::images::areas_run::colour_hex(
+            imaging, c,
+        ))
+    };
+    let name = |c: u32| {
+        facts
+            .thresholds
+            .iter()
+            .find(|t| t.channel == c)
+            .map(|t| t.marker.clone())
+            .or_else(|| {
+                imaging
+                    .channel_map
+                    .get(c as usize)
+                    .map(|m| m.marker.clone())
+            })
+            .unwrap_or_else(|| format!("Channel {}", c + 1))
+    };
+    let chosen = area_facts::area_markers(&analysis).unwrap_or_default();
+    let markers: Vec<(u32, String, [u8; 3])> = facts
+        .thresholds
+        .iter()
+        .map(|t| (t.channel, name(t.channel), colour(t.channel)))
+        .collect();
+    let vessels: Vec<(u32, Option<u32>)> = chosen
+        .iter()
+        .filter(|m| m.vessels)
+        .map(|m| (m.channel, m.coverage))
+        .collect();
+    let field_vessels: Vec<Vessel> = tables
+        .as_ref()
+        .map(|t| {
+            t.vessels
+                .iter()
+                .filter(|v| v.field == field)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut layers = vec![Listed {
+        key: "tissue".into(),
+        label: "Tissue edge".into(),
+        layer: AreaLayer {
+            layer: ImageAreaLayer::Tissue,
+            channel: None,
+            colour: [200, 200, 200],
+            fill: false,
+            dashed: true,
+            covered: None,
+        },
+        shown_first: true,
+    }];
+    for (c, n, col) in &markers {
+        let is_vessel = vessels.iter().any(|(v, _)| v == c);
+        layers.push(Listed {
+            key: format!("positive:{c}"),
+            label: format!("{n}+ area"),
+            layer: AreaLayer {
+                layer: ImageAreaLayer::Positive,
+                channel: Some(*c),
+                colour: *col,
+                fill: false,
+                dashed: false,
+                covered: None,
+            },
+            shown_first: !is_vessel,
+        });
+    }
+    let several = vessels.len() > 1;
+    for (c, cover) in &vessels {
+        let col = colour(*c);
+        layers.push(Listed {
+            key: format!("vessels:{c}"),
+            label: if several {
+                format!("{} vessels", name(*c))
+            } else {
+                "Vessels".into()
+            },
+            layer: AreaLayer {
+                layer: ImageAreaLayer::Vessels,
+                channel: Some(*c),
+                colour: col,
+                fill: false,
+                dashed: false,
+                covered: None,
+            },
+            shown_first: true,
+        });
+        if let Some(cc) = cover {
+            let covered: BTreeSet<u32> = field_vessels
+                .iter()
+                .filter(|v| v.channel == *c && v.covered == Some(true))
+                .map(|v| v.vessel)
+                .collect();
+            layers.push(Listed {
+                key: format!("rings:{c}"),
+                label: if several {
+                    format!("{} coverage rings", name(*c))
+                } else {
+                    "Coverage rings".into()
+                },
+                layer: AreaLayer {
+                    layer: ImageAreaLayer::Rings,
+                    channel: Some(*c),
+                    colour: colour(*cc),
+                    fill: true,
+                    dashed: false,
+                    covered: Some(Rc::new(covered)),
+                },
+                shown_first: true,
+            });
+        }
+    }
+    Some(Known {
+        sum: tables.as_ref().and_then(|t| field_sum(t, &field)),
+        left_out: vessels
+            .iter()
+            .map(|(c, _)| (*c, facts.edge_left_out(*c, Some(&field))))
+            .collect(),
+        project,
+        field,
+        revision: imaging.revision,
+        layers,
+        markers,
+        vessels,
+        field_vessels,
+    })
+}
+
+fn field_sum(t: &AreaTables, field: &str) -> Option<AreaSum> {
+    t.by_field
+        .iter()
+        .find(|(f, _)| f == field)
+        .map(|(_, s)| s.clone())
+}
+
+/// The layers ticked, in order.
+fn shown(doc: &Doc, k: &Known) -> Vec<AreaLayer> {
+    let hidden = doc.areas.hidden.get();
+    k.layers
+        .iter()
+        .filter(|l| match &hidden {
+            Some(h) => !h.contains(&l.key),
+            None => l.shown_first,
+        })
+        .map(|l| l.layer.clone())
+        .collect()
+}
+
+fn draw_of(doc: &Doc, k: &Known) -> AreaDraw {
+    AreaDraw {
+        project: k.project.clone(),
+        field: k.field.clone(),
+        revision: k.revision,
+        layers: shown(doc, k),
+        picked: doc.areas.picked.get(),
+    }
+}
+
+/// The layers over the picture (tracked).
+pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
+    if !doc.areas.on.get() {
+        return None;
+    }
+    let k = known(wb, doc)?;
+    let opened: Rc<Opened> = doc.opened.get()?;
+    let g = iv::geo(doc)?;
+    let draw = draw_of(doc, &k);
+    if draw.layers.is_empty() {
+        return None;
+    }
+    let level = geometry::level_for(g.zoom, opened.coarse());
+    Some(super::areas::overlay(
+        wb,
+        &wb.images.areas,
+        &draw,
+        (opened.field.width, opened.field.height),
+        opened.tile,
+        (g.left, g.top, g.zoom),
+        (g.cw, g.ch),
+        level,
+    ))
+}
+
+/// A click with no tool picked: the vessel under it, picked (or none).
+pub fn press(wb: &Workbench, doc: &Doc) {
+    if doc.hand.get_untracked() || !doc.areas.on.get_untracked() {
+        return;
+    }
+    let Some(k) = untracked(|| known(wb, doc)) else {
+        return;
+    };
+    let (Some((x, y)), Some(opened)) = (doc.pointer.get_untracked(), doc.opened.get_untracked())
+    else {
+        return;
+    };
+    let draw = untracked(|| draw_of(doc, &k));
+    let vessel =
+        wb.images
+            .areas
+            .vessel_at(&draw, opened.tile, f64::from(x) + 0.5, f64::from(y) + 0.5);
+    doc.areas.picked.set(vessel);
+}
+
+fn pct(share: f64) -> String {
+    if share > 0.0 && share < 0.001 {
+        "<0.1%".into()
+    } else {
+        format!("{:.1}%", share * 100.0)
+    }
+}
+
+/// "27 vessels in this field · 6 covered · CD31+ 6.1% · αSMA+ 3.2% of
+/// 0.098 mm² of tissue".
+pub fn counts_line(k: &Known) -> String {
+    let mut parts = Vec::new();
+    for (c, cover) in &k.vessels {
+        let here: Vec<&Vessel> = k
+            .field_vessels
+            .iter()
+            .filter(|v| v.channel == *c && v.counted != Some(false))
+            .collect();
+        let several = k.vessels.len() > 1;
+        let name = k
+            .markers
+            .iter()
+            .find(|m| m.0 == *c)
+            .map(|m| m.1.clone())
+            .unwrap_or_default();
+        parts.push(format!(
+            "{}{} in this field",
+            if several {
+                format!("{name} ")
+            } else {
+                String::new()
+            },
+            crate::quick::guided::images::words::n(here.len(), "vessel", "vessels")
+        ));
+        if cover.is_some() {
+            parts.push(format!(
+                "{} covered",
+                here.iter().filter(|v| v.covered == Some(true)).count()
+            ));
+        }
+    }
+    if let Some(sum) = &k.sum {
+        for (c, n, _) in &k.markers {
+            if let Some(p) = sum.positive_um2.get(c)
+                && sum.tissue_um2 > 0.0
+            {
+                parts.push(format!("{n}+ {}", pct(p / sum.tissue_um2)));
+            }
+        }
+        let last = parts.pop().unwrap_or_default();
+        parts.push(format!(
+            "{last} of {:.3} mm² of tissue",
+            sum.tissue_um2 / 1e6
+        ));
+    }
+    parts.join(" · ")
+}
+
+/// The vessel picked, as the drawing's tip says it.
+fn picked_line(k: &Known, vessel: u32) -> Option<String> {
+    let v = k.field_vessels.iter().find(|v| v.vessel == vessel)?;
+    let mut s = format!("Vessel {vessel}");
+    if let Some(a) = v.area_um2 {
+        s.push_str(&format!(" · {a:.0} µm²"));
+    }
+    if let Some(d) = v.diameter_um {
+        s.push_str(&format!(" · {d:.0} µm across"));
+    }
+    if let Some(l) = v.lumen_um2 {
+        s.push_str(&format!(" · lumen {l:.0} µm²"));
+    }
+    if let Some(f) = v.ring_fraction {
+        let cover = k
+            .vessels
+            .iter()
+            .find(|(c, _)| *c == v.channel)
+            .and_then(|(_, cc)| *cc)
+            .and_then(|cc| k.markers.iter().find(|m| m.0 == cc))
+            .map(|m| m.1.clone())
+            .unwrap_or_default();
+        s.push_str(&format!(" · ring {:.0}% {cover}+", f * 100.0));
+        if v.covered == Some(true) {
+            s.push_str(" · covered");
+        }
+    }
+    if v.counted == Some(false) {
+        s.push_str(" · touches the bottom or right edge, not counted");
+    }
+    Some(s)
+}
+
+/// A legend line: a chip in the layer's colour, as on the picture.
+fn legend_item(colour: [u8; 3], fill: bool, label: &str) -> View {
+    let [r, g, b] = colour;
+    let c = rgb_colour(r, g, b);
+    let chip = view().w(px(14.0)).h(px(10.0)).rounded(px(2.0)).flex_none();
+    let chip = if fill {
+        chip.bg(c.opacity(0.45))
+    } else {
+        chip.border(px(2.0)).border_color(c)
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .child(
+            view()
+                .p(px(2.0))
+                .rounded(px(3.0))
+                .bg(rgb_colour(0, 0, 0))
+                .child(chip),
+        )
+        .child(
+            text(label.to_string())
+                .text_size(move || px(look::small()))
+                .text_color(palette().text),
+        )
+}
+
+fn rgb_colour(r: u8, g: u8, b: u8) -> nsh_core::color::Rgba {
+    rgba((u32::from(r) << 24) | (u32::from(g) << 16) | (u32::from(b) << 8) | 0xff)
+}
+
+/// The Areas and vessels section on the right side (tracked).
+pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
+    let k = known(wb, doc)?;
+    let ui = doc.areas.clone();
+    let on = ui.on.get();
+    let switch_ui = ui.clone();
+    let mut s = iv::section().test_id("image-areas").child(
+        view()
+            .flex_row()
+            .items_center()
+            .child(iv::heading("Areas and vessels"))
+            .child(view().flex_1())
+            .child(toggle(
+                on,
+                "Show the areas and vessels",
+                "image-areas-on",
+                move |v| switch_ui.on.set(v),
+            )),
+    );
+    if !on {
+        return Some(s.child(iv::note(counts_line(&k))));
+    }
+    let hidden = ui.hidden.get().unwrap_or_else(|| {
+        k.layers
+            .iter()
+            .filter(|l| !l.shown_first)
+            .map(|l| l.key.clone())
+            .collect()
+    });
+    let mut ticks = view().gap(px(3.0));
+    for l in &k.layers {
+        let ticked = !hidden.contains(&l.key);
+        let (ui, key, all) = (ui.clone(), l.key.clone(), hidden.clone());
+        ticks = ticks.child(
+            crate::welcome::widgets::checkbox(ticked, &l.label, move |v| {
+                let mut h = all.clone();
+                if v {
+                    h.remove(&key);
+                } else {
+                    h.insert(key.clone());
+                }
+                ui.hidden.set(Some(h));
+            })
+            .test_id("image-areas-layer"),
+        );
+    }
+    s = s.child(ticks);
+    let mut legend = view().gap(px(3.0));
+    for (c, cover) in &k.vessels {
+        let col = k
+            .markers
+            .iter()
+            .find(|m| m.0 == *c)
+            .map_or([200; 3], |m| m.2);
+        legend = legend.child(legend_item(col, false, "Vessel edge"));
+        if let Some(cc) = cover {
+            let cc = k
+                .markers
+                .iter()
+                .find(|m| m.0 == *cc)
+                .map_or([200; 3], |m| m.2);
+            legend = legend
+                .child(legend_item(cc, true, "Ring, covered"))
+                .child(legend_item([170, 170, 170], true, "Ring, not covered"));
+        }
+    }
+    for (c, n, col) in &k.markers {
+        if !k.vessels.iter().any(|(v, _)| v == c) {
+            legend = legend.child(legend_item(*col, false, &format!("{n}+ area")));
+        }
+    }
+    legend = legend.child(legend_item(super::outlines::SELECTED, false, "Picked"));
+    s = s.child(legend).child(iv::note(counts_line(&k)));
+    let left: u64 = k.left_out.iter().map(|(_, n)| n).sum();
+    if left > 0 {
+        s = s.child(iv::note(format!(
+            "{} touching the bottom or right edge left out of the count; those touching the top or left count.",
+            crate::quick::guided::images::words::n(left as usize, "vessel", "vessels")
+        )));
+    }
+    if let Some(v) = ui.picked.get()
+        && let Some(line) = picked_line(&k, v)
+    {
+        s = s.child(
+            text(line)
+                .text_size(move || px(look::small()))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(palette().text)
+                .test_id("image-areas-picked"),
+        );
+    } else if !k.vessels.is_empty() {
+        s = s.child(iv::note("Click a vessel to see its size and ring.".into()));
+    }
+    Some(s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vessel(n: u32, covered: bool, counted: bool) -> Vessel {
+        Vessel {
+            field: "f".into(),
+            sample: "P01_T".into(),
+            region: String::new(),
+            channel: 1,
+            vessel: n,
+            area_um2: Some(612.0),
+            diameter_um: Some(28.0),
+            longest_um: Some(40.0),
+            lumen_um2: Some(210.0),
+            ring_fraction: Some(0.46),
+            covered: Some(covered),
+            counted: Some(counted),
+        }
+    }
+
+    #[test]
+    fn the_counts_leave_out_vessels_at_the_bottom_and_right_edges() {
+        let mut sum = AreaSum {
+            tissue_um2: 98_000.0,
+            ..AreaSum::default()
+        };
+        sum.positive_um2.insert(1, 5_978.0);
+        sum.positive_um2.insert(2, 3_136.0);
+        let k = Known {
+            project: "/p".into(),
+            field: "f".into(),
+            revision: 3,
+            layers: Vec::new(),
+            markers: vec![
+                (1, "CD31".into(), [0, 200, 0]),
+                (2, "αSMA".into(), [200, 0, 200]),
+            ],
+            vessels: vec![(1, Some(2))],
+            sum: Some(sum),
+            field_vessels: vec![
+                vessel(14, true, true),
+                vessel(15, false, true),
+                vessel(16, true, false),
+            ],
+            left_out: vec![(1, 1)],
+        };
+        assert_eq!(
+            counts_line(&k),
+            "2 vessels in this field · 1 covered · CD31+ 6.1% · αSMA+ 3.2% of 0.098 mm² of tissue"
+        );
+        assert_eq!(
+            picked_line(&k, 14).unwrap(),
+            "Vessel 14 · 612 µm² · 28 µm across · lumen 210 µm² · ring 46% αSMA+ · covered"
+        );
+    }
+}

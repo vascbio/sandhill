@@ -291,6 +291,8 @@ pub struct AreasGuide {
     pub tables: Option<(u64, Result<AreaTables, String>)>,
     /// The tissue shown on every field.
     pub show_tissue: bool,
+    /// The measure's block progress (`read_image_area_progress`).
+    pub progress: Option<serde_json::Value>,
 
     // ---- QuPath ----
     pub qupath_in: Option<QuPathIn>,
@@ -320,6 +322,7 @@ impl Default for AreasGuide {
             change: false,
             tables: None,
             show_tissue: false,
+            progress: None,
             qupath_in: None,
             qupath_out: None,
             pyramid: None,

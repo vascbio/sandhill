@@ -36,6 +36,9 @@ pub struct AreaLayer {
     pub fill: bool,
     /// The tissue's edge is dashed.
     pub dashed: bool,
+    /// Rings: the vessels whose ring is covered; the others' rings are
+    /// grey.
+    pub covered: Option<std::rc::Rc<std::collections::BTreeSet<u32>>>,
 }
 
 /// What a small picture asks for: a marker's area edge at a line. It is
@@ -255,7 +258,10 @@ pub fn rgba(tile: &AreaTile, layer: &AreaLayer, picked: Option<u32>) -> Vec<u8> 
         }
         let pick = picked.is_some_and(|p| p == *v) && layer.layer == ImageAreaLayer::Vessels;
         let c = if layer.fill {
-            Some([r, g, b, 90])
+            match &layer.covered {
+                Some(set) if !set.contains(v) => Some([170, 170, 170, 80]),
+                _ => Some([r, g, b, 90]),
+            }
         } else if is_edge(&tile.words, w, h, i) {
             let (x, y) = ((i as u32) % w, (i as u32) / w);
             if layer.dashed && ((x + y) / 4) % 2 == 1 {
@@ -347,6 +353,7 @@ mod tests {
             colour: [1, 2, 3],
             fill: false,
             dashed: false,
+            covered: None,
         };
         let px = rgba(&tile, &vessels, Some(7));
         assert_eq!(&px[4..8], &[SELECTED[0], SELECTED[1], SELECTED[2], 255]);
@@ -356,6 +363,11 @@ mod tests {
             ..vessels
         };
         assert_eq!(&rgba(&tile, &rings, None)[4..8], &[1, 2, 3, 90]);
+        let uncovered = AreaLayer {
+            covered: Some(std::rc::Rc::new(std::collections::BTreeSet::from([9]))),
+            ..rings
+        };
+        assert_eq!(&rgba(&tile, &uncovered, None)[4..8], &[170, 170, 170, 80]);
         assert_eq!(rgb("#3d6dff"), [0x3d, 0x6d, 0xff]);
     }
 }

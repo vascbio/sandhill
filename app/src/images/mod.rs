@@ -18,6 +18,7 @@
 //! range, from raw values kept in the app, so a brightness change never
 //! asks the daemon again (questions 471 and 489).
 
+pub mod area_view;
 pub mod areas;
 pub mod bar;
 pub mod cells;
@@ -27,6 +28,7 @@ pub mod geometry;
 pub mod mix;
 pub mod outlines;
 pub mod paint;
+pub mod regions;
 pub mod review_hook;
 pub mod small;
 pub mod strip;
@@ -277,6 +279,10 @@ pub struct DocInner {
     pub filter: Signal<Filter>,
     /// Cells over the picture: shown, by what, the fixing tool.
     pub cells: cells::CellsUi,
+    /// Regions over the picture: shown, the tool, the shape and name.
+    pub regions: regions::RegionsUi,
+    /// Areas and vessels over the picture: shown, the layers, the vessel.
+    pub areas: area_view::AreasUi,
     /// The view's root, for the keyboard.
     pub root: ElementRef,
     /// Counts the opens: an older one's answer is dropped.
@@ -307,6 +313,8 @@ impl Doc {
                 strip: signal_with(None, SignalEquals::Never),
                 filter: signal(Filter::All),
                 cells: cells::CellsUi::new(),
+                regions: regions::RegionsUi::new(),
+                areas: area_view::AreasUi::new(),
                 root: element_ref(),
                 load: Cell::new(0),
             }))

@@ -289,10 +289,28 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
     let marks = dynamic(move || super::cells::marks(&marks_doc));
     let (pending_wb, pending_doc) = (wb.clone(), doc.clone());
     let pending = dynamic(move || super::cells::pending(&pending_wb, &pending_doc));
-    let reset_doc = doc.clone();
+    let (regions_wb, regions_doc) = (wb.clone(), doc.clone());
+    let regions = dynamic(move || super::regions::overlay(&regions_wb, &regions_doc));
+    let (areas_wb, areas_doc) = (wb.clone(), doc.clone());
+    let area_layers = dynamic(move || super::area_view::overlay(&areas_wb, &areas_doc));
+    let (rpending_wb, rpending_doc) = (wb.clone(), doc.clone());
+    let region_pending = dynamic(move || super::regions::pending(&rpending_wb, &rpending_doc));
+    let (reset_wb, reset_doc) = (wb.clone(), doc.clone());
     effect(move || {
         let _ = reset_doc.source.get();
-        untracked(|| reset_doc.cells.reset());
+        untracked(|| {
+            reset_doc.cells.reset();
+            reset_doc.regions.reset();
+            reset_doc.areas.picked.set(None);
+            // Name a Region… in Image quality opened this field.
+            if reset_wb.images.region_next.replace(false) {
+                batch(|| {
+                    reset_doc.regions.tool.set(super::regions::Tool::Name);
+                    reset_doc.regions.on.set(true);
+                    reset_doc.hand.set(false);
+                });
+            }
+        });
     });
     for key in ["enter", "escape"] {
         let (wb, doc) = (wb.clone(), doc.clone());
@@ -303,8 +321,15 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
                 ..Default::default()
             },
             move |_| match key {
-                "enter" => super::cells::finish(&wb, &doc),
-                _ => doc.cells.reset(),
+                "enter" => {
+                    if !super::regions::finish(&wb, &doc) {
+                        super::cells::finish(&wb, &doc)
+                    }
+                }
+                _ => {
+                    doc.cells.reset();
+                    doc.regions.reset();
+                }
             },
         );
     }
@@ -325,6 +350,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
         (doc.clone(), doc.clone(), doc.clone(), doc.clone());
     let (grant_doc, drag_doc, press_doc, hand_doc) =
         (doc.clone(), doc.clone(), doc.clone(), doc.clone());
+    let (grant_wb, drag_wb, end_wb, end_doc) = (wb.clone(), wb.clone(), wb.clone(), doc.clone());
     let start = Rc::new(Cell::new((0.0_f64, 0.0_f64, 1.0_f64)));
     let start2 = start.clone();
     view()
@@ -350,7 +376,12 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
         // with the hand moves the picture, claimed once the pointer moves.
         .on_press(move || {
             press_doc.root.focus();
-            super::cells::press(&press_wb, &press_doc);
+            if !super::regions::press(&press_wb, &press_doc) {
+                if press_doc.cells.tool.get_untracked() == super::cells::Tool::Look {
+                    super::area_view::press(&press_wb, &press_doc);
+                }
+                super::cells::press(&press_wb, &press_doc);
+            }
         })
         .on_mouse_move(move |e: &MouseEvent| {
             let Some(opened) = move_doc.opened.get_untracked() else {
@@ -407,13 +438,21 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
         })
         .claim_touches(TouchClaim::on_move())
         .keep_touches(true)
-        .on_responder_grant(move |_: &ResponderEvent| {
+        .on_responder_grant(move |e: &ResponderEvent| {
+            let at = (f64::from(e.location.x.0), f64::from(e.location.y.0));
+            if super::regions::drag_start(&grant_wb, &grant_doc, at) {
+                return;
+            }
             if let Some(g) = untracked(|| geo(&grant_doc)) {
                 let (cx, cy) = centre_of(&g);
                 start.set((cx, cy, g.zoom));
             }
         })
         .on_responder_move(move |e: &ResponderEvent| {
+            let at = (f64::from(e.location.x.0), f64::from(e.location.y.0));
+            if super::regions::drag_move(&drag_wb, &drag_doc, at) {
+                return;
+            }
             if !drag_doc.hand.get_untracked() {
                 return;
             }
@@ -423,12 +462,18 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
                 cy - f64::from(e.gesture.delta.y.0) / zoom,
             )));
         })
+        .on_responder_release(move |_: &ResponderEvent| {
+            super::regions::drag_end(&end_wb, &end_doc);
+        })
         .child(drawn)
+        .child(area_layers)
         .child(lines)
+        .child(regions)
         .child(marks)
         .child(scale)
         .child(failure)
         .child(pending)
+        .child(region_pending)
 }
 
 /// The source point at the canvas's middle.
@@ -726,6 +771,8 @@ fn side(wb: &Workbench, doc: &Doc) -> View {
     let p = palette();
     let (z_doc, field_doc, cells_doc) = (doc.clone(), doc.clone(), doc.clone());
     let cells_wb = wb.clone();
+    let (regions_wb, regions_doc) = (wb.clone(), doc.clone());
+    let (areas_wb, areas_doc) = (wb.clone(), doc.clone());
     view()
         .w(px(SIDE_W))
         .flex_none()
@@ -737,6 +784,12 @@ fn side(wb: &Workbench, doc: &Doc) -> View {
                     .child(channels(wb, doc))
                     .child(dynamic(move || {
                         super::cells::section(&cells_wb, &cells_doc)
+                    }))
+                    .child(dynamic(move || {
+                        super::area_view::section(&areas_wb, &areas_doc)
+                    }))
+                    .child(dynamic(move || {
+                        super::regions::section(&regions_wb, &regions_doc)
                     }))
                     .child(dynamic(move || z_section(&z_doc)))
                     .child(dynamic(move || this_field(&field_doc))),

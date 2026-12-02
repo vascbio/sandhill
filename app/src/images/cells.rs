@@ -710,6 +710,8 @@ pub fn tools(wb: &Workbench, doc: &Doc) -> Option<View> {
                 batch(|| {
                     ui.reset();
                     ui.tool.set(t);
+                    doc.regions.reset();
+                    doc.regions.tool.set(super::regions::Tool::Off);
                     if t != Tool::Look {
                         ui.on.set(true);
                         doc.hand.set(false);

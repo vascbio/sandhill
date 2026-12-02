@@ -122,11 +122,29 @@ pub struct AreaFacts {
     pub areas_table: Option<String>,
     pub vessels_table: Option<String>,
     pub comparison_fields_table: Option<String>,
+    /// Vessels left out at the counting edges, by field, sample, region and
+    /// marker (`vessel_edge_excluded_<row>`).
+    pub edge_excluded: Vec<serde_json::Value>,
+    /// Each field's blocks, once measured in blocks.
+    pub blocks: Option<serde_json::Value>,
 }
 
 impl AreaFacts {
     pub fn measured(&self) -> bool {
         self.areas_table.is_some()
+    }
+
+    /// Vessels of a marker left out at the bottom or right edge: in one
+    /// field, or all (whole fields only).
+    pub fn edge_left_out(&self, channel: u32, field: Option<&str>) -> u64 {
+        let measure = format!("vessel_edge_excluded_{channel}");
+        self.edge_excluded
+            .iter()
+            .filter(|r| r["measure"].as_str() == Some(measure.as_str()))
+            .filter(|r| r["region"].as_str().unwrap_or_default().is_empty())
+            .filter(|r| field.is_none_or(|f| r["field"].as_str() == Some(f)))
+            .map(|r| r["value"].as_f64().unwrap_or_default() as u64)
+            .sum()
     }
 }
 
@@ -285,6 +303,9 @@ pub struct Vessel {
     pub lumen_um2: Option<f64>,
     pub ring_fraction: Option<f64>,
     pub covered: Option<bool>,
+    /// False for a vessel touching the bottom or right edge, left out of
+    /// the counts (the counting frame, question 539).
+    pub counted: Option<bool>,
 }
 
 /// Areas summed over whole fields: tissue and each marker's positive area.
@@ -360,6 +381,8 @@ pub struct AreaTables {
     pub by_sample: Vec<(String, AreaSum)>,
     /// By region name (fields' regions pooled).
     pub by_region: Vec<(String, AreaSum)>,
+    /// Whole fields, each on its own.
+    pub by_field: Vec<(String, AreaSum)>,
     /// Every vessel profile in whole fields.
     pub vessels: Vec<Vessel>,
     pub area_rows: usize,
@@ -386,6 +409,15 @@ impl AreaTables {
                     }
                 };
                 add(&mut t.all, row);
+                let field = text(row, "field");
+                let here = match t.by_field.iter().position(|(f, _)| *f == field) {
+                    Some(i) => i,
+                    None => {
+                        t.by_field.push((field, AreaSum::default()));
+                        t.by_field.len() - 1
+                    }
+                };
+                add(&mut t.by_field[here].1, row);
                 &mut samples[at].1
             } else {
                 let at = match regions.iter().position(|(s, _)| *s == name) {
@@ -423,6 +455,11 @@ impl AreaTables {
                         "False" | "false" | "0" => Some(false),
                         _ => None,
                     },
+                    counted: match text(r, "counted").as_str() {
+                        "True" | "true" | "1" => Some(true),
+                        "False" | "false" | "0" => Some(false),
+                        _ => None,
+                    },
                 })
             })
             .collect();
@@ -434,7 +471,8 @@ impl AreaTables {
         VesselSum::of(
             self.vessels
                 .iter()
-                .filter(|v| v.channel == channel && sample.is_none_or(|s| v.sample == s)),
+                .filter(|v| v.channel == channel && sample.is_none_or(|s| v.sample == s))
+                .filter(|v| v.counted != Some(false)),
         )
     }
 

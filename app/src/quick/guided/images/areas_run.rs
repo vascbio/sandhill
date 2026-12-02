@@ -311,6 +311,7 @@ impl Workbench {
                 colour: rgb(&colour),
                 fill: false,
                 dashed: false,
+                covered: None,
             }],
             picked: None,
         })
@@ -360,6 +361,24 @@ impl Workbench {
                 allow_scheduler_node: allow,
             },
         );
+    }
+
+    /// The measure's blocks so far, read with each look at the job.
+    pub(super) fn images_area_progress(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let read = daemon.call::<Option<serde_json::Value>>(Call::ReadImageAreaProgress {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(progress) = read.await
+                && wb.project_path().as_deref() == Some(&project)
+            {
+                wb.areas_update(|a| a.progress = progress);
+            }
+        });
     }
 
     /// The saved tables, read for the results.

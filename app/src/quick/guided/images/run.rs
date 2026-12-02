@@ -391,6 +391,7 @@ impl Workbench {
                 match work {
                     Work::Trial | Work::Find => follow.images_cell_progress(),
                     Work::Tools => follow.images_tools_progress(),
+                    Work::Areas => follow.images_area_progress(),
                     _ => {}
                 }
                 if let Some((ok, output)) = ended {

@@ -211,13 +211,89 @@ fn measuring(page: &Page) -> View {
         .as_ref()
         .and_then(|r| run::progress_line(&r.job.output))
         .unwrap_or_else(|| "Starting to measure…".into());
-    column()
+    let mut v = column()
         .gap(px(look::GAP_6))
         .child(prose(AREA_PROSE))
-        .child(mark_line(Mark::Busy, progress, false))
-        .child(muted(
-            "You can go on meanwhile: Sandhill tells you when every field is measured.",
-        ))
+        .child(mark_line(Mark::Busy, progress, false));
+    if let Some(b) = page
+        .g
+        .areas
+        .progress
+        .as_ref()
+        .and_then(|p| blocks_view(page, p))
+    {
+        v = v.child(b);
+    }
+    v.child(muted(
+        "You can go on meanwhile: Sandhill tells you when every field is measured. Stop keeps the blocks already measured; measuring again goes on from there.",
+    ))
+}
+
+/// A large field measured in blocks: its blocks so far over the field's
+/// outline, the count and the memory used.
+fn blocks_view(page: &Page, p: &serde_json::Value) -> Option<View> {
+    let total = p["total"].as_u64().filter(|t| *t > 1)?;
+    let done = p["completed"].as_u64().unwrap_or(0);
+    let field_id = p["field"].as_str().unwrap_or_default();
+    let field = page.imaging.fields.iter().find(|f| f.id == field_id)?;
+    let (w, h) = (
+        f64::from(field.width.max(1)),
+        f64::from(field.height.max(1)),
+    );
+    let side = 150.0;
+    let k = side / w.max(h);
+    let (pw, ph) = (w * k, h * k);
+    let mut shapes = String::new();
+    for b in p["blocks"].as_array().into_iter().flatten() {
+        let n = |s: &str| b[s].as_f64().unwrap_or(0.0) * k;
+        shapes.push_str(&format!(
+            r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" fill="#3d6dff" fill-opacity="0.55" stroke="#3d6dff" stroke-width="0.6"/>"##,
+            n("x"),
+            n("y"),
+            n("width"),
+            n("height")
+        ));
+    }
+    let markup = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{pw:.0}" height="{ph:.0}" viewBox="0 0 {pw:.0} {ph:.0}"><rect x="0.5" y="0.5" width="{:.0}" height="{:.0}" fill="none" stroke="#888" stroke-width="1"/>{shapes}</svg>"##,
+        pw - 1.0,
+        ph - 1.0
+    );
+    let memory = p["peak_memory_bytes"]
+        .as_u64()
+        .map(|b| format!(" · at most {:.1} GB of memory", b as f64 / 1e9))
+        .unwrap_or_default();
+    let resumed = p["resumed"]
+        .as_u64()
+        .filter(|r| *r > 0)
+        .map_or(String::new(), |r| {
+            format!(" · {} kept from before", count(r))
+        });
+    Some(
+        row()
+            .items_start()
+            .child(
+                nsh_core::element::svg(nsh_core::element::ImageSrc::svg_markup(&markup))
+                    .w(px(pw as f32))
+                    .h(px(ph as f32)),
+            )
+            .child(
+                column()
+                    .gap(px(look::GAP_4))
+                    .child(t(format!(
+                        "{}: block {} of {}",
+                        words::field_place(page.imaging, field_id),
+                        count(done),
+                        count(total)
+                    )))
+                    .child(muted(format!(
+                        "Blocks of {} pixels, overlapping by {} µm, so a vessel across a seam is joined{resumed}{memory}.",
+                        count(p["block_pixels"].as_u64().unwrap_or(2048)),
+                        p["overlap_um"].as_f64().unwrap_or(64.0)
+                    ))),
+            )
+            .test_id("areas-blocks"),
+    )
 }
 
 /// Before the lines: what is measured, how the tissue is found, and what
@@ -676,6 +752,19 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
     let mut notes = column().gap(px(look::GAP_6)).child(ok_line(
         "One line per marker on pixels, for the whole experiment; no field has its own.",
     ));
+    for (c, _) in saved.thresholds.iter().map(|t| (t.channel, ())) {
+        let vessels = area_facts::area_markers(page.analysis)
+            .unwrap_or_default()
+            .iter()
+            .any(|m| m.channel == c && m.vessels);
+        if vessels {
+            let left = saved.edge_left_out(c, None);
+            notes = notes.child(ok_line(format!(
+                "Counting frame: a vessel touching a field’s top or left edge counts, one touching its bottom or right doesn’t, so a vessel across two fields counts once. {} left out; sizes use whole vessels only.",
+                words::n(left as usize, "vessel", "vessels")
+            )));
+        }
+    }
     for line_ in &saved.histograms {
         if line_.method == CellThresholdMethod::Control && !line_.weak {
             notes = notes.child(ok_line(format!(
