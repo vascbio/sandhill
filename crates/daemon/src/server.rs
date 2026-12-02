@@ -581,6 +581,8 @@ impl Daemon {
             | Call::ReadImageSampleShares { .. }
             | Call::SetImageAreaMarkers { .. }
             | Call::SaveImageRegions { .. }
+            | Call::SaveImageVesselSquares { .. }
+            | Call::ConfirmImageVesselSquares { .. }
             | Call::CalibrateImages { .. }
             | Call::SaveImageSingleStains { .. }
             | Call::ReadImageCalibrationTile { .. }

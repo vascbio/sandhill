@@ -1215,3 +1215,9 @@ Phase 3 screen answers (Juanjose, 2026-12-02, Q532–Q543 and Q548).
   positive cells, positive areas and vessels in the comparison results
   and the Report. Exposure differences that follow the groups carry
   the same caution.
+
+- Q564–Q565 (Juanjose, 2026-12-02). Marker names start without the dye
+  in new analyses, including phase 2 result columns and the nucleus
+  guess. “CD31 AF532” starts as “CD31”, and “FOXP3 eF570” guesses
+  Nucleus only. Add endomucin (EMCN) and VE-cadherin (CDH5 and CD144)
+  to the vessel guesses, including VE-cadherin without its hyphen.

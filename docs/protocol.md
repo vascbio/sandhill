@@ -2377,6 +2377,8 @@ leaves the previously saved measurement tables in place.
 |---|---|---|
 | `set_image_area_markers` | `project`, `revision`, `markers` | `GuidedAnalysis` |
 | `save_image_regions` | `project`, `revision`, `regions` | `GuidedAnalysis` |
+| `save_image_vessel_squares` | `project`, `revision`, `channel`, `squares` | `GuidedAnalysis` |
+| `confirm_image_vessel_squares` | `project`, `revision`, `channel`, `counts` | `GuidedAnalysis` with the hand check |
 | `save_image_single_stains` | `project`, `revision`, `single_stains` | `GuidedAnalysis` |
 | `calibrate_images` | `project`, `revision`, `settings`, optional `allow_scheduler_node` (false) | `QuickInstalling` for the calibration job |
 | `read_image_calibration_tile` | `project`, `revision`, `field`, `layer`, `channel`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding: "f64le"}` |
@@ -2501,6 +2503,32 @@ Zero is outside an overlay and one marks a binary overlay pixel.
 Vessels and rings carry the whole-tissue vessel's profile ID. In an
 overlap the tile carries the first ID, while the table describes each
 ring.
+
+**Vessel hand count.** Save up to five placements for one confirmed
+vessel Channels row. A placement is `{id, field, centre, region?}`.
+`centre: [x,y]` is in full-resolution pixels and `region` is an optional
+included region ID for the table label. Keep the ID when moving a square.
+The daemon sizes the square using the field's two calibrated axes, 500 µm
+on each side, and requires the whole square inside the image. The saved
+rows at `positive-areas.facts.vessel_squares[channel]` add
+`bounds: [left, top, right, bottom]` in source pixels and `pixels` as the
+half-open integer pixel frame. Placements survive remeasurement.
+
+Hide the vessel layer and the square comparison during manual counting.
+Send all five counts together as `{square, marks: [[x,y], ...]}` after
+measuring vessels. An empty marks list records a zero. The result is at
+`positive-areas.facts.vessel_hand_counts[channel]` as
+`{channel, marker, side_um, squares}`. Each result row provides
+`square`, `field_name`, `region_name`, `marks`, `sandhill`,
+`by_hand`, `edge_excluded`, `excluded_vessel_ids`, `difference`,
+`difference_fraction` and `within_15_percent`. The daemon counts each
+label once. A label touching the bottom or right of the square is left
+out, including a label that also touches the top or left. The signed
+difference is Sandhill minus the hand count, divided by the hand count
+for the fraction. The fraction is null for zero by hand, where a zero
+Sandhill count passes. The app can then show the existing vessel overlay
+with the saved marks. Moving the squares or remeasuring clears the
+previous scores. The Report includes the saved per-square differences.
 
 **QuPath.** Pass an explicit field for ambiguous image names. An empty
 `field` lets the daemon match the GeoJSON filename to a unique field

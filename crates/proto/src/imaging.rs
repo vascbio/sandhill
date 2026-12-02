@@ -387,6 +387,22 @@ pub struct HandCount {
     pub marks: Vec<[f64; 2]>,
 }
 
+/// A 500 µm square placed at a source-image pixel coordinate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageVesselSquare {
+    pub id: String,
+    pub field: String,
+    #[serde(default)]
+    pub region: Option<String>,
+    pub centre: [f64; 2],
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImageVesselHandCount {
+    pub square: String,
+    pub marks: Vec<[f64; 2]>,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CellThresholdMethod {

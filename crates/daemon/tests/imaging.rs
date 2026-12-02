@@ -24,7 +24,7 @@ async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
         .env("HOME", &home)
         .env("PATH", "/usr/bin:/bin")
         .env("SHELL", "/bin/bash")
-        .envs(common::daemon_env(root, false))
+        .envs(common::daemon_env(root, with_python))
         .stdin(Stdio::null())
         .stderr(fs::File::create(root.join("daemon.log")).unwrap())
         .kill_on_drop(true);
@@ -39,8 +39,10 @@ async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
             std::env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap(),
         );
     }
-    if let Some(library) = std::env::var_os("R_LIBS_USER") {
-        command.env("R_LIBS_USER", library);
+    for key in ["R_LIBS_USER", "R_LIBS_SITE"] {
+        if let Some(library) = std::env::var_os(key) {
+            command.env(key, library);
+        }
     }
     let child = command.spawn().unwrap();
     let client = timeout(Duration::from_secs(10), async {
@@ -2667,6 +2669,248 @@ jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digi
     let tests = blocked["tests"].as_array().unwrap();
     assert!(tests.iter().any(|r| r["test"] == "Blocked ANOVA"));
     assert_eq!(tests.iter().filter(|r| r["test"] == "Dunnett").count(), 4);
+}
+
+#[tokio::test]
+async fn vessel_hand_count_uses_five_calibrated_blind_squares_and_reports_differences() {
+    let Some(python) = common::python_with_ipykernel() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let originals = root.join("tissue");
+    fs::create_dir(&originals).unwrap();
+    let (mut client, _daemon) = daemon(&root, true).await;
+    let session = client.start_session("python3", None).await.unwrap().id;
+    client.subscribe(&session, None).await.unwrap();
+    let path = serde_json::to_string(&originals.join("Synthetic field.ome.tif")).unwrap();
+    let code = format!(
+        "output_path = {path}\n{}",
+        r#"
+import numpy as np, tifffile
+y,x = np.mgrid[:104,:1000]
+marker = np.full(x.shape, 20, np.uint16)
+for start in range(0,1000,200):
+    for cx,cy in [(start+25,20),(start+85,65),(start,45),(start+100,0),
+                  (start+140,99),(start+199,80)]:
+        marker[(x-cx)**2+(y-cy)**2 <= 4**2] = 1000
+pixels = np.stack([np.full_like(marker, 200), marker])
+tifffile.imwrite(output_path, pixels, tile=(32,32), metadata={'axes':'CYX',
+    'PhysicalSizeX':2.5,'PhysicalSizeY':5.,'Channel':{'Name':['DAPI','CD31']}})
+"#
+    );
+    let started: RunStarted = client
+        .call(Call::Execute {
+            session: session.clone(),
+            code,
+            cell: None,
+            quiet: false,
+            by: None,
+        })
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(25), async {
+        loop {
+            let event = client.next_event().await.expect("Python kernel closed");
+            if event.run.as_deref() == Some(&started.run) && event.msg_type == EVENT_RUN_FINISHED {
+                assert_eq!(event.content["status"], "ok", "{:?}", event.content);
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    client.unsubscribe(&session).await.unwrap();
+    client.shutdown(&session).await.unwrap();
+    let (project, guide) = create_and_read(&client, &root, "Five squares", &originals, None).await;
+    let img = guide.imaging.unwrap();
+    let field = img.fields[0].id.clone();
+    let img: GuidedImaging = client
+        .call(Call::SaveImages {
+            project: project.clone(),
+            revision: img.revision,
+            assignments: vec![],
+            projection: ImageProjection::Projection,
+            field_choice: FieldChoice::RandomOrFixed,
+            manual_pixel_um: None,
+            without_brightness: None,
+        })
+        .await
+        .unwrap();
+    let img: GuidedImaging = client
+        .call(Call::SaveImageChannels {
+            project: project.clone(),
+            revision: img.revision,
+            markers: [
+                ("DAPI", ImageChannelUse::Nuclei),
+                ("CD31", ImageChannelUse::Marker),
+            ]
+            .into_iter()
+            .map(|(name, use_as)| ImageMarker {
+                marker: name.into(),
+                use_as,
+                colour: None,
+                source_channels: Default::default(),
+            })
+            .collect(),
+        })
+        .await
+        .unwrap();
+    let _: GuidedImaging = client
+        .call(Call::SaveImageSamples {
+            project: project.clone(),
+            revision: img.revision,
+            samples: ImageSamples {
+                unit: Some(ImageSampleUnit::Person),
+                ..img.samples
+            },
+        })
+        .await
+        .unwrap();
+    finished(
+        &client,
+        client
+            .call(Call::CheckImages {
+                project: project.clone(),
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let img = read(&client, &project).await.imaging.unwrap();
+    let guide: GuidedAnalysis = client
+        .call(Call::SetImageAreaMarkers {
+            project: project.clone(),
+            revision: img.revision,
+            markers: vec![ImageAreaMarker {
+                channel: 1,
+                positive_area: false,
+                vessels: true,
+                coverage: None,
+            }],
+        })
+        .await
+        .unwrap();
+    let rev = |g: &GuidedAnalysis| g.imaging.as_ref().unwrap().revision;
+    let squares: Vec<_> = (0..5)
+        .map(|i| ImageVesselSquare {
+            id: format!("square-{}", i + 1),
+            field: field.clone(),
+            region: None,
+            centre: [100. + 200. * f64::from(i), 50.],
+        })
+        .collect();
+    let save = |revision, squares| Call::SaveImageVesselSquares {
+        project: project.clone(),
+        revision,
+        channel: 1,
+        squares,
+    };
+    let mut invalid = squares.clone();
+    invalid[0].centre = [20., 50.];
+    assert!(
+        client
+            .call::<Value>(save(rev(&guide), invalid))
+            .await
+            .is_err()
+    );
+    let guide: GuidedAnalysis = client
+        .call(save(rev(&guide), squares.clone()))
+        .await
+        .unwrap();
+    let placed = &guide.steps[7].facts["vessel_squares"]["1"];
+    assert_eq!(placed[0]["bounds"], serde_json::json!([0., 0., 200., 100.]));
+    assert_eq!(
+        placed[4]["bounds"],
+        serde_json::json!([800., 0., 1000., 100.])
+    );
+    finished(
+        &client,
+        client
+            .call(Call::MeasureImageAreas {
+                project: project.clone(),
+                revision: rev(&guide),
+                groups_hidden: None,
+                settings: ImageAreaSettings {
+                    whole_field: true,
+                    smoothing_um: 0.,
+                    ..Default::default()
+                },
+                thresholds: vec![CellThreshold {
+                    channel: 1,
+                    value: 500.,
+                    method: CellThresholdMethod::Manual,
+                }],
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let guide = read(&client, &project).await;
+    assert_eq!(guide.steps[7].facts["vessel_squares"]["1"], *placed);
+    assert!(guide.steps[7].facts["vessel_hand_counts"].is_null());
+    let submit = |revision, counts| Call::ConfirmImageVesselSquares {
+        project: project.clone(),
+        revision,
+        channel: 1,
+        counts,
+    };
+    let counts: Vec<_> = squares
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let x = s.centre[0] - 100.;
+            let marks = match i {
+                0 => vec![
+                    [x + 25., 20.],
+                    [x + 85., 65.],
+                    [x + 1., 45.],
+                    [x + 100., 1.],
+                ],
+                1 => vec![[x + 25., 20.], [x + 85., 65.]],
+                _ => vec![],
+            };
+            ImageVesselHandCount {
+                square: s.id.clone(),
+                marks,
+            }
+        })
+        .collect();
+    assert!(
+        client
+            .call::<Value>(submit(rev(&guide), counts[..4].to_vec()))
+            .await
+            .is_err()
+    );
+    let guide: GuidedAnalysis = client.call(submit(rev(&guide), counts)).await.unwrap();
+    let rows = &guide.steps[7].facts["vessel_hand_counts"]["1"]["squares"];
+    assert_eq!(rows[0]["sandhill"], 4, "{rows}");
+    assert_eq!(rows[0]["edge_excluded"], 3, "{rows}");
+    assert_eq!(rows[0]["within_15_percent"], true);
+    assert_eq!(rows[1]["difference_fraction"], 1.5, "{rows}");
+    assert_eq!(rows[1]["within_15_percent"], false);
+    assert!(rows[2]["difference_fraction"].is_null());
+    let report: GuidedReportWritten = client
+        .call(Call::GuidedReport {
+            project: project.clone(),
+            render: false,
+        })
+        .await
+        .unwrap();
+    let qmd = fs::read_to_string(Path::new(&project).join(report.file)).unwrap();
+    assert!(
+        qmd.contains("Vessel hand counts") && qmd.contains("+150.0%"),
+        "{qmd}"
+    );
+    let mut moved = squares;
+    moved[0].centre[1] += 2.;
+    let changed: GuidedAnalysis = client.call(save(rev(&guide), moved)).await.unwrap();
+    assert!(changed.steps[7].facts["vessel_hand_counts"]["1"].is_null());
 }
 
 #[tokio::test]

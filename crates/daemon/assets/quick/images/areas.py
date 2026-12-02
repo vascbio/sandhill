@@ -426,6 +426,33 @@ def save_area_layer(folder, name, mask):
     (folder / (name+'.npy')).unlink()
 
 
+def vessel_hand_counts(params):
+    rows = []
+    with ExitStack() as stack:
+        masks = {}
+        for item in params['squares']:
+            path = Path(item['source'])
+            if path not in masks:
+                masks[path] = cell_labels(path, stack)
+            square = item['square']
+            left, top, right, bottom = square['pixels']
+            patch = masks[path][top:bottom, left:right]
+            ids = set()
+            for window in area_windows(patch.shape):
+                ids.update(map(int, np.unique(patch[window])))
+            ids.discard(0)
+            cut = (set(map(int, np.unique(patch[-1]))) | set(map(int, np.unique(patch[:,-1])))) & ids
+            count = len(ids) - len(cut)
+            hand = len(item['marks'])
+            difference = count - hand
+            rows.append(dict(square=square, field_name=item['field_name'], region_name=item['region_name'],
+                             marks=item['marks'], sandhill=count, by_hand=hand, edge_excluded=len(cut),
+                             difference=difference, difference_fraction=difference/hand if hand else None,
+                             within_15_percent=100*abs(difference) <= 15*hand,
+                             excluded_vessel_ids=sorted(cut)))
+    return rows
+
+
 def area_overlay(params):
     y, x, scale = params['y'], params['x'], params['scale']
     height, width = params['height'], params['width']

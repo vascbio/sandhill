@@ -8,6 +8,8 @@ use anyhow::{Context, Result, ensure};
 use sandhill_proto::*;
 use serde_json::{Value, json};
 
+pub(crate) mod vessel_count;
+
 use super::analysis::{
     advance, imaging, marker_channel, read, revision, source_channel, template, worker_lock,
 };
@@ -485,6 +487,7 @@ pub(super) fn measure(
             })
             .collect::<Vec<_>>()
     );
+    saved["vessel_squares"] = analysis.steps[STEP].facts["vessel_squares"].clone();
     saved["regions"] = json!(regions(&analysis)?);
     saved["qupath"] = analysis.steps[STEP].facts["qupath"].clone();
     saved["histograms"] = json!(histograms);
