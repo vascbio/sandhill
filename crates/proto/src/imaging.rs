@@ -279,6 +279,11 @@ const VESSEL_MARKERS: &[&str] = &[
     "pecam1",
     "pecam",
     "cd34",
+    "endomucin",
+    "emcn",
+    "vecadherin",
+    "cdh5",
+    "cd144",
     "vwf",
     "vonwillebrandfactor",
     "podocalyxin",
@@ -337,7 +342,7 @@ fn is_dye(word: &str) -> bool {
             3..,
         ) => true,
         ("cy", 1..=2) => true,
-        ("alexa" | "fluor" | "alexafluor" | "efluor" | "fitc" | "tritc", 0) => true,
+        ("alexa" | "fluor" | "alexafluor" | "efluor" | "fitc" | "tritc" | "apc", 0) => true,
         _ => false,
     }
 }
@@ -971,6 +976,13 @@ mod tests {
             "Lectin",
             "CD34",
             "CD31 AF532",
+            "Endomucin AF488",
+            "EMCN APC",
+            "VE-cadherin eF570",
+            "VEcadherin",
+            "VE cadherin Alexa Fluor 647",
+            "CDH5 AF555",
+            "CD144 Cy3",
         ] {
             assert_eq!(AreaRole::guess(name), AreaRole::Vessels, "{name}");
         }

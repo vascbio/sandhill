@@ -8,6 +8,7 @@ use anyhow::{Context, Result, ensure};
 use sandhill_proto::*;
 use serde_json::{Value, json};
 
+pub(crate) mod preview;
 pub(crate) mod vessel_count;
 
 use super::analysis::{
@@ -258,12 +259,16 @@ fn field_jobs(
     analysis: &GuidedAnalysis,
     markers: &[ImageAreaMarker],
     include_controls: bool,
+    selected: &[String],
 ) -> Result<Vec<Value>> {
     let state = imaging(analysis);
     let regions = regions(analysis)?;
     let codes = cells::blind_codes(analysis);
     let mut fields = Vec::new();
     for f in state.fields.iter().filter(|f| f.exclusion.is_none()) {
+        if !selected.is_empty() && !selected.contains(&f.id) {
+            continue;
+        }
         let kept = state
             .samples
             .rows
@@ -331,7 +336,7 @@ fn field_jobs(
         fields.push(field);
     }
     ensure!(
-        fields.iter().any(|f| f["role"] == "sample"),
+        !selected.is_empty() || fields.iter().any(|f| f["role"] == "sample"),
         "Keep at least one sample field."
     );
     Ok(fields)
@@ -355,7 +360,7 @@ fn suggestions(
     request: &AreaRequest,
     markers: &[ImageAreaMarker],
 ) -> Result<Vec<Value>> {
-    let fields = field_jobs(project, analysis, markers, true)?;
+    let fields = field_jobs(project, analysis, markers, true, &[])?;
     run(
         record,
         project,
@@ -428,7 +433,7 @@ pub(super) fn measure(
             )));
         }
     }
-    let fields = field_jobs(project, &analysis, &markers, false)?;
+    let fields = field_jobs(project, &analysis, &markers, false, &[])?;
     let output = cells::bundle(project, "areas", "area-")?;
     let mut places = BTreeMap::new();
     let mut partials = Vec::new();
@@ -490,6 +495,7 @@ pub(super) fn measure(
     saved["vessel_squares"] = analysis.steps[STEP].facts["vessel_squares"].clone();
     saved["regions"] = json!(regions(&analysis)?);
     saved["qupath"] = analysis.steps[STEP].facts["qupath"].clone();
+    saved["qupath_annotations"] = analysis.steps[STEP].facts["qupath_annotations"].clone();
     saved["histograms"] = json!(histograms);
     saved["fields"] = json!(places);
     saved["measures"] = summary["measures"].clone();
@@ -508,7 +514,9 @@ pub(super) fn measure(
     let step = &mut analysis.steps[STEP];
     checks.extend(super::calibration::warnings(&saved["bleed_through"]));
     if markers.iter().any(|choice| choice.vessels) {
-        checks.push(cells::warning("A vessel profile measures a stained piece of the section. The stain can also mark platelets or white blood cells, and projecting thick sections can enlarge profiles.".into()));
+        saved["vessel_caution"] = json!(
+            "A vessel profile measures a stained piece of the section. The stain can also mark platelets or white blood cells, and projecting thick sections can enlarge profiles."
+        );
     }
     step.checks = checks;
     if fields.iter().any(|f| f["display_only"] == true) {
@@ -561,6 +569,12 @@ pub(super) fn measure(
         request.settings.ring_um,
         request.settings.covered_fraction * 100.0
     ));
+    if let Some(caution) = saved["vessel_caution"].as_str()
+        && let Some(methods) = &mut step.methods
+    {
+        methods.push(' ');
+        methods.push_str(caution);
+    }
     step.facts = saved;
     cells::invalidate(&mut analysis, STEP + 1);
     advance(project, analysis)?;
@@ -632,6 +646,17 @@ pub(crate) fn overlay(
         ImageAreaLayer::Vessels => format!("vessels-{}", channel()?),
         ImageAreaLayer::Rings => format!("rings-{}", channel()?),
     };
+    render_overlay(record, project, field, &folder, &name, request)
+}
+
+fn render_overlay(
+    record: &Path,
+    project: &Path,
+    field: &ImageField,
+    folder: &Path,
+    name: &str,
+    request: &OverlayRequest,
+) -> Result<(PathBuf, u32, u32)> {
     let mask = folder.join(format!("{name}.tif"));
     let edge = request.layer == ImageAreaLayer::Positive;
     ensure!(

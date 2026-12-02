@@ -175,12 +175,29 @@ pub(crate) fn import(
     let output = (!preview)
         .then(|| cells::bundle(project, "qupath", "import-"))
         .transpose()?;
+    let mut previous = Vec::new();
+    let snapshots = &guide.steps[areas::STEP].facts["qupath"];
+    for (id, entry) in snapshots.as_object().into_iter().flatten() {
+        if id == &field_id {
+            continue;
+        }
+        if let Ok(other) = areas::field(analysis::imaging(&guide), id)
+            && other
+                .planes
+                .first()
+                .is_some_and(|plane| entry["field_sha256"] == plane.sha256)
+            && let Some(folder) = entry["folder"].as_str()
+        {
+            previous
+                .push(json!({"name":other.name,"folder":cells::checked_path(project, folder)?}));
+        }
+    }
     let response: Value = run(
         record,
         project,
         &json!({
             "task":"qupath_import","field":field_id,"name":field.name,"width":field.width,
-            "height":field.height,"geojson":geojson,"measurements":table,"exclude":request.exclude,"class_regions":request.class_regions,"output":output.as_ref().map(|dir| dir.path())
+            "height":field.height,"geojson":geojson,"measurements":table,"previous":previous,"exclude":request.exclude,"class_regions":request.class_regions,"output":output.as_ref().map(|dir| dir.path())
         }),
     )?;
     if preview {
@@ -195,6 +212,13 @@ pub(crate) fn import(
     let mut regions = areas::regions(&guide)?;
     let mut fixes = region_fixes(&guide)?;
     let identity = &field.planes[0].sha256;
+    let mut annotations = guide.steps[areas::STEP].facts["qupath_annotations"][&field_id]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    if let Some(classes) = response["annotations"].as_object() {
+        annotations.extend(classes.clone());
+    }
     let mut changed = false;
     for mut incoming in new {
         let existing = regions.iter_mut().find(|r| {
@@ -234,6 +258,7 @@ pub(crate) fn import(
     let step = &mut guide.steps[areas::STEP];
     step.facts["regions"] = json!(regions);
     step.facts["qupath"][&field_id] = result.clone();
+    step.facts["qupath_annotations"][&field_id] = json!(annotations);
     if changed {
         cells::invalidate(&mut guide, 6);
     }
@@ -252,6 +277,82 @@ pub(super) fn thresholds(guide: &GuidedAnalysis) -> Value {
     }
 }
 
+/// Accepts a selected folder without creating or replacing anything in it.
+pub(crate) fn destination(project: &Path, into: &str) -> Result<PathBuf> {
+    let rel = Path::new(into);
+    let path = if rel.is_absolute() || into.starts_with('~') {
+        crate::files::resolve(into)?.canonicalize()?
+    } else {
+        ensure!(
+            !into.is_empty()
+                && rel
+                    .components()
+                    .all(|part| matches!(part, std::path::Component::Normal(_))),
+            "Choose an absolute folder or a folder within the project."
+        );
+        let resolved = project.join(rel).canonicalize()?;
+        ensure!(
+            resolved.starts_with(project.canonicalize()?),
+            "Choose an absolute folder outside the project."
+        );
+        resolved
+    };
+    ensure!(path.is_dir(), "Choose an existing folder for QuPath files.");
+    Ok(path)
+}
+
+fn shown_path(project: &Path, path: &Path) -> Result<String> {
+    path.strip_prefix(project)
+        .unwrap_or(path)
+        .to_str()
+        .map(str::to_owned)
+        .context("Use a Unicode path for QuPath export.")
+}
+
+fn field_selection(guide: &GuidedAnalysis, fields: &[String]) -> Result<()> {
+    ensure!(
+        !fields.is_empty(),
+        "Choose which fields to save for QuPath."
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for id in fields {
+        ensure!(seen.insert(id), "Choose each field once.");
+        areas::field(analysis::imaging(guide), id)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn plan_export(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    fields: &[String],
+    include: &ImageQuPathExport,
+    into: Option<&Path>,
+) -> Result<Value> {
+    let guide = analysis::read(project)?;
+    analysis::revision(&guide, expected)?;
+    field_selection(&guide, fields)?;
+    let mut objects = BTreeMap::new();
+    let (mut cells, mut regions, mut exclusions, mut vessels) = (0, 0, 0, 0);
+    for id in fields {
+        let row = export_field(record, project, &guide, id, include, None)?;
+        cells += row["cells"].as_u64().unwrap_or_default();
+        regions += row["regions"].as_u64().unwrap_or_default();
+        exclusions += row["exclusions"].as_u64().unwrap_or_default();
+        vessels += row["vessels"].as_u64().unwrap_or_default();
+        objects.insert(id, row);
+    }
+    let into = into
+        .map(|path| shown_path(project, path))
+        .transpose()?
+        .unwrap_or_else(|| "results/qupath".into());
+    Ok(
+        json!({"into":into,"fields":objects,"geojson_files":fields.len(),"cells":cells,
+        "regions":regions,"exclusions":exclusions,"vessels":vessels,"writes_cells_table":cells > 0}),
+    )
+}
+
 pub(crate) fn export(
     record: &Path,
     project: &Path,
@@ -263,7 +364,14 @@ pub(crate) fn export(
     let guide = analysis::read(project)?;
     analysis::revision(&guide, expected)?;
     let output = cells::bundle(project, "qupath", "export-")?;
-    let answer = export_field(record, project, &guide, field_id, include, output.path())?;
+    let answer = export_field(
+        record,
+        project,
+        &guide,
+        field_id,
+        include,
+        Some(output.path()),
+    )?;
     let _guard = record_lock(project)?;
     analysis::revision(&analysis::read(project)?, expected)?;
     let _ = output.keep();
@@ -276,36 +384,45 @@ pub(crate) fn export_fields(
     expected: u64,
     fields: &[String],
     include: &ImageQuPathExport,
+    into: Option<&Path>,
 ) -> Result<Value> {
     let _worker = analysis::worker_lock(project)?;
     let guide = analysis::read(project)?;
     analysis::revision(&guide, expected)?;
-    ensure!(
-        !fields.is_empty(),
-        "Choose which fields to save for QuPath."
-    );
-    let output = cells::bundle(project, "qupath", "export-")?;
+    field_selection(&guide, fields)?;
+    let output = match into {
+        Some(parent) => tempfile::Builder::new()
+            .prefix("export-")
+            .tempdir_in(parent)?,
+        None => cells::bundle(project, "qupath", "export-")?,
+    };
     let mut objects = BTreeMap::new();
     let mut tables = Vec::new();
     for (i, field) in fields.iter().enumerate() {
-        ensure!(!objects.contains_key(field), "Choose each field once.");
         let folder = output.path().join(format!("field-{}", i + 1));
         std::fs::create_dir(&folder)?;
-        let reply = export_field(record, project, &guide, field, include, &folder)?;
-        tables.push(folder.join("cells.csv"));
+        let reply = export_field(record, project, &guide, field, include, Some(&folder))?;
+        if reply["cells_table"].is_string() {
+            tables.push(folder.join("cells.csv"));
+        }
         objects.insert(field, reply);
     }
     let csv = output.path().join("cells.csv");
-    let count: u64 = run(
-        record,
-        project,
-        &json!({"task":"qupath_tables","tables":tables,"output":csv}),
-    )?;
-    let table = cells::relative(project, &csv)?;
+    let (count, table) = if tables.is_empty() {
+        (0, None)
+    } else {
+        let count: u64 = run(
+            record,
+            project,
+            &json!({"task":"qupath_tables","tables":tables,"output":csv}),
+        )?;
+        (count, Some(shown_path(project, &csv)?))
+    };
+    let folder = shown_path(project, output.path())?;
     let _guard = record_lock(project)?;
     analysis::revision(&analysis::read(project)?, expected)?;
     let _ = output.keep();
-    Ok(json!({"fields":objects,"cells_table":table,"cells":count}))
+    Ok(json!({"fields":objects,"cells_table":table,"cells":count,"into":folder}))
 }
 
 fn export_field(
@@ -314,7 +431,7 @@ fn export_field(
     guide: &GuidedAnalysis,
     field_id: &str,
     include: &ImageQuPathExport,
-    output: &Path,
+    output: Option<&Path>,
 ) -> Result<Value> {
     let field = areas::field(analysis::imaging(guide), field_id)?;
     let mut regions: Vec<_> = areas::regions(guide)?
@@ -379,14 +496,35 @@ fn export_field(
     let imports = imports
         .map(|p| cells::checked_path(project, p))
         .transpose()?;
+    let prior_annotations = (saved["field_sha256"] == identity)
+        .then(|| saved["folder"].as_str())
+        .flatten()
+        .map(|p| cells::checked_path(project, p))
+        .transpose()?;
+    let annotation_classes = guide.steps[areas::STEP].facts["qupath_annotations"][field_id]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let table = guide.steps[areas::STEP].facts["vessels_table"]
+        .as_str()
+        .filter(|_| !vessels.is_empty())
+        .map(|path| cells::checked_path(project, path))
+        .transpose()?;
     let count: Value = run(
         record,
         project,
         &json!({"task":"qupath_export","regions":regions,
         "source":source,"imported":imports,"thresholds":thresholds(guide),"vessels":vessels,
-        "cells_as_annotations":include.cells_as_annotations,"name":field.name,"identity":format!("{identity}:{field_id}"),"output":output}),
+        "vessels_table":table,"prior_annotations":prior_annotations,"annotation_classes":annotation_classes,
+        "field":field_id,"cells_as_annotations":include.cells_as_annotations,"name":field.name,
+        "identity":format!("{identity}:{field_id}"),"output":output}),
     )?;
-    let folder = cells::relative(project, output)?;
+    let Some(output) = output else {
+        return Ok(count);
+    };
+    let folder = shown_path(project, output)?;
+    let cells_table =
+        (count["cells"].as_u64().unwrap_or_default() > 0).then(|| format!("{folder}/cells.csv"));
     let name = Path::new(&field.name)
         .file_name()
         .and_then(|name| name.to_str())
@@ -394,7 +532,7 @@ fn export_field(
     let geojson = format!("{name}.geojson");
     std::fs::rename(output.join("objects.geojson"), output.join(&geojson))?;
     Ok(json!({"geojson":format!("{folder}/{geojson}"),
-        "measurements":format!("{folder}/measurements.tsv"),"cells_table":format!("{folder}/cells.csv"),"cells":count["cells"],"vessels":count["vessels"],"regions":regions.len()}))
+        "measurements":format!("{folder}/measurements.tsv"),"cells_table":cells_table,"cells":count["cells"],"vessels":count["vessels"],"regions":count["regions"],"exclusions":count["exclusions"]}))
 }
 
 #[cfg(test)]

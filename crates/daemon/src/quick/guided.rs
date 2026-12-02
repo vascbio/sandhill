@@ -751,6 +751,7 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     let file = report_target(project, &analysis)?;
     write_atomic(&project.join(&file), text.as_bytes())
         .with_context(|| format!("cannot write {file}"))?;
+    let earlier = analysis.report_file.clone();
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     analysis.report_file = Some(file.clone());
     let methods = (analysis.language == GuidedLanguage::Python)
@@ -763,8 +764,14 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
         .find(|step| step.id == GuidedStepId::Report)
     {
         step.status = GuidedStatus::Done;
-        step.outputs = vec![file.clone()];
-        step.methods = methods;
+        if analysis.kind == GuidedKind::Immunofluorescence {
+            step.outputs
+                .retain(|old| earlier.as_ref() != Some(old) && !old.ends_with(".html"));
+            step.outputs.push(file.clone());
+        } else {
+            step.outputs = vec![file.clone()];
+            step.methods = methods;
+        }
     }
     save_record(project, &analysis)?;
     Ok(GuidedReportWritten {
@@ -1095,9 +1102,11 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
             }
         }
         if analysis.kind == GuidedKind::Immunofluorescence {
-            for figure in &step.figures {
-                if run::figure_file(&figure.file) {
-                    out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
+            if step.id != GuidedStepId::Report {
+                for figure in &step.figures {
+                    if run::figure_file(&figure.file) {
+                        out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
+                    }
                 }
             }
             if step.id == GuidedStepId::PositiveAreas {

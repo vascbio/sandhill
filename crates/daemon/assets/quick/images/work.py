@@ -122,6 +122,17 @@ def histogram(entry, c, projection):
     return [[int(value), int(levels[value])] for value in np.flatnonzero(levels)] if exact else None
 
 
+def disk_space(folder, needed):
+    disk = shutil.disk_usage(folder)
+    reserve = min(20_000_000_000, disk.total//10)
+    return dict(free_bytes=disk.free, reserve_bytes=reserve, required_bytes=needed,
+                can_prepare=disk.free >= reserve+needed)
+
+
+def pyramid_bytes(shape, itemsize, scales):
+    return sum(((shape[0]+s-1)//s)*((shape[1]+s-1)//s)*itemsize+128 for s in scales)
+
+
 def display_scales(entry):
     shape = entry['height'], entry['width']
     if max(shape) <= 4000 or (entry.get('tiff_tiled') and entry.get('native_levels')):
@@ -138,13 +149,13 @@ def display_request(params):
         scales = display_scales(entry)
         if not scales:
             return dict(needs_copy=False, requires_approval=False, estimate=None, actual=None,
-                        tiled=bool(entry.get('tiff_tiled')), native_levels=sorted(entry.get('native_levels', {})))
+                        tiled=bool(entry.get('tiff_tiled')), native_levels=sorted(entry.get('native_levels', {})),space=None)
         stem = Path(plane['display_stem'])
         done = stem.with_suffix('.json')
         actual = json.loads(done.read_text()) if done.is_file() and not done.is_symlink() else None
         needs_approval = not bool(entry.get('tiff_tiled'))
         pixel = window(entry, plane['channel'], 0, slice(0,1), slice(0,1))
-        size = sum(((entry['height']+s-1)//s)*((entry['width']+s-1)//s)*pixel.itemsize+128 for s in scales)
+        size = pyramid_bytes((entry['height'],entry['width']),pixel.itemsize,scales)
         estimate = dict(bytes=size, seconds=max(1., entry['height']*entry['width']*entry['slices']*pixel.itemsize/80e6),
                         scales=scales)
         if params.get('prepare'):
@@ -159,7 +170,8 @@ def display_request(params):
             finally:
                 os.close(fd)
         return dict(needs_copy=actual is None, requires_approval=needs_approval and actual is None,
-                    estimate=estimate, actual=actual, tiled=not needs_approval, native_levels=[])
+                    estimate=estimate, actual=actual, tiled=not needs_approval, native_levels=[],
+                    space=disk_space(stem.parent,size) if actual is None else None)
 
 
 def display_pyramid(entry, c, stem):
@@ -179,9 +191,8 @@ def display_pyramid(entry, c, stem):
         with metadata.open() as f:
             return json.load(f)
     source = window(entry,c,0,slice(0,1),slice(0,1))
-    needed = sum(((shape[0]+s-1)//s)*((shape[1]+s-1)//s)*source.itemsize for s in scales)
-    disk = shutil.disk_usage(path.parent)
-    if disk.free < min(20_000_000_000, disk.total//10) + needed:
+    needed = pyramid_bytes(shape,source.itemsize,scales)
+    if not disk_space(path.parent,needed)['can_prepare']:
         raise ValueError('There is not enough free space to prepare the display pyramid.')
     start = time.monotonic()
     with tempfile.TemporaryDirectory(prefix='.pyramid-', dir=path.parent) as scratch:
@@ -517,6 +528,7 @@ if __name__ == "__main__":
         "quality": quality, "tile": tile, "pixel": pixel, "display_request":display_request,
         "image_calibration": image_calibration, "calibration_tile": calibration_tile, "area_suggestions": area_suggestions,
         "measure_areas": measure_field, "vessel_hand_counts":vessel_hand_counts, "area_tables": area_tables, "area_overlay": area_overlay,
+        "tissue_preview":tissue_preview, "draft_area_tile":draft_area_tile,
         "qupath_import": qupath_import, "qupath_tables":combine_qupath_tables, "qupath_export": qupath_export, "qupath_changes": match_qupath_changes,
         "probe_cells": probe_cells, "probe_classical": probe_classical, "probe_cuda": probe_cuda,
         "find_cells": find_cells, "edit_cells": edit_cells, "remeasure_cells": remeasure_cells,

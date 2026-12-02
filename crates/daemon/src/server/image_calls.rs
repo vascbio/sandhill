@@ -551,6 +551,24 @@ impl Daemon {
                 )
                 .await
             }
+            Call::ReadImageBleedScatter {
+                project,
+                revision,
+                source_channel,
+                receiving_channel,
+                field,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                blocking(move || {
+                    images::calibration::scatter(
+                        &project,
+                        revision,
+                        [source_channel, receiving_channel],
+                        field.as_deref(),
+                    )
+                })
+                .await
+            }
             Call::ReadImageCalibrationTile {
                 project,
                 revision,
@@ -627,6 +645,84 @@ impl Daemon {
                         && same_image_project(job, &project, &resolved)
                 });
                 blocking(move || images::areas::progress(&project, running)).await
+            }
+            Call::PrepareImageTissue {
+                project,
+                revision,
+                settings,
+                fields,
+                allow_scheduler_node,
+            } => {
+                self.image_work(
+                    &project,
+                    Work::Tissue(revision, settings, fields),
+                    allow_scheduler_node,
+                )
+                .await
+            }
+            Call::ReadImageTissuePreviewTile {
+                project,
+                revision,
+                field,
+                level,
+                x,
+                y,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let _limit = self.image_readers.acquire().await?;
+                let request = images::areas::OverlayRequest {
+                    layer: ImageAreaLayer::Tissue,
+                    channel: None,
+                    level,
+                    x,
+                    y,
+                };
+                let (file, width, height) = blocking(move || {
+                    images::areas::preview::tissue_tile(
+                        &record, &project, revision, &field, &request,
+                    )
+                })
+                .await?;
+                let url = self.pages.serve(&file).await?;
+                Ok(serde_json::to_value(ImageTile {
+                    url,
+                    width,
+                    height,
+                    encoding: "u32le".into(),
+                })?)
+            }
+            Call::ReadImageAreaLineTile {
+                project,
+                revision,
+                field,
+                settings,
+                threshold,
+                level,
+                x,
+                y,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let _limit = self.image_readers.acquire().await?;
+                let request = images::areas::preview::DraftRequest {
+                    settings,
+                    threshold,
+                    level,
+                    x,
+                    y,
+                };
+                let (bytes, width, height) = blocking(move || {
+                    images::areas::preview::draft_tile(
+                        &record, &project, revision, &field, &request,
+                    )
+                })
+                .await?;
+                let url = self.pages.serve_image_preview(&bytes).await?;
+                Ok(serde_json::to_value(ImageTile {
+                    url,
+                    width,
+                    height,
+                    encoding: "u32le".into(),
+                })?)
             }
             Call::ReadImageAreaOverlay {
                 project,
@@ -743,6 +839,56 @@ impl Daemon {
                 })
                 .await
             }
+            Call::PlanImageQuPathExport {
+                project,
+                revision,
+                fields,
+                include,
+                into,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let _limit = self.image_readers.acquire().await?;
+                blocking(move || {
+                    let into = into
+                        .as_deref()
+                        .map(|path| images::qupath::destination(&project, path))
+                        .transpose()?;
+                    images::qupath::plan_export(
+                        &record,
+                        &project,
+                        revision,
+                        &fields,
+                        &include,
+                        into.as_deref(),
+                    )
+                })
+                .await
+            }
+            Call::ExportImageQuPathInto {
+                project,
+                revision,
+                fields,
+                include,
+                into,
+            } => {
+                let project = self
+                    .reads_project(&project, "export fields for QuPath")
+                    .await?;
+                let destination = images::qupath::destination(&project, &into)?;
+                self.trusted(vec![destination.clone()], "save the QuPath export")
+                    .await?;
+                blocking(move || {
+                    images::qupath::export_fields(
+                        &record,
+                        &project,
+                        revision,
+                        &fields,
+                        &include,
+                        Some(&destination),
+                    )
+                })
+                .await
+            }
             Call::ExportImageQuPathFields {
                 project,
                 revision,
@@ -753,7 +899,9 @@ impl Daemon {
                     .reads_project(&project, "export fields for QuPath")
                     .await?;
                 blocking(move || {
-                    images::qupath::export_fields(&record, &project, revision, &fields, &include)
+                    images::qupath::export_fields(
+                        &record, &project, revision, &fields, &include, None,
+                    )
                 })
                 .await
             }
@@ -792,7 +940,21 @@ impl Daemon {
             } => {
                 self.image_work(
                     &project,
-                    Work::Report(revision, fields),
+                    Work::Report(revision, fields, None),
+                    allow_scheduler_node,
+                )
+                .await
+            }
+            Call::ReportImagePaper {
+                project,
+                revision,
+                fields,
+                vessel_channel,
+                allow_scheduler_node,
+            } => {
+                self.image_work(
+                    &project,
+                    Work::Report(revision, fields, vessel_channel),
                     allow_scheduler_node,
                 )
                 .await

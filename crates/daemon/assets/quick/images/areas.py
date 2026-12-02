@@ -426,6 +426,59 @@ def save_area_layer(folder, name, mask):
     (folder / (name+'.npy')).unlink()
 
 
+def tissue_preview(params):
+    field, settings = params['field'], params['settings']
+    folder = Path(params['output'])
+    shape = field['height'], field['width']
+    needed = 2 * math.prod(shape)
+    if not disk_space(folder,needed)['can_prepare']:
+        raise ValueError('There is not enough free disk space for the tissue preview.')
+    mask = area_mask(folder, 'tissue', shape)
+    blocks, pixels = [], 0
+    with ExitStack() as stack:
+        entries = get_entries(field['planes'], stack)
+        levels = tissue_values(field,entries,settings)
+        sigma = area_sigma(field,settings['smoothing_um'])
+        for y,x in area_windows(shape,2048):
+            active = 0
+            for yy,xx in area_windows((y.stop-y.start,x.stop-x.start)):
+                window = (slice(y.start+yy.start,y.start+yy.stop),slice(x.start+xx.start,x.start+xx.stop))
+                values = prepared_field(field,entries,window,field['channels'],sigma)
+                tissue = tissue_window(field,window,values,levels,settings['whole_field'])
+                mask[window] = tissue
+                active += int(np.count_nonzero(tissue))
+            pixels += active
+            blocks.append(dict(x=x.start,y=y.start,width=x.stop-x.start,height=y.stop-y.start,tissue_pixels=active))
+    save_area_layer(folder,'tissue',mask)
+    return dict(tissue_pixels=pixels, tissue_um2=pixels*math.prod(field['spacing']), blocks=blocks)
+
+
+def draft_area_tile(params):
+    field, settings = params['field'], params['settings']
+    channel = field['measured'][str(params['channel'])]
+    y, x, scale = params['y'],params['x'],params['scale']
+    h, w = params['height'],params['width']
+    raw_y = y+np.arange(-1,h+1)*scale
+    raw_x = x+np.arange(-1,w+1)*scale
+    ys, xs = np.clip(raw_y,0,field['height']-1),np.clip(raw_x,0,field['width']-1)
+    sample = np.zeros((h+2,w+2),bool)
+    sigma = area_sigma(field,settings['smoothing_um'])
+    with ExitStack() as stack:
+        entries = get_entries(field['planes'],stack)
+        levels = tissue_values(field,entries,settings)
+        for a,b in area_windows(sample.shape,max(1,512//scale)):
+            yy,xx = ys[a],xs[b]
+            window = slice(int(yy[0]),int(yy[-1])+1),slice(int(xx[0]),int(xx[-1])+1)
+            data = prepared_field(field,entries,window,field['channels'],sigma)
+            mask = tissue_window(field,window,data,levels,settings['whole_field'])
+            binary = (data[channel] > params['value']) & mask
+            sample[a,b] = binary[np.ix_(yy-yy[0],xx-xx[0])]
+    sample[(raw_y<0)|(raw_y>=field['height'])] = False
+    sample[:,(raw_x<0)|(raw_x>=field['width'])] = False
+    (sample & ~ndimage.binary_erosion(sample))[1:-1,1:-1].astype('<u4').tofile(params['output'])
+    return None
+
+
 def vessel_hand_counts(params):
     rows = []
     with ExitStack() as stack:
