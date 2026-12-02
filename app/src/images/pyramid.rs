@@ -257,6 +257,18 @@ pub fn make(wb: &Workbench, doc: &Doc) {
     });
 }
 
+/// A time taken: "41 seconds", "6 minutes", "1.2 hours".
+fn took(seconds: f64) -> String {
+    let s = seconds.round().max(1.0);
+    if s < 90.0 {
+        format!("{s:.0} {}", if s == 1.0 { "second" } else { "seconds" })
+    } else if s < 5400.0 {
+        format!("{:.0} minutes", s / 60.0)
+    } else {
+        format!("{:.1} hours", s / 3600.0)
+    }
+}
+
 /// "about 1.1 GB".
 pub fn size(bytes: u64) -> String {
     let b = bytes as f64;
@@ -417,7 +429,32 @@ pub fn card(wb: &Workbench, doc: &Doc) -> Option<View> {
                 .text_size(move || px(look::small()))
                 .text_color(p.err),
         ),
-        State::Quiet | State::NotNow | State::Made { .. } => return None,
+        // The real size and time, recorded (question 545), until OK.
+        State::Made { bytes, seconds } => {
+            let ok_doc = doc.clone();
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(
+                    small(
+                        format!(
+                            "Pyramid made for showing: {}, in {}.",
+                            size(bytes).trim_start_matches("about "),
+                            took(seconds)
+                        ),
+                        false,
+                    )
+                    .flex_1(),
+                )
+                .child(
+                    small_button("OK", Kind::Plain, true, move || {
+                        ok_doc.pyramid.state.set(State::Quiet)
+                    })
+                    .test_id("image-pyramid-ok"),
+                )
+        }
+        State::Quiet | State::NotNow => return None,
     };
     Some(
         look::float_surface()
@@ -509,6 +546,9 @@ mod tests {
         assert_eq!(size(390_000), "about 1 MB");
         assert_eq!(time(360.0), "about 6 minutes");
         assert_eq!(time(30.0), "about a minute");
+        assert_eq!(took(0.4), "1 second");
+        assert_eq!(took(41.2), "41 seconds");
+        assert_eq!(took(360.0), "6 minutes");
     }
 
     #[test]
