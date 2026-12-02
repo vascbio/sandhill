@@ -283,9 +283,12 @@ fn short_microscope(name: &str) -> &str {
 
 /// The sample fields' channel counts agree (and their names, when given).
 pub fn same_channels(imaging: &GuidedImaging) -> Option<String> {
-    let fields: Vec<&ImageField> = usable(imaging)
-        .filter(|f| f.role == ImageRole::Sample && !f.display_only)
-        .collect();
+    // The originals; pictures saved for display when there are none.
+    let samples = || usable(imaging).filter(|f| f.role == ImageRole::Sample);
+    let mut fields: Vec<&ImageField> = samples().filter(|f| !f.display_only).collect();
+    if fields.is_empty() {
+        fields = samples().collect();
+    }
     let first = fields.first()?;
     let count = first.channels.len();
     if fields.iter().all(|f| f.channels.len() == count) {

@@ -694,6 +694,11 @@ fn display_pictures_alone_ask_for_the_microscope_files_or_go_on() {
         f.format = "png".into();
     }
     assert!(words::only_display(&i));
+    // No original to compare: the display pictures' channels are.
+    assert_eq!(
+        words::same_channels(&i).as_deref(),
+        Some("Every field has the same 3 channels in the same order.")
+    );
     let texts = draw(i.clone(), analysis(&i, false), GuidedStepId::Images);
     for want in [
         "Choose the Microscope Files…",

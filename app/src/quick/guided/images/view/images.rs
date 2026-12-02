@@ -278,6 +278,11 @@ fn after_pixel(page: &Page, make: impl Fn(bool) -> View + 'static) -> View {
     }))
 }
 
+/// The joined table's Field and Sample columns: wide enough for an
+/// ImageXpress plate, well and site.
+const JOINED_FIELD: f32 = 230.0;
+const JOINED_SAMPLE: f32 = 190.0;
+
 /// Channels in separate files (drawn as `f-sep`): how they were joined,
 /// a row per joined field, and Change the Endings… for names Sandhill
 /// doesn't know.
@@ -306,8 +311,8 @@ fn joined_section(page: &Page, a: &Actions) -> Option<View> {
         let confirmed = page.confirmed();
         let mut b = table_box().child(
             table_row(true, false)
-                .child(cell(Some(150.0), head("Field")))
-                .child(cell(Some(124.0), head("Sample")))
+                .child(cell(Some(JOINED_FIELD), head("Field")))
+                .child(cell(Some(JOINED_SAMPLE), head("Sample")))
                 .child(cell(None, head("Channel files")))
                 .child(cell(Some(120.0), head("Joined by"))),
         );
@@ -316,14 +321,16 @@ fn joined_section(page: &Page, a: &Actions) -> Option<View> {
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .child(cell_text(j.field.sample.clone()));
+                .w_full()
+                .min_w(px(0.0))
+                .child(cell_text(j.field.sample.clone()).min_w(px(0.0)));
             if !confirmed {
                 sample = sample.child(guess_tag());
             }
             b = b.child(
                 table_row(false, ix % 2 == 1)
-                    .child(cell(Some(150.0), cell_text(j.field.name.clone())))
-                    .child(cell(Some(124.0), sample))
+                    .child(cell(Some(JOINED_FIELD), cell_text(j.field.name.clone())))
+                    .child(cell(Some(JOINED_SAMPLE), sample))
                     .child(cell(
                         None,
                         cell_text(j.files.join(", ")).text_color(p.muted),
@@ -331,7 +338,10 @@ fn joined_section(page: &Page, a: &Actions) -> Option<View> {
                     .child(cell(Some(120.0), cell_text(j.endings.join(", ")))),
             );
         }
-        section = section.child(scrolling_table(b, 150.0 + 124.0 + 240.0 + 120.0));
+        section = section.child(scrolling_table(
+            b,
+            JOINED_FIELD + JOINED_SAMPLE + 240.0 + 120.0,
+        ));
         if joined.len() > SHOWN {
             section = section.child(muted(format!(
                 "And {} more; Each field lists every field.",
