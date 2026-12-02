@@ -210,6 +210,9 @@ function startPage(o, { follow = false } = {}) {
 function quitCard(o) {
   return `<div class="sx quitwrap"><div class="quit"><div class="qrow">${tile(o, "old", 40)}<span class="qt">Quit Sandhill?</span></div><div class="qm">Nothing is running in the background.</div></div></div>`;
 }
+function settingsSidebar(o) {
+  return `<div class="sx side"><div class="sbrand">${tile(o, "old", 62)}<div class="bt"><span class="nm2">Sandhill</span><span class="ver">0.1.0</span></div><div class="tag">Elegance in discovery.</div></div></div>`;
+}
 function menuBar(o) {
   return `<div class="mbars"><div class="mbar light"><span class="sp"></span>${pix(o, "template-black-18", 18, 1)}<span class="sp2"></span></div>` +
     `<div class="mbar dark"><span class="sp"></span>${pix(o, "template-white-18", 18, 1)}<span class="sp2"></span></div>` +
@@ -221,9 +224,9 @@ function detail(o) {
     <div class="gx-frame">${dockTable(o)}</div>
     <h3>Small mark (16, 24 and 32)</h3>
     <div class="gx-frame">${smallMarks(o)}</div>
-    <h3>Start page and the Quit card</h3>
-    <p class="how">Both show <code>icon.png</code>, the navy tile, at 44 and 40 points.</p>
-    <div class="gx-frame"><div class="places">${startPage(o)}${quitCard(o)}</div></div>
+    <h3>Start page, Quit card and the Settings window</h3>
+    <p class="how">All three show <code>icon.png</code>, the navy tile: the Start page at 44 points, the Quit card at 40 and the foot of the Settings window’s sidebar at 62.</p>
+    <div class="gx-frame"><div class="places">${startPage(o)}${quitCard(o)}${settingsSidebar(o)}</div></div>
     <h3>Menu bar template (18 points)</h3>
     <p class="how">Black on clear; macOS colours it. The file exists, but no menu bar item uses it today.</p>
     <div class="gx-frame">${menuBar(o)}</div>
@@ -291,8 +294,14 @@ const page = `<!doctype html>
   .sx.small figcaption { font-size: 12px; color: var(--mu); white-space: nowrap; }
   .real-row { display: flex; gap: 18px; align-items: flex-end; }
   .pix-row { display: flex; gap: 18px; align-items: flex-end; }
-  .places { width: 700px; display: flex; gap: 16px; }
-  .sx.start { width: 340px; padding: 28px; border-radius: 10px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+  .places { width: max-content; display: flex; gap: 16px; align-items: flex-end; }
+  .sx.side { --side: #2b2b2d; width: 260px; height: 200px; display: flex; flex-direction: column; justify-content: flex-end; border-radius: 10px 0 0 10px; background: var(--side); box-shadow: inset -1px 0 0 var(--line), 0 0 0 1px var(--line); }
+  [data-gx-theme=light] .sx.side { --side: #ececee; }
+  .sbrand { padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .sbrand .bt { display: flex; align-items: flex-end; gap: 5px; }
+  .sbrand .nm2 { font-weight: 600; }
+  .sbrand .ver, .sbrand .tag { color: var(--mu); } .sbrand .tag { font-size: 12px; line-height: 16px; }
+  .sx.start { width: 300px; padding: 28px; border-radius: 10px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
   .brand { display: flex; align-items: center; gap: 12px; }
   .brand .bt { display: flex; align-items: flex-end; gap: 5px; }
   .brand .nm { font-size: 17px; line-height: 22px; font-weight: 600; }
@@ -399,7 +408,7 @@ const page = `<!doctype html>
   </gx-question>
 
   <h2>The Start page’s icon</h2>
-  <p class="how">The Dock follows the theme on macOS 26, but the Start page and the Quit card always show the navy tile (<code>app/assets/brand/icon.png</code>). Switch this page to Light to see the difference. Shown with A.</p>
+  <p class="how">The Dock follows the theme on macOS 26, but the Start page, the Quit card and the Settings sidebar always show the navy tile (<code>app/assets/brand/icon.png</code>). Switch this page to Light to see the difference. Shown with A.</p>
   <gx-wide><div class="gx-options" style="--gx-option-min:440px">
     <section data-question="Q552" data-choice="navy always">
       <span class="gx-ribbon">Recommended</span>
@@ -413,7 +422,7 @@ const page = `<!doctype html>
       <div class="gx-frame">${startPage(A, { follow: true })}</div>
     </section>
   </div></gx-wide>
-  <gx-question tag="Q552" title="The Start page and Quit card: keep the navy tile, or follow the theme like the Dock?">
+  <gx-question tag="Q552" title="The Start page, Quit card and Settings sidebar: keep the navy tile, or follow the theme like the Dock?">
     <p>Recommended: keep the navy tile. On a white page the white tile is faint, and one picture is simpler. Following the theme matches the Dock on macOS 26.</p>
     <gx-choice value="navy always" recommended>A. The navy tile in both themes</gx-choice>
     <gx-choice value="follow the theme">B. Follow the theme, as the Dock does</gx-choice>
@@ -422,10 +431,10 @@ const page = `<!doctype html>
   <h2>What building the chosen crane changes</h2>
   <div class="gx-callout">
     <ul class="why">
-      <li><b>docs/design/ui/brand/build.py:</b> the chosen crane’s paths replace today’s (wings, body, legs, feather, crown), with a new white cheek layer; its seven shapes become four layers (crane, feather, cheek, crown). The eye is a hole in the red, so the head shows through. Every shape is a plain path (no masks), as Icon Composer needs.</li>
+      <li><b>docs/design/ui/brand/build.py:</b> the chosen crane’s paths replace today’s (wings, body, legs, feather, crown), with a new white cheek layer; its seven shapes become four layers (crane, feather, cheek, crown). The eye is a hole in the red, so the head shows through. Every shape is a plain path (no masks), as Icon Composer needs; D’s neck, cropped by the tile in these drawings, would be cut at the tile’s edge.</li>
       <li><b>The brand files it writes:</b> crane/ (light, dark, clear, one-colour, template), small/ (16 to 64), app-icon/ and their PNGs; the README and its boards.</li>
       <li><b>macOS 26 and later:</b> <code>app/assets/icon/Sandhill.icon</code> gets the new crane and a fourth layer for the cheek (white; it disappears into the white crane in Dark and tinted looks), then <code>make.mjs</code> compiles <code>Assets.car</code>.</li>
-      <li><b>Older macOS:</b> <code>source.svg</code> and <code>source-small.svg</code>, then <code>icon.icns</code> (16 and 32 from the small drawing) and <code>app/assets/brand/icon.png</code>, which the Start page and Quit card show.</li>
+      <li><b>Older macOS:</b> <code>source.svg</code> and <code>source-small.svg</code>, then <code>icon.icns</code> (16 and 32 from the small drawing) and <code>app/assets/brand/icon.png</code>, which the Start page, the Quit card and the Settings sidebar show.</li>
       <li><b>Linux:</b> the package renders the same <code>source.svg</code> and <code>source-small.svg</code>, so it follows without changes.</li>
       <li><b>docs/decisions/look.md:</b> the crane entry records the new drawing and the answers to these questions. No Rust code changes; the app takes the new pictures at its next build.</li>
     </ul>

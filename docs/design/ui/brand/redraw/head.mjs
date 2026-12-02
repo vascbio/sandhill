@@ -59,7 +59,8 @@ export function craneHead({ at, angle = 0, k = 1, small = false, bill = 1 }) {
     ["Z"],
   ];
   // The eye: a dot left open at the red's lower back edge (the head shows through).
-  const eye = small ? [] : circle([-10, -15], 4.2, true);
+  // Wound against the red, so it cuts under either fill rule.
+  const eye = small ? [] : circle([-10, -15], 4.2);
   const crownPath = path(red, tf) + (eye.length ? path(eye, tf) : "");
 
   // Pale cheek and throat, below the red, with a rim of the head's colour.

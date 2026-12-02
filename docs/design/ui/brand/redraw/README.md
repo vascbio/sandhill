@@ -14,8 +14,10 @@ cheeks and throat, and the drooping "bustle" when it stands.
   and under: wider neck and legs, three or fewer fingers, more red, no
   cheek or teal).
 - Layers, front to back: crown (red, with the eye left open), cheek
-  (white), feather (teal), crane. Every shape is a plain path: no masks or
-  strokes, so the chosen one can go into `Sandhill.icon` as it is.
+  (white), feather (teal), crane. Every shape is a plain path, with no masks
+  or strokes; the eye is wound against the red, so it cuts under either
+  fill rule. D's tiles crop its neck with a clip in these drafts; if D is
+  chosen, the build cuts the neck at the tile's edge instead.
 
 ```sh
 node docs/design/ui/brand/redraw/build-page.mjs   # svg/ and ../crane-redraw-page.html (needs rsvg-convert)
