@@ -531,6 +531,43 @@ fn image_quality_lists_each_check_and_its_actions() {
 }
 
 #[test]
+fn a_corrected_warning_no_longer_counts() {
+    let mut q = quality();
+    for c in &mut q.checks {
+        if c.status == ImageCheckStatus::Warning {
+            c.status = ImageCheckStatus::Passed;
+        }
+    }
+    let mut uneven = q.checks[0].clone();
+    uneven.id = "uneven_light".into();
+    uneven.status = ImageCheckStatus::Warning;
+    let mut bleed = uneven.clone();
+    bleed.id = "single_stained_bleed".into();
+    q.checks.extend([uneven, bleed]);
+    let mut i = imaging();
+    i.quality = Some(q);
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut().take(3) {
+        s.status = GuidedStatus::Done;
+    }
+    let quality = a
+        .steps
+        .iter_mut()
+        .find(|s| s.id == GuidedStepId::ImageQuality)
+        .unwrap();
+    quality.facts =
+        serde_json::json!({"calibration": {"settings": {"flat_field": true, "unmix": true}}});
+    let texts = draw(i, a, GuidedStepId::ImageQuality);
+    for want in ["Ready to continue", "Uneven illumination", "Bleed-through"] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    assert!(
+        !texts.iter().any(|t| t.contains("look at each")),
+        "{texts:?}"
+    );
+}
+
+#[test]
 fn your_samples_asks_what_one_sample_is() {
     let mut i = imaging();
     i.samples = ImageSamples {

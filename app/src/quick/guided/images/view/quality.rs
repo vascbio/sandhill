@@ -80,12 +80,9 @@ pub fn quality_body(page: &Page, a: &Actions) -> View {
             "Confirm Your images, Channels and Your samples first: the checks compare the groups."
         }));
     };
-    let shown: Vec<ImageCheck> = quality
-        .checks
-        .iter()
-        .filter(|c| !corrections::hidden(page, c))
-        .map(|c| corrections::shown(page, c))
-        .collect();
+    let shown: Vec<ImageCheck> = corrections::shown_quality(page)
+        .map(|q| q.checks)
+        .unwrap_or_default();
     let warnings = shown
         .iter()
         .filter(|c| c.status == ImageCheckStatus::Warning)
@@ -654,7 +651,7 @@ pub fn quality_footer(page: &Page, a: &Actions) -> View {
         move || check(),
     )
     .test_id("quality-check");
-    match page.imaging.quality.as_ref() {
+    match corrections::shown_quality(page) {
         None if !ready(page) => bar(
             Mark::Warn,
             "Confirm Your images, Channels and Your samples first.".into(),
@@ -665,7 +662,7 @@ pub fn quality_footer(page: &Page, a: &Actions) -> View {
             vec![again],
         ),
         Some(quality) => {
-            let (ok, message) = words::quality_footer(quality);
+            let (ok, message) = words::quality_footer(&quality);
             bar(
                 if ok { Mark::Ok } else { Mark::Warn },
                 message,

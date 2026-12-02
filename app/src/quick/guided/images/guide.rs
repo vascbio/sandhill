@@ -72,8 +72,9 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
                 (step.status, summary)
             }
             GuidedStepId::Samples => (step.status, words::SAMPLES_PURPOSE.into()),
-            GuidedStepId::ImageQuality => match &imaging.quality {
+            GuidedStepId::ImageQuality => match pages::corrections::shown_quality(page) {
                 Some(q) => {
+                    let q = &q;
                     let (warnings, _) = words::quality_counts(q);
                     // Regions named before measuring show here (`r-rail`).
                     let mut names: Vec<String> = Vec::new();

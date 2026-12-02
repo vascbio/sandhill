@@ -231,6 +231,20 @@ pub fn shown(page: &Page, check: &ImageCheck) -> ImageCheck {
     c
 }
 
+/// The checks as the page shows them: the record's, with the corrections
+/// done and the placeholder bleed-through row gone. The rail, the tiles and
+/// the footer all count these, so a corrected warning is no longer one.
+pub fn shown_quality(page: &Page) -> Option<sandhill_proto::ImageQuality> {
+    let mut q = page.imaging.quality.clone()?;
+    q.checks = q
+        .checks
+        .iter()
+        .filter(|c| !hidden(page, c))
+        .map(|c| shown(page, c))
+        .collect();
+    Some(q)
+}
+
 /// The bleed-through row placed by the record (`bleed_through`, later)
 /// gives way to the controls' own (`single_stained_bleed`) once measured.
 pub fn hidden(page: &Page, check: &ImageCheck) -> bool {

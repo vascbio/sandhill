@@ -1242,7 +1242,7 @@ pub fn check_name(id: &str) -> &'static str {
         "autofluorescence" => "Autofluorescence",
         "channel_order" => "Channel order",
         "balance" => "Balance",
-        "bleed_through" => "Bleed-through",
+        "bleed_through" | "single_stained_bleed" => "Bleed-through",
         "read_error" => "Pixels not read",
         _ => "Check",
     }
