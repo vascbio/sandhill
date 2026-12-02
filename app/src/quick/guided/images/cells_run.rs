@@ -17,6 +17,21 @@ use super::cells::{AfterTools, CellsGuide, FindDraft, LineDraft, Measure};
 use super::facts::{self, CellProgress, ComparisonPlan, MarkerLine, ToolsProgress};
 use crate::workbench::{Workbench, now_ms};
 
+/// What the found cells depend on: Find's full run and Check's fixes.
+fn found_key(analysis: &GuidedAnalysis) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for id in [
+        sandhill_proto::GuidedStepId::FindCells,
+        sandhill_proto::GuidedStepId::CheckCells,
+    ] {
+        if let Some(s) = super::super::step(analysis, id) {
+            s.facts.to_string().hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 impl Workbench {
     fn cells_update(&self, f: impl FnOnce(&mut CellsGuide)) {
         self.guide.images.update(|g| f(&mut g.cells));
@@ -89,6 +104,20 @@ impl Workbench {
         let no_markers = facts::channels(analysis)
             .positive_cells
             .is_some_and(|m| m.is_empty());
+        // The found cells' table and nucleus sizes, read again when Find's
+        // run or Check's fixes change.
+        if find.full.is_some() {
+            let key = found_key(analysis);
+            if self.cells_with(|c| c.found_for) != Some(key) {
+                self.images_found_cells(key);
+            }
+        }
+        // Each sample's shares, read for lines saved before the record kept
+        // them.
+        let read = self.cells_with(|c| c.shares.is_some());
+        if positive_done && positive.sample_shares.is_empty() && (!read || changed) {
+            self.images_sample_shares();
+        }
         let planned = self.cells_with(|c| c.plan.is_some());
         if (positive_done || (checked && no_markers)) && (!planned || changed) {
             self.images_compare_plan();
@@ -332,6 +361,21 @@ impl Workbench {
     pub fn images_undo_fix(&self) {
         self.images_save(
             |project, revision| Call::UndoImageCellFix { project, revision },
+            None,
+        );
+    }
+
+    /// Undo… in the list: one fix taken back, with the later fixes in its
+    /// field that use its cells (`undo_listed_image_cell_fix`).
+    pub fn images_undo_listed_fix(&self, field: String, index: usize) {
+        self.cells_update(|c| c.undo_asked = None);
+        self.images_save(
+            move |project, revision| Call::UndoListedImageCellFix {
+                project,
+                revision,
+                field: field.clone(),
+                index,
+            },
             None,
         );
     }
@@ -621,6 +665,49 @@ impl Workbench {
         });
     }
 
+    /// The found cells: a snapshot of the cells table and each field's
+    /// nucleus sizes (`read_image_found_cells`).
+    pub fn images_found_cells(&self, key: u64) {
+        let (Some(daemon), Some(project), Some(revision)) =
+            (self.daemon(), self.project_path(), self.images_revision())
+        else {
+            return;
+        };
+        self.cells_update(|c| c.found_for = Some(key));
+        let read = daemon.call::<sandhill_proto::ImageFoundCells>(Call::ReadImageFoundCells {
+            project: project.clone(),
+            revision,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await.map_err(|err| format!("{err:#}"));
+            if wb.project_path().as_deref() == Some(&project) {
+                wb.cells_update(|c| c.found = Some(read));
+            }
+        });
+    }
+
+    /// Each sample's shares from the saved lines (`read_image_sample_shares`).
+    pub fn images_sample_shares(&self) {
+        let (Some(daemon), Some(project), Some(revision)) =
+            (self.daemon(), self.project_path(), self.images_revision())
+        else {
+            return;
+        };
+        self.cells_update(|c| c.shares = Some(Ok(Vec::new())));
+        let read = daemon.call::<Vec<facts::SampleShare>>(Call::ReadImageSampleShares {
+            project: project.clone(),
+            revision,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await.map_err(|err| format!("{err:#}"));
+            if wb.project_path().as_deref() == Some(&project) {
+                wb.cells_update(|c| c.shares = Some(read));
+            }
+        });
+    }
+
     /// A marker's line moved or typed (method manual), or set back to the
     /// suggestion (`None`).
     pub fn images_set_line(&self, channel: u32, draft: Option<LineDraft>) {
@@ -737,6 +824,9 @@ impl Workbench {
             project: project.clone(),
             revision,
         });
+        let last = self
+            .guided_analysis()
+            .and_then(|a| facts::compare(&a).comparison);
         let wb = self.clone();
         self.task(async move {
             let read = read.await.map_err(|err| format!("{err:#}"));
@@ -744,6 +834,20 @@ impl Workbench {
                 return;
             }
             wb.cells_update(|c| {
+                // The last comparison's settings, else the plan's defaults.
+                if !c.compare_read {
+                    if let Some(last) = &last {
+                        c.adjustment = last.adjustment;
+                        c.min_fields = last.min_fields;
+                        c.min_cells = last.min_cells;
+                        c.compare_read = true;
+                    } else if let Ok(plan) = &read {
+                        c.adjustment = plan.defaults.adjustment;
+                        c.min_fields = plan.defaults.min_fields;
+                        c.min_cells = plan.defaults.min_cells;
+                        c.compare_read = true;
+                    }
+                }
                 if c.measures.is_none()
                     && let Ok(plan) = &read
                 {
@@ -783,12 +887,61 @@ impl Workbench {
         });
     }
 
+    /// Compare groups' Change… opened (its two boxes filled with what a
+    /// sample needs now) or closed, keeping what was typed.
+    pub fn images_compare_change(&self, open: bool) {
+        if open {
+            let (fields, cells) = self.cells_with(|c| (c.min_fields, c.min_cells));
+            let floors = self.in_window(|| {
+                (
+                    signal(fields.to_string()),
+                    signal(crate::quick::guided::count(u64::from(cells))),
+                )
+            });
+            self.cells_update(|c| {
+                c.floors = Some(floors);
+                c.compare_change = true;
+            });
+        } else {
+            self.images_compare_floors();
+            self.cells_update(|c| {
+                c.floors = None;
+                c.compare_change = false;
+            });
+        }
+    }
+
+    /// Change…'s two boxes read into what a sample needs; a box that isn't
+    /// a whole number keeps the last value.
+    pub fn images_compare_floors(&self) {
+        let Some((fields, cells)) = self.cells_with(|c| c.floors) else {
+            return;
+        };
+        let read = |s: Signal<String>| {
+            s.get_untracked()
+                .trim()
+                .replace([',', ' ', '\u{a0}', '\u{202f}'], "")
+                .parse::<u32>()
+                .ok()
+        };
+        let (f, n) = (read(fields), read(cells));
+        self.cells_update(|c| {
+            if let Some(f) = f {
+                c.min_fields = f;
+            }
+            if let Some(n) = n {
+                c.min_cells = n;
+            }
+        });
+    }
+
     /// Compare the Groups: the R job, with the matched-experiments column
     /// (question 515: blocked ANOVA then Dunnett's for three or more).
     pub fn images_compare(&self) {
         let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
             return;
         };
+        self.images_compare_floors();
         let (comparison, allow) = self.guide.images.with_untracked(|g| {
             let pair_factor = g
                 .imaging
@@ -800,6 +953,9 @@ impl Workbench {
                     pair_factor,
                     measures: g.cells.measures.clone(),
                     test_anyway: g.cells.test_anyway.clone(),
+                    adjustment: g.cells.adjustment,
+                    min_fields: g.cells.min_fields,
+                    min_cells: g.cells.min_cells,
                     ..ImageComparison::default()
                 },
                 g.allow_node,

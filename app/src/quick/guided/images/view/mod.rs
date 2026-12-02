@@ -5,9 +5,9 @@
 
 mod addon;
 mod channels;
-mod check;
-mod compare;
-mod find;
+pub(crate) mod check;
+pub(crate) mod compare;
+pub(crate) mod find;
 mod images;
 mod positive;
 mod quality;
@@ -177,8 +177,67 @@ impl Do {
         )
     }
 
+    /// A check sheet patch: outlined, its scale bar alone (a black square
+    /// in drawings without a window).
+    pub fn patch(
+        &self,
+        field: String,
+        width: f32,
+        crop: [u32; 4],
+        spec: crate::images::outlines::OutlineSpec,
+    ) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        crate::images::small::patch_view(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            Some(crop),
+            Some(spec),
+        )
+    }
+
+    /// A field drawn as a picture for the paper: one channel in grey or
+    /// the merge (a black square in drawings without a window).
+    pub fn paper(&self, field: String, width: f32, paper: crate::images::small::Paper) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        crate::images::small::paper_view(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            paper,
+        )
+    }
+
+    /// The sample names are hidden while a positive line is set (never in
+    /// drawings without a window).
+    pub fn names_hidden(&self) -> bool {
+        let Some(wb) = &self.0 else {
+            return false;
+        };
+        wb.project_path()
+            .is_some_and(|p| wb.images_hidden_names(&p).is_some())
+    }
+
     /// A step's saved figure, as the other Guides show it (its label
     /// alone in drawings without a window).
+    /// Asks for `step`'s saved figures not read yet, so its thumbnails
+    /// fill in.
+    pub fn sync_figures(&self, step: &sandhill_proto::GuidedStep) {
+        if let Some(wb) = &self.0 {
+            wb.sync_guide_figures(step);
+        }
+    }
+
     pub fn figure(&self, step: GuidedStepId, figure: &sandhill_proto::GuidedFigure) -> View {
         match &self.0 {
             Some(wb) => crate::quick::guided::view::thumbnail(wb, step, figure),

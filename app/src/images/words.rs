@@ -224,7 +224,11 @@ pub fn z_words(
     let sharpest = field.sharpest + 1;
     let thickness = field.thickness_um();
     let summed = if field.sum_count >= n || field.sum_count == 0 {
-        format!("the sum of all {n} slices")
+        if n == 2 {
+            "the sum of both slices".to_string()
+        } else {
+            format!("the sum of all {n} slices")
+        }
     } else {
         format!(
             "the sum of slices {} to {}",

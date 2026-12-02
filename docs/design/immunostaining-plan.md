@@ -1610,3 +1610,28 @@ Two more, asked once the screens were built, answered as built:
 - **The names stay hidden while lines are loaded but not saved,** whether
   or not the Positive cells page is open. That includes after a cell fix
   puts saved lines out of date, until they are saved again (Q521).
+
+On the page of the built screens (2026-12-01), every recommended answer:
+- **The parts of the drawings not yet built are built before the hand
+  check** at the end of phase 2 (Q522). They are:
+  - in Find the cells: Download on This Mac and Send, the Nucleus sizes
+    plot and the Cells table;
+  - in the image view: the Cell / Nucleus outline switch, a cell's area
+    and brightness beside the pointer, and ⌘Z for Undo the Last Fix;
+  - in Check the cells: Show the List undoing any fix;
+  - in Positive cells: dragging the line on the histogram and the table of
+    each sample's shares;
+  - in Compare groups' Change…: Adjust across measures (Holm or none) and
+    the fields and cells a sample needs;
+  - in the Report: the grey single-channel pictures beside the merge.
+  ⌘Z, dragging the line and the grey pictures are the app's alone; the
+  others need the daemon too.
+- **The shortcut-folder bug is fixed:** a project folder reached through
+  a symbolic link (on a Mac, `/tmp` is `/private/tmp`) no longer stops
+  Find the cells with "The saved result has moved outside its analysis"
+  (Q523).
+- **The other changes from the drawings stay as built** (Q524): Find the
+  Cells Again, the trial's switch, the nuclei channel shown in Change…,
+  every channel in Count a Few by Hand, "Picked", the count of fixes,
+  Merge and Draw finished from a bar, the lines saved together, and the
+  methods opened as a file.

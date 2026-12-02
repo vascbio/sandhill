@@ -238,6 +238,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
             (g.cw, g.ch),
             level,
             false,
+            None,
         ))
     });
     let bar_doc = doc.clone();
@@ -250,6 +251,7 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
             g.zoom,
             (g.cw, g.ch),
             16.0,
+            true,
         )
     });
     let failed_doc = doc.clone();
@@ -306,6 +308,18 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
             },
         );
     }
+    // ⌘Z: Undo the Last Fix (Q522), while the picture has the keyboard.
+    let (undo_wb, undo_doc) = (wb.clone(), doc.clone());
+    on_key_with(
+        "mod+z",
+        KeyOptions {
+            when: nsh_core::keymap::When::NotEditing,
+            ..Default::default()
+        },
+        move |_| {
+            super::cells::undo(&undo_wb, &undo_doc);
+        },
+    );
     let press_wb = wb.clone();
     let (layout_doc, move_doc, wheel_doc, pinch_doc) =
         (doc.clone(), doc.clone(), doc.clone(), doc.clone());
@@ -608,17 +622,14 @@ fn read_row(wb: &Workbench, doc: &Doc) -> View {
                 row = row.child(item);
             }
             // The cell under the pointer, once cells were found.
-            if let Some(cell) = super::cells::cell_under(&wb, &doc) {
+            if let Some(words) = super::cells::pointer_line(&wb, &doc) {
                 row = row.child(
-                    text(format!(
-                        "Cell {}",
-                        crate::quick::guided::count(u64::from(cell))
-                    ))
-                    .text_size(move || px(look::small()))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .flex_none()
-                    .test_id("image-cell-under"),
+                    text(words)
+                        .text_size(move || px(look::small()))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.text)
+                        .flex_none()
+                        .test_id("image-cell-under"),
                 );
             }
             // The sample's stand-in name and no group while a positive

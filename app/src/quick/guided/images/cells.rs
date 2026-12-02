@@ -9,10 +9,11 @@ use std::collections::BTreeMap;
 use nsh_core::prelude::*;
 use sandhill_proto::{
     CellCompartment, CellFinder, CellPreparation, CellThresholdMethod, DoublePositive,
-    FindCellSettings, ImageGroupTest, ImagingCellToolsReview,
+    FindCellSettings, ImageFoundCells, ImageGroupTest, ImageMeasureAdjustment,
+    ImagingCellToolsReview,
 };
 
-use super::facts::{CellProgress, ComparisonPlan, MarkerLine, ToolsProgress};
+use super::facts::{CellProgress, ComparisonPlan, MarkerLine, SampleShare, ToolsProgress};
 
 /// One Channels row's Measure (questions 501 and 502).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,8 +118,12 @@ pub struct CellsGuide {
     pub show_classical: bool,
     /// Find the cells again?, asked in the footer's row (question 508).
     pub find_again: bool,
-    /// Download on This Mac and Send: a line on its progress.
-    pub sending_model: Option<String>,
+    /// Download on This Mac and Send, once started.
+    pub send: Option<super::bundle_send::BundleSend>,
+    /// The found cells' table and nucleus sizes (`read_image_found_cells`),
+    /// and the Find and Check facts they were read for.
+    pub found: Option<Result<ImageFoundCells, String>>,
+    pub found_for: Option<u64>,
 
     // ---- Check the cells ----
     pub hand: Option<HandCount>,
@@ -126,6 +131,9 @@ pub struct CellsGuide {
     pub hand_done: Option<Vec<Vec<[f64; 2]>>>,
     /// What is open under the rows.
     pub check_detail: Option<CheckDetail>,
+    /// Undo… on one fix in the list, asked in its row: its field and its
+    /// place among the field's fixes.
+    pub undo_asked: Option<(String, usize)>,
 
     // ---- Positive cells ----
     pub lines: Option<Result<Vec<MarkerLine>, String>>,
@@ -138,6 +146,9 @@ pub struct CellsGuide {
     pub double: Option<DoublePositive>,
     /// Change… on the saved lines: set them again.
     pub editing_lines: bool,
+    /// Each sample's shares read from the daemon, for lines saved before
+    /// the record kept them.
+    pub shares: Option<Result<Vec<SampleShare>, String>>,
 
     // ---- Compare groups ----
     pub plan: Option<Result<ComparisonPlan, String>>,
@@ -148,6 +159,15 @@ pub struct CellsGuide {
     pub anyway_asked: Option<String>,
     pub test: ImageGroupTest,
     pub compare_change: bool,
+    /// Holm's adjustment across the measures, or none.
+    pub adjustment: ImageMeasureAdjustment,
+    /// What a sample needs before it is warned about: fields and cells.
+    pub min_fields: u32,
+    pub min_cells: u32,
+    /// Change…'s two boxes for them while it is open.
+    pub floors: Option<(Signal<String>, Signal<String>)>,
+    /// The settings above came from the last comparison or the plan.
+    pub compare_read: bool,
 
     // ---- Report ----
     /// Choose Other Fields…: the fields picked so far.
@@ -170,10 +190,13 @@ impl Default for CellsGuide {
             after_tools: None,
             show_classical: false,
             find_again: false,
-            sending_model: None,
+            send: None,
+            found: None,
+            found_for: None,
             hand: None,
             hand_done: None,
             check_detail: None,
+            undo_asked: None,
             lines: None,
             loading_lines: false,
             drafts: BTreeMap::new(),
@@ -181,12 +204,18 @@ impl Default for CellsGuide {
             shown: 0,
             double: None,
             editing_lines: false,
+            shares: None,
             plan: None,
             measures: None,
             test_anyway: Vec::new(),
             anyway_asked: None,
             test: ImageGroupTest::Automatic,
             compare_change: false,
+            adjustment: ImageMeasureAdjustment::Holm,
+            min_fields: 2,
+            min_cells: 100,
+            floors: None,
+            compare_read: false,
             choose: None,
         }
     }

@@ -4,8 +4,10 @@
 //! high 28 bits, bit 3 for an outline pixel, and the low bits its class
 //! (1 found or negative, 2 positive or the first marker, 3 the second
 //! marker, 5 both, 4 left out, 0 no measurement). Tiles are kept by the
-//! analysis's revision, the trial choice and the lines, so a fix or a new
-//! line is never drawn with old outlines.
+//! analysis's revision, the trial choice, the layer (cells or their
+//! nuclei, `read_image_nucleus_outlines`) and the lines, so a fix or a new
+//! line is never drawn with old outlines. A cell's area and brightness
+//! (`read_image_cell_details`) are kept the same way.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -14,7 +16,7 @@ use std::rc::Rc;
 use anyhow::{Result, ensure};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use sandhill_proto::{Call, CellThreshold, ImageTile};
+use sandhill_proto::{Call, CellThreshold, ImageCellDetails, ImageTile};
 
 use super::geometry::{self, TileAt};
 use super::paint::placed;
@@ -42,6 +44,8 @@ pub struct OutlineSpec {
     pub colours: [[u8; 3]; 2],
     /// Cells drawn in the selection's yellow.
     pub selected: Vec<u32>,
+    /// The nuclei's outlines rather than the cells' (the same IDs).
+    pub nucleus: bool,
 }
 
 impl OutlineSpec {
@@ -56,6 +60,7 @@ impl OutlineSpec {
             second: None,
             colours: [[0x2b, 0xff, 0x4f], [0xff, 0x2b, 0xd6]],
             selected: Vec::new(),
+            nucleus: false,
         }
     }
 
@@ -67,12 +72,13 @@ impl OutlineSpec {
                 .unwrap_or_default()
         };
         format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.project,
             self.field,
             self.revision,
             self.trial,
             self.classical,
+            if self.nucleus { "nucleus" } else { "cell" },
             line(&self.threshold),
             line(&self.second),
             at.level,
@@ -92,12 +98,17 @@ pub struct OutlineTile {
 impl OutlineTile {
     /// The cell under (x, y) in this tile's pixels, if any.
     pub fn cell_at(&self, x: u32, y: u32) -> Option<u32> {
+        self.word_at(x, y).map(|w| w >> 4)
+    }
+
+    /// The word under (x, y) when a cell is there: its ID in the high 28
+    /// bits, its class in the low 3.
+    pub fn word_at(&self, x: u32, y: u32) -> Option<u32> {
         if x >= self.width || y >= self.height {
             return None;
         }
-        let w = self.words[(y * self.width + x) as usize];
-        let id = w >> 4;
-        (id != 0).then_some(id)
+        let w = *self.words.get((y * self.width + x) as usize)?;
+        (w >> 4 != 0).then_some(w)
     }
 }
 
@@ -107,10 +118,17 @@ enum Entry {
     Failed,
 }
 
-/// The window's outline tiles.
+enum Details {
+    Asking,
+    Got(Option<ImageCellDetails>),
+    Failed,
+}
+
+/// The window's outline tiles, and the cells' details read so far.
 #[derive(Clone)]
 pub struct Outlines {
     tiles: Rc<RefCell<HashMap<String, Entry>>>,
+    details: Rc<RefCell<HashMap<String, Details>>>,
     in_flight: Rc<Cell<usize>>,
     /// Bumped as a tile arrives.
     pub arrived: Signal<u64>,
@@ -126,6 +144,7 @@ impl Outlines {
     pub fn new() -> Self {
         Outlines {
             tiles: Rc::default(),
+            details: Rc::default(),
             in_flight: Rc::default(),
             arrived: signal(0),
         }
@@ -133,6 +152,57 @@ impl Outlines {
 
     pub fn clear(&self) {
         self.tiles.borrow_mut().clear();
+        self.details.borrow_mut().clear();
+    }
+
+    /// Cell `cell`'s area and brightness in `spec`'s field at its revision
+    /// and run, tracked: `None` until read, then the daemon's answer (none
+    /// for the background or an unknown ID).
+    pub fn details(
+        &self,
+        wb: &Workbench,
+        spec: &OutlineSpec,
+        cell: u32,
+    ) -> Option<Option<ImageCellDetails>> {
+        let _ = self.arrived.get();
+        let key = format!(
+            "{}|{}|{}|{}|{}|{cell}",
+            spec.project, spec.field, spec.revision, spec.trial, spec.classical
+        );
+        match self.details.borrow().get(&key) {
+            Some(Details::Got(d)) => return Some(d.clone()),
+            Some(Details::Asking) | Some(Details::Failed) => return None,
+            None => {}
+        }
+        let daemon = wb.daemon()?;
+        {
+            let mut details = self.details.borrow_mut();
+            if details.len() >= KEPT {
+                details.retain(|_, d| matches!(d, Details::Asking));
+            }
+            details.insert(key.clone(), Details::Asking);
+        }
+        let call = Call::ReadImageCellDetails {
+            project: spec.project.clone(),
+            revision: spec.revision,
+            field: spec.field.clone(),
+            cell,
+            trial: spec.trial,
+            classical_trial: spec.classical,
+        };
+        let me = self.clone();
+        wb.task(async move {
+            let got = daemon.call::<Option<ImageCellDetails>>(call).await;
+            me.details.borrow_mut().insert(
+                key,
+                match got {
+                    Ok(d) => Details::Got(d),
+                    Err(_) => Details::Failed,
+                },
+            );
+            me.arrived.update(|n| *n += 1);
+        });
+        None
     }
 
     /// The tile at `at`, tracked; asked for when missing.
@@ -157,16 +227,30 @@ impl Outlines {
             tiles.insert(key.clone(), Entry::Asking);
         }
         self.in_flight.set(self.in_flight.get() + 1);
-        let call = Call::ReadImageOutlines {
-            project: spec.project.clone(),
-            field: spec.field.clone(),
-            trial: spec.trial,
-            level: at.level,
-            x: at.tx,
-            y: at.ty,
-            threshold: spec.threshold.clone(),
-            second_threshold: spec.second.clone(),
-            classical_trial: spec.classical,
+        let call = if spec.nucleus {
+            Call::ReadImageNucleusOutlines {
+                project: spec.project.clone(),
+                field: spec.field.clone(),
+                trial: spec.trial,
+                level: at.level,
+                x: at.tx,
+                y: at.ty,
+                threshold: spec.threshold.clone(),
+                second_threshold: spec.second.clone(),
+                classical_trial: spec.classical,
+            }
+        } else {
+            Call::ReadImageOutlines {
+                project: spec.project.clone(),
+                field: spec.field.clone(),
+                trial: spec.trial,
+                level: at.level,
+                x: at.tx,
+                y: at.ty,
+                threshold: spec.threshold.clone(),
+                second_threshold: spec.second.clone(),
+                classical_trial: spec.classical,
+            }
         };
         let me = self.clone();
         wb.task(async move {
@@ -298,6 +382,34 @@ pub fn overlay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_nuclei_are_kept_apart_from_the_cells() {
+        let at = TileAt {
+            level: 0,
+            tx: 1,
+            ty: 2,
+            x: 256,
+            y: 512,
+            w: 256,
+            h: 256,
+        };
+        let cells = OutlineSpec::new("/p".into(), "f1".into(), 7);
+        let nuclei = OutlineSpec {
+            nucleus: true,
+            ..cells.clone()
+        };
+        assert_ne!(cells.key(&at), nuclei.key(&at));
+        let tile = OutlineTile {
+            width: 2,
+            height: 1,
+            words: vec![0, (9 << 4) | 8 | 2],
+        };
+        assert_eq!(tile.word_at(0, 0), None);
+        assert_eq!(tile.word_at(1, 0), Some((9 << 4) | 8 | 2));
+        assert_eq!(tile.cell_at(1, 0), Some(9));
+        assert_eq!(tile.word_at(2, 0), None);
+    }
 
     fn spec() -> OutlineSpec {
         OutlineSpec::new("/p".into(), "f".into(), 3)

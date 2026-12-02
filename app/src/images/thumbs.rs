@@ -284,6 +284,7 @@ fn thumbnail(wb: &Workbench, doc: &Doc, strip: &Strip, i: usize) -> View {
             (f64::from(THUMB), f64::from(THUMB)),
             opened.coarse(),
             true,
+            None,
         ))
     });
     let go = field.id.clone();

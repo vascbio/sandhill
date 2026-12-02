@@ -7,9 +7,10 @@
 use nsh_core::prelude::*;
 use sandhill_proto::ImageRole;
 
-use super::super::facts::{self, ReportFacts};
+use super::super::facts::{self, Panel, ReportFacts};
 use super::super::{Work, run, words};
 use super::{Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer};
+use crate::images::small::Paper;
 use crate::look;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
@@ -136,7 +137,6 @@ fn file_name(path: &str) -> String {
 /// The pictures for the paper: each group's field, and each channel's
 /// range in both groups.
 fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
-    let p = gp();
     if report.panels.is_empty() {
         return view();
     }
@@ -146,27 +146,16 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
             .images
             .update(|g| g.cells.choose = Some(Vec::new()))
     });
-    let mut pictures = view().flex_row().flex_wrap().gap(px(look::GAP_12));
-    for panel in &report.panels {
-        pictures = pictures.child(
-            column()
-                .gap(px(look::GAP_2))
-                .child(a.cells.outlined(panel.field.clone(), 160.0, None, None))
-                .child(t(panel.name.clone()).font_weight(FontWeight::MEDIUM))
-                .child(line(
-                    words::field_place(page.imaging, &panel.field),
-                    p.muted,
-                )),
-        );
-    }
+    let pictures = paper_grid(page, a, &report.panels);
     let why = match report.selection.as_deref() {
         Some("by_eye") => "Chosen by eye; the report says so.".to_string(),
         _ => format!(
             "The field closest to each group’s median{}.",
             report
                 .representative_measure
-                .as_ref()
-                .map(|m| format!(" of {m}"))
+                .as_deref()
+                .and_then(|m| measure_label(page, m))
+                .map(|m| format!(" ({m})"))
                 .unwrap_or_default()
         ),
     };
@@ -215,6 +204,84 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
         .child(muted(
             "Each channel in grey with the same range in every group, and the merge; a 50 µm scale bar. Saved as TIFF and PNG at full resolution, and as PDF, in results/figures/. Brightness here never changes a number.",
         ))
+}
+
+/// The grid of pictures for the paper (Q522): a row per chosen field,
+/// each channel in grey at its range, then the merge with the scale bar;
+/// the channels named above their column.
+fn paper_grid(page: &Page, a: &Actions, panels: &[Panel]) -> View {
+    let p = gp();
+    let Some(first) = panels.first() else {
+        return view();
+    };
+    let columns = first.channels.len() + 1;
+    let size = paper_picture_size(columns);
+    let gap = look::GAP_6;
+    let mut heads = row()
+        .gap(px(gap))
+        .child(view().w(px(PAPER_LABEL)).flex_none());
+    for ch in &first.channels {
+        heads = heads.child(view().w(px(size)).flex_none().child(t(ch.marker.clone())));
+    }
+    heads = heads.child(view().w(px(size)).flex_none().child(t("Merge")));
+    let mut grid = column()
+        .gap(px(gap))
+        .test_id("report-paper-grid")
+        .child(heads);
+    for panel in panels {
+        let ranges: Vec<_> = panel
+            .channels
+            .iter()
+            .filter_map(|c| Some((c.source?, c.range?)))
+            .collect();
+        let mut pictures = row().gap(px(gap)).items_start().child(
+            column()
+                .w(px(PAPER_LABEL))
+                .flex_none()
+                .gap(px(look::GAP_2))
+                .child(t(panel.name.clone()).font_weight(FontWeight::MEDIUM))
+                .child(line(
+                    words::field_place(page.imaging, &panel.field),
+                    p.muted,
+                )),
+        );
+        for ch in &panel.channels {
+            pictures = pictures.child(match ch.source {
+                Some(source) => a.cells.paper(
+                    panel.field.clone(),
+                    size,
+                    Paper {
+                        grey: Some(source),
+                        ranges: ranges.clone(),
+                        scale_bar: false,
+                    },
+                ),
+                None => super::black(size),
+            });
+        }
+        pictures = pictures.child(a.cells.paper(
+            panel.field.clone(),
+            size,
+            Paper {
+                grey: None,
+                ranges,
+                scale_bar: true,
+            },
+        ));
+        grid = grid.child(pictures);
+    }
+    grid
+}
+
+/// The pictures' column of names.
+const PAPER_LABEL: f32 = 100.0;
+
+/// Each picture's width for `columns` pictures in a row, the names before
+/// them, inside the page's width (at most 130 points).
+fn paper_picture_size(columns: usize) -> f32 {
+    let columns = columns.max(1) as f32;
+    let room = WIDE - PAPER_LABEL - look::GAP_6 * columns;
+    (room / columns).floor().min(130.0)
 }
 
 /// Choose Other Fields…: one field a group, by eye.
@@ -342,4 +409,24 @@ pub fn report_rail(page: &Page) -> Option<String> {
         .report_file
         .as_ref()
         .map(|f| format!("{} written", file_name(f)))
+}
+
+/// A measure's name as Compare groups shows it ("Ki67-positive share"),
+/// from its ID (`positive_1`); none when no step has named it.
+pub fn measure_label(page: &Page, id: &str) -> Option<String> {
+    let compared = facts::compare(page.analysis);
+    compared
+        .tests
+        .iter()
+        .find(|t| t.measure == id)
+        .map(|t| t.label.clone())
+        .or_else(|| match &page.g.cells.plan {
+            Some(Ok(plan)) => plan
+                .measures
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.label.clone()),
+            _ => None,
+        })
+        .filter(|l| !l.trim().is_empty())
 }

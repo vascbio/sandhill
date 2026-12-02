@@ -35,18 +35,24 @@ pub fn data_colour(rgb_: [f32; 3]) -> AdaptiveColor {
     AdaptiveColor::new(c, c)
 }
 
-/// The mix a tile is drawn with.
-fn mixes(opened: &Opened, on: &[bool], ranges: &[ImageRange]) -> Vec<ChannelMix> {
+/// The mix a tile is drawn with; with `grey`, that channel alone in
+/// white.
+fn mixes(
+    opened: &Opened,
+    on: &[bool],
+    ranges: &[ImageRange],
+    grey: Option<usize>,
+) -> Vec<ChannelMix> {
     opened
         .colours
         .iter()
         .enumerate()
         .map(|(i, rgb)| {
-            ChannelMix::new(
-                *rgb,
-                ranges.get(i).copied().unwrap_or_default(),
-                on.get(i).copied().unwrap_or(true),
-            )
+            let range = ranges.get(i).copied().unwrap_or_default();
+            match grey {
+                Some(g) => ChannelMix::new([1.0; 3], range, i == g),
+                None => ChannelMix::new(*rgb, range, on.get(i).copied().unwrap_or(true)),
+            }
         })
         .collect()
 }
@@ -64,8 +70,9 @@ fn thin(values: &[f32], w: u32, h: u32, step: u32) -> (Vec<f32>, u32, u32) {
 }
 
 /// Tile `at` of `opened`'s `layer`, its channels mixed with `on` and
-/// `ranges`; none until every channel switched on has arrived. Tracks
-/// the tiles' arrival.
+/// `ranges` (or channel `grey` alone, in grey); none until every channel
+/// switched on has arrived. Tracks the tiles' arrival.
+#[allow(clippy::too_many_arguments)]
 pub fn mixed_tile(
     images: &Images,
     opened: &Opened,
@@ -74,8 +81,9 @@ pub fn mixed_tile(
     on: &[bool],
     ranges: &[ImageRange],
     small: bool,
+    grey: Option<usize>,
 ) -> Option<ImageSrc> {
-    let channels = mixes(opened, on, ranges);
+    let channels = mixes(opened, on, ranges, grey);
     let mut planes = Vec::with_capacity(channels.len());
     let mut size = None;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -105,6 +113,7 @@ pub fn mixed_tile(
         layer: layer_key(layer),
         at,
         small,
+        grey,
     };
     if let Some((sig, src)) = images.mixed.borrow().get(&key)
         && *sig == signature
@@ -194,14 +203,26 @@ pub fn tiles_view(
     (cw, ch): (f64, f64),
     level: u32,
     small: bool,
+    grey: Option<usize>,
 ) -> View {
     let f = &opened.field;
     let coarse = opened.coarse();
     let mut out = view().absolute().top(px(0.0)).left(px(0.0)).size_full();
     for at in geometry::all_tiles(f.width, f.height, opened.tile, coarse) {
-        let src = mixed_tile(images, opened, layer, at, on, ranges, small).or_else(|| {
+        let src = mixed_tile(images, opened, layer, at, on, ranges, small, grey).or_else(|| {
             (layer != ImageLayer::Finding)
-                .then(|| mixed_tile(images, opened, ImageLayer::Finding, at, on, ranges, small))
+                .then(|| {
+                    mixed_tile(
+                        images,
+                        opened,
+                        ImageLayer::Finding,
+                        at,
+                        on,
+                        ranges,
+                        small,
+                        grey,
+                    )
+                })
                 .flatten()
         });
         if let Some(src) = src {
@@ -211,7 +232,7 @@ pub fn tiles_view(
     if level < coarse {
         let shown = geometry::visible((left, top, 0.0, 0.0), zoom, (cw, ch));
         for at in geometry::tiles_in(f.width, f.height, opened.tile, level, shown) {
-            if let Some(src) = mixed_tile(images, opened, layer, at, on, ranges, false) {
+            if let Some(src) = mixed_tile(images, opened, layer, at, on, ranges, false, grey) {
                 out = out.child(placed(src, &at, left, top, zoom));
             }
         }
@@ -219,15 +240,20 @@ pub fn tiles_view(
     out
 }
 
+/// Pictures narrower than this, in points, get the compact scale bar.
+pub const COMPACT_BELOW: f64 = 160.0;
+
 /// The scale bar (`v-tab`): a round length about a sixth of the picture's
 /// width on screen, white with a shadow, at the bottom left of the
-/// picture's part on screen; none without a pixel size.
+/// picture's part on screen; none without a pixel size. Without `label`
+/// the bar alone: the words beside the picture name its length.
 pub fn scale_bar(
     pixel_um: Option<f64>,
     (left, top, pw, ph): (f64, f64, f64, f64),
     zoom: f64,
     (cw, ch): (f64, f64),
     inset: f64,
+    label: bool,
 ) -> Option<View> {
     let um = pixel_um.filter(|u| *u > 0.0)?;
     let x0 = left.max(0.0);
@@ -238,6 +264,15 @@ pub fn scale_bar(
     }
     let length = mix::scale_length(shown_pts / zoom * um)?;
     let bar = (length / um * zoom) as f32;
+    // On a small picture (the check sheet's 72-point patches, the Report's
+    // pictures for the paper) the bar is thinner and any label the
+    // smallest text, so they cover less of the cells.
+    let compact = cw < COMPACT_BELOW;
+    let inset = if compact {
+        inset.min(f64::from(look::GAP_4))
+    } else {
+        inset
+    };
     let bottom = (ch - (top + ph).min(ch)).max(0.0) + inset;
     let white = white();
     Some(
@@ -248,14 +283,26 @@ pub fn scale_bar(
             .items_center()
             .gap(px(look::GAP_2))
             .test_id("image-scale-bar")
-            .child(view().w(px(bar)).h(px(3.0)).bg(white).shadow_sm())
             .child(
+                view()
+                    .w(px(bar))
+                    .h(px(if compact { 2.0 } else { 3.0 }))
+                    .bg(white)
+                    .shadow_sm(),
+            )
+            .children(label.then(|| {
                 text(mix::micrometres(length))
-                    .text_size(move || px(look::small()))
+                    .text_size(move || {
+                        px(if compact {
+                            look::badge()
+                        } else {
+                            look::small()
+                        })
+                    })
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(white)
-                    .text_shadow_sm(),
-            ),
+                    .text_shadow_sm()
+            })),
     )
 }
 

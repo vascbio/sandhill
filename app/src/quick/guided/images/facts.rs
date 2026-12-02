@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 
 use sandhill_proto::{
     CellMarkerUse, CellPatch, CellThresholdMethod, DoublePositive, DoublePositiveDenominator,
-    FindCellSettings, GuidedAnalysis, GuidedStep, GuidedStepId, ImageRole,
+    FindCellSettings, GuidedAnalysis, GuidedStep, GuidedStepId, ImageComparison,
+    ImageMeasureAdjustment, ImageRole,
 };
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -261,12 +262,29 @@ pub struct CheckFacts {
     pub used_single_stained: bool,
     pub autofluorescence: AutoFacts,
     /// Each field's fixes (`{kind, cell, at_ms}`), by field ID.
+    #[serde(deserialize_with = "by_field")]
     pub corrections: BTreeMap<String, Vec<serde_json::Value>>,
+    #[serde(deserialize_with = "by_field")]
     pub excluded_regions: BTreeMap<String, Vec<Region>>,
     pub dropped_fixes: Vec<serde_json::Value>,
     pub undone_fixes: Vec<serde_json::Value>,
     pub blind_samples: BTreeMap<String, String>,
     pub hand_score: Option<HandScore>,
+}
+
+/// Lists by field ID, with a field left as `null` (once its last fix is
+/// undone) read as none, so the rest of the step still reads.
+fn by_field<'de, D, T>(d: D) -> Result<BTreeMap<String, Vec<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let lists: Option<BTreeMap<String, Option<Vec<T>>>> = Deserialize::deserialize(d)?;
+    Ok(lists
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(field, list)| Some((field, list?)))
+        .collect())
 }
 
 impl CheckFacts {
@@ -365,6 +383,21 @@ pub struct PositiveFacts {
     pub fields_table: Option<String>,
     pub fields: Vec<FieldCount>,
     pub bleed_through: Vec<Bleed>,
+    /// Each sample's share per measure, its kept fields pooled.
+    pub sample_shares: Vec<SampleShare>,
+}
+
+/// One sample's share for one measure (`positive_<channel>` or
+/// `double_positive`): `numerator` of `denominator` cells, `share` from 0
+/// to 1 (none when the denominator is 0).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SampleShare {
+    pub sample: String,
+    pub measure: String,
+    pub numerator: u64,
+    pub denominator: u64,
+    pub share: Option<f64>,
 }
 
 impl PositiveFacts {
@@ -396,8 +429,30 @@ pub struct MeasureOption {
 #[serde(default)]
 pub struct ComparisonPlan {
     pub measures: Vec<MeasureOption>,
+    pub defaults: ComparisonDefaults,
     pub r_packages: Vec<String>,
     pub mixed_model_packages: Vec<String>,
+}
+
+/// The plan's defaults: Holm's adjustment, and what a sample needs before
+/// it is warned about.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ComparisonDefaults {
+    pub adjustment: ImageMeasureAdjustment,
+    pub min_fields: u32,
+    pub min_cells: u32,
+}
+
+impl Default for ComparisonDefaults {
+    fn default() -> Self {
+        let d = ImageComparison::default();
+        ComparisonDefaults {
+            adjustment: d.adjustment,
+            min_fields: d.min_fields,
+            min_cells: d.min_cells,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -425,6 +480,8 @@ pub struct CompareFacts {
     pub selected_measures: Vec<String>,
     pub versions: BTreeMap<String, serde_json::Value>,
     pub bleed_through: Vec<Bleed>,
+    /// The settings the comparison ran with.
+    pub comparison: Option<ImageComparison>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -432,6 +489,8 @@ pub struct CompareFacts {
 pub struct PanelChannel {
     pub marker: String,
     pub range: Option<sandhill_proto::ImageRange>,
+    /// The field's own channel the marker is in.
+    pub source: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

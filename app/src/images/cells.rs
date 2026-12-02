@@ -9,7 +9,7 @@
 
 use nsh_core::element::{ImageSrc, svg};
 use nsh_core::prelude::*;
-use sandhill_proto::{CellCorrection, CellThreshold, ImageSource};
+use sandhill_proto::{CellCorrection, CellThreshold, ImageCellDetails, ImageSource};
 
 use super::geometry::{self, TileAt};
 use super::outlines::{self, OutlineSpec, SELECTED};
@@ -112,6 +112,8 @@ pub struct CellsUi {
     pub picked: Signal<Vec<u32>>,
     /// Split's line or Draw's points, in full-resolution pixels.
     pub points: Signal<Vec<(f64, f64)>>,
+    /// The nuclei's outlines rather than the cells'.
+    pub nucleus: Signal<bool>,
     /// The pointer is over the picture. The pointer keeps the last pixel
     /// it was over, so a click on the black around the picture checks
     /// this and does nothing.
@@ -132,6 +134,7 @@ impl CellsUi {
             tool: signal(Tool::Look),
             picked: signal(Vec::new()),
             points: signal(Vec::new()),
+            nucleus: signal(false),
             over: std::rc::Rc::new(std::cell::Cell::new(false)),
         }
     }
@@ -158,6 +161,8 @@ pub struct Known {
     pub revision: u64,
     /// The saved lines, with their markers' names.
     pub lines: Vec<(String, CellThreshold)>,
+    /// The marker channels (Channels' rows) and their names.
+    pub markers: Vec<(u32, String)>,
     /// This field's cells, fixes and excluded regions.
     pub cells: Option<u32>,
     pub fixes: usize,
@@ -192,8 +197,21 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
     if !mine {
         return None;
     }
+    let markers = analysis
+        .imaging
+        .as_ref()
+        .map(|i| {
+            i.channel_map
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.use_as == sandhill_proto::ImageChannelUse::Marker)
+                .map(|(c, m)| (c as u32, m.marker.trim().to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
     Some(Known {
         revision,
+        markers,
         lines: positive
             .thresholds
             .iter()
@@ -244,9 +262,11 @@ fn marker_rgb(opened: &Opened, channel: u32) -> Option<[u8; 3]> {
     Some(c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8))
 }
 
-/// The outlines asked for: the field at its revision, by the lines chosen.
-fn spec(k: &Known, by: By, opened: &Opened, selected: Vec<u32>) -> OutlineSpec {
+/// The outlines asked for: the field at its revision, by the lines chosen,
+/// the cells' or their nuclei's.
+fn spec(k: &Known, by: By, opened: &Opened, selected: Vec<u32>, nucleus: bool) -> OutlineSpec {
     let mut s = OutlineSpec::new(k.project.clone(), k.field.clone(), k.revision);
+    s.nucleus = nucleus;
     let line = |i: usize| k.lines.get(i).map(|l| l.1.clone());
     let colour = |i: usize, or: [u8; 3]| {
         k.lines
@@ -287,7 +307,7 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
     }
     let opened = doc.opened.get()?;
     let g = iv::geo(doc)?;
-    let spec = spec(&k, ui.by.get(), &opened, ui.picked.get());
+    let spec = spec(&k, ui.by.get(), &opened, ui.picked.get(), ui.nucleus.get());
     let level = geometry::level_for(g.zoom, opened.coarse());
     Some(outlines::overlay(
         wb,
@@ -302,14 +322,21 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
 }
 
 /// The cell at full-resolution point (x, y), from its full-resolution
-/// outline tile (asked for when missing; tracked).
-fn cell_at(wb: &Workbench, doc: &Doc, (x, y): (f64, f64)) -> Option<u32> {
+/// cell outline tile (asked for when missing; tracked). Fixes pick cells
+/// this way whichever outlines show.
+fn cell_at(wb: &Workbench, doc: &Doc, at: (f64, f64)) -> Option<u32> {
+    word_at(wb, doc, at, false).map(|w| w >> 4)
+}
+
+/// The outline word at full-resolution point (x, y) in the cells' or the
+/// nuclei's layer, when a cell is there (tracked).
+fn word_at(wb: &Workbench, doc: &Doc, (x, y): (f64, f64), nucleus: bool) -> Option<u32> {
     if x < 0.0 || y < 0.0 {
         return None;
     }
     let k = known(wb, doc)?;
     let opened = doc.opened.get()?;
-    let s = spec(&k, doc.cells.by.get(), &opened, Vec::new());
+    let s = spec(&k, doc.cells.by.get(), &opened, Vec::new(), nucleus);
     let tile = opened.tile.max(1);
     let (px_, py_) = (x as u32, y as u32);
     if px_ >= opened.field.width || py_ >= opened.field.height {
@@ -325,16 +352,124 @@ fn cell_at(wb: &Workbench, doc: &Doc, (x, y): (f64, f64)) -> Option<u32> {
         h: tile,
     };
     let t = wb.images.outlines.get(wb, &s, &at)?;
-    t.cell_at(px_ - at.x, py_ - at.y)
+    t.word_at(px_ - at.x, py_ - at.y)
 }
 
-/// The cell under the pointer (tracked).
+/// The cell under the pointer in the outlines shown (tracked).
 pub fn cell_under(wb: &Workbench, doc: &Doc) -> Option<u32> {
+    under(wb, doc).map(|w| w >> 4)
+}
+
+/// The outline word under the pointer in the outlines shown (tracked).
+fn under(wb: &Workbench, doc: &Doc) -> Option<u32> {
     if !doc.cells.on.get() {
         return None;
     }
     let (x, y) = doc.pointer.get()?;
-    cell_at(wb, doc, (f64::from(x) + 0.5, f64::from(y) + 0.5))
+    word_at(
+        wb,
+        doc,
+        (f64::from(x) + 0.5, f64::from(y) + 0.5),
+        doc.cells.nucleus.get(),
+    )
+}
+
+/// Why a cell is left out, in words.
+fn left_out_words(reason: &str) -> String {
+    match reason {
+        "autofluorescence" => "bright in every channel".into(),
+        "region" => "in an excluded region".into(),
+        "removed" => "removed by hand".into(),
+        other => other.replace('_', " "),
+    }
+}
+
+/// A brightness as people read it.
+fn brightness(v: f64) -> String {
+    if v >= 0.0 {
+        crate::quick::guided::count(v.round() as u64)
+    } else {
+        format!("−{}", crate::quick::guided::count((-v).round() as u64))
+    }
+}
+
+/// The pointer's cell in words: its number, its area (the nucleus's
+/// while nuclei show), each marker's mean brightness, and, with Outlines
+/// by a line, whether it is positive ("Cell 2,114 · 46 µm² · Ki67 412 ·
+/// Ki67+"); the number alone until its details arrive.
+pub fn pointer_words(
+    k: &Known,
+    by: By,
+    nucleus: bool,
+    word: u32,
+    details: Option<&ImageCellDetails>,
+) -> String {
+    let cell = word >> 4;
+    let mut parts = vec![format!(
+        "Cell {}",
+        crate::quick::guided::count(u64::from(cell))
+    )];
+    if let Some(d) = details {
+        if let Some(reason) = &d.excluded {
+            parts.push(format!("left out, {}", left_out_words(reason)));
+        }
+        let area = if nucleus {
+            d.nucleus_area_um2.map(|a| {
+                format!(
+                    "nucleus {} µm²",
+                    crate::quick::guided::images::words::number(a, 0)
+                )
+            })
+        } else {
+            Some(format!(
+                "{} µm²",
+                crate::quick::guided::images::words::number(d.area_um2, 0)
+            ))
+        };
+        parts.extend(area);
+        for (channel, name) in &k.markers {
+            if let Some(m) = d.mean.get(channel) {
+                parts.push(format!("{name} {}", brightness(*m)));
+            }
+        }
+    }
+    // Positive or not, by the lines the outlines follow (the class bits).
+    let class = word & 7;
+    let name = |i: usize| k.lines.get(i).map(|l| l.0.clone()).unwrap_or_default();
+    let sign = |on: bool| if on { "+" } else { "−" };
+    if class != 4 && class != 0 {
+        match by_now(k, by) {
+            By::Found => {}
+            By::First => parts.push(format!("{}{}", name(0), sign(class == 2))),
+            By::Second => parts.push(format!("{}{}", name(1), sign(class == 2))),
+            By::Both => parts.push(format!(
+                "{}{} {}{}",
+                name(0),
+                sign(class == 2 || class == 5),
+                name(1),
+                sign(class == 3 || class == 5)
+            )),
+        }
+    }
+    parts.join(" · ")
+}
+
+/// The pointer's cell in words (tracked); its details are asked for once.
+pub fn pointer_line(wb: &Workbench, doc: &Doc) -> Option<String> {
+    let word = under(wb, doc)?;
+    let k = known(wb, doc)?;
+    let opened = doc.opened.get()?;
+    let ui = &doc.cells;
+    let nucleus = ui.nucleus.get();
+    let s = spec(&k, ui.by.get(), &opened, Vec::new(), nucleus);
+    let details = wb.images.outlines.details(wb, &s, word >> 4).flatten();
+    Some(pointer_words(
+        &k,
+        ui.by.get(),
+        nucleus,
+        word,
+        details.as_ref(),
+    ))
 }
 
 fn send(wb: &Workbench, doc: &Doc, k: &Known, fix: CellCorrection) {
@@ -463,6 +598,35 @@ pub fn finish(wb: &Workbench, doc: &Doc) {
         }
         _ => {}
     }
+}
+
+/// ⌘Z in the picture (Q522): Undo the Last Fix, when its button is shown
+/// and can be pressed. Says whether it did.
+pub fn undo(wb: &Workbench, doc: &Doc) -> bool {
+    // Only while the picture shows: its tab stays built behind the Guide,
+    // a diff or a folded editor, and ⌘Z there must not take a fix back.
+    let shown = untracked(|| {
+        !wb.guide_active()
+            && !wb.git.diff_shown.get()
+            && wb.layout.visible(crate::layout::Panel::Editor)
+    });
+    if !shown {
+        return false;
+    }
+    let Some(k) = untracked(|| known(wb, doc)) else {
+        return false;
+    };
+    if !can_undo(&k) {
+        return false;
+    }
+    wb.images_undo_fix();
+    true
+}
+
+/// Undo the Last Fix can be pressed: a fix to take back, nothing being
+/// found or saved, and not while counting by hand (the section is hidden).
+fn can_undo(k: &Known) -> bool {
+    k.any_fixes && !k.busy && !k.counting
 }
 
 /// Split's line or Draw's points, in the selection's yellow, with the
@@ -670,7 +834,7 @@ fn rgb_colour([r, g, b]: [u8; 3], alpha: f32) -> AdaptiveColor {
 
 /// The legend for Outlines by.
 fn legend(k: &Known, by: By, opened: &Opened) -> View {
-    let s = spec(k, by, opened, Vec::new());
+    let s = spec(k, by, opened, Vec::new(), false);
     let name = |i: usize| k.lines.get(i).map(|l| l.0.clone()).unwrap_or_default();
     let white = rgb_colour([255, 255, 255], 0.85);
     let grey = rgb_colour([160, 160, 160], 0.8);
@@ -797,7 +961,26 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
                 .child(dropdown_with(&value, 150.0, "image-cells-by", items)),
         );
     }
+    let nucleus = ui.nucleus.get();
+    let (cell_ui, nucleus_ui) = (ui.clone(), ui.clone());
     s = s
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_2))
+                .test_id("image-cells-layer")
+                .child(
+                    pill("Cell", !nucleus, move || cell_ui.nucleus.set(false))
+                        .tooltip(look::tip("Each cell’s outline"))
+                        .test_id("image-cells-cell"),
+                )
+                .child(
+                    pill("Nucleus", nucleus, move || nucleus_ui.nucleus.set(true))
+                        .tooltip(look::tip("Each cell’s nucleus, the same cells"))
+                        .test_id("image-cells-nucleus"),
+                ),
+        )
         .child(legend(&k, by, &opened))
         .child(iv::note(counts_line(&k)));
     let picked = ui.picked.get();
@@ -818,11 +1001,13 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
     s = s.child(iv::note(ui.tool.get().hint().into()));
     if k.any_fixes {
         let wb = wb.clone();
-        let b = crate::window::button("Undo the Last Fix", false).test_id("image-cells-undo");
-        s = s.child(view().flex_row().child(if k.busy {
-            b.opacity(0.5).disabled(true)
-        } else {
+        let b = crate::window::button("Undo the Last Fix", false)
+            .tooltip(look::tip("Undo the Last Fix (⌘Z)"))
+            .test_id("image-cells-undo");
+        s = s.child(view().flex_row().child(if can_undo(&k) {
             b.on_press(move || wb.images_undo_fix())
+        } else {
+            b.opacity(0.5).disabled(true)
         }));
     }
     Some(s)
@@ -848,6 +1033,7 @@ mod tests {
             field: "f".into(),
             revision: 4,
             lines: (1..=lines as u32).map(line).collect(),
+            markers: vec![(1, "M1".into()), (2, "M2".into())],
             cells: Some(612),
             fixes: 3,
             regions: 1,
@@ -858,11 +1044,63 @@ mod tests {
     }
 
     #[test]
+    fn the_pointer_says_the_cells_area_brightness_and_lines() {
+        let details = ImageCellDetails {
+            cell: 2114,
+            area_um2: 46.2,
+            nucleus_area_um2: Some(31.0),
+            mean: [(1, 412.4), (2, 1250.0)].into_iter().collect(),
+            excluded: None,
+        };
+        // Cell 2,114, class 2 (the first line's positive), an outline pixel.
+        let word = (2114 << 4) | 8 | 2;
+        assert_eq!(
+            pointer_words(&known(0), By::Found, false, word, Some(&details)),
+            "Cell 2,114 · 46 µm² · M1 412 · M2 1,250"
+        );
+        assert_eq!(
+            pointer_words(&known(2), By::First, true, word, Some(&details)),
+            "Cell 2,114 · nucleus 31 µm² · M1 412 · M2 1,250 · M1+"
+        );
+        // Both lines: class 3 is the second marker alone, 5 both.
+        assert_eq!(
+            pointer_words(&known(2), By::Both, false, (2114 << 4) | 3, None),
+            "Cell 2,114 · M1− M2+"
+        );
+        assert_eq!(
+            pointer_words(&known(2), By::Both, false, (2114 << 4) | 5, None),
+            "Cell 2,114 · M1+ M2+"
+        );
+        let left = ImageCellDetails {
+            excluded: Some("autofluorescence".into()),
+            ..details
+        };
+        assert_eq!(
+            pointer_words(&known(1), By::First, false, (2114 << 4) | 4, Some(&left)),
+            "Cell 2,114 · left out, bright in every channel · 46 µm² · M1 412 · M2 1,250"
+        );
+    }
+
+    #[test]
     fn outlines_by_falls_back_to_found_cells_without_lines() {
         assert_eq!(by_now(&known(0), By::Both), By::Found);
         assert_eq!(by_now(&known(1), By::Second), By::Found);
         assert_eq!(by_now(&known(1), By::First), By::First);
         assert_eq!(by_now(&known(2), By::Both), By::Both);
+    }
+
+    #[test]
+    fn command_z_undoes_only_when_the_button_can() {
+        let mut k = known(0);
+        assert!(can_undo(&k));
+        k.busy = true;
+        assert!(!can_undo(&k));
+        k.busy = false;
+        k.counting = true;
+        assert!(!can_undo(&k));
+        k.counting = false;
+        k.any_fixes = false;
+        assert!(!can_undo(&k));
     }
 
     #[test]

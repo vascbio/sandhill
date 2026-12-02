@@ -358,6 +358,8 @@ type Drawn = (
     fn(&mut ImagesGuide),
 );
 static STATE: std::sync::Mutex<Option<Drawn>> = std::sync::Mutex::new(None);
+/// The analysis is on a server ("lab-server") rather than This Mac.
+static ON_SERVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[component]
@@ -372,12 +374,13 @@ fn Shown() -> impl IntoElement {
     g.samples = super::run::tests_samples(&imaging);
     edit(&mut g);
     let a = Actions::none();
+    let server = ON_SERVER.load(std::sync::atomic::Ordering::SeqCst);
     let page = Page {
         analysis: &analysis,
         imaging: &imaging,
         g: &g,
-        device: "This Mac",
-        server: false,
+        device: if server { "lab-server" } else { "This Mac" },
+        server,
         now_ms: 0,
     };
     let (body, footer) = match step {
@@ -427,9 +430,21 @@ fn draw_with(
     step: GuidedStepId,
     edit: fn(&mut ImagesGuide),
 ) -> Vec<String> {
+    draw_on(imaging, analysis, step, edit, false)
+}
+
+/// A drawing of the analysis on This Mac, or on "lab-server".
+fn draw_on(
+    imaging: GuidedImaging,
+    analysis: GuidedAnalysis,
+    step: GuidedStepId,
+    edit: fn(&mut ImagesGuide),
+    server: bool,
+) -> Vec<String> {
     let _turn = TURN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    ON_SERVER.store(server, std::sync::atomic::Ordering::SeqCst);
     *STATE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((imaging, analysis, step, edit));

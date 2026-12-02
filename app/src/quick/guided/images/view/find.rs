@@ -8,6 +8,7 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{CellDevice, CellFinder, GuidedStepId, ImageRole, ReadsToolsState};
 
+use super::super::bundle_send::{BundleSend, DOWNLOAD_AND_SEND};
 use super::super::cells::{AfterTools, FindDraft};
 use super::super::cells_words as cw;
 use super::super::facts::{self, CellProgress, CellRun, Failure, FindFacts};
@@ -24,6 +25,7 @@ use crate::quick::guided::reads::view::{
     ok_line, scrolling_table, table_box, table_row, title, top,
 };
 use crate::quick::guided::view::{bold, column, look_at_note, prose, row, t};
+use crate::quick::single_cell::python::download::decimal_size;
 use crate::quick::view::{field, gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
@@ -31,9 +33,22 @@ use crate::welcome::widgets::Kind;
 const MAKES: &[(&str, &[(&str, &str)])] = &[
     (
         "Plots",
+        &[
+            (
+                "Cells per field",
+                "See each sample’s fields side by side; a field far below its sample stands out.",
+            ),
+            (
+                "Nucleus sizes",
+                "Check that the smallest-nucleus line sits below the real nuclei.",
+            ),
+        ],
+    ),
+    (
+        "Tables",
         &[(
-            "Cells per field",
-            "See each sample’s fields side by side; a field far below its sample stands out.",
+            "Cells",
+            "One row per cell: field, sample, place, area, roundness and each channel’s brightness (cells.csv).",
         )],
     ),
     (
@@ -375,18 +390,91 @@ fn failure_card(page: &Page, a: &Actions, f: &Failure, progress: Option<&CellPro
             b
         }
         "checksum" | "no_network" => {
-            if f.kind == "no_network" {
-                v = v.child(muted(format!(
-                    "{} needs to reach GitHub once to fetch the model; it is checked by its SHA-256.",
-                    page.device
-                )));
-            }
-            vec![button(
+            let again = button(
                 "Try Again",
                 "find-tools-again",
                 a.cells
                     .act(move |wb| wb.images_cell_make(finder, AfterTools::Find)),
-            )]
+            );
+            if f.kind == "no_network" && page.server {
+                // Download on This Mac and Send, as references are sent.
+                v = v.child(muted(format!(
+                    "Download it on This Mac and send it to {}; it is checked by its SHA-256 there.",
+                    page.device
+                )));
+                let (send, stop) = (
+                    a.cells.act(move |wb| wb.images_send_bundle(finder)),
+                    a.cells.act(|wb| wb.images_stop_bundle()),
+                );
+                let send_button = |label: &str| {
+                    let send = send.clone();
+                    small_button(label, Kind::Plain, !page.sending(), move || send())
+                        .test_id("find-send-bundle")
+                };
+                match &page.g.cells.send {
+                    None => vec![send_button(DOWNLOAD_AND_SEND), again],
+                    Some(BundleSend::Downloading { job, stopping }) => {
+                        v = v.child(mark_line(
+                            Mark::Busy,
+                            "Downloading the add-on on This Mac…",
+                            false,
+                        ));
+                        if let Some(last) = job.as_ref().and_then(|j| {
+                            j.output
+                                .lines()
+                                .rev()
+                                .find(|l| !l.trim().is_empty())
+                                .map(str::to_owned)
+                        }) {
+                            v = v.child(muted(last));
+                        }
+                        vec![
+                            small_button("Stop Download", Kind::Plain, !*stopping, move || stop())
+                                .test_id("find-send-stop"),
+                        ]
+                    }
+                    Some(BundleSend::Sending {
+                        received,
+                        size,
+                        stopping,
+                    }) => {
+                        v = v.child(mark_line(
+                            Mark::Busy,
+                            format!(
+                                "Sending to {} · {} of {}",
+                                page.device,
+                                decimal_size(*received),
+                                decimal_size(*size)
+                            ),
+                            false,
+                        ));
+                        vec![
+                            small_button("Stop Sending", Kind::Plain, !*stopping, move || stop())
+                                .test_id("find-send-stop"),
+                        ]
+                    }
+                    Some(BundleSend::Stopped(message)) => {
+                        v = v.child(muted(*message));
+                        vec![send_button("Send Again"), again]
+                    }
+                    Some(BundleSend::Failed(err)) => {
+                        v = v.child(mark_line(
+                            Mark::No,
+                            format!("{DOWNLOAD_AND_SEND} stopped: {err}"),
+                            true,
+                        ));
+                        vec![send_button(DOWNLOAD_AND_SEND), again]
+                    }
+                }
+            } else {
+                if f.kind == "no_network" {
+                    v = v.child(muted(format!(
+                        "{} needs to reach GitHub once to fetch the model; it is checked by its SHA-256.",
+                        page.device
+                    )));
+                }
+                vec![again]
+            }
         }
         "environment" => vec![button(
             "Check and Repair",
@@ -607,7 +695,19 @@ fn done(page: &Page, a: &Actions, run: &CellRun) -> View {
             .max_w(px(WIDE))
             .test_id("find-found"),
         )
-        .child(cells_per_field(page, run));
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_end()
+                .gap(px(look::GAP_12))
+                .child(cells_per_field(page, run))
+                .children(match &page.g.cells.found {
+                    Some(Ok(found)) => Some(nucleus_sizes(found)),
+                    _ => None,
+                }),
+        )
+        .children(cells_table(page, a));
     // The notes: what was checked, and what to look at.
     let mut notes = column().gap(px(look::GAP_6));
     let empty: Vec<_> = run.fields.iter().filter(|f| f.cells == 0).collect();
@@ -621,10 +721,10 @@ fn done(page: &Page, a: &Actions, run: &CellRun) -> View {
             Mark::Ok,
             format!(
                 "Every field has nuclei; each cell is measured in {}.",
-                if markers == 1 {
-                    "the marker channel".to_string()
-                } else {
-                    format!("all {markers} marker channels")
+                match markers {
+                    1 => "the marker channel".to_string(),
+                    2 => "both marker channels".to_string(),
+                    _ => format!("all {markers} marker channels"),
                 }
             ),
             false,
@@ -687,7 +787,11 @@ fn done(page: &Page, a: &Actions, run: &CellRun) -> View {
         }
     }
     notes = notes.child(look_at_note(
-        "The outlines, next, in Check the cells: patches from every sample, before anything is measured.",
+        if matches!(&page.g.cells.found, Some(Ok(f)) if !f.nucleus_sizes.is_empty()) {
+            "The outlines, next, in Check the cells: patches from every sample, before anything is measured. In Nucleus sizes the dashed line is the smallest nucleus kept; real nuclei should sit to its right."
+        } else {
+            "The outlines, next, in Check the cells: patches from every sample, before anything is measured."
+        },
     ));
     split(results, notes)
 }
@@ -801,6 +905,164 @@ fn cells_per_field(page: &Page, run: &CellRun) -> View {
                 .child(chart),
         )
         .child(t("Cells per field"))
+}
+
+/// Every found field's nucleus sizes pooled into `bins` equal bins from 0
+/// to the largest field's upper edge: (the bins' edges, their counts).
+/// Each field's bin goes where its middle falls.
+pub fn pooled_sizes(
+    fields: &[sandhill_proto::ImageNucleusSizes],
+    bins: usize,
+) -> (Vec<f64>, Vec<u64>) {
+    let top = fields
+        .iter()
+        .filter_map(|f| f.edges_um2.last().copied())
+        .fold(0.0_f64, f64::max);
+    let bins = bins.max(1);
+    if top <= 0.0 {
+        return (Vec::new(), Vec::new());
+    }
+    let width = top / bins as f64;
+    let mut counts = vec![0_u64; bins];
+    for f in fields {
+        for (i, n) in f.counts.iter().enumerate() {
+            let (Some(a), Some(b)) = (f.edges_um2.get(i), f.edges_um2.get(i + 1)) else {
+                continue;
+            };
+            let at = (((a + b) / 2.0) / width).floor() as usize;
+            counts[at.min(bins - 1)] += n;
+        }
+    }
+    let edges = (0..=bins).map(|i| i as f64 * width).collect();
+    (edges, counts)
+}
+
+/// Round steps for an axis to `top`: 1, 2 or 5 times a power of ten,
+/// about four of them.
+fn axis_step(top: f64) -> f64 {
+    if top <= 0.0 {
+        return 1.0;
+    }
+    let raw = top / 4.0;
+    let power = 10f64.powf(raw.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .iter()
+        .map(|m| m * power)
+        .find(|s| *s >= raw)
+        .unwrap_or(10.0 * power)
+}
+
+/// Nucleus sizes: every found field's nuclei by area, pooled, with the
+/// smallest nucleus kept as a dashed line.
+fn nucleus_sizes(found: &sandhill_proto::ImageFoundCells) -> View {
+    let p = gp();
+    const H: f32 = 110.0;
+    const W: f32 = 300.0;
+    let (edges, counts) = pooled_sizes(&found.nucleus_sizes, 56);
+    let top = edges.last().copied().unwrap_or(1.0).max(f64::EPSILON);
+    let max = counts.iter().copied().max().unwrap_or(1).max(1);
+    let x_of = move |v: f64| ((v / top).clamp(0.0, 1.0) as f32) * W;
+    let bar = look::both(0x4c78a8, 0x7aa6d8);
+    let mut plot = view().relative().w(px(W)).h(px(H)).flex_none();
+    for (i, n) in counts.iter().enumerate() {
+        if *n == 0 {
+            continue;
+        }
+        let (x0, x1) = (x_of(edges[i]), x_of(edges[i + 1]));
+        let bh = (H - look::GAP_6) * *n as f32 / max as f32;
+        plot = plot.child(
+            view()
+                .absolute()
+                .left(px(x0))
+                .top(px(H - bh))
+                .w(px((x1 - x0 - 0.5).max(1.0)))
+                .h(px(bh.max(1.0)))
+                .bg(bar),
+        );
+    }
+    // The smallest nucleus kept, dashed.
+    let x = x_of(found.min_nucleus_um2);
+    let mut dashes = view()
+        .absolute()
+        .left(px(x))
+        .top(px(0.0))
+        .h(px(H))
+        .w(px(1.0))
+        .test_id("find-smallest-nucleus");
+    for k in 0..((H / 7.0) as i32) {
+        dashes = dashes.child(
+            view()
+                .absolute()
+                .top(px(k as f32 * 7.0))
+                .w(px(1.0))
+                .h(px(4.0))
+                .bg(p.muted),
+        );
+    }
+    plot = plot.child(dashes);
+    let step = axis_step(top);
+    let mut axis = view().relative().w(px(W)).h(px(16.0));
+    let mut v = 0.0;
+    while v <= top + 1e-9 {
+        axis = axis.child(
+            view()
+                .absolute()
+                .left(px((x_of(v) - 18.0).max(0.0)))
+                .w(px(36.0))
+                .child(line(words::number(v, 0), p.muted).w_full().text_center()),
+        );
+        v += step;
+    }
+    column()
+        .gap(px(look::GAP_4))
+        .test_id("find-nucleus-sizes")
+        .child(
+            view()
+                .p(px(look::GAP_6))
+                .rounded(px(look::CONTROL_RADIUS))
+                .border_1()
+                .border_color(p.line)
+                .child(
+                    row()
+                        .justify_between()
+                        .child(line("Nuclei", p.muted))
+                        .child(line(
+                            format!(
+                                "smallest kept {} µm²",
+                                words::number(found.min_nucleus_um2, 1)
+                            ),
+                            p.muted,
+                        )),
+                )
+                .child(plot.border_b(px(1.0)).border_b_color(p.line))
+                .child(axis)
+                .child(line("Nucleus area (µm²)", p.muted).text_center()),
+        )
+        .child(t("Nucleus sizes"))
+}
+
+/// The Cells table: open it, or why it waits while the sample names are
+/// hidden.
+fn cells_table(page: &Page, a: &Actions) -> Option<View> {
+    let Some(Ok(found)) = &page.g.cells.found else {
+        return None;
+    };
+    let p = gp();
+    let open = a.cells.open_file(found.cells_table.clone());
+    let hidden = a.cells.names_hidden();
+    Some(
+        crate::quick::guided::view::result_table(
+            "Cells",
+            small_button("Open Table", Kind::Plain, !hidden, move || open())
+                .test_id("find-open-cells"),
+        )
+        .children(hidden.then(|| {
+            line(
+                "It names the samples: it opens once the lines are saved.",
+                p.muted,
+            )
+        })),
+    )
 }
 
 /// Change…: the finder, the sizes in µm and Use the Processor Only.
@@ -1134,6 +1396,9 @@ pub fn find_footer(page: &Page, a: &Actions) -> View {
 
 /// The rail's line for Find the cells.
 pub fn find_rail(page: &Page) -> Option<String> {
+    if page.g.running(Work::Tools) && page.g.cells.after_tools.is_some() {
+        return Some("Adding cell finding…".into());
+    }
     if let Some(p) = page
         .g
         .cells

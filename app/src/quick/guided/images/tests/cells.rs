@@ -11,7 +11,7 @@ use sandhill_proto::{
 
 use super::super::ImagesGuide;
 use super::super::facts::{CellProgress, Failure, ProgressField};
-use super::{analysis, draw, draw_with, imaging};
+use super::{analysis, draw, draw_on, draw_with, imaging};
 
 /// The first four steps done.
 fn ready(a: &mut GuidedAnalysis) {
@@ -156,6 +156,50 @@ fn found_cells_show_their_numbers_and_a_low_field() {
     );
 }
 
+/// Two fields' nucleus sizes with their own edges: 0 to 40 and 0 to 80
+/// µm², 4 bins each.
+fn found_cells() -> sandhill_proto::ImageFoundCells {
+    serde_json::from_value(json!({
+        "cells_table": "results/tables/image-cells-1/cells.csv",
+        "min_nucleus_um2": 15.0,
+        "nucleus_sizes": [
+            {"field": "f1", "edges_um2": [0.0, 10.0, 20.0, 30.0, 40.0], "counts": [1, 2, 3, 4]},
+            {"field": "f2", "edges_um2": [0.0, 20.0, 40.0, 60.0, 80.0], "counts": [5, 6, 7, 8]},
+        ],
+    }))
+    .unwrap()
+}
+
+#[test]
+fn found_cells_show_the_nucleus_sizes_and_the_cells_table() {
+    use super::super::view::find::pooled_sizes;
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::FindCells).facts = json!({
+        "full": run(&[600, 620, 640, 610, 600, 590, 605, 600, 610]),
+    });
+    let found = found_cells();
+    let (edges, counts) = pooled_sizes(&found.nucleus_sizes, 4);
+    assert_eq!(edges, vec![0.0, 20.0, 40.0, 60.0, 80.0]);
+    // f1's middles 5, 15 → bin 0; 25, 35 → bin 1; f2's go bin for bin.
+    assert_eq!(counts, vec![1 + 2 + 5, 3 + 4 + 6, 7, 8]);
+    assert_eq!(pooled_sizes(&[], 56), (Vec::new(), Vec::new()));
+    let texts = draw_with(i, a, GuidedStepId::FindCells, |g: &mut ImagesGuide| {
+        g.cells.found = Some(Ok(found_cells()));
+    });
+    for want in [
+        "Nucleus sizes",
+        "smallest kept 15 µm²",
+        "Nucleus area (µm²)",
+        "Cells",
+        "Open Table",
+        "The outlines, next, in Check the cells: patches from every sample, before anything is measured. In Nucleus sizes the dashed line is the smallest nucleus kept; real nuclei should sit to its right.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
 #[test]
 fn run_again_with_fixes_asks_in_the_row() {
     let i = imaging();
@@ -205,6 +249,91 @@ fn failed(kind: &str) -> CellProgress {
     }
 }
 
+/// The add-on stopped on a server that couldn't reach GitHub.
+fn no_network(g: &mut ImagesGuide) {
+    g.cells.tools = Some(super::super::facts::ToolsProgress {
+        layer: "instanseg".into(),
+        state: "failed".into(),
+        failure: Some(Failure {
+            kind: "no_network".into(),
+            message: "lab-server couldn’t reach GitHub to fetch InstanSeg’s model.".into(),
+            devices: Vec::new(),
+        }),
+    });
+    g.failed = Some((super::super::Work::Tools, String::new()));
+}
+
+#[test]
+fn a_server_without_the_internet_gets_the_add_on_from_this_mac() {
+    use super::super::bundle_send::BundleSend;
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    let texts = draw_on(
+        i.clone(),
+        a.clone(),
+        GuidedStepId::FindCells,
+        no_network,
+        true,
+    );
+    for want in [
+        "Adding cell finding stopped.",
+        "Download it on This Mac and send it to lab-server; it is checked by its SHA-256 there.",
+        "Download on This Mac and Send",
+        "Try Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    // On This Mac there is nothing to send.
+    let texts = draw_on(
+        i.clone(),
+        a.clone(),
+        GuidedStepId::FindCells,
+        no_network,
+        false,
+    );
+    assert!(
+        !texts.iter().any(|t| t == "Download on This Mac and Send"),
+        "{texts:?}"
+    );
+    let texts = draw_on(
+        i.clone(),
+        a.clone(),
+        GuidedStepId::FindCells,
+        |g| {
+            no_network(g);
+            g.cells.send = Some(BundleSend::Sending {
+                received: 400_000_000,
+                size: 1_000_000_000,
+                stopping: false,
+            });
+        },
+        true,
+    );
+    for want in ["Sending to lab-server · 400 MB of 1.0 GB", "Stop Sending"] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    let texts = draw_on(
+        i,
+        a,
+        GuidedStepId::FindCells,
+        |g| {
+            no_network(g);
+            g.cells.send = Some(BundleSend::Stopped(
+                "Sending stopped. Sending again picks up from the last part the server received.",
+            ));
+        },
+        true,
+    );
+    for want in [
+        "Sending stopped. Sending again picks up from the last part the server received.",
+        "Send Again",
+        "Try Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
 #[test]
 fn each_failure_has_its_way_forward() {
     let i = imaging();
@@ -250,6 +379,24 @@ fn each_failure_has_its_way_forward() {
             assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
         }
     }
+}
+
+#[test]
+fn a_stop_after_the_last_sample_says_so() {
+    let mut progress = failed("graphics_chip");
+    for row in &mut progress.fields {
+        row.state = "done".into();
+    }
+    let failure = progress.failure.clone().unwrap();
+    assert_eq!(
+        super::super::cells_words::failure_head(&failure, Some(&progress)),
+        "Finding cells stopped after both samples were done."
+    );
+    progress.fields.truncate(2);
+    assert_eq!(
+        super::super::cells_words::failure_head(&failure, Some(&progress)),
+        "Finding cells stopped after its sample was done."
+    );
 }
 
 #[test]
@@ -334,6 +481,95 @@ fn check_the_cells_lists_each_check_and_the_sheet() {
         "New Patches",
         "2 warnings: look at each, then continue.",
         "Find Again…",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn undo_in_the_list_says_which_later_fixes_go_too() {
+    use super::super::cells::CheckDetail;
+    use super::super::view::check::dependents;
+    // Remove 4; split 7 into 7 and 9; remove 9 (needs the split); merge 5
+    // and 6 (independent); remove 7 (needs the split too).
+    let fixes: Vec<serde_json::Value> = serde_json::from_value(json!([
+        {"kind": "remove", "cell": 4, "result_cells": []},
+        {"kind": "split", "cell": 7, "result_cells": [7, 9]},
+        {"kind": "remove", "cell": 9, "result_cells": []},
+        {"kind": "merge", "cells": [5, 6], "result_cells": [5]},
+        {"kind": "remove", "cell": 7, "result_cells": []},
+    ]))
+    .unwrap();
+    assert_eq!(dependents(&fixes, 0), 0);
+    assert_eq!(dependents(&fixes, 1), 2);
+    assert_eq!(dependents(&fixes, 3), 0);
+    assert_eq!(dependents(&fixes, 9), 0);
+    let mut a = checked();
+    let s = step(&mut a, GuidedStepId::CheckCells);
+    s.facts["corrections"]["f1"] = json!(fixes);
+    s.facts["undone_fixes"] = json!([{"field": "f1", "fix": {"kind": "draw"}, "at_ms": 9, "revision": 30, "reason": "depends_on_undone_fix"}]);
+    let texts = draw_with(
+        imaging(),
+        a.clone(),
+        GuidedStepId::CheckCells,
+        |g: &mut ImagesGuide| {
+            g.cells.check_detail = Some(CheckDetail::Fixes);
+            g.cells.undo_asked = Some(("f1".into(), 1));
+        },
+    );
+    for want in [
+        "Undo P01_N · field 1 · cell 7 split in two?",
+        "Also undoes the 2 later fixes in this field that use its cells; the field is measured again.",
+        "Cancel",
+        "Undo…",
+        "Undone",
+        "P01_N · field 1 · a missed cell drawn, with the fix whose cells it used",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    let texts = draw_with(
+        imaging(),
+        a,
+        GuidedStepId::CheckCells,
+        |g: &mut ImagesGuide| {
+            g.cells.check_detail = Some(CheckDetail::Fixes);
+            g.cells.undo_asked = Some(("f1".into(), 0));
+        },
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "The field is measured again; no later fix uses its cells."),
+        "{texts:?}"
+    );
+}
+
+#[test]
+fn a_field_whose_last_fix_was_undone_still_reads() {
+    // The daemon leaves the field's fixes as null once its last fix is
+    // undone; the step's patches and undone fixes must still read.
+    let mut a = checked();
+    let s = step(&mut a, GuidedStepId::CheckCells);
+    s.facts["corrections"] = json!({"f1": null});
+    s.facts["excluded_regions"] = json!({"f1": null});
+    s.facts["undone_fixes"] = json!([{"field": "f1", "fix": {"kind": "remove", "cell": 4}, "at_ms": 9, "revision": 30, "reason": "selected"}]);
+    let check = super::super::facts::check(&a);
+    assert_eq!(check.fixes(), 0);
+    assert!(!check.patches.is_empty());
+    assert_eq!(check.undone_fixes.len(), 1);
+    let texts = draw_with(
+        imaging(),
+        a,
+        GuidedStepId::CheckCells,
+        |g: &mut ImagesGuide| {
+            g.cells.check_detail = Some(super::super::cells::CheckDetail::Fixes);
+        },
+    );
+    for want in [
+        "None now; 1 fix undone. Open a field in the image view to remove, merge, split or draw cells, or exclude a region.",
+        "Hide the List",
+        "Undone",
+        "Check sheet",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
@@ -478,7 +714,7 @@ fn a_weak_suggestion_asks_for_the_line_by_eye() {
     );
     for want in [
         "No clear dim and bright groups: 412 is a weak suggestion. Set the line by eye, with the examples.",
-        "Set αSMA’s line: click the histogram or type a value.",
+        "Set αSMA’s line: drag it on the histogram or type a value.",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
@@ -501,6 +737,12 @@ fn saved_lines_show_the_shares_and_the_double_positive() {
         "double_shares": {"all": 0.018, "first": 0.15, "second": 0.26},
         "fields_table": "results/tables/image-cells-1/fields.csv",
         "scatter": [[5.0, 4.0], [6.5, 6.1]],
+        "sample_shares": [
+            {"sample": "P01_N", "measure": "positive_1", "numerator": 309, "denominator": 3912, "share": 0.079},
+            {"sample": "P01_N", "measure": "positive_2", "numerator": 227, "denominator": 3912, "share": 0.058},
+            {"sample": "P01_N", "measure": "double_positive", "numerator": 28, "denominator": 309, "share": 0.0906},
+            {"sample": "P01_T", "measure": "positive_1", "numerator": 0, "denominator": 0, "share": null},
+        ],
     });
     let texts = draw_with(i, a, GuidedStepId::PositiveCells, |g: &mut ImagesGuide| {
         g.cells.lines = Some(Ok(vec![
@@ -516,6 +758,18 @@ fn saved_lines_show_the_shares_and_the_double_positive() {
         "15.0% of CD31+ cells are αSMA+.",
         "That is 1.8% of all cells.",
         "CD31 against αSMA",
+        // Each sample's shares, the double-positive out of CD31+ cells.
+        "Each sample",
+        "Sample",
+        "Cells",
+        "CD31+",
+        "αSMA+ of CD31+",
+        "P01_N",
+        "3,912",
+        "7.9%",
+        "9.1%",
+        "P01_T",
+        "—",
         "Positive cells by field",
         "Both lines saved",
         "Change…",
@@ -590,6 +844,41 @@ fn compare_groups_unticks_brightness_and_asks_to_test_anyway() {
 }
 
 #[test]
+fn change_sets_the_adjustment_and_says_so() {
+    let texts = draw_with(
+        imaging(),
+        compared_ready(),
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.cells.compare_change = true;
+            g.cells.adjustment = sandhill_proto::ImageMeasureAdjustment::None;
+        },
+    );
+    for want in [
+        "Adjust across measures",
+        "Holm",
+        "None",
+        "Pool the fields",
+        "No adjustment across the 1 measure ticked. The rank tests and every field with the sample as a group are in Change….",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    // The plan's defaults read from the daemon's answer.
+    let read: super::super::facts::ComparisonPlan = serde_json::from_value(
+        json!({"defaults": {"adjustment": "none", "min_fields": 3, "min_cells": 50}}),
+    )
+    .unwrap();
+    assert_eq!(
+        read.defaults.adjustment,
+        sandhill_proto::ImageMeasureAdjustment::None
+    );
+    assert_eq!((read.defaults.min_fields, read.defaults.min_cells), (3, 50));
+    assert_eq!(plan().defaults.min_cells, 100);
+}
+
+#[test]
 fn missing_r_packages_say_which_and_where_to_install_them() {
     let i = imaging();
     let texts = draw_with(
@@ -623,15 +912,56 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
     s.status = GuidedStatus::Done;
     s.facts = json!({
         "tests": [{"label": "CD31+ cells", "test": "paired", "comparison": "T vs N", "p_value": 0.0001, "p_holm": 0.0001,
-                   "sentence": "14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
+                   "sentence": "CD31+ cells: 14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
                    "measure": "positive_1",
                    "bleed_through": [{"channels": [0, 1], "markers": ["DAPI", "CD31"], "correlation": 0.87, "by_sample": {"P01_N": 0.84, "P01_T": 0.91}}]}],
         "samples_table": "results/tables/image-compare-1/samples.csv",
+        "selected_measures": ["positive_1"],
+        "comparison": {"test": "paired", "adjustment": "holm", "min_fields": 2, "min_cells": 100},
     });
+    // The record's figures carry Positive cells' too: only the SuperPlots
+    // show.
+    s.figures = serde_json::from_value(json!([
+        {"file": "results/figures/image-1-positive_1.png", "label": "CD31+ cells"},
+        {"file": "results/figures/image-1-threshold-1.png", "label": "CD31 threshold"},
+    ]))
+    .unwrap();
+    let done = super::super::facts::compare(&a);
+    use super::super::view::compare::{floor_line, is_superplot};
+    assert!(is_superplot(
+        &done,
+        "results/figures/image-1-positive_1.png"
+    ));
+    assert!(!is_superplot(
+        &done,
+        "results/figures/image-1-threshold-1.png"
+    ));
+    assert!(!is_superplot(
+        &done,
+        "results/figures/image-1-quadrants.png"
+    ));
+    // A sample below either floor is warned about instead.
+    let mut warned = a.clone();
+    step(&mut warned, GuidedStepId::CompareGroups).checks = vec![sandhill_proto::GuidedCheck {
+        outcome: sandhill_proto::GuidedOutcome::Warning,
+        text: "P01_N has fewer than 100 cells for CD31+ cells.".into(),
+    }];
+    assert_eq!(
+        floor_line(
+            &done,
+            warned
+                .steps
+                .iter()
+                .find(|s| s.id == GuidedStepId::CompareGroups)
+        ),
+        None
+    );
     let texts = draw(i, a, GuidedStepId::CompareGroups);
     for want in [
         "CD31+ cells:",
+        // The sentence's own "CD31+ cells:" is left out: it is in bold.
         "14.9% of cells in T against 8.4% in N; paired t-test p < 0.0001.",
+        "Every sample has at least 2 fields and 100 cells.",
         "Bleed-through: DAPI and CD31 rise and fall together in every sample (0.84 to 0.91 across cells): DAPI’s light may reach the CD31 channel.",
         "Per sample",
         "Ready to write the report",
@@ -645,16 +975,23 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
 fn the_report_names_its_pictures_and_their_ranges() {
     let i = imaging();
     let mut a = compared_ready();
-    step(&mut a, GuidedStepId::CompareGroups).facts =
-        json!({"tests": [{"label": "CD31+ cells", "sentence": "Higher in T."}]});
+    step(&mut a, GuidedStepId::CompareGroups).facts = json!({"tests": [
+        {"label": "CD31+ cells", "sentence": "Higher in T.", "measure": "positive_1"}
+    ]});
     a.report_file = Some("report.qmd".into());
     step(&mut a, GuidedStepId::Report).facts = json!({
         "panels": [
-            {"field": "f1", "name": "N", "channels": [{"marker": "DAPI", "range": {"low": 96.0, "high": 3210.0}}]},
-            {"field": "f3", "name": "T", "channels": [{"marker": "DAPI", "range": {"low": 96.0, "high": 3210.0}}]},
+            {"field": "f1", "name": "N", "channels": [
+                {"marker": "DAPI", "source": 0, "range": {"low": 96.0, "high": 3210.0}},
+                {"marker": "CD31", "source": 1, "range": {"low": 140.0, "high": 3870.0}},
+            ]},
+            {"field": "f3", "name": "T", "channels": [
+                {"marker": "DAPI", "source": 0, "range": {"low": 96.0, "high": 3210.0}},
+                {"marker": "CD31", "source": 1, "range": {"low": 140.0, "high": 3870.0}},
+            ]},
         ],
         "selection": "group_median",
-        "representative_measure": "CD31+ cells",
+        "representative_measure": "positive_1",
         "methods_file": "results/methods.md",
     });
     let texts = draw(i, a, GuidedStepId::Report);
@@ -665,11 +1002,61 @@ fn the_report_names_its_pictures_and_their_ranges() {
         "Open the Methods",
         "Pictures for the paper",
         "Choose Other Fields…",
-        "The field closest to each group’s median of CD31+ cells.",
+        "The field closest to each group’s median (CD31+ cells).",
         "96 to 3,210",
         "Written",
         "Write Again",
+        // The grid's heads (Q522): each channel in grey, then the merge.
+        "CD31",
+        "Merge",
+        "N",
+        "T",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+}
+
+#[test]
+fn the_rail_says_cell_finding_is_being_added() {
+    use super::super::view::{self as pages, Page};
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    let mut g = ImagesGuide {
+        imaging: Some(i.clone()),
+        ..ImagesGuide::default()
+    };
+    g.running = Some(super::super::Running {
+        work: super::super::Work::Tools,
+        job: crate::welcome::install_job::Job::new(
+            serde_json::from_value(json!({
+                "id": "j1", "kind": "job", "title": "Add cell finding", "cwd": "/",
+                "created_ms": 0, "running": true, "end": 0,
+            }))
+            .unwrap(),
+            None,
+            "Add cell finding".into(),
+        ),
+        started_ms: 0,
+        stop_asked: false,
+    });
+    g.cells.after_tools = Some(super::super::cells::AfterTools::Find);
+    let page = Page {
+        analysis: &a,
+        imaging: &i,
+        g: &g,
+        device: "This Mac",
+        server: false,
+        now_ms: 0,
+    };
+    assert_eq!(
+        pages::find_rail(&page).as_deref(),
+        Some("Adding cell finding…")
+    );
+    assert_ne!(pages::images_rail(&page), "Making sandhill-imaging…");
+    // Making sandhill-imaging itself still says so.
+    let mut making = g.clone();
+    making.cells.after_tools = None;
+    let page = Page { g: &making, ..page };
+    assert_eq!(pages::images_rail(&page), "Making sandhill-imaging…");
 }
