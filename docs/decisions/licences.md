@@ -73,3 +73,13 @@ are in `look.md`.
   Sandhill distributes the list. PyTorch and InstanSeg have a later review.
   The human test sets are opened by Juanjose. Repository reader tests use
   synthetic images (475).
+
+- Immunofluorescence cell finders (Juanjose, 2026-12-01, questions
+  465, 473 and 486). Find the cells offers a separate review for
+  conda-forge PyTorch 2.14.1 generic builds (BSD-3-Clause), the
+  instanseg-torch 0.1.2 wheel and its fluorescence model 0.1.1
+  (Apache-2.0). The model archive identifies CPDMI 2023 (CC BY 4.0) as
+  its training source. The classical finder uses the reader
+  environment. Cellpose 4.2.1.1 with `cpsam_v2` has its own review
+  and is only offered for non-commercial work (CC BY-NC training
+  data). The pins, checksums and notices sit beside the reader pins.

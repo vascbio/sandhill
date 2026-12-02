@@ -854,7 +854,7 @@ fn last_lines(text: &str, most: usize) -> String {
 
 /// `report_file` when it is still as Sandhill wrote it (or gone), else the
 /// first free `report-N.qmd`.
-fn report_target(project: &Path, analysis: &GuidedAnalysis) -> Result<String> {
+pub(super) fn report_target(project: &Path, analysis: &GuidedAnalysis) -> Result<String> {
     let last = analysis
         .report_file
         .as_deref()
@@ -1079,6 +1079,25 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
                 }
             }
         }
+        if analysis.kind == GuidedKind::Immunofluorescence {
+            for figure in &step.figures {
+                if run::figure_file(&figure.file) {
+                    out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
+                }
+            }
+            if let Some(tests) = step
+                .facts
+                .get("tests")
+                .and_then(serde_json::Value::as_array)
+            {
+                for test in tests {
+                    if let Some(sentence) = test["sentence"].as_str() {
+                        out.push_str(&format!("- {sentence}\n"));
+                    }
+                }
+                out.push('\n');
+            }
+        }
         if step.id == GuidedStepId::Compare {
             compare_report(&mut out, step);
             continue;
@@ -1119,6 +1138,22 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
         }
     }
 
+    if analysis.kind == GuidedKind::Immunofluorescence
+        && let Some(report) = analysis
+            .steps
+            .iter()
+            .find(|s| s.id == GuidedStepId::Report && s.status == GuidedStatus::Done)
+    {
+        out.push_str("## Pictures for the paper\n\n");
+        for figure in &report.figures {
+            if run::figure_file(&figure.file) {
+                out.push_str(&format!("![{}]({})\n\n", figure.label, figure.file));
+            }
+        }
+        if let Some(file) = report.facts["methods_file"].as_str() {
+            out.push_str(&format!("[Methods and display settings]({file})\n\n"));
+        }
+    }
     let mut methods = report_methods(analysis, &done);
     if let Some(paragraph) = compared {
         // After the counting's own paragraph, before the later steps'.
@@ -1143,6 +1178,15 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
         })
         .map(|(_, reference)| *reference)
         .collect();
+    if analysis.kind == GuidedKind::Immunofluorescence {
+        if methods.iter().any(|m| m.contains("InstanSeg")) {
+            cited.push("Goldsborough et al. (2024). Channel-invariant segmentation of cells and nuclei with InstanSeg. <https://doi.org/10.1101/2024.09.04.611150>.");
+            cited.push("Aleynick et al. (2023). CPDMI training data, CC BY 4.0. <https://doi.org/10.1038/s41597-023-02108-z>.");
+        }
+        if methods.iter().any(|m| m.contains("SuperPlots")) {
+            cited.push("Lord et al. (2020). SuperPlots. <https://doi.org/10.1083/jcb.202001064>.");
+        }
+    }
     if methods
         .iter()
         .any(|method| method.starts_with("Counting the reads."))

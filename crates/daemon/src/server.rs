@@ -108,7 +108,13 @@ pub struct Daemon {
     reads_gate: tokio::sync::Mutex<()>,
     pipeline_reviews: Mutex<HashMap<PathBuf, sandhill_proto::PipelinePlan>>,
     pipeline_deletes: Mutex<HashMap<PathBuf, sandhill_proto::PipelineDeletePlan>>,
-    imaging_tools_review: Mutex<Option<(String, sandhill_proto::ReadsToolsPlan)>>,
+    imaging_tools_review: Mutex<
+        Option<(
+            String,
+            crate::quick::images::Tools,
+            sandhill_proto::ReadsToolsPlan,
+        )>,
+    >,
     imaging_tools_gate: tokio::sync::Mutex<()>,
     image_readers: tokio::sync::Semaphore,
     pipeline_tools_review: Mutex<Option<(String, sandhill_proto::ReadsToolsPlan)>>,
@@ -553,7 +559,21 @@ impl Daemon {
             Call::PipelineWorkFolder => self.pipeline_work_folder().await?,
             Call::SetPipelineWorkFolder { folder } => self.set_pipeline_work_folder(folder).await?,
             call @ (Call::PlanImagingTools
+            | Call::PlanImageCellTools { .. }
+            | Call::ImageToolsProgress
+            | Call::SetImageCellMarkers { .. }
+            | Call::FindImageCells { .. }
+            | Call::ReadImageOutlines { .. }
+            | Call::EditImageCells { .. }
+            | Call::ImageCellProgress { .. }
+            | Call::PlanImageComparison { .. }
+            | Call::ConfirmImageCells { .. }
+            | Call::ImageThresholds { .. }
+            | Call::SaveImageThresholds { .. }
+            | Call::CompareImageGroups { .. }
+            | Call::ReportImageCells { .. }
             | Call::RunImagingTools { .. }
+            | Call::RunImagingToolsFromFile { .. }
             | Call::FindImages { .. }
             | Call::CreateImaging { .. }
             | Call::ReadImages { .. }

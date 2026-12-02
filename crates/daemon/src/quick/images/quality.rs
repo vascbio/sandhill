@@ -104,7 +104,7 @@ fn metric_job(
 
 pub(super) fn check(record: &Path, project: &Path) -> Result<()> {
     let _worker = worker_lock(project)?;
-    super::can_run(project, super::Work::Quality)?;
+    super::can_run(project, &super::Work::Quality)?;
     let mut analysis = read(project)?;
     let state = imaging(&analysis);
     let expected = state.revision;

@@ -1123,3 +1123,15 @@ with Auto for a single field (471, 488 and 489). Image quality keeps field
 exclusion reasons. It warns about uneven light (492), records examples and
 the autofluorescence choice (494), and leaves bleed-through for the later
 steps (493).
+
+Phase 2 (Juanjose, 2026-12-01, questions 465–470, 474, 486–487
+and 493–494). Find the cells defaults to InstanSeg, with a trial of up to
+three fields. Check the cells shows sampled patches per sample, permits
+corrections and a hand count, and flags correlated marker brightness
+when there are no single-stained controls. The Image quality
+autofluorescence choice acts on the cells. Channels chooses Positive
+cells in the nucleus or whole cell. One threshold is set per marker
+across the experiment, with groups hidden by default. Double-positive
+shares can use all cells or those positive for either marker.
+Comparisons use samples as the unit and show fields and samples in
+SuperPlots. The Report keeps the methods and same-brightness paper panels.

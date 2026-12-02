@@ -1440,6 +1440,98 @@ pub enum Call {
     RunImagingTools {
         review: String,
     },
+    /// Use a reviewed cell model archive or the verified weights already
+    /// copied to the device. The same package and licence review applies.
+    RunImagingToolsFromFile {
+        review: String,
+        model_file: String,
+    },
+    PlanImageCellTools {
+        finder: CellFinder,
+    },
+    ImageToolsProgress,
+    SetImageCellMarkers {
+        project: String,
+        revision: u64,
+        markers: Vec<CellMarkerUse>,
+    },
+    FindImageCells {
+        project: String,
+        revision: u64,
+        settings: FindCellSettings,
+        #[serde(default)]
+        trial: bool,
+        #[serde(default)]
+        replace_fixes: bool,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    ReadImageOutlines {
+        project: String,
+        field: String,
+        #[serde(default)]
+        trial: bool,
+        level: u32,
+        x: u32,
+        y: u32,
+        #[serde(default)]
+        threshold: Option<CellThreshold>,
+        #[serde(default)]
+        second_threshold: Option<CellThreshold>,
+        #[serde(default)]
+        classical_trial: bool,
+    },
+    ImageCellProgress {
+        project: String,
+    },
+    EditImageCells {
+        project: String,
+        revision: u64,
+        field: String,
+        corrections: Vec<CellCorrection>,
+    },
+    ConfirmImageCells {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        hand_counts: Vec<HandCount>,
+    },
+    ImageThresholds {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        groups_hidden: Option<bool>,
+        #[serde(default)]
+        thresholds: Vec<CellThreshold>,
+    },
+    SaveImageThresholds {
+        project: String,
+        revision: u64,
+        groups_hidden: bool,
+        thresholds: Vec<CellThreshold>,
+        #[serde(default)]
+        double_positive: Option<DoublePositive>,
+    },
+    CompareImageGroups {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        comparison: ImageComparison,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
+    PlanImageComparison {
+        project: String,
+        revision: u64,
+    },
+    ReportImageCells {
+        project: String,
+        revision: u64,
+        #[serde(default)]
+        fields: Vec<String>,
+        #[serde(default)]
+        allow_scheduler_node: bool,
+    },
     FindImages {
         folder: String,
     },

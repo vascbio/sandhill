@@ -1,0 +1,84 @@
+{
+  "model": {
+    "name": "cpsam_v2",
+    "version": "7c61431b5fbb078f3296754bd15d9f51b320f837",
+    "licence": "BSD-3-Clause weights trained on CC BY-NC data. Only for non-commercial use.",
+    "path": "cpsam_v2",
+    "url": "https://huggingface.co/mouseland/cellpose-sam/resolve/7c61431b5fbb078f3296754bd15d9f51b320f837/cpsam_v2",
+    "bytes": 1233586851,
+    "sha256": "0f1cc3f7ecdd8a037a57c6c48d9d8921391be4cbce3fa9f13c3e3a2e1253c667",
+    "weights_sha256": "0f1cc3f7ecdd8a037a57c6c48d9d8921391be4cbce3fa9f13c3e3a2e1253c667"
+  },
+  "platforms": {
+    "osx-arm64": {
+      "download_bytes": 1281541804,
+      "installed_bytes": 1425406663,
+      "seconds": 210.3,
+      "estimated": true,
+      "packages": [
+        "conda-forge/noarch/natsort-8.4.0-pyhcf101f3_2.conda#e941e85e273121222580723010bd4fa2",
+        "conda-forge/noarch/roifile-2026.11.6-pyhd8ed1ab_0.conda#21b6b41676ec92baf1c62fbab64d74d7",
+        "conda-forge/osx-arm64/fill-voids-2.1.2-py312he703256_0.conda#7ac027d3f0071ad76cbbfb51c5691574",
+        "conda-forge/osx-arm64/torchvision-0.29.2-cpu_py312_hbedab07_0.conda#544eac5f0bb68a2c0641f882034905ad"
+      ],
+      "pip": [
+        {
+          "name": "cellpose",
+          "version": "4.2.1.1",
+          "licence": "BSD-3-Clause",
+          "url": "https://files.pythonhosted.org/packages/cc/20/d9d1fa1abffc8dab4381116ea0d91e8f8e4315acc038b76679608c097649/cellpose-4.2.1.1-py3-none-any.whl#sha256=6c5c5159fd459115bee390ffb01d94d5e1006b97c211bf3c1a7b37d5395a1a13",
+          "bytes": 203334
+        },
+        {
+          "name": "segment-anything",
+          "version": "1.0",
+          "licence": "Apache-2.0",
+          "url": "https://files.pythonhosted.org/packages/75/77/8e0c16abf151a1dd076b562febc0da2ecf1132b0b41826087af96f101f42/segment_anything-1.0-py3-none-any.whl#sha256=86f67d417a915823c3302098effe9008b688945772517310956bb49de0e7f02e",
+          "bytes": 36560
+        },
+        {
+          "name": "opencv-python-headless",
+          "version": "4.13.0.92",
+          "licence": "Apache-2.0, third-party notices included",
+          "url": "https://files.pythonhosted.org/packages/79/42/2310883be3b8826ac58c3f2787b9358a2d46923d61f88fedf930bc59c60c/opencv_python_headless-4.13.0.92-cp37-abi3-macosx_13_0_arm64.whl#sha256=1a7d040ac656c11b8c38677cc8cccdc149f98535089dbe5b081e80a4e5903209",
+          "bytes": 46247192
+        }
+      ]
+    },
+    "linux-64": {
+      "download_bytes": 1291449886,
+      "installed_bytes": 1465038991,
+      "seconds": 211.9,
+      "estimated": true,
+      "packages": [
+        "conda-forge/noarch/natsort-8.4.0-pyhcf101f3_2.conda#e941e85e273121222580723010bd4fa2",
+        "conda-forge/noarch/roifile-2026.11.6-pyhd8ed1ab_0.conda#21b6b41676ec92baf1c62fbab64d74d7",
+        "conda-forge/linux-64/fill-voids-2.1.2-py312hf890105_0.conda#3123d77894ec82691fd32d4e29505284",
+        "conda-forge/linux-64/torchvision-0.29.2-cpu_py312_h66d4809_0.conda#5cd02c54ceae6efd23fd670c49a1ebba"
+      ],
+      "pip": [
+        {
+          "name": "cellpose",
+          "version": "4.2.1.1",
+          "licence": "BSD-3-Clause",
+          "url": "https://files.pythonhosted.org/packages/cc/20/d9d1fa1abffc8dab4381116ea0d91e8f8e4315acc038b76679608c097649/cellpose-4.2.1.1-py3-none-any.whl#sha256=6c5c5159fd459115bee390ffb01d94d5e1006b97c211bf3c1a7b37d5395a1a13",
+          "bytes": 203334
+        },
+        {
+          "name": "segment-anything",
+          "version": "1.0",
+          "licence": "Apache-2.0",
+          "url": "https://files.pythonhosted.org/packages/75/77/8e0c16abf151a1dd076b562febc0da2ecf1132b0b41826087af96f101f42/segment_anything-1.0-py3-none-any.whl#sha256=86f67d417a915823c3302098effe9008b688945772517310956bb49de0e7f02e",
+          "bytes": 36560
+        },
+        {
+          "name": "opencv-python-headless",
+          "version": "4.13.0.92",
+          "licence": "Apache-2.0, third-party notices included",
+          "url": "https://files.pythonhosted.org/packages/92/ce/bd17ff5772938267fd49716e94ca24f616ff4cb1ff4c6be13085108037be/opencv_python_headless-4.13.0.92-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl#sha256=0525a3d2c0b46c611e2130b5fdebc94cf404845d8fa64d2f3a3b679572a5bd22",
+          "bytes": 56016764
+        }
+      ]
+    }
+  }
+}

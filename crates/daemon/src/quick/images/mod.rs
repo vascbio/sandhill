@@ -1,6 +1,8 @@
 //! Read-only microscope image processing on the device holding the originals.
 
 mod analysis;
+mod cells;
+mod environment;
 mod files;
 mod quality;
 mod view;
@@ -21,19 +23,26 @@ pub(crate) use analysis::{
     change_folder, create, save_channels, save_endings, save_images, save_quality, save_samples,
     set_exclusion,
 };
+pub(crate) use cells::{
+    OutlineRequest, comparison_plan, confirm, edit, outlines, progress, save_thresholds,
+    set_markers, thresholds,
+};
+pub(crate) use environment::Tools;
 pub(crate) use files::{find, sample_sheet};
 pub(crate) use view::{TileRequest, delete_storage, open, pixel, storage, tile};
 
 const PYTHON: &str = concat!(
     include_str!("../../../assets/quick/images/readers.py"),
     "\n",
+    include_str!("../../../assets/quick/images/cells.py"),
+    "\n",
     include_str!("../../../assets/quick/images/work.py"),
 );
 
 pub(crate) const TOOLS_JOB: &str = "Make or repair sandhill-imaging";
 
-pub(crate) fn review(record: &Path) -> Result<ImagingReview> {
-    let tools = IMAGING.review(record)?;
+fn tool_review(record: &Path, spec: &super::reads::tools::Spec) -> Result<ImagingReview> {
+    let tools = spec.review(record)?;
     let licences = tools
         .pinned_packages
         .iter()
@@ -46,8 +55,7 @@ pub(crate) fn review(record: &Path) -> Result<ImagingReview> {
         })
         .collect();
     let measurement =
-        IMAGING
-            .measurements()
+        spec.measurements()
             .map(
                 |(download_bytes, installed_bytes, seconds, estimated)| ImagingMeasurement {
                     download_bytes,
@@ -79,6 +87,22 @@ pub(in crate::quick) fn probe(prefix: &Path) -> bool {
     let mut command = Command::new(prefix.join("bin/python"));
     command.current_dir(prefix);
     run_python(command, &json!({"task":"probe"})).is_ok_and(|value: bool| value)
+}
+
+pub(in crate::quick) fn probe_instanseg(prefix: &Path) -> bool {
+    probe(prefix) && Tools::InstanSeg.verify(prefix)
+}
+
+pub(in crate::quick) fn probe_cellpose(prefix: &Path) -> bool {
+    probe(prefix) && Tools::Cellpose.verify(prefix)
+}
+
+pub(in crate::quick) fn install_instanseg(prefix: &Path) -> Result<()> {
+    Tools::InstanSeg.finish(prefix)
+}
+
+pub(in crate::quick) fn install_cellpose(prefix: &Path) -> Result<()> {
+    Tools::Cellpose.finish(prefix)
 }
 
 fn interpreter() -> Result<Option<(PathBuf, Option<std::fs::File>)>> {
@@ -125,6 +149,7 @@ fn run_python<T: for<'a> Deserialize<'a>>(mut command: Command, args: &Value) ->
         .env("OPENBLAS_NUM_THREADS", "1")
         .env("MPLCONFIGDIR", scratch.path())
         .env("TMPDIR", scratch.path())
+        .env("HOME", scratch.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -153,29 +178,55 @@ fn run_python<T: for<'a> Deserialize<'a>>(mut command: Command, args: &Value) ->
     Ok(serde_json::from_value(value)?)
 }
 
-#[derive(Debug, Clone, Copy, serde::Serialize, Deserialize)]
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
 pub(crate) enum Work {
     Read,
     Quality,
+    Find(u64, sandhill_proto::FindCellSettings, bool, bool),
+    Compare(u64, sandhill_proto::ImageComparison),
+    Report(u64, Vec<String>),
 }
 
 impl Work {
-    pub(crate) fn title(self) -> &'static str {
+    pub(crate) fn title(&self) -> &'static str {
         match self {
             Self::Read => "Read microscope images",
             Self::Quality => "Check microscope images",
+            Self::Find(_, _, true, _) => "Try finding cells on a few fields",
+            Self::Find(..) => "Find cells in microscope images",
+            Self::Compare(..) => "Compare groups in microscope images",
+            Self::Report(..) => "Write the immunofluorescence report",
         }
+    }
+
+    pub(crate) fn is_title(title: &str) -> bool {
+        matches!(
+            title,
+            "Read microscope images"
+                | "Check microscope images"
+                | "Try finding cells on a few fields"
+                | "Find cells in microscope images"
+                | "Compare groups in microscope images"
+                | "Write the immunofluorescence report"
+        )
     }
 }
 
-pub(crate) fn work(record: &Path, project: &Path, task: Work) -> Result<()> {
+pub(crate) fn work(record: &Path, project: &Path, task: &Work) -> Result<()> {
     match task {
         Work::Read => analysis::read_inputs(record, project),
         Work::Quality => quality::check(record, project),
+        Work::Find(revision, settings, trial, replace_fixes) => {
+            cells::find(record, project, *revision, settings, *trial, *replace_fixes)
+        }
+        Work::Compare(revision, comparison) => {
+            cells::compare(record, project, *revision, comparison)
+        }
+        Work::Report(revision, fields) => cells::report(record, project, *revision, fields),
     }
 }
 
-pub(crate) fn can_run(project: &Path, work: Work) -> Result<()> {
+pub(crate) fn can_run(project: &Path, work: &Work) -> Result<()> {
     let stored = analysis::read(project)?;
     if matches!(work, Work::Quality) {
         ensure!(
@@ -186,6 +237,7 @@ pub(crate) fn can_run(project: &Path, work: Work) -> Result<()> {
             "Confirm Your images, Channels, and Your samples before checking the images."
         );
     }
+    cells::can_run(&stored, work)?;
     ensure!(
         interpreter()?.is_some(),
         "Make sandhill-imaging to read these images."

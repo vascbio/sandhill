@@ -81,3 +81,8 @@ wins.
   on their device. Display copies are set aside when an original is present.
   On their own they can be used for counts and areas (481). If a reader
   cannot open a file, show the reason and how to export as OME-TIFF (482).
+
+- Immunofluorescence cell outlines (Juanjose, 2026-12-01, questions
+  470 and 474). Removals and excluded regions are recorded in the analysis.
+  QuPath GeoJSON interchange comes in phase 3. The phase 2 report writes
+  paper panels as TIFF, PNG and PDF.

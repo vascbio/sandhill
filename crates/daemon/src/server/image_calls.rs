@@ -1,10 +1,10 @@
-//! The phase 1 image Guide and the standalone read-only image view.
+//! The image Guide and the standalone read-only image view.
 
 use anyhow::ensure;
 use sandhill_proto::*;
 
 use super::*;
-use crate::quick::images::{self, TileRequest, Work};
+use crate::quick::images::{self, TileRequest, Tools, Work};
 
 impl Daemon {
     pub(super) async fn image_call(&self, call: Call) -> Result<Value> {
@@ -35,14 +35,19 @@ impl Daemon {
                 )
                 .await
             }
-            Call::PlanImagingTools => {
+            Call::PlanImagingTools | Call::PlanImageCellTools { .. } => {
                 let _gate = self.imaging_tools_gate.lock().await;
+                let tools = match call {
+                    Call::PlanImageCellTools { finder } => Tools::for_finder(finder)?,
+                    _ => Tools::Readers,
+                };
                 let in_use = self
                     .terminals
                     .list()
                     .iter()
                     .any(|job| job.running && job.title == images::TOOLS_JOB);
-                let mut state = blocking(move || images::review(&record)).await?;
+                let (mut review, install) = blocking(move || tools.review(&record)).await?;
+                let state = &mut review.imaging;
                 if in_use {
                     state.tools.in_use = true;
                     state.tools.installed = None;
@@ -51,21 +56,30 @@ impl Daemon {
                         .problems
                         .push("A job is already making or repairing sandhill-imaging.".into());
                 }
-                let review = if state.tools.problems.is_empty()
+                let approval = if state.tools.problems.is_empty()
                     && matches!(
                         state.tools.plan.state,
                         ReadsToolsState::NotInstalled | ReadsToolsState::NeedsRepair
                     ) {
                     let token = uuid::Uuid::new_v4().simple().to_string();
                     state.tools.review = Some(token.clone());
-                    Some((token, state.tools.plan.clone()))
+                    Some((token, install, state.tools.plan.clone()))
                 } else {
                     None
                 };
-                *self.imaging_tools_review.lock().unwrap() = review;
-                Ok(serde_json::to_value(state)?)
+                *self.imaging_tools_review.lock().unwrap() = approval;
+                Ok(serde_json::to_value(review)?)
             }
-            Call::RunImagingTools { review } => {
+            Call::ImageToolsProgress => {
+                let running = self
+                    .terminals
+                    .list()
+                    .iter()
+                    .any(|job| job.running && job.title == images::TOOLS_JOB);
+                blocking(move || Tools::progress(&record, running)).await
+            }
+            Call::RunImagingTools { ref review }
+            | Call::RunImagingToolsFromFile { ref review, .. } => {
                 let _gate = self.imaging_tools_gate.lock().await;
                 ensure!(
                     !self
@@ -75,23 +89,219 @@ impl Daemon {
                         .any(|job| job.running && job.title == images::TOOLS_JOB),
                     "A job is already making or repairing sandhill-imaging."
                 );
-                let (_, plan) = self
+                let (_, tools, plan) = self
                     .imaging_tools_review
                     .lock()
                     .unwrap()
                     .take()
-                    .filter(|(token, _)| token == &review)
+                    .filter(|(token, ..)| token == review)
                     .context("Review sandhill-imaging before making changes.")?;
+                let model_file = match call {
+                    Call::RunImagingToolsFromFile { model_file, .. } => {
+                        Some(crate::files::resolve(&model_file)?)
+                    }
+                    _ => None,
+                };
                 let executable = self.options.executable.clone();
                 self.quick_job(move |log| {
                     crate::quick::install::launch(
                         &executable,
                         &record,
-                        crate::quick::install::Job::ReadsTools(plan),
+                        crate::quick::install::Job::ImagingTools(tools, plan, model_file),
                         log,
                         images::TOOLS_JOB,
                     )
                 })
+                .await
+            }
+            Call::SetImageCellMarkers {
+                project,
+                revision,
+                markers,
+            } => {
+                let project = self
+                    .reads_project(&project, "choose markers to measure in cells")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::set_markers(
+                        &project, revision, markers,
+                    )?)?)
+                })
+                .await
+            }
+            Call::FindImageCells {
+                project,
+                revision,
+                settings,
+                trial,
+                replace_fixes,
+                allow_scheduler_node,
+            } => {
+                self.image_work(
+                    &project,
+                    Work::Find(revision, settings, trial, replace_fixes),
+                    allow_scheduler_node,
+                )
+                .await
+            }
+            Call::ReadImageOutlines {
+                project,
+                field,
+                trial,
+                level,
+                x,
+                y,
+                threshold,
+                second_threshold,
+                classical_trial,
+            } => {
+                let project = self.reads_project(&project, "read cell outlines").await?;
+                let _limit = self.image_readers.acquire().await?;
+                let (file, width, height) = blocking(move || {
+                    images::outlines(
+                        &record,
+                        &project,
+                        images::OutlineRequest {
+                            field,
+                            trial,
+                            classical_trial,
+                            at: [level, x, y],
+                            thresholds: [threshold, second_threshold],
+                        },
+                    )
+                })
+                .await?;
+                let url = self.pages.serve(&file).await?;
+                Ok(serde_json::to_value(ImageTile {
+                    url,
+                    width,
+                    height,
+                    encoding: "u32le".into(),
+                })?)
+            }
+            Call::EditImageCells {
+                project,
+                revision,
+                field,
+                corrections,
+            } => {
+                let project = self
+                    .reads_project(&project, "correct cell outlines")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::edit(
+                        &record,
+                        &project,
+                        revision,
+                        &field,
+                        &corrections,
+                    )?)?)
+                })
+                .await
+            }
+            Call::ConfirmImageCells {
+                project,
+                revision,
+                hand_counts,
+            } => {
+                let project = self.reads_project(&project, "confirm the cells").await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::confirm(
+                        &record,
+                        &project,
+                        revision,
+                        &hand_counts,
+                    )?)?)
+                })
+                .await
+            }
+            Call::ImageCellProgress { project } => {
+                let project = self
+                    .reads_project(&project, "read the cell job progress")
+                    .await?;
+                let running = self.terminals.list().iter().any(|job| {
+                    job.running
+                        && job.project.as_deref().map(Path::new) == Some(project.as_path())
+                        && matches!(
+                            job.title.as_str(),
+                            "Find cells in microscope images" | "Try finding cells on a few fields"
+                        )
+                });
+                blocking(move || images::progress(&project, running)).await
+            }
+            Call::PlanImageComparison { project, revision } => {
+                let project = self
+                    .reads_project(&project, "review image comparisons")
+                    .await?;
+                blocking(move || images::comparison_plan(&project, revision)).await
+            }
+            Call::ImageThresholds {
+                project,
+                revision,
+                groups_hidden,
+                thresholds,
+            } => {
+                let project = self
+                    .reads_project(&project, "read marker thresholds")
+                    .await?;
+                let _limit = self.image_readers.acquire().await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::thresholds(
+                        &record,
+                        &project,
+                        revision,
+                        groups_hidden.unwrap_or(true),
+                        &thresholds,
+                    )?)?)
+                })
+                .await
+            }
+            Call::SaveImageThresholds {
+                project,
+                revision,
+                groups_hidden,
+                thresholds,
+                double_positive,
+            } => {
+                let project = self
+                    .reads_project(&project, "save marker thresholds")
+                    .await?;
+                blocking(move || {
+                    Ok(serde_json::to_value(images::save_thresholds(
+                        &record,
+                        &project,
+                        revision,
+                        groups_hidden,
+                        &thresholds,
+                        double_positive,
+                    )?)?)
+                })
+                .await
+            }
+            Call::CompareImageGroups {
+                project,
+                revision,
+                comparison,
+                allow_scheduler_node,
+            } => {
+                self.image_work(
+                    &project,
+                    Work::Compare(revision, comparison),
+                    allow_scheduler_node,
+                )
+                .await
+            }
+            Call::ReportImageCells {
+                project,
+                revision,
+                fields,
+                allow_scheduler_node,
+            } => {
+                self.image_work(
+                    &project,
+                    Work::Report(revision, fields),
+                    allow_scheduler_node,
+                )
                 .await
             }
             Call::ReadImageSampleSheet { path, worksheet } => {
@@ -206,6 +416,7 @@ impl Daemon {
                     .await?;
                 blocking(move || {
                     Ok(serde_json::to_value(images::save_quality(
+                        &record,
                         &project,
                         revision,
                         settings_confirmed,
@@ -311,24 +522,26 @@ impl Daemon {
         let running = self.terminals.list().iter().any(|job| {
             job.running
                 && job.project.as_deref().map(Path::new) == Some(project.as_path())
-                && [Work::Read.title(), Work::Quality.title()].contains(&job.title.as_str())
+                && Work::is_title(&job.title)
         });
         ensure!(!running, "An image job is already running here.");
         let record = self.install_record();
         let executable = self.options.executable.clone();
         blocking({
             let project = project.clone();
-            move || images::can_run(&project, task)
+            let task = task.clone();
+            move || images::can_run(&project, &task)
         })
         .await?;
         self.quick_job(move |log| {
             let path = project.to_string_lossy().into_owned();
+            let title = task.title();
             let mut launch = crate::quick::install::launch(
                 &executable,
                 &record,
                 crate::quick::install::Job::Images(task, project),
                 log,
-                task.title(),
+                title,
             )?;
             launch.project = Some(path);
             Ok(launch)

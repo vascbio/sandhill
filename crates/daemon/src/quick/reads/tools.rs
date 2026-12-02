@@ -31,7 +31,7 @@ pub(in crate::quick) struct Spec {
     pub name: &'static str,
     pub directory: &'static str,
     manifest: &'static LazyLock<Manifest>,
-    addon: bool,
+    addon: Option<&'static Addon>,
     requested: &'static [(&'static str, &'static str, &'static str)],
     /// What Sandhill installed it for, in the install record.
     reason: &'static str,
@@ -49,6 +49,12 @@ pub(in crate::quick) struct Spec {
     repair_step: &'static str,
     install_step: &'static str,
     probe: Option<fn(&Path) -> bool>,
+}
+
+struct Addon {
+    base: &'static Spec,
+    pins: &'static LazyLock<Manifest>,
+    finish: Option<fn(&Path) -> Result<()>>,
 }
 
 #[derive(Deserialize)]
@@ -108,7 +114,7 @@ pub(in crate::quick) static RNASEQ: Spec = Spec {
     name: "sandhill-rnaseq",
     directory: DIRECTORY,
     manifest: &RNASEQ_PINS,
-    addon: false,
+    addon: None,
     requested: &[
         ("fastp", "fastp", "bin/fastp"),
         ("Salmon", "salmon", "bin/salmon"),
@@ -133,7 +139,11 @@ pub(in crate::quick) static RNASEQ: Spec = Spec {
 
 pub(in crate::quick) static CELL: Spec = Spec {
     manifest: &CELL_PINS,
-    addon: true,
+    addon: Some(&Addon {
+        base: &RNASEQ,
+        pins: &CELL_ADDITIONS,
+        finish: None,
+    }),
     requested: &[
         ("simpleaf", "simpleaf", "bin/simpleaf"),
         ("alevin-fry", "alevin-fry", "bin/alevin-fry"),
@@ -173,7 +183,7 @@ pub(in crate::quick) static NEXTFLOW: Spec = Spec {
     name: "sandhill-nextflow",
     directory: "nextflow-tools",
     manifest: &NEXTFLOW_PINS,
-    addon: false,
+    addon: None,
     requested: &[
         ("Nextflow", "nextflow", "bin/nextflow"),
         ("Java", "openjdk", "lib/jvm/bin/java"),
@@ -199,11 +209,60 @@ static IMAGING_PINS: LazyLock<Manifest> = LazyLock::new(|| {
         .expect("the shipped microscope reader pins")
 });
 
+static IMAGING_CELL_ADDITIONS: LazyLock<Manifest> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../assets/quick/sandhill-imaging-cells.json"
+    ))
+    .expect("the shipped InstanSeg pins")
+});
+
+static IMAGING_POSE_ADDITIONS: LazyLock<Manifest> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../../assets/quick/sandhill-imaging-cellpose.json"
+    ))
+    .expect("the shipped Cellpose pins")
+});
+
+fn with_additions(base: &Manifest, additions: &Manifest) -> Manifest {
+    Manifest {
+        platforms: additions
+            .platforms
+            .iter()
+            .map(|(platform, extra)| {
+                let base = &base.platforms[platform];
+                let replaced = builds(extra);
+                let packages = base
+                    .packages
+                    .iter()
+                    .filter(|path| !replaced.contains_key(package(path).1))
+                    .chain(&extra.packages)
+                    .cloned()
+                    .collect();
+                (
+                    platform.clone(),
+                    Pins {
+                        download_bytes: base.download_bytes + extra.download_bytes,
+                        installed_bytes: base.installed_bytes + extra.installed_bytes,
+                        packages,
+                        seconds: base.seconds + extra.seconds,
+                        estimated: base.estimated || extra.estimated,
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+static IMAGING_CELL_PINS: LazyLock<Manifest> =
+    LazyLock::new(|| with_additions(&IMAGING_PINS, &IMAGING_CELL_ADDITIONS));
+static IMAGING_POSE_PINS: LazyLock<Manifest> =
+    LazyLock::new(|| with_additions(&IMAGING_CELL_PINS, &IMAGING_POSE_ADDITIONS));
+
 pub(in crate::quick) static IMAGING: Spec = Spec {
     name: "sandhill-imaging",
     directory: "imaging-tools",
     manifest: &IMAGING_PINS,
-    addon: false,
+    addon: None,
     requested: &[
         ("Python", "python", "bin/python"),
         ("NumPy", "numpy", "bin/python"),
@@ -233,10 +292,67 @@ pub(in crate::quick) static IMAGING: Spec = Spec {
     probe: Some(crate::quick::images::probe),
 };
 
+pub(in crate::quick) static IMAGING_CELLS: Spec = Spec {
+    manifest: &IMAGING_CELL_PINS,
+    addon: Some(&Addon {
+        base: &IMAGING,
+        pins: &IMAGING_CELL_ADDITIONS,
+        finish: Some(crate::quick::images::install_instanseg),
+    }),
+    requested: &[
+        ("PyTorch", "pytorch", "bin/python"),
+        ("scikit-image", "scikit-image", "bin/python"),
+    ],
+    reason: "Read microscope images and find cells with InstanSeg",
+    purpose: "Find cells with InstanSeg",
+    noun: "InstanSeg and PyTorch",
+    ready: "Ready to find cells with InstanSeg.",
+    differs: "The InstanSeg tools or model differ from the review.",
+    repair_step: "Repair the pinned readers and InstanSeg tools",
+    install_step: "Add the pinned PyTorch and InstanSeg tools",
+    probe: Some(crate::quick::images::probe_instanseg),
+    ..IMAGING
+};
+
+pub(in crate::quick) static IMAGING_POSE: Spec = Spec {
+    manifest: &IMAGING_POSE_PINS,
+    addon: Some(&Addon {
+        base: &IMAGING_CELLS,
+        pins: &IMAGING_POSE_ADDITIONS,
+        finish: Some(crate::quick::images::install_cellpose),
+    }),
+    requested: &[("torchvision", "torchvision", "bin/python")],
+    reason: "Read microscope images and find cells with InstanSeg or Cellpose",
+    purpose: "Find cells with Cellpose",
+    noun: "Cellpose",
+    ready: "Ready to find cells with Cellpose.",
+    differs: "The Cellpose tools or model differ from the review.",
+    repair_step: "Repair the pinned readers and cell-finding tools",
+    install_step: "Add the pinned Cellpose tools",
+    probe: Some(crate::quick::images::probe_cellpose),
+    ..IMAGING
+};
+
+pub(in crate::quick) fn imaging_measurements(cellpose: bool) -> Option<(u64, u64, f64, bool)> {
+    let pins = (if cellpose {
+        &*IMAGING_POSE_ADDITIONS
+    } else {
+        &*IMAGING_CELL_ADDITIONS
+    })
+    .platforms
+    .get(platform())?;
+    Some((
+        pins.download_bytes,
+        pins.installed_bytes,
+        pins.seconds,
+        pins.estimated,
+    ))
+}
+
 /// Every pinned environment, for Sandhill's Files and removal.
 pub(in crate::quick) static ALL: [&Spec; 3] = [&RNASEQ, &NEXTFLOW, &IMAGING];
 
-fn platform() -> &'static str {
+pub(in crate::quick) fn platform() -> &'static str {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         "osx-arm64"
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -399,28 +515,54 @@ impl Spec {
     }
 
     fn can_add(&self, prefix: &Path) -> bool {
-        if !self.addon || !RNASEQ.binaries(prefix) {
+        let Some(addon) = self.addon else {
+            return false;
+        };
+        let (Some(base_pins), Some(combined_pins)) = (addon.base.pins(), self.pins()) else {
+            return false;
+        };
+        if !addon.base.binaries(prefix) {
             return false;
         }
-        let base = builds(RNASEQ.pins().expect("bulk pins"));
-        let combined = builds(self.pins().expect("single-cell pins"));
+        let base = builds(base_pins);
+        let combined = builds(combined_pins);
         record::conda_builds(prefix).is_ok_and(|installed| {
-            base.iter()
-                .all(|(name, version)| installed.get(name) == Some(version))
-                && installed
-                    .iter()
-                    .all(|(name, version)| combined.get(name) == Some(version))
+            base.keys().all(|name| installed.contains_key(name))
+                && installed.iter().all(|(name, version)| {
+                    base.get(name) == Some(version) || combined.get(name) == Some(version)
+                })
         })
+    }
+
+    fn installation_pins(&self, add: bool) -> Option<&'static Pins> {
+        if add {
+            self.addon?.pins.platforms.get(platform())
+        } else {
+            self.pins()
+        }
     }
 
     fn check(&self, prefix: &Path, pins: &Pins) -> bool {
         prefix.canonicalize().is_ok_and(|path| path == prefix)
             && self.binaries(prefix)
-            && if self.directory == DIRECTORY && !self.addon {
+            && if self.directory == DIRECTORY && self.addon.is_none() {
                 CELL.can_add(prefix)
             } else {
-                (!self.addon || RNASEQ.binaries(prefix))
-                    && record::conda_builds(prefix).is_ok_and(|installed| installed == builds(pins))
+                self.addon.is_none_or(|addon| addon.base.binaries(prefix))
+                    && record::conda_builds(prefix).is_ok_and(|installed| {
+                        if self.directory == IMAGING.directory && self.addon.is_none() {
+                            // Reader Check still works after either approved add-on.
+                            let base = builds(pins);
+                            let upgraded = IMAGING_POSE.pins().map(builds).unwrap_or_default();
+                            base.keys().all(|name| installed.contains_key(name))
+                                && installed.iter().all(|(name, build)| {
+                                    base.get(name) == Some(build)
+                                        || upgraded.get(name) == Some(build)
+                                })
+                        } else {
+                            installed == builds(pins)
+                        }
+                    })
             }
             && self.probe.is_none_or(|probe| probe(prefix))
     }
@@ -476,9 +618,12 @@ impl Spec {
             });
         }
         let add = self.can_add(&target) && self.owned_directory(environment);
+        let installed_addon = self.directory == IMAGING.directory
+            && self.addon.is_some()
+            && record::conda_builds(&target).is_ok_and(|installed| installed == builds(pins));
         result.state = if self.check(&target, pins) {
             ReadsToolsState::Ready
-        } else if target.exists() && !add {
+        } else if installed_addon || target.exists() && !add {
             ReadsToolsState::NeedsRepair
         } else {
             ReadsToolsState::NotInstalled
@@ -486,11 +631,7 @@ impl Spec {
         if result.state == ReadsToolsState::Ready {
             return result;
         }
-        let installation = if add {
-            &CELL_ADDITIONS.platforms[platform()]
-        } else {
-            pins
-        };
+        let installation = self.installation_pins(add).expect("supported tool pins");
         result.download_bytes = installation.download_bytes;
         result.installed_bytes = installation.installed_bytes;
         let mamba = Self::mamba(environment);
@@ -572,8 +713,20 @@ impl Spec {
             && self.probe.is_some()
         {
             differences.push(ReadsToolDifference {
-                name: "Reader check".into(),
-                expected: Some("The readers can import and read a TIFF.".into()),
+                name: if self.addon.is_some() {
+                    "Cell tools check"
+                } else {
+                    "Reader check"
+                }
+                .into(),
+                expected: Some(
+                    if self.addon.is_some() {
+                        "The pinned cell tools import and the local model matches its checksum."
+                    } else {
+                        "The readers can import and read a TIFF."
+                    }
+                    .into(),
+                ),
                 installed: None,
             });
         }
@@ -783,53 +936,62 @@ impl Spec {
                 fs::remove_dir_all(&target)?;
             }
             crate::files::write_atomic(&self.managed(environment), self.name.as_bytes())?;
-            let binary = Self::mamba(environment);
-            if !executable(&binary) {
-                let temporary = binary.with_extension(self.download_extension());
-                let recipe = own::download_mamba(&temporary, platform());
-                let status = Command::new("/bin/bash")
-                    .args(["--noprofile", "--norc", "-o", "pipefail", "-c", &recipe])
-                    .env_remove("BASH_ENV")
-                    .envs(crate::quick::sources::proxy_env())
-                    .status()?;
-                ensure!(
-                    status.success(),
-                    "Couldn't get Sandhill's micromamba installer."
-                );
-                // Another Sandhill environment setup may have finished in the meantime.
+            let finish = self.addon.and_then(|addon| addon.finish);
+            let finish_only = finish.is_some()
+                && add
+                && record::conda_builds(&target).is_ok_and(|installed| installed == builds(pins))
+                && self
+                    .addon
+                    .and_then(|addon| addon.base.probe)
+                    .is_none_or(|probe| probe(&target));
+            if !finish_only {
+                let binary = Self::mamba(environment);
                 if !executable(&binary) {
-                    fs::rename(temporary, &binary)?;
+                    let temporary = binary.with_extension(self.download_extension());
+                    let recipe = own::download_mamba(&temporary, platform());
+                    let status = Command::new("/bin/bash")
+                        .args(["--noprofile", "--norc", "-o", "pipefail", "-c", &recipe])
+                        .env_remove("BASH_ENV")
+                        .envs(crate::quick::sources::proxy_env())
+                        .status()?;
+                    ensure!(
+                        status.success(),
+                        "Couldn't get Sandhill's micromamba installer."
+                    );
+                    // Another Sandhill environment setup may have finished in the meantime.
+                    if !executable(&binary) {
+                        fs::rename(temporary, &binary)?;
+                    }
                 }
+                ensure!(
+                    executable(&binary) && binary.canonicalize()? == binary,
+                    "Sandhill's micromamba points to another location."
+                );
+                let mut text = String::from("@EXPLICIT\n");
+                let installation = self.installation_pins(add).context(self.unsupported)?;
+                for pin in &installation.packages {
+                    text.push_str(CHANNEL);
+                    text.push('/');
+                    text.push_str(pin);
+                    text.push('\n');
+                }
+                crate::files::write_atomic(&self.explicit(environment), text.as_bytes())?;
+                fs::create_dir_all(environment.join("home"))?;
+                fs::create_dir_all(environment.join("tmp"))?;
+                let args = self.command(environment, add);
+                let mut start = Command::new(&args[0]);
+                // Micromamba's package extractor can invoke micromamba again. It
+                // doesn't inherit the outer command's --no-rc or --no-env flags.
+                start
+                    .args(&args[1..])
+                    .env_clear()
+                    .envs(Self::install_environment(environment))
+                    .envs(crate::quick::sources::proxy_env());
+                ensure!(start.status()?.success(), "{}", self.install_failed);
             }
-            ensure!(
-                executable(&binary) && binary.canonicalize()? == binary,
-                "Sandhill's micromamba points to another location."
-            );
-            let mut text = String::from("@EXPLICIT\n");
-            let installation = if add {
-                &CELL_ADDITIONS.platforms[platform()]
-            } else {
-                pins
-            };
-            for pin in &installation.packages {
-                text.push_str(CHANNEL);
-                text.push('/');
-                text.push_str(pin);
-                text.push('\n');
+            if let Some(finish) = finish {
+                finish(&target)?;
             }
-            crate::files::write_atomic(&self.explicit(environment), text.as_bytes())?;
-            fs::create_dir_all(environment.join("home"))?;
-            fs::create_dir_all(environment.join("tmp"))?;
-            let args = self.command(environment, add);
-            let mut start = Command::new(&args[0]);
-            // Micromamba's package extractor can invoke micromamba again. It
-            // doesn't inherit the outer command's --no-rc or --no-env flags.
-            start
-                .args(&args[1..])
-                .env_clear()
-                .envs(Self::install_environment(environment))
-                .envs(crate::quick::sources::proxy_env());
-            ensure!(start.status()?.success(), "{}", self.install_failed);
             ensure!(self.check(&target, pins), "{}", self.differs);
         }
         // Do not take the install-record lock while holding the exclusive usage

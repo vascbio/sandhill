@@ -136,6 +136,7 @@ pub(super) fn downstream(analysis: &mut GuidedAnalysis, index: usize) {
         }
     }
     imaging_mut(analysis).quality = None;
+    super::cells::forget_trial(analysis);
 }
 
 pub(super) fn results(project: &Path) -> Result<PathBuf> {
@@ -1007,6 +1008,8 @@ pub(crate) fn save_channels(
     state.channel_map = markers;
     recompute(state, &samples_data(project)?);
     downstream(&mut analysis, 1);
+    let suggestions = super::cells::suggested_compartments(&imaging(&analysis).channel_map);
+    analysis.steps[1].facts = json!({"suggested_compartments":suggestions});
     analysis.steps[1].status = GuidedStatus::Done;
     write_fields(project, &mut analysis)?;
     advance(project, analysis)
@@ -1047,6 +1050,7 @@ pub(crate) fn save_samples(
 }
 
 pub(crate) fn save_quality(
+    record: &Path,
     project: &Path,
     expected: u64,
     settings_confirmed: bool,
@@ -1057,12 +1061,11 @@ pub(crate) fn save_quality(
     revision(&analysis, expected)?;
     let state = imaging_mut(&mut analysis);
     ensure!(state.quality.is_some(), "Run Image quality first.");
+    let changed = state.settings.exclude_autofluorescence != exclude_autofluorescence;
     state.settings.settings_confirmed = settings_confirmed;
     state.settings.exclude_autofluorescence = exclude_autofluorescence;
-    for step in &mut analysis.steps[4..] {
-        if step.status != GuidedStatus::NotRun {
-            step.status = GuidedStatus::OutOfDate;
-        }
+    if changed {
+        super::cells::apply_auto_switch(record, project, &mut analysis)?;
     }
     advance(project, analysis)
 }

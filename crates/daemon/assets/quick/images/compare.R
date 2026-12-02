@@ -1,0 +1,274 @@
+# Compare the samples, with their fields shown in the SuperPlots.
+sandhill_image_compare <- function(s, theme, palette) {
+  fields <- read.csv(s$fields, check.names = FALSE,
+                     colClasses = c(field = "character", sample = "character"))
+  cells <- read.csv(s$cells, check.names = FALSE,
+                    colClasses = c(field = "character", sample = "character", excluded = "character"))
+  design <- do.call(rbind, lapply(s$samples, as.data.frame, stringsAsFactors = FALSE))
+  fields <- merge(fields, design, by = "sample", sort = FALSE)
+  cells <- cells[(is.na(cells$excluded) | cells$excluded == "") & cells$role == "sample", , drop = FALSE]
+  ordered_groups <- unique(design$group)
+  measured <- character()
+  figures <- list()
+  tested <- list()
+  samples <- list()
+  notes <- character()
+  format_number <- function(x) if (is.finite(x)) format(signif(x, 3), trim = TRUE) else "NA"
+  warn <- function(text) notes <<- unique(c(notes, text))
+  levels_n <- function(v, group) table(factor(group[is.finite(v)], levels = ordered_groups))
+  labels <- function(counts) stats::setNames(paste0(names(counts), "\nn = ", counts), names(counts))
+  config <- s$comparison
+  set.seed(469)
+  for (id in if (is.null(s$measures)) unique(fields$measure) else unlist(s$measures)) {
+    f <- fields[fields$measure == id, , drop = FALSE]
+    label <- s$labels[[id]]
+    if (is.null(label)) label <- id
+    brightness <- grepl("^brightness_", id)
+    column <- if (brightness) sub("^brightness_", "mean_", id) else
+      switch(id, cell_area = "area_um2", cell_roundness = "roundness", NULL)
+    pooled <- do.call(rbind, lapply(split(f, f$sample), function(rows) {
+      sub <- cells[cells$sample == rows$sample[1L], , drop = FALSE]
+      if (brightness) {
+        is_positive <- sub[[sub("^brightness_", "positive_", id)]]
+        sub <- sub[which(is_positive == 1), , drop = FALSE]
+      }
+      if (!is.null(column) && !brightness) sub <- sub[sub$edge == 0, , drop = FALSE]
+      value <- if (identical(id, "cell_count")) sum(rows$cells) else if (!is.null(column)) {
+        v <- sub[[column]]
+        if (is.null(v) || !any(is.finite(v))) NA_real_ else median(v, na.rm = TRUE)
+      } else if (sum(rows$denominator, na.rm = TRUE) > 0) {
+        sum(rows$numerator, na.rm = TRUE) / sum(rows$denominator, na.rm = TRUE)
+      } else NA_real_
+      if (nrow(rows) < 2L) warn(paste(rows$sample[1L], "has fewer than two usable fields."))
+      denominator <- sum(rows$denominator, na.rm = TRUE)
+      if (startsWith(id, "positive_") || identical(id, "double_positive")) {
+        if (denominator < 100L) warn(paste0(rows$sample[1L], " has fewer than 100 cells for ", label, "."))
+      }
+      data.frame(sample = rows$sample[1L], group = rows$group[1L], measure = id, value = value,
+                 fields = nrow(rows), cells = sum(rows$cells), denominator = denominator,
+                 pair = rows$pair[1L], second = rows$second[1L])
+    }))
+    if (is.null(pooled)) next
+    samples[[id]] <- pooled
+    valid <- pooled[is.finite(pooled$value), , drop = FALSE]
+    n <- levels_n(pooled$value, pooled$group)
+    valid$group <- factor(valid$group, levels = ordered_groups)
+    group_means <- vapply(split(valid$value, valid$group), mean, numeric(1))
+    used <- n[n > 0L]
+    means_text <- function() paste(vapply(names(used), function(g)
+      sprintf("%s mean %s (n = %d samples, %d fields, %d cells)", g,
+              format_number(group_means[[g]]), used[[g]], sum(valid$fields[valid$group == g]),
+              sum(valid$cells[valid$group == g])), character(1)), collapse = "; ")
+    conclusion <- function(test, p = NA_real_, effect = NA_real_, low = NA_real_, high = NA_real_, pair = "") {
+      data.frame(measure = id, label = label, test = test, comparison = pair, p_value = p,
+                 difference = effect, ci_low = low, ci_high = high, group_means = means_text())
+    }
+    try_result <- function(expr) tryCatch(expr, error = function(e) {
+      warn(paste0(label, ": ", conditionMessage(e)))
+      conclusion("No test")
+    })
+    test <- config$test
+    if (length(n) < 2L || any(n < 2L)) {
+      if (length(n) > 1L) warn(paste(label, "needs at least two samples with values in every group."))
+      result <- conclusion("No test")
+    } else {
+      if (any(n == 2L)) warn(paste(label, "has a group with only two samples. Only a large difference may show."))
+      if (test %in% c("paired", "rank_sum") || (test == "automatic" && length(n) == 2L)) {
+        result <- try_result({
+          g <- names(n)
+          x <- valid$value[valid$group == g[1L]]
+          y <- valid$value[valid$group == g[2L]]
+          pair <- paste(g[2L], "minus", g[1L])
+          if (test == "paired" || (test == "rank_sum" && any(nzchar(valid$pair)))) {
+            a <- valid$pair[valid$group == g[1L]]
+            b <- valid$pair[valid$group == g[2L]]
+            if (any(!nzchar(c(a,b))) || anyDuplicated(a) || anyDuplicated(b) || !setequal(a,b))
+              stop("Each retained sample needs exactly one partner in the other group.")
+            if (test == "rank_sum") {
+              t <- suppressWarnings(stats::wilcox.test(y[match(a,b)], x, paired = TRUE, conf.int = TRUE))
+              conclusion("Wilcoxon signed-rank", t$p.value, t$estimate, t$conf.int[1], t$conf.int[2], pair)
+            } else {
+              t <- stats::t.test(y[match(a,b)], x, paired = TRUE)
+              conclusion("Paired t-test", t$p.value, mean(y)-mean(x), t$conf.int[1], t$conf.int[2], pair)
+            }
+          } else if (test == "rank_sum") {
+            if (length(x) == 3L && length(y) == 3L)
+              warn("With three samples against three, the smallest two-sided Mann–Whitney p-value is 0.1.")
+            t <- suppressWarnings(stats::wilcox.test(y, x, conf.int = TRUE, exact = NULL))
+            conclusion("Mann–Whitney", t$p.value, t$estimate, t$conf.int[1], t$conf.int[2], pair)
+          } else {
+            t <- stats::t.test(y, x)
+            conclusion("Welch's t-test", t$p.value, mean(y)-mean(x), t$conf.int[1], t$conf.int[2], pair)
+          }
+        })
+      } else {
+        result <- try_result({
+          if (!requireNamespace("emmeans", quietly = TRUE)) stop("Install emmeans for these comparisons.")
+          if (test == "mixed_model") {
+            if (!requireNamespace("lme4", quietly = TRUE)) stop("Install lme4 for the mixed model.")
+            f$group <- factor(f$group, levels = ordered_groups)
+            f <- f[is.finite(f$value), , drop = FALSE]
+            fit <- lme4::lmer(value ~ group + (1|sample), data = f, REML = FALSE)
+            null <- lme4::lmer(value ~ 1 + (1|sample), data = f, REML = FALSE)
+            main <- conclusion("Mixed model, likelihood ratio", anova(null, fit)[2L, "Pr(>Chisq)"])
+            em <- emmeans::emmeans(fit, ~group, lmer.df = "asymptotic")
+          } else {
+            model <- switch(test, two_way = value ~ group*second,
+                            blocked = value ~ factor(pair) + group, value ~ group)
+            if (test == "blocked" && any(table(valid$pair, valid$group) != 1L))
+              stop("This measure needs a value in every group of each matched experiment.")
+            fit <- stats::aov(model, data = valid)
+            a <- summary(fit)[[1L]]
+            label_test <- switch(test, two_way = "Two-way ANOVA",
+                                  blocked = "Blocked ANOVA", "One-way ANOVA")
+            main <- conclusion(label_test, a[if (test == "blocked") 2L else 1L, "Pr(>F)"])
+            if (test == "two_way") {
+              main$comparison <- "group"
+              main <- rbind(main, conclusion(label_test, a[2L, "Pr(>F)"], pair = "second factor"),
+                            conclusion(label_test, a[3L, "Pr(>F)"], pair = "interaction"))
+            }
+            em <- emmeans::emmeans(fit, ~group)
+          }
+          if (length(config$pairs) && test != "blocked") {
+            contrast <- emmeans::contrast(em, "revpairwise", adjust = "tukey")
+            keep <- unlist(lapply(config$pairs, function(pair)
+              c(paste(pair[[2L]], pair[[1L]], sep = " - "), paste(pair[[1L]], pair[[2L]], sep = " - "))))
+            label_method <- "Tukey"
+          } else {
+            reference <- if (is.null(config$reference)) ordered_groups[1L] else config$reference
+            contrast <- emmeans::contrast(em, "trt.vs.ctrl", ref = match(reference, levels(valid$group)), adjust = "mvt")
+            keep <- NULL
+            label_method <- "Dunnett"
+          }
+          summary <- as.data.frame(summary(contrast, infer = c(TRUE, TRUE)))
+          if (!is.null(keep)) summary <- summary[summary$contrast %in% keep, , drop = FALSE]
+          low <- if ("lower.CL" %in% names(summary)) summary$lower.CL else summary$asymp.LCL
+          high <- if ("upper.CL" %in% names(summary)) summary$upper.CL else summary$asymp.UCL
+          for (i in seq_len(nrow(summary))) {
+            main <- rbind(main, conclusion(label_method, summary$p.value[i], summary$estimate[i],
+                                           low[i], high[i], summary$contrast[i]))
+          }
+          main
+        })
+      }
+    }
+    tested[[id]] <- result
+    if (!nrow(valid)) next
+    measured <- c(measured, id)
+    stem <- paste0(s$prefix, "-", id)
+    f$group <- factor(f$group, levels = ordered_groups)
+    f <- f[is.finite(f$value), , drop = FALSE]
+    # One hue per group, with sample-specific luminance for both kinds of dot.
+    colors <- palette(valid$group)
+    sample_colors <- stats::setNames(character(nrow(valid)), valid$sample)
+    for (g in names(used)) {
+      ids <- valid$sample[valid$group == g]
+      rgb <- grDevices::col2rgb(colors[[g]])/255
+      shade <- if (length(ids) > 1L) seq(0, .55, length.out = length(ids)) else 0
+      sample_colors[ids] <- vapply(shade, function(weight) do.call(grDevices::rgb,
+        as.list(as.numeric((1-weight)*rgb + weight))), character(1))
+    }
+    f <- f[f$sample %in% valid$sample, , drop = FALSE]
+    valid$at <- as.numeric(valid$group)
+    f$at <- as.numeric(f$group)
+    positions <- stats::setNames(rep(0, nrow(valid)), valid$sample)
+    for (g in names(used)) {
+      selected <- valid$sample[valid$group == g]
+      if (length(selected) > 1L) positions[selected] <- seq(-.18, .18, length.out = length(selected))
+    }
+    valid$at <- valid$at + positions[valid$sample]
+    f$at <- f$at + positions[f$sample]
+    means <- do.call(rbind, lapply(split(valid, valid$group, drop = TRUE), function(r) {
+      m <- mean(r$value)
+      sd <- if (nrow(r) > 1L) stats::sd(r$value) else 0
+      data.frame(at = as.numeric(r$group[1L]), mean = m, ymin = m-sd, ymax = m+sd)
+    }))
+    p <- ggplot2::ggplot()
+    if (test %in% c("paired", "blocked") && nrow(valid)) {
+      blocks <- unique(valid$pair)
+      shades <- grDevices::hcl.colors(length(blocks), "Dark 3")
+      sample_colors[valid$sample] <- shades[match(valid$pair, blocks)]
+      p <- p + ggplot2::geom_line(data = valid, ggplot2::aes(x = at, y = value, group = pair),
+                                 linewidth = .25, colour = "grey62")
+    }
+    p <- p +
+      ggplot2::geom_point(data = f, ggplot2::aes(x = at, y = value, colour = sample),
+                           alpha = .4, size = 1.5, position = ggplot2::position_jitter(width = .023, height = 0, seed = 469)) +
+      ggplot2::geom_errorbar(data = means, ggplot2::aes(x = at, ymin = ymin, ymax = ymax), width = .08, colour = "grey35") +
+      ggplot2::geom_crossbar(data = means, ggplot2::aes(x = at, y = mean, ymin = mean, ymax = mean), width = .53) +
+      ggplot2::geom_point(data = valid, ggplot2::aes(x = at, y = value, fill = sample), shape = 21, size = 3.3) +
+      ggplot2::scale_colour_manual(values = sample_colors) + ggplot2::scale_fill_manual(values = sample_colors) +
+      ggplot2::scale_x_continuous(breaks = seq_along(n), labels = labels(n)) +
+      ggplot2::labs(x = NULL, y = label) + theme(legend = "none")
+    if (is.finite(result$p_value[1L])) {
+      span <- range(c(f$value, valid$value, means$ymax))
+      y <- span[2L] + max(.08*diff(span), .01)
+      p <- p + ggplot2::annotate("segment", x = 1, xend = length(n), y = y, yend = y) +
+        ggplot2::annotate("text", x = (length(n)+1)/2, y = y, label = paste("p =", format_number(result$p_value[1L])), vjust = -.4)
+    }
+    for (ext in c("png", "pdf")) ggplot2::ggsave(file.path(s$plots, paste0(stem, ".", ext)), p,
+      width = max(5, length(n)*1.4), height = 4, dpi = 300, bg = "white")
+    figures[[length(figures)+1L]] <- list(file = paste0(stem, ".png"), label = label)
+  }
+  if (!length(samples)) stop("No sample fields have measures.")
+  save_plot <- function(stem, label, plot) {
+    for (ext in c("png", "pdf")) ggplot2::ggsave(file.path(s$plots, paste0(stem, ".", ext)),
+      plot, width = 5, height = 4, dpi = 300, bg = "white")
+    figures[[length(figures) + 1L]] <<- list(file = paste0(stem, ".png"), label = label)
+  }
+  signed_log <- function(x) sign(x) * log1p(abs(x))
+  thresholds <- stats::setNames(lapply(s$thresholds, `[[`, "value"),
+                                vapply(s$thresholds, function(t) as.character(t$channel), character(1)))
+  for (marker in s$histograms) {
+    data <- marker$histogram
+    limit <- thresholds[[as.character(marker$channel)]]
+    if (!length(data$counts) || is.null(limit)) next
+    edges <- unlist(data$edges)
+    bins <- data.frame(left = head(edges, -1L), right = tail(edges, -1L), count = unlist(data$counts))
+    p <- ggplot2::ggplot(bins) +
+      ggplot2::geom_rect(ggplot2::aes(xmin = left, xmax = right, ymin = 0, ymax = count), fill = "grey65") +
+      ggplot2::geom_vline(xintercept = signed_log(limit), linetype = "dashed", colour = "grey30") +
+      ggplot2::labs(x = paste(marker$label, "brightness (signed log)"), y = "Cells") + theme()
+    save_plot(paste0(s$prefix, "-threshold-", marker$channel), paste(marker$label, "threshold"), p)
+  }
+  if (length(s$scatter)) {
+    ch <- unlist(s$double_positive$channels)
+    labels_q <- stats::setNames(vapply(s$marker_labels, `[[`, character(1), "marker"),
+                          vapply(s$marker_labels, function(t) as.character(t$channel), character(1)))
+    points <- do.call(rbind, lapply(s$scatter, unlist))
+    points <- data.frame(x = points[,1L], y = points[,2L])
+    p <- ggplot2::ggplot(points, ggplot2::aes(x, y)) + ggplot2::geom_point(alpha = .25, size = 1.2) +
+      ggplot2::geom_vline(xintercept = signed_log(thresholds[[as.character(ch[1L])]]), linetype = "dashed") +
+      ggplot2::geom_hline(yintercept = signed_log(thresholds[[as.character(ch[2L])]]), linetype = "dashed") +
+      ggplot2::labs(x = paste(labels_q[[as.character(ch[1L])]], "brightness (signed log)"),
+                    y = paste(labels_q[[as.character(ch[2L])]], "brightness (signed log)")) + theme()
+    save_plot(paste0(s$prefix,"-quadrants"), "Double-positive cells", p)
+  }
+  sample_table <- do.call(rbind, samples)
+  tests <- do.call(rbind, tested)
+  tests$p_holm <- ave(tests$p_value, interaction(tests$test, tests$comparison, drop = TRUE),
+                      FUN = function(p) stats::p.adjust(p, method = "holm"))
+  tests$sentence <- vapply(seq_len(nrow(tests)), function(i) {
+    r <- tests[i,]
+    effect <- if (is.finite(r$difference)) sprintf(" Difference %s (95%% CI %s to %s).",
+      format_number(r$difference), format_number(r$ci_low), format_number(r$ci_high)) else ""
+    probability <- if (is.finite(r$p_value)) sprintf(" p = %s (Holm across measures %s).",
+      format_number(r$p_value), format_number(r$p_holm)) else "."
+    paste0(r$label, ": ", r$group_means, ". ", r$test, if (nzchar(r$comparison)) paste("for", r$comparison), probability, effect)
+  }, character(1))
+  write.csv(sample_table, file.path(s$output,"samples.csv"), row.names = FALSE, na = "")
+  write.csv(tests, file.path(s$output,"comparisons.csv"), row.names = FALSE, na = "")
+  dir.create(file.path(s$output,"prism"))
+  for (id in names(samples)) {
+    rows <- samples[[id]]
+    groups <- split(rows$value, factor(rows$group, levels = ordered_groups))
+    height <- max(lengths(groups))
+    for (g in names(groups)) length(groups[[g]]) <- height
+    write.csv(as.data.frame(groups, optional = TRUE), file.path(s$output, "prism", paste0(id, ".csv")),
+              row.names = FALSE, na = "")
+  }
+  versions <- sapply(c("ggplot2", "ggsci", "PubOmixR", "emmeans", "multcomp", "lme4"), function(pkg)
+    if (requireNamespace(pkg, quietly = TRUE)) as.character(utils::packageVersion(pkg)) else "absent")
+  list(figures = I(figures), warnings = I(notes), tests = tests,
+       versions = as.list(c(R = as.character(getRversion()), versions)), measures = I(measured))
+}

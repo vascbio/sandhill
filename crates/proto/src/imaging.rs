@@ -1,4 +1,4 @@
-//! Phase 1 of the immunofluorescence image Guide.
+//! The immunofluorescence image Guide.
 
 use std::collections::BTreeMap;
 
@@ -21,6 +21,180 @@ pub struct ImagingMeasurement {
     pub installed_bytes: u64,
     pub seconds: f64,
     pub estimated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImagingCellToolsReview {
+    #[serde(flatten)]
+    pub imaging: ImagingReview,
+    pub models: Vec<ImageModelReview>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageModelReview {
+    pub name: String,
+    pub version: String,
+    pub licence: String,
+    pub url: String,
+    pub bytes: u64,
+    pub sha256: String,
+    pub weights_sha256: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellFinder {
+    #[default]
+    #[serde(rename = "instanseg")]
+    InstanSeg,
+    Classical,
+    Cellpose,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellDevice {
+    #[default]
+    Default,
+    Cpu,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellPreparation {
+    #[default]
+    Tissue,
+    Culture,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CellBackground {
+    #[default]
+    PerField,
+    RollingBall {
+        radius_um: f64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FindCellSettings {
+    pub finder: CellFinder,
+    pub device: CellDevice,
+    pub preparation: CellPreparation,
+    pub background: CellBackground,
+    pub nucleus_diameter_um: Option<f64>,
+    pub min_nucleus_um2: f64,
+    pub growth_um: f64,
+}
+
+impl Default for FindCellSettings {
+    fn default() -> Self {
+        Self {
+            finder: CellFinder::InstanSeg,
+            device: CellDevice::Default,
+            preparation: CellPreparation::Tissue,
+            background: CellBackground::PerField,
+            nucleus_diameter_um: None,
+            min_nucleus_um2: 10.0,
+            growth_um: 5.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellCompartment {
+    Nucleus,
+    #[default]
+    WholeCell,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellMarkerUse {
+    /// Zero-based row in the confirmed Channels table.
+    pub channel: u32,
+    pub compartment: CellCompartment,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CellPatch {
+    pub field: String,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CellCorrection {
+    Remove { cell: u32 },
+    ExcludeRegion { outline: Vec<[f64; 2]> },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandCount {
+    pub patch: CellPatch,
+    pub marks: Vec<[f64; 2]>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CellThresholdMethod {
+    Control,
+    Otsu,
+    #[default]
+    Manual,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CellThreshold {
+    pub channel: u32,
+    pub value: f64,
+    pub method: CellThresholdMethod,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoublePositive {
+    pub channels: [u32; 2],
+    #[serde(default)]
+    pub denominator: DoublePositiveDenominator,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DoublePositiveDenominator {
+    #[default]
+    First,
+    Second,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageGroupTest {
+    #[default]
+    Automatic,
+    Paired,
+    Blocked,
+    TwoWay,
+    RankSum,
+    MixedModel,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageComparison {
+    pub test: ImageGroupTest,
+    pub reference: Option<String>,
+    pub pairs: Vec<[String; 2]>,
+    pub second_factor: Option<String>,
+    pub pair_factor: Option<String>,
+    /// Stable measure IDs returned by plan_image_comparison. Omission uses the defaults.
+    pub measures: Option<Vec<String>>,
+    pub test_anyway: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -336,8 +336,16 @@ if __name__ == "__main__":
     actions = {
         "probe": lambda _: probe(), "inspect": lambda p: detect(p["path"], p.get("display_stem")),
         "quality": quality, "tile": tile, "pixel": pixel,
+        "probe_cells": probe_cells, "find_cells": find_cells, "edit_cells": edit_cells,
+        "outlines": outlines, "hand_score": hand_score, "thresholds": cell_thresholds,
+        "check_cell_data": check_cell_data, "nucleus_agreement": nucleus_agreement,
+        "report_fields": representative_fields,
+        "write_cell_tables": write_cell_tables, "paper_panels": paper_panels,
     }
     try:
-        print(json.dumps(actions[task](params), allow_nan=False))
+        from contextlib import redirect_stdout
+        with redirect_stdout(sys.stderr):
+            result = actions[task](params)
+        print(json.dumps(result, allow_nan=False))
     except Exception as error:
         print(json.dumps({"error": str(error) or type(error).__name__}))

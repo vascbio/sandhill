@@ -3677,6 +3677,14 @@ sandhill_quick <- local({
   }
 
   function(request) {
+    if (identical(request$action, "compare_image_groups")) {
+      need_packages(c("ggplot2", "PubOmixR", "emmeans", "multcomp",
+                      if (identical(request$comparison$test, "mixed_model")) "lme4"))
+      problem <- plot_style_problem()
+      result <- sandhill_image_compare(request, plot_theme, group_palette)
+      if (!is.null(problem)) result$warnings <- I(c(result$warnings, problem))
+      return(result)
+    }
     template_plot <- identical(request$action, "plot") && !identical(request$plot, "top_genes")
     if (!template_plot) return(run_request(request, FALSE))
     tryCatch(run_request(request, TRUE), error = function(e) {

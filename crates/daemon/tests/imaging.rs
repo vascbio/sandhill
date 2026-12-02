@@ -31,6 +31,17 @@ async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
     if !with_python {
         command.env_remove("SANDHILL_TEST_PYTHON");
     }
+    if let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT")
+        && let Some(bin) = Path::new(&rscript).parent()
+    {
+        command.env(
+            "PATH",
+            std::env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap(),
+        );
+    }
+    if let Some(library) = std::env::var_os("R_LIBS_USER") {
+        command.env("R_LIBS_USER", library);
+    }
     let child = command.spawn().unwrap();
     let client = timeout(Duration::from_secs(10), async {
         loop {
@@ -46,6 +57,10 @@ async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
 }
 
 async fn finished(client: &Client, job: QuickInstalling) {
+    finished_with(client, job, 0).await;
+}
+
+async fn finished_with(client: &Client, job: QuickInstalling, code: i32) {
     timeout(Duration::from_secs(90), async {
         loop {
             let terminals: Vec<TerminalInfo> = client.call(Call::ListTerminals).await.unwrap();
@@ -55,7 +70,7 @@ async fn finished(client: &Client, job: QuickInstalling) {
             {
                 assert_eq!(
                     t.exit.and_then(|e| e.code),
-                    Some(0),
+                    Some(code),
                     "{}",
                     fs::read_to_string(&job.log).unwrap_or_default()
                 );
@@ -84,6 +99,16 @@ async fn read(client: &Client, project: &str) -> GuidedAnalysis {
 
 async fn tile_values(tile: ImageTile) -> Vec<f64> {
     assert_eq!(tile.encoding, "f64le");
+    let data = tile_bytes(&tile).await;
+    assert_eq!(data.len(), (tile.width * tile.height * 8) as usize);
+    data.as_chunks::<8>()
+        .0
+        .iter()
+        .map(|bits| f64::from_le_bytes(*bits))
+        .collect()
+}
+
+async fn tile_bytes(tile: &ImageTile) -> Vec<u8> {
     let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", tile.url.port))
         .await
         .unwrap();
@@ -100,13 +125,7 @@ async fn tile_values(tile: ImageTile) -> Vec<f64> {
         &bytes[..bytes.len().min(150)]
     );
     let split = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
-    assert_eq!(bytes.len() - split, (tile.width * tile.height * 8) as usize);
-    bytes[split..]
-        .as_chunks::<8>()
-        .0
-        .iter()
-        .map(|bits| f64::from_le_bytes(*bits))
-        .collect()
+    bytes[split..].to_vec()
 }
 
 #[tokio::test]
@@ -145,6 +164,29 @@ async fn imaging_review_and_missing_outside_reader() {
                 .iter()
                 .all(|p| !p.name.contains("torch"))
         );
+        for finder in [CellFinder::InstanSeg, CellFinder::Cellpose] {
+            let add: ImagingCellToolsReview = client
+                .call(Call::PlanImageCellTools { finder })
+                .await
+                .unwrap();
+            assert!(add.imaging.tools.review.is_none());
+            let model = add.models.last().unwrap();
+            assert_eq!(model.sha256.len(), 64);
+            assert_eq!(model.weights_sha256.len(), 64);
+            if finder == CellFinder::Cellpose {
+                assert!(model.licence.contains("CC BY-NC"));
+            } else {
+                assert_eq!(model.version, "0.1.1");
+                assert_eq!(add.imaging.licences["pytorch"], "BSD-3-Clause");
+                assert!(
+                    add.imaging
+                        .tools
+                        .pinned_packages
+                        .iter()
+                        .any(|p| p.spec == "instanseg-torch==0.1.2")
+                );
+            }
+        }
     }
     let wrong = client
         .call::<Value>(Call::RunImagingTools {
@@ -665,6 +707,8 @@ async fn imaging_install_records_and_repairs_the_isolated_prefix() {
     let dir = common::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (client, _daemon) = daemon(&root, false).await;
+    let status: Value = client.call(Call::ImageToolsProgress).await.unwrap();
+    assert!(status.is_null());
     let review: ImagingReview = client.call(Call::PlanImagingTools).await.unwrap();
     if review.tools.plan.state == ReadsToolsState::Unsupported {
         eprintln!("skipping sandhill-imaging make/repair: no pin for this platform");
@@ -692,6 +736,11 @@ async fn imaging_install_records_and_repairs_the_isolated_prefix() {
     let review: ImagingReview = client.call(Call::PlanImagingTools).await.unwrap();
     assert_eq!(review.tools.plan.state, ReadsToolsState::NeedsRepair);
     assert!(!review.tools.differences.is_empty());
+    assert!(
+        review.tools.problems.is_empty(),
+        "{:?}",
+        review.tools.problems
+    );
     let repair = client
         .call(Call::RunImagingTools {
             review: review.tools.review.unwrap(),
@@ -702,6 +751,63 @@ async fn imaging_install_records_and_repairs_the_isolated_prefix() {
     let review: ImagingReview = client.call(Call::PlanImagingTools).await.unwrap();
     assert_eq!(review.tools.plan.state, ReadsToolsState::Ready);
     assert!(review.tools.installed.is_some() && python.is_file());
+    let check = || Call::PlanImageCellTools {
+        finder: CellFinder::InstanSeg,
+    };
+    let addon: ImagingCellToolsReview = client.call(check()).await.unwrap();
+    assert!(
+        addon.imaging.tools.problems.is_empty(),
+        "{:?}",
+        addon.imaging.tools.problems
+    );
+    let install = client
+        .call(Call::RunImagingTools {
+            review: addon.imaging.tools.review.unwrap(),
+        })
+        .await
+        .unwrap();
+    finished(&client, install).await;
+    let state: ImagingCellToolsReview = client.call(check()).await.unwrap();
+    assert_eq!(state.imaging.tools.plan.state, ReadsToolsState::Ready);
+    assert!(state.imaging.tools.installed.is_some());
+    let model = prefix.join("share/sandhill-models/instanseg.pt");
+    assert!(model.is_file());
+    let copy = root.join("weights-moved-for-test");
+    fs::rename(&model, &copy).unwrap();
+    let wrong = root.join("wrong-model");
+    fs::write(&wrong, b"not the selected weights").unwrap();
+    let missing: ImagingCellToolsReview = client.call(check()).await.unwrap();
+    let rejected = client
+        .call(Call::RunImagingToolsFromFile {
+            review: missing.imaging.tools.review.unwrap(),
+            model_file: wrong.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    finished_with(&client, rejected, 1).await;
+    let status: Value = client.call(Call::ImageToolsProgress).await.unwrap();
+    assert_eq!(status["state"], "failed");
+    assert_eq!(status["layer"], "instanseg");
+    assert_eq!(status["failure"]["kind"], "checksum");
+    assert!(!model.exists());
+    let missing: ImagingCellToolsReview = client.call(check()).await.unwrap();
+    let repair: QuickInstalling = client
+        .call(Call::RunImagingToolsFromFile {
+            review: missing.imaging.tools.review.unwrap(),
+            model_file: copy.to_string_lossy().into_owned(),
+        })
+        .await
+        .unwrap();
+    let log = repair.log.clone();
+    finished(&client, repair).await;
+    let status: Value = client.call(Call::ImageToolsProgress).await.unwrap();
+    assert_eq!(status["state"], "done");
+    assert!(!fs::read_to_string(log).unwrap().contains("Downloading"));
+    let ready: ImagingCellToolsReview = client.call(check()).await.unwrap();
+    assert!(model.is_file());
+    assert_eq!(ready.imaging.tools.plan.state, ReadsToolsState::Ready);
+    let readers: ImagingReview = client.call(Call::PlanImagingTools).await.unwrap();
+    assert_eq!(readers.tools.plan.state, ReadsToolsState::Ready);
 }
 
 #[tokio::test]
@@ -1127,4 +1233,654 @@ async fn the_images_folder_can_be_changed_and_read_again() {
         "originals stay"
     );
     assert!(after.steps.iter().all(|s| s.status == GuidedStatus::NotRun));
+}
+
+#[tokio::test]
+async fn cells_and_markers_from_synthetic_images_to_the_report() {
+    let Some(python) = common::python() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let originals = root.join("made-up-cells");
+    fs::create_dir(&originals).unwrap();
+    let script = r#"
+import sys
+from pathlib import Path
+import numpy as np
+import tifffile
+out = Path(sys.argv[1])
+y, x = np.mgrid[:112,:144]
+coords = [(24,26), (52,26), (80,26), (108,26), (24,70), (52,70), (80,70), (108,70)]
+for sample in range(7):
+    for field in range(2 if sample < 6 else 1):
+        image = np.full((2,3,112,144), 38, dtype=np.uint16)
+        for i, (cx,cy) in enumerate(coords):
+            rr = (x-cx)**2 + (y-cy)**2
+            image[:,0,rr < 49] = 2250 - rr[rr < 49]*14
+            a = (i < (sample % 3 + 1 + (3 if sample >= 3 else 0)) and sample < 6)
+            b = a
+            for z in range(2):
+                image[z,1,rr < 100] = 50 + 300*a + 4*i + z*12
+                image[z,2,rr < 100] = 47 + 240*b + 3*i + z*10
+        name = f'S{sample}_field{field+1:02}' if sample < 6 else 'Negative_field01'
+        tifffile.imwrite(out / (name+'.ome.tif'), image, metadata={
+            'axes':'ZCYX','PhysicalSizeX':.5,'PhysicalSizeY':.5,'PhysicalSizeZ':1.,
+            'Channel':{'Name':['DAPI','Green','Red']},
+            'Plane':{'ExposureTime':[100 if sample < 3 else 200]*6,'ExposureTimeUnit':['ms']*6}})
+"#;
+    let generated = common::python_command(&python)
+        .args(["-c", script])
+        .arg(&originals)
+        .output()
+        .unwrap();
+    assert!(
+        generated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&generated.stderr)
+    );
+    let (client, _daemon) = daemon(&root, true).await;
+    let (project, first) =
+        create_and_read(&client, &root, "Cells and markers", &originals, None).await;
+    let call = |analysis: &GuidedAnalysis| analysis.imaging.as_ref().unwrap().revision;
+    let initial = first.imaging.as_ref().unwrap();
+    let assignments = initial
+        .fields
+        .iter()
+        .filter(|f| f.name.contains("Negative"))
+        .map(|f| ImageAssignment {
+            field: f.id.clone(),
+            sample: "Negative".into(),
+            role: ImageRole::NoPrimary,
+        })
+        .collect();
+    let img: GuidedImaging = client
+        .call(Call::SaveImages {
+            project: project.clone(),
+            revision: call(&first),
+            assignments,
+            projection: ImageProjection::Projection,
+            field_choice: FieldChoice::RandomOrFixed,
+            manual_pixel_um: None,
+            without_brightness: None,
+        })
+        .await
+        .unwrap();
+    let markers = [
+        ("DAPI", ImageChannelUse::Nuclei),
+        ("M1", ImageChannelUse::Marker),
+        ("M2", ImageChannelUse::Marker),
+    ]
+    .into_iter()
+    .map(|(name, use_as)| ImageMarker {
+        marker: name.into(),
+        use_as,
+        colour: None,
+        source_channels: Default::default(),
+    })
+    .collect();
+    let img: GuidedImaging = client
+        .call(Call::SaveImageChannels {
+            project: project.clone(),
+            revision: img.revision,
+            markers,
+        })
+        .await
+        .unwrap();
+    let img: GuidedImaging = client
+        .call(Call::SetImageCellMarkers {
+            project: project.clone(),
+            revision: img.revision,
+            markers: vec![
+                CellMarkerUse {
+                    channel: 1,
+                    compartment: CellCompartment::WholeCell,
+                },
+                CellMarkerUse {
+                    channel: 2,
+                    compartment: CellCompartment::Nucleus,
+                },
+            ],
+        })
+        .await
+        .unwrap();
+    let mut samples = img.samples.clone();
+    samples.unit = Some(ImageSampleUnit::Person);
+    samples.group_factor = Some("Condition".into());
+    for row in &mut samples.rows {
+        let i: u32 = row.sample.trim_start_matches('S').parse().unwrap();
+        row.factors.insert(
+            "Condition".into(),
+            if i < 3 { "Control" } else { "Treated" }.into(),
+        );
+        row.factors.insert("Pair".into(), (i % 3).to_string());
+    }
+    let _: GuidedImaging = client
+        .call(Call::SaveImageSamples {
+            project: project.clone(),
+            revision: img.revision,
+            samples,
+        })
+        .await
+        .unwrap();
+    finished(
+        &client,
+        client
+            .call(Call::CheckImages {
+                project: project.clone(),
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let qualified = read(&client, &project).await;
+    let settings = FindCellSettings {
+        finder: CellFinder::Classical,
+        preparation: CellPreparation::Culture,
+        min_nucleus_um2: 5.0,
+        growth_um: 1.0,
+        ..Default::default()
+    };
+    let find = |revision, settings, trial, replace_fixes| Call::FindImageCells {
+        project: project.clone(),
+        revision,
+        settings,
+        trial,
+        replace_fixes,
+        allow_scheduler_node: false,
+    };
+    finished(
+        &client,
+        client
+            .call(find(call(&qualified), settings.clone(), true, false))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let trial = read(&client, &project).await;
+    assert_eq!(trial.steps[4].status, GuidedStatus::NotRun);
+    assert_eq!(
+        trial.steps[4].facts["trial"]["fields"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let empty = FindCellSettings {
+        min_nucleus_um2: 100_000.0,
+        ..settings.clone()
+    };
+    finished_with(
+        &client,
+        client
+            .call(find(call(&trial), empty, true, false))
+            .await
+            .unwrap(),
+        1,
+    )
+    .await;
+    let progress: Value = client
+        .call(Call::ImageCellProgress {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(progress["state"], "failed");
+    assert_eq!(progress["failure"]["kind"], "no_cells");
+    assert_eq!(
+        read(&client, &project).await.steps[4].facts,
+        trial.steps[4].facts
+    );
+    finished(
+        &client,
+        client
+            .call(find(call(&trial), settings.clone(), false, false))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let found = read(&client, &project).await;
+    assert!(
+        found.steps[5].facts["bleed_through"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["channels"] == serde_json::json!([1, 2]))
+    );
+    let job_progress: Value = client
+        .call(Call::ImageCellProgress {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(job_progress["state"], "done");
+    assert_eq!(job_progress["device"], "cpu");
+    assert_eq!(job_progress["fields"].as_array().unwrap().len(), 13);
+    let facts = &found.steps[4].facts["full"];
+    assert_eq!(facts["device"], "cpu");
+    assert_eq!(facts["fields"].as_array().unwrap().len(), 13);
+    assert!(
+        facts["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["cells"] == 8)
+    );
+
+    let patch: CellPatch =
+        serde_json::from_value(found.steps[5].facts["manual_patches"][0].clone()).unwrap();
+    let field = patch.field.clone();
+    let outline = |threshold| Call::ReadImageOutlines {
+        project: project.clone(),
+        field: field.clone(),
+        trial: false,
+        x: 0,
+        y: 0,
+        level: 0,
+        threshold,
+        second_threshold: None,
+        classical_trial: false,
+    };
+    let tile: ImageTile = client.call(outline(None)).await.unwrap();
+    assert_eq!(
+        (tile.encoding.as_str(), tile.width, tile.height),
+        ("u32le", 144, 112)
+    );
+    let bytes = tile_bytes(&tile).await;
+    let at = |x: usize, y: usize| u32::from_le_bytes(bytes.as_chunks::<4>().0[y * 144 + x]);
+    assert_eq!(at(24, 26) & 15, 1);
+    assert_ne!(at(24, 26) >> 4, 0);
+    assert_ne!(at(24, 26) >> 4, at(52, 26) >> 4);
+    assert!(
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|b| u32::from_le_bytes(*b) & 8 > 0)
+    );
+    let edits = vec![
+        CellCorrection::Remove {
+            cell: at(24, 26) >> 4,
+        },
+        CellCorrection::ExcludeRegion {
+            outline: vec![[15., 62.], [32., 62.], [32., 80.], [15., 80.]],
+        },
+    ];
+    let edit = |rev| Call::EditImageCells {
+        project: project.clone(),
+        revision: rev,
+        field: field.clone(),
+        corrections: edits.clone(),
+    };
+    let fixed: GuidedImaging = client.call(edit(call(&found))).await.unwrap();
+    assert!(
+        client
+            .call::<GuidedImaging>(edit(call(&found)))
+            .await
+            .is_err()
+    );
+    let checked: GuidedImaging = client
+        .call(Call::ConfirmImageCells {
+            project: project.clone(),
+            revision: fixed.revision,
+            hand_counts: vec![HandCount {
+                patch,
+                marks: vec![[52., 26.], [108., 70.]],
+            }],
+        })
+        .await
+        .unwrap();
+    let c = read(&client, &project).await;
+    assert_eq!(
+        c.steps[5].facts["corrections"][&field]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        c.steps[5].facts["excluded_regions"][&field]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(c.steps[5].facts["hand_score"]["matched"], 2);
+    assert_eq!(c.steps[5].facts["hand_score"]["patches"][0]["matched"], 2);
+    let thresholds = |groups_hidden| Call::ImageThresholds {
+        project: project.clone(),
+        revision: checked.revision,
+        groups_hidden,
+        thresholds: Vec::new(),
+    };
+    let blinded: Vec<Value> = client.call(thresholds(None)).await.unwrap();
+    assert!(blinded.iter().all(|r| r["method"] == "control"
+        && r["control_cells"] == 8
+        && r["weak"] == true
+        && r["groups"].as_object().unwrap().is_empty()));
+    assert!(!serde_json::to_string(&blinded).unwrap().contains("Treated"));
+    let revealed: Vec<Value> = client.call(thresholds(Some(false))).await.unwrap();
+    assert!(revealed[0]["groups"]["Treated"].is_object());
+    let thresholds: Vec<CellThreshold> = blinded
+        .iter()
+        .map(|m| CellThreshold {
+            channel: m["channel"].as_u64().unwrap() as u32,
+            value: m["suggestion"].as_f64().unwrap(),
+            method: CellThresholdMethod::Control,
+        })
+        .collect();
+    let _: ImageTile = client
+        .call(outline(Some(thresholds[0].clone())))
+        .await
+        .unwrap();
+    let measured: GuidedImaging = client
+        .call(Call::SaveImageThresholds {
+            project: project.clone(),
+            revision: checked.revision,
+            groups_hidden: true,
+            thresholds,
+            double_positive: Some(DoublePositive {
+                channels: [1, 2],
+                denominator: DoublePositiveDenominator::First,
+            }),
+        })
+        .await
+        .unwrap();
+    let positive = read(&client, &project).await;
+    assert!(positive.steps[6].facts["quadrants"][3].as_u64().unwrap() > 0);
+    assert!(
+        Path::new(&project)
+            .join(positive.steps[6].facts["cells_table"].as_str().unwrap())
+            .is_file()
+    );
+    assert_eq!(
+        positive.steps[6].facts["thresholds"][0]["coded_letters"]
+            .as_object()
+            .unwrap()
+            .len(),
+        6
+    );
+    let planned: Value = client
+        .call(Call::PlanImageComparison {
+            project: project.clone(),
+            revision: measured.revision,
+        })
+        .await
+        .unwrap();
+    assert!(
+        planned["measures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|measure| measure["id"] == "brightness_1"
+                && measure["selected"] == false
+                && measure["requires_confirmation"] == true)
+    );
+    let rscript = std::env::var_os("SANDHILL_TEST_RSCRIPT");
+    if rscript.is_some() {
+        let run = |revision, comparison| Call::CompareImageGroups {
+            project: project.clone(),
+            revision,
+            comparison,
+            allow_scheduler_node: false,
+        };
+        finished(
+            &client,
+            client
+                .call(run(measured.revision, ImageComparison::default()))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let compared = read(&client, &project).await;
+        let tests = compared.steps[8].facts["tests"].as_array().unwrap();
+        assert!(tests.iter().any(|r| r["test"] == "Welch's t-test"));
+        assert!(
+            tests
+                .iter()
+                .any(|r| r["measure"] == "positive_1" && r["p_holm"].is_number())
+        );
+        assert!(
+            compared.steps[8]
+                .figures
+                .iter()
+                .any(|f| f.label == "Double-positive cells")
+        );
+        let paired = ImageComparison {
+            test: ImageGroupTest::Paired,
+            pair_factor: Some("Pair".into()),
+            ..Default::default()
+        };
+        finished(
+            &client,
+            client.call(run(call(&compared), paired)).await.unwrap(),
+        )
+        .await;
+        let paired = read(&client, &project).await;
+        assert!(
+            paired.steps[8].facts["tests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["test"] == "Paired t-test")
+        );
+    } else {
+        eprintln!(
+            "skipping the imaging group comparisons: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
+        );
+    }
+    let report = |rev| Call::ReportImageCells {
+        project: project.clone(),
+        revision: rev,
+        fields: Vec::new(),
+        allow_scheduler_node: false,
+    };
+    let before = read(&client, &project).await;
+    finished(&client, client.call(report(call(&before))).await.unwrap()).await;
+    let after = read(&client, &project).await;
+    assert_eq!(after.steps[9].facts["selection"], "group_median");
+    assert_eq!(after.steps[9].facts["representative_measure"], "positive_1");
+    let report_path = Path::new(&project).join(after.report_file.as_ref().unwrap());
+    let text = fs::read_to_string(&report_path).unwrap();
+    assert!(text.contains("Pictures for the paper") && text.contains("threshold"));
+    assert!(after.steps[9].outputs.iter().any(|p| p.ends_with(".tiff")));
+    fs::write(&report_path, "Kept by the researcher").unwrap();
+    finished(&client, client.call(report(call(&after))).await.unwrap()).await;
+    let again = read(&client, &project).await;
+    assert_ne!(after.report_file, again.report_file);
+    assert_eq!(
+        fs::read_to_string(&report_path).unwrap(),
+        "Kept by the researcher"
+    );
+
+    let changed: GuidedImaging = client
+        .call(Call::SaveImageQuality {
+            project: project.clone(),
+            revision: call(&again),
+            settings_confirmed: true,
+            exclude_autofluorescence: true,
+        })
+        .await
+        .unwrap();
+    let stale = read(&client, &project).await;
+    assert_eq!(stale.steps[6].status, GuidedStatus::OutOfDate);
+    assert_eq!(stale.steps[4].status, again.steps[4].status);
+    assert_eq!(stale.steps[4].facts, again.steps[4].facts);
+    assert!(client.call::<ImageTile>(outline(None)).await.is_ok());
+    assert!(
+        stale.steps[5].facts["autofluorescence"]["excluded_cells"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    assert!(
+        client
+            .call::<QuickInstalling>(find(changed.revision, settings.clone(), false, false))
+            .await
+            .is_err()
+    );
+    finished(
+        &client,
+        client
+            .call(find(changed.revision, settings, false, true))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let fluorescent = read(&client, &project).await;
+    assert_eq!(
+        fluorescent.steps[5].facts["excluded_regions"][&field]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(
+        fluorescent.steps[5].facts["corrections"]
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        fluorescent.steps[5].facts["dropped_fixes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // When the locally pinned model is provided, exercise both device
+    // settings using made-up pixels and verify what the record says.
+    let model = python
+        .parent()
+        .and_then(Path::parent)
+        .unwrap()
+        .join("share/sandhill-models/instanseg.pt");
+    if model.is_file() {
+        let cpu = FindCellSettings {
+            device: CellDevice::Cpu,
+            ..Default::default()
+        };
+        finished(
+            &client,
+            client
+                .call(find(call(&fluorescent), cpu, true, false))
+                .await
+                .unwrap(),
+        )
+        .await;
+        let trial = read(&client, &project).await;
+        assert_eq!(trial.steps[4].facts["trial"]["model"]["version"], "0.1.1");
+        assert_eq!(trial.steps[4].facts["trial"]["device"], "cpu");
+        if cfg!(target_os = "macos") {
+            finished(
+                &client,
+                client
+                    .call(find(call(&trial), FindCellSettings::default(), true, false))
+                    .await
+                    .unwrap(),
+            )
+            .await;
+            let trial = read(&client, &project).await;
+            assert_eq!(trial.steps[4].facts["trial"]["device"], "mps");
+        }
+    } else {
+        eprintln!(
+            "skipping the InstanSeg trials: the pinned model is missing from the test environment"
+        );
+    }
+}
+
+#[test]
+fn imaging_anova_pools_fields_and_adjusts_across_measures() {
+    let Some(rscript) = std::env::var_os("SANDHILL_TEST_RSCRIPT") else {
+        eprintln!(
+            "skipping imaging ANOVA: choose an isolated test Rscript with SANDHILL_TEST_RSCRIPT"
+        );
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path();
+    let r = root.join("statistics.R");
+    fs::write(
+        &r,
+        [
+            include_str!("../assets/quick/quick.R"),
+            include_str!("../assets/quick/images/compare.R"),
+            r#"
+request <- jsonlite::fromJSON(commandArgs(TRUE)[[1L]], simplifyVector = FALSE)
+result <- sandhill_quick(request)
+jsonlite::write_json(result, "answer.json", auto_unbox = TRUE, na = "null", digits = NA)
+"#,
+        ]
+        .join("\n"),
+    )
+    .unwrap();
+    let mut field_rows = String::from("field,sample,measure,numerator,denominator,value,cells\n");
+    let mut design = Vec::new();
+    for sample in 1..=9 {
+        let group = ["A", "B", "C"][(sample - 1) / 3];
+        design.push(
+            serde_json::json!({"sample":format!("S{sample}"),"group":group,"pair":format!("Block-{}",(sample-1)%3),"second":""}),
+        );
+        for marker in 1..=2 {
+            field_rows.push_str(&format!(
+                "F{sample}-1,S{sample},positive_{marker},0,10,0,10\n"
+            ));
+            field_rows.push_str(&format!(
+                "F{sample}-2,S{sample},positive_{marker},{},90,{},90\n",
+                sample * 10,
+                sample as f64 / 9.0
+            ));
+        }
+    }
+    fs::write(root.join("fields.csv"), field_rows).unwrap();
+    fs::write(root.join("cells.csv"), "field,sample,role,excluded\n").unwrap();
+    fs::create_dir(root.join("plots")).unwrap();
+    fs::create_dir(root.join("tables")).unwrap();
+    let config = root.join("request.json");
+    let run = |test: &str, pairs: Value| {
+        let payload = serde_json::json!({
+            "action":"compare_image_groups","samples":design,
+            "comparison":{"test":test, "reference":"A","pairs":pairs},
+            "cells":"cells.csv","fields":"fields.csv","plots":"plots","output":"tables",
+            "prefix":"trial","labels":{"positive_1":"Marker 1", "positive_2":"Marker 2"}
+        });
+        fs::write(&config, serde_json::to_vec(&payload).unwrap()).unwrap();
+        let process = std::process::Command::new(&rscript)
+            .current_dir(root)
+            .args(["--vanilla", "statistics.R", "request.json"])
+            .output()
+            .unwrap();
+        assert!(
+            process.status.success(),
+            "{}",
+            String::from_utf8_lossy(&process.stderr)
+        );
+        serde_json::from_slice::<Value>(&fs::read(root.join("answer.json")).unwrap()).unwrap()
+    };
+    let found = run("automatic", serde_json::json!([]));
+    let tests = found["tests"].as_array().unwrap();
+    assert_eq!(tests.iter().filter(|r| r["test"] == "Dunnett").count(), 4);
+    for row in tests.iter().filter(|r| r["test"] == "One-way ANOVA") {
+        assert!((row["p_value"].as_f64().unwrap() - 0.001).abs() < 1.0e-9);
+        assert!((row["p_holm"].as_f64().unwrap() - 0.002).abs() < 1.0e-9);
+    }
+    let pool = fs::read_to_string(root.join("tables/samples.csv")).unwrap();
+    assert!(
+        pool.lines()
+            .any(|line| line.starts_with("\"S1\",\"A\",\"positive_1\",0.1,"))
+    );
+    let tukey = run("automatic", serde_json::json!([["A", "C"]]));
+    let tests = tukey["tests"].as_array().unwrap();
+    assert_eq!(tests.iter().filter(|r| r["test"] == "Tukey").count(), 2);
+    assert!(root.join("plots/trial-positive_1.png").is_file());
+    let blocked = run("blocked", serde_json::json!([]));
+    let tests = blocked["tests"].as_array().unwrap();
+    assert!(tests.iter().any(|r| r["test"] == "Blocked ANOVA"));
+    assert_eq!(tests.iter().filter(|r| r["test"] == "Dunnett").count(), 4);
 }

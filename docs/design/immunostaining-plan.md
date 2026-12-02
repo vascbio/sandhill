@@ -417,7 +417,7 @@ them because of the licences below.
 | **Weak at** | crowding, uneven brightness | newer (2024), fewer published comparisons | slow without a graphics chip | whole cells; needs TensorFlow |
 | **Speed** | under a second a field (**estimate**) | 199 images in 9.4 s against StarDist's 26.6 s and an older Cellpose's 103.2 s on one graphics card, in its authors' test (**read**) | "CPU execution is slow. We encourage users to use GPU/MPS" (**read**) | fast on a processor (**estimate**) |
 | **Size** | nothing more | PyTorch and a 19 MB model | PyTorch and a 1.23 GB model | TensorFlow and a 6 MB model |
-| **Licence** (**read**) | scikit-image, BSD-3 | code and model Apache-2.0; training images (CPDMI) CC BY 4.0 by its makers' table, confirmed below | code and model BSD-3, but "All Cellpose models are trained on data that is licensed under CC-BY-NC" | code and model BSD-3; trained on the 2018 Data Science Bowl images (CC0) |
+| **Licence** (**read**) | SciPy, BSD-3 | code and model Apache-2.0, CPDMI training images CC BY 4.0 | code and model BSD-3, training data CC BY-NC | code and model BSD-3, 2018 Data Science Bowl training images CC0 |
 | **In Sandhill** | a choice, suggested when it matches InstanSeg on the trial fields, being simpler to explain | the default (Juanjose's choice, question 465) | on request only, its review saying why | the fallback if InstanSeg's licence check fails |
 
 **Why Cellpose isn't the default.** Its code and model files are BSD-3, but
@@ -428,12 +428,11 @@ its review saying so in one line: fine for academic research, not for
 commercial work. Its `cpdino` models carry DINOv3's own licence (a required
 credit, banned uses, termination by Meta) and are never offered.
 
-**InstanSeg's licence is checked once more before phase 2 ships.** Its
-model list gives every model as Apache-2.0 and its training-data table gives
-CPDMI as CC BY 4.0 (both **read**), but the notes inside the model's
-download weren't read. Phase 2 reads them first; if they name
-non-commercial data, StarDist, whose licence and data are both clear,
-takes its place for nuclei.
+**InstanSeg's licence check.** Before building phase 2, the README and
+model metadata inside the fluorescence 0.1.1 download confirmed
+Apache-2.0 for the weights and identified CPDMI 2023 (CC BY 4.0) as the
+training source. The notice preserves the attribution. See the
+[training-data check](#11-test-images-human-only) for the exact release.
 
 ### Cells around the nuclei
 
@@ -779,6 +778,32 @@ size is measured with the pin (**estimates**: about 240 MB for phase 1's
 part, about 1.4 GB once Find the cells has added its part, most of it
 PyTorch).
 
+Phase 2 measured the incremental InstanSeg install in a disposable
+Apple-silicon environment with the reader pins already present. The
+archives, wheel and model total 123.84 MB. They add 868.23 MB of
+allocated space and installed in 20.32 seconds on that Mac. The
+x86-64 Linux archives and wheel total 170.03 MB with the model.
+The Linux disk and time estimates are 1.19 GB and 27.9 seconds,
+scaled from the Mac measurement using the conda-forge archive sizes.
+The Linux pins switch two existing builds, OpenBLAS and the OpenMP mutex,
+to their LLVM-compatible variants for generic PyTorch. The Cellpose
+review is separate and its figures use archive metadata.
+
+The InstanSeg add-on pins scikit-image 0.26.0 and shapely 2.2.0.
+The classical finder and the current region tool use SciPy and Pillow
+from the reader environment. InstanSeg itself is pinned to the PyPI
+wheel with its SHA-256 because conda-forge has no `instanseg-torch`
+package. Its dependencies come from the conda pins.
+
+The phase 2 implementation uses the provisional screen defaults where
+they affect the background, pending Juanjose's answers to Q501–Q517.
+It uses a finder-specific review, optional side-by-side trials,
+one device per run, recorded removals and separate excluded regions,
+mean brightness for classification, the first marker as the default
+double-positive denominator, blocked ANOVA for matched experiments,
+confirmation for brightness tests with group-linked settings, and
+group-median paper fields. Merge, split and drawing await Q507.
+
 ### Only when the person asks
 
 - **Cellpose** 4.2.1.1 from PyPI, with its `cpsam_v2` model (1.23 GB), for
@@ -858,12 +883,21 @@ pictures (section 13), and nothing here enters Sandhill's repository.
 About 12 GB in all (**estimate**), most of it BBBC006's planes and the
 thymus file.
 
-**Gates need images the finder never learned from.** InstanSeg's own
-dataset table lists BSST265, which is Kromp's set, and StarDist's model
-learned from the 2018 Data Science Bowl images, gathered partly from public
-collections. So phase 2 checks the finder's training data first; a gate set
-found in it is recorded, its numbers don't count, and another held-out
-human set takes its place.
+**Gates need images the finder never learned from.** The phase 2 check
+read the README and `rdf.yaml` inside the pinned
+[`fluorescence_nuclei_and_cells` 0.1.1 download](https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.1).
+The weights carry Apache-2.0. The README names CPDMI 2023 (CC BY 4.0) as
+the source dataset and asks users to follow the dataset's terms.
+The [fluorescence paper](https://doi.org/10.1101/2024.09.04.611150)
+identifies CPDMI as the source of the public model. It also describes
+separate research runs on TissueNet. Neither BBBC039 nor Kromp's
+S-BSST265 is listed for the pinned model. Kromp's set appears in the
+authors' [training notebook](https://github.com/instanseg/instanseg/blob/v0.1.2/notebooks/load_datasets.ipynb)
+and in the archived notes for
+[`single_channel_nuclei` 0.1.2](https://github.com/instanseg/instanseg/releases/tag/instanseg_models_v0.1.2).
+That other model is ineligible for a Kromp gate. The pinned model's
+documented training allows both proposed gates. Recheck on every model
+change. A gate set used in training needs a held-out human replacement.
 
 **Set aside:** the Human Protein Atlas's multiplexed arrays,
 [S-BIAD2132](https://www.ebi.ac.uk/biostudies/BioImages/studies/S-BIAD2132)
@@ -1034,10 +1068,13 @@ and the numbers go to Juanjose.
   (section 11); a set found there doesn't count for the gate.
 - Nuclei, on BBBC039's test fields: InstanSeg finds at least 90% of the
   hand-drawn nuclei, and at least 90% of its nuclei match one, a match
-  being an overlap of at least half (IoU 0.5). Caicedo and others' 2019
-  results on the same images are read before the run and written here
-  beside it. The classical way's numbers are recorded, with no pass line,
-  to learn when it is enough.
+  being an overlap of at least half (IoU 0.5). For reference,
+  [Caicedo et al. (2019)](https://doi.org/10.1002/cyto.a.23863) report
+  mean F1 across IoU thresholds 0.50–0.90 of 0.898 (U-Net), 0.858
+  (DeepCell), 0.840 (random forest), 0.811 (advanced CellProfiler) and
+  0.790 (basic CellProfiler). Sandhill's gate has separate precision
+  and recall cut-offs at IoU 0.5. The classical way's numbers are
+  recorded, with no pass line, to learn when it is enough.
 - On Kromp's set: recorded with no pass line, since tissue nuclei are
   harder; a large gap from BBBC039 goes to Juanjose.
 - The same fields on Apple's chip and on the processor: at least 99% of
@@ -1061,8 +1098,9 @@ and the numbers go to Juanjose.
 
 Following `CLAUDE.md`: real tools where possible, skipped with a message
 when `sandhill-imaging` or a model is missing, temporary folders from
-`tests/common`. Nothing in the checks downloads images or models, or uses
-the network.
+`tests/common`. The image checks use generated pictures and local
+tools. The opt-in setup test downloads the pinned packages and InstanSeg
+model to exercise Make and Repair in a temporary home.
 
 - **Made-up images,** written by the tests as OME-TIFF: round "nuclei" of
   known sizes and places, cells planted at known brightness, a saturated

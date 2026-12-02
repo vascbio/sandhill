@@ -2004,6 +2004,221 @@ cells are found. The bleed-through row has status `later`.
 `values` (group to value and count) and `differs_by_group`. Only differences
 supported by recorded settings mark a comparison as group-linked.
 
+### Cells and markers
+
+The phase 2 calls use the same project, revision, and jobs as the first
+four steps. A tool review never starts a job. A cell job never installs
+packages or fetches a model. Use `guided_read` after jobs or saves to get
+the steps and their `facts`. A save returns the updated `GuidedImaging`
+and its revision. Earlier saves can put a later step `out_of_date`. An
+outline request only serves a current run or trial.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `plan_image_cell_tools` | `finder` (`instanseg` or `cellpose`) | `ImagingReview` with `models` and, when an install is possible, a review token |
+| `run_imaging_tools` | `review` (the applicable reader or add-on token) | `QuickInstalling` |
+| `run_imaging_tools_from_file` | `review` (a cell-finder token), `model_file` (absolute path on the device) | `QuickInstalling` |
+| `image_tools_progress` | None | Current or most recent imaging tools job status, or null |
+| `set_image_cell_markers` | `project`, `revision`, `markers` | `GuidedImaging` |
+| `find_image_cells` | `project`, `revision`, `settings`, optional `trial`, `replace_fixes` and `allow_scheduler_node` (all false by default) | `QuickInstalling` |
+| `image_cell_progress` | `project` | Current or most recent find job status, or null |
+| `read_image_outlines` | `project`, `field`, `level`, `x`, `y`, optional `trial` and `classical_trial` (false), optional `threshold` and `second_threshold` | `{url: PageUrl, width, height, encoding: "u32le"}` |
+| `edit_image_cells` | `project`, `revision`, `field`, `corrections` | `GuidedImaging` |
+| `confirm_image_cells` | `project`, `revision`, optional `hand_counts` (empty by default) | `GuidedImaging` |
+| `image_thresholds` | `project`, `revision`, optional `groups_hidden` (true) and `thresholds` (empty) | List of marker suggestions, histograms and examples |
+| `save_image_thresholds` | `project`, `revision`, `groups_hidden`, `thresholds`, optional `double_positive` | `GuidedImaging` |
+| `plan_image_comparison` | `project`, `revision` | Comparison measures with defaults, cautions and required R package names |
+| `compare_image_groups` | `project`, `revision`, optional `comparison` and `allow_scheduler_node` | `QuickInstalling` |
+| `report_image_cells` | `project`, `revision`, optional `fields` (empty), optional `allow_scheduler_node` | `QuickInstalling` |
+
+**Cell tools.** The classical finder uses the reader environment. The
+InstanSeg review adds PyTorch and its model. Cellpose is a separate
+request after InstanSeg is ready. Show its non-commercial training-data
+terms before sending the review token. Each `models` entry has `name`,
+`version`, `licence`, `url`, `bytes`, `sha256` (download), and
+`weights_sha256` (installed weights). `measurement` is incremental for an
+add-on. `plan.download_bytes` and `plan.installed_bytes` describe the
+pending make or repair. Check and Repair uses another review for the same
+finder. A reader repair may restore previously approved add-ons and then
+also lists their models. The model provenance is recorded in the analysis
+when it runs.
+
+`image_tools_progress` returns `layer` (`readers`, `instanseg` or
+`cellpose`) and `state` (`running`, `done`, `failed` or `stopped`).
+If present, `failure` has a `message` and a `kind` (`checksum`,
+`no_network`, `environment` or `interrupted`). The job log has the
+individual package and model steps.
+
+For Download on This Mac and Send, use `url` and `sha256` from the
+reviewed model, send the archive to the analysis's device, and pass the
+arrived path to `run_imaging_tools_from_file`. The same call accepts
+the exact extracted weights using `weights_sha256`. The daemon verifies
+the file against a model in that review before installing it. The model
+is copied into the managed environment. Already installed packages
+can be reused. Missing packages still need their pinned package sources.
+
+**What to measure.** After saving the channel map, send the complete
+list of marker rows chosen for Positive cells. Each row is
+`{channel, compartment}`. `channel` is the zero-based Channels table row,
+and `compartment` is `nucleus` or `whole_cell`. An empty list keeps cell
+counts and shapes. The list is at `steps[channels].facts.positive_cells`.
+Saving the channel map again clears the list so the screen can save the
+choices against the new revision.
+`facts.suggested_compartments` suggests a compartment from a short list of
+recognized nuclear marker names. The suggestions do not select measurements.
+
+**Finding.** Omitted members of `settings` use InstanSeg,
+`device: "default"`, `preparation: "tissue"`, `nucleus_diameter_um: null`,
+`min_nucleus_um2: 10`, and `growth_um: 5`. `finder` is `instanseg`,
+`classical` or `cellpose`. `device` can be `default` (Apple GPU on Mac
+for the networks, CPU elsewhere) or `cpu`. `preparation` is `tissue` or
+`culture`. A culture with a Cell edge channel uses network whole-cell
+boundaries where available. Else the nucleus is grown, stopping at the
+nearest neighbour. No diameter means estimate it on the first field.
+`settings.background` defaults to `{"kind":"per_field"}`, using pixels
+outside cells for culture and the darkest tenth of the estimated tissue
+for sections. Advanced settings can send
+`{"kind":"rolling_ball","radius_um":20}` for local background.
+Use the same `allow_scheduler_node` rule as `check_images`. The job log
+shows the device and current sample and field. A trial selects up to three
+fields from different samples. An InstanSeg trial also runs the classical
+finder on those fields. A classical trial alone uses only the readers.
+A full run also measures negative controls.
+
+`image_cell_progress` returns `state` (`running`, `done`, `failed`
+or `stopped`), `device`, `finder`, `revision`, `trial`,
+`elapsed_seconds` and `fields`. Fields have `field`, `sample`,
+`role`, `state` (`waiting`, `running`, `done`, `empty` or
+`skipped`) and `cells` when complete. A failure has `kind` and
+`message`. Its kinds are `graphics_chip`, `checksum`, `environment`,
+`mac_too_old`, `no_network`, `no_cells`, `field_error` and `interrupted`.
+An empty field is a `no_cells` warning when other sample fields have
+cells. A run with no cells in any sample field fails. On `graphics_chip`,
+`failure.devices` offers `cpu` and `default` for a fresh whole run.
+A failed run leaves the last published outlines available. Samples
+in a new full result are always from one device.
+
+`steps[find_cells].facts` contains separate `trial` and `full` objects.
+Each has `settings`, `device` (`mps` or `cpu`), `version` (finder),
+`runtime_version`, optional `model: {name, version, sha256}` and `fields`.
+Each field has its ID, result `folder`, number of `cells`,
+`autofluorescence` candidates, per-channel `background` and `diameter_um`.
+An InstanSeg trial also has `classical_trial` and optional
+`trial_agreement: {matched, reference, share, suggest_classical}`.
+Matches are one-to-one by overlap of at least half (IoU 0.5). The trial
+suggests the classical way at 95% of the InstanSeg nuclei.
+Saving a full run clears the trial and sets up Check the cells.
+
+**Outlines.** Use the same zoom levels and tile positions as
+`read_image_tile`. Each pixel is an unsigned little-endian 32-bit word.
+The high 28 bits are a cell ID, zero for plain background. Bit 3 marks
+an outline pixel. The remaining low bits are 1 for an eligible cell
+(negative when the request includes a threshold), 2 for positive, 4
+for left out, and 0 for a cell without a measurement under the supplied
+threshold. With two thresholds, 2 marks the first marker, 3 the
+second, and 5 both. The cell ID is present on interior pixels for click
+selection. Use `trial: true, classical_trial: true` for the other
+outlines from an InstanSeg trial.
+Use the current revision and trial choice to invalidate the screen's
+tile cache. A `threshold` object selects one marker for colouring.
+
+**Check the cells.** The step's `facts` has `patches` (up to three per sample),
+`manual_patches` (up to three) and `bleed_through`. A patch is
+`{field, x, y, width, height}`, in full-resolution pixels. A
+bleed-through row gives two zero-based Channels `channels`, their
+`correlation`, coefficients `by_sample`, affected `fields` and a
+`note`. This warning is carried into the later results.
+`used_single_stained: true` means there were single-stained
+controls, and the no-control heuristic was skipped. The correction
+from those controls belongs to the later phase. The Image quality
+autofluorescence setting leaves the matched bright objects out of the
+counts and the marker data while keeping their outlines.
+Use `save_image_quality` from either step. Changing the switch filters
+the saved cells and invalidates Positive cells and later results.
+`facts.autofluorescence` records the switch, candidate count and
+effective excluded count.
+
+`corrections` is a list of objects tagged with `kind`. Coordinates are
+`[x,y]` image pixels. Use `remove {cell}` or `exclude_region {outline}`.
+The daemon keeps timestamped removals by field in `facts.corrections`
+and polygons in `facts.excluded_regions`. The phase 1 field exclusion
+call leaves out a whole field. A correction invalidates a previous
+confirmation and later results. If cell fixes exist, Find Again requires
+`replace_fixes: true`. Its successful result moves the old fixes to
+`facts.dropped_fixes` and keeps regions and field exclusions.
+
+Hand counts are `{patch, marks}` using the returned `manual_patches`
+and full-resolution nucleus centres. The score matches each click
+inside a found nucleus at most once and records `hand_marked`, `found`,
+`matched`, `missed`, `extra`, `merged`, `recall`, and `precision`
+under `facts.hand_score`, with counts by patch in `patches`. Either
+share is null when its denominator is zero.
+
+**Positive cells.** Each threshold object is `{channel, value, method}`
+where `method` is `control`, `otsu` or `manual`. The read call returns
+`channel`, `label`, `suggestion` (raw corrected brightness),
+`method`, `weak`, `control_cells`, `control_fields` (field ID to count),
+`control_level`, `control_histogram`, `histogram`, `groups` and
+`examples`. A histogram has `edges` in signed log units
+(`sign(x) * log1p(abs(x))`), `counts`, `positive` and `cells`.
+`groups` is empty while blinded. Examples have `field`, a blinded
+`sample` label while groups are hidden, the `cell`, `x`, `y`, whether
+it is `above` the line and its `value`. While blinding is on, the
+screen should also hide field and sample names in the image view and strip.
+The sample-to-letter mapping used is saved with each line in
+`coded_letters`. Each cell has a background-corrected mean and median.
+The mean is compared with the line.
+
+Send the full list of selected lines to save. Manual settings use the
+supplied value. Automatic settings use the current suggestion. The
+99th percentile of negative controls comes first. A weak Otsu
+suggestion needs manual confirmation. Display-only fields contribute to
+cell counts and shapes without contributing intensities or positivity.
+`double_positive` is `{channels: [a,b], denominator}`, where
+`denominator` is `first` (default), `second` or `all`. Quadrant
+counts are in order neither, first only, second only, both. The step's
+`facts` retains thresholds with their sources and blinding, `quadrants`,
+sampled `scatter` in the same log units, `double_shares`, `cells_table`
+(`cells.csv`), and `fields_table` (`fields.csv`). Both CSVs are in the
+run's folder under `results/tables/`. The per-cell CSV preserves the
+measured channels and the exclusion reason.
+
+**Compare groups and report.** The sample group comes from Your samples.
+`comparison.test` is `automatic` (Welch for two groups, one-way ANOVA
+for more), `paired`, `blocked`, `two_way`, `rank_sum` or `mixed_model`.
+`automatic` with `pair_factor` chooses the paired t-test for two
+groups or blocked ANOVA followed by Dunnett's test for three or more.
+`comparison.reference` optionally names the reference for Dunnett's
+test. `comparison.pairs` optionally lists group pairs for Tukey's.
+The paired test needs `pair_factor`; the two-way test needs
+`second_factor`. `plan_image_comparison.measures` entries give `id`,
+`label`, `selected`, `requires_confirmation` and `reason`.
+`comparison.measures` selects IDs in display order. The defaults select
+the saved positive shares, or cell counts when no markers were selected.
+When acquisition settings followed the groups, an opted-in brightness
+measure also needs its ID in `comparison.test_anyway`. The result keeps
+the reason. Group comparisons use ggplot2, PubOmixR, emmeans and multcomp.
+The mixed model also needs lme4.
+A comparison step returns its usual `figures`,
+`checks`, and `outputs`. Its `facts` gives `samples_table`,
+`comparisons_table`, package `versions` and `tests` with group means,
+effect sizes and confidence intervals when applicable, raw and Holm
+p-values, plus a sentence for each result. The output folder under
+`results/tables/` holds `samples.csv`, `comparisons.csv` and one
+`prism/<measure>.csv` per measure.
+
+`report_image_cells` writes a Quarto report, a methods file under
+`results/`, and full-size PNG, TIFF and PDF paper figures under
+`results/figures/`. With no supplied field IDs it picks one kept
+field nearest its group's median for the first selected measure.
+The median comes from the per-sample values when Compare groups has run.
+Otherwise it comes from the available field values. The method and the
+measure are recorded. Explicit field IDs are recorded as chosen by eye.
+Panels come from full-resolution projections. The report step contains thumbnail figures and the
+methods path and panel settings under `facts`. Use `guided_read` to
+get `report_file`. A changed report is kept and a numbered report is
+written beside it.
+
 ## Windows and agents' edits
 
 A project window tells the daemon where the user is with `set_focus`:

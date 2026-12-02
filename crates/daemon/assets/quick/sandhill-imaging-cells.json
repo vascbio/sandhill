@@ -1,0 +1,114 @@
+{
+  "model": {
+    "name": "fluorescence_nuclei_and_cells",
+    "version": "0.1.1",
+    "licence": "Apache-2.0 (CPDMI training data: CC BY 4.0)",
+    "path": "instanseg.pt",
+    "url": "https://github.com/instanseg/instanseg/releases/download/instanseg_models_v0.1.1/fluorescence_nuclei_and_cells.zip",
+    "bytes": 19173946,
+    "sha256": "d5289ce1c74bc33e72b60551782210a3842d23c820dee86103c9a4fae5f0526e",
+    "weights_sha256": "636833d26b5afcc03bde1357b3e669cf015e91dd1edda863aa51c19eee986562"
+  },
+  "platforms": {
+    "osx-arm64": {
+      "download_bytes": 123840870,
+      "installed_bytes": 868225024,
+      "seconds": 20.32,
+      "estimated": false,
+      "packages": [
+        "conda-forge/osx-arm64/libuv-1.52.1-h1a92334_1.conda#de09bd0f175611e94f21b28f8c708e80",
+        "conda-forge/osx-arm64/geos-3.14.1-ha834cd8_0.conda#e7480ad364d7a5bf03812ba272c39707",
+        "conda-forge/osx-arm64/gmp-6.3.0-hf5e55b1_3.conda#bbfa5bd261b68536ddcda39e03d3407f",
+        "conda-forge/osx-arm64/fmt-12.1.0-h99e4e11_1.conda#891b1202d7b835f215e26a4db685ec7c",
+        "conda-forge/osx-arm64/sleef-3.9.0-h8f3337e_1.conda#9dd23e60703088137a9d4fe72af73186",
+        "conda-forge/osx-arm64/onednn-3.14.2-omp_hf8bcd58_1.conda#264e5df183bbbfcf563e9a33e49a1e47",
+        "conda-forge/osx-arm64/mpfr-4.2.2-h72846b0_1.conda#6c990c07502330c3876dfc67d7bb6917",
+        "conda-forge/osx-arm64/mpc-1.4.1-h071a35a_0.conda#f06264c9b5814a261bb3c8903f48cb66",
+        "conda-forge/noarch/pybind11-abi-12-hc364b38_0.conda#09aeb0e36d083ddb10904928445191fb",
+        "conda-forge/noarch/nomkl-1.0-h5ca1d4c_0.tar.bz2#9a66894dfd07c4510beb6b3f9672ccc0",
+        "conda-forge/osx-arm64/libtorch-2.14.1-cpu_generic_hf84a38b_5.conda#273f2920d97e766f8f403af3d285ea2d",
+        "conda-forge/osx-arm64/gmpy2-2.3.2-py312h29232bd_1.conda#c56e5256a17163c8cd5540068d0b3658",
+        "conda-forge/osx-arm64/shapely-2.2.0-py312h545b819_1.conda#e74260cabfe16e136abde8dbf78422d1",
+        "conda-forge/noarch/pybind11-global-3.1.0-pyh648e204_0.conda#534548c7e6102ae9a408957380937b52",
+        "conda-forge/noarch/mpmath-1.4.1-pyhd8ed1ab_0.conda#2e81b32b805f406d23ba61938a184081",
+        "conda-forge/noarch/cpython-3.12.16-py312hd8ed1ab_0.conda#43352168a612c5c29c468bbd46ebdfa6",
+        "conda-forge/noarch/pathspec-1.1.1-pyhd8ed1ab_0.conda#11adc78451c998c0fd162584abfa3559",
+        "conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda#36d6a162326c52d6339c8b606f43932d",
+        "conda-forge/noarch/filelock-4.3.2-pyh5ded981_0.conda#151095d31d20a90c151956a070af1b4f",
+        "conda-forge/noarch/networkx-3.7-pyhc364b38_0.conda#ddc679d85e7c9c3738efd303b6580c69",
+        "conda-forge/noarch/tqdm-4.70.1-pyhfa0c392_0.conda#ffc91f29264eeb8d3ba96fdc897316c3",
+        "conda-forge/noarch/einops-0.8.2-pyhd8ed1ab_0.conda#59f72c47e4c63aacae4b322ac00bda7c",
+        "conda-forge/noarch/imageio-2.38.2-pyh5ded981_0.conda#f7d238aa9f5fb7f92e6deb97b0702c59",
+        "conda-forge/noarch/pybind11-3.1.0-pyh293190f_0.conda#5aa0ad32112cbfc1cf0f2b3c600be4a5",
+        "conda-forge/noarch/sympy-1.14.0-pyh2585a3b_106.conda#32d866e43b25275f61566b9391ccb7b5",
+        "conda-forge/noarch/exceptiongroup-1.3.2-pyh5ded981_0.conda#0af4199bba4905751d25634be9caf7bc",
+        "conda-forge/noarch/lazy-loader-0.6-pyhd8ed1ab_0.conda#4ed11ec126e6da490282edfd0673fea0",
+        "conda-forge/noarch/scikit-build-core-1.1.2-pyhcb39dcd_0.conda#4e5881f78c5631e21ad0baaac00af3b3",
+        "conda-forge/osx-arm64/fastremap-1.20.0-py312hea8da46_1.conda#18d36cb2dbd15abccea15de4c5d55803",
+        "conda-forge/osx-arm64/optree-0.20.0-py312h1178310_3.conda#b9837e55d2e4af7aeba3a611faf3c9cf",
+        "conda-forge/osx-arm64/scikit-image-0.26.0-np2py312h7a8c01c_1.conda#735712f0d85d0b41a522d9c69d3f571b",
+        "conda-forge/osx-arm64/pytorch-2.14.1-cpu_generic_py312_h11e856a_5.conda#b7da9a83d734f0d57d7a488a8b656f18"
+      ],
+      "pip": [
+        {
+          "name": "instanseg-torch",
+          "version": "0.1.2",
+          "licence": "Apache-2.0",
+          "url": "https://files.pythonhosted.org/packages/5c/5f/a2f85c190bfac9165b8733724ea34dcc5fef9ad795524f88900a162f58e9/instanseg_torch-0.1.2-py3-none-any.whl#sha256=f6ad98efb264125d205065a2768749bf4108ce2214cd597e3ee19707f6d63b9b",
+          "bytes": 127049
+        }
+      ]
+    },
+    "linux-64": {
+      "download_bytes": 170032548,
+      "installed_bytes": 1192066182,
+      "seconds": 27.9,
+      "estimated": true,
+      "packages": [
+        "conda-forge/noarch/pybind11-abi-12-hc364b38_0.conda#09aeb0e36d083ddb10904928445191fb",
+        "conda-forge/noarch/nomkl-1.0-h5ca1d4c_0.tar.bz2#9a66894dfd07c4510beb6b3f9672ccc0",
+        "conda-forge/linux-64/llvm-openmp-23.1.6-h7148c6a_0.conda#877df5737d112b7e276884b5f333a925",
+        "conda-forge/linux-64/_openmp_mutex-4.5-8_kmp_llvm.conda#b4d1b93dd1dab4eea23395fd5e5b357d",
+        "conda-forge/linux-64/libuv-1.52.1-h280c20c_1.conda#01c4ed87826af55996768af6dbc936b4",
+        "conda-forge/linux-64/geos-3.14.1-h55b0958_0.conda#5f856b72ca9cd5b5b4a1c43551804622",
+        "conda-forge/linux-64/gmp-6.3.0-hfd2156b_3.conda#576e32739f323438bf69ab006c21be7b",
+        "conda-forge/linux-64/sleef-3.9.0-h8b5b50b_1.conda#f2141da516872031a4bd3437f0b5e185",
+        "conda-forge/linux-64/onednn-3.14.2-omp_h64ed1e9_1.conda#1b87e2b29f94bacedc8aa820fba584cc",
+        "conda-forge/linux-64/fmt-12.1.0-h76c4fd7_1.conda#a70bb6d42ad121aef456e0007e92bed6",
+        "conda-forge/linux-64/mpfr-4.2.2-ha2cb11d_1.conda#7dcc10f6c0bc3596d5519a710a84dfd4",
+        "conda-forge/linux-64/libopenblas-0.3.34-openmp_h156ec52_2.conda#85d0ace74af50f6eea7010679eacb59a",
+        "conda-forge/linux-64/mpc-1.4.1-ha2cb11d_0.conda#8ca4b2b9325e2d22aaf7639aaa5369a1",
+        "conda-forge/linux-64/gmpy2-2.3.2-py312h04c1168_2.conda#fb42464ff3de80832399eabaf9113ffb",
+        "conda-forge/linux-64/libtorch-2.14.1-cpu_generic_hb08e346_5.conda#a8d0360e65457d9df7376391fe041b34",
+        "conda-forge/linux-64/shapely-2.2.0-np2py312h224e744_2.conda#c89c76fe2aa0b35631ea0255902f27fd",
+        "conda-forge/noarch/pybind11-global-3.1.0-pyh648e204_0.conda#534548c7e6102ae9a408957380937b52",
+        "conda-forge/noarch/mpmath-1.4.1-pyhd8ed1ab_0.conda#2e81b32b805f406d23ba61938a184081",
+        "conda-forge/noarch/pathspec-1.1.1-pyhd8ed1ab_0.conda#11adc78451c998c0fd162584abfa3559",
+        "conda-forge/noarch/tomli-2.5.0-pyh5ded981_0.conda#36d6a162326c52d6339c8b606f43932d",
+        "conda-forge/noarch/filelock-4.3.2-pyh5ded981_0.conda#151095d31d20a90c151956a070af1b4f",
+        "conda-forge/noarch/networkx-3.7-pyhc364b38_0.conda#ddc679d85e7c9c3738efd303b6580c69",
+        "conda-forge/noarch/tqdm-4.70.1-pyhfa0c392_0.conda#ffc91f29264eeb8d3ba96fdc897316c3",
+        "conda-forge/noarch/einops-0.8.2-pyhd8ed1ab_0.conda#59f72c47e4c63aacae4b322ac00bda7c",
+        "conda-forge/noarch/imageio-2.38.2-pyh5ded981_0.conda#f7d238aa9f5fb7f92e6deb97b0702c59",
+        "conda-forge/noarch/pybind11-3.1.0-pyh293190f_0.conda#5aa0ad32112cbfc1cf0f2b3c600be4a5",
+        "conda-forge/noarch/exceptiongroup-1.3.2-pyh5ded981_0.conda#0af4199bba4905751d25634be9caf7bc",
+        "conda-forge/noarch/lazy-loader-0.6-pyhd8ed1ab_0.conda#4ed11ec126e6da490282edfd0673fea0",
+        "conda-forge/noarch/sympy-1.14.0-pyh2585a3b_106.conda#32d866e43b25275f61566b9391ccb7b5",
+        "conda-forge/noarch/scikit-build-core-1.1.2-pyhcb39dcd_0.conda#4e5881f78c5631e21ad0baaac00af3b3",
+        "conda-forge/linux-64/fastremap-1.20.0-py312h4bd2ff9_1.conda#cbd45cf14dad1bb9c53fd259c325cb9e",
+        "conda-forge/linux-64/optree-0.20.0-py312ha5105d2_3.conda#67449ceb0a52467614250874c09bccf6",
+        "conda-forge/linux-64/scikit-image-0.26.0-np2py312hd613345_1.conda#ce319ff6bff3b5bd171567ab4bb1e462",
+        "conda-forge/linux-64/pytorch-2.14.1-cpu_generic_py312_he39f7a4_5.conda#7cec70c1d8bc0196bb63aca44428b0c2"
+      ],
+      "pip": [
+        {
+          "name": "instanseg-torch",
+          "version": "0.1.2",
+          "licence": "Apache-2.0",
+          "url": "https://files.pythonhosted.org/packages/5c/5f/a2f85c190bfac9165b8733724ea34dcc5fef9ad795524f88900a162f58e9/instanseg_torch-0.1.2-py3-none-any.whl#sha256=f6ad98efb264125d205065a2768749bf4108ce2214cd597e3ee19707f6d63b9b",
+          "bytes": 127049
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,697 @@
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::fs;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, ensure};
+use sandhill_proto::*;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::quick::{guided, own_lock};
+
+const QUICK: &str = include_str!("../../../../assets/quick/quick.R");
+const IMAGE_R: &str = include_str!("../../../../assets/quick/images/compare.R");
+const R_DRIVER: &str = r#"
+if (!requireNamespace("jsonlite", quietly = TRUE)) stop("Install jsonlite for comparisons.")
+args <- commandArgs(trailingOnly = TRUE)
+request <- jsonlite::fromJSON(args[[1L]], simplifyVector = FALSE)
+result <- sandhill_quick(request)
+jsonlite::write_json(result, args[[2L]], auto_unbox = TRUE, null = "null", na = "null", digits = NA)
+"#;
+
+fn figures_folder(project: &Path) -> Result<PathBuf> {
+    let results = project.join("results");
+    temp_files(&results)?;
+    let folder = results.join("figures");
+    temp_files(&folder)?;
+    Ok(folder)
+}
+
+fn publish_figures(folder: &Path, figures: &Path) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let file = entry.file_name().to_string_lossy().into_owned();
+        ensure!(
+            entry.file_type()?.is_file()
+                && file
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)),
+            "Unexpected figure filename."
+        );
+        let destination = figures.join(&file);
+        ensure!(
+            destination.symlink_metadata().is_err(),
+            "A figure already has this name."
+        );
+        fs::rename(entry.path(), destination)?;
+        names.push(format!("results/figures/{file}"));
+    }
+    names.sort_unstable();
+    Ok(names)
+}
+
+fn as_figure(file: String, label: String) -> GuidedFigure {
+    GuidedFigure {
+        file,
+        label,
+        plot: None,
+        table: None,
+    }
+}
+
+fn table_path(project: &Path, positive: &GuidedStep, key: &str) -> Result<PathBuf> {
+    checked_path(
+        project,
+        positive.facts[key]
+            .as_str()
+            .context("The cell table is missing.")?,
+    )
+}
+
+fn comparison_options(analysis: &GuidedAnalysis) -> Result<Vec<Value>> {
+    ensure!(
+        ready(analysis, POSITIVE),
+        "Confirm Positive cells before comparing groups."
+    );
+    let state = imaging(analysis);
+    let thresholds = analysis.steps[POSITIVE].facts["thresholds"]
+        .as_array()
+        .context("No saved thresholds.")?;
+    let option = |id: String, label: String, selected: bool, reason: Option<String>| json!({"id":id,"label":label,"selected":selected,"requires_confirmation":reason.is_some(),"reason":reason});
+    let mut options = Vec::new();
+    for threshold in thresholds {
+        let channel = threshold["channel"]
+            .as_u64()
+            .context("Invalid marker channel.")?;
+        let marker = threshold["marker"].as_str().unwrap_or("Marker");
+        options.push(option(
+            format!("positive_{channel}"),
+            format!("{marker}-positive share"),
+            true,
+            None,
+        ));
+    }
+    if !analysis.steps[POSITIVE].facts["double_positive"].is_null() {
+        options.push(option(
+            "double_positive".into(),
+            "Double-positive share".into(),
+            true,
+            None,
+        ));
+    }
+    for threshold in thresholds {
+        let channel = threshold["channel"]
+            .as_u64()
+            .context("Invalid marker channel.")?;
+        let marker = threshold["marker"].as_str().unwrap_or("Marker");
+        let reasons = state
+            .quality
+            .iter()
+            .flat_map(|quality| &quality.settings_by_group)
+            .filter(|change| {
+                change.differs_by_group && change.channel.is_none_or(|c| u64::from(c) == channel)
+            })
+            .map(|change| {
+                format!(
+                    "{} ({})",
+                    change.setting,
+                    change
+                        .values
+                        .iter()
+                        .map(|(group, values)| format!(
+                            "{group}: {}",
+                            values.keys().cloned().collect::<Vec<_>>().join(", ")
+                        ))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            })
+            .collect::<Vec<_>>();
+        let reason = (!reasons.is_empty()).then(|| {
+            format!(
+                "Microscope settings differed between groups. {}.",
+                reasons.join(". ")
+            )
+        });
+        options.push(option(
+            format!("brightness_{channel}"),
+            format!("{marker} brightness among positive cells"),
+            false,
+            reason,
+        ));
+    }
+    options.extend([
+        option(
+            "cell_count".into(),
+            "Cells counted".into(),
+            thresholds.is_empty(),
+            None,
+        ),
+        option("cell_area".into(), "Cell area (µm²)".into(), false, None),
+        option(
+            "cell_roundness".into(),
+            "Cell roundness".into(),
+            false,
+            None,
+        ),
+    ]);
+    Ok(options)
+}
+
+pub(crate) fn comparison_plan(project: &Path, expected: u64) -> Result<Value> {
+    let analysis = read(project)?;
+    revision(&analysis, expected)?;
+    Ok(json!({"measures":comparison_options(&analysis)?,
+        "r_packages":["ggplot2","PubOmixR","emmeans","multcomp"], "mixed_model_packages":["lme4"]}))
+}
+
+fn selected_measures(comparison: &ImageComparison, options: &[Value]) -> Result<Vec<String>> {
+    let requested = comparison.measures.clone().unwrap_or_else(|| {
+        options
+            .iter()
+            .filter(|row| row["selected"] == true)
+            .filter_map(|row| row["id"].as_str().map(str::to_owned))
+            .collect()
+    });
+    ensure!(
+        !requested.is_empty() && requested.iter().collect::<HashSet<_>>().len() == requested.len(),
+        "Choose at least one different measure to compare."
+    );
+    for id in &requested {
+        let option = options
+            .iter()
+            .find(|row| row["id"] == id.as_str())
+            .context("Unknown measure.")?;
+        ensure!(
+            option["requires_confirmation"] != true || comparison.test_anyway.contains(id),
+            "Confirm Test Anyway for {}. {}",
+            option["label"].as_str().unwrap_or(id),
+            option["reason"].as_str().unwrap_or_default()
+        );
+    }
+    Ok(requested)
+}
+
+pub(super) fn validate_comparison(
+    analysis: &GuidedAnalysis,
+    comparison: &ImageComparison,
+) -> Result<()> {
+    selected_measures(comparison, &comparison_options(analysis)?)?;
+    Ok(())
+}
+
+fn design(state: &GuidedImaging, comparison: &mut ImageComparison) -> Result<Vec<Value>> {
+    let rows = state
+        .samples
+        .rows
+        .iter()
+        .filter(|r| r.keep && r.usable_fields > 0);
+    let group_factor = state.samples.group_factor.as_ref();
+    let factor = |r: &ImageSample, col: Option<&String>| {
+        col.and_then(|name| r.factors.get(name))
+            .cloned()
+            .unwrap_or_default()
+    };
+    let rows = rows.map(|r| {
+        let group = if group_factor.is_some() {
+            factor(r, group_factor)
+        } else { "All samples".into() };
+        json!({"sample":r.sample,"group":group,
+            "pair":factor(r, comparison.pair_factor.as_ref()),"second":factor(r, comparison.second_factor.as_ref())})
+    }).collect::<Vec<_>>();
+    ensure!(
+        !rows.is_empty()
+            && rows
+                .iter()
+                .all(|r| r["group"].as_str().is_some_and(|g| !g.trim().is_empty())),
+        "Set a group for every sample in use."
+    );
+    let groups: BTreeSet<_> = rows
+        .iter()
+        .filter_map(|row| row["group"].as_str())
+        .collect();
+    ensure!(
+        comparison
+            .reference
+            .as_deref()
+            .is_none_or(|g| groups.contains(g))
+            && comparison
+                .pairs
+                .iter()
+                .all(|[a, b]| a != b && groups.contains(a.as_str()) && groups.contains(b.as_str())),
+        "Choose existing groups for the comparisons."
+    );
+    if comparison.test == ImageGroupTest::Automatic && comparison.pair_factor.is_some() {
+        comparison.test = if groups.len() >= 3 {
+            ImageGroupTest::Blocked
+        } else {
+            ImageGroupTest::Paired
+        };
+    }
+    if matches!(
+        comparison.test,
+        ImageGroupTest::Paired | ImageGroupTest::RankSum
+    ) {
+        ensure!(groups.len() == 2, "This test needs exactly two groups.");
+    }
+    if comparison.test == ImageGroupTest::Blocked {
+        ensure!(
+            groups.len() >= 3,
+            "The blocked ANOVA needs at least three groups."
+        );
+    }
+    if matches!(
+        comparison.test,
+        ImageGroupTest::Paired | ImageGroupTest::Blocked
+    ) || (comparison.test == ImageGroupTest::RankSum && comparison.pair_factor.is_some())
+    {
+        ensure!(
+            comparison.pair_factor.is_some()
+                && comparison.pair_factor.as_ref() != group_factor
+                && rows.iter().all(|row| row["pair"] != ""),
+            "Choose the sample factor that identifies each matched experiment."
+        );
+        let mut blocks: BTreeMap<&str, HashSet<&str>> = BTreeMap::new();
+        for row in &rows {
+            let block = row["pair"].as_str().unwrap_or_default();
+            let group = row["group"].as_str().unwrap_or_default();
+            ensure!(
+                blocks.entry(block).or_default().insert(group),
+                "Each matched experiment needs one sample per group."
+            );
+        }
+        ensure!(
+            blocks.len() >= 2 && blocks.values().all(|seen| seen.len() == groups.len()),
+            "Use at least two complete matched experiments."
+        );
+    }
+    if comparison.test == ImageGroupTest::TwoWay {
+        let second: HashSet<_> = rows
+            .iter()
+            .filter_map(|row| row["second"].as_str())
+            .collect();
+        ensure!(
+            second.len() >= 2
+                && !second.contains("")
+                && comparison.second_factor.as_ref() != group_factor,
+            "Choose a separate second factor with at least two levels."
+        );
+    }
+    Ok(rows)
+}
+
+fn run_r(record: &Path, project: &Path, request: &Value) -> Result<Value> {
+    let script = crate::jobs::project_rscript(project)
+        .or_else(|| crate::agents::find("Rscript"))
+        .context("Choose R for this analysis before comparing groups.")?;
+    let work = tempfile::tempdir()?;
+    let source = work.path().join("compare.R");
+    fs::write(&source, [QUICK, IMAGE_R, R_DRIVER].join("\n"))?;
+    let input = work.path().join("request.json");
+    fs::write(&input, serde_json::to_vec(request)?)?;
+    let output = work.path().join("result.json");
+    let mut command = Command::new(script);
+    command
+        .current_dir(project)
+        .args(["--no-save", "--no-restore", "--no-site-file"])
+        .arg(&source)
+        .arg(input)
+        .arg(&output)
+        .envs(crate::preview::env(project));
+    if let Some(lock) = own_lock::current(record)
+        && let Some(wrapped) = lock.wrap(&command, &[], own_lock::Run::Host)
+    {
+        command = wrapped;
+    }
+    let result = command.output()?;
+    ensure!(
+        result.status.success(),
+        "R couldn't compare the samples. {}",
+        String::from_utf8_lossy(&result.stderr).trim()
+    );
+    Ok(serde_json::from_slice(&fs::read(output)?)?)
+}
+
+pub(in super::super) fn compare(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    comparison: &ImageComparison,
+) -> Result<()> {
+    let _worker = worker_lock(project)?;
+    let mut analysis = read(project)?;
+    can_run(&analysis, &Work::Compare(expected, comparison.clone()))?;
+    let positive = &analysis.steps[POSITIVE];
+    let state = imaging(&analysis);
+    let options = comparison_options(&analysis)?;
+    let mut comparison = comparison.clone();
+    let rows = design(state, &mut comparison)?;
+    let measures = selected_measures(&comparison, &options)?;
+    let labels: BTreeMap<_, _> = options
+        .iter()
+        .filter_map(|row| Some((row["id"].as_str()?, row["label"].as_str()?)))
+        .collect();
+    let lines: Vec<CellThreshold> = serde_json::from_value(positive.facts["thresholds"].clone())?;
+    let histograms = super::suggestions(record, project, &analysis, true, &lines)?;
+    let output = bundle(project, "tables", "image-groups-")?;
+    let plots = bundle(project, "figures", ".image-plots-")?;
+    let prefix = format!("image-{}", uuid::Uuid::new_v4().simple());
+    let mut result = run_r(
+        record,
+        project,
+        &json!({"action":"compare_image_groups", "samples":rows,
+        "comparison":comparison,"measures":measures,"cells":table_path(project, positive, "cells_table")?,
+        "fields":table_path(project, positive, "fields_table")?,
+        "histograms":histograms, "thresholds":lines, "double_positive":positive.facts["double_positive"],
+        "scatter":positive.facts["scatter"], "marker_labels":marker_rows(&analysis)?,
+        "plots":plots.path(),"output":output.path(),"prefix":prefix,"labels":labels}),
+    )?;
+    let _guard = record_lock(project)?;
+    revision(&read(project)?, expected)?;
+    let mut files = publish_figures(plots.path(), &figures_folder(project)?)?;
+    for file in ["samples.csv", "comparisons.csv"] {
+        files.push(relative(project, &output.path().join(file))?);
+    }
+    let prism = output.path().join("prism");
+    for entry in fs::read_dir(prism)? {
+        files.push(relative(project, &entry?.path())?);
+    }
+    let figures = result["figures"]
+        .as_array()
+        .context("R didn't return the figures.")?
+        .iter()
+        .filter_map(|entry| {
+            Some(as_figure(
+                format!("results/figures/{}", entry["file"].as_str()?),
+                entry["label"].as_str()?.into(),
+            ))
+        })
+        .filter(|figure| files.contains(&figure.file))
+        .collect();
+    let mut checks: Vec<_> = result["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|text| warning(text.into()))
+        .collect();
+    for option in &options {
+        if option["requires_confirmation"] == true
+            && measures.iter().any(|id| option["id"] == id.as_str())
+        {
+            checks.push(warning(format!(
+                "Tested anyway. {}. {}",
+                option["label"].as_str().unwrap_or_default(),
+                option["reason"].as_str().unwrap_or_default()
+            )));
+        }
+    }
+    let bleed = positive.facts["bleed_through"].clone();
+    if bleed.as_array().is_some_and(|rows| !rows.is_empty()) {
+        checks.push(warning("Correlated marker brightness can affect positivity and brightness results. Single-stained controls can tell whether this is bleed-through.".into()));
+    }
+    result["bleed_through"] = bleed;
+    result["selected_measures"] = json!(measures);
+    result["comparison"] = json!(comparison);
+    result["samples_table"] = json!(relative(project, &output.path().join("samples.csv"))?);
+    result["comparisons_table"] = json!(relative(project, &output.path().join("comparisons.csv"))?);
+    let versions = result["versions"]
+        .as_object()
+        .into_iter()
+        .flat_map(|v| v.iter())
+        .map(|(k, v)| format!("{k} {}", v.as_str().unwrap_or_default()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let unit = match state.samples.unit {
+        Some(ImageSampleUnit::Animal) => "one animal",
+        Some(ImageSampleUnit::Person) => "one person",
+        Some(ImageSampleUnit::IndependentExperiment) => "one independent experiment",
+        None => "one biological sample",
+    };
+    let test = match comparison.test {
+        ImageGroupTest::Automatic => {
+            "Two groups were compared with Welch's t-test. More groups used one-way ANOVA with Dunnett's or Tukey's comparisons."
+        }
+        ImageGroupTest::Paired => "Paired samples were compared with a paired t-test.",
+        ImageGroupTest::Blocked => {
+            "ANOVA used the experiment as a block, followed by Dunnett’s comparisons."
+        }
+        ImageGroupTest::TwoWay => "The two sample factors were compared using two-way ANOVA.",
+        ImageGroupTest::RankSum => "Samples were compared with the Mann–Whitney test.",
+        ImageGroupTest::MixedModel => {
+            "A mixed model used field values with a random intercept for the sample."
+        }
+    };
+    let step = &mut analysis.steps[COMPARE];
+    step.status = if checks.is_empty() {
+        GuidedStatus::Done
+    } else {
+        GuidedStatus::Warning
+    };
+    step.figures = figures;
+    step.outputs = files;
+    step.checks = checks;
+    step.facts = result;
+    step.methods = Some(format!(
+        "One sample represented {unit}. Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields. {test} Holm adjustment was applied across measures. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
+    ));
+    invalidate(&mut analysis, REPORT);
+    advance(project, analysis)?;
+    let _ = output.keep();
+    Ok(())
+}
+
+fn report_fields<'a>(
+    record: &Path,
+    project: &Path,
+    analysis: &'a GuidedAnalysis,
+    supplied: &[String],
+) -> Result<(Vec<&'a ImageField>, Option<String>)> {
+    let state = imaging(analysis);
+    let available: Vec<_> = sample_fields(state).collect();
+    let (ids, measure) = if supplied.is_empty() {
+        let positive = &analysis.steps[POSITIVE];
+        let compared = ready(analysis, COMPARE).then_some(&analysis.steps[COMPARE].facts);
+        let default = comparison_options(analysis)?
+            .into_iter()
+            .find(|row| row["selected"] == true)
+            .and_then(|row| row["id"].as_str().map(str::to_owned))
+            .context("No measure for the paper fields.")?;
+        let measure = compared
+            .and_then(|facts| facts["selected_measures"][0].as_str())
+            .map(str::to_owned)
+            .unwrap_or(default);
+        let samples = compared
+            .and_then(|facts| facts["samples_table"].as_str())
+            .map(|path| checked_path(project, path))
+            .transpose()?;
+        let candidates = available
+            .iter()
+            .map(|f| json!({"field":f.id, "group":super::super::quality::group(state,f)}))
+            .collect::<Vec<_>>();
+        let ids: Vec<String> = run(
+            record,
+            project,
+            &json!({"task":"report_fields",
+            "fields":table_path(project, positive,"fields_table")?,"samples":samples,"measure":measure,"candidates":candidates}),
+        )?;
+        (ids, Some(measure))
+    } else {
+        ensure!(
+            supplied.len() <= 64 && supplied.iter().collect::<HashSet<_>>().len() == supplied.len(),
+            "Choose up to 64 different fields for paper figures."
+        );
+        (supplied.to_vec(), None)
+    };
+    let selected = ids
+        .iter()
+        .map(|id| {
+            available
+                .iter()
+                .copied()
+                .find(|field| &field.id == id)
+                .context("Choose a kept field from a sample.")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok((selected, measure))
+}
+
+fn colour(hex_code: Option<&str>, index: usize) -> [u8; 3] {
+    let fallback = [
+        [84, 122, 255],
+        [44, 236, 120],
+        [240, 60, 200],
+        [251, 160, 54],
+    ];
+    let Some(value) = hex_code
+        .and_then(|hex| hex.strip_prefix('#'))
+        .filter(|value| value.len() == 6 && value.is_ascii())
+    else {
+        return fallback[index % fallback.len()];
+    };
+    [0, 2, 4].map(|i| u8::from_str_radix(&value[i..i + 2], 16).unwrap_or(180))
+}
+
+fn report_channel_ranges(
+    state: &GuidedImaging,
+    reference: &ImageField,
+    field: &ImageField,
+) -> Vec<Value> {
+    state
+        .channel_map
+        .iter()
+        .enumerate()
+        .filter(|(_, marker)| marker.use_as != ImageChannelUse::NotUsed)
+        .map(|(i, marker)| {
+            let source = marker_channel(marker, reference, field, i);
+            let range = state
+                .ranges
+                .get(i)
+                .copied()
+                .filter(|r| r.high > r.low)
+                .or_else(|| {
+                    let mut all = sample_fields(state).filter_map(|f| {
+                        let c = marker_channel(marker, reference, f, i)?;
+                        f.ranges.get(c).copied()
+                    });
+                    let first = all.next()?;
+                    Some(all.fold(first, |a, b| ImageRange {
+                        low: a.low.min(b.low),
+                        high: a.high.max(b.high),
+                    }))
+                })
+                .unwrap_or_default();
+            let rgb = colour(
+                marker
+                    .colour
+                    .as_deref()
+                    .or_else(|| reference.channels.get(i)?.colour.as_deref()),
+                i,
+            );
+            json!({"source":source,"range":range,"channel":i,"marker":marker.marker,"rgb":rgb})
+        })
+        .collect()
+}
+
+pub(in super::super) fn report(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    fields: &[String],
+) -> Result<()> {
+    let _worker = worker_lock(project)?;
+    let mut analysis = read(project)?;
+    can_run(&analysis, &Work::Report(expected, fields.to_vec()))?;
+    let state = imaging(&analysis);
+    let (report_fields, representative_measure) =
+        report_fields(record, project, &analysis, fields)?;
+    let settings = full_run(&analysis)?
+        .full
+        .context("Find the cells first.")?
+        .settings;
+    let reference = template(&state.fields).context("No fields are available.")?;
+    let plots = bundle(project, "figures", ".image-paper-")?;
+    let prefix = format!("paper-{}", uuid::Uuid::new_v4().simple());
+    let mut figures = Vec::new();
+    let mut panels = Vec::new();
+    for (i, field) in report_fields.into_iter().enumerate() {
+        println!("Drawing paper figures for {}", field.name);
+        let work = tempfile::tempdir()?;
+        let data = field_job(project, &analysis, field, &settings)?;
+        let channels = report_channel_ranges(state, reference, field);
+        let images: Value = run(
+            record,
+            project,
+            &json!({"task":"paper_panels","field":data,"channels":channels,"output":work.path()}),
+        )?;
+        for file in images["files"]
+            .as_array()
+            .context("No paper figures were returned.")?
+        {
+            let name = file[0].as_str().context("Missing figure filename.")?;
+            let target = format!("{prefix}-{}-{name}", i + 1);
+            fs::copy(work.path().join(name), plots.path().join(&target))?;
+            if target.ends_with(".png") {
+                figures.push(as_figure(
+                    format!("results/figures/{target}"),
+                    format!("{} · {}", field.name, file[1].as_str().unwrap_or("Image")),
+                ));
+            }
+        }
+        panels.push(json!({"field":field.id,"name":field.name,"channels":channels,"scale_um":images["scale_um"]}));
+    }
+    let _guard = record_lock(project)?;
+    revision(&read(project)?, expected)?;
+    let mut files = publish_figures(plots.path(), &figures_folder(project)?)?;
+    let chosen_by = if representative_measure.is_some() {
+        "Each default field was chosen closest to its group’s median for the first selected measure."
+    } else {
+        "The report fields were chosen by eye."
+    };
+    let methods = format!(
+        "Paper panels were made from projections at source resolution, using the same channel brightness limits across samples. {chosen_by} The channel names, exact display limits and scale bars are recorded. Display limits did not enter the brightness measurements."
+    );
+    let methods_file = project.join("results").join(format!("{prefix}-methods.md"));
+    let chosen = match state.settings.field_choice {
+        FieldChoice::NotRecorded => "Field selection was not recorded.",
+        FieldChoice::RandomOrFixed => "Fields were selected at random or by a fixed pattern.",
+        FieldChoice::ByNuclei => "Fields were selected by eye on the nuclei.",
+        FieldChoice::ByStaining => "Fields were selected by eye on the staining.",
+    };
+    let images_method = format!(
+        "{chosen} Acquisition metadata, calibration, slice selection, field roles, exclusions, original SHA-256 values and reader versions are in {}. Missing settings are shown as unknown.",
+        IMAGE_FIELDS
+    );
+    analysis.steps[0].methods = Some(images_method);
+    analysis.steps[REPORT].status = GuidedStatus::Done;
+    analysis.steps[REPORT].figures = figures;
+    analysis.steps[REPORT].facts = json!({"panels":panels,"selection":if fields.is_empty() {"group_median"} else {"by_eye"},"representative_measure":representative_measure,"methods_file":relative(project, &methods_file)?});
+    analysis.steps[REPORT].methods = Some(methods);
+    let mut text = String::from("# Methods\n\n");
+    for step in &analysis.steps {
+        if matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+            && let Some(method) = &step.methods
+        {
+            text.push_str(method);
+            text.push_str("\n\n");
+        }
+    }
+    for panel in &panels {
+        text.push_str(&format!(
+            "Field {}. Scale bar {} µm. ",
+            panel["name"].as_str().unwrap_or(""),
+            panel["scale_um"]
+        ));
+        for channel in panel["channels"].as_array().into_iter().flatten() {
+            text.push_str(&format!(
+                "{} {}–{}; ",
+                channel["marker"].as_str().unwrap_or(""),
+                channel["range"]["low"],
+                channel["range"]["high"]
+            ));
+        }
+        text.push_str("\n\n");
+    }
+    // Unique result filenames never replace someone else's files.
+    use std::io::Write;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&methods_file)?
+        .write_all(text.as_bytes())?;
+    files.push(relative(project, &methods_file)?);
+    crate::quick::run::write_templates(project)?;
+    let report = guided::report_target(project, &analysis)?;
+    files.push(report.clone());
+    analysis.steps[REPORT].outputs = files;
+    let text = guided::report_text_with(&analysis, &crate::quick::record::today(), None);
+    crate::files::write_atomic(&project.join(&report), text.as_bytes())?;
+    analysis.report_file = Some(report);
+    analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
+    advance(project, analysis)?;
+    Ok(())
+}

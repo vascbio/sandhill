@@ -189,3 +189,13 @@ where an older plan differs, this wins.
   live inside the analysis, with their storage size and a confirmed Delete.
   Originals remain linked on their device. Image jobs continue when the app
   closes.
+
+- Immunofluorescence cells (Juanjose, 2026-12-01, questions 464,
+  473 and 486). Find the cells adds its software and checksum-pinned
+  model to sandhill-imaging after its own review. Cellpose has a separate
+  review. Check and Repair restores the tools the person chose. The
+  model is kept in Sandhill's environment and jobs use that copy
+  offline. A reviewed archive or its exact weights can be supplied
+  from a file copied to the device. The networks use Apple's chip on
+  a Mac and the processor on a Linux server by default. The device is
+  recorded in the analysis.
