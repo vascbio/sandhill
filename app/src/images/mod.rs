@@ -18,6 +18,7 @@
 //! range, from raw values kept in the app, so a brightness change never
 //! asks the daemon again (questions 471 and 489).
 
+pub mod areas;
 pub mod bar;
 pub mod cells;
 pub mod checks;
@@ -409,6 +410,8 @@ pub struct Images {
     pub(crate) mixed: Rc<RefCell<HashMap<MixKey, (u64, ImageSrc)>>>,
     /// Cell outlines from Find the cells (phase 2).
     pub outlines: outlines::Outlines,
+    /// Areas and vessels from Positive areas (phase 3).
+    pub areas: areas::Areas,
 }
 
 impl Default for Images {
@@ -428,6 +431,7 @@ impl Images {
             opened: signal(0),
             mixed: Rc::default(),
             outlines: outlines::Outlines::new(),
+            areas: areas::Areas::new(),
         }
     }
 
@@ -469,6 +473,7 @@ impl Images {
         self.mixed.borrow_mut().clear();
         self.tiles.clear();
         self.outlines.clear();
+        self.areas.clear();
     }
 
     /// The shown document emptied from the editor (`close_notebook`): kept

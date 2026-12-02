@@ -670,32 +670,3 @@ pub fn compare_rail(page: &Page) -> Option<String> {
         None => first.label.clone(),
     })
 }
-
-/// Positive areas: a name on the rail until the next version.
-pub fn areas_body(_page: &Page, _a: &Actions) -> View {
-    column()
-        .gap(px(look::GAP_8))
-        .child(title("Positive areas"))
-        .child(prose(
-            "Positive area, vessels and coverage by a second marker come with the next version of this Guide. Compare groups goes on without them; the steps after it say nothing about areas.",
-        ))
-        .child(mark_line(
-            Mark::Later,
-            "Comes later: positive area, vessel density and sizes, and coverage of vessels, from the same lines.",
-            false,
-        ))
-        .child(muted("The rail keeps the name, faint, so the order of the steps never changes."))
-}
-
-pub fn areas_footer(_page: &Page, a: &Actions) -> View {
-    let open = a.open.clone();
-    plain_bar(
-        "Comes with the next version".into(),
-        vec![
-            small_button("Go to Compare Groups", Kind::Primary, true, move || {
-                open(GuidedStepId::CompareGroups)
-            })
-            .test_id("areas-go-compare"),
-        ],
-    )
-}

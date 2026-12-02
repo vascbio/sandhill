@@ -501,7 +501,7 @@ fn channels_list_each_channel_and_the_settings_read() {
         "Settings read from the files",
         "640 to 700 V",
         "Open in a Tab",
-        "DAPI is the nuclei channel: Find the cells will use it.",
+        "DAPI is the nuclei channel: Find the cells and the tissue area use it.",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }

@@ -1,6 +1,6 @@
 //! The immunofluorescence steps inside the Guide's frame
-//! (`quick::guided::view`): the rail's rows (steps 5 to 10 faint names,
-//! never opened; question 476), each step's page and footer, and the
+//! (`quick::guided::view`): the rail's rows (a vessels-only analysis's
+//! cell steps faint and skipped), each step's page and footer, and the
 //! buttons' actions on the workbench.
 
 use std::rc::Rc;
@@ -10,7 +10,7 @@ use sandhill_link::LOCAL;
 use sandhill_proto::{GuidedStatus, GuidedStep, GuidedStepId, ImageChannelUse, ImageSampleUnit};
 
 use super::view::{self as pages, Actions, Page};
-use super::{Detail, LATER, words};
+use super::{Detail, words};
 use crate::look;
 use crate::quick::guided::view::Shown;
 use crate::quick::view::{gp, line};
@@ -98,6 +98,10 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
                 step.status,
                 pages::positive_rail(page).unwrap_or_else(|| words::POSITIVE_PURPOSE.into()),
             ),
+            GuidedStepId::PositiveAreas => (
+                step.status,
+                pages::areas_rail(page).unwrap_or_else(|| words::AREAS_PURPOSE.into()),
+            ),
             GuidedStepId::CompareGroups => (
                 step.status,
                 pages::compare_rail(page).unwrap_or_else(|| words::COMPARE_PURPOSE.into()),
@@ -111,19 +115,20 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
     })
 }
 
-/// A later phase's step: its number and name, faint, never opened.
-pub fn later_row(ix: usize, id: GuidedStepId) -> View {
+/// A step skipped on purpose (a vessels-only analysis's cell steps): its
+/// number and name faint with "Skipped", never opened.
+pub fn skipped_row(ix: usize, id: GuidedStepId, summary: &'static str) -> View {
     let p = gp();
     let faint = p.faint;
     view()
         .flex_row()
-        .items_center()
+        .items_start()
         .gap(px(look::GAP_8))
         .p(px(look::GAP_6))
         .min_h(move || px(look::row()))
         .test_id(&format!("guided-step-{}", ix + 1))
         .tooltip(look::tip(
-            "Comes in a later version of the immunofluorescence Guide.",
+            "Only areas and vessels are measured: Channels counts no cells.",
         ))
         .child(
             view().w(move || px(look::icon())).items_center().child(
@@ -134,11 +139,14 @@ pub fn later_row(ix: usize, id: GuidedStepId) -> View {
                     .border_color(faint),
             ),
         )
-        .child(line(format!("{} {}", ix + 1, id.label()), p.muted).number_of_lines(1))
-}
-
-pub fn is_later(id: GuidedStepId) -> bool {
-    LATER.contains(&id)
+        .child(
+            view()
+                .flex_col()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(line(format!("{} {}", ix + 1, id.label()), p.muted).number_of_lines(1))
+                .child(line(summary, faint).number_of_lines(1)),
+        )
 }
 
 /// The open step's page.

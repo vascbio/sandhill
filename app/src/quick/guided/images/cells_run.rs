@@ -167,23 +167,22 @@ impl Workbench {
 
     /// The markers measured for Positive cells, after the channel map
     /// (questions 501 and 502: a guess counts as chosen once continued).
+    /// Phase 3's area ticks follow with the revision this save gives.
     pub fn images_send_markers(&self, then: Option<sandhill_proto::GuidedStepId>) {
-        let Some(markers) = self.guide.images.with_untracked(|g| {
-            Some(markers_chosen(
-                g.channels.as_ref()?,
-                g.cells.measure.as_ref()?,
+        let Some((markers, areas)) = self.guide.images.with_untracked(|g| {
+            let rows = g.channels.as_ref()?;
+            Some((
+                markers_chosen(rows, g.cells.measure.as_ref()?),
+                g.areas
+                    .picks
+                    .as_ref()
+                    .map(|p| super::areas_run::area_markers_chosen(rows, p))
+                    .unwrap_or_default(),
             ))
         }) else {
             return;
         };
-        self.images_save(
-            move |project, revision| Call::SetImageCellMarkers {
-                project,
-                revision,
-                markers,
-            },
-            then,
-        );
+        self.images_send_measures(markers, areas, then);
     }
 
     // ---- The finders' add-on ---------------------------------------------------

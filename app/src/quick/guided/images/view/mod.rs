@@ -4,6 +4,7 @@
 //! (`channels`), Your samples (`samples`) and Image quality (`quality`).
 
 mod addon;
+pub(crate) mod areas;
 mod channels;
 pub(crate) mod check;
 pub(crate) mod compare;
@@ -23,9 +24,10 @@ use sandhill_proto::{
     ImageChannelUse, ImageProjection, ImageRole, ImageSampleUnit,
 };
 
+pub use areas::{areas_body, areas_footer, areas_rail};
 pub use channels::{channels_body, channels_footer};
 pub use check::{check_body, check_footer, check_rail};
-pub use compare::{areas_body, areas_footer, compare_body, compare_footer, compare_rail};
+pub use compare::{compare_body, compare_footer, compare_rail};
 pub use find::{find_body, find_footer, find_rail};
 pub use images::{images_body, images_footer, rail as images_rail};
 pub use positive::{positive_body, positive_footer, positive_rail};
@@ -243,6 +245,34 @@ impl Do {
             Some(wb) => crate::quick::guided::view::thumbnail(wb, step, figure),
             None => view().child(t(figure.label.clone())),
         }
+    }
+
+    /// A small picture of `field` with a marker's area edge at `line`, in
+    /// the marker's colour (question 538; a black square in drawings
+    /// without a window).
+    pub fn area_picture(
+        &self,
+        field: String,
+        width: f32,
+        crop: Option<[u32; 4]>,
+        channel: u32,
+        line: Option<f64>,
+    ) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        let draw =
+            wb.images_area_draw(&field, &crate::images::areas::AreaSpec::edge(channel, line));
+        crate::images::small::small_view_areas(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            crop,
+            draw,
+        )
     }
 
     /// Opens a project file in a tab.

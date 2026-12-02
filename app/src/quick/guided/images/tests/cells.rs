@@ -429,7 +429,7 @@ fn change_offers_the_three_finders_and_the_sizes_in_microns() {
 fn channels_say_what_each_marker_is_measured_as() {
     let i = imaging();
     let texts = draw(i.clone(), analysis(&i, true), GuidedStepId::Channels);
-    for want in ["Measure", "Finds the cells"] {
+    for want in ["Measure", "Finds the cells and the tissue"] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
     assert!(

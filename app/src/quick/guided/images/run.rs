@@ -103,6 +103,8 @@ impl Workbench {
             }
             g.imaging = Some(imaging);
         });
+        // Phase 3 reads Measure's pending flag before phase 2 clears it.
+        self.images_areas_take(analysis, changed);
         self.images_cells_take(analysis, changed);
         // A sample sheet chosen in Start an Analysis fills Your samples'
         // factors the first time, read where it is.
@@ -434,7 +436,9 @@ impl Workbench {
                 self.images_reload();
                 self.images_storage();
             }
-            Work::Quality | Work::Compare | Work::Report => self.images_reload(),
+            Work::Quality | Work::Compare | Work::Report | Work::Calibrate | Work::Areas => {
+                self.images_reload()
+            }
             Work::Trial | Work::Find => {
                 self.images_reload();
                 self.images_cell_progress();
@@ -526,7 +530,9 @@ impl Workbench {
             g.sending = true;
             g.error = None;
         });
-        let saved = daemon.call::<GuidedImaging>(call(project.clone(), revision));
+        // Saves answer the imaging part or the whole record; either way the
+        // record is read again below.
+        let saved = daemon.call::<serde_json::Value>(call(project.clone(), revision));
         let wb = self.clone();
         self.task(async move {
             let saved = saved.await;
@@ -939,7 +945,7 @@ fn first_open_step(analysis: &GuidedAnalysis) -> GuidedStepId {
     analysis
         .steps
         .iter()
-        .filter(|s| super::built(s.id))
+        .filter(|s| super::skipped(analysis, s.id).is_none())
         .find(|s| !super::super::finished(s.status))
         .map_or(GuidedStepId::ImageQuality, |s| s.id)
 }

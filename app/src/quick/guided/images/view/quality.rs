@@ -134,7 +134,7 @@ pub fn quality_body(page: &Page, a: &Actions) -> View {
         }
         body = body.child(list);
     }
-    body.child(muted(words::LATER_PHASE))
+    body
 }
 
 /// The checks in their drawn order.
@@ -403,9 +403,7 @@ fn settings_by_group(page: &Page, quality: &ImageQuality) -> View {
             b,
             SETTING + VALUE * groups.len() as f32 + 24.0,
         ))
-        .child(muted(
-            "A difference that follows the groups can’t be told apart from a real change. Every brightness it touches carries this line in the report; a new set of pictures with one setting would settle it.",
-        ))
+        .child(muted(words::SETTINGS_BY_GROUP_NOTE))
 }
 
 /// The blurred field beside the sharpest.

@@ -11,12 +11,15 @@ use sandhill_proto::{
     CellCompartment, GuidedStatus, GuidedStepId, ImageChannelUse, ImageField, ImageRole,
 };
 
+use super::super::areas::{AreaChoice, AreaPick};
+use super::super::areas_run::resolved;
 use super::super::cells::Measure;
 use super::super::run::template;
+use super::super::words::number;
 use super::super::{ChannelRow, facts, usable, words};
 use super::{
     Act, Actions, COLOURS, Mark, Page, WIDE, bar, cell, cell_text, channel_colour, data_colour,
-    dropdown, dropdown_with, mark_line, muted, swatch,
+    dropdown, mark_line, muted, swatch,
 };
 use crate::look;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
@@ -85,8 +88,14 @@ pub fn channels_body(page: &Page, a: &Actions) -> View {
         .min_w(px(0.0))
         .flex_shrink(1.0)
         .child(channel_table(page, a, rows, template))
-        .child(muted(words::measure_note(page.g.cells.settings.growth_um)).max_w(px(600.0)))
-        .child(muted(words::LATER_MEASURES).max_w(px(600.0)))
+        .child(
+            muted(words::measure_note(
+                page.g.cells.settings.growth_um,
+                &page.g.areas.settings,
+            ))
+            .max_w(px(WIDE)),
+        )
+        .child(muted(guess_note(page, rows)).max_w(px(WIDE)))
         .child(t("Settings read from the files").font_weight(FontWeight::MEDIUM))
         .child(settings_table(page, rows))
         .child(muted(words::SETTINGS_NOTE).max_w(px(520.0)));
@@ -137,12 +146,36 @@ const MARKER: f32 = 120.0;
 const USE: f32 = 118.0;
 const MEASURE: f32 = 250.0;
 
-/// A row's Measure: what it finds or is counted as (questions 501 and 502:
-/// only what is built; a nucleus guessed from the name is marked Guess).
-fn measure_cell(page: &Page, a: &Actions, ix: usize, r: &ChannelRow) -> View {
+/// Each row's areas and vessels now, and whether each is a guess.
+fn area_choices(page: &Page, rows: &[ChannelRow]) -> Vec<(AreaChoice, bool)> {
+    let picks = page.g.areas.picks.clone().unwrap_or_default();
+    let resolved = resolved(rows, &picks);
+    resolved
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let guess = picks.get(i).is_none_or(|p| *p == AreaPick::Guess);
+            (c, guess)
+        })
+        .collect()
+}
+
+/// A row's Measure: one menu with ticks for cells, area, vessels and
+/// coverage (question 532); a guess from the marker's name is marked
+/// Guess (questions 502 and 533).
+fn measure_cell(
+    page: &Page,
+    a: &Actions,
+    ix: usize,
+    r: &ChannelRow,
+    rows: &[ChannelRow],
+    areas: &[(AreaChoice, bool)],
+) -> View {
     let p = gp();
     match r.use_as {
-        ImageChannelUse::Nuclei => return view().child(line("Finds the cells", p.muted)),
+        ImageChannelUse::Nuclei => {
+            return view().child(line("Finds the cells and the tissue", p.muted));
+        }
         ImageChannelUse::Marker => {}
         _ => return view().child(line("—", p.muted)),
     }
@@ -155,36 +188,154 @@ fn measure_cell(page: &Page, a: &Actions, ix: usize, r: &ChannelRow) -> View {
         .copied()
         .unwrap_or(Measure::Guess);
     let (now, guess) = m.resolved(&r.marker.get());
+    let (area, area_guess) = areas.get(ix).copied().unwrap_or_default();
     let pick = a.cells.with(move |wb, c| wb.images_measure(ix, c));
-    let item = |c: Option<CellCompartment>| {
+    let set = a
+        .cells
+        .with(move |wb, c: AreaChoice| wb.images_area_pick(ix, c));
+    let header = |s: &str| MenuEntry::Header(s.to_string());
+    let cells = |label: &str, c: Option<CellCompartment>| {
         let pick = pick.clone();
-        Some((
-            words::measure_label(c).to_string(),
-            now == c,
-            Rc::new(move || pick(c)) as Act,
-        ))
+        MenuEntry::Item(label.to_string(), now == c, Rc::new(move || pick(c)) as Act)
     };
-    let menu = vec![
-        item(Some(CellCompartment::WholeCell)),
-        item(Some(CellCompartment::Nucleus)),
-        None,
-        item(None),
+    let choose = |label: String, on: bool, c: AreaChoice| {
+        let set = set.clone();
+        MenuEntry::Item(label, on, Rc::new(move || set(c)) as Act)
+    };
+    let ring = number(page.g.areas.settings.ring_um, 1);
+    let mut menu = vec![
+        header("Positive cells"),
+        cells("Whole cell", Some(CellCompartment::WholeCell)),
+        cells("Nucleus only", Some(CellCompartment::Nucleus)),
+        cells("Not counted", None),
+        MenuEntry::Separator,
+        header("Positive area"),
+        choose(
+            "The share of tissue above the line".into(),
+            area.area || area.vessels,
+            if area.area || area.vessels {
+                AreaChoice::default()
+            } else {
+                AreaChoice { area: true, ..area }
+            },
+        ),
+        MenuEntry::Separator,
+        header("Vessels"),
+        choose(
+            "Each positive piece a vessel".into(),
+            area.vessels,
+            if area.vessels {
+                AreaChoice {
+                    vessels: false,
+                    coverage: None,
+                    ..area
+                }
+            } else {
+                AreaChoice {
+                    area: true,
+                    vessels: true,
+                    ..area
+                }
+            },
+        ),
     ];
-    let face = dropdown_with(
-        words::measure_label(now),
-        186.0,
-        &format!("channels-measure-{ix}"),
-        menu,
-    );
+    for (j, other) in rows.iter().enumerate() {
+        if j == ix || other.use_as != ImageChannelUse::Marker {
+            continue;
+        }
+        let name = other.marker.get();
+        let name = if name.trim().is_empty() {
+            format!("channel {}", j + 1)
+        } else {
+            name.trim().to_string()
+        };
+        menu.push(choose(
+            format!("Covered by {name}, ring {ring} µm"),
+            area.vessels && area.coverage == Some(j as u32),
+            AreaChoice {
+                area: true,
+                vessels: true,
+                coverage: Some(j as u32),
+            },
+        ));
+    }
+    menu.push(choose(
+        "No coverage marker".into(),
+        area.vessels && area.coverage.is_none(),
+        AreaChoice {
+            area: true,
+            vessels: true,
+            coverage: None,
+        },
+    ));
+    let summary = words::measure_summary(now, area.area, area.vessels);
+    let face = menu_face(&summary, 186.0, &format!("channels-measure-{ix}"), menu);
     let mut cell = view()
         .flex_row()
         .items_center()
         .gap(px(look::GAP_4))
         .child(face);
-    if guess && now == Some(CellCompartment::Nucleus) {
+    let shows_guess = (guess && now == Some(CellCompartment::Nucleus))
+        || (area_guess && (area.area || area.vessels));
+    if shows_guess {
         cell = cell.child(guess_tag());
     }
     cell
+}
+
+/// One line of a menu with headers: a faint header, a ticked item or a
+/// separator.
+pub enum MenuEntry {
+    Header(String),
+    Item(String, bool, Act),
+    Separator,
+}
+
+/// A dropdown's face whose menu has headers (Measure's).
+fn menu_face(value: &str, width: f32, id: &str, items: Vec<MenuEntry>) -> View {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let p = gp();
+    view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .flex_none()
+        .w(px(width))
+        .h(move || px(look::control_row()))
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.bg)
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label(value.to_string())
+        .test_id(id)
+        .on_press(move || {
+            let menu = items
+                .iter()
+                .map(|item| match item {
+                    MenuEntry::Header(label) => MenuItem::new(label.clone()).disabled(true),
+                    MenuEntry::Item(label, on, act) => {
+                        let act = act.clone();
+                        MenuItem::new(label.clone())
+                            .checked(*on)
+                            .on_select(move || act())
+                    }
+                    MenuEntry::Separator => MenuItem::separator(),
+                })
+                .collect();
+            drop(popup_menu(menu));
+        })
+        .child(
+            t(value.to_string())
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_1()
+                .min_w(px(0.0)),
+        )
+        .child(crate::icons::icon("chevron.down", look::icon_tick, p.muted))
 }
 
 /// The small "Guess" capsule beside a guessed choice.
@@ -205,6 +356,7 @@ pub fn guess_tag() -> View {
 
 fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &ImageField) -> View {
     let p = gp();
+    let areas = area_choices(page, rows);
     let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
     let mut b = table_box().child(
         table_row(true, false)
@@ -306,7 +458,10 @@ fn channel_table(page: &Page, a: &Actions, rows: &[ChannelRow], template: &Image
                     uses,
                 ),
             ))
-            .child(cell(Some(MEASURE), measure_cell(page, a, ix, r)));
+            .child(cell(
+                Some(MEASURE),
+                measure_cell(page, a, ix, r, rows, &areas),
+            ));
         b = b.child(if off { row_view.opacity(0.6) } else { row_view });
     }
     scrolling_table(b, NUM + NAME + LIGHT + COLOUR + MARKER + USE + MEASURE)
@@ -448,5 +603,26 @@ pub fn channels_footer(page: &Page, a: &Actions) -> View {
             )
             .test_id("guided-continue"),
         ],
+    )
+}
+
+/// The line under Measure's note: a vessel marker's guess and its
+/// coverage marker (question 533), or the cells' guess.
+fn guess_note(page: &Page, rows: &[ChannelRow]) -> String {
+    let areas = area_choices(page, rows);
+    let name = |i: usize| {
+        rows.get(i)
+            .map(|r| r.marker.get().trim().to_string())
+            .unwrap_or_default()
+    };
+    let vessel = areas
+        .iter()
+        .enumerate()
+        .find(|(_, (c, guess))| *guess && c.vessels)
+        .map(|(i, (c, _))| (name(i), c.coverage.map(|j| name(j as usize))));
+    words::measure_guess_note(
+        vessel
+            .as_ref()
+            .map(|(m, cover)| (m.as_str(), cover.as_deref())),
     )
 }

@@ -7,18 +7,25 @@
 //! Measure, Find the cells, Check the cells, Positive cells, Compare
 //! groups and the Report. All worked by the background program on the
 //! device that holds the images (`docs/protocol.md`, Immunofluorescence
-//! images, and Cells and markers). Positive areas is a name on the rail
-//! until phase 3.
+//! images, and Cells and markers). Phase 3,
+//! "Areas and vessels" (questions 532 to 548; drawn in
+//! `phase3-screens-page.html`): Measure's area ticks, Image quality's
+//! corrections and regions, Positive areas, QuPath in and out, large
+//! images, and Compare groups and the Report grown with them.
 //!
 //! - `words`: every line, made from the record's numbers;
 //! - `review`: sandhill-imaging's review before it is made, shown in Your
 //!   images and in a microscope file's tab;
-//! - `view`: the four steps' pages and footers, drawn from plain values;
+//! - `view`: the steps' pages and footers, drawn from plain values;
 //! - `run`: the workbench's side: reading the record, the review, the
 //!   jobs (make, read, check), and every save with the latest revision;
 //! - `cells`, `facts` and `cells_run`: phase 2's state, what its steps keep
-//!   in the record, and its calls.
+//!   in the record, and its calls;
+//! - `areas`, `area_facts` and `areas_run`: phase 3's.
 
+pub(crate) mod area_facts;
+pub(crate) mod areas;
+pub(crate) mod areas_run;
 pub(crate) mod bundle_send;
 pub(crate) mod cells;
 pub(crate) mod cells_run;
@@ -40,17 +47,27 @@ use sandhill_proto::{
     ImageField, ImageProjection, ImageRole, ImageSampleUnit, ImagingReview, SystemStats,
 };
 
-/// The later phase's step: a name only on the rail (the drawings' faint
-/// row), opened to a page that says it comes later (phase 3).
-pub const LATER: [GuidedStepId; 1] = [GuidedStepId::PositiveAreas];
-
 pub fn is_images(analysis: &GuidedAnalysis) -> bool {
     analysis.kind == GuidedKind::Immunofluorescence
 }
 
-/// A step built in phases 1 and 2 (Positive areas is a name on the rail).
-pub fn built(id: GuidedStepId) -> bool {
-    !LATER.contains(&id)
+/// A step skipped on purpose: the cell steps of a vessels-only analysis
+/// (Measure counts no cells, and areas or vessels are measured), with the
+/// rail's line for it.
+pub fn skipped(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&'static str> {
+    if !matches!(
+        id,
+        GuidedStepId::FindCells | GuidedStepId::CheckCells | GuidedStepId::PositiveCells
+    ) {
+        return None;
+    }
+    let cells = facts::channels(analysis).positive_cells?;
+    let areas = area_facts::area_markers(analysis)?;
+    (cells.is_empty() && !areas.is_empty()).then_some(if id == GuidedStepId::FindCells {
+        "Skipped: vessels only"
+    } else {
+        "Skipped"
+    })
 }
 
 /// Which background job runs for this analysis.
@@ -70,6 +87,10 @@ pub enum Work {
     Compare,
     /// Writing the report and the pictures for the paper.
     Report,
+    /// Image quality's corrections: flat-field and bleed-through.
+    Calibrate,
+    /// Measuring areas and vessels in every field.
+    Areas,
 }
 
 impl Work {
@@ -83,6 +104,8 @@ impl Work {
             Work::Find => "Find cells in microscope images",
             Work::Compare => "Compare groups in microscope images",
             Work::Report => "Write the immunofluorescence report",
+            Work::Calibrate => "Calibrate microscope images",
+            Work::Areas => "Measure areas and vessels",
         }
     }
 
@@ -95,6 +118,8 @@ impl Work {
             Work::Find,
             Work::Compare,
             Work::Report,
+            Work::Calibrate,
+            Work::Areas,
         ]
         .into_iter()
         .find(|w| w.title() == title)
@@ -209,6 +234,8 @@ pub struct ImagesGuide {
     pub endings: Option<Signal<String>>,
     /// Phase 2: cells and markers.
     pub cells: cells::CellsGuide,
+    /// Phase 3: areas and vessels.
+    pub areas: areas::AreasGuide,
 }
 
 impl ImagesGuide {

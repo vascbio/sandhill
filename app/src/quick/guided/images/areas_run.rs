@@ -1,0 +1,732 @@
+//! Phase 3's calls from the workbench (`docs/protocol.md`, Areas and
+//! vessels): Channels' area choices saved after the cell markers, Image
+//! quality's corrections and regions, Positive areas' lines and its
+//! measure, the saved tables read for the results, and QuPath's files in
+//! and out. Every save carries the latest revision; every job is followed
+//! like phase 1's, and the record is read again when it ends.
+
+use sandhill_proto::{
+    Call, CellMarkerUse, CellThreshold, CellThresholdMethod, FileText, GuidedAnalysis,
+    GuidedImaging, GuidedStepId, ImageAreaMarker, ImageCalibration, ImageChannelUse, ImageRegion,
+};
+
+use super::Work;
+use super::area_facts::{self, AreaPlan, AreaTables};
+use super::areas::{AreaChoice, AreaPick, AreasGuide, QuPathIn, QuPathOut, guesses};
+use super::cells::LineDraft;
+use crate::workbench::Workbench;
+
+impl Workbench {
+    pub(super) fn areas_update(&self, f: impl FnOnce(&mut AreasGuide)) {
+        self.guide.images.update(|g| f(&mut g.areas));
+    }
+
+    fn areas_with<T>(&self, f: impl FnOnce(&AreasGuide) -> T) -> T {
+        self.guide.images.with_untracked(|g| f(&g.areas))
+    }
+
+    /// The project, the latest revision and "allowed on this node".
+    fn areas_target(&self) -> Option<(String, u64, bool)> {
+        let project = self.project_path()?;
+        self.guide.images.with_untracked(|g| {
+            Some((
+                project,
+                g.imaging.as_ref().map(|i| i.revision)?,
+                g.allow_node,
+            ))
+        })
+    }
+
+    /// A record read now: Measure's area ticks (kept while Channels' save
+    /// is on its way), the lines set by eye, the corrections' controls and
+    /// the saved tables.
+    pub(super) fn images_areas_take(&self, analysis: &GuidedAnalysis, changed: bool) {
+        let Some(imaging) = analysis.imaging.as_deref() else {
+            return;
+        };
+        let rows = imaging.channel_map.len();
+        let saved = area_facts::area_markers(analysis);
+        let pending = self
+            .guide
+            .images
+            .with_untracked(|g| g.cells.measure_pending);
+        let facts = area_facts::areas(analysis);
+        let calibration = area_facts::calibration(analysis);
+        self.areas_update(|a| {
+            if !pending && (changed || a.picks.is_none()) {
+                a.picks = Some(picks_of(saved.as_deref(), rows));
+            }
+            if a.drafts.is_empty() && a.lines.is_none() {
+                for line in &facts.thresholds {
+                    if line.method == CellThresholdMethod::Manual {
+                        a.drafts.insert(
+                            line.channel,
+                            LineDraft {
+                                value: line.value,
+                                method: line.method,
+                            },
+                        );
+                    }
+                }
+                if let Some(s) = &facts.settings {
+                    a.settings = s.clone();
+                }
+            }
+            if (changed || a.stains.is_empty())
+                && let Some(c) = &calibration
+            {
+                a.stains = c.settings.single_stains.clone();
+            }
+            if changed {
+                a.card = None;
+                a.undo_ask = None;
+            }
+        });
+        // The lines read again after a change, once the page has read them.
+        let read = self.areas_with(|a| a.lines.is_some());
+        if changed && read {
+            self.images_area_lines();
+        }
+        let revision = imaging.revision;
+        let have = self.areas_with(|a| a.tables.as_ref().map(|(r, _)| *r));
+        match (&facts.areas_table, &facts.vessels_table) {
+            (Some(areas), Some(vessels)) if have != Some(revision) => {
+                self.images_area_tables(revision, areas.clone(), vessels.clone());
+            }
+            (None, _) => self.areas_update(|a| a.tables = None),
+            _ => {}
+        }
+    }
+
+    /// Channels' Continue, part two: the cell markers, then the area
+    /// choices with the revision the first save gave (questions 501 and
+    /// 532: a guess counts as chosen once continued).
+    pub(super) fn images_send_measures(
+        &self,
+        cells: Vec<CellMarkerUse>,
+        areas: Vec<ImageAreaMarker>,
+        then: Option<GuidedStepId>,
+    ) {
+        let (Some(daemon), Some((project, revision, _))) = (self.daemon(), self.areas_target())
+        else {
+            return;
+        };
+        if self.guide.images.with_untracked(|g| g.sending) {
+            return;
+        }
+        self.images_update(|g| {
+            g.sending = true;
+            g.error = None;
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let first = daemon
+                .call::<GuidedImaging>(Call::SetImageCellMarkers {
+                    project: project.clone(),
+                    revision,
+                    markers: cells,
+                })
+                .await;
+            let saved = match first {
+                Ok(imaging) => daemon
+                    .call::<serde_json::Value>(Call::SetImageAreaMarkers {
+                        project: project.clone(),
+                        revision: imaging.revision,
+                        markers: areas,
+                    })
+                    .await
+                    .map(|_| ()),
+                Err(err) => Err(err),
+            };
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.images_update(|g| g.sending = false);
+            match saved {
+                Ok(()) => {
+                    if let Some(next) = then {
+                        wb.update_quick(|q| q.step_open = Some(next));
+                    }
+                }
+                Err(err) => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
+            }
+            wb.images_reload();
+        });
+    }
+
+    /// A row's areas and vessels chosen in Measure (question 532).
+    pub fn images_area_pick(&self, row: usize, choice: AreaChoice) {
+        self.areas_update(|a| {
+            if let Some(picks) = a.picks.as_mut()
+                && let Some(p) = picks.get_mut(row)
+            {
+                *p = AreaPick::Chosen(choice);
+            }
+        });
+    }
+
+    // ---- Positive areas ---------------------------------------------------------
+
+    /// The lines: from the control first, then Otsu on the tissue, or by
+    /// eye (question 537).
+    pub fn images_area_lines(&self) {
+        let (Some(daemon), Some((project, revision, _))) = (self.daemon(), self.areas_target())
+        else {
+            return;
+        };
+        let (hidden, settings, thresholds) =
+            self.areas_with(|a| (a.groups_hidden, a.settings.clone(), drafts_of(a)));
+        self.areas_update(|a| a.loading = true);
+        let plan = daemon.call::<AreaPlan>(Call::PlanImageAreas {
+            project: project.clone(),
+            revision,
+            groups_hidden: Some(hidden),
+            settings,
+            thresholds,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let plan = plan.await.map_err(|err| format!("{err:#}"));
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.areas_update(|a| {
+                a.loading = false;
+                a.lines = Some(plan.map(|p| p.suggestions));
+                if let Some(Ok(lines)) = &a.lines {
+                    a.shown = a.shown.min(lines.len().saturating_sub(1));
+                }
+            });
+        });
+    }
+
+    /// A line set by eye (dragged or typed), or given back to its source.
+    pub fn images_area_set(&self, channel: u32, value: Option<f64>) {
+        self.areas_update(|a| match value {
+            Some(value) => {
+                a.drafts.insert(
+                    channel,
+                    LineDraft {
+                        value,
+                        method: CellThresholdMethod::Manual,
+                    },
+                );
+            }
+            None => {
+                a.drafts.remove(&channel);
+            }
+        });
+        self.images_area_lines();
+    }
+
+    /// Next Marker and the marker pills.
+    pub fn images_area_show(&self, ix: usize) {
+        self.areas_update(|a| a.shown = ix);
+    }
+
+    /// Change…: the lines' page again (its lines read when missing), or
+    /// back to the results.
+    pub fn images_area_edit(&self, on: bool) {
+        self.areas_update(|a| a.editing = on);
+        if on && self.areas_with(|a| a.lines.is_none()) {
+            self.images_area_lines();
+        }
+    }
+
+    /// The edge to draw for `spec` on `field`: the marker's saved positive
+    /// area, once measured with that line (question 538). The daemon has
+    /// no edge for a line not yet measured, so then none.
+    pub fn images_area_draw(
+        &self,
+        field: &str,
+        spec: &crate::images::areas::AreaSpec,
+    ) -> Option<crate::images::areas::AreaDraw> {
+        use crate::images::areas::{AreaDraw, AreaLayer, rgb};
+        let project = self.project_path()?;
+        let analysis = self.guided_analysis()?;
+        let imaging = analysis.imaging.as_deref()?;
+        let saved = area_facts::areas(&analysis);
+        let measured = matches!(
+            crate::quick::guided::step(&analysis, GuidedStepId::PositiveAreas).map(|s| s.status),
+            Some(sandhill_proto::GuidedStatus::Done | sandhill_proto::GuidedStatus::Warning)
+        ) && saved.measured();
+        let line = saved
+            .thresholds
+            .iter()
+            .find(|t| t.channel == spec.channel)?;
+        if !measured || spec.line.is_some_and(|l| (l - line.value).abs() > 1e-9) {
+            return None;
+        }
+        let colour = colour_hex(imaging, spec.channel);
+        Some(AreaDraw {
+            project,
+            field: field.to_string(),
+            revision: imaging.revision,
+            layers: vec![AreaLayer {
+                layer: sandhill_proto::ImageAreaLayer::Positive,
+                channel: Some(spec.channel),
+                colour: rgb(&colour),
+                fill: false,
+                dashed: false,
+            }],
+            picked: None,
+        })
+    }
+
+    /// Group names shown or hidden on the lines' page.
+    pub fn images_area_hidden(&self, hidden: bool) {
+        self.areas_update(|a| a.groups_hidden = hidden);
+        self.images_area_lines();
+    }
+
+    /// Save the Lines: every field measured with them, as a job.
+    pub fn images_area_measure(&self) {
+        let Some((project, revision, allow)) = self.areas_target() else {
+            return;
+        };
+        let Some((hidden, settings, thresholds)) = self.areas_with(|a| {
+            let lines = a.lines.as_ref()?.as_ref().ok()?;
+            let thresholds = lines
+                .iter()
+                .filter_map(|line| {
+                    let (value, method) = a.method_of(line)?;
+                    Some(CellThreshold {
+                        channel: line.channel,
+                        value,
+                        method,
+                    })
+                })
+                .collect::<Vec<_>>();
+            (thresholds.len() == lines.len())
+                .then(|| (a.groups_hidden, a.settings.clone(), thresholds))
+        }) else {
+            self.images_update(|g| {
+                g.error = Some("Set a line for every marker first.".into());
+            });
+            return;
+        };
+        self.areas_update(|a| a.editing = false);
+        self.images_start(
+            Work::Areas,
+            Call::MeasureImageAreas {
+                project,
+                revision,
+                groups_hidden: Some(hidden),
+                settings,
+                thresholds,
+                allow_scheduler_node: allow,
+            },
+        );
+    }
+
+    /// The saved tables, read for the results.
+    fn images_area_tables(&self, revision: u64, areas: String, vessels: String) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let path = |rel: &str| format!("{}/{}", project.trim_end_matches('/'), rel);
+        let read_areas = daemon.call::<FileText>(Call::ReadFile { path: path(&areas) });
+        let read_vessels = daemon.call::<FileText>(Call::ReadFile {
+            path: path(&vessels),
+        });
+        self.areas_update(|a| a.tables = Some((revision, Err(String::new()))));
+        let wb = self.clone();
+        self.task(async move {
+            let tables = match (read_areas.await, read_vessels.await) {
+                (Ok(a), Ok(v)) => Ok(AreaTables::read(&a.text, &v.text)),
+                (Err(err), _) | (_, Err(err)) => Err(format!("{err:#}")),
+            };
+            wb.areas_update(|a| a.tables = Some((revision, tables)));
+        });
+    }
+
+    // ---- Image quality: corrections and regions -----------------------------------
+
+    /// Correct All Fields the Same Way and Correct Bleed-Through
+    /// (questions 534 to 536), and Undo the Correction: the calibration
+    /// asked again with the switch off.
+    pub fn images_calibrate(&self, settings: ImageCalibration) {
+        let Some((project, revision, allow)) = self.areas_target() else {
+            return;
+        };
+        self.areas_update(|a| {
+            a.card = None;
+            a.undo_ask = None;
+        });
+        self.images_start(
+            Work::Calibrate,
+            Call::CalibrateImages {
+                project,
+                revision,
+                settings,
+                allow_scheduler_node: allow,
+            },
+        );
+    }
+
+    /// The regions named so far, saved (question 540).
+    pub fn images_save_regions(&self, regions: Vec<ImageRegion>) {
+        self.images_save(
+            move |project, revision| Call::SaveImageRegions {
+                project,
+                revision,
+                regions,
+            },
+            None,
+        );
+    }
+
+    // ---- QuPath --------------------------------------------------------------------
+
+    /// Bring from QuPath…: GeoJSON files picked, each matched to a field
+    /// by its name.
+    pub fn images_qupath_pick(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let wb = self.clone();
+        let take = move |wb: &Workbench, paths: Vec<String>| {
+            let fields: Vec<(String, String)> = wb.guide.images.with_untracked(|g| {
+                g.imaging
+                    .as_ref()
+                    .map(|i| {
+                        i.fields
+                            .iter()
+                            .map(|f| (f.id.clone(), f.name.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            });
+            let (geo, tables): (Vec<_>, Vec<_>) = paths
+                .into_iter()
+                .partition(|p| !(p.ends_with(".tsv") || p.ends_with(".csv")));
+            let files = geo
+                .into_iter()
+                .map(|p| {
+                    let field = match_field(&p, &fields);
+                    (p, field)
+                })
+                .collect();
+            wb.areas_update(|a| {
+                a.qupath_in = Some(QuPathIn {
+                    files,
+                    table: tables.into_iter().next(),
+                    exclude: false,
+                    done: Vec::new(),
+                    error: None,
+                    busy: false,
+                });
+            });
+        };
+        if self.host == sandhill_link::LOCAL {
+            let picked = crate::checks::pick_paths(
+                nsh_core::file_dialog::OpenDialog::files()
+                    .multiple(true)
+                    .button_label("Choose"),
+            );
+            self.task(async move {
+                if let Ok(Some(paths)) = picked.await {
+                    let paths = paths
+                        .into_iter()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    take(&wb, paths);
+                }
+            });
+            return;
+        }
+        let start = self.project_path();
+        let dialog = crate::welcome::folder_dialog::FolderDialog::new(
+            daemon,
+            "Bring from QuPath".into(),
+            "Choose".into(),
+            start,
+            Vec::new(),
+            std::rc::Rc::new(move |picked: Option<String>| {
+                wb.guide.chooser.set(None);
+                if let Some(path) = picked {
+                    take(&wb, vec![path]);
+                }
+            }),
+        )
+        .files(
+            |name| {
+                let n = name.to_ascii_lowercase();
+                n.ends_with(".geojson") || n.ends_with(".json") || n.ends_with(".tsv")
+            },
+            false,
+        );
+        self.guide.chooser.set(Some(dialog));
+    }
+
+    /// Bring In: each matched file read into its field, one after another.
+    pub fn images_qupath_import(&self) {
+        let (Some(daemon), Some((project, _, _))) = (self.daemon(), self.areas_target()) else {
+            return;
+        };
+        let Some((files, table, exclude)) = self.areas_with(|a| {
+            let q = a.qupath_in.as_ref()?;
+            Some((q.files.clone(), q.table.clone(), q.exclude))
+        }) else {
+            return;
+        };
+        self.areas_update(|a| {
+            if let Some(q) = a.qupath_in.as_mut() {
+                q.busy = true;
+                q.error = None;
+            }
+        });
+        let wb = self.clone();
+        self.task(async move {
+            for (path, field) in files {
+                let Some(field) = field else { continue };
+                let Some(revision) = wb.images_revision() else {
+                    break;
+                };
+                let done = daemon
+                    .call::<serde_json::Value>(Call::ImportImageQuPath {
+                        project: project.clone(),
+                        revision,
+                        field: field.clone(),
+                        geojson: path,
+                        measurements: table.clone(),
+                        exclude,
+                    })
+                    .await;
+                match done {
+                    Ok(answer) => {
+                        // The record's new revision, for the next file.
+                        if let Some(r) = answer.get("revision").and_then(|r| r.as_u64()) {
+                            wb.images_update(|g| {
+                                if let Some(i) = g.imaging.as_mut() {
+                                    i.revision = r;
+                                }
+                            });
+                        }
+                        wb.areas_update(|a| {
+                            if let Some(q) = a.qupath_in.as_mut() {
+                                q.done.push(field);
+                            }
+                        });
+                    }
+                    Err(err) => {
+                        wb.areas_update(|a| {
+                            if let Some(q) = a.qupath_in.as_mut() {
+                                q.error = Some(format!("{err:#}"));
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+            wb.areas_update(|a| {
+                if let Some(q) = a.qupath_in.as_mut() {
+                    q.busy = false;
+                }
+            });
+            wb.images_reload();
+        });
+    }
+
+    /// Save for QuPath: each field's cells and regions written as GeoJSON
+    /// with a measurement table, into `results/qupath/`.
+    pub fn images_qupath_export(&self, fields: Vec<String>) {
+        let (Some(daemon), Some((project, revision, _))) = (self.daemon(), self.areas_target())
+        else {
+            return;
+        };
+        self.areas_update(|a| {
+            let out = a.qupath_out.get_or_insert_with(QuPathOut::default);
+            out.busy = true;
+            out.error = None;
+            out.written.clear();
+        });
+        let wb = self.clone();
+        self.task(async move {
+            for field in fields {
+                let done = daemon
+                    .call::<serde_json::Value>(Call::ExportImageQuPath {
+                        project: project.clone(),
+                        revision,
+                        field: field.clone(),
+                    })
+                    .await;
+                match done {
+                    Ok(answer) => wb.areas_update(|a| {
+                        if let Some(out) = a.qupath_out.as_mut() {
+                            out.written.push(field);
+                            out.folder = answer
+                                .get("geojson")
+                                .and_then(|g| g.as_str())
+                                .and_then(|g| g.rsplit_once('/'))
+                                .map(|(dir, _)| dir.to_string());
+                        }
+                    }),
+                    Err(err) => {
+                        wb.areas_update(|a| {
+                            if let Some(out) = a.qupath_out.as_mut() {
+                                out.error = Some(format!("{err:#}"));
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+            wb.areas_update(|a| {
+                if let Some(out) = a.qupath_out.as_mut() {
+                    out.busy = false;
+                }
+            });
+        });
+    }
+}
+
+/// A channel's colour as "#rrggbb": chosen in Channels, else from its
+/// wavelength.
+pub fn colour_hex(imaging: &sandhill_proto::GuidedImaging, channel: u32) -> String {
+    let ix = channel as usize;
+    let chosen = imaging.channel_map.get(ix).and_then(|m| m.colour.clone());
+    let ch = imaging.fields.first().and_then(|f| f.channels.get(ix));
+    super::view::channel_colour(ch, chosen.as_deref(), ix)
+}
+
+/// Each Channels row's pick: Guess before any saved choice, then what
+/// was saved (a row not listed measures nothing as an area).
+pub fn picks_of(saved: Option<&[ImageAreaMarker]>, rows: usize) -> Vec<AreaPick> {
+    (0..rows)
+        .map(|i| match saved {
+            None => AreaPick::Guess,
+            Some(list) => AreaPick::Chosen(list.iter().find(|m| m.channel as usize == i).map_or(
+                AreaChoice::default(),
+                |m| AreaChoice {
+                    area: true,
+                    vessels: m.vessels,
+                    coverage: m.coverage,
+                },
+            )),
+        })
+        .collect()
+}
+
+/// Every row's areas and vessels, its guess resolved from the names
+/// (question 533).
+pub fn resolved(rows: &[super::ChannelRow], picks: &[AreaPick]) -> Vec<AreaChoice> {
+    let markers: Vec<(usize, String)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.use_as == ImageChannelUse::Marker)
+        .map(|(i, r)| (i, r.marker.get_untracked()))
+        .collect();
+    let guessed = guesses(&markers);
+    rows.iter()
+        .enumerate()
+        .map(|(i, r)| {
+            if r.use_as != ImageChannelUse::Marker {
+                return AreaChoice::default();
+            }
+            match picks.get(i).copied().unwrap_or(AreaPick::Guess) {
+                AreaPick::Guess => guessed.get(&i).copied().unwrap_or_default(),
+                AreaPick::Chosen(c) => c,
+            }
+        })
+        .collect()
+}
+
+/// The area markers to save: every row measured as an area, its vessels
+/// and their coverage marker (the daemon adds the coverage marker's own
+/// area).
+pub fn area_markers_chosen(rows: &[super::ChannelRow], picks: &[AreaPick]) -> Vec<ImageAreaMarker> {
+    resolved(rows, picks)
+        .into_iter()
+        .enumerate()
+        .filter(|(_, c)| c.any())
+        .map(|(i, c)| ImageAreaMarker {
+            channel: i as u32,
+            vessels: c.vessels,
+            coverage: c.coverage.filter(|_| c.vessels),
+        })
+        .collect()
+}
+
+/// The lines set by hand so far, for `plan_image_areas`.
+fn drafts_of(a: &AreasGuide) -> Vec<CellThreshold> {
+    a.drafts
+        .iter()
+        .map(|(channel, d)| CellThreshold {
+            channel: *channel,
+            value: d.value,
+            method: d.method,
+        })
+        .collect()
+}
+
+/// The field a QuPath file's name matches: its name without the
+/// extension, or one that starts with the field's name.
+pub fn match_field(path: &str, fields: &[(String, String)]) -> Option<String> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let stem = name
+        .trim_end_matches(".geojson")
+        .trim_end_matches(".json")
+        .to_ascii_lowercase();
+    let plain = |s: &str| {
+        s.rsplit('/')
+            .next()
+            .unwrap_or(s)
+            .split('.')
+            .next()
+            .unwrap_or(s)
+            .to_ascii_lowercase()
+    };
+    fields
+        .iter()
+        .find(|(_, n)| plain(n) == stem)
+        .or_else(|| {
+            fields
+                .iter()
+                .filter(|(_, n)| !plain(n).is_empty() && stem.starts_with(&plain(n)))
+                .max_by_key(|(_, n)| plain(n).len())
+        })
+        .map(|(id, _)| id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qupath_files_match_their_fields_by_name() {
+        let fields = vec![
+            ("f1".to_string(), "A_1.ome.tiff".to_string()),
+            ("f2".to_string(), "A_10.ome.tiff".to_string()),
+        ];
+        assert_eq!(
+            match_field("/x/A_1.geojson", &fields).as_deref(),
+            Some("f1")
+        );
+        assert_eq!(
+            match_field("/x/A_10 - cells.geojson", &fields).as_deref(),
+            Some("f2")
+        );
+        assert_eq!(match_field("/x/B.geojson", &fields), None);
+    }
+
+    #[test]
+    fn saved_area_markers_read_back_as_choices() {
+        let saved = vec![ImageAreaMarker {
+            channel: 1,
+            vessels: true,
+            coverage: Some(2),
+        }];
+        let picks = picks_of(Some(&saved), 3);
+        assert_eq!(picks[0], AreaPick::Chosen(AreaChoice::default()));
+        assert_eq!(
+            picks[1],
+            AreaPick::Chosen(AreaChoice {
+                area: true,
+                vessels: true,
+                coverage: Some(2)
+            })
+        );
+        assert_eq!(picks_of(None, 2), vec![AreaPick::Guess, AreaPick::Guess]);
+    }
+}
