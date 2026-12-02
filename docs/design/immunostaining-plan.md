@@ -1105,6 +1105,7 @@ and the numbers go to Juanjose.
   marked unknown.
 
 **Phase 2**
+- Juanjose passed the phase 2 hand check on 2026-12-02 (question 527).
 - First, the finder's training data is checked for BBBC039 and Kromp's set
   (section 11); a set found there doesn't count for the gate.
 - Nuclei, on BBBC039's test fields: InstanSeg finds at least 90% of the
