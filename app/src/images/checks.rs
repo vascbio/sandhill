@@ -13,6 +13,11 @@
 //!   `image hand`: the hand on or off;
 //! - `image pointer X Y`: as if the pointer rested at that full-resolution
 //!   pixel;
+//! - `image cells on|off`, `image by found|first|second|both`: the Cells
+//!   section's switch and Outlines by; `image tool
+//!   look|remove|merge|split|draw|exclude`: the bar's fixing tools; `image
+//!   click X Y`: a click at that full-resolution pixel, by the tool;
+//!   `image finish`: Return (Merge's two cells, Draw's outline closed);
 //! - `image series N`: a file's series N (from 1);
 //! - `image make`, `image cancel`: the missing state's Make
 //!   sandhill-imaging… and the review's Cancel; `image made`: as if the
@@ -128,6 +133,47 @@ pub fn run(wb: &Workbench, args: &str) -> Result<String> {
             let y: u32 = number(words.next(), "y")?;
             doc.pointer.set(Some((x, y)));
         }
+        "cells" => {
+            let doc = doc(wb)?;
+            let on = match words.next() {
+                Some("on") => true,
+                Some("off") => false,
+                _ => bail!("image cells on|off"),
+            };
+            doc.cells.on.set(on);
+        }
+        "by" => {
+            use super::cells::By;
+            let doc = doc(wb)?;
+            doc.cells.by.set(match words.next() {
+                Some("first") => By::First,
+                Some("second") => By::Second,
+                Some("both") => By::Both,
+                _ => By::Found,
+            });
+        }
+        "tool" => {
+            use super::cells::Tool;
+            let doc = doc(wb)?;
+            let tool = match words.next() {
+                Some("remove") => Tool::Remove,
+                Some("merge") => Tool::Merge,
+                Some("split") => Tool::Split,
+                Some("draw") => Tool::Draw,
+                Some("exclude") => Tool::Exclude,
+                _ => Tool::Look,
+            };
+            doc.cells.reset();
+            doc.cells.tool.set(tool);
+        }
+        "click" => {
+            let doc = doc(wb)?;
+            let x: u32 = number(words.next(), "x")?;
+            let y: u32 = number(words.next(), "y")?;
+            doc.pointer.set(Some((x, y)));
+            super::cells::press(wb, &doc);
+        }
+        "finish" => super::cells::finish(wb, &doc(wb)?),
         "series" => {
             let doc = doc(wb)?;
             let n: usize = number(words.next(), "the series")?;

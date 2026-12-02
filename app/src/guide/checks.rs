@@ -761,7 +761,28 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 ///   on|off` (Leave Out Objects Bright in Every Channel), `images-same
 ///   on|off` (I used the same settings for every field);
 /// - `images-open FIELD`: a field in the image view; `images-state`: logs
-///   the step, the jobs and the record's revision.
+///   the step, the jobs and the record's revision;
+/// - phase 2's steps: Channels' `images-measure N whole|nucleus|none`;
+///   Find the cells' `images-cell-plan FINDER` (the finder's review,
+///   FINDER `instanseg|classical|cellpose`), `images-cell-make FINDER
+///   find|trial|nothing` (the review's verb: installs, so only in a test
+///   home), `images-find`, `images-trial` (Try on a Few Fields),
+///   `images-try-other`, `images-use-finder FINDER`,
+///   `images-show-classical on|off`, `images-find-change on|off`
+///   (Change…), `images-find-finder FINDER`, `images-find-apply`,
+///   `images-find-on cpu|chip` (a graphics-chip failure's buttons),
+///   `images-find-again-ask on|off`; Check the cells'
+///   `images-check-detail bleed|fixes|none`, `images-fix-remove FIELD
+///   CELL`, `images-undo-fix`, `images-new-patches`, `images-hand on|off`
+///   (Count a Few by Hand), `images-hand-mark X Y`, `images-hand-next`,
+///   `images-confirm-cells` (Continue); Positive cells' `images-lines`,
+///   `images-line CHANNEL VALUE` (typed), `images-show-line N`,
+///   `images-names-hidden on|off`, `images-save-lines`,
+///   `images-edit-lines on|off` (Change…), `images-double
+///   first|second|all`; Compare groups' `images-compare-plan`,
+///   `images-tick MEASURE on|off`, `images-anyway-ask MEASURE` (Test
+///   Anyway…), `images-anyway MEASURE`, `images-compare`; and the
+///   Report's `images-report`.
 fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
     use crate::quick::guided::images::{Detail, words};
     use sandhill_proto::{
@@ -783,6 +804,12 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         } else {
             index(s).map(Some)
         }
+    };
+    let finder = |s: &str| match s {
+        "instanseg" => Ok(sandhill_proto::CellFinder::InstanSeg),
+        "classical" => Ok(sandhill_proto::CellFinder::Classical),
+        "cellpose" => Ok(sandhill_proto::CellFinder::Cellpose),
+        _ => Err(format!("instanseg, classical or cellpose, not {s:?}")),
     };
     let g = wb.guide.images;
     match cmd {
@@ -1005,6 +1032,101 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
             wb.images_save_quality(same, exclude.unwrap_or(false));
         }
         "images-open" => wb.images_open_field(arg.to_string()),
+        // ---- Phase 2: cells and markers ----
+        "images-measure" => {
+            use sandhill_proto::CellCompartment;
+            let choice = match rest {
+                "nucleus" => Some(CellCompartment::Nucleus),
+                "none" => None,
+                _ => Some(CellCompartment::WholeCell),
+            };
+            wb.images_measure(index(first)?, choice);
+        }
+        "images-cell-plan" => wb.images_cell_plan(finder(arg)?),
+        "images-cell-make" => {
+            use crate::quick::guided::images::cells::AfterTools;
+            let after = match rest {
+                "trial" => AfterTools::Trial,
+                "nothing" => AfterTools::Nothing,
+                _ => AfterTools::Find,
+            };
+            wb.images_cell_make(finder(first)?, after);
+        }
+        "images-find" => wb.images_find(false),
+        "images-trial" => wb.images_find(true),
+        "images-try-other" => wb.images_try_other_fields(),
+        "images-use-finder" => wb.images_use_finder(finder(arg)?),
+        "images-show-classical" => wb.images_show_classical(on(arg)?),
+        "images-find-change" => wb.images_change_find(on(arg)?),
+        "images-find-finder" => wb.images_change_finder(finder(arg)?),
+        "images-find-apply" => wb.images_apply_find()?,
+        "images-find-on" => wb.images_find_on(match arg {
+            "cpu" => sandhill_proto::CellDevice::Cpu,
+            _ => sandhill_proto::CellDevice::Default,
+        }),
+        "images-find-again-ask" => wb.images_find_again_ask(on(arg)?),
+        "images-check-detail" => {
+            use crate::quick::guided::images::cells::CheckDetail;
+            wb.images_check_detail(match arg {
+                "bleed" => Some(CheckDetail::Bleed),
+                "fixes" => Some(CheckDetail::Fixes),
+                _ => None,
+            });
+        }
+        "images-fix-remove" => {
+            let cell = rest
+                .parse::<u32>()
+                .map_err(|_| format!("{rest:?} isn't a cell"))?;
+            wb.images_edit_cells(
+                first.to_string(),
+                vec![sandhill_proto::CellCorrection::Remove { cell }],
+            );
+        }
+        "images-undo-fix" => wb.images_undo_fix(),
+        "images-new-patches" => wb.images_new_patches(),
+        "images-hand" => wb.images_hand_count(on(arg)?),
+        "images-hand-mark" => {
+            let x = first.parse::<f64>().map_err(|_| "images-hand-mark X Y")?;
+            let y = rest.parse::<f64>().map_err(|_| "images-hand-mark X Y")?;
+            wb.images_hand_mark(x, y, 6.0);
+        }
+        "images-hand-next" => wb.images_hand_next(),
+        "images-confirm-cells" => wb.images_confirm_cells(),
+        "images-lines" => wb.images_lines(),
+        "images-line" => {
+            use crate::quick::guided::images::cells::LineDraft;
+            let channel = first
+                .parse::<u32>()
+                .map_err(|_| format!("{first:?} isn't a channel"))?;
+            let value = rest
+                .parse::<f64>()
+                .map_err(|_| format!("{rest:?} isn't a value"))?;
+            wb.images_set_line(
+                channel,
+                Some(LineDraft {
+                    value,
+                    method: sandhill_proto::CellThresholdMethod::Manual,
+                }),
+            );
+        }
+        "images-show-line" => wb.images_show_line(index(arg)?),
+        "images-names-hidden" => wb.images_groups_hidden(on(arg)?),
+        "images-save-lines" => wb.images_save_lines()?,
+        "images-edit-lines" => wb.images_edit_lines(on(arg)?),
+        "images-double" => {
+            use sandhill_proto::DoublePositiveDenominator as D;
+            wb.images_double_denominator(match arg {
+                "second" => D::Second,
+                "all" => D::All,
+                _ => D::First,
+            });
+        }
+        "images-compare-plan" => wb.images_compare_plan(),
+        "images-tick" => wb.images_tick_measure(first.to_string(), on(rest)?, false),
+        "images-anyway-ask" => g.update(|g| g.cells.anyway_asked = Some(arg.to_string())),
+        "images-anyway" => wb.images_tick_measure(arg.to_string(), true, true),
+        "images-compare" => wb.images_compare(),
+        "images-report" => wb.images_report(),
         "images-state" => {
             let state = g.with_untracked(|g| {
                 format!(
