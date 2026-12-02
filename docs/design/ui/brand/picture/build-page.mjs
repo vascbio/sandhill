@@ -256,7 +256,7 @@ ${colourCSS}</style>
   <gx-wide><div class="gx-options" style="--gx-option-min:380px">
     <section data-question="Q559" data-choice="Flat">
       <h3>A. Flat</h3>
-      <p class="how">Smooth, even shapes, one tone for each part.</p>
+      <p class="how">Smooth, even shapes, one tone for each part, with the thin ink outline both looks share (around the white parts on the white tile, around the dark ones on navy).</p>
       <div class="trio">${tile("picture", "light", { px: 112, style: "flat" })}${tile("picture", "dark", { px: 112, style: "flat" })}${closeUp("picture", "light", "flat")}</div>
     </section>
     <section data-question="Q559" data-choice="Brush-and-ink">
@@ -267,7 +267,7 @@ ${colourCSS}</style>
     </section>
   </div></gx-wide>
   <gx-question tag="Q559" title="The crane’s look: flat, or brush-and-ink?">
-    <p>Recommended: brush-and-ink. Up close it has your picture’s ink-painting feel, and its paler rims keep the dark plumes visible on the navy tile. It is drawn from plain shapes with no blur, so the Dock shows it as sharp as the flat one; at 128 px the two look almost the same. With the navy, teal and red colourings there is little difference, since they have no paler inks. The small mark (64 px and under) is flat either way.</p>
+    <p>Recommended: brush-and-ink. Up close it has your picture’s ink-painting feel, which flat lacks: feathers that start blunt and lift to a point, uneven widths, a darker stroke along each long feather, two inks in the plumes and soft pale rims. Both are plain shapes with no blur, so the Dock shows the brush look as sharp as the flat one; at 128 px the two look almost the same. With the navy, teal and red colourings there is little difference, since they have no paler inks. The small mark (64 px and under) is flat either way.</p>
     <gx-choice value="Flat">Flat</gx-choice>
     <gx-choice value="Brush-and-ink" recommended>Brush-and-ink</gx-choice>
   </gx-question>
@@ -332,7 +332,7 @@ ${colourCSS}</style>
   </gx-tabs></gx-wide>
 
   <h2>5. The Start page’s tile</h2>
-  <p class="how">The Dock follows the theme on macOS 26, but the Start page, the Quit card and the Settings sidebar always show the navy tile (<code>app/assets/brand/icon.png</code>). Switch this page to Light to see the difference. Shown with your picture’s colours. This was asked with the first redraw and left open.</p>
+  <p class="how">The Dock follows the theme on macOS 26, but the Start page, the Quit card and the Settings sidebar always show the navy tile (<code>app/assets/brand/icon.png</code>). Switch this page to Light to see the difference. Shown with your picture’s colours. It was asked with the first redraw; it is asked again because the new crane bears on it.</p>
   <gx-wide><div class="gx-options" style="--gx-option-min:440px">
     <section data-question="Q562" data-choice="The navy tile in both themes">
       <span class="gx-ribbon">Recommended</span>
