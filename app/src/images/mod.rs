@@ -18,6 +18,8 @@
 //! range, from raw values kept in the app, so a brightness change never
 //! asks the daemon again (questions 471 and 489).
 
+pub mod area_view;
+pub mod areas;
 pub mod bar;
 pub mod cells;
 pub mod checks;
@@ -26,6 +28,8 @@ pub mod geometry;
 pub mod mix;
 pub mod outlines;
 pub mod paint;
+pub mod pyramid;
+pub mod regions;
 pub mod review_hook;
 pub mod small;
 pub mod strip;
@@ -256,6 +260,9 @@ pub struct DocInner {
     pub on: Signal<Vec<bool>>,
     /// In an analysis: the same range for every field (question 489).
     pub same: Signal<bool>,
+    /// With many channels, those not used are listed too (Show Other
+    /// Channels…).
+    pub others: Signal<bool>,
     /// The slice shown (zero-based); none: the projection.
     pub slice: Signal<Option<u32>>,
     /// Points per source pixel; none fits the picture.
@@ -276,6 +283,12 @@ pub struct DocInner {
     pub filter: Signal<Filter>,
     /// Cells over the picture: shown, by what, the fixing tool.
     pub cells: cells::CellsUi,
+    /// Regions over the picture: shown, the tool, the shape and name.
+    pub regions: regions::RegionsUi,
+    /// Areas and vessels over the picture: shown, the layers, the vessel.
+    pub areas: area_view::AreasUi,
+    /// Display copies for a large file's channels in use.
+    pub pyramid: pyramid::PyramidUi,
     /// The view's root, for the keyboard.
     pub root: ElementRef,
     /// Counts the opens: an older one's answer is dropped.
@@ -295,6 +308,7 @@ impl Doc {
                 ranges: signal(Vec::new()),
                 on: signal(Vec::new()),
                 same: signal(true),
+                others: signal(false),
                 slice: signal(None),
                 zoom: signal(None),
                 centre: signal(None),
@@ -306,6 +320,9 @@ impl Doc {
                 strip: signal_with(None, SignalEquals::Never),
                 filter: signal(Filter::All),
                 cells: cells::CellsUi::new(),
+                regions: regions::RegionsUi::new(),
+                areas: area_view::AreasUi::new(),
+                pyramid: pyramid::PyramidUi::new(),
                 root: element_ref(),
                 load: Cell::new(0),
             }))
@@ -330,14 +347,51 @@ impl Doc {
         Opened::layer(self.slice.get())
     }
 
-    /// Takes the analysis record: the strip follows it.
-    fn set_record(&self, imaging: Option<GuidedImaging>) {
-        let strip = imaging.as_ref().map(|i| Rc::new(Strip::from_imaging(i)));
+    /// Takes the analysis record: the strip follows it, without the
+    /// warnings a correction has dealt with ([`corrected_checks`]).
+    fn set_record(&self, imaging: Option<GuidedImaging>, done: &[&str]) {
+        let strip = imaging.as_ref().map(|i| Rc::new(Strip::corrected(i, done)));
+        let on = self.opened.get_untracked().and_then(|opened| {
+            let before = self.record.with_untracked(|r| opened.uses(r.as_deref()));
+            follow_uses(
+                self.on.get_untracked(),
+                &before,
+                &opened.uses(imaging.as_ref()),
+            )
+        });
         batch(|| {
             self.record.set(imaging.map(Rc::new));
             self.strip.set(strip);
+            if let Some(on) = on {
+                self.on.set(on);
+            }
         });
     }
+}
+
+/// The ticks after Channels changed what the channels are for: one newly
+/// marked Not used goes off, and one taken back into use comes on; ticks
+/// set by hand stay otherwise. None when nothing changes.
+pub(crate) fn follow_uses(
+    mut on: Vec<bool>,
+    before: &[Option<ImageChannelUse>],
+    after: &[Option<ImageChannelUse>],
+) -> Option<Vec<bool>> {
+    if on.len() != before.len() || before.len() != after.len() || before == after {
+        return None;
+    }
+    let not_used = |u: &Option<ImageChannelUse>| *u == Some(ImageChannelUse::NotUsed);
+    let mut changed = false;
+    for (i, (b, a)) in before.iter().zip(after).enumerate() {
+        let to = match (not_used(b), not_used(a)) {
+            (false, true) => false,
+            (true, false) => true,
+            _ => continue,
+        };
+        changed |= on[i] != to;
+        on[i] = to;
+    }
+    changed.then_some(on)
 }
 
 /// A mixed tile's key: the source, layer and place.
@@ -409,6 +463,11 @@ pub struct Images {
     pub(crate) mixed: Rc<RefCell<HashMap<MixKey, (u64, ImageSrc)>>>,
     /// Cell outlines from Find the cells (phase 2).
     pub outlines: outlines::Outlines,
+    /// Areas and vessels from Positive areas (phase 3).
+    pub areas: areas::Areas,
+    /// Name a Region… in Image quality: the next field shown opens with
+    /// Name a Region picked.
+    pub region_next: Rc<Cell<bool>>,
 }
 
 impl Default for Images {
@@ -428,6 +487,8 @@ impl Images {
             opened: signal(0),
             mixed: Rc::default(),
             outlines: outlines::Outlines::new(),
+            areas: areas::Areas::new(),
+            region_next: Rc::new(Cell::new(false)),
         }
     }
 
@@ -469,6 +530,7 @@ impl Images {
         self.mixed.borrow_mut().clear();
         self.tiles.clear();
         self.outlines.clear();
+        self.areas.clear();
     }
 
     /// The shown document emptied from the editor (`close_notebook`): kept
@@ -729,8 +791,11 @@ pub fn open_field(wb: &Workbench, project: String, field: String) {
                 project: project.clone(),
             })
             .await;
-        let imaging = match read {
-            Ok(analysis) => analysis.imaging.map(|b| *b),
+        let (imaging, done) = match read {
+            Ok(analysis) => (
+                analysis.imaging.as_deref().cloned(),
+                corrected_checks(&analysis),
+            ),
             Err(err) => {
                 wb2.notice
                     .problem(format!("The field couldn’t be opened: {err:#}"));
@@ -771,7 +836,7 @@ pub fn open_field(wb: &Workbench, project: String, field: String) {
             // Its tab comes in front of the Guide, as a press on it does.
             wb2.guide.selected.set(false);
             doc.project.set(Some(project.clone()));
-            doc.set_record(Some(imaging));
+            doc.set_record(Some(imaging), &done);
             go_field(&wb2, &doc, &field);
             return;
         }
@@ -781,7 +846,7 @@ pub fn open_field(wb: &Workbench, project: String, field: String) {
             wb2.images.doc.set(Some(doc.clone()));
         });
         doc.project.set(Some(project.clone()));
-        doc.set_record(Some(imaging));
+        doc.set_record(Some(imaging), &done);
         start(
             &wb2,
             &doc,
@@ -826,7 +891,7 @@ fn start(wb: &Workbench, doc: &Doc, source: Option<ImageSource>) {
                             project: project.clone(),
                         })
                         .await
-                    && let Some(imaging) = analysis.imaging
+                    && let Some(imaging) = analysis.imaging.as_deref()
                     && let Some(field) = imaging
                         .fields
                         .iter()
@@ -837,7 +902,7 @@ fn start(wb: &Workbench, doc: &Doc, source: Option<ImageSource>) {
                         field: field.id.clone(),
                     });
                     doc2.project.set(Some(project));
-                    doc2.set_record(Some(*imaging));
+                    doc2.set_record(Some(imaging.clone()), &corrected_checks(&analysis));
                 }
                 if found.is_none() {
                     files::read_folder(&wb2, &rel);
@@ -979,6 +1044,19 @@ impl DocInner {
     }
 }
 
+/// Image quality's checks a correction has dealt with, so the strip flags
+/// none of their fields: uneven light once every field is flat-field
+/// corrected (Image quality counts them the same way).
+fn corrected_checks(analysis: &GuidedAnalysis) -> Vec<&'static str> {
+    let flat = crate::quick::guided::images::area_facts::calibration(analysis)
+        .is_some_and(|c| c.settings.flat_field);
+    if flat {
+        vec!["uneven_light"]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Reads the analysis record again for the strip.
 fn refresh_record(wb: &Workbench, doc: &Doc, project: String) {
     let Some(daemon) = wb.daemon() else {
@@ -989,9 +1067,9 @@ fn refresh_record(wb: &Workbench, doc: &Doc, project: String) {
         if let Ok(analysis) = daemon
             .call::<GuidedAnalysis>(Call::GuidedRead { project })
             .await
-            && let Some(imaging) = analysis.imaging
+            && let Some(imaging) = analysis.imaging.as_deref()
         {
-            doc.set_record(Some(*imaging));
+            doc.set_record(Some(imaging.clone()), &corrected_checks(&analysis));
         }
     });
 }

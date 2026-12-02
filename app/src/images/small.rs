@@ -6,6 +6,7 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{ImageLayer, ImageRange, ImageSource};
 
+use super::areas::{self as area_layers, AreaDraw};
 use super::geometry;
 use super::outlines::{self, OutlineSpec};
 use super::paint::{self, black};
@@ -54,7 +55,19 @@ pub fn small_view_outlined(
     crop: Option<[u32; 4]>,
     outlined: Option<OutlineSpec>,
 ) -> View {
-    small_view_with(wb, source, width, crop, outlined, None, true)
+    small_view_with(wb, source, width, crop, outlined, None, true, None)
+}
+
+/// A small view with a marker's area edge over it (phase 3: Positive
+/// areas' field and the edge at the line in six samples).
+pub fn small_view_areas(
+    wb: &Workbench,
+    source: ImageSource,
+    width: f32,
+    crop: Option<[u32; 4]>,
+    areas: Option<AreaDraw>,
+) -> View {
+    small_view_with(wb, source, width, crop, None, None, true, areas)
 }
 
 /// A check sheet patch: outlined, its scale bar alone (the sheet's line
@@ -66,14 +79,15 @@ pub fn patch_view(
     crop: Option<[u32; 4]>,
     outlined: Option<OutlineSpec>,
 ) -> View {
-    small_view_with(wb, source, width, crop, outlined, None, false)
+    small_view_with(wb, source, width, crop, outlined, None, false, None)
 }
 
 /// A whole field drawn as a picture for the paper (see [`Paper`]).
 pub fn paper_view(wb: &Workbench, source: ImageSource, width: f32, paper: Paper) -> View {
-    small_view_with(wb, source, width, None, None, Some(paper), true)
+    small_view_with(wb, source, width, None, None, Some(paper), true, None)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn small_view_with(
     wb: &Workbench,
     source: ImageSource,
@@ -82,6 +96,7 @@ fn small_view_with(
     outlined: Option<OutlineSpec>,
     paper: Option<Paper>,
     label: bool,
+    areas: Option<AreaDraw>,
 ) -> View {
     let grey = paper.as_ref().and_then(|p| p.grey);
     let images = wb.images.clone();
@@ -200,6 +215,18 @@ fn small_view_with(
                 level.min(1),
             )
         });
+        let edges = areas.as_ref().map(|draw| {
+            area_layers::overlay(
+                &draw_wb,
+                &images.areas,
+                draw,
+                (f.width, f.height),
+                opened.tile,
+                (left, top, zoom),
+                box_,
+                level.min(1),
+            )
+        });
         Some(
             view()
                 .absolute()
@@ -219,6 +246,7 @@ fn small_view_with(
                     grey.map(|g| g as usize),
                 ))
                 .children(lines)
+                .children(edges)
                 .children(
                     scale
                         .then(|| {

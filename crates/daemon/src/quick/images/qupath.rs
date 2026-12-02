@@ -45,6 +45,31 @@ fn region_uuid(identity: &str, field: &str, id: &str) -> String {
         .to_string()
 }
 
+/// The same region in the same place. GeoJSON writes a ring closed, its
+/// first corner repeated last, while a region drawn in Sandhill keeps it
+/// open: a region sent to QuPath and brought back unchanged is no change.
+fn same_region(a: &ImageRegion, b: &ImageRegion) -> bool {
+    let open = |r: &ImageRegion| -> Vec<Vec<Vec<[f64; 2]>>> {
+        r.polygons
+            .iter()
+            .map(|p| {
+                p.rings
+                    .iter()
+                    .map(|ring| match ring.split_last() {
+                        Some((last, rest)) if rest.first() == Some(last) => rest.to_vec(),
+                        _ => ring.clone(),
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    a.id == b.id
+        && a.field == b.field
+        && a.name == b.name
+        && a.exclude == b.exclude
+        && open(a) == open(b)
+}
+
 fn region_fixes(guide: &GuidedAnalysis) -> Result<Vec<RegionFix>> {
     let saved = &guide.steps[QUALITY].facts["qupath_region_fixes"];
     Ok(if saved.is_null() {
@@ -178,7 +203,10 @@ pub(crate) fn import(
         if let Some(existing) = existing.as_deref() {
             incoming.id.clone_from(&existing.id);
         }
-        if existing.as_deref() == Some(&incoming) {
+        if existing
+            .as_deref()
+            .is_some_and(|e| same_region(e, &incoming))
+        {
             continue;
         }
         fixes.push(RegionFix {
@@ -367,4 +395,45 @@ fn export_field(
     std::fs::rename(output.join("objects.geojson"), output.join(&geojson))?;
     Ok(json!({"geojson":format!("{folder}/{geojson}"),
         "measurements":format!("{folder}/measurements.tsv"),"cells_table":format!("{folder}/cells.csv"),"cells":count["cells"],"vessels":count["vessels"],"regions":regions.len()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sandhill_proto::ImagePolygon;
+
+    #[test]
+    fn a_closed_ring_is_the_same_region_as_an_open_one() {
+        let region = |ring: Vec<[f64; 2]>| ImageRegion {
+            id: "r5".into(),
+            field: "f6-1".into(),
+            name: "Tumour".into(),
+            exclude: false,
+            polygons: vec![ImagePolygon { rings: vec![ring] }],
+        };
+        let open = region(vec![[384., 0.], [768., 0.], [768., 768.], [384., 768.]]);
+        let closed = region(vec![
+            [384., 0.],
+            [768., 0.],
+            [768., 768.],
+            [384., 768.],
+            [384., 0.],
+        ]);
+        assert!(same_region(&open, &closed) && same_region(&closed, &open));
+        let moved = region(vec![
+            [380., 0.],
+            [768., 0.],
+            [768., 768.],
+            [384., 768.],
+            [380., 0.],
+        ]);
+        assert!(!same_region(&open, &moved));
+        assert!(!same_region(
+            &open,
+            &ImageRegion {
+                name: "Stroma".into(),
+                ..open.clone()
+            }
+        ));
+    }
 }

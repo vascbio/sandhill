@@ -508,8 +508,11 @@ pub fn histogram_view(
     plot = plot.child(dynamic(move || {
         bars_and_line(&hist, shown.get(), colour, x_of, (w, plot_h))
     }));
-    // The axis: brightness at round numbers.
+    // The axis: brightness at round numbers, each on one line and kept
+    // inside the chart ("100,000" is wider than the gap between ticks
+    // at the ends).
     let mut axis = view().relative().w(px(w)).h(px(16.0));
+    let label_w = 64.0_f32.min(w);
     for tick in [10.0, 100.0, 1_000.0, 10_000.0, 100_000.0] {
         let u = slog(tick);
         if u < lo || u > hi {
@@ -518,9 +521,14 @@ pub fn histogram_view(
         axis = axis.child(
             view()
                 .absolute()
-                .left(px((x_of(u) - 18.0).max(0.0)))
-                .w(px(36.0))
-                .child(line(count(tick as u64), p.muted).w_full().text_center()),
+                .left(px((x_of(u) - label_w / 2.0).clamp(0.0, w - label_w)))
+                .w(px(label_w))
+                .child(
+                    line(count(tick as u64), p.muted)
+                        .number_of_lines(1)
+                        .w_full()
+                        .text_center(),
+                ),
         );
     }
     // The bars, the line and the axis never take a press: a drag's place

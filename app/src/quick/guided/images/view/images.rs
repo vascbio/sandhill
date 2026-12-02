@@ -5,7 +5,7 @@
 //! table, how the fields were chosen, the z-stacks and the display copies.
 
 use nsh_core::prelude::*;
-use sandhill_proto::{GuidedImaging, ImageField, ImageProjection, ReadsToolsState};
+use sandhill_proto::{ImageField, ImageProjection, ReadsToolsState};
 
 use super::super::review::{ReviewActions, ReviewPage, review_view};
 use super::super::{Work, run, sample_groups, words};
@@ -233,7 +233,8 @@ fn nothing(page: &Page, a: &Actions, body: View) -> View {
                     .test_id("images-read-again"),
             ),
     )
-    .child(set_aside(page.imaging))
+    .child(set_aside(page, a))
+    .children(super::addon::addon_card(page, a))
 }
 
 /// Pictures saved for display alone (drawn as `f-display`, question 481):
@@ -475,7 +476,9 @@ fn read(page: &Page, a: &Actions, body: View) -> View {
         body = body.child(display_choice(page, a));
     }
     if !imaging.aside.is_empty() {
-        body = body.child(set_aside(imaging));
+        body = body
+            .child(set_aside(page, a))
+            .children(super::addon::addon_card(page, a));
     }
     if let Some(section) = joined_section(page, a) {
         body = body.child(section);
@@ -509,13 +512,47 @@ fn pixel_row(page: &Page) -> View {
         )
 }
 
-/// "Set aside", each file with its mark and reason.
-fn set_aside(imaging: &GuidedImaging) -> View {
+/// "Set aside", each file with its mark and reason; Add Bio-Formats… when
+/// some could be read by it (drawn as `bfRows`, question 547).
+fn set_aside(page: &Page, a: &Actions) -> View {
+    let imaging = page.imaging;
     let p = gp();
+    let for_bio = imaging
+        .aside
+        .iter()
+        .filter(|s| super::super::addons_run::for_bio_formats(s))
+        .count();
+    let mut head = row().child(
+        // With Add Bio-Formats… beside it, the count too (`bfRows`).
+        t(if for_bio > 0 {
+            format!(
+                "Set aside: {}",
+                words::n(imaging.aside.len(), "file", "files")
+            )
+        } else {
+            "Set aside".to_string()
+        })
+        .font_weight(FontWeight::MEDIUM)
+        .flex_1(),
+    );
+    if for_bio > 0 && page.g.addon.is_none() {
+        let open = a
+            .cells
+            .act(|wb| wb.images_addon_open(sandhill_proto::ImagingAddon::BioFormats));
+        head = head.child(
+            small_button(
+                "Add Bio-Formats…",
+                Kind::Plain,
+                !page.sending(),
+                move || open(),
+            )
+            .test_id("images-bio-formats"),
+        );
+    }
     let mut list = column()
         .gap(px(look::GAP_4))
         .max_w(px(WIDE + 60.0))
-        .child(t("Set aside").font_weight(FontWeight::MEDIUM));
+        .child(head);
     for aside in &imaging.aside {
         let kind = if words::aside_unreadable(aside) {
             Mark::No

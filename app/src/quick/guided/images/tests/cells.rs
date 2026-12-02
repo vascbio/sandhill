@@ -429,7 +429,7 @@ fn change_offers_the_three_finders_and_the_sizes_in_microns() {
 fn channels_say_what_each_marker_is_measured_as() {
     let i = imaging();
     let texts = draw(i.clone(), analysis(&i, true), GuidedStepId::Channels);
-    for want in ["Measure", "Finds the cells"] {
+    for want in ["Measure", "Finds the cells and the tissue"] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
     assert!(
@@ -861,7 +861,7 @@ fn change_sets_the_adjustment_and_says_so() {
         "Holm",
         "None",
         "Pool the fields",
-        "No adjustment across the 1 measure ticked. The rank tests and every field with the sample as a group are in Change….",
+        "No adjustment across the 1 measure ticked. Every measure is also in the tables, ticked or not. The rank tests and every field with the sample as a group are in Change….",
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }

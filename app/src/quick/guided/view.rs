@@ -653,8 +653,8 @@ fn frame(s: &Shown) -> View {
     let imaging = images::is_images(&s.analysis);
     for (ix, step) in s.analysis.steps.iter().enumerate() {
         if imaging {
-            if images::guide::is_later(step.id) {
-                rows.push(images::guide::later_row(ix, step.id));
+            if let Some(summary) = images::skipped(&s.analysis, step.id) {
+                rows.push(images::guide::skipped_row(ix, step.id, summary));
                 continue;
             }
             if let Some((status, summary)) = images::guide::rail_line(s, step) {

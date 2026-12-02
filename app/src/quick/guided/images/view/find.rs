@@ -158,9 +158,84 @@ pub fn find_body(page: &Page, a: &Actions) -> View {
         if c.change.is_none() || settings.finder != CellFinder::Cellpose {
             body = body.child(review(page, a, settings.finder));
         }
+        if settings.finder == CellFinder::InstanSeg {
+            body = body
+                .children(nvidia_line(page, a))
+                .children(addon::addon_card(page, a));
+        }
         body = body.child(makes(MAKES));
     }
     body
+}
+
+/// A server with an NVIDIA card (drawn as `nvLine`, question 546): cells
+/// are found on its processor, and Use the NVIDIA Card… offers the card
+/// with NVIDIA's licence shown first; once added, the card is used until
+/// Use the Processor.
+fn nvidia_line(page: &Page, a: &Actions) -> Option<View> {
+    if !page.server || page.g.addon.is_some() {
+        return None;
+    }
+    let stats = page.g.stats.as_ref()?;
+    let card = stats
+        .gpus
+        .iter()
+        .find(|g| g.name.to_ascii_uppercase().contains("NVIDIA"))?;
+    let p = gp();
+    let on_card = page.g.cells.settings.device == CellDevice::Nvidia;
+    let mut v = column()
+        .gap(px(look::GAP_4))
+        .max_w(px(WIDE))
+        .test_id("find-nvidia")
+        .child(super::super::review::section("Graphics chip"));
+    if on_card {
+        let back = a.cells.act(|wb| wb.images_use_processor());
+        v = v.child(
+            row()
+                .child(
+                    ok_line(format!(
+                        "{}: cells are found on its NVIDIA card ({}).",
+                        page.device, card.name
+                    ))
+                    .flex_1()
+                    .min_w(px(0.0)),
+                )
+                .child(
+                    small_button("Use the Processor", Kind::Plain, true, move || back())
+                        .test_id("find-use-processor"),
+                ),
+        );
+    } else {
+        let open = a
+            .cells
+            .act(|wb| wb.images_addon_open(sandhill_proto::ImagingAddon::Nvidia));
+        v = v
+            .child(ok_line(format!(
+                "{}: cells are found on its processor ({} cores).",
+                page.device, stats.cpu.cores
+            )))
+            .child(
+                row()
+                    .child(
+                        line(
+                            format!(
+                                "{} has an NVIDIA card ({}). Using it adds NVIDIA’s libraries under NVIDIA’s licence.",
+                                page.device, card.name
+                            ),
+                            p.muted,
+                        )
+                        .flex_1()
+                        .min_w(px(0.0)),
+                    )
+                    .child(
+                        small_button("Use the NVIDIA Card…", Kind::Plain, !page.sending(), move || {
+                            open()
+                        })
+                        .test_id("find-nvidia-open"),
+                    ),
+            );
+    }
+    Some(v)
 }
 
 /// The add-on's review for `finder`, or a line saying it is there.

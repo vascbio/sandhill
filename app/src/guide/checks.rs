@@ -1158,10 +1158,148 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         }),
         "images-compare" => wb.images_compare(),
         "images-report" => wb.images_report(),
+        // ---- Phase 3: areas and vessels, corrections, regions, QuPath ----
+        // `images-area-pick ROW area|vessels|both|none [COVERAGE_ROW]`.
+        "images-area-pick" => {
+            use crate::quick::guided::images::areas::AreaChoice;
+            let mut words = arg.split_whitespace();
+            let row = index(words.next().unwrap_or(""))?;
+            let (area, vessels) = match words.next().unwrap_or("") {
+                "area" => (true, false),
+                "vessels" => (false, true),
+                "both" => (true, true),
+                "none" => (false, false),
+                other => return Err(format!("area, vessels, both or none, not {other:?}")),
+            };
+            let coverage = words.next().map(index).transpose()?.map(|c| c as u32);
+            wb.images_area_pick(
+                row,
+                AreaChoice {
+                    area,
+                    vessels,
+                    coverage,
+                },
+            );
+        }
+        "images-channels-all" => g.update(|g| g.channels_all = arg == "on"),
+        "images-area-lines" => wb.images_area_lines(),
+        "images-area-set" => {
+            let channel = first
+                .parse::<u32>()
+                .map_err(|_| format!("{first:?} isn't a channel"))?;
+            let value = (rest != "none")
+                .then(|| {
+                    rest.parse::<f64>()
+                        .map_err(|_| format!("{rest:?} isn't a value"))
+                })
+                .transpose()?;
+            wb.images_area_set(channel, value);
+        }
+        "images-area-show" => wb.images_area_show(index(arg)?),
+        "images-area-edit" => wb.images_area_edit(on(arg)?),
+        "images-area-measure" => wb.images_area_measure(),
+        "images-card" => {
+            use crate::quick::guided::images::areas::Correction;
+            wb.images_area_card(match arg {
+                "flat" => Some(Correction::FlatField),
+                "bleed" => Some(Correction::Bleed),
+                _ => None,
+            });
+        }
+        "images-own-flat" => wb.images_area_own_flat(on(arg)?),
+        // `images-calibrate flat|bleed|unmix`: the cards' Correct All
+        // Fields, Measure and Correct Bleed-Through.
+        "images-calibrate" => {
+            use crate::quick::guided::images::view::{Page, corrections};
+            let analysis = wb.guided_analysis().ok_or("no analysis is open")?;
+            let imaging = analysis.imaging.as_deref().ok_or("no images yet")?;
+            let settings = g
+                .with_untracked(|g| {
+                    let page = Page {
+                        analysis: &analysis,
+                        imaging,
+                        g,
+                        device: "",
+                        server: false,
+                        now_ms: 0,
+                    };
+                    corrections::card_settings(&page, arg)
+                })
+                .ok_or_else(|| format!("flat, bleed or unmix, not {arg:?}"))?;
+            wb.images_calibrate(settings);
+        }
+        "images-stain" => {
+            let channel = rest
+                .parse::<u32>()
+                .map_err(|_| format!("{rest:?} isn't a channel"))?;
+            wb.images_area_stain(first.to_string(), channel);
+        }
+        // `images-region FIELD NAME X0 Y0 X1 Y1`: a rectangle, in the
+        // field's pixels; NAME `excluded` excludes it.
+        "images-region" => {
+            let parts: Vec<&str> = arg.split_whitespace().collect();
+            let [field, name, x0, y0, x1, y1] = parts.as_slice() else {
+                return Err("images-region FIELD NAME X0 Y0 X1 Y1".into());
+            };
+            let n = |s: &str| {
+                s.parse::<f64>()
+                    .map_err(|_| format!("{s:?} isn't a number"))
+            };
+            let (x0, y0, x1, y1) = (n(x0)?, n(y0)?, n(x1)?, n(y1)?);
+            let now = wb
+                .guided_analysis()
+                .map(|a| crate::quick::guided::images::area_facts::regions(&a))
+                .unwrap_or_default();
+            let id = format!("r{}", now.len() + 1);
+            let exclude = *name == "excluded";
+            wb.images_save_regions(crate::images::regions::with_shape(
+                now,
+                field,
+                name,
+                exclude,
+                vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]],
+                id,
+            ));
+        }
+        "images-region-rest" => {
+            let now = wb
+                .guided_analysis()
+                .map(|a| crate::quick::guided::images::area_facts::regions(&a))
+                .unwrap_or_default();
+            let id = format!("r{}", now.len() + 1);
+            wb.images_save_regions(crate::images::regions::with_rest(now, first, rest, id));
+        }
+        "images-name-region" => wb.images_name_region(arg.to_string()),
+        "images-region-pair" => {
+            let (pair, state) = arg
+                .rsplit_once(' ')
+                .ok_or("images-region-pair A|B on|off")?;
+            let (a, b) = pair
+                .split_once('|')
+                .ok_or("images-region-pair A|B on|off")?;
+            wb.images_region_pair([a.to_string(), b.to_string()], on(state)?);
+        }
+        "images-within" => wb.images_within_region(first.to_string(), on(rest)?),
+        // `images-qupath-files PATH|PATH`: as if picked in the open panel.
+        "images-qupath-files" => {
+            wb.images_qupath_take(arg.split('|').map(str::to_string).collect())
+        }
+        "images-qupath-import" => wb.images_qupath_import(),
+        "images-qupath-apply" => wb.images_qupath_apply(on(arg)?),
+        "images-qupath-close" => wb.images_qupath_close(),
+        "images-qupath-out" => wb.images_qupath_out(on(arg)?),
+        "images-qupath-export" => {
+            wb.images_qupath_export(arg.split_whitespace().map(str::to_string).collect())
+        }
+        "images-addon" => match arg {
+            "bio-formats" => wb.images_addon_open(sandhill_proto::ImagingAddon::BioFormats),
+            "nvidia" => wb.images_addon_open(sandhill_proto::ImagingAddon::Nvidia),
+            _ => wb.images_addon_close(),
+        },
         "images-state" => {
             let state = g.with_untracked(|g| {
                 format!(
-                    "images: revision {:?}, fields {}, aside {}, review {:?}, running {:?}, failed {:?}, error {:?}, sending {}",
+                    "images: revision {:?}, fields {}, aside {}, review {:?}, running {:?}, failed {:?}, error {:?}, sending {}, measure {:?}, area picks {:?}",
                     g.imaging.as_ref().map(|i| i.revision),
                     g.imaging.as_ref().map_or(0, |i| i.fields.len()),
                     g.imaging.as_ref().map_or(0, |i| i.aside.len()),
@@ -1170,6 +1308,8 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
                     g.failed,
                     g.error,
                     g.sending,
+                    g.cells.measure,
+                    g.areas.picks,
                 )
             });
             return Ok(Some(state));

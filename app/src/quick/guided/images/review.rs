@@ -208,7 +208,7 @@ pub fn chip_line(device: &str, server: bool, stats: Option<&SystemStats>) -> Str
 pub fn duration_words(seconds: f64) -> String {
     let s = seconds.round().max(1.0) as u64;
     if s < 60 {
-        format!("about {s} seconds")
+        format!("about {s} {}", if s == 1 { "second" } else { "seconds" })
     } else {
         let m = (seconds / 60.0).round().max(1.0) as u64;
         format!("about {m} {}", if m == 1 { "minute" } else { "minutes" })
@@ -558,6 +558,7 @@ pub(crate) mod tests {
         assert!(linux.starts_with("About 247 MB to download, 1.2 GB on disk"));
         assert!(size_note(estimated).starts_with("Estimates"));
         assert_eq!(duration_words(31.0), "about 31 seconds");
+        assert_eq!(duration_words(0.6), "about 1 second");
         assert_eq!(duration_words(130.0), "about 2 minutes");
     }
 

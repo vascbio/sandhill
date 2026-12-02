@@ -155,6 +155,11 @@ pub struct CellsGuide {
     /// The measures ticked, in the plan's order.
     pub measures: Option<Vec<String>>,
     pub test_anyway: Vec<String>,
+    /// Two named regions compared within the same samples; none yet means
+    /// every pair the samples share (question 541).
+    pub region_pairs: Option<Vec<[String; 2]>>,
+    /// Regions every group has, the groups compared inside them too.
+    pub within_regions: Vec<String>,
     /// Test Anyway…, asked in the measure's row.
     pub anyway_asked: Option<String>,
     pub test: ImageGroupTest,
@@ -208,6 +213,8 @@ impl Default for CellsGuide {
             plan: None,
             measures: None,
             test_anyway: Vec::new(),
+            region_pairs: None,
+            within_regions: Vec::new(),
             anyway_asked: None,
             test: ImageGroupTest::Automatic,
             compare_change: false,

@@ -2773,7 +2773,7 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
     let markers = [
         ("DAPI", ImageChannelUse::Nuclei),
         ("CD31", ImageChannelUse::Marker),
-        ("SMA", ImageChannelUse::Marker),
+        ("aSMA AF555", ImageChannelUse::Marker),
     ]
     .into_iter()
     .map(|(name, use_as)| ImageMarker {
@@ -2890,6 +2890,18 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
         .unwrap();
     let corrected = tile_values(corrected).await;
     assert!((corrected[0] - corrected[40 * 256 + 210]).abs() < 25.0);
+    // "Not counted" for every marker is a choice that is kept (vessels
+    // only), not taken as nothing chosen.
+    let _: GuidedImaging = client
+        .call(Call::SetImageCellMarkers {
+            project: project.clone(),
+            revision: revision(&guide),
+            markers: Vec::new(),
+        })
+        .await
+        .unwrap();
+    let guide = read(&client, &project).await;
+    assert_eq!(guide.steps[1].facts["positive_cells"], json!([]));
     let guide: GuidedAnalysis = client
         .call(Call::SetImageAreaMarkers {
             project: project.clone(),
@@ -3022,6 +3034,16 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
     finished(&client, client.call(area_job()).await.unwrap()).await;
     let guide = read(&client, &project).await;
     assert_eq!(guide.steps[6].status, GuidedStatus::NotRun);
+    // Bleed-through was corrected in every field before measuring, so the
+    // areas carry no bleed-through warning.
+    assert!(
+        guide.steps[7]
+            .checks
+            .iter()
+            .all(|check| !check.text.contains("bleed-through from")),
+        "{:?}",
+        guide.steps[7].checks
+    );
     let facts = &guide.steps[7].facts;
     assert_eq!(facts["groups_hidden"], true);
     let table = |name: &str| {
@@ -3209,7 +3231,10 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
     let guide = read(&client, &project).await;
     let report = fs::read_to_string(Path::new(&project).join(guide.report_file.unwrap())).unwrap();
     assert!(report.contains("Vessels closed gaps") && report.contains("Single-stained controls"));
-    assert!(report.contains("detector gain"));
+    // The gain warning comes with the comparison's tests, made in R.
+    if has_r {
+        assert!(report.contains("detector gain"));
+    }
 }
 
 #[tokio::test]
@@ -3583,6 +3608,11 @@ async fn qupath_regions_and_cells_keep_full_resolution_coordinates_and_table_ids
     .unwrap();
     assert_eq!(result["features"][1], cell);
     assert_eq!(result["features"][0]["geometry"], region["geometry"]);
+    // Written with its region as QuPath's class, so it comes back as one.
+    assert_eq!(
+        result["features"][0]["properties"]["classification"]["name"],
+        "Tumour"
+    );
     let table =
         fs::read_to_string(Path::new(&project).join(exported["measurements"].as_str().unwrap()))
             .unwrap();

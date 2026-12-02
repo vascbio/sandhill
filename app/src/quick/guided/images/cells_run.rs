@@ -33,7 +33,7 @@ fn found_key(analysis: &GuidedAnalysis) -> u64 {
 }
 
 impl Workbench {
-    fn cells_update(&self, f: impl FnOnce(&mut CellsGuide)) {
+    pub(super) fn cells_update(&self, f: impl FnOnce(&mut CellsGuide)) {
         self.guide.images.update(|g| f(&mut g.cells));
     }
 
@@ -159,31 +159,36 @@ impl Workbench {
     /// A Measure menu's choice for Channels row `ix`.
     pub fn images_measure(&self, ix: usize, choice: Option<sandhill_proto::CellCompartment>) {
         self.cells_update(|c| {
-            if let Some(m) = c.measure.as_mut().and_then(|m| m.get_mut(ix)) {
-                *m = Measure::Chosen(choice);
+            // Before Channels is first saved the record has no channel map,
+            // so the rows are still guesses: grow the list to this row.
+            let m = c.measure.get_or_insert_with(Vec::new);
+            if m.len() <= ix {
+                m.resize(ix + 1, Measure::Guess);
             }
+            m[ix] = Measure::Chosen(choice);
         });
     }
 
     /// The markers measured for Positive cells, after the channel map
     /// (questions 501 and 502: a guess counts as chosen once continued).
+    /// Phase 3's area ticks follow with the revision this save gives.
     pub fn images_send_markers(&self, then: Option<sandhill_proto::GuidedStepId>) {
-        let Some(markers) = self.guide.images.with_untracked(|g| {
-            Some(markers_chosen(
-                g.channels.as_ref()?,
-                g.cells.measure.as_ref()?,
+        let Some((markers, areas)) = self.guide.images.with_untracked(|g| {
+            let rows = g.channels.as_ref()?;
+            Some((
+                markers_chosen(rows, g.cells.measure.as_ref()?),
+                g.areas
+                    .picks
+                    .as_ref()
+                    .map(|p| {
+                        super::areas_run::area_markers_chosen(rows, p, g.areas.suggested.as_ref())
+                    })
+                    .unwrap_or_default(),
             ))
         }) else {
             return;
         };
-        self.images_save(
-            move |project, revision| Call::SetImageCellMarkers {
-                project,
-                revision,
-                markers,
-            },
-            then,
-        );
+        self.images_send_measures(markers, areas, then);
     }
 
     // ---- The finders' add-on ---------------------------------------------------
@@ -840,6 +845,10 @@ impl Workbench {
                         c.adjustment = last.adjustment;
                         c.min_fields = last.min_fields;
                         c.min_cells = last.min_cells;
+                        if !last.region_pairs.is_empty() || !last.within_regions.is_empty() {
+                            c.region_pairs = Some(last.region_pairs.clone());
+                            c.within_regions = last.within_regions.clone();
+                        }
                         c.compare_read = true;
                     } else if let Ok(plan) = &read {
                         c.adjustment = plan.defaults.adjustment;
@@ -884,6 +893,49 @@ impl Workbench {
                 c.test_anyway.push(id.clone());
             }
             c.anyway_asked = None;
+        });
+    }
+
+    /// What Compare groups can do with the named regions (question 541).
+    pub fn images_region_options(&self) -> facts::RegionOptions {
+        let Some(analysis) = self.guided_analysis() else {
+            return facts::RegionOptions::default();
+        };
+        let order: Vec<String> = super::area_facts::regions(&analysis)
+            .into_iter()
+            .filter(|r| !r.exclude)
+            .map(|r| r.name)
+            .collect();
+        self.guide.images.with_untracked(|g| {
+            let (Some(imaging), Some(Ok(plan))) = (g.imaging.as_ref(), g.cells.plan.as_ref())
+            else {
+                return facts::RegionOptions::default();
+            };
+            facts::region_options(&order, &facts::group_names(imaging), &plan.region_groups)
+        })
+    }
+
+    /// Two regions compared within the same samples, ticked or not.
+    pub fn images_region_pair(&self, pair: [String; 2], on: bool) {
+        let options = self.images_region_options();
+        self.cells_update(|c| {
+            let (mut pairs, _) =
+                facts::region_choice(&options, c.region_pairs.as_deref(), &c.within_regions);
+            pairs.retain(|p| *p != pair);
+            if on {
+                pairs.push(pair);
+            }
+            c.region_pairs = Some(pairs);
+        });
+    }
+
+    /// The groups compared inside a region every group has, or not.
+    pub fn images_within_region(&self, region: String, on: bool) {
+        self.cells_update(|c| {
+            c.within_regions.retain(|r| *r != region);
+            if on {
+                c.within_regions.push(region);
+            }
         });
     }
 
@@ -942,7 +994,13 @@ impl Workbench {
             return;
         };
         self.images_compare_floors();
+        let options = self.images_region_options();
         let (comparison, allow) = self.guide.images.with_untracked(|g| {
+            let (region_pairs, within_regions) = facts::region_choice(
+                &options,
+                g.cells.region_pairs.as_deref(),
+                &g.cells.within_regions,
+            );
             let pair_factor = g
                 .imaging
                 .as_ref()
@@ -956,6 +1014,8 @@ impl Workbench {
                     adjustment: g.cells.adjustment,
                     min_fields: g.cells.min_fields,
                     min_cells: g.cells.min_cells,
+                    region_pairs,
+                    within_regions,
                     ..ImageComparison::default()
                 },
                 g.allow_node,

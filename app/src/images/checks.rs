@@ -20,6 +20,7 @@
 //!   click X Y`: a click at that full-resolution pixel, by the tool;
 //!   `image finish`: Return (Merge's two cells, Draw's outline closed);
 //! - `image series N`: a file's series N (from 1);
+//! - `image pyramid make|not-now`: the untiled file's question;
 //! - `image make`, `image cancel`: the missing state's Make
 //!   sandhill-imaging… and the review's Cancel; `image made`: as if the
 //!   review had made it;
@@ -202,6 +203,14 @@ pub fn run(wb: &Workbench, args: &str) -> Result<String> {
             super::go_series(wb, &doc, series);
         }
         "make" => super::make(&doc(wb)?),
+        "pyramid" => {
+            let doc = doc(wb)?;
+            match words.next() {
+                Some("make") => super::pyramid::make(wb, &doc),
+                Some("not-now") => doc.pyramid.state.set(super::pyramid::State::NotNow),
+                _ => bail!("image pyramid make|not-now"),
+            }
+        }
         "cancel" => super::cancel_review(&doc(wb)?),
         "made" => super::made(wb, &doc(wb)?),
         "state" => {

@@ -193,7 +193,7 @@ fn analysis_doc(wb: &Workbench) -> Doc {
     wb.open_file.set(Some(rel.to_string()));
     let doc = Doc::new(wb, rel, &format!("{PROJECT}/{rel}"));
     doc.project.set(Some(PROJECT.into()));
-    doc.set_record(Some(record));
+    doc.set_record(Some(record), &[]);
     let source = ImageSource::Analysis {
         project: PROJECT.into(),
         field: "P01_T-3".into(),
@@ -518,6 +518,32 @@ fn channels_not_used_start_switched_off() {
     assert_eq!(
         super::words::channel_use(Some(ImageChannelUse::NotUsed)),
         "Not used"
+    );
+}
+
+/// Channels changing what a channel is for moves its tick; a tick set by
+/// hand stays while its use does not change.
+#[test]
+fn ticks_follow_channels_not_used() {
+    use ImageChannelUse::{Marker, NotUsed};
+    let before = [Some(Marker), Some(Marker), Some(NotUsed)];
+    let after = [Some(Marker), Some(NotUsed), Some(Marker)];
+    assert_eq!(
+        super::follow_uses(vec![false, true, false], &before, &after),
+        Some(vec![false, false, true])
+    );
+    assert_eq!(
+        super::follow_uses(vec![false, true, false], &before, &before),
+        None
+    );
+    // From Files (no analysis yet) to Channels saved.
+    assert_eq!(
+        super::follow_uses(
+            vec![true; 3],
+            &[None; 3],
+            &[Some(Marker), None, Some(NotUsed)]
+        ),
+        Some(vec![true, true, false])
     );
 }
 

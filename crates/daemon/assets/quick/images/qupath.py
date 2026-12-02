@@ -134,6 +134,96 @@ def mask_geometry(mask, y, x):
     return mapping(union_all(boxes)) if boxes else None
 
 
+def pixel_outline(mask, y, x):
+    """A mask's exact pixel edges as GeoJSON with numpy alone: the shapes
+    mask_geometry gives, for vessels, which the base sandhill-imaging
+    exports without the cell add-ons' Shapely."""
+    m = np.pad(np.asarray(mask, dtype=bool), 1)
+    inner = m[1:-1, 1:-1]
+    steps = {}
+    # Each pixel side on the background is one step, walked with the pixel
+    # on its right: pixel (r, c) spans corners (c, r) to (c+1, r+1).
+    for rows, cols, (ox, oy), step in (
+        (*np.nonzero(inner & ~m[:-2, 1:-1]), (0, 0), (1, 0)),
+        (*np.nonzero(inner & ~m[1:-1, 2:]), (1, 0), (0, 1)),
+        (*np.nonzero(inner & ~m[2:, 1:-1]), (1, 1), (-1, 0)),
+        (*np.nonzero(inner & ~m[1:-1, :-2]), (0, 1), (0, -1)),
+    ):
+        for r, c in zip(rows.tolist(), cols.tolist()):
+            steps.setdefault((c+ox, r+oy), []).append(step)
+
+    def turn(heading, options):
+        # Right first: pieces that touch only at a corner stay apart.
+        dx, dy = heading
+        return next(s for s in ((-dy, dx), heading, (dy, -dx), (-dx, -dy)) if s in options)
+
+    loops = []
+    while steps:
+        start = next(iter(steps))
+        first = steps[start][0]
+        point, heading, ring = start, first, [start]
+        while True:
+            steps[point].remove(heading)
+            if not steps[point]:
+                del steps[point]
+            point = (point[0]+heading[0], point[1]+heading[1])
+            options = steps.get(point, [])
+            step = turn(heading, options + [first] if point == start else options)
+            if point == start and step == first and first not in options:
+                break
+            if step != heading:
+                ring.append(point)
+            heading = step
+        if heading == first:
+            ring = ring[1:]  # the start was not a corner
+        # A ring that meets itself at a corner is split there: the outline
+        # and a hole touching it, as Shapely gives them.
+        path, seen = [], {}
+        for p in ring:
+            if p in seen:
+                i = seen[p]
+                loops.append(path[i:])
+                for q in path[i+1:]:
+                    del seen[q]
+                path = path[:i+1]
+            else:
+                seen[p] = len(path)
+                path.append(p)
+        loops.append(path)
+
+    def area(loop):
+        return sum(a[0]*b[1] - b[0]*a[1] for a, b in zip(loop, loop[1:] + loop[:1])) / 2
+
+    def inside(point, loop):
+        px, py = point
+        hit = False
+        for (x0, y0), (x1, y1) in zip(loop, loop[1:] + loop[:1]):
+            if (y0 > py) != (y1 > py) and px < x0 + (py-y0) * (x1-x0) / (y1-y0):
+                hit = not hit
+        return hit
+
+    outers = sorted((loop for loop in loops if area(loop) > 0), key=area)
+    holes = {id(o): [] for o in outers}
+    for hole in (loop for loop in loops if area(loop) < 0):
+        (x0, y0), (x1, y1) = hole[0], hole[1]
+        dx, dy = (x1 > x0) - (x1 < x0), (y1 > y0) - (y1 < y0)
+        # A background pixel's centre just left of the hole's first side.
+        centre = (x0 + (dx+dy)/2, y0 + (dy-dx)/2)
+        owner = next((o for o in outers if inside(centre, o)), None)
+        if owner is not None:
+            holes[id(owner)].append(hole)
+
+    def closed(loop):
+        return [[float(px+x), float(py+y)] for px, py in loop + loop[:1]]
+
+    polygons = [[closed(o)] + [closed(h) for h in holes[id(o)]] for o in outers]
+    if not polygons:
+        return None
+    if len(polygons) == 1:
+        return dict(type='Polygon', coordinates=polygons[0])
+    return dict(type='MultiPolygon', coordinates=polygons)
+
+
 def source_boxes(labels):
     boxes = {}
     for ys, xs in area_windows(labels.shape):
@@ -155,9 +245,10 @@ def region_feature(region):
         polygons.append([ring if ring[0] == ring[-1] else ring + [ring[0]] for ring in p['rings']])
     geometry = dict(type='Polygon', coordinates=polygons[0]) if len(polygons) == 1 else dict(
         type='MultiPolygon', coordinates=polygons)
-    p = dict(objectType='annotation', name=region['name'])
-    if region['exclude']:
-        p['classification'] = dict(name='Excluded')
+    # QuPath's class is what Bring from QuPath reads a region by: a region
+    # written by name alone would come back as No class, left out.
+    p = dict(objectType='annotation', name=region['name'],
+             classification=dict(name='Excluded' if region['exclude'] else region['name']))
     return dict(type='Feature', id=region['id'], geometry=geometry, properties=p)
 
 
@@ -218,7 +309,7 @@ def qupath_vessels(params, stack):
         labels = cell_labels(Path(path), stack)
         for vessel, (a,b,c,d) in source_boxes(labels).items():
             id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{params['identity']}:vessel:{channel}:{vessel}"))
-            geometry = mask_geometry(labels[a:b,c:d] == vessel, a, c)
+            geometry = pixel_outline(labels[a:b,c:d] == vessel, a, c)
             yield dict(type='Feature', id=id, geometry=geometry, properties=dict(
                 objectType='annotation', name=f'Vessel {vessel}', classification=dict(name='Vessel'),
                 metadata={'Sandhill object':'vessel'},

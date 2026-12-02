@@ -4,13 +4,16 @@
 //! (`channels`), Your samples (`samples`) and Image quality (`quality`).
 
 mod addon;
+pub(crate) mod areas;
 mod channels;
 pub(crate) mod check;
 pub(crate) mod compare;
+pub(crate) mod corrections;
 pub(crate) mod find;
 mod images;
 mod positive;
 mod quality;
+mod qupath;
 mod report;
 mod samples;
 
@@ -23,9 +26,10 @@ use sandhill_proto::{
     ImageChannelUse, ImageProjection, ImageRole, ImageSampleUnit,
 };
 
+pub use areas::{areas_body, areas_footer, areas_rail};
 pub use channels::{channels_body, channels_footer};
 pub use check::{check_body, check_footer, check_rail};
-pub use compare::{areas_body, areas_footer, compare_body, compare_footer, compare_rail};
+pub use compare::{compare_body, compare_footer, compare_rail};
 pub use find::{find_body, find_footer, find_rail};
 pub use images::{images_body, images_footer, rail as images_rail};
 pub use positive::{positive_body, positive_footer, positive_rail};
@@ -103,6 +107,8 @@ pub struct Actions {
     /// A small picture of a field: its id, the width, and a close-up.
     pub picture: Picture,
     pub channel_use: Rc<dyn Fn(usize, ImageChannelUse)>,
+    /// Channels' folded not-used rows shown, or folded again.
+    pub channels_all: Rc<dyn Fn(bool)>,
     pub channel_colour: Rc<dyn Fn(usize, Option<String>)>,
     pub save_channels: Act,
     pub unit: Rc<dyn Fn(ImageSampleUnit)>,
@@ -245,6 +251,34 @@ impl Do {
         }
     }
 
+    /// A small picture of `field` with a marker's area edge at `line`, in
+    /// the marker's colour (question 538; a black square in drawings
+    /// without a window).
+    pub fn area_picture(
+        &self,
+        field: String,
+        width: f32,
+        crop: Option<[u32; 4]>,
+        channel: u32,
+        line: Option<f64>,
+    ) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        let draw =
+            wb.images_area_draw(&field, &crate::images::areas::AreaSpec::edge(channel, line));
+        crate::images::small::small_view_areas(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            crop,
+            draw,
+        )
+    }
+
     /// Opens a project file in a tab.
     pub fn open_file(&self, file: String) -> Act {
         self.act(move |wb| wb.open_file(file.clone()))
@@ -295,6 +329,7 @@ impl Actions {
             open_field: Rc::new(|_| {}),
             picture: Rc::new(|_, w, _| black(w)),
             channel_use: Rc::new(|_, _| {}),
+            channels_all: Rc::new(|_| {}),
             channel_colour: Rc::new(|_, _| {}),
             save_channels: a.clone(),
             unit: Rc::new(|_| {}),

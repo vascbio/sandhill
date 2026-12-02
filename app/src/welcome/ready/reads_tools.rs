@@ -14,7 +14,9 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
-use sandhill_proto::{Call, CellFinder, ImagingCellToolsReview, ReadsToolsReview, ReadsToolsState};
+use sandhill_proto::{
+    Call, CellFinder, ImagingAddon, ImagingCellToolsReview, ReadsToolsReview, ReadsToolsState,
+};
 
 use super::super::Welcome;
 use super::super::widgets::{Kind, wp};
@@ -63,6 +65,9 @@ struct Found {
     /// The cell finders added to sandhill-imaging, read once its readers
     /// are ready (question 505).
     finding: Vec<(CellFinder, Result<ImagingCellToolsReview, String>)>,
+    /// Bio-Formats and the NVIDIA card, added only on request (questions
+    /// 546 and 547).
+    addons: Vec<(ImagingAddon, Result<ImagingCellToolsReview, String>)>,
 }
 
 /// What Welcome knows of each device's tool sets. Cheap to copy.
@@ -380,6 +385,7 @@ impl Welcome {
             // readers are ready: the daemon keeps one review at a time, so
             // a readers' Make or Repair review is never replaced.
             let mut finding = Vec::new();
+            let mut on_request = Vec::new();
             if matches!(&imaging, Some(Ok(r)) if r.plan.state == ReadsToolsState::Ready) {
                 for finder in [
                     CellFinder::InstanSeg,
@@ -392,6 +398,13 @@ impl Welcome {
                         .map_err(|e| format!("{e:#}"));
                     finding.push((finder, review));
                 }
+                for addon in [ImagingAddon::BioFormats, ImagingAddon::Nvidia] {
+                    let review = addons
+                        .call::<ImagingCellToolsReview>(Call::PlanImagingAddon { addon })
+                        .await
+                        .map_err(|e| format!("{e:#}"));
+                    on_request.push((addon, review));
+                }
             }
             q.reading.borrow_mut().remove(&host);
             q.found.update(|f| {
@@ -403,6 +416,7 @@ impl Welcome {
                         nextflow,
                         imaging,
                         finding,
+                        addons: on_request,
                     },
                 );
             });
@@ -510,7 +524,7 @@ pub(super) fn rows(w: &Welcome, busy: bool) -> Option<View> {
         any = true;
         out = out.child(tool_box(w, which, review, &device, busy));
         if which == Which::Imaging && review.plan.state == ReadsToolsState::Ready {
-            out = out.children(addon_rows(&found.finding));
+            out = out.children(addon_rows(&found.finding, &found.addons, &device));
         }
     }
     any.then_some(out)
@@ -548,7 +562,11 @@ fn finder_versions(reviews: &[&ImagingCellToolsReview]) -> String {
 /// Cell finding and Cellpose under sandhill-imaging (`f-settings`): added
 /// with Find the cells' review, and checked and repaired with
 /// sandhill-imaging, so they carry no buttons of their own.
-fn addon_rows(found: &[(CellFinder, Result<ImagingCellToolsReview, String>)]) -> Option<View> {
+fn addon_rows(
+    found: &[(CellFinder, Result<ImagingCellToolsReview, String>)],
+    on_request: &[(ImagingAddon, Result<ImagingCellToolsReview, String>)],
+    device: &str,
+) -> Option<View> {
     if found.is_empty() {
         return None;
     }
@@ -630,11 +648,65 @@ fn addon_rows(found: &[(CellFinder, Result<ImagingCellToolsReview, String>)]) ->
             "sandhill-imaging-cellpose",
         ),
     };
+    let added = |addon: ImagingAddon| {
+        on_request
+            .iter()
+            .find(|(a, _)| *a == addon)
+            .and_then(|(_, r)| r.as_ref().ok())
+            .filter(|r| r.imaging.tools.plan.state == ReadsToolsState::Ready)
+    };
+    let version_of = |r: &ImagingCellToolsReview, name: &str| {
+        r.imaging
+            .tools
+            .pinned_packages
+            .iter()
+            .chain(r.imaging.tools.plan.packages.iter())
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+            .and_then(|p| p.version.clone())
+    };
+    let bio_row = match added(ImagingAddon::BioFormats) {
+        Some(r) => line(
+            true,
+            "Bio-Formats, added on request".into(),
+            format!(
+                "Bio-Formats {} (GPL-2.0-or-later){}. Used only for files the Python readers can’t open.",
+                version_of(r, "Bio-Formats").unwrap_or_else(|| "8.5.0".into()),
+                version_of(r, "openjdk")
+                    .map(|v| format!(" and OpenJDK {v}"))
+                    .unwrap_or_default()
+            ),
+            "sandhill-imaging-bio-formats",
+        ),
+        None => line(
+            false,
+            "Bio-Formats, on request".into(),
+            "Not added. Your images offers it for files the Python readers can’t open; it is under the GPL and runs on Java.".into(),
+            "sandhill-imaging-bio-formats",
+        ),
+    };
+    let nvidia_row = match added(ImagingAddon::Nvidia) {
+        Some(_) => line(
+            true,
+            "NVIDIA card, added on request".into(),
+            format!(
+                "CUDA and cuDNN under NVIDIA’s licence. Find the cells on {device} uses the card until Use the Processor."
+            ),
+            "sandhill-imaging-nvidia",
+        ),
+        None => line(
+            false,
+            "NVIDIA card, on request".into(),
+            "Only on a Linux server with an NVIDIA card: Find the cells offers it there.".into(),
+            "sandhill-imaging-nvidia",
+        ),
+    };
     Some(
         view()
             .gap(px(look::GAP_6))
             .child(finding_row)
-            .child(cellpose_row),
+            .child(bio_row)
+            .child(cellpose_row)
+            .child(nvidia_row),
     )
 }
 

@@ -364,8 +364,20 @@ pub(super) fn warnings(pairs: &Value) -> Vec<GuidedCheck> {
         .collect()
 }
 
+/// The measured pairs above 5% that still reach the measurements. Once
+/// bleed-through is corrected in every field, cell brightness and areas
+/// are read from the corrected pictures (`refresh_brightness` measures
+/// the cells again), so none is carried on to Positive cells, Positive
+/// areas or Compare groups.
+pub(super) fn uncorrected_pairs(analysis: &GuidedAnalysis) -> Vec<Value> {
+    if analysis.steps[STEP].facts["calibration"]["settings"]["unmix"] == true {
+        return Vec::new();
+    }
+    flagged_pairs(recorded_pairs(analysis))
+}
+
 pub(super) fn area_warnings(analysis: &GuidedAnalysis, markers: &[ImageAreaMarker]) -> Value {
-    let mut pairs = flagged_pairs(recorded_pairs(analysis));
+    let mut pairs = uncorrected_pairs(analysis);
     for pair in &mut pairs {
         let contains = |c: u32| {
             pair["channels"]

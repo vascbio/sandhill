@@ -11,6 +11,7 @@ use sandhill_proto::{CellFinder, ImagingCellToolsReview};
 
 use super::super::cells_words::chip_name;
 use super::super::review::{package_row, section, short_licence, size_line, size_note};
+use super::super::words;
 use super::{Mark, Page, mark_line};
 use crate::look;
 use crate::quick::guided::reads::view::{ok_line, review_box};
@@ -315,4 +316,190 @@ pub fn finder_id(finder: CellFinder) -> &'static str {
         CellFinder::Classical => "classical",
         CellFinder::Cellpose => "cellpose",
     }
+}
+
+// ---- On request: the NVIDIA card and Bio-Formats (questions 546, 547) ----
+
+/// What it adds: each package the review names a licence for, then the
+/// licences of what comes without a package (CUDA, cuDNN).
+fn addon_rows(review: &ImagingCellToolsReview) -> Vec<(String, String)> {
+    let tools = &review.imaging.tools;
+    let licences = &review.imaging.licences;
+    let mut shown = std::collections::BTreeSet::new();
+    let mut rows = Vec::new();
+    for pkg in tools
+        .pinned_packages
+        .iter()
+        .chain(tools.plan.packages.iter())
+    {
+        let Some(licence) = licences
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(&pkg.name))
+            .map(|(n, l)| (n.clone(), l.clone()))
+        else {
+            continue;
+        };
+        if !shown.insert(licence.0.to_ascii_lowercase()) {
+            continue;
+        }
+        let what = match &pkg.version {
+            Some(v) => format!("{} {v}", pkg.name),
+            None => pkg.name.clone(),
+        };
+        rows.push((what, short_licence(&licence.1)));
+    }
+    for (name, licence) in licences {
+        if shown.insert(name.to_ascii_lowercase()) {
+            rows.push((name.clone(), short_licence(licence)));
+        }
+    }
+    rows
+}
+
+/// The NVIDIA cards found, each with whether it can be used.
+fn card_lines(page: &Page, nvidia: &serde_json::Value) -> Vec<View> {
+    let cards = nvidia["cards"].as_array().cloned().unwrap_or_default();
+    if cards.is_empty() {
+        return vec![mark_line(
+            Mark::Warn,
+            format!("No NVIDIA card was found on {}.", page.device),
+            true,
+        )];
+    }
+    let need = format!(
+        "compute capability {} and driver {} or newer",
+        nvidia["minimum_compute_capability"]
+            .as_f64()
+            .map_or_else(|| "8.0".into(), |c| format!("{c:.1}")),
+        nvidia["minimum_driver"].as_str().unwrap_or("525.60.13")
+    );
+    cards
+        .iter()
+        .map(|c| {
+            let name = c["name"].as_str().unwrap_or("NVIDIA card");
+            let driver = c["driver"].as_str().unwrap_or("unknown");
+            if c["supported"] == true {
+                ok_line(format!(
+                    "{}: {name}, driver {driver}. The driver is {}’s own; Sandhill installs no driver.",
+                    page.device, page.device
+                ))
+            } else {
+                mark_line(
+                    Mark::Warn,
+                    format!("{}: {name}, driver {driver}. It needs {need}.", page.device),
+                    true,
+                )
+            }
+        })
+        .collect()
+}
+
+/// An on-request add-on's review card (drawn as `nvReview` and
+/// `bfReview`): its licence first, why it is on request, what it adds,
+/// the card, the size, then Cancel and the add. Escape is Cancel.
+pub fn addon_card(page: &Page, a: &super::Actions) -> Option<View> {
+    use sandhill_proto::ImagingAddon;
+    let card = page.g.addon.as_ref()?;
+    let p = gp();
+    let close = a.cells.act(|wb| wb.images_addon_close());
+    let add = a.cells.act(|wb| wb.images_addon_add());
+    look::on_escape({
+        let close = close.clone();
+        move || close()
+    });
+    let unread = page
+        .imaging
+        .aside
+        .iter()
+        .filter(|s| super::super::addons_run::for_bio_formats(s))
+        .count();
+    let (head, warn, why, foot, button, id) = match card.addon {
+        ImagingAddon::Nvidia => (
+            format!(
+                "Use {}’s NVIDIA card for finding cells: PyTorch’s CUDA build and NVIDIA’s libraries, added to sandhill-imaging on {}.",
+                page.device, page.device
+            ),
+            "NVIDIA’s CUDA and cuDNN libraries come under NVIDIA’s own licence, not an open-source one: they may be used, not changed or passed on. Sandhill never copies them anywhere else.",
+            "Why on request: the processor finds the cells already. The card is faster, but brings software under NVIDIA’s terms.",
+            "NVIDIA card, on request",
+            "Use the Card",
+            "nvidia",
+        ),
+        ImagingAddon::BioFormats => (
+            format!(
+                "Add Bio-Formats to sandhill-imaging on {}, for the {} the Python readers can’t open.",
+                page.device,
+                words::n(unread, "file", "files")
+            ),
+            "Bio-Formats is under the GPL (version 2 or later), and it runs on Java. It reads your files; Sandhill’s own code stays separate from it.",
+            "Why on request: the Python readers open .czi, .lif, .nd2, .oir and OME-TIFF without Java. Bio-Formats is used only for the files they can’t open; it never replaces them.",
+            "Bio-Formats, on request",
+            "Add Bio-Formats",
+            "bio-formats",
+        ),
+    };
+    let mut b = view()
+        .gap(px(look::GAP_6))
+        .child(t(head).font_weight(FontWeight::MEDIUM))
+        .child(mark_line(Mark::Warn, warn, true))
+        .child(prose(why));
+    let mut ready = false;
+    match &card.review {
+        None => b = b.child(prose("Reading what it adds…")),
+        Some(Err(err)) => {
+            b = b.child(line(format!("Its review couldn’t be read: {err}"), p.err));
+        }
+        Some(Ok((review, nvidia))) => {
+            let tools = &review.imaging.tools;
+            ready = tools.review.is_some() && tools.problems.is_empty();
+            let mut packages = view().pl(px(look::GAP_12)).gap(px(look::GAP_2));
+            for (what, licence) in addon_rows(review) {
+                packages = packages.child(package_row(what, licence));
+            }
+            b = b.child(section("What it adds")).child(packages);
+            if card.addon == ImagingAddon::Nvidia {
+                b = b
+                    .child(section("The card"))
+                    .children(card_lines(page, nvidia));
+            }
+            let (size, estimated) = size_line(&review.imaging);
+            b = b
+                .child(section("In all"))
+                .child(t(size))
+                .child(prose(size_note(estimated)));
+            if card.addon == ImagingAddon::BioFormats {
+                b = b.child(prose(
+                    "Pinned by Sandhill and fetched once; Bio-Formats fetches nothing by itself. It reads your files where they are and writes nothing beside them.",
+                ));
+            } else {
+                b = b.child(prose(
+                    "Pinned by Sandhill: these versions move only after Sandhill’s tests pass with the new ones. Find the cells then runs on the card; Use the Processor goes back.",
+                ));
+            }
+            for problem in &tools.problems {
+                b = b.child(line(problem.clone(), p.err));
+            }
+        }
+    }
+    let busy = page.sending();
+    let foot = row()
+        .pt(px(look::GAP_6))
+        .child(line(foot, p.muted).flex_1().min_w(px(0.0)))
+        .child(
+            small_button("Cancel", Kind::Plain, true, move || close())
+                .test_id(&format!("addon-{id}-cancel")),
+        )
+        .child(
+            small_button(button, Kind::Primary, ready && !busy, move || add())
+                .test_id(&format!("addon-{id}-add")),
+        );
+    Some(
+        look::float_surface()
+            .p(px(look::GAP_12))
+            .gap(px(look::GAP_6))
+            .max_w(px(640.0))
+            .test_id(&format!("addon-{id}"))
+            .child(b)
+            .child(foot),
+    )
 }

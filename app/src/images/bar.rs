@@ -269,6 +269,7 @@ fn contents(wb: &Workbench, doc: &Doc) -> View {
                     .on_press(move || doc.hand.update(|h| *h = !*h))
             }))
     };
+    let (regions_wb, regions_doc) = (cells_wb.clone(), cells_doc.clone());
     view()
         .flex_1()
         .min_w(px(0.0))
@@ -281,6 +282,9 @@ fn contents(wb: &Workbench, doc: &Doc) -> View {
         .child(series)
         .child(view().flex_1())
         .child(dynamic(move || super::cells::tools(&cells_wb, &cells_doc)))
+        .child(dynamic(move || {
+            super::regions::tools(&regions_wb, &regions_doc)
+        }))
         .child(when(move || ready.get(), tools))
 }
 

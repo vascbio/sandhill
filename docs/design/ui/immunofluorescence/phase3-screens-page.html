@@ -415,8 +415,8 @@
   <header>
     <span class="gx-eyebrow">Sandhill · Immunofluorescence images · phase 3</span>
     <h1>Immunofluorescence phase 3: the screens</h1>
-    <p class="gx-lede">Phase 3, “Areas and vessels”, drawn in the main window as phases 1 and 2 built it, at its real size (1470 × 956), in Light and Dark. It covers Positive areas with vessels and coverage, regions, Image quality’s two corrections, QuPath’s files in and out, a large tiled image, and NVIDIA cards and Bio-Formats on request. Channels, Compare groups, the Report and the rail grow to match. For approval: 17 questions, each with a recommendation.</p>
-    <div class="gx-chips"><span class="gx-chip"><b>10</b> sections drawn</span><span class="gx-chip"><b>17</b> questions</span><span class="gx-chip">phase 2 passed 2026-12-02</span><span class="gx-chip">plan: immunostaining-plan.md</span><span class="gx-chip">human images only, made up</span></div>
+    <p class="gx-lede">Phase 3, “Areas and vessels”, drawn in the main window as phases 1 and 2 built it, at its real size (1470 × 956), in Light and Dark. It covers Positive areas with vessels and coverage, regions, Image quality’s two corrections, QuPath’s files in and out, a large tiled image, and NVIDIA cards and Bio-Formats on request. Channels, Compare groups, the Report and the rail grow to match. Approved on 2026-12-02, with all 17 questions answered as recommended (Q532 to Q548); phase 3’s screens are built from these drawings.</p>
+    <div class="gx-chips"><span class="gx-chip"><b>10</b> sections drawn</span><span class="gx-chip"><b>17</b> questions answered</span><span class="gx-chip">approved 2026-12-02</span><span class="gx-chip">phase 2 passed 2026-12-02</span><span class="gx-chip">plan: immunostaining-plan.md</span><span class="gx-chip">human images only, made up</span></div>
   </header>
 
   <div class="gx-callout">
@@ -448,7 +448,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:610px">
     <section data-question="Q532" data-choice="one menu with ticks">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. One Measure menu with ticks</h3>
       <p class="how">Positive cells (whole cell or nucleus), Positive area and Vessels, each ticked. The coverage marker sits under Vessels. The table keeps one column.</p>
       <div class="gx-frame"><div data-draw="o-measMenu"></div></div>
@@ -461,12 +461,13 @@
   </div></gx-wide>
   <gx-question tag="Q532" title="Channels: how does one marker take several measures?">
     <p>CD31 is counted three ways in this experiment. Recommended: A. One menu keeps the table one column wide, as phase 2 built it, and the summary in the cell says what is ticked.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. One Measure menu with ticks: positive cells, positive area and vessels, the coverage marker under Vessels; Channels keeps one column.</p>
     <gx-choice value="one menu with ticks" recommended>A. One Measure menu with ticks<small>Cells, area and vessels in one menu; one column.</small></gx-choice>
     <gx-choice value="a column per measure">B. A column per measure<small>Four columns of ticks and menus.</small></gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:480px">
     <section data-question="Q533" data-choice="guess from name">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Guessed from the marker’s name</h3>
       <p class="how">As question 502 did for nuclear markers: CD31, CD34, vWF, podocalyxin and lectin start at Vessels. αSMA, desmin, NG2 and PDGFRβ start as the coverage marker. Each is marked Guess until changed or continued.</p>
       <div class="gx-frame"><div data-draw="o-vesGuess"></div></div>
@@ -479,6 +480,7 @@
   </div></gx-wide>
   <gx-question tag="Q533" title="Channels: are vessel and coverage markers guessed from their names?">
     <p>A vessel marker left at “cells” gives no vessels at all, and nothing warns about it. Recommended: A. The guess is marked, so it is seen before continuing.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Guessed from the marker’s name (CD31, CD34, vWF, podocalyxin and lectin start at Vessels; αSMA, desmin, NG2 and PDGFRβ as the coverage marker), marked Guess until changed or continued.</p>
     <gx-choice value="guess from name" recommended>A. Guessed from the name, marked Guess<small>CD31, CD34, vWF, podocalyxin, lectin; αSMA, desmin, NG2, PDGFRβ.</small></gx-choice>
     <gx-choice value="by hand">B. Chosen by hand only</gx-choice>
   </gx-question>
@@ -502,7 +504,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:440px">
     <section data-question="Q534" data-choice="brightness areas vessels">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Brightness, areas and vessels</h3>
       <p class="how">The cells stay as found on the pictures as read, with their fixes. Brightness is measured on the corrected pictures, so Positive cells and the steps after it go out of date.</p>
       <div class="gx-frame"><div data-draw="o-flatActs"></div></div>
@@ -515,12 +517,13 @@
   </div></gx-wide>
   <gx-question tag="Q534" title="Image quality: what does Correct All Fields the Same Way change?">
     <p>A dim corner changes brightness a lot but outlines little, and 18 fixes are work to lose. Recommended: A. Find Again… stays there for a field whose dim corner lost nuclei.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Brightness, areas and vessels use the corrected pictures; the cells and their fixes stay. Positive cells and the steps after it go out of date.</p>
     <gx-choice value="brightness areas vessels" recommended>A. Brightness, areas and vessels<small>Cells and fixes stay; Positive cells onwards out of date.</small></gx-choice>
     <gx-choice value="everything">B. Everything, the cells found again<small>The fixes are dropped.</small></gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:480px">
     <section data-question="Q535" data-choice="estimated own behind change">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Estimated, your own pictures in Change…</h3>
       <p class="how">Estimated from the experiment’s own fields by default. Pictures of an evenly fluorescent slide, with a dark picture, can replace it, checked against the fields’ size and settings.</p>
       <div class="gx-frame"><div data-draw="o-flatEst"></div></div>
@@ -533,12 +536,13 @@
   </div></gx-wide>
   <gx-question tag="Q535" title="Image quality: where does the flat-field come from?">
     <p>A flat-field from a fluorescent slide is the better measurement when a lab has one. Most don’t, and BaSiCPy is out (plan section 7). Recommended: A.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Estimated from the experiment’s own fields; the lab’s own pictures of a fluorescent slide are offered under Change…. BaSiCPy stays out.</p>
     <gx-choice value="estimated own behind change" recommended>A. Estimated, with your own pictures in Change…</gx-choice>
     <gx-choice value="estimated only">B. Estimated only</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:560px">
     <section data-question="Q536" data-choice="offered">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Offered, shown on the control first</h3>
       <p class="how">Off at first. A warning above 5% offers Correct Bleed-Through…, which shows the control before and after, then asks. The methods record it.</p>
       <div class="gx-frame"><div data-draw="o-bleedOffer"></div></div>
@@ -551,6 +555,7 @@
   </div></gx-wide>
   <gx-question tag="Q536" title="Image quality: is bleed-through corrected by itself?">
     <p>Subtracting one channel from another changes every αSMA number, so it should be seen first, like the flat-field. Recommended: A.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Offered, off at first: the share is measured and shown on the single-stained control, and the correction is suggested above 5%.</p>
     <gx-choice value="offered" recommended>A. Offered, off at first, shown on the control<small>Suggested above 5%; recorded in the methods.</small></gx-choice>
     <gx-choice value="automatic">B. Applied by itself above 5%</gx-choice>
   </gx-question>
@@ -574,7 +579,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q537" data-choice="own pixel line">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Its own line, on pixels</h3>
       <p class="how">From the control’s tissue pixels (99% below), else Otsu on the tissue, else by eye. Positive cells’ line shows dotted for comparison.</p>
       <div class="gx-frame"><div data-draw="o-lineOwn"></div></div>
@@ -587,12 +592,13 @@
   </div></gx-wide>
   <gx-question tag="Q537" title="Positive areas: where does a marker’s area line come from?">
     <p>Pixels are noisier than cell averages, so the same number calls more tissue positive. A line set on pixels, from the same control, keeps the 1-in-100 meaning. Recommended: A.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. A line of its own for each marker, set on pixels (not the cell line), from the control first.</p>
     <gx-choice value="own pixel line" recommended>A. Its own line on pixels<small>Control first, then Otsu on the tissue, then by eye.</small></gx-choice>
     <gx-choice value="cell line">B. Positive cells’ line</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:280px">
     <section data-question="Q538" data-choice="edge">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Its edge</h3>
       <p class="how">An outline in the marker’s colour, as cells are outlined. The signal under it stays visible.</p>
       <div class="gx-frame"><div data-draw="o-areaEdge"></div></div>
@@ -605,12 +611,13 @@
   </div></gx-wide>
   <gx-question tag="Q538" title="Positive areas: how is a positive area shown on the image view?">
     <p>The point of the view is to judge whether the line follows the stain, which a tint covers. Recommended: A.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Its edge, in the marker’s colour; no tint over the stain.</p>
     <gx-choice value="edge" recommended>A. Its edge, in the marker’s colour</gx-choice>
     <gx-choice value="tint">B. A tint over it</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:280px">
     <section data-question="Q539" data-choice="counting frame">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. A counting frame</h3>
       <p class="how">A vessel touching the top or left edge counts; one touching the bottom or right doesn’t. Edge vessels are left out of the sizes, since they are cut.</p>
       <div class="gx-frame"><div data-draw="o-frame"></div></div>
@@ -623,6 +630,7 @@
   </div></gx-wide>
   <gx-question tag="Q539" title="Vessels: how are vessels at a field’s edge counted?">
     <p>In this example 214 of 1,417 pieces touch a bottom or right edge and aren’t counted; counting every piece would raise density by about 18%. Recommended: A, the standard unbiased counting frame. A whole section has no field edges, so it doesn’t apply there.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. A counting frame: pieces touching the top and left edges count; those touching the bottom and right edges are left out, and their number is shown.</p>
     <gx-choice value="counting frame" recommended>A. A counting frame<small>Top and left count, bottom and right don’t; edge vessels not sized.</small></gx-choice>
     <gx-choice value="every piece">B. Every piece counts</gx-choice>
   </gx-question>
@@ -637,7 +645,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:370px">
     <section data-question="Q540" data-choice="image quality">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. In Image quality</h3>
       <p class="how">Named before anything is measured, beside the checks. A vessels-only analysis, which skips Check the cells, still reaches it.</p>
       <div class="gx-frame"><div data-draw="o-regQual"></div></div>
@@ -655,6 +663,7 @@
   </div></gx-wide>
   <gx-question tag="Q540" title="Regions: in which step are they named?">
     <p>Regions must exist before the first measure that is split by them, and in every kind of analysis. Recommended: A.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. In Image quality, before anything is measured.</p>
     <gx-choice value="image quality" recommended>A. Image quality, before anything is measured</gx-choice>
     <gx-choice value="positive areas">B. Positive areas</gx-choice>
     <gx-choice value="check the cells">C. Check the cells</gx-choice>
@@ -664,7 +673,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:530px">
     <section data-question="Q541" data-choice="paired within samples">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Tested within the same samples</h3>
       <p class="how">Regions against each other within each sample, paired by sample. Groups are compared within a region only when every group has it; otherwise on the whole tissue.</p>
       <div class="gx-frame"><div data-draw="o-regPaired"></div></div>
@@ -677,6 +686,7 @@
   </div></gx-wide>
   <gx-question tag="Q541" title="Compare groups: how are regions compared?">
     <p>Here only tumour samples have a Tumour region, so Tumour against Normal “within the tumour region” doesn’t exist. Comparing regions inside the same samples is sound, because each sample is its own pair. Recommended: A.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Regions are tested against each other within the same samples, paired by sample; groups are compared within a region only when every group has it.</p>
     <gx-choice value="paired within samples" recommended>A. Tested within the same samples, paired<small>Groups within a region only when every group has it.</small></gx-choice>
     <gx-choice value="tables only">B. In the tables only, not tested</gx-choice>
   </gx-question>
@@ -697,7 +707,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:470px">
     <section data-question="Q542" data-choice="measure again">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Measured again inside QuPath’s outlines</h3>
       <p class="how">Sandhill measures brightness inside QuPath’s outlines and uses its own lines. QuPath’s classes and values are kept as columns, with their agreement shown.</p>
       <div class="gx-frame"><div data-draw="o-qpMeasure"></div></div>
@@ -710,12 +720,13 @@
   </div></gx-wide>
   <gx-question tag="Q542" title="QuPath: are QuPath’s measurements and classes used for the tests?">
     <p>QuPath’s classes come from a line set per project, often per image, while Sandhill’s rule is one line per marker for the experiment, set blind. Recommended: A. It keeps that rule and still shows where QuPath disagrees.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Sandhill measures QuPath’s objects again with its own lines; QuPath’s values and classes are kept as extra columns, with a warning above 5% disagreement.</p>
     <gx-choice value="measure again" recommended>A. Measured again; QuPath’s kept as columns<small>Agreement shown; over 5% disagreement warns.</small></gx-choice>
     <gx-choice value="use qupath values">B. QuPath’s values and classes as they are</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:530px">
     <section data-question="Q543" data-choice="as fixes">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. As fixes, marked “in QuPath”</h3>
       <p class="how">Matched by Object ID: removed, drawn, split and merged cells and reshaped regions are listed with yours, each one undoable.</p>
       <div class="gx-frame"><div data-draw="o-qpFixes"></div></div>
@@ -728,6 +739,7 @@
   </div></gx-wide>
   <gx-question tag="Q543" title="QuPath round trip: how do changes made in QuPath come back?">
     <p>Phase 3’s check asks that a round trip loses or moves no cell. Fixes make every change visible and undoable, as question 522 set for Sandhill’s own. Recommended: A.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. As fixes whose source is “in QuPath”, each one undoable.</p>
     <gx-choice value="as fixes" recommended>A. As fixes, listed “in QuPath”, undoable</gx-choice>
     <gx-choice value="replace">B. QuPath’s cells replace Sandhill’s for those fields</gx-choice>
   </gx-question>
@@ -760,7 +772,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q544" data-choice="used channels">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Only the channels in use</h3>
       <p class="how">Display copies for the 3 used channels, each made as it is first shown. Another channel gets its copy when you turn it on.</p>
       <div class="gx-frame"><div data-draw="o-copyUsed"></div></div>
@@ -773,12 +785,13 @@
   </div></gx-wide>
   <gx-question tag="Q544" title="Large images: which channels get display copies?">
     <p>A 44-channel file mostly holds channels this analysis never looks at. Recommended: A.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Only the channels in use get display copies; the others are made when they are turned on.</p>
     <gx-choice value="used channels" recommended>A. Only the channels in use, others on demand</gx-choice>
     <gx-choice value="every channel">B. Every channel at once</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:490px">
     <section data-question="Q545" data-choice="ask first">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Ask first, with size and time</h3>
       <p class="how">The estimate and the free space are shown, and the free-space reserve applies. Not Now opens the file at its smallest size only.</p>
       <div class="gx-frame"><div data-draw="o-pyrAsk"></div></div>
@@ -791,6 +804,7 @@
   </div></gx-wide>
   <gx-question tag="Q545" title="Large images: what happens when a big file isn’t tiled?">
     <p>A pyramid costs about a gigabyte and minutes. Phase 3’s check records its time and space. Recommended: A, so nothing that size is written unasked.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Ask first, with the pyramid’s estimated size and time; the real size and time are recorded.</p>
     <gx-choice value="ask first" recommended>A. Ask first, showing size and time<small>The free-space reserve applies.</small></gx-choice>
     <gx-choice value="automatic">B. Make the pyramid at once</gx-choice>
   </gx-question>
@@ -814,7 +828,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:480px">
     <section data-question="Q546" data-choice="in the step">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. In Find the cells, on a server with a card</h3>
       <p class="how">The Graphics chip line offers Use the NVIDIA Card… with its review, where the choice matters. Settings lists it once added.</p>
       <div class="gx-frame"><div data-draw="o-nvStep"></div></div>
@@ -827,12 +841,13 @@
   </div></gx-wide>
   <gx-question tag="Q546" title="NVIDIA: where is a card asked for?">
     <p>Cellpose and the classical way (questions 503–506) are offered in the step where they matter. Recommended: A, the same pattern.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. In Find the cells, on a server with a card, with its review; also listed in Settings.</p>
     <gx-choice value="in the step" recommended>A. In Find the cells, with its review; listed in Settings</gx-choice>
     <gx-choice value="settings only">B. In Settings only</gx-choice>
   </gx-question>
   <gx-wide><div class="gx-options" style="--gx-option-min:510px">
     <section data-question="Q547" data-choice="fluorescence now">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Fluorescence .vsi now</h3>
       <p class="how">Through Bio-Formats, on the same large-image path as the thymus file. Brightfield .vsi waits for the slides’ plan.</p>
       <div class="gx-frame"><div data-draw="o-vsiNow"></div></div>
@@ -845,6 +860,7 @@
   </div></gx-wide>
   <gx-question tag="Q547" title="Bio-Formats: are Olympus .vsi files read in phase 3?">
     <p>Olympus slide scanners write .vsi, and fluorescence scans are this phase’s kind of image. Recommended: A. The block and tile path built for the thymus file already serves them.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. Fluorescence .vsi through Bio-Formats now; brightfield .vsi later.</p>
     <gx-choice value="fluorescence now" recommended>A. Fluorescence .vsi now, brightfield later</gx-choice>
     <gx-choice value="all later">B. Every .vsi waits for the slides</gx-choice>
   </gx-question>
@@ -859,7 +875,7 @@
   </gx-wide>
   <gx-wide><div class="gx-options" style="--gx-option-min:530px">
     <section data-question="Q548" data-choice="warn counts and areas">
-      <span class="gx-ribbon">Recommended</span>
+      <span class="gx-ribbon">Chosen</span>
       <h3>A. Counts and areas carry the warning too</h3>
       <p class="how">When a marker’s gain or exposure follows the groups, its positive cells, area and vessels are tested with the warning beside them in the results and the report.</p>
       <div class="gx-frame"><div data-draw="o-gainAll"></div></div>
@@ -872,6 +888,7 @@
   </div></gx-wide>
   <gx-question tag="Q548" title="Compare groups: does a gain that follows the groups also mark counts and areas?">
     <p>Phases 1 and 2 said “counts and areas are still fair” when CD31’s gain differed by group. But a higher gain lifts more pixels and more cells over the same line, so CD31+ area and vessel counts move with it. Recommended: A. They are still tested, with the warning in plain sight. This also changes the line drawn for phase 2’s positive cells.</p>
+    <p class="answered"><b>Answered 2026-12-02:</b> A. When a marker’s gain follows the groups, its positive cells, positive area and vessels all carry the warning in Compare groups and the report. This replaces phases 1 and 2’s “counts and areas are still fair”.</p>
     <gx-choice value="warn counts and areas" recommended>A. Positive cells, areas and vessels carry the warning</gx-choice>
     <gx-choice value="brightness only">B. Only brightness is held back, as now</gx-choice>
   </gx-question>
@@ -923,7 +940,7 @@
     <li><b>QuPath in:</b> GeoJSON annotations and detections, matched to fields by image name, with a class map (Tumor, Stroma, Ignore* by default). Tables in TSV or CSV join by Object ID. A choice to use QuPath’s detections as the cells.</li>
     <li><b>QuPath out:</b> one GeoJSON per field in <code>results/qupath/</code> with stable Object IDs, measurements, and classes as QuPath reads them, plus <code>cells.csv</code>.</li>
     <li><b>Round trip:</b> changes come back as fixes with “in QuPath” as their source.</li>
-    <li><b>Gain warning (Q548, if A):</b> carried by positive cells, area and vessels of that marker in Compare groups and the report.</li>
+    <li><b>Gain warning (Q548, answered A):</b> carried by positive cells, area and vessels of that marker in Compare groups and the report.</li>
     <li><b>NVIDIA:</b> detect a card and its driver on a server, and keep a CUDA lock beside the plain one. cuDNN’s full terms are still to be read.</li>
     <li><b>Bio-Formats:</b> the way Python talks to Java is the build’s choice. The licences of the libraries inside <code>bioformats_package.jar</code> are still to be read and listed in the review.</li>
   </ul>
@@ -1854,7 +1871,7 @@ function autoCells() {
 /* Image quality, as it reads in phase 2 */
 function qualityP2() {
   return '<div class="gin">' + title('Image quality') + qRows([
-    ['warn', 'Same settings across groups', 'Every tumour field used 700 V detector gain for CD31 and every normal field 640 V: their CD31 brightness can’t be compared. Counts and areas are still fair.', RB('Show the Settings')],
+    ['warn', 'Same settings across groups', 'Every tumour field used 700 V detector gain for CD31 and every normal field 640 V: their CD31 brightness can’t be compared, and the same line is a lower bar at the higher gain: CD31+ cells, area and vessels carry the warning.', RB('Show the Settings')],
     ['note', 'Autofluorescence', 'In P02_T, 2.4% of the objects shine in every channel at once: likely red blood cells. Left out: 312 objects in 6 samples, now that cells are found.', '<span class="stt">' + tog(true) + '</span>' + RB('Show Examples')],
     ['ok', 'Bleed-through', 'Checked in Check the cells: no pair of channels rises and falls together in every sample.', RB('Show in Check the Cells')]
   ]) + '</div>';

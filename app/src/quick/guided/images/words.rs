@@ -22,25 +22,57 @@ pub const QUALITY_PURPOSE: &str = "every picture checked before measuring";
 pub const FIND_PURPOSE: &str = "an outline around every nucleus";
 pub const CHECK_PURPOSE: &str = "the outlines, looked at and fixed";
 pub const POSITIVE_PURPOSE: &str = "one line per marker, set once";
+pub const AREAS_PURPOSE: &str = "tissue, positive areas and vessels";
 pub const COMPARE_PURPOSE: &str = "the samples compared, one value each";
 pub const REPORT_PURPOSE: &str = "figures, tables and methods in one document";
-pub const CHANNELS_EXPLAINED: &str = "Name each channel as its marker and say what it is for. Measure says what each marker is counted as; Positive cells uses it. The colours start from each dye’s wavelength; they are for looking only and change no numbers.";
-pub const LATER_MEASURES: &str = "Positive area and vessels with a coverage marker come with the next version, in this same column.";
+pub const CHANNELS_EXPLAINED: &str = "Name each channel as its marker and say what it is for. Measure says what each marker is counted as: Positive cells, Positive areas and the vessels use it. The colours start from each dye’s wavelength; they are for looking only and change no numbers.";
 
-/// Measure's note under the Channels table (questions 501 and 502).
-pub fn measure_note(growth_um: f64) -> String {
+/// Measure's note under the Channels table (questions 501, 502 and 532).
+pub fn measure_note(growth_um: f64, settings: &sandhill_proto::ImageAreaSettings) -> String {
     format!(
-        "Whole cell: the nucleus grown by {} µm. Nucleus only, for markers that sit in the nucleus (Ki67, a transcription factor). A marker’s name guesses which, marked Guess until you change it or continue.",
-        number(growth_um, 1)
+        "Whole cell: the nucleus grown by {} µm. Positive area: the share of each field’s tissue above the marker’s line. Vessels: each separate positive piece is one vessel, covered when at least {}% of a ring {} µm out from its edge is above the coverage marker’s line.",
+        number(growth_um, 1),
+        number(settings.covered_fraction * 100.0, 0),
+        number(settings.ring_um, 1)
     )
 }
 
-/// A Measure menu's words.
-pub fn measure_label(measure: Option<sandhill_proto::CellCompartment>) -> &'static str {
-    match measure {
-        Some(sandhill_proto::CellCompartment::WholeCell) => "Positive cells, whole cell",
-        Some(sandhill_proto::CellCompartment::Nucleus) => "Positive cells, nucleus only",
-        None => "Not measured",
+/// What a marker's name guessed in Measure (questions 502 and 533): a
+/// vessel marker's guess with its coverage marker, or the cells' guess.
+pub fn measure_guess_note(vessels: Option<(&str, Option<&str>)>) -> String {
+    match vessels {
+        Some((marker, Some(cover))) => format!(
+            "{marker} marks vessels, so its name guesses Vessels, covered by {cover}, marked Guess until you change it or continue."
+        ),
+        Some((marker, None)) => format!(
+            "{marker} marks vessels, so its name guesses Vessels, marked Guess until you change it or continue."
+        ),
+        None => "Nucleus only, for markers that sit in the nucleus (Ki67, a transcription factor). A marker’s name guesses which, marked Guess until you change it or continue.".into(),
+    }
+}
+
+/// Measure's summary on its face: what the marker is counted as.
+pub fn measure_summary(
+    cells: Option<sandhill_proto::CellCompartment>,
+    area: bool,
+    vessels: bool,
+) -> String {
+    let mut parts = Vec::new();
+    match cells {
+        Some(sandhill_proto::CellCompartment::WholeCell) => parts.push("Cells"),
+        Some(sandhill_proto::CellCompartment::Nucleus) => parts.push("Cells, nucleus"),
+        None => {}
+    }
+    if area || vessels {
+        parts.push("Area");
+    }
+    if vessels {
+        parts.push("Vessels");
+    }
+    if parts.is_empty() {
+        "Not measured".into()
+    } else {
+        parts.join(" · ")
     }
 }
 pub const SETTINGS_NOTE: &str = "Read from each file, never written back. A setting a file doesn’t carry shows as unknown; a scanning confocal records pixel time, not exposure. These go into the methods and into Image quality’s check of the settings across groups.";
@@ -65,8 +97,9 @@ pub const WITHOUT_BRIGHTNESS: &str = "Going on without brightness: counts and ar
 pub const ENDINGS_EXPLAINED: &str = "How the files’ names end, one ending per channel, in channel order, separated by commas: for example _w1, _w2 or -DAPI, -CD31. A long ID after the channel, as an ImageXpress writes, is passed over.";
 pub const AUTOFLUORESCENCE_NOTE: &str = "Small round objects shining in every channel alike, often inside vessels: most likely red blood cells. Lipofuscin and elastin glow too, most in older tissue. A cell can truly carry every marker, so look before leaving them out.";
 pub const LEAVE_OUT_BRIGHT: &str = "Leave Out Objects Bright in Every Channel";
-pub const LATER_PHASE: &str =
-    "Image quality is the last step of this version. Find the cells comes in the next one.";
+/// Under the settings by group (question 548: counts and areas carry the
+/// warning too).
+pub const SETTINGS_BY_GROUP_NOTE: &str = "A difference that follows the groups can’t be told apart from a real change. That marker’s brightness can’t be compared, and the same line is a lower bar at the higher gain: its positive cells, area and vessels carry the warning in Compare groups and the report. A new set of pictures with one setting would settle it.";
 
 /// "1 field", "76 fields".
 pub fn n(count: usize, one: &str, many: &str) -> String {
@@ -927,9 +960,10 @@ pub fn channel_name(channel: &ImageChannel, index: usize) -> String {
         .unwrap_or_else(|| format!("Channel {}", index + 1))
 }
 
-/// A suggested marker name from the file's: DAPI and Hoechst as they are.
+/// A suggested marker name from the file's, without a dye written after
+/// it: "CD31 AF532" starts as "CD31" (question 533's drawing).
 pub fn suggested_marker(channel: &ImageChannel, index: usize) -> String {
-    channel_name(channel, index)
+    sandhill_proto::without_dye(&channel_name(channel, index)).to_string()
 }
 
 /// A suggested use: the bluest channel (DAPI, Hoechst) is the nuclei's.
@@ -980,7 +1014,7 @@ pub fn nuclei_line(marker: Option<&str>) -> (bool, String) {
         Some(name) if !name.trim().is_empty() => (
             true,
             format!(
-                "{} is the nuclei channel: Find the cells will use it.",
+                "{} is the nuclei channel: Find the cells and the tissue area use it.",
                 name.trim()
             ),
         ),
@@ -1209,7 +1243,7 @@ pub fn check_name(id: &str) -> &'static str {
         "autofluorescence" => "Autofluorescence",
         "channel_order" => "Channel order",
         "balance" => "Balance",
-        "bleed_through" => "Bleed-through",
+        "bleed_through" | "single_stained_bleed" => "Bleed-through",
         "read_error" => "Pixels not read",
         _ => "Check",
     }
