@@ -694,7 +694,22 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
         "Whether the edge follows the vessel walls in a field of each group, not the background between them. The image view shows it on every field.",
     ));
     let _ = p;
-    column().gap(px(look::GAP_8)).child(split(results, notes))
+    let qupath = a.cells.act(|wb| wb.images_qupath_out(true));
+    notes = notes.child(
+        row().child(
+            small_button(
+                "Save for QuPath…",
+                Kind::Plain,
+                !page.sending(),
+                move || qupath(),
+            )
+            .test_id("areas-save-qupath"),
+        ),
+    );
+    column()
+        .gap(px(look::GAP_8))
+        .child(split(results, notes))
+        .children(super::qupath::export_card(page, a))
 }
 
 /// "CD31: 540 and αSMA: 300, each from the no-primary control's tissue

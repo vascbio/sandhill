@@ -1,0 +1,880 @@
+//! Image quality's phase 3 parts (drawn as `q3-page`, `q3-flat`,
+//! `q3-flat-own`, `q3-bleed`, `q3-fixed`, `q3-regions`; questions 534 to
+//! 536 and 540): Correct All Fields the Same Way, one flat-field per
+//! channel estimated from the fields (the lab's own pictures under
+//! Change…); bleed-through from the single-stained controls, offered, off
+//! at first, its share shown on the control and suggested above 5%; and
+//! the Regions box, where parts of the tissue are named before anything
+//! is measured.
+
+use std::collections::BTreeMap;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    GuidedStatus, GuidedStepId, ImageCalibration, ImageChannelUse, ImageCheck, ImageCheckStatus,
+    ImageRole,
+};
+
+use super::super::area_facts::{self, Calibration};
+use super::super::areas::Correction;
+use super::super::words;
+use super::{Actions, Mark, Page, WIDE, cell, mark_line, muted, number_cell, swatch};
+use crate::look;
+use crate::quick::guided::reads::view::{ok_line, scrolling_table, table_box, table_row};
+use crate::quick::guided::view::{bold, column, row, t};
+use crate::quick::view::{gp, line, pill, small_button};
+use crate::welcome::widgets::Kind;
+
+/// The share above which bleed-through is worth correcting.
+pub const BLEED_MARK: f64 = 0.05;
+
+/// The corrections asked for so far.
+pub fn calibration(page: &Page) -> Option<Calibration> {
+    area_facts::calibration(page.analysis)
+}
+
+/// How many corrections are on (the drawings' "corrections" tile).
+pub fn corrections_on(page: &Page) -> usize {
+    calibration(page).map_or(0, |c| {
+        usize::from(c.settings.flat_field) + usize::from(c.settings.unmix)
+    })
+}
+
+/// The settings now, with one change.
+fn with(page: &Page, f: impl FnOnce(&mut ImageCalibration)) -> ImageCalibration {
+    let mut s = calibration(page).map(|c| c.settings).unwrap_or_default();
+    // The controls as chosen on the bleed-through card.
+    for (field, channel) in &page.g.areas.stains {
+        s.single_stains.insert(field.clone(), *channel);
+    }
+    s.single_stains.retain(|field, _| {
+        page.imaging
+            .fields
+            .iter()
+            .any(|f| f.id == *field && f.role == ImageRole::SingleStained && f.exclusion.is_none())
+    });
+    f(&mut s);
+    s
+}
+
+/// The sample fields corrected (all of them, every field the same way).
+fn sample_fields(page: &Page) -> usize {
+    page.imaging
+        .fields
+        .iter()
+        .filter(|f| f.exclusion.is_none() && !f.display_only)
+        .count()
+}
+
+/// The single-stained control fields in use.
+fn controls<'a>(page: &Page<'a>) -> Vec<&'a sandhill_proto::ImageField> {
+    page.imaging
+        .fields
+        .iter()
+        .filter(|f| f.role == ImageRole::SingleStained && f.exclusion.is_none())
+        .collect()
+}
+
+fn key(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .filter(char::is_ascii_alphanumeric)
+        .collect()
+}
+
+/// The marker a single-stained control carries, guessed from its sample's
+/// name ("CD31_only" carries CD31; "SMA_only" carries αSMA).
+pub fn stain_guess(page: &Page, sample: &str) -> Option<u32> {
+    let s = key(sample);
+    page.imaging
+        .channel_map
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.use_as == ImageChannelUse::Marker)
+        .filter_map(|(i, m)| {
+            let k = key(&m.marker);
+            let short = m
+                .marker
+                .trim()
+                .strip_prefix('α')
+                .map(key)
+                .filter(|k| !k.is_empty());
+            (!k.is_empty() && s.contains(&k) || short.is_some_and(|k| s.contains(&k)))
+                .then_some((i as u32, k.len()))
+        })
+        .max_by_key(|(_, len)| *len)
+        .map(|(i, _)| i)
+}
+
+/// Each control field's stained marker: chosen on the card, saved, or
+/// guessed from its name.
+pub fn stains(page: &Page) -> BTreeMap<String, Option<u32>> {
+    let saved = calibration(page)
+        .map(|c| c.settings.single_stains)
+        .unwrap_or_default();
+    controls(page)
+        .into_iter()
+        .map(|f| {
+            let c = page
+                .g
+                .areas
+                .stains
+                .get(&f.id)
+                .or(saved.get(&f.id))
+                .copied()
+                .or_else(|| stain_guess(page, &f.sample));
+            (f.id.clone(), c)
+        })
+        .collect()
+}
+
+fn label(page: &Page, channel: u32) -> String {
+    page.imaging
+        .channel_map
+        .get(channel as usize)
+        .map(|m| m.marker.trim().to_string())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| format!("Channel {}", channel + 1))
+}
+
+fn colour(page: &Page, channel: u32) -> AdaptiveColor {
+    let ix = channel as usize;
+    let chosen = page
+        .imaging
+        .channel_map
+        .get(ix)
+        .and_then(|m| m.colour.clone());
+    let ch = page.imaging.fields.first().and_then(|f| f.channels.get(ix));
+    super::data_colour(&super::channel_colour(ch, chosen.as_deref(), ix))
+        .unwrap_or_else(|| look::both(0x9a9a9a, 0x9a9a9a))
+}
+
+fn pct(v: f64) -> String {
+    format!("{:.1}%", v * 100.0)
+}
+
+/// A row as it shows once corrected: uneven light and bleed-through say
+/// what was done (the drawings' `unevenDone` and `bleedDone`).
+pub fn shown(page: &Page, check: &ImageCheck) -> ImageCheck {
+    let mut c = check.clone();
+    if let Some(offer) = bleed_offer(page, check) {
+        c.status = ImageCheckStatus::Note;
+        c.text = offer;
+    }
+    let Some(cal) = calibration(page) else {
+        return c;
+    };
+    match check.id.as_str() {
+        "uneven_light" if cal.settings.flat_field => {
+            c.status = ImageCheckStatus::Passed;
+            c.text = format!(
+                "Corrected: every field divided by its channel’s flat-field, estimated from all {} fields.",
+                count(sample_fields(page))
+            );
+        }
+        "single_stained_bleed" if cal.settings.unmix => {
+            c.status = ImageCheckStatus::Passed;
+            let pairs: Vec<String> = cal
+                .model
+                .pairs
+                .iter()
+                .filter(|p| p.fraction.is_some_and(|f| f > BLEED_MARK))
+                .map(|p| {
+                    format!(
+                        "{} of each pixel’s {} brightness taken out of its {} channel",
+                        pct(p.fraction.unwrap_or_default()),
+                        p.markers.first().cloned().unwrap_or_default(),
+                        p.markers.get(1).cloned().unwrap_or_default()
+                    )
+                })
+                .collect();
+            c.text = if pairs.is_empty() {
+                "Corrected in every field, from the single-stained controls.".into()
+            } else {
+                format!(
+                    "Corrected: {} in every field, from the single-stained controls.",
+                    words::and_list(&pairs.iter().map(String::as_str).collect::<Vec<_>>())
+                )
+            };
+        }
+        _ => {}
+    }
+    c
+}
+
+/// The bleed-through row placed by the record (`bleed_through`, later)
+/// gives way to the controls' own (`single_stained_bleed`) once measured.
+pub fn hidden(page: &Page, check: &ImageCheck) -> bool {
+    check.id == "bleed_through"
+        && page
+            .imaging
+            .quality
+            .as_ref()
+            .is_some_and(|q| q.checks.iter().any(|c| c.id == "single_stained_bleed"))
+}
+
+fn count(n: usize) -> String {
+    crate::quick::guided::count(n as u64)
+}
+
+/// Phase 3's buttons in a row, by its check; `None` leaves phase 1's.
+pub fn buttons(page: &Page, a: &Actions, check: &ImageCheck) -> Option<Vec<View>> {
+    let busy = page.sending() || page.g.running.is_some();
+    let cal = calibration(page);
+    let first = check
+        .findings
+        .first()
+        .map(|f| f.field.clone())
+        .or_else(|| check.fields.first().cloned());
+    let show = |id: Option<String>, tid: &str| {
+        id.map(|id| {
+            let open = a.open_field.clone();
+            small_button("Show", Kind::Plain, true, move || open(id.clone())).test_id(tid)
+        })
+    };
+    let card_button = |label: &str, c: Correction, tid: &str| {
+        let open = a.cells.act(move |wb| wb.images_area_card(Some(c)));
+        small_button(label, Kind::Plain, !busy, move || open()).test_id(tid)
+    };
+    let undo = |c: Correction, tid: &str| {
+        let ask = a.cells.act(move |wb| wb.images_area_undo_ask(Some(c)));
+        small_button("Undo the Correction", Kind::Plain, !busy, move || ask()).test_id(tid)
+    };
+    match check.id.as_str() {
+        "uneven_light" if cal.as_ref().is_some_and(|c| c.settings.flat_field) => Some(vec![
+            card_button(
+                "Show the Flat-Fields",
+                Correction::FlatField,
+                "quality-show-flat",
+            ),
+            undo(Correction::FlatField, "quality-undo-flat"),
+        ]),
+        "uneven_light" if check.status == ImageCheckStatus::Warning => {
+            let mut v: Vec<View> = show(first, "quality-show-uneven_light")
+                .into_iter()
+                .collect();
+            v.push(card_button(
+                "Correct All Fields the Same Way…",
+                Correction::FlatField,
+                "quality-correct-flat",
+            ));
+            Some(v)
+        }
+        "single_stained_bleed" if cal.as_ref().is_some_and(|c| c.settings.unmix) => {
+            let mut v: Vec<View> = show(first, "quality-show-bleed").into_iter().collect();
+            v.push(undo(Correction::Bleed, "quality-undo-bleed"));
+            Some(v)
+        }
+        "single_stained_bleed" => {
+            let mut v: Vec<View> = show(first, "quality-show-bleed").into_iter().collect();
+            v.push(card_button(
+                "Correct Bleed-Through…",
+                Correction::Bleed,
+                "quality-correct-bleed",
+            ));
+            Some(v)
+        }
+        "bleed_through" if !controls(page).is_empty() => Some(vec![card_button(
+            "Measure Bleed-Through…",
+            Correction::Bleed,
+            "quality-measure-bleed",
+        )]),
+        _ => None,
+    }
+}
+
+/// The bleed-through row's words before the controls are measured, when
+/// there are single-stained controls (question 536: offered, off at
+/// first).
+pub fn bleed_offer(page: &Page, check: &ImageCheck) -> Option<String> {
+    let n = controls(page).len();
+    (check.id == "bleed_through" && n > 0).then(|| {
+        format!(
+            "{} single-stained control {}: Measure Bleed-Through shows how much of each dye reaches the other channels. Nothing is corrected unless you ask.",
+            count(n),
+            if n == 1 { "field" } else { "fields" }
+        )
+    })
+}
+
+/// "Undo the correction?" in its row, with Cancel before the red Undo.
+pub fn undo_row(page: &Page, a: &Actions, c: Correction) -> View {
+    let p = gp();
+    let cancel = a.cells.act(|wb| wb.images_area_undo_ask(None));
+    let settings = with(page, |s| match c {
+        Correction::FlatField => s.flat_field = false,
+        Correction::Bleed => s.unmix = false,
+    });
+    let undo = a.cells.act(move |wb| wb.images_calibrate(settings.clone()));
+    look::on_escape({
+        let cancel = cancel.clone();
+        move || cancel()
+    });
+    row()
+        .px(px(look::GAP_8 + 2.0))
+        .py(px(look::GAP_6))
+        .bg(p.ink(look::ROW_HOVER))
+        .child(t(match c {
+            Correction::FlatField => "Undo the flat-field correction?",
+            Correction::Bleed => "Undo the bleed-through correction?",
+        }))
+        .child(line(
+            "Positive cells and the steps after it go out of date.",
+            p.muted,
+        ))
+        .child(view().flex_1())
+        .child(
+            small_button("Cancel", Kind::Plain, true, move || cancel())
+                .test_id("quality-undo-cancel"),
+        )
+        .child(
+            small_button("Undo", Kind::Danger, true, move || undo())
+                .test_id("quality-undo-confirm"),
+        )
+}
+
+/// The note once corrected: what went out of date and what stayed.
+pub fn corrected_note(page: &Page) -> Option<View> {
+    if corrections_on(page) == 0
+        || page.status(GuidedStepId::PositiveCells) != GuidedStatus::OutOfDate
+    {
+        return None;
+    }
+    let fixes = super::super::facts::check(page.analysis).fixes();
+    let kept = if fixes > 0 {
+        format!(", with their {}", words::n(fixes, "fix", "fixes"))
+    } else {
+        String::new()
+    };
+    Some(mark_line(
+        Mark::Note,
+        format!(
+            "Corrected after the lines were set: Positive cells and the steps after it are out of date. Find the cells and Check the cells stay as they were{kept}."
+        ),
+        false,
+    ))
+}
+
+/// The card a row's button opened, under the rows.
+pub fn card_for(page: &Page, a: &Actions) -> Option<View> {
+    match page.g.areas.card? {
+        Correction::FlatField => Some(flat_card(page, a)),
+        Correction::Bleed => Some(bleed_card(page, a)),
+    }
+}
+
+pub(super) fn card_head(title: &str, lede: String, a: &Actions) -> View {
+    let close = a.cells.act(|wb| wb.images_area_card(None));
+    column()
+        .gap(px(look::GAP_4))
+        .child(
+            row()
+                .child(bold(title.to_string()))
+                .child(view().flex_1())
+                .child(
+                    small_button("Close", Kind::Plain, true, move || close())
+                        .test_id("quality-card-close"),
+                ),
+        )
+        .child(muted(lede))
+}
+
+/// One flat-field map: the 16 × 16 grid drawn grey, the middle 100% and
+/// its darkest corner's share.
+fn flat_map(grid: &serde_json::Value, size: f32) -> Option<(View, f64)> {
+    let rows: Vec<Vec<f64>> = grid
+        .as_array()?
+        .iter()
+        .map(|r| {
+            r.as_array()
+                .map(|r| r.iter().filter_map(|v| v.as_f64()).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    let h = rows.len();
+    let w = rows.first().map_or(0, Vec::len);
+    if h == 0 || w == 0 {
+        return None;
+    }
+    let top = rows
+        .iter()
+        .flatten()
+        .copied()
+        .fold(f64::MIN, f64::max)
+        .max(1e-9);
+    let mut px_ = Vec::with_capacity(w * h * 4);
+    for r in &rows {
+        for v in r {
+            let g = ((v / top).clamp(0.0, 1.0) * 255.0) as u8;
+            px_.extend_from_slice(&[g, g, g, 255]);
+        }
+    }
+    let corners = [
+        rows[0][0],
+        rows[0][w - 1],
+        rows[h - 1][0],
+        rows[h - 1][w - 1],
+    ];
+    let worst = corners.iter().copied().fold(f64::MAX, f64::min) / top;
+    let src = nsh_core::element::ImageSrc::rgba(w as u32, h as u32, px_);
+    Some((
+        view()
+            .size(px(size))
+            .rounded(px(look::CODE_RADIUS))
+            .overflow_hidden()
+            .child(image(src).size_full().object_fit(ResizeMode::Stretch)),
+        worst,
+    ))
+}
+
+/// Correct All Fields the Same Way (question 534), its source (question
+/// 535), and once corrected, each channel's flat-field.
+fn flat_card(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    let cal = calibration(page);
+    let on = cal.as_ref().is_some_and(|c| c.settings.flat_field);
+    let n = sample_fields(page);
+    let mut v = column().gap(px(look::GAP_8)).child(card_head(
+        "Correct All Fields the Same Way",
+        format!(
+            "One flat-field per channel, estimated from all {} fields together, divides every field of that channel. Every field is changed the same way, so none is brightened more than another.",
+            count(n)
+        ),
+        a,
+    ));
+    // The source: estimated, or the lab's own pictures (Change…).
+    let own = page.g.areas.own_flat;
+    let pick = a.cells.with(|wb, own: bool| wb.images_area_own_flat(own));
+    let pick2 = pick.clone();
+    v = v.child(
+        row()
+            .child(t("Flat-field from"))
+            .child(
+                pill("Estimated from your fields", !own, move || pick(false))
+                    .test_id("quality-flat-estimated"),
+            )
+            .child(
+                pill("My own flat-field pictures", own, move || pick2(true))
+                    .test_id("quality-flat-own"),
+            ),
+    );
+    if own {
+        v = v.child(muted(
+            "Pictures of an evenly fluorescent slide, one per channel, taken with the same objective and settings as your fields. A dark picture, taken with the light off, is subtracted first.",
+        ))
+        .child(mark_line(
+            Mark::Later,
+            "Your own flat-field pictures can’t be used yet: the background program doesn’t take them. The estimate from your fields is used meanwhile.",
+            false,
+        ));
+    }
+    if let Some(cal) = cal.as_ref().filter(|_| on) {
+        let mut maps = view().flex_row().flex_wrap().gap(px(look::GAP_8));
+        for (channel, grid) in &cal.model.flat {
+            let Ok(c) = channel.parse::<u32>() else {
+                continue;
+            };
+            if let Some((map, worst)) = flat_map(grid, 104.0) {
+                maps = maps.child(
+                    column().gap(px(look::GAP_2)).child(map).child(
+                        row()
+                            .gap(px(look::GAP_4))
+                            .child(swatch(colour(page, c)))
+                            .child(t(label(page, c)))
+                            .child(line(format!("corner {:.0}%", worst * 100.0), p.muted)),
+                    ),
+                );
+            }
+        }
+        v = v.child(maps).child(muted(
+            "The middle of each map is 100%; darker is dimmer light. Each field was divided by its channel’s map.",
+        ));
+    } else if let Some(f) = page
+        .imaging
+        .quality
+        .as_ref()
+        .and_then(|q| q.checks.iter().find(|c| c.id == "uneven_light"))
+        .and_then(|c| c.findings.first())
+    {
+        let before = (a.picture)(f.field.clone(), 112.0, None);
+        v = v.child(
+            row()
+                .items_start()
+                .child(
+                    column()
+                        .gap(px(look::GAP_2))
+                        .child(before)
+                        .child(t(words::field_place(page.imaging, &f.field))),
+                )
+                .child(
+                    t(match f.value {
+                        Some(v) => format!(
+                            "{}: its darkest corner is {:.0}% of the middle’s brightness.",
+                            words::field_place(page.imaging, &f.field),
+                            v * 100.0
+                        ),
+                        None => words::field_place(page.imaging, &f.field),
+                    })
+                    .max_w(px(420.0)),
+                ),
+        );
+    }
+    v = v
+        .child(muted(
+            "Estimated from the darkest tenth of each field’s tissue, smoothed and averaged over all fields, so no single field’s tissue shapes it. It needs at least 10 fields per channel.",
+        ))
+        .child(muted(
+            "Brightness, positive areas and vessels use the corrected pictures. The cells stay as found, with their fixes. The microscope files are never changed, and the methods say how it was done.",
+        ));
+    if !on {
+        let cancel = a.cells.act(|wb| wb.images_area_card(None));
+        let settings = with(page, |s| s.flat_field = true);
+        let go = a.cells.act(move |wb| wb.images_calibrate(settings.clone()));
+        let busy = page.sending() || page.g.running.is_some();
+        v = v.child(ask_row(
+            format!("Correct all {} fields the same way?", count(n)),
+            "Positive cells, Positive areas, Compare groups and the Report go out of date.",
+            vec![
+                small_button("Cancel", Kind::Plain, true, move || cancel())
+                    .test_id("quality-flat-cancel"),
+                small_button("Correct All Fields", Kind::Primary, !busy, move || go())
+                    .test_id("quality-flat-confirm"),
+            ],
+        ));
+    }
+    panel(v)
+}
+
+/// A question asked in a card's own row, its buttons at the end.
+pub(super) fn ask_row(question: String, detail: &str, buttons: Vec<View>) -> View {
+    let p = gp();
+    let mut r = row()
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_6))
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(p.ink(look::ROW_HOVER))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(bold(question))
+                .child(line(detail.to_string(), p.muted)),
+        );
+    for b in buttons {
+        r = r.child(b);
+    }
+    r
+}
+
+/// Bleed-through from the single-stained controls (question 536): each
+/// control's stained marker, what its other channels show, and Correct.
+fn bleed_card(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    let cal = calibration(page);
+    let measured = cal
+        .as_ref()
+        .is_some_and(|c| !c.settings.single_stains.is_empty() && !c.model.pairs.is_empty());
+    let markers: Vec<u32> = page
+        .imaging
+        .channel_map
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.use_as == ImageChannelUse::Marker)
+        .map(|(i, _)| i as u32)
+        .collect();
+    let mut v = column().gap(px(look::GAP_8)).child(card_head(
+        "Bleed-through, from the single-stained controls",
+        "A single-stained control carries one marker alone: whatever its other channels show came from that marker’s dye.".into(),
+        a,
+    ));
+    // Control | Its marker | Seen in each other marker's channel.
+    const CONTROL: f32 = 200.0;
+    const DYE: f32 = 130.0;
+    const SEEN: f32 = 130.0;
+    let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
+    let mut header = table_row(true, false)
+        .child(cell(Some(CONTROL), head("Control".into())))
+        .child(cell(Some(DYE), head("Its marker".into())));
+    for m in &markers {
+        header = header.child(number_cell(SEEN, format!("Seen in {}’s", label(page, *m))));
+    }
+    let mut b = table_box().child(header);
+    let stains = stains(page);
+    let pairs = cal
+        .as_ref()
+        .map(|c| c.model.pairs.clone())
+        .unwrap_or_default();
+    for (i, (field, stained)) in stains.iter().enumerate() {
+        let place = words::field_place(page.imaging, field);
+        let choices: Vec<(String, bool, super::Act)> = markers
+            .iter()
+            .map(|m| {
+                let (m, field) = (*m, field.clone());
+                let set = a
+                    .cells
+                    .act(move |wb| wb.images_area_stain(field.clone(), m));
+                (
+                    label(page, m),
+                    *stained == Some(m),
+                    std::rc::Rc::new(move || set()) as super::Act,
+                )
+            })
+            .collect();
+        let mut r = table_row(false, i % 2 == 1)
+            .child(cell(Some(CONTROL), super::cell_text(place)))
+            .child(cell(
+                Some(DYE),
+                super::dropdown(
+                    &stained
+                        .map(|s| label(page, s))
+                        .unwrap_or_else(|| "Choose".into()),
+                    116.0,
+                    &format!("quality-stain-{i}"),
+                    choices,
+                ),
+            ));
+        for m in &markers {
+            let seen = if Some(*m) == *stained {
+                "—".to_string()
+            } else {
+                pairs
+                    .iter()
+                    .find(|p| {
+                        p.channels.first() == stained.as_ref()
+                            && p.channels.get(1) == Some(m)
+                            && p.fields.contains(field)
+                    })
+                    .and_then(|p| p.fraction)
+                    .map(pct)
+                    .unwrap_or_else(|| "—".into())
+            };
+            r = r.child(number_cell(SEEN, seen));
+        }
+        b = b.child(r);
+    }
+    v = v.child(scrolling_table(
+        b,
+        CONTROL + DYE + SEEN * markers.len() as f32,
+    ));
+    let flagged: Vec<_> = pairs
+        .iter()
+        .filter(|p| p.fraction.is_some_and(|f| f > BLEED_MARK))
+        .collect();
+    for pr in &flagged {
+        v = v.child(mark_line(
+            Mark::Warn,
+            format!(
+                "{} of {}’s dye shows in {}’s channel, above the 5% mark: {} looks brighter wherever {} is bright.",
+                pct(pr.fraction.unwrap_or_default()),
+                pr.markers.first().cloned().unwrap_or_default(),
+                pr.markers.get(1).cloned().unwrap_or_default(),
+                pr.markers.get(1).cloned().unwrap_or_default(),
+                pr.markers.first().cloned().unwrap_or_default(),
+            ),
+            true,
+        ));
+    }
+    if measured && flagged.is_empty() {
+        v = v.child(ok_line(
+            "Every dye pair is under the 5% mark: nothing needs correcting.",
+        ));
+    }
+    v = v.child(muted(
+        "Correct Bleed-Through takes each measured share out of the channel it reaches, in every field, before anything is measured. A share under 5% is left alone. Without single-stained controls, Check the cells still compares the cells, as before.",
+    ));
+    let busy = page.sending() || page.g.running.is_some();
+    let cancel = a.cells.act(|wb| wb.images_area_card(None));
+    let all_chosen = stains.values().all(Option::is_some) && !stains.is_empty();
+    if !measured {
+        let settings = with(page, |s| {
+            for (f, c) in &stains {
+                if let Some(c) = c {
+                    s.single_stains.insert(f.clone(), *c);
+                }
+            }
+            s.unmix = false;
+        });
+        let go = a.cells.act(move |wb| wb.images_calibrate(settings.clone()));
+        v = v.child(ask_row(
+            format!(
+                "Measure bleed-through from {}?",
+                words::n(stains.len(), "control field", "control fields")
+            ),
+            "Nothing is corrected yet: the shares show here and in Image quality.",
+            vec![
+                small_button("Cancel", Kind::Plain, true, move || cancel())
+                    .test_id("quality-bleed-cancel"),
+                small_button("Measure", Kind::Primary, !busy && all_chosen, move || go())
+                    .test_id("quality-bleed-measure"),
+            ],
+        ));
+    } else if cal.as_ref().is_some_and(|c| !c.settings.unmix) {
+        let covered: Vec<u32> = stains.values().flatten().copied().collect();
+        let every = markers.iter().all(|m| covered.contains(m));
+        let settings = with(page, |s| s.unmix = true);
+        let go = a.cells.act(move |wb| wb.images_calibrate(settings.clone()));
+        if !every {
+            v = v.child(mark_line(
+                Mark::Note,
+                "Correcting needs a single-stained control for every marker.",
+                false,
+            ));
+        }
+        v = v.child(ask_row(
+            format!(
+                "Correct bleed-through in all {} fields?",
+                count(sample_fields(page))
+            ),
+            "Positive cells and the steps after it go out of date; the cells stay.",
+            vec![
+                small_button("Cancel", Kind::Plain, true, move || cancel())
+                    .test_id("quality-bleed-cancel"),
+                small_button("Correct", Kind::Primary, !busy && every, move || go())
+                    .test_id("quality-bleed-confirm"),
+            ],
+        ));
+    }
+    let _ = p;
+    panel(v)
+}
+
+// ---- Regions (question 540) ----------------------------------------------------
+
+/// The Regions box under the rows: name parts of the tissue before
+/// anything is measured, drawn in Sandhill or brought from QuPath.
+pub fn regions_box(page: &Page, a: &Actions) -> View {
+    let p = gp();
+    let saved = area_facts::areas(page.analysis);
+    let regions = &saved.regions;
+    let busy = page.sending() || page.g.running.is_some();
+    let first = page
+        .imaging
+        .fields
+        .iter()
+        .find(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
+        .map(|f| f.id.clone());
+    let name = a.cells.act(move |wb| {
+        if let Some(f) = first.clone() {
+            wb.images_name_region(f);
+        }
+    });
+    let bring = a.cells.act(|wb| wb.images_qupath_pick());
+    let mut v = column().gap(px(look::GAP_6)).max_w(px(WIDE + 160.0)).child(
+        row()
+            .child(t("Regions").font_weight(FontWeight::MEDIUM))
+            .child(
+                line(
+                    if regions.is_empty() {
+                        "Name parts of the tissue, such as tumour and stroma: every measure is then given for each, and for the whole tissue."
+                    } else {
+                        "Each is measured on its own, and the whole tissue too."
+                    },
+                    p.muted,
+                )
+                .flex_1()
+                .min_w(px(0.0)),
+            )
+            .child(
+                small_button("Name a Region…", Kind::Plain, !busy, move || name())
+                    .test_id("quality-name-region"),
+            )
+            .child(
+                small_button("Bring from QuPath…", Kind::Plain, !busy, move || bring())
+                    .test_id("quality-bring-qupath"),
+            ),
+    );
+    if let Some(card) = super::qupath::import_card(page, a) {
+        v = v.child(card);
+    }
+    if regions.is_empty() {
+        return v.child(muted("None yet."));
+    }
+    // By name: the fields it is in, its tissue once measured, and where
+    // it came from.
+    let mut names: Vec<(String, bool)> = Vec::new();
+    for r in regions {
+        let k = (
+            if r.exclude {
+                "Excluded".to_string()
+            } else {
+                r.name.clone()
+            },
+            r.exclude,
+        );
+        if !names.contains(&k) {
+            names.push(k);
+        }
+    }
+    let tissue = match &page.g.areas.tables {
+        Some((_, Ok(t))) => Some(t),
+        _ => None,
+    };
+    const NAME: f32 = 150.0;
+    const WHERE: f32 = 150.0;
+    const TISSUE: f32 = 100.0;
+    const FROM: f32 = 200.0;
+    let head = |s: &str| t(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let mut b = table_box().child(
+        table_row(true, false)
+            .child(cell(Some(NAME), head("Region")))
+            .child(cell(Some(WHERE), head("Where")))
+            .child(number_cell(TISSUE, "Tissue"))
+            .child(cell(Some(FROM), head("From"))),
+    );
+    for (i, (n, exclude)) in names.iter().enumerate() {
+        let of: Vec<_> = regions
+            .iter()
+            .filter(|r| r.exclude == *exclude && (*exclude || r.name == *n))
+            .collect();
+        let fields = of
+            .iter()
+            .map(|r| r.field.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        let qupath = of.iter().filter(|r| r.id.starts_with("qupath")).count();
+        let from = match (qupath, of.len() - qupath) {
+            (0, _) => "Drawn in Sandhill".to_string(),
+            (_, 0) => "QuPath".to_string(),
+            (q, d) => format!("QuPath: {q}; {d} drawn"),
+        };
+        let mm2 = tissue
+            .and_then(|t| t.by_region.iter().find(|(name, _)| name == n))
+            .map(|(_, s)| format!("{} mm²", words::number(s.tissue_um2 / 1e6, 2)))
+            .unwrap_or_else(|| "—".into());
+        b = b.child(
+            table_row(false, i % 2 == 1)
+                .child(cell(Some(NAME), bold(n.clone())))
+                .child(cell(
+                    Some(WHERE),
+                    super::cell_text(words::n(fields, "field", "fields")),
+                ))
+                .child(number_cell(TISSUE, mm2))
+                .child(cell(Some(FROM), line(from, p.muted))),
+        );
+    }
+    v.child(scrolling_table(b, NAME + WHERE + TISSUE + FROM))
+        .child(muted(
+            "Regions only split the numbers; they never move a line. Changing one puts the numbers for each region out of date, not the lines.",
+        ))
+}
+
+/// A card on the floating surface, as wide as the rows.
+pub fn panel(content: View) -> View {
+    use crate::look::Floats;
+    view()
+        .max_w(px(WIDE + 160.0))
+        .p(px(look::GAP_12))
+        .on_float()
+        .child(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_compare_by_their_letters_and_digits() {
+        assert_eq!(key("CD31_only"), "cd31only");
+        assert_eq!(key("α-SMA"), "sma");
+    }
+}

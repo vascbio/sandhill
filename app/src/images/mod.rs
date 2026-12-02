@@ -412,6 +412,9 @@ pub struct Images {
     pub outlines: outlines::Outlines,
     /// Areas and vessels from Positive areas (phase 3).
     pub areas: areas::Areas,
+    /// Name a Region… in Image quality: the next field shown opens with
+    /// Name a Region picked.
+    pub region_next: Rc<Cell<bool>>,
 }
 
 impl Default for Images {
@@ -432,6 +435,7 @@ impl Images {
             mixed: Rc::default(),
             outlines: outlines::Outlines::new(),
             areas: areas::Areas::new(),
+            region_next: Rc::new(Cell::new(false)),
         }
     }
 

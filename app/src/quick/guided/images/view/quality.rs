@@ -8,7 +8,9 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{GuidedStatus, GuidedStepId, ImageCheck, ImageCheckStatus, ImageQuality};
 
+use super::super::areas::Correction;
 use super::super::{Detail, Work, run, words};
+use super::corrections;
 use super::{
     Actions, Mark, Page, WIDE, bar, cell, mark, mark_line, muted, plain_bar, running_footer, tile,
 };
@@ -48,6 +50,16 @@ pub fn quality_body(page: &Page, a: &Actions) -> View {
             body = body.child(muted(log.clone()));
         }
     }
+    if let Some((Work::Calibrate, log)) = &page.g.failed {
+        body = body.child(mark_line(
+            Mark::No,
+            "The correction stopped before the end.",
+            true,
+        ));
+        if !log.is_empty() {
+            body = body.child(muted(log.clone()));
+        }
+    }
     if page.g.running(Work::Quality) {
         let progress = page
             .g
@@ -68,7 +80,24 @@ pub fn quality_body(page: &Page, a: &Actions) -> View {
             "Confirm Your images, Channels and Your samples first: the checks compare the groups."
         }));
     };
-    let (warnings, notes) = words::quality_counts(quality);
+    let shown: Vec<ImageCheck> = quality
+        .checks
+        .iter()
+        .filter(|c| !corrections::hidden(page, c))
+        .map(|c| corrections::shown(page, c))
+        .collect();
+    let warnings = shown
+        .iter()
+        .filter(|c| c.status == ImageCheckStatus::Warning)
+        .count();
+    let notes = shown
+        .iter()
+        .filter(|c| c.status == ImageCheckStatus::Note)
+        .count();
+    let fixed = corrections::corrections_on(page);
+    if let Some(note) = corrections::corrected_note(page) {
+        body = body.child(note);
+    }
     let left_out = page
         .imaging
         .fields
@@ -91,9 +120,22 @@ pub fn quality_body(page: &Page, a: &Actions) -> View {
                 (warnings > 0).then_some(p.warn),
             ))
             .child(tile(notes.to_string(), "notes", None))
-            .child(tile(left_out.to_string(), "left out", None)),
+            .child(tile(left_out.to_string(), "left out", None))
+            .children((fixed > 0).then(|| tile(fixed.to_string(), "corrections", None))),
     );
-    body = body.child(rows(page, a, quality));
+    body = body.child(rows(page, a, &shown));
+    if page.g.running(Work::Calibrate) {
+        let progress = page
+            .g
+            .running
+            .as_ref()
+            .and_then(|r| run::progress_line(&r.job.output))
+            .unwrap_or_else(|| "Estimating the corrections…".into());
+        body = body.child(mark_line(Mark::Busy, progress, false));
+    }
+    if let Some(card) = corrections::card_for(page, a) {
+        body = body.child(card);
+    }
     if quality.needs_settings_confirmation {
         body = body.child(plain_tiffs(page, a));
     }
@@ -134,17 +176,17 @@ pub fn quality_body(page: &Page, a: &Actions) -> View {
         }
         body = body.child(list);
     }
-    body
+    body.child(corrections::regions_box(page, a))
 }
 
 /// The checks in their drawn order.
-fn ordered(quality: &ImageQuality) -> Vec<&ImageCheck> {
-    let mut checks: Vec<&ImageCheck> = quality.checks.iter().collect();
+fn ordered(checks: &[ImageCheck]) -> Vec<&ImageCheck> {
+    let mut checks: Vec<&ImageCheck> = checks.iter().collect();
     checks.sort_by_key(|c| words::check_rank(c.status));
     checks
 }
 
-fn rows(page: &Page, a: &Actions, quality: &ImageQuality) -> View {
+fn rows(page: &Page, a: &Actions, checks: &[ImageCheck]) -> View {
     let p = gp();
     let mut b = view()
         .max_w(px(WIDE + 160.0))
@@ -153,7 +195,7 @@ fn rows(page: &Page, a: &Actions, quality: &ImageQuality) -> View {
         .border_color(p.line)
         .overflow_hidden()
         .test_id("quality-rows");
-    for (ix, check) in ordered(quality).into_iter().enumerate() {
+    for (ix, check) in ordered(checks).into_iter().enumerate() {
         let kind = match check.status {
             ImageCheckStatus::Passed => Mark::Ok,
             ImageCheckStatus::Warning => Mark::Warn,
@@ -196,6 +238,14 @@ fn rows(page: &Page, a: &Actions, quality: &ImageQuality) -> View {
             r = r.border_t_1().border_t_color(p.line);
         }
         b = b.child(r);
+        let correction = match check.id.as_str() {
+            "uneven_light" => Some(Correction::FlatField),
+            "single_stained_bleed" => Some(Correction::Bleed),
+            _ => None,
+        };
+        if let Some(c) = correction.filter(|c| page.g.areas.undo_ask == Some(*c)) {
+            b = b.child(corrections::undo_row(page, a, c));
+        }
         if let Some((field_id, reason)) = &page.g.leave_out
             && check.fields.first() == Some(field_id)
         {
@@ -212,6 +262,9 @@ fn buttons(page: &Page, a: &Actions, check: &ImageCheck) -> View {
         .flex_none()
         .gap(px(look::GAP_6))
         .justify_end();
+    if let Some(phase3) = corrections::buttons(page, a, check) {
+        return b.children(phase3);
+    }
     let busy = page.sending() || page.g.running.is_some();
     let first = check
         .findings

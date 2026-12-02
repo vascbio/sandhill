@@ -12,7 +12,7 @@ use sandhill_proto::{
 
 use super::Work;
 use super::area_facts::{self, AreaPlan, AreaTables};
-use super::areas::{AreaChoice, AreaPick, AreasGuide, QuPathIn, QuPathOut, guesses};
+use super::areas::{AreaChoice, AreaPick, AreasGuide, Correction, QuPathIn, QuPathOut, guesses};
 use super::cells::LineDraft;
 use crate::workbench::Workbench;
 
@@ -376,6 +376,43 @@ impl Workbench {
         );
     }
 
+    /// A correction's card, opened (Correct All Fields the Same Way…,
+    /// Correct Bleed-Through…) or put away.
+    pub fn images_area_card(&self, card: Option<Correction>) {
+        self.areas_update(|a| {
+            a.card = card;
+            a.undo_ask = None;
+        });
+    }
+
+    /// Undo the Correction, asked in its row; none puts the question away.
+    pub fn images_area_undo_ask(&self, ask: Option<Correction>) {
+        self.areas_update(|a| {
+            a.undo_ask = ask;
+            a.card = None;
+        });
+    }
+
+    /// The flat-field's Change…: estimated from the fields, or the lab's
+    /// own pictures (question 535).
+    pub fn images_area_own_flat(&self, own: bool) {
+        self.areas_update(|a| a.own_flat = own);
+    }
+
+    /// A single-stained control's stained marker, as chosen in the card.
+    pub fn images_area_stain(&self, field: String, channel: u32) {
+        self.areas_update(|a| {
+            a.stains.insert(field, channel);
+        });
+    }
+
+    /// Name a Region…: the field in the image view, with Name a Region
+    /// picked.
+    pub fn images_name_region(&self, field: String) {
+        self.images.region_next.set(true);
+        self.images_open_field(field);
+    }
+
     // ---- QuPath --------------------------------------------------------------------
 
     /// Bring from QuPath…: GeoJSON files picked, each matched to a field
@@ -457,6 +494,34 @@ impl Workbench {
             false,
         );
         self.guide.chooser.set(Some(dialog));
+    }
+
+    /// Bring from QuPath's card put away.
+    pub fn images_qupath_close(&self) {
+        self.areas_update(|a| a.qupath_in = None);
+    }
+
+    /// Annotations brought in as regions, or as excluded regions.
+    pub fn images_qupath_exclude(&self, exclude: bool) {
+        self.areas_update(|a| {
+            if let Some(q) = a.qupath_in.as_mut() {
+                q.exclude = exclude;
+            }
+        });
+    }
+
+    /// Save for QuPath…'s card, opened or put away.
+    pub fn images_qupath_out(&self, open: bool) {
+        self.areas_update(|a| a.qupath_out = open.then(QuPathOut::default));
+    }
+
+    /// Save for QuPath's fields: all, or those a check flagged.
+    pub fn images_qupath_scope(&self, scope: super::areas::QuPathScope) {
+        self.areas_update(|a| {
+            if let Some(out) = a.qupath_out.as_mut() {
+                out.scope = scope;
+            }
+        });
     }
 
     /// Bring In: each matched file read into its field, one after another.
