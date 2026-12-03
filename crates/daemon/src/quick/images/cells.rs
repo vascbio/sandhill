@@ -1663,13 +1663,14 @@ pub(crate) fn save_thresholds(
     summary["fields_table"] = json!(fields);
     let methods = facts
         .iter()
-        .map(|line| {
+        .zip(&saved)
+        .map(|(row, line)| {
             format!(
-                "{} > {} ({}, {} control cells)",
-                line["marker"].as_str().unwrap_or("Marker"),
-                line["value"],
-                line["method"].as_str().unwrap_or_default(),
-                line["control_cells"]
+                "{} > {:.2} ({}, {} control cells)",
+                row["marker"].as_str().unwrap_or("Marker"),
+                line.value,
+                row["method"].as_str().unwrap_or_default(),
+                row["control_cells"]
             )
         })
         .collect::<Vec<_>>()

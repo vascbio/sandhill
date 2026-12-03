@@ -2484,9 +2484,9 @@ Corrected picture. It renders the receiving channel's Finding
 projection in the standard tile grid. Before correction it applies the
 recorded flat-field and a preview of unmixing, using currently measured
 directions above 5%. After correction it uses the saved model. This
-call neither saves a correction nor advances the revision. For a
-side-by-side view, use `read_image_calibration_tile` for the current
-correction or `read_image_tile` for the original source channel.
+call neither saves a correction nor advances the revision. For the
+matching original view, read the receiving channel's original plane
+with `read_image_tile`.
 
 **Thresholds and masks.** Both area calls use these settings.
 
@@ -2542,9 +2542,11 @@ marker line or completing the Positive areas step. Reload with
 `{revision, settings, fields}`. Each field contains `folder`,
 `tissue_pixels`, `tissue_um2` and a `blocks` array with source
 coordinates and `tissue_pixels`. Call `read_image_tissue_preview_tile`
-with that revision to get a binary tissue tile. A later revision
-requires a current tissue pass. After measurement, use the saved
-tissue layer from `read_image_area_overlay`.
+with that revision to get a binary tissue tile. Automatic tissue
+uses spatial contrast in the active channels. Uniform signal alone
+contributes no tissue. A later revision requires a current tissue
+pass. After measurement, use the saved tissue layer from
+`read_image_area_overlay`.
 
 Use `read_image_area_line_tile` while the line is being dragged. Its
 `threshold` is `{channel, value, method}`. The preview uses the
@@ -2565,6 +2567,8 @@ on each side, and requires the whole square inside the image. The saved
 rows at `positive-areas.facts.vessel_squares[channel]` add
 `bounds: [left, top, right, bottom]` in source pixels and `pixels` as the
 half-open integer pixel frame. Placements survive remeasurement.
+Measurement omits the fact when there are no placements and omits
+markers with empty placement lists.
 
 Use `read_image_vessel_square_counts` once vessels are measured.
 It returns rows `{square, field_name, region_name, vessels,
@@ -2581,8 +2585,8 @@ Send all five counts together as `{square, marks: [[x,y], ...]}` after
 measuring vessels. An empty marks list records a zero. The result is at
 `positive-areas.facts.vessel_hand_counts[channel]` as
 `{channel, marker, side_um, squares}`. Each result row provides
-`square` (the placement record, not its ID), `field_name`, `region_name`, `marks`, `sandhill`,
-`by_hand`, `edge_excluded`, `excluded_vessel_ids`, `difference`,
+`square` (the full placement record), `field_name`, `region_name`,
+`marks`, `sandhill`, `by_hand`, `edge_excluded`, `excluded_vessel_ids`, `difference`,
 `difference_fraction` and `within_15_percent`. The daemon counts each
 label once. A label touching the bottom or right of the square is left
 out, including a label that also touches the top or left. The signed
