@@ -24,18 +24,33 @@ def included_pixels(region, regions, window):
     return ~polygon_pixels([p for other in regions for p in region_polys(other)], window)
 
 
-def tissue_values(field, entries, settings):
-    channels = field['channels']
-    if settings['whole_field']:
+def tissue_sample_windows(length):
+    # Sample native-resolution patches evenly across the axis. Small fields
+    # use every pixel, while a large field needs at most eight patches per axis.
+    edges = np.linspace(0, length, min(8, ceil(length / 32)) + 1, dtype=int)
+    for start, stop in zip(edges[:-1], edges[1:], strict=True):
+        width = min(32, stop - start)
+        centre = (start + stop - width) // 2
+        yield slice(centre, centre + width)
+
+
+def tissue_values(field, entries, whole_field, sigma):
+    if whole_field:
         return {}
-    grids = {c: projected_grid(field, field['planes'][c], entries[c]) for c in channels}
-    h, w = next(iter(grids.values())).shape
-    values = correct_values(grids, channels, field.get('correction') or {}, h, w, slice(0,h), slice(0,w))
+    channels = field['channels']
+    samples = {c: [] for c in channels}
+    xs = list(tissue_sample_windows(field['width']))
+    for y in tissue_sample_windows(field['height']):
+        for x in xs:
+            values = prepared_field(field, entries, (y, x), channels, sigma)
+            for c, pixels in values.items():
+                samples[c].append(pixels.ravel())
     result = {}
-    for c, grid in values.items():
-        lo, hi = np.quantile(grid, [.1, .99])
+    for c, patches in samples.items():
+        values = np.concatenate(patches)
+        lo, hi = np.quantile(values, [.1, .99])
         if lo == hi:
-            hi = np.max(grid)
+            hi = np.max(values)
         # A uniform positive offset has no spatial evidence of tissue.
         if hi > lo:
             result[c] = float(lo + .03*(hi-lo))
@@ -78,8 +93,8 @@ def area_suggestions(params):
     for field in params['fields']:
         with ExitStack() as stack:
             entries = get_entries(field['planes'], stack)
-            levels = tissue_values(field, entries, params['settings'])
             sigma = area_sigma(field, params['settings']['smoothing_um'])
+            levels = tissue_values(field, entries, params['settings']['whole_field'], sigma)
             # Sample all active channels in the same window, retaining the
             # region exclusions used by the full-resolution measurement.
             shape = field['height'], field['width']
@@ -306,12 +321,12 @@ def prepare_area_blocks(params, shape, lines, folder):
     if resumed < len(blocks):
         with ExitStack() as stack:
             entries = get_entries(field['planes'], stack)
-            thresholds = tissue_values(field, entries, settings)
             sigma = area_sigma(field, settings['smoothing_um'])
             context = tuple(max(ceil(4*s),ceil(32/d)) for s,d in zip(sigma,reversed(field['spacing'])))
             estimated_bytes = math.prod(512+2*p for p in context) * 24 * len(field['channels'])
             if max(context) > 1024 or estimated_bytes > 2 * 1024**3:
                 raise ValueError('The physical overlap is too large for this pixel size.')
+            thresholds = tissue_values(field, entries, settings['whole_field'], sigma)
             for y,x in blocks[resumed:]:
                 active = 0
                 for part in area_windows((y.stop-y.start,x.stop-x.start), 512):
@@ -436,8 +451,8 @@ def tissue_preview(params):
     blocks, pixels = [], 0
     with ExitStack() as stack:
         entries = get_entries(field['planes'], stack)
-        levels = tissue_values(field,entries,settings)
         sigma = area_sigma(field,settings['smoothing_um'])
+        levels = tissue_values(field, entries, settings['whole_field'], sigma)
         for y,x in area_windows(shape,2048):
             active = 0
             for yy,xx in area_windows((y.stop-y.start,x.stop-x.start)):
@@ -464,7 +479,7 @@ def draft_area_tile(params):
     sigma = area_sigma(field,settings['smoothing_um'])
     with ExitStack() as stack:
         entries = get_entries(field['planes'],stack)
-        levels = tissue_values(field,entries,settings)
+        levels = tissue_values(field, entries, settings['whole_field'], sigma)
         for a,b in area_windows(sample.shape,max(1,512//scale)):
             yy,xx = ys[a],xs[b]
             window = slice(int(yy[0]),int(yy[-1])+1),slice(int(xx[0]),int(xx[-1])+1)

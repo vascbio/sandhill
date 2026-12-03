@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::*;
@@ -97,6 +98,10 @@ pub(super) fn imaging_mut(analysis: &mut GuidedAnalysis) -> &mut GuidedImaging {
 }
 
 pub(super) fn worker_lock(project: &Path) -> Result<File> {
+    worker_lock_for(project, Duration::ZERO)
+}
+
+pub(super) fn worker_lock_for(project: &Path, wait: Duration) -> Result<File> {
     let folder = project.join(".sandhill");
     ensure!(
         folder.symlink_metadata()?.is_dir(),
@@ -109,9 +114,16 @@ pub(super) fn worker_lock(project: &Path) -> Result<File> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW)
         .open(folder.join("images-work.lock"))?;
-    file.try_lock()
-        .context("An image job is already running here.")?;
-    Ok(file)
+    let deadline = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => return Err(error).context("An image job is already running here."),
+        }
+    }
 }
 
 pub(super) fn revision(analysis: &GuidedAnalysis, expected: u64) -> Result<()> {

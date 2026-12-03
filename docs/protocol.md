@@ -2462,9 +2462,11 @@ The first channel stains the control and the second receives leakage.
 Each controls entry has its field, fraction, and sampled source and receiver points.
 `suggest_correction` is true above 5%. Unmixing acts on those
 directions and requires usable controls and an invertible matrix. The `single_stained_bleed` check
-summarizes the pairs. Changing corrections refreshes brightness for
-existing cells and keeps their masks and fixes. Positive cells and
-subsequent results become stale. For a before-and-after view, call
+summarizes the pairs. Measuring the controls alone updates Image quality
+and keeps existing results current. Adding, changing or removing a
+correction refreshes brightness for existing cells and keeps their masks
+and fixes. Positive cells and subsequent results become stale when the
+correction changes. For a before-and-after view, call
 `read_image_tile` for the original and
 `read_image_calibration_tile` for the correction. Its `channel` is a
 confirmed Channels row and its layer is `finding` or `brightness`.
@@ -2533,7 +2535,10 @@ Vessels and rings carry the whole-tissue vessel's profile ID. In an
 overlap the tile carries the first ID, while the table describes each
 ring.
 
-**Tissue and drag previews.** For the first Positive areas page, run
+**Tissue and drag previews.** `prepare_image_tissue` and
+`measure_image_areas` briefly wait for a preceding image job or save to
+finish. They still reject overlapping work if it keeps running.
+For the first Positive areas page, run
 `prepare_image_tissue` with current area `settings`. Omit `fields`
 to prepare all kept sample fields, or send the visible field IDs.
 The job computes tissue and applies exclusions without setting a
@@ -2543,8 +2548,10 @@ marker line or completing the Positive areas step. Reload with
 `tissue_pixels`, `tissue_um2` and a `blocks` array with source
 coordinates and `tissue_pixels`. Call `read_image_tissue_preview_tile`
 with that revision to get a binary tissue tile. Automatic tissue
-uses spatial contrast in the active channels. Uniform signal alone
-contributes no tissue. A later revision requires a current tissue
+uses spatial contrast in the active channels. The cutoffs are sampled
+from native-resolution patches with the same corrections and Gaussian
+smoothing used to build the mask. Uniform signal alone contributes no
+tissue. A later revision requires a current tissue
 pass. After measurement, use the saved tissue layer from
 `read_image_area_overlay`.
 

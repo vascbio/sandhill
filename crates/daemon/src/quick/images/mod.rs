@@ -16,6 +16,7 @@ use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use sandhill_proto::{ImagingMeasurement, ImagingReview};
@@ -38,6 +39,8 @@ pub(crate) use cells::{
 pub(crate) use environment::Tools;
 pub(crate) use files::{find, sample_sheet};
 pub(crate) use view::{TileRequest, delete_storage, display_request, open, pixel, storage, tile};
+
+pub(crate) const AREA_HANDOFF: Duration = Duration::from_secs(2);
 
 const PYTHON: &str = concat!(
     include_str!("../../../assets/quick/images/readers.py"),

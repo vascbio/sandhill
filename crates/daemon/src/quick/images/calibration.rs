@@ -272,11 +272,12 @@ pub(super) fn apply(
         }
     ));
     let brightness = if correction_changed {
-        cells::refresh_brightness(record, project, &mut analysis)?
+        let brightness = cells::refresh_brightness(record, project, &mut analysis)?;
+        cells::invalidate(&mut analysis, 6);
+        brightness
     } else {
         None
     };
-    cells::invalidate(&mut analysis, 6);
     let _guard = record_lock(project)?;
     revision(&read(project)?, expected)?;
     advance(project, analysis)?;

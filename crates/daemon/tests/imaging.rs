@@ -2731,25 +2731,50 @@ async fn automatic_tissue_keeps_the_clear_surround_out_of_preview_and_areas() {
     imaging_fixture(
         &mut client,
         r#"
+from pathlib import Path
 import numpy as np, tifffile
 y, x = np.mgrid[:128,:128]
-marker = (40 + (x + y) % 7).astype(np.uint16)
-marker[24:104,32:96] = 900
-pixels = np.stack([np.full_like(marker, 180), marker])
-tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
-    'PhysicalSizeX':5.,'PhysicalSizeY':5.,'Channel':{'Name':['DAPI','CD31']}})
+rng = np.random.default_rng(17)
+marker = rng.integers(65, 95, size=x.shape, dtype=np.uint16)
+coverage = rng.integers(65, 95, size=x.shape, dtype=np.uint16)
+marker[24:104,32:96] += 120
+coverage[24:104,32:96] += 115
+rr = (x-64)**2+(y-64)**2
+marker[rr <= 6**2] = 900
+coverage[(rr > 6**2) & (rr <= 13**2)] = 850
+nuclei = np.full_like(marker, 180)
+def write(name, channels):
+    tifffile.imwrite(Path(sys.argv[1]) / name, np.stack(channels), tile=(32,32),
+                     metadata={'axes':'CYX','PhysicalSizeX':.5,'PhysicalSizeY':.5,
+                               'Channel':{'Name':['DAPI','CD31','aSMA']}})
+write('Synthetic section.ome.tif', [nuclei, marker, coverage])
+signal = np.where(x % 32 < 9, 900, 0).astype(np.uint16)
+write('Single CD31.ome.tif', [nuclei, 80+signal, 80+signal//10])
 "#,
-        &originals.join("Synthetic section.ome.tif"),
+        &originals,
     )
     .await;
     let (project, guide) = create_and_read(&client, &root, "Tissue edge", &originals, None).await;
     let img = guide.imaging.unwrap();
-    let field = img.fields[0].id.clone();
+    let field_id = |prefix: &str| {
+        img.fields
+            .iter()
+            .find(|f| f.name.starts_with(prefix))
+            .unwrap()
+            .id
+            .clone()
+    };
+    let field = field_id("Synthetic");
+    let single = field_id("Single");
     let img: GuidedImaging = client
         .call(Call::SaveImages {
             project: project.clone(),
             revision: img.revision,
-            assignments: vec![],
+            assignments: vec![ImageAssignment {
+                field: single.clone(),
+                sample: "Stain".into(),
+                role: ImageRole::SingleStained,
+            }],
             projection: ImageProjection::Projection,
             field_choice: FieldChoice::RandomOrFixed,
             manual_pixel_um: None,
@@ -2764,6 +2789,7 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
             markers: [
                 ("DAPI", ImageChannelUse::Nuclei),
                 ("CD31", ImageChannelUse::Marker),
+                ("aSMA", ImageChannelUse::Marker),
             ]
             .into_iter()
             .map(|(name, use_as)| ImageMarker {
@@ -2826,10 +2852,7 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
         guide.steps[7].facts["vessel_squares"]["1"],
         serde_json::json!([])
     );
-    let settings = ImageAreaSettings {
-        smoothing_um: 0.,
-        ..Default::default()
-    };
+    let settings = ImageAreaSettings::default();
     finished(
         &client,
         client
@@ -2846,8 +2869,9 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
     .await;
     let preview = read(&client, &project).await;
     let stats = &preview.steps[7].facts["tissue_preview"]["fields"][&field];
-    assert_eq!(stats["tissue_pixels"], 80 * 64);
-    assert_eq!(stats["tissue_um2"], 128000.);
+    let tissue_pixels = stats["tissue_pixels"].as_u64().unwrap();
+    assert!((5_120..6_900).contains(&tissue_pixels), "{stats}");
+    assert_eq!(stats["tissue_um2"], tissue_pixels as f64 * 0.25);
     let tile: ImageTile = client
         .call(Call::ReadImageTissuePreviewTile {
             project: project.clone(),
@@ -2862,9 +2886,44 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
     assert_eq!((tile.width, tile.height), (128, 128));
     let pixels = tile_bytes(&tile).await;
     for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
-        let inside = (24..104).contains(&(i / 128)) && (32..96).contains(&(i % 128));
-        assert_eq!(*pixel, [u8::from(inside), 0, 0, 0], "Pixel {i}");
+        let (y, x) = (i / 128, i % 128);
+        if (28..100).contains(&y) && (36..92).contains(&x) {
+            assert_eq!(*pixel, [1, 0, 0, 0], "Interior pixel {i}");
+        }
+        if !(17..111).contains(&y) || !(25..103).contains(&x) {
+            assert_eq!(*pixel, [0, 0, 0, 0], "Surround pixel {i}");
+        }
     }
+
+    // A terminal can still be finishing while the analysis exposes its latest revision.
+    use std::os::unix::fs::PermissionsExt;
+    let draining = root.join("Find cells in microscope images");
+    fs::write(&draining, "#!/bin/sh\nexec /bin/sleep 0.8\n").unwrap();
+    fs::set_permissions(&draining, fs::Permissions::from_mode(0o700)).unwrap();
+    let prior: TerminalInfo = client
+        .call(Call::StartJob {
+            project: Some(project.clone()),
+            cwd: None,
+            job: JobSpec {
+                path: Some(draining.to_string_lossy().into_owned()),
+                command: None,
+            },
+        })
+        .await
+        .unwrap();
+    assert!(prior.running);
+    // Also exercise the short lock handoff from a synchronous analysis save.
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(Path::new(&project).join(".sandhill/images-work.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let release = tokio::spawn(async move {
+        sleep(Duration::from_millis(1350)).await;
+        drop(lock);
+    });
 
     let value = 217.935_890_459_530_53;
     finished(
@@ -2887,6 +2946,7 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
     )
     .await;
     let guide = read(&client, &project).await;
+    release.await.unwrap();
     let measured = &guide.steps[7];
     assert!(measured.facts.get("vessel_squares").is_none());
     let stored = measured.facts["thresholds"][0]["value"].as_f64().unwrap();
@@ -2896,9 +2956,9 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
     assert!(!methods.contains(&value.to_string()), "{methods}");
     let tile: ImageTile = client
         .call(Call::ReadImageAreaOverlay {
-            project,
+            project: project.clone(),
             revision: revision(&guide),
-            field,
+            field: field.clone(),
             layer: ImageAreaLayer::Tissue,
             channel: None,
             level: 0,
@@ -2908,6 +2968,43 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
         .await
         .unwrap();
     assert_eq!(tile_bytes(&tile).await, pixels);
+    let table = fs::read_to_string(
+        Path::new(&project).join(measured.facts["areas_table"].as_str().unwrap()),
+    )
+    .unwrap();
+    let area: f64 = table
+        .lines()
+        .nth(1)
+        .unwrap()
+        .split(',')
+        .nth(5)
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(area, tissue_pixels as f64 * 0.25);
+
+    finished(
+        &client,
+        client
+            .call(Call::CalibrateImages {
+                project: project.clone(),
+                revision: revision(&guide),
+                settings: ImageCalibration {
+                    single_stains: [(single, 1)].into_iter().collect(),
+                    ..Default::default()
+                },
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let assessed = read(&client, &project).await;
+    let pair = &assessed.steps[3].facts["calibration"]["model"]["pairs"][0];
+    assert_eq!(pair["channels"], serde_json::json!([1, 2]));
+    assert_eq!(pair["suggest_correction"], true);
+    assert_eq!(assessed.steps[7].status, measured.status);
+    assert_eq!(assessed.steps[7].facts, measured.facts);
 }
 
 #[tokio::test]
@@ -3926,13 +4023,46 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
     )
     .await;
     let guide = read(&client, &project).await;
-    let report = fs::read_to_string(Path::new(&project).join(guide.report_file.unwrap())).unwrap();
+    let report =
+        fs::read_to_string(Path::new(&project).join(guide.report_file.as_ref().unwrap())).unwrap();
     assert!(report.contains("Vessels closed gaps") && report.contains("Single-stained controls"));
     assert!(!report.contains("pooled cells"), "{report}");
     assert!(!report.contains("100 cells"), "{report}");
     // The gain warning comes with the comparison's tests, made in R.
     if has_r {
         assert!(report.contains("detector gain"));
+    }
+
+    // A new reading with the same correction keeps the numbers and report current.
+    finished(
+        &client,
+        client
+            .call(calibrate(revision(&guide), true))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let assessed = read(&client, &project).await;
+    for step in [7, 8, 9] {
+        assert_eq!(assessed.steps[step].status, guide.steps[step].status);
+        assert_eq!(assessed.steps[step].facts, guide.steps[step].facts);
+    }
+    assert_eq!(assessed.report_file, guide.report_file);
+
+    // Removing the active unmixing changes the pixels, so results become stale.
+    finished(
+        &client,
+        client
+            .call(calibrate(revision(&assessed), false))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let changed = read(&client, &project).await;
+    assert_eq!(changed.steps[7].status, GuidedStatus::OutOfDate);
+    assert_eq!(changed.steps[9].status, GuidedStatus::OutOfDate);
+    if has_r {
+        assert_eq!(changed.steps[8].status, GuidedStatus::OutOfDate);
     }
 }
 
