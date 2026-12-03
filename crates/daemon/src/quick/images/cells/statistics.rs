@@ -702,7 +702,19 @@ pub(in super::super) fn compare(
         ImageMeasureAdjustment::None => "P-values were left unadjusted across measures.",
     };
     let min_fields = comparison.min_fields;
-    let min_cells = comparison.min_cells;
+    let fields_floor = format!("{min_fields} usable fields");
+    let (cell_pooling, floors, positive_floor) = if has_cells {
+        (
+            " Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields.",
+            format!(
+                "{fields_floor} or {} cells per measure",
+                comparison.min_cells
+            ),
+            " The cell floor for a positive share used its denominator.",
+        )
+    } else {
+        ("", fields_floor, "")
+    };
     step.status = if checks.is_empty() {
         GuidedStatus::Done
     } else {
@@ -713,7 +725,7 @@ pub(in super::super) fn compare(
     step.checks = checks;
     step.facts = result;
     step.methods = Some(format!(
-        "One sample represented {unit}. Positive shares pooled cells across kept fields. Sample brightness and cell shape were medians over cells, and counts were added across fields. {test} {adjustment} Samples below {min_fields} usable fields or {min_cells} cells per measure were flagged and retained whenever a value was available. The cell floor for a positive share used its denominator. Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
+        "One sample represented {unit}.{cell_pooling} {test} {adjustment} Samples below {floors} were flagged and retained whenever a value was available.{positive_floor} Area shares and vessel density pooled pixel areas across fields. Vessel sizes and ring coverage used medians over vessels. Named regions were compared within samples as pairs, or between groups when each group had the region. SuperPlots show fields and samples with group means and sample standard deviations. {versions}."
     ));
     invalidate(&mut analysis, REPORT);
     advance(project, analysis)?;

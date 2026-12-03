@@ -36,10 +36,9 @@ def tissue_values(field, entries, settings):
         lo, hi = np.quantile(grid, [.1, .99])
         if lo == hi:
             hi = np.max(grid)
+        # A uniform positive offset has no spatial evidence of tissue.
         if hi > lo:
             result[c] = float(lo + .03*(hi-lo))
-        elif hi > 0 and c == field.get('nuclei'):
-            result[c] = float(hi / 2)
     return result
 
 

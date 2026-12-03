@@ -2157,6 +2157,14 @@ for sample in range(7):
         .await
         .unwrap();
     let positive = read(&client, &project).await;
+    let methods = positive.steps[6].methods.as_deref().unwrap();
+    for line in positive.steps[6].facts["thresholds"].as_array().unwrap() {
+        assert!(methods.contains(&format!(
+            "{} > {:.2} (control",
+            line["marker"].as_str().unwrap(),
+            line["value"].as_f64().unwrap()
+        )));
+    }
     let shares = positive.steps[6].facts["sample_shares"].as_array().unwrap();
     assert_eq!(shares.len(), 6 * 3);
     assert!(shares.iter().all(|r| r["sample"] != "Negative"));
@@ -2705,6 +2713,201 @@ async fn imaging_fixture(client: &mut Client, fixture: &str, path: &Path) {
     .unwrap();
     client.unsubscribe(&session).await.unwrap();
     client.shutdown(&session).await.unwrap();
+}
+
+#[tokio::test]
+async fn automatic_tissue_keeps_the_clear_surround_out_of_preview_and_areas() {
+    let Some(python) = common::python_with_ipykernel() else {
+        return;
+    };
+    if !readers(&python) {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let originals = root.join("tissue");
+    fs::create_dir(&originals).unwrap();
+    let (mut client, _daemon) = daemon(&root, true).await;
+    imaging_fixture(
+        &mut client,
+        r#"
+import numpy as np, tifffile
+y, x = np.mgrid[:128,:128]
+marker = (40 + (x + y) % 7).astype(np.uint16)
+marker[24:104,32:96] = 900
+pixels = np.stack([np.full_like(marker, 180), marker])
+tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
+    'PhysicalSizeX':5.,'PhysicalSizeY':5.,'Channel':{'Name':['DAPI','CD31']}})
+"#,
+        &originals.join("Synthetic section.ome.tif"),
+    )
+    .await;
+    let (project, guide) = create_and_read(&client, &root, "Tissue edge", &originals, None).await;
+    let img = guide.imaging.unwrap();
+    let field = img.fields[0].id.clone();
+    let img: GuidedImaging = client
+        .call(Call::SaveImages {
+            project: project.clone(),
+            revision: img.revision,
+            assignments: vec![],
+            projection: ImageProjection::Projection,
+            field_choice: FieldChoice::RandomOrFixed,
+            manual_pixel_um: None,
+            without_brightness: None,
+        })
+        .await
+        .unwrap();
+    let img: GuidedImaging = client
+        .call(Call::SaveImageChannels {
+            project: project.clone(),
+            revision: img.revision,
+            markers: [
+                ("DAPI", ImageChannelUse::Nuclei),
+                ("CD31", ImageChannelUse::Marker),
+            ]
+            .into_iter()
+            .map(|(name, use_as)| ImageMarker {
+                marker: name.into(),
+                use_as,
+                colour: None,
+                source_channels: Default::default(),
+            })
+            .collect(),
+        })
+        .await
+        .unwrap();
+    let _: GuidedImaging = client
+        .call(Call::SaveImageSamples {
+            project: project.clone(),
+            revision: img.revision,
+            samples: ImageSamples {
+                unit: Some(ImageSampleUnit::Person),
+                ..img.samples
+            },
+        })
+        .await
+        .unwrap();
+    finished(
+        &client,
+        client
+            .call(Call::CheckImages {
+                project: project.clone(),
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let img = read(&client, &project).await.imaging.unwrap();
+    let guide: GuidedAnalysis = client
+        .call(Call::SetImageAreaMarkers {
+            project: project.clone(),
+            revision: img.revision,
+            markers: vec![ImageAreaMarker {
+                channel: 1,
+                positive_area: true,
+                vessels: true,
+                coverage: None,
+            }],
+        })
+        .await
+        .unwrap();
+    let revision = |g: &GuidedAnalysis| g.imaging.as_ref().unwrap().revision;
+    let guide: GuidedAnalysis = client
+        .call(Call::SaveImageVesselSquares {
+            project: project.clone(),
+            revision: revision(&guide),
+            channel: 1,
+            squares: vec![],
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        guide.steps[7].facts["vessel_squares"]["1"],
+        serde_json::json!([])
+    );
+    let settings = ImageAreaSettings {
+        smoothing_um: 0.,
+        ..Default::default()
+    };
+    finished(
+        &client,
+        client
+            .call(Call::PrepareImageTissue {
+                project: project.clone(),
+                revision: revision(&guide),
+                settings: settings.clone(),
+                fields: vec![],
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let preview = read(&client, &project).await;
+    let stats = &preview.steps[7].facts["tissue_preview"]["fields"][&field];
+    assert_eq!(stats["tissue_pixels"], 80 * 64);
+    assert_eq!(stats["tissue_um2"], 128000.);
+    let tile: ImageTile = client
+        .call(Call::ReadImageTissuePreviewTile {
+            project: project.clone(),
+            revision: revision(&preview),
+            field: field.clone(),
+            level: 0,
+            x: 0,
+            y: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!((tile.width, tile.height), (128, 128));
+    let pixels = tile_bytes(&tile).await;
+    for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+        let inside = (24..104).contains(&(i / 128)) && (32..96).contains(&(i % 128));
+        assert_eq!(*pixel, [u8::from(inside), 0, 0, 0], "Pixel {i}");
+    }
+
+    let value = 217.935_890_459_530_53;
+    finished(
+        &client,
+        client
+            .call(Call::MeasureImageAreas {
+                project: project.clone(),
+                revision: revision(&preview),
+                groups_hidden: None,
+                settings,
+                thresholds: vec![CellThreshold {
+                    channel: 1,
+                    value,
+                    method: CellThresholdMethod::Manual,
+                }],
+                allow_scheduler_node: false,
+            })
+            .await
+            .unwrap(),
+    )
+    .await;
+    let guide = read(&client, &project).await;
+    let measured = &guide.steps[7];
+    assert!(measured.facts.get("vessel_squares").is_none());
+    let stored = measured.facts["thresholds"][0]["value"].as_f64().unwrap();
+    assert!((stored - value).abs() < 1e-12);
+    let methods = measured.methods.as_deref().unwrap();
+    assert!(methods.contains("CD31 = 217.94 (Manual)"), "{methods}");
+    assert!(!methods.contains(&value.to_string()), "{methods}");
+    let tile: ImageTile = client
+        .call(Call::ReadImageAreaOverlay {
+            project,
+            revision: revision(&guide),
+            field,
+            layer: ImageAreaLayer::Tissue,
+            channel: None,
+            level: 0,
+            x: 0,
+            y: 0,
+        })
+        .await
+        .unwrap();
+    assert_eq!(tile_bytes(&tile).await, pixels);
 }
 
 #[tokio::test]
@@ -3688,6 +3891,10 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
     }
     let guide = read(&client, &project).await;
     if has_r {
+        let methods = guide.steps[8].methods.as_deref().unwrap();
+        assert!(methods.contains("Samples below 2 usable fields"));
+        assert!(methods.contains("vessel density pooled pixel areas"));
+        assert!(!methods.contains("cells"), "{methods}");
         let facts = &guide.steps[8].facts;
         assert!(
             facts["tests"]
@@ -3721,6 +3928,8 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
     let guide = read(&client, &project).await;
     let report = fs::read_to_string(Path::new(&project).join(guide.report_file.unwrap())).unwrap();
     assert!(report.contains("Vessels closed gaps") && report.contains("Single-stained controls"));
+    assert!(!report.contains("pooled cells"), "{report}");
+    assert!(!report.contains("100 cells"), "{report}");
     // The gain warning comes with the comparison's tests, made in R.
     if has_r {
         assert!(report.contains("detector gain"));

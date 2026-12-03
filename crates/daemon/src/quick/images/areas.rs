@@ -448,7 +448,14 @@ pub(super) fn measure(
         );
         let folder = output.path().join(id);
         super::temp_files(&folder)?;
-        let fingerprint = view::key(&(&field, &markers, &request.settings, &request.thresholds))?;
+        // Older checkpoints may have treated a uniform nuclear channel as tissue.
+        let fingerprint = view::key(&(
+            "tissue-contrast",
+            &field,
+            &markers,
+            &request.settings,
+            &request.thresholds,
+        ))?;
         let checkpoint = output
             .path()
             .parent()
@@ -492,7 +499,15 @@ pub(super) fn measure(
             })
             .collect::<Vec<_>>()
     );
-    saved["vessel_squares"] = analysis.steps[STEP].facts["vessel_squares"].clone();
+    if let Some(squares) = analysis.steps[STEP].facts["vessel_squares"].as_object() {
+        let placed: BTreeMap<_, _> = squares
+            .iter()
+            .filter(|(_, rows)| rows.as_array().is_some_and(|rows| !rows.is_empty()))
+            .collect();
+        if !placed.is_empty() {
+            saved["vessel_squares"] = json!(placed);
+        }
+    }
     saved["regions"] = json!(regions(&analysis)?);
     saved["qupath"] = analysis.steps[STEP].facts["qupath"].clone();
     saved["qupath_annotations"] = analysis.steps[STEP].facts["qupath_annotations"].clone();
@@ -545,7 +560,7 @@ pub(super) fn measure(
             .thresholds
             .iter()
             .map(|line| format!(
-                "{} = {} ({:?})",
+                "{} = {:.2} ({:?})",
                 saved["thresholds"]
                     .as_array()
                     .and_then(|rows| rows.iter().find(|r| r["channel"] == line.channel))
