@@ -326,6 +326,8 @@ pub struct AreasGuide {
     /// The record's revision the tissue pass was last asked at (asked
     /// once a revision).
     pub tissue_asked: Option<u64>,
+    /// The Report's vessel outlines, once chosen: a vessel marker or none.
+    pub report_vessels: Option<Option<u32>>,
     /// The measure's block progress (`read_image_area_progress`).
     pub progress: Option<serde_json::Value>,
 
@@ -357,6 +359,7 @@ impl Default for AreasGuide {
             change: false,
             tables: None,
             tissue_asked: None,
+            report_vessels: None,
             bleed_scatter: None,
             progress: None,
             qupath_in: None,

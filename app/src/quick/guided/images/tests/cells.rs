@@ -1017,6 +1017,59 @@ fn the_report_names_its_pictures_and_their_ranges() {
 }
 
 #[test]
+fn the_report_offers_vessel_outlines_and_the_html() {
+    let i = imaging();
+    let mut a = compared_ready();
+    step(&mut a, GuidedStepId::CompareGroups).facts = json!({"tests": [
+        {"label": "Vessels per mm²", "sentence": "Higher in T.", "measure": "vessels_1"}
+    ]});
+    step(&mut a, GuidedStepId::Channels).facts =
+        json!({"area_markers": [{"channel": 1, "positive_area": true, "vessels": true}]});
+    let areas = step(&mut a, GuidedStepId::PositiveAreas);
+    areas.status = GuidedStatus::Done;
+    areas.facts = json!({
+        "thresholds": [{"channel": 1, "value": 540.0, "method": "control", "marker": "CD31"}],
+        "areas_table": "results/areas/areas.csv",
+        "vessels_table": "results/areas/vessels.csv",
+    });
+    a.report_file = Some("report.qmd".into());
+    step(&mut a, GuidedStepId::Report).facts = json!({
+        "panels": [
+            {"field": "f1", "name": "N", "vessel_channel": 1, "channels": [
+                {"marker": "CD31", "source": 1, "range": {"low": 140.0, "high": 3870.0}},
+            ]},
+        ],
+        "selection": "group_median",
+    });
+    let texts = draw(i.clone(), a.clone(), GuidedStepId::Report);
+    for want in [
+        "CD31’s vessel outlines on the pictures",
+        "HTML report",
+        "TIFF, PNG and PDF at full resolution, with vessel outlines as a choice.",
+        "Make the HTML",
+        "Write Again",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    assert!(
+        !texts
+            .iter()
+            .any(|t| t == "Write Again to draw the pictures this way."),
+        "{texts:?}"
+    );
+    // Unticked: written again without them.
+    let texts = draw_with(i, a, GuidedStepId::Report, |g| {
+        g.areas.report_vessels = Some(None)
+    });
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "Write Again to draw the pictures this way."),
+        "{texts:?}"
+    );
+}
+
+#[test]
 fn the_rail_says_cell_finding_is_being_added() {
     use super::super::view::{self as pages, Page};
     let i = imaging();
@@ -1048,6 +1101,7 @@ fn the_rail_says_cell_finding_is_being_added() {
         device: "This Mac",
         server: false,
         now_ms: 0,
+        html: Default::default(),
     };
     assert_eq!(
         pages::find_rail(&page).as_deref(),

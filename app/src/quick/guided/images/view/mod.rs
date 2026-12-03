@@ -53,6 +53,17 @@ pub struct Page<'a> {
     pub device: &'a str,
     pub server: bool,
     pub now_ms: i64,
+    /// The report's HTML, made with the Guide's own report call.
+    pub html: HtmlRun,
+}
+
+/// Make the HTML (`guided_report` with `render`): the HTML made, the
+/// line while Quarto runs, and why it failed.
+#[derive(Clone, Debug, Default)]
+pub struct HtmlRun {
+    pub html: Option<String>,
+    pub making: Option<String>,
+    pub error: Option<String>,
 }
 
 impl Page<'_> {
@@ -210,18 +221,42 @@ impl Do {
     /// A field drawn as a picture for the paper: one channel in grey or
     /// the merge (a black square in drawings without a window).
     pub fn paper(&self, field: String, width: f32, paper: crate::images::small::Paper) -> View {
+        self.paper_with(field, width, paper, None)
+    }
+
+    /// A picture for the paper with a vessel marker's saved outlines
+    /// over it, as the report draws them.
+    pub fn paper_with(
+        &self,
+        field: String,
+        width: f32,
+        paper: crate::images::small::Paper,
+        vessels: Option<u32>,
+    ) -> View {
         let Some(wb) = &self.0 else {
             return black(width);
         };
         let Some(project) = wb.project_path() else {
             return black(width);
         };
+        let areas = vessels.and_then(|c| wb.images_vessel_draw(&field, c));
         crate::images::small::paper_view(
             wb,
             sandhill_proto::ImageSource::Analysis { project, field },
             width,
             paper,
+            areas,
         )
+    }
+
+    /// Make the HTML (`guided_report` with `render`).
+    pub fn make_html(&self) -> Act {
+        self.act(|wb| wb.guided_report(true))
+    }
+
+    /// The vessel outlines chosen for the report's pictures.
+    pub fn report_vessels(&self, choice: Option<u32>) -> Act {
+        self.act(move |wb| wb.images_update(|g| g.areas.report_vessels = Some(choice)))
     }
 
     /// The sample names are hidden while a positive line is set (never in
@@ -319,6 +354,15 @@ impl Do {
     /// Opens a project file in a tab.
     pub fn open_file(&self, file: String) -> Act {
         self.act(move |wb| wb.open_file(file.clone()))
+    }
+
+    /// Shows a project file in Finder.
+    pub fn reveal(&self, file: String) -> Act {
+        self.act(move |wb| {
+            if let Some(project) = wb.project_path() {
+                crate::panes::files::reveal(wb, format!("{project}/{file}"));
+            }
+        })
     }
 
     /// An action given a value.

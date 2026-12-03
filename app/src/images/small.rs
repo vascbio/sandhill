@@ -100,8 +100,14 @@ pub fn channel_view(
 }
 
 /// A whole field drawn as a picture for the paper (see [`Paper`]).
-pub fn paper_view(wb: &Workbench, source: ImageSource, width: f32, paper: Paper) -> View {
-    small_view_with(wb, source, width, None, None, Some(paper), true, None)
+pub fn paper_view(
+    wb: &Workbench,
+    source: ImageSource,
+    width: f32,
+    paper: Paper,
+    areas: Option<AreaDraw>,
+) -> View {
+    small_view_with(wb, source, width, None, None, Some(paper), true, areas)
 }
 
 #[allow(clippy::too_many_arguments)]

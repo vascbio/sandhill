@@ -419,6 +419,55 @@ pub fn areas(a: &GuidedAnalysis) -> AreaFacts {
     of(step_of(a, GuidedStepId::PositiveAreas))
 }
 
+/// The vessel markers measured, with their names: for the Report's
+/// vessel outlines.
+pub fn measured_vessels(a: &GuidedAnalysis) -> Vec<(u32, String)> {
+    let done = step_of(a, GuidedStepId::PositiveAreas)
+        .is_some_and(|s| crate::quick::guided::finished(s.status));
+    let facts = areas(a);
+    if !done || !facts.measured() {
+        return Vec::new();
+    }
+    let names = a.imaging.as_ref().map(|i| &i.channel_map);
+    area_markers(a)
+        .unwrap_or_default()
+        .iter()
+        .filter(|m| m.vessels)
+        .map(|m| {
+            let name = facts
+                .thresholds
+                .iter()
+                .find(|t| t.channel == m.channel)
+                .map(|t| t.marker.clone())
+                .or_else(|| {
+                    names
+                        .and_then(|n| n.get(m.channel as usize))
+                        .map(|r| r.marker.trim().to_string())
+                })
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| format!("Channel {}", m.channel + 1));
+            (m.channel, name)
+        })
+        .collect()
+}
+
+/// The Report's vessel outlines: as chosen, else as the report was
+/// written, else the first vessel marker measured.
+pub fn report_vessels(a: &GuidedAnalysis, chosen: Option<Option<u32>>) -> Option<u32> {
+    let measured = measured_vessels(a);
+    let pick = chosen.unwrap_or_else(|| {
+        if a.report_file.is_some() {
+            super::facts::report(a)
+                .panels
+                .iter()
+                .find_map(|p| p.vessel_channel)
+        } else {
+            measured.first().map(|m| m.0)
+        }
+    });
+    pick.filter(|c| measured.iter().any(|m| m.0 == *c))
+}
+
 // ---- The saved tables ------------------------------------------------------------
 
 /// A CSV file's rows, by its header's names. Quotes hold commas and

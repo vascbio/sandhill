@@ -658,6 +658,9 @@ pub struct Panel {
     pub name: String,
     pub channels: Vec<PanelChannel>,
     pub scale_um: Option<f64>,
+    /// The vessel marker whose outlines are drawn on the pictures
+    /// (`report_image_paper`), or none.
+    pub vessel_channel: Option<u32>,
 }
 
 /// The report's facts.

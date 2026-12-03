@@ -785,8 +785,10 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 ///   first|second|all`; Compare groups' `images-compare-plan`,
 ///   `images-tick MEASURE on|off`, `images-anyway-ask MEASURE` (Test
 ///   Anyway…), `images-anyway MEASURE`, `images-compare-change on|off`
-///   (Change…), `images-adjust holm|none`, `images-compare`; and the
-///   Report's `images-report`.
+///   (Change…), `images-adjust holm|none`, `images-compare`; the
+///   Report's `images-report`, `images-report-vessels none|CHANNEL` and
+///   `images-make-html`; and Positive areas' tissue pass again,
+///   `images-tissue`.
 fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
     use crate::quick::guided::images::{Detail, words};
     use sandhill_proto::{
@@ -1158,6 +1160,20 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         }),
         "images-compare" => wb.images_compare(),
         "images-report" => wb.images_report(),
+        "images-report-vessels" => {
+            let pick = match arg {
+                "none" => None,
+                c => Some(
+                    c.parse::<u32>()
+                        .map_err(|_| format!("none or a Channels row, not {c:?}"))?,
+                ),
+            };
+            wb.guide
+                .images
+                .update(|g| g.areas.report_vessels = Some(pick));
+        }
+        "images-make-html" => wb.guided_report(true),
+        "images-tissue" => wb.images_tissue_maybe(true),
         // ---- Phase 3: areas and vessels, corrections, regions, QuPath ----
         // `images-area-pick ROW area|vessels|both|none [COVERAGE_ROW]`.
         "images-area-pick" => {
@@ -1222,6 +1238,7 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
                         device: "",
                         server: false,
                         now_ms: 0,
+                        html: Default::default(),
                     };
                     corrections::card_settings(&page, arg)
                 })

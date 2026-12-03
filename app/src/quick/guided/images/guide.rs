@@ -28,6 +28,22 @@ pub fn with_page<R>(s: &Shown, f: impl FnOnce(&Page) -> R) -> Option<R> {
         device: &device,
         server: s.wb.host != LOCAL,
         now_ms: now_ms(),
+        html: pages::HtmlRun {
+            html: s
+                .q
+                .report
+                .as_ref()
+                .and_then(|r| r.rendered.clone())
+                .or_else(|| {
+                    crate::quick::guided::step(&s.analysis, GuidedStepId::Report)?
+                        .outputs
+                        .iter()
+                        .find(|f| f.ends_with(".html"))
+                        .cloned()
+                }),
+            making: s.q.busy.clone(),
+            error: s.q.error.clone(),
+        },
     };
     Some(f(&page))
 }

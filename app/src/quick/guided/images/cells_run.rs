@@ -1038,18 +1038,35 @@ impl Workbench {
         let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
             return;
         };
-        let (fields, allow) = self
-            .guide
-            .images
-            .with_untracked(|g| (g.cells.choose.clone().unwrap_or_default(), g.allow_node));
+        let (fields, allow, chosen) = self.guide.images.with_untracked(|g| {
+            (
+                g.cells.choose.clone().unwrap_or_default(),
+                g.allow_node,
+                g.areas.report_vessels,
+            )
+        });
+        let vessels = self
+            .guided_analysis()
+            .and_then(|a| super::area_facts::report_vessels(&a, chosen));
         self.cells_update(|c| c.choose = None);
+        // The HTML made before is of the report written before.
+        self.update_quick(|q| q.report = None);
         self.images_start(
             Work::Report,
-            Call::ReportImageCells {
-                project,
-                revision,
-                fields,
-                allow_scheduler_node: allow,
+            match vessels {
+                Some(channel) => Call::ReportImagePaper {
+                    project,
+                    revision,
+                    fields,
+                    vessel_channel: Some(channel),
+                    allow_scheduler_node: allow,
+                },
+                None => Call::ReportImageCells {
+                    project,
+                    revision,
+                    fields,
+                    allow_scheduler_node: allow,
+                },
             },
         );
     }

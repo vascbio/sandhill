@@ -329,6 +329,37 @@ impl Workbench {
         })
     }
 
+    /// A vessel marker's saved vessel outlines on `field`, for the
+    /// Report's pictures.
+    pub fn images_vessel_draw(
+        &self,
+        field: &str,
+        channel: u32,
+    ) -> Option<crate::images::areas::AreaDraw> {
+        use crate::images::areas::{AreaDraw, AreaLayer, AreaSource, rgb};
+        let project = self.project_path()?;
+        let analysis = self.guided_analysis()?;
+        let imaging = analysis.imaging.as_deref()?;
+        area_facts::measured_vessels(&analysis)
+            .iter()
+            .any(|m| m.0 == channel)
+            .then(|| AreaDraw {
+                project,
+                field: field.to_string(),
+                revision: imaging.revision,
+                layers: vec![AreaLayer {
+                    layer: sandhill_proto::ImageAreaLayer::Vessels,
+                    source: AreaSource::Saved,
+                    channel: Some(channel),
+                    colour: rgb(&colour_hex(imaging, channel)),
+                    fill: false,
+                    dashed: false,
+                    covered: None,
+                }],
+                picked: None,
+            })
+    }
+
     /// The tissue pass's edge on `field`, dashed, while it is current.
     pub fn images_tissue_draw(&self, field: &str) -> Option<crate::images::areas::AreaDraw> {
         use crate::images::areas::{AreaDraw, AreaLayer, AreaSource};
