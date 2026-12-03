@@ -1596,6 +1596,11 @@ pub enum Call {
         channel: u32,
         squares: Vec<ImageVesselSquare>,
     },
+    ReadImageVesselSquareCounts {
+        project: String,
+        revision: u64,
+        channel: u32,
+    },
     ConfirmImageVesselSquares {
         project: String,
         revision: u64,
@@ -1621,6 +1626,16 @@ pub enum Call {
         receiving_channel: u32,
         #[serde(default)]
         field: Option<String>,
+    },
+    ReadImageBleedPreviewTile {
+        project: String,
+        revision: u64,
+        field: String,
+        source_channel: u32,
+        receiving_channel: u32,
+        level: u32,
+        x: u32,
+        y: u32,
     },
     ReadImageCalibrationTile {
         project: String,

@@ -583,10 +583,12 @@ impl Daemon {
             | Call::SaveImageRegions { .. }
             | Call::SaveImageVesselSquares { .. }
             | Call::ConfirmImageVesselSquares { .. }
+            | Call::ReadImageVesselSquareCounts { .. }
             | Call::CalibrateImages { .. }
             | Call::SaveImageSingleStains { .. }
             | Call::ReadImageCalibrationTile { .. }
             | Call::ReadImageBleedScatter { .. }
+            | Call::ReadImageBleedPreviewTile { .. }
             | Call::PlanImageAreas { .. }
             | Call::MeasureImageAreas { .. }
             | Call::ReadImageAreaOverlay { .. }

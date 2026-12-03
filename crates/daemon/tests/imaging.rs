@@ -2724,13 +2724,16 @@ async fn vessel_hand_count_uses_five_calibrated_blind_squares_and_reports_differ
 import numpy as np, tifffile
 y,x = np.mgrid[:104,:1000]
 marker = np.full(x.shape, 20, np.uint16)
+coverage = np.full_like(marker, 20)
 for start in range(0,1000,200):
     for cx,cy in [(start+25,20),(start+85,65),(start,45),(start+100,0),
                   (start+140,99),(start+199,80)]:
         marker[(x-cx)**2+(y-cy)**2 <= 4**2] = 1000
-pixels = np.stack([np.full_like(marker, 200), marker])
+    for cx,cy in [(start+25,20),(start+140,99)]:
+        coverage[(x-cx)**2+(y-cy)**2 <= 7**2] = 1000
+pixels = np.stack([np.full_like(marker, 200), marker, coverage])
 tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
-    'PhysicalSizeX':2.5,'PhysicalSizeY':5.,'Channel':{'Name':['DAPI','VE-cadherin AF488']}})
+    'PhysicalSizeX':2.5,'PhysicalSizeY':5.,'Channel':{'Name':['DAPI','VE-cadherin AF488','SMA']}})
 "#;
     imaging_fixture(
         &mut client,
@@ -2760,6 +2763,7 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
             markers: [
                 ("DAPI", ImageChannelUse::Nuclei),
                 ("VE-cadherin", ImageChannelUse::Marker),
+                ("SMA", ImageChannelUse::Marker),
             ]
             .into_iter()
             .map(|(name, use_as)| ImageMarker {
@@ -2803,7 +2807,7 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
                 channel: 1,
                 positive_area: false,
                 vessels: true,
-                coverage: None,
+                coverage: Some(2),
             }],
         })
         .await
@@ -2839,6 +2843,16 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
         .call(save(rev(&guide), squares.clone()))
         .await
         .unwrap();
+    let read_counts = |revision| Call::ReadImageVesselSquareCounts {
+        project: project.clone(),
+        revision,
+        channel: 1,
+    };
+    let before = client
+        .call::<Value>(read_counts(rev(&guide)))
+        .await
+        .unwrap_err();
+    assert!(before.to_string().contains("Measure vessels"));
     let placed = &guide.steps[7].facts["vessel_squares"]["1"];
     assert_eq!(placed[0]["bounds"], serde_json::json!([0., 0., 200., 100.]));
     assert_eq!(
@@ -2923,11 +2937,13 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
                     smoothing_um: 0.,
                     ..Default::default()
                 },
-                thresholds: vec![CellThreshold {
-                    channel: 1,
-                    value: 500.,
-                    method: CellThresholdMethod::Manual,
-                }],
+                thresholds: (1..=2)
+                    .map(|channel| CellThreshold {
+                        channel,
+                        value: 500.,
+                        method: CellThresholdMethod::Manual,
+                    })
+                    .collect(),
                 allow_scheduler_node: false,
             })
             .await
@@ -2938,6 +2954,13 @@ tifffile.imwrite(sys.argv[1], pixels, tile=(32,32), metadata={'axes':'CYX',
     assert_eq!(guide.steps[7].facts["vessel_squares"]["1"], *placed);
     assert_eq!(guide.steps[7].status, GuidedStatus::Done);
     assert!(guide.steps[7].facts["vessel_caution"].is_string());
+    let scores: Value = client.call(read_counts(rev(&guide))).await.unwrap();
+    assert_eq!(scores.as_array().unwrap().len(), 5);
+    assert_eq!(scores[0]["square"]["id"], squares[0].id);
+    assert_eq!(scores[0]["vessels"], 4, "{scores}");
+    assert_eq!(scores[0]["edge_excluded"], 3, "{scores}");
+    assert_eq!(scores[0]["covered"], 1, "{scores}");
+    assert_eq!(scores[0]["coverage_measured"], 4, "{scores}");
     assert!(guide.steps[7].facts["vessel_hand_counts"].is_null());
     let submit = |revision, counts| Call::ConfirmImageVesselSquares {
         project: project.clone(),
@@ -3230,33 +3253,95 @@ for name in ('A_field01', 'B_field01', 'NoPrimary_field01', 'SingleCD31_field01'
         .await
         .unwrap();
     assert_eq!(guide.steps[2].facts["single_stains"][&single_cd31], 1);
+    let settings = ImageCalibration {
+        flat_field: true,
+        unmix: false,
+        single_stains: Default::default(),
+        flat_references: [(
+            "0".into(),
+            ImageFlatReference {
+                bright: root.join("bright.ome.tif").display().to_string(),
+                dark: root.join("dark.ome.tif").display().to_string(),
+            },
+        )]
+        .into_iter()
+        .collect(),
+    };
+    let calibrate = |revision, unmix| Call::CalibrateImages {
+        project: project.clone(),
+        revision,
+        allow_scheduler_node: false,
+        settings: ImageCalibration {
+            unmix,
+            ..settings.clone()
+        },
+    };
     finished(
         &client,
         client
-            .call(Call::CalibrateImages {
-                project: project.clone(),
-                revision: revision(&guide),
-                allow_scheduler_node: false,
-                settings: ImageCalibration {
-                    flat_field: true,
-                    unmix: true,
-                    single_stains: Default::default(),
-                    flat_references: [(
-                        "0".into(),
-                        ImageFlatReference {
-                            bright: root.join("bright.ome.tif").display().to_string(),
-                            dark: root.join("dark.ome.tif").display().to_string(),
-                        },
-                    )]
-                    .into_iter()
-                    .collect(),
-                },
-            })
+            .call(calibrate(revision(&guide), false))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let uncorrected = read(&client, &project).await;
+    let preview = |revision, field| Call::ReadImageBleedPreviewTile {
+        project: project.clone(),
+        revision,
+        field,
+        source_channel: 1,
+        receiving_channel: 2,
+        level: 0,
+        x: 0,
+        y: 0,
+    };
+    let tile = |revision| Call::ReadImageCalibrationTile {
+        project: project.clone(),
+        revision,
+        field: single_cd31.clone(),
+        layer: ImageLayer::Finding,
+        channel: 2,
+        level: 0,
+        x: 0,
+        y: 0,
+    };
+    assert!(
+        client
+            .call::<Value>(preview(revision(&uncorrected), field.clone()))
+            .await
+            .is_err()
+    );
+    let proposed: ImageTile = client
+        .call(preview(revision(&uncorrected), single_cd31.clone()))
+        .await
+        .unwrap();
+    let before: ImageTile = client.call(tile(revision(&uncorrected))).await.unwrap();
+    let proposed = tile_values(proposed).await;
+    let before = tile_values(before).await;
+    assert!(before.iter().zip(&proposed).any(|(b, p)| b - p > 100.0));
+    let guide = read(&client, &project).await;
+    assert_eq!(revision(&guide), revision(&uncorrected));
+    assert_eq!(
+        guide.steps[3].facts["calibration"]["settings"]["unmix"],
+        false
+    );
+    finished(
+        &client,
+        client
+            .call(calibrate(revision(&guide), true))
             .await
             .unwrap(),
     )
     .await;
     let guide = read(&client, &project).await;
+    let applied: ImageTile = client.call(tile(revision(&guide))).await.unwrap();
+    let applied = tile_values(applied).await;
+    assert!(
+        applied
+            .iter()
+            .zip(proposed)
+            .all(|(a, p)| (a - p).abs() < 1e-8)
+    );
     let model = &guide.steps[3].facts["calibration"]["model"];
     assert_eq!(model["pairs"][0]["suggest_correction"], true);
     let fraction = model["pairs"][0]["fraction"].as_f64().unwrap();

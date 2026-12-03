@@ -2379,11 +2379,13 @@ leaves the previously saved measurement tables in place.
 | `set_image_area_markers` | `project`, `revision`, `markers` | `GuidedAnalysis` |
 | `save_image_regions` | `project`, `revision`, `regions` | `GuidedAnalysis` |
 | `save_image_vessel_squares` | `project`, `revision`, `channel`, `squares` | `GuidedAnalysis` |
+| `read_image_vessel_square_counts` | `project`, `revision`, `channel` | Square counts in placement order for the image view |
 | `confirm_image_vessel_squares` | `project`, `revision`, `channel`, `counts` | `GuidedAnalysis` with the hand check |
 | `save_image_single_stains` | `project`, `revision`, `single_stains` | `GuidedAnalysis` |
 | `calibrate_images` | `project`, `revision`, `settings`, optional `allow_scheduler_node` (false) | `QuickInstalling` for the calibration job |
 | `read_image_calibration_tile` | `project`, `revision`, `field`, `layer`, `channel`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding: "f64le"}` |
 | `read_image_bleed_scatter` | `project`, `revision`, `source_channel`, `receiving_channel`, optional `field` | Single-stained control scatter |
+| `read_image_bleed_preview_tile` | `project`, `revision`, `field`, `source_channel`, `receiving_channel`, `level`, `x`, `y` | `{url: PageUrl, width, height, encoding: "f64le"}` |
 | `plan_image_areas` | `project`, `revision`, optional `groups_hidden` (true), `settings` and `thresholds` (empty) | `{markers, settings, suggestions}` |
 | `measure_image_areas` | `project`, `revision`, optional `groups_hidden` (true) and `settings`, `thresholds`, optional `allow_scheduler_node` (false) | `QuickInstalling` for the measurement job |
 | `read_image_area_progress` | `project` | Current field's block progress or null |
@@ -2477,6 +2479,15 @@ Each control is `{field, fraction, points}`, where `points` holds up
 to 256 pairs `[source_intensity, receiving_intensity]` after subtracting
 background in each channel, before bleed-through correction.
 
+Call `read_image_bleed_preview_tile` on the measured control for the
+Corrected picture. It renders the receiving channel's Finding
+projection in the standard tile grid. Before correction it applies the
+recorded flat-field and a preview of unmixing, using currently measured
+directions above 5%. After correction it uses the saved model. This
+call neither saves a correction nor advances the revision. For a
+side-by-side view, use `read_image_calibration_tile` for the current
+correction or `read_image_tile` for the original source channel.
+
 **Thresholds and masks.** Both area calls use these settings.
 
 | Key | Default |
@@ -2555,12 +2566,22 @@ rows at `positive-areas.facts.vessel_squares[channel]` add
 `bounds: [left, top, right, bottom]` in source pixels and `pixels` as the
 half-open integer pixel frame. Placements survive remeasurement.
 
+Use `read_image_vessel_square_counts` once vessels are measured.
+It returns rows `{square, field_name, region_name, vessels,
+edge_excluded, covered, coverage_measured}`. `square` is the saved
+placement record described above. Coverage uses the saved ring
+measurement for each whole-field vessel included by the square's
+counting frame. `covered` and `coverage_measured` are null when
+coverage was not requested for the marker. The latter counts
+included vessels with a defined coverage measurement. The reply is
+empty if there are no placements for that channel.
+
 Hide the vessel layer and the square comparison during manual counting.
 Send all five counts together as `{square, marks: [[x,y], ...]}` after
 measuring vessels. An empty marks list records a zero. The result is at
 `positive-areas.facts.vessel_hand_counts[channel]` as
 `{channel, marker, side_um, squares}`. Each result row provides
-`square`, `field_name`, `region_name`, `marks`, `sandhill`,
+`square` (the placement record, not its ID), `field_name`, `region_name`, `marks`, `sandhill`,
 `by_hand`, `edge_excluded`, `excluded_vessel_ids`, `difference`,
 `difference_fraction` and `within_15_percent`. The daemon counts each
 label once. A label touching the bottom or right of the square is left

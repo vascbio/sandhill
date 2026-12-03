@@ -527,7 +527,7 @@ if __name__ == "__main__":
         "probe": lambda _: probe(), "inspect": lambda p: detect(p["path"], p.get("display_stem")),
         "quality": quality, "tile": tile, "pixel": pixel, "display_request":display_request,
         "image_calibration": image_calibration, "calibration_tile": calibration_tile, "area_suggestions": area_suggestions,
-        "measure_areas": measure_field, "vessel_hand_counts":vessel_hand_counts, "area_tables": area_tables, "area_overlay": area_overlay,
+        "measure_areas": measure_field, "vessel_hand_counts":vessel_hand_counts, "vessel_square_counts":vessel_square_counts, "area_tables": area_tables, "area_overlay": area_overlay,
         "tissue_preview":tissue_preview, "draft_area_tile":draft_area_tile,
         "qupath_import": qupath_import, "qupath_tables":combine_qupath_tables, "qupath_export": qupath_export, "qupath_changes": match_qupath_changes,
         "probe_cells": probe_cells, "probe_classical": probe_classical, "probe_cuda": probe_cuda,
