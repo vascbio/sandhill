@@ -11,6 +11,8 @@ use sandhill_proto::{CpuStats, DiskStats, JobUsage, MemoryStats, SessionMemory, 
 
 #[path = "system_hardware.rs"]
 mod hardware;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use hardware::command_output;
 
 /// A CPU percentage needs two readings. Each call measures from the
 /// previous one; without a recent one it takes a second reading after this.

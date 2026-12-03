@@ -52,7 +52,7 @@ fn parse_cards(lines: &str) -> Vec<serde_json::Value> {
 
 fn cards() -> Vec<serde_json::Value> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    return crate::system_hardware::command_output(
+    return crate::system::command_output(
         "nvidia-smi",
         &[
             "--query-gpu=name,driver_version,compute_cap",
