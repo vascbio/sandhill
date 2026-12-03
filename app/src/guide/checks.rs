@@ -1343,6 +1343,22 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         "images-qupath-apply" => wb.images_qupath_apply(on(arg)?),
         "images-qupath-close" => wb.images_qupath_close(),
         "images-qupath-out" => wb.images_qupath_out(on(arg)?),
+        // `images-qupath-into PATH`: Into as typed (empty: the usual folder).
+        "images-qupath-into" => {
+            let into = g
+                .with_untracked(|g| g.areas.qupath_out.as_ref().and_then(|o| o.into))
+                .ok_or("Save for QuPath isn't open")?;
+            into.set(arg.to_string());
+        }
+        "images-qupath-scope" => {
+            use crate::quick::guided::images::areas::QuPathScope;
+            wb.images_qupath_scope(match arg {
+                "all" => QuPathScope::All,
+                "flagged" => QuPathScope::Flagged,
+                "this" => QuPathScope::This,
+                _ => return Err(format!("all, flagged or this, not {arg:?}")),
+            });
+        }
         "images-qupath-export" => {
             wb.images_qupath_export(arg.split_whitespace().map(str::to_string).collect())
         }
