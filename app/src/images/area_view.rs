@@ -90,7 +90,14 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
         .guide
         .images
         .with(|g| g.project.as_deref() == Some(project.as_str()));
-    if !facts.measured() || facts.thresholds.is_empty() {
+    // Measured with the lines now, as Positive areas' page counts it; an
+    // out-of-date measure shows the tissue pass instead.
+    let finished = analysis
+        .steps
+        .iter()
+        .find(|s| s.id == sandhill_proto::GuidedStepId::PositiveAreas)
+        .is_some_and(|s| crate::quick::guided::finished(s.status));
+    if !finished || !facts.measured() || facts.thresholds.is_empty() {
         return mine
             .then(|| tissue_known(&analysis, project, field))
             .flatten();
