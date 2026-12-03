@@ -794,6 +794,9 @@ impl Daemon {
                 code,
                 cursor_pos,
             } => serde_json::to_value(self.live(&session)?.inspect(code, cursor_pos).await?)?,
+            Call::IsComplete { session, code } => {
+                serde_json::to_value(self.live(&session)?.is_complete(code).await)?
+            }
             Call::LspStart { .. } | Call::LspSend { .. } | Call::LspStop { .. } => {
                 bail!("language server subscriptions require a client connection")
             }

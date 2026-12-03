@@ -28,6 +28,7 @@ Responses can arrive out of order; match them by `id`.
 | `execute` | `session`, `code`, `cell?: {file, cell_id}`, `quiet?`, `by?` | `{run, msg_id}` |
 | `complete` | `session`, `code`, `cursor_pos` | `{matches, cursor_start, cursor_end, metadata}`; Jupyter completion, no execution |
 | `inspect` | `session`, `code`, `cursor_pos` | `{found, data}`; Jupyter `inspect_request` (detail level 0), no execution; `data` is the kernel's MIME bundle |
+| `is_complete` | `session`, `code` | `{status: "complete" \| "incomplete" \| "invalid" \| "unknown", indent?}`; Jupyter `is_complete_request`, no execution |
 | `lsp_start` | `project`, `language`, `document_kind?`, `session?` | `{lsp, capabilities}`; capabilities is the full LSP InitializeResult |
 | `lsp_send` | `lsp`, `message` | `null` after forwarding/handling the JSON-RPC object |
 | `lsp_stop` | `lsp` | `null`; detaches only this connection |
@@ -589,6 +590,20 @@ call's signature where no language server answers (the Python Console):
 {"id":86,"method":"inspect","params":{"session":"kernel-id","code":"np.mean(a, ","cursor_pos":7}}
 {"type":"response","id":86,"result":{"found":true,"data":{"text/plain":"Signature: np.mean(a, axis=None, …)\n…"}}}
 ```
+
+The Console sends the entire draft to the session's kernel when Enter is pressed.
+
+```json
+{"id":87,"method":"is_complete","params":{"session":"kernel-id","code":"def f():"}}
+{"type":"response","id":87,"result":{"status":"incomplete","indent":"    "}}
+```
+
+An `incomplete` reply adds a continuation line. `indent` is optional and carries
+the kernel's suggested whitespace for that line. `complete` runs the draft,
+`invalid` runs it to show the kernel's syntax error, and `unknown` runs it as a
+fallback. A busy kernel or a request that cannot get an answer within one second
+returns `unknown`. The check creates no run and leaves execution count, history,
+and the journal untouched.
 
 Language servers live on the daemon's machine, reached through the same wire
 over Unix sockets or SSH; no client TCP connections or extra remote ports:

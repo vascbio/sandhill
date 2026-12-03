@@ -25,6 +25,19 @@ pub struct InspectReply {
     pub data: Value,
 }
 
+/// A kernel's answer about whether a Console draft needs another line.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum IsCompleteReply {
+    Complete,
+    Incomplete {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        indent: Option<String>,
+    },
+    Invalid,
+    Unknown,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct KernelspecInfo {
     pub name: String,

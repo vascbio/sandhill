@@ -9,13 +9,13 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use jupyter_protocol::{
     CommClose, CommId, CommOpen, CompleteRequest, ExecuteRequest, ExecutionState, Header,
-    InputReply, InspectRequest, InterruptRequest, JupyterMessage, JupyterMessageContent,
-    KernelInfoRequest, ReplyStatus, ShutdownRequest,
+    InputReply, InspectRequest, InterruptRequest, IsCompleteReplyStatus, IsCompleteRequest,
+    JupyterMessage, JupyterMessageContent, KernelInfoRequest, ReplyStatus, ShutdownRequest,
 };
 use sandhill_proto::{
     CellRef, CompletionReply, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED,
-    EVENT_RUN_STARTED, EVENT_SESSION_ENDED, EVENT_VIEW, Event, InspectReply, RunFinished,
-    RunStarted, SessionStatus,
+    EVENT_RUN_STARTED, EVENT_SESSION_ENDED, EVENT_VIEW, Event, InspectReply, IsCompleteReply,
+    RunFinished, RunStarted, SessionStatus,
 };
 use serde_json::json;
 use tokio::process::Child;
@@ -45,6 +45,7 @@ const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(15);
 const SHUTDOWN_INTERRUPT: Duration = Duration::from_secs(1);
 const LIVENESS_INTERVAL: Duration = Duration::from_secs(2);
 const COMPLETION_TIMEOUT: Duration = Duration::from_secs(2);
+const IS_COMPLETE_TIMEOUT: Duration = Duration::from_secs(1);
 const ARK_LSP_TIMEOUT: Duration = Duration::from_secs(5);
 const LANGUAGE_SEND_TIMEOUT: Duration = Duration::from_millis(100);
 
@@ -67,6 +68,11 @@ enum Command {
         cursor_pos: usize,
         deadline: tokio::time::Instant,
         reply: oneshot::Sender<Result<InspectReply>>,
+    },
+    IsComplete {
+        code: String,
+        deadline: tokio::time::Instant,
+        reply: oneshot::Sender<IsCompleteReply>,
     },
     StartArkLsp {
         deadline: tokio::time::Instant,
@@ -351,6 +357,7 @@ impl SessionHandle {
             ark: begin.ark,
             completions: HashMap::new(),
             inspections: HashMap::new(),
+            completeness_checks: HashMap::new(),
             lsp_starts: HashMap::new(),
             asking: begin.asking,
         };
@@ -422,6 +429,26 @@ impl SessionHandle {
         })
         .await
         .context("kernel inspection timed out")?
+    }
+
+    /// Checks a Console draft, bounding both queueing and the kernel reply.
+    pub async fn is_complete(&self, code: String) -> IsCompleteReply {
+        let deadline = tokio::time::Instant::now() + IS_COMPLETE_TIMEOUT;
+        let (reply, rx) = oneshot::channel();
+        tokio::time::timeout_at(deadline, async {
+            self.send(Command::IsComplete {
+                code,
+                deadline,
+                reply,
+            })
+            .await
+            .ok()?;
+            rx.await.ok()
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(IsCompleteReply::Unknown)
     }
 
     /// Starts Ark's built-in language server on the daemon's loopback interface.
@@ -544,7 +571,7 @@ struct Asking {
 }
 
 struct PendingLanguage<T> {
-    reply: oneshot::Sender<Result<T>>,
+    reply: oneshot::Sender<T>,
     deadline: tokio::time::Instant,
 }
 
@@ -569,9 +596,10 @@ struct Actor {
     busy: Option<String>,
     /// Derived from the actual launch spec, not the user-visible kernel name.
     ark: bool,
-    completions: HashMap<String, PendingLanguage<CompletionReply>>,
-    inspections: HashMap<String, PendingLanguage<InspectReply>>,
-    lsp_starts: HashMap<String, PendingLanguage<u16>>,
+    completions: HashMap<String, PendingLanguage<Result<CompletionReply>>>,
+    inspections: HashMap<String, PendingLanguage<Result<InspectReply>>>,
+    completeness_checks: HashMap<String, PendingLanguage<IsCompleteReply>>,
+    lsp_starts: HashMap<String, PendingLanguage<Result<u16>>>,
     asking: Option<Asking>,
 }
 
@@ -584,6 +612,11 @@ impl Actor {
                 .values()
                 .map(|pending| pending.deadline)
                 .chain(self.inspections.values().map(|pending| pending.deadline))
+                .chain(
+                    self.completeness_checks
+                        .values()
+                        .map(|pending| pending.deadline),
+                )
                 .chain(self.lsp_starts.values().map(|pending| pending.deadline))
                 .min()
                 .unwrap_or_else(|| tokio::time::Instant::now() + STARTUP_TIMEOUT);
@@ -689,6 +722,27 @@ impl Actor {
                     }
                 }
             }
+            Command::IsComplete {
+                code,
+                deadline,
+                reply,
+            } => {
+                if reply.is_closed() || deadline <= tokio::time::Instant::now() {
+                    return;
+                }
+                if self.language_busy() {
+                    let _ = reply.send(IsCompleteReply::Unknown);
+                    return;
+                }
+                let request = JupyterMessage::new(IsCompleteRequest { code }, None);
+                let id = request.header.msg_id.clone();
+                if self.send_language(request, deadline).await.is_ok() {
+                    self.completeness_checks
+                        .insert(id, PendingLanguage { reply, deadline });
+                } else {
+                    let _ = reply.send(IsCompleteReply::Unknown);
+                }
+            }
             Command::StartArkLsp { deadline, reply } => {
                 if reply.is_closed() || deadline <= tokio::time::Instant::now() {
                     return;
@@ -778,6 +832,12 @@ impl Actor {
             let _ = pending
                 .reply
                 .send(Err(anyhow!("kernel inspection timed out")));
+        }
+        for (_, pending) in self
+            .completeness_checks
+            .extract_if(|_, pending| pending.deadline <= now || pending.reply.is_closed())
+        {
+            let _ = pending.reply.send(IsCompleteReply::Unknown);
         }
         for (_, pending) in self
             .lsp_starts
@@ -1162,6 +1222,21 @@ impl Actor {
                             .map_err(Into::into)
                     } else {
                         Err(anyhow!("kernel inspection failed: {:?}", reply.error))
+                    };
+                    let _ = pending.reply.send(result);
+                }
+            }
+            JupyterMessageContent::IsCompleteReply(reply) => {
+                if let Some(pending) = self.completeness_checks.remove(&parent)
+                    && pending.deadline > tokio::time::Instant::now()
+                {
+                    let result = match reply.status {
+                        IsCompleteReplyStatus::Complete => IsCompleteReply::Complete,
+                        IsCompleteReplyStatus::Incomplete => IsCompleteReply::Incomplete {
+                            indent: (!reply.indent.is_empty()).then_some(reply.indent),
+                        },
+                        IsCompleteReplyStatus::Invalid => IsCompleteReply::Invalid,
+                        IsCompleteReplyStatus::Unknown => IsCompleteReply::Unknown,
                     };
                     let _ = pending.reply.send(result);
                 }

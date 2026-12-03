@@ -1,5 +1,5 @@
-//! Live-kernel completion and Ark's TCP LSP handshake. Missing kernels skip
-//! explicitly; no language service or completion response is mocked.
+//! Live-kernel language requests and Ark's TCP LSP handshake. Missing kernels
+//! skip explicitly.
 
 mod common;
 
@@ -13,7 +13,7 @@ use sandhill_daemon::kernel;
 use sandhill_daemon::session::{SessionHandle, Start};
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, EVENT_RUN_FINISHED, RunFinished, SessionInfo};
+use sandhill_proto::{Call, EVENT_RUN_FINISHED, IsCompleteReply, RunFinished, SessionInfo};
 use serde_json::json;
 use tokio::net::UnixListener;
 
@@ -116,6 +116,182 @@ async fn ark_kernel() -> Option<String> {
         "skipping: Ark is not installed (register Ark or install it in Sandhill's bin directory)"
     );
     None
+}
+
+async fn draft_session(kernel: &str) -> Option<(Client, String, common::TempDir)> {
+    if common::find_kernel(kernel, None).await.is_err() {
+        eprintln!("skipping: Jupyter kernel {kernel:?} is not installed");
+        return None;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = Daemon::open(StateDir::new(dir.path().join("state")))
+        .await
+        .unwrap();
+    let (socket, peer) = tokio::net::UnixStream::pair().unwrap();
+    let (reader, writer) = peer.into_split();
+    tokio::spawn(daemon.serve_connection(reader, writer));
+    let (reader, writer) = socket.into_split();
+    let client = Client::new(reader, writer);
+    let cwd = dir.path().canonicalize().unwrap();
+    let cwd = cwd.to_str().unwrap();
+    client.trust_folder(cwd).await.unwrap();
+    let session = client.start_session(kernel, Some(cwd)).await.unwrap().id;
+    client.subscribe(&session, None).await.unwrap();
+    Some((client, session, dir))
+}
+
+async fn check_draft(client: &Client, session: &str, code: &str) -> IsCompleteReply {
+    tokio::time::timeout(
+        Duration::from_secs(2),
+        client.call(Call::IsComplete {
+            session: session.into(),
+            code: code.into(),
+        }),
+    )
+    .await
+    .expect("the daemon did not bound the draft check")
+    .unwrap()
+}
+
+async fn check_idle_draft(client: &Client, session: &str, code: &str) -> IsCompleteReply {
+    // The shell reply can arrive before the kernel's idle status on IOPub.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let reply = check_draft(client, session, code).await;
+            if reply != IsCompleteReply::Unknown {
+                return reply;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("kernel kept returning unknown for {code:?}"))
+}
+
+#[tokio::test]
+async fn ipykernel_checks_console_drafts_through_the_daemon() {
+    let Some((client, session, _dir)) = draft_session("python3").await else {
+        return;
+    };
+    assert_eq!(
+        check_idle_draft(&client, &session, "def f():").await,
+        IsCompleteReply::Incomplete {
+            indent: Some("    ".into())
+        }
+    );
+    assert_eq!(
+        check_idle_draft(&client, &session, "x = 1").await,
+        IsCompleteReply::Complete
+    );
+    assert_eq!(
+        check_idle_draft(&client, &session, "if True print(1)").await,
+        IsCompleteReply::Invalid
+    );
+    assert!(
+        client
+            .session_runs(&session, None)
+            .await
+            .unwrap()
+            .runs
+            .is_empty()
+    );
+    client.shutdown(&session).await.unwrap();
+}
+
+#[tokio::test]
+async fn ark_checks_console_drafts_through_the_daemon() {
+    let Some(name) = ark_kernel().await else {
+        return;
+    };
+    let Some((client, session, _dir)) = draft_session(&name).await else {
+        return;
+    };
+    assert!(matches!(
+        check_idle_draft(&client, &session, "score <- function(x) {").await,
+        IsCompleteReply::Incomplete { .. }
+    ));
+    assert_eq!(
+        check_idle_draft(&client, &session, "1 + 1").await,
+        IsCompleteReply::Complete
+    );
+    assert_eq!(
+        check_idle_draft(&client, &session, "1 + )").await,
+        IsCompleteReply::Invalid
+    );
+    assert!(
+        client
+            .session_runs(&session, None)
+            .await
+            .unwrap()
+            .runs
+            .is_empty()
+    );
+    client.shutdown(&session).await.unwrap();
+}
+
+async fn wait_for_wire_run(client: &mut Client, run: &str) {
+    tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let event = client.next_event().await.unwrap();
+            if event.run.as_deref() == Some(run) && event.msg_type == EVENT_RUN_FINISHED {
+                assert_eq!(event.content["status"], "ok");
+                break;
+            }
+        }
+    })
+    .await
+    .expect("kernel execution timed out");
+}
+
+#[tokio::test]
+async fn ipykernel_console_draft_check_is_bounded_for_busy_and_slow_kernels() {
+    let Some((mut client, session, _dir)) = draft_session("python3").await else {
+        return;
+    };
+    let setup = client
+        .execute(
+            &session,
+            r#"import time
+kernel = get_ipython().kernel
+original = kernel.do_is_complete
+def slow_is_complete(code):
+    time.sleep(3)
+    return original(code)
+kernel.do_is_complete = slow_is_complete
+time.sleep(3)"#,
+            None,
+        )
+        .await
+        .unwrap();
+    let started = tokio::time::Instant::now();
+    assert_eq!(
+        check_draft(&client, &session, "x = 1").await,
+        IsCompleteReply::Unknown
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
+    wait_for_wire_run(&mut client, &setup.run).await;
+
+    let started = tokio::time::Instant::now();
+    assert_eq!(
+        check_draft(&client, &session, "def f():").await,
+        IsCompleteReply::Unknown
+    );
+    assert!(started.elapsed() >= Duration::from_millis(900));
+
+    // The Console can submit the draft while the late reply is still pending.
+    let run = tokio::time::timeout(
+        Duration::from_secs(1),
+        client.execute(&session, "kernel.do_is_complete = original", None),
+    )
+    .await
+    .expect("the timed-out draft check blocked the daemon")
+    .unwrap();
+    wait_for_wire_run(&mut client, &run.run).await;
+    assert_eq!(
+        check_idle_draft(&client, &session, "x = 1").await,
+        IsCompleteReply::Complete
+    );
+    client.shutdown(&session).await.unwrap();
 }
 
 async fn completion_uses_runtime_without_execution(name: &str, setup: &str, prefix: &str) {
