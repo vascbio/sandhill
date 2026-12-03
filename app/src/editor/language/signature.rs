@@ -421,6 +421,32 @@ impl SignatureHint {
         self.shown.set(None);
     }
 
+    /// Whether the hint is the Console input's (its document is the
+    /// Console's own, `.sandhill/console`).
+    pub fn is_consoles(&self) -> bool {
+        self.asked
+            .borrow()
+            .as_ref()
+            .is_some_and(|a| a.0.ends_with("/.sandhill/console"))
+    }
+
+    /// The hint stands by `line` (in the window) instead: the Console's
+    /// prompt line, measured afresh, as the editor's own idea of where it
+    /// is lags when the transcript around it scrolls (2026-12-03).
+    pub fn move_to(&self, line: Bounds<Points>) {
+        let moved = untracked(|| {
+            self.shown
+                .with(|s| s.as_ref().is_some_and(|(_, at)| *at != line))
+        });
+        if moved {
+            self.shown.update(|s| {
+                if let Some((_, at)) = s {
+                    *at = line;
+                }
+            });
+        }
+    }
+
     /// The editor numbered `owner` is gone (its tab or file switched, its
     /// pane closed, the Console's input made again): its hint goes.
     pub fn editor_gone(&self, owner: u64) {
@@ -556,7 +582,6 @@ pub fn follow(
         return;
     }
     hint.asked.replace(Some(key.clone()));
-    let console = source.path.ends_with("/.sandhill/console");
     let before = text[..call.open + 1].to_string();
     let editor = api;
     let wb = wb.clone();
@@ -568,16 +593,11 @@ pub fn follow(
         let Some(api) = api.api::<EditorApi>() else {
             return;
         };
-        let Some(mut line) = api.caret_bounds().map(|b| b.page_bounds) else {
+        // The caret's line, the Console's as a script's: its prompt sits in
+        // the transcript, with no edge to keep clear (Juanjose, 2026-12-03).
+        let Some(line) = api.caret_bounds().map(|b| b.page_bounds) else {
             return;
         };
-        // The Console's line sits in its input's room: above the input's
-        // edge, not over it.
-        if console {
-            let lift = px(look::INPUT_PAD_Y + 1.0);
-            line.origin.y -= lift;
-            line.size.height += lift;
-        }
         match found {
             Some(found) => {
                 hint.subject.replace(Some(Subject {

@@ -152,13 +152,13 @@ fn fonts_switches_the_bar_without_a_name_and_the_console_minimized() {
     let s = app.screen();
     assert_eq!(height(s, "console-panel"), Some(65.0));
     assert_eq!(height(s, "console-input"), Some(20.0));
-    // Its tab bar keeps its buttons; the input shows, the output doesn't.
+    // Its tab bar keeps its buttons; the prompt line shows, the output
+    // doesn't (Juanjose, 2026-12-03: the tab bar and the prompt line).
     assert!(s.matches("id:console-head >> id:console-kernel").unwrap());
     assert!(s.matches("id:console-input").unwrap());
+    assert!(s.matches("id:console-prompt-mark").unwrap());
     assert!(!s.matches("id:console-empty").unwrap());
-    assert!(!s.matches("id:console-transcript").unwrap());
-    // No grip to drag the one line taller.
-    assert!(!s.matches("id:console-input-grip").unwrap());
+    assert!(!s.matches("id:console-runs").unwrap());
 
     // The editor's bar names no file: Run, the kernel and Save only.
     app.press("text:scripts").unwrap();

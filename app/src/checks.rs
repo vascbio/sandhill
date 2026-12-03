@@ -83,7 +83,9 @@
 //!   is a `SandhillGlass`), with their layers' filters;
 //! - `bottom console|terminal|jobs`, `console-start KERNEL`, `console-run CODE`,
 //!   `console-history older|newer`, `console-stop`, `console-type TEXT`
-//!   (typed at the input's caret), `console-tab` (Tab there);
+//!   (typed at the input's caret), `console-tab` (Tab there),
+//!   `console-enter` (Enter there: finished code runs, unfinished code gets
+//!   a `+` line);
 //! - `terminal-new`, `terminal-pick N`, `terminal-run COMMAND`, `terminal-keys TEXT`,
 //!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;

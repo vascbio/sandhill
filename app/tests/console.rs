@@ -96,8 +96,10 @@ fn ready_to_type(app: &mut Headless, ready: &str, check: &str, wait: Duration) {
 
 /// Waits for the signature hint after a call's `(`. When the completion
 /// list opened too, the two never cover each other (Juanjose saw the hint drawn
-/// over the list); in the Console the list opens upward, so the hint waits
-/// for it, and comes once Escape closes the list.
+/// over the list): the Console's prompt follows its output, so its list
+/// opens as in scripts (Juanjose, 2026-12-03), under the line with the
+/// hint over it, or over the line near the window's foot, the hint waiting
+/// for it; either way the hint shows once Escape closes the list.
 fn hint_after_list(app: &mut Headless, wait: Duration) {
     let (hint, list) = ("id:signature-hint", "id:editor-completion");
     app.wait_until("the hint or the list", wait, |s| {
@@ -107,10 +109,13 @@ fn hint_after_list(app: &mut Headless, wait: Duration) {
     app.wait(Duration::from_millis(600)).unwrap();
     apart(app);
     if app.screen().matches(list).unwrap() {
-        assert!(
-            !app.screen().matches(hint).unwrap(),
-            "the hint waits while the list opens over the Console's line"
-        );
+        let place = |selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
+        if place(list).origin.y.0 < place("id:console-input").origin.y.0 {
+            assert!(
+                !app.screen().matches(hint).unwrap(),
+                "the hint waits while the list opens over the Console's line"
+            );
+        }
         // The list and its documentation share one floating surface
         // (white in light, as the headless driver draws).
         let surface = app.screen().view_style(list).unwrap().unwrap();
@@ -383,7 +388,7 @@ fn console_completes_with_python_and_ark() {
             .unwrap()
             .font_size;
         assert_eq!(size, px(13.0));
-        // Above the input's edge, not over it.
+        // Over the prompt's line, not on it.
         let place =
             |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
         let (shown, input) = (place(&app, hint), place(&app, "id:console-input-box"));

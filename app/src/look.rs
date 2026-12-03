@@ -704,6 +704,10 @@ pub struct Palette {
     pub chunk: AdaptiveColor,
     pub busy: AdaptiveColor,
     pub ok: AdaptiveColor,
+    /// The Console's prompt marks (`>`, `+`, `>>>`, `...`), drawn bold
+    /// (Juanjose, 2026-12-03: “Use green bold ">"”). Dark is `ok`'s green;
+    /// Light is a step darker, 5:1 on white (`ok`'s is 2.3:1).
+    pub prompt: AdaptiveColor,
     pub err: AdaptiveColor,
     pub warn: AdaptiveColor,
     /// What fills the window under the panes.
@@ -824,6 +828,7 @@ impl Palette {
             chunk: both(0xF5F5F5, 0x262626),
             busy: both(0x06B6D4, 0x22D3EE),
             ok: both(0x22C55E, 0x4ADE80),
+            prompt: both(0x15803D, 0x4ADE80),
             err: both(0xEF4444, 0xF87171),
             warn: both(0xEAB308, 0xFACC15),
             wall: both_a(0xF8F8F8, wall_a, 0x171717, wall_a),

@@ -1736,7 +1736,7 @@ fn console_frame(
         .flex_1()
         .min_h(px(0.0))
         .child(head)
-        // Minimized, the Console shows its input line alone
+        // Minimized, the Console shows its prompt line alone
         // (`console::pane`); the Terminal and Jobs have no such line.
         .child(tab_bodies(wb, &all, picked).style_when(
             move || folded.get() && picked.get() != Tab::Console(ConsoleTab::Console),

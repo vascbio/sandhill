@@ -160,10 +160,6 @@ pub(crate) fn notebook_console() -> bool {
     read()["notebookConsole"].as_bool().unwrap_or(false)
 }
 
-pub(crate) fn console_input_height() -> Option<f32> {
-    read()["inputHeights"]["console"].as_f64().map(|h| h as f32)
-}
-
 /// The AI pane's saved message box height, stored under `agent`.
 pub(crate) fn agent_input_height() -> Option<f32> {
     read()["inputHeights"]["agent"].as_f64().map(|h| h as f32)
@@ -181,22 +177,6 @@ pub(crate) fn save_agent_input_height(height: Option<f32>) {
         heights.insert("agent".into(), json!(height.round()));
     } else {
         heights.remove("agent");
-    }
-    write("inputHeights", Value::Object(heights));
-}
-
-pub(crate) fn save_console_input_height(height: Option<f32>) {
-    if crate::checks::folder().is_some() || std::env::var_os("SANDHILL_APPEARANCE").is_some() {
-        return;
-    }
-    let mut heights = read()["inputHeights"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    if let Some(height) = height {
-        heights.insert("console".into(), json!(height));
-    } else {
-        heights.remove("console");
     }
     write("inputHeights", Value::Object(heights));
 }
