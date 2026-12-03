@@ -474,6 +474,19 @@ pub struct Images {
     /// Place Squares…: the next field shown opens with this vessel
     /// marker's counting squares to place.
     pub squares_next: Rc<Cell<Option<u32>>>,
+    /// A row of Positive areas' squares table: the counting square the
+    /// view zooms to once its field is open.
+    pub square_next: Signal<Option<SquareAsk>>,
+}
+
+/// A counting square to show, from a row of Positive areas' squares
+/// table.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SquareAsk {
+    pub field: String,
+    pub id: String,
+    /// Left, top, right and bottom, in full-resolution pixels.
+    pub bounds: [f64; 4],
 }
 
 impl Default for Images {
@@ -496,6 +509,7 @@ impl Images {
             areas: areas::Areas::new(),
             region_next: Rc::new(Cell::new(false)),
             squares_next: Rc::new(Cell::new(None)),
+            square_next: signal_with(None, SignalEquals::Never),
             last_field: Rc::default(),
         }
     }
@@ -783,6 +797,14 @@ fn show_doc(wb: &Workbench, doc: Doc) {
     });
     reread(wb, &doc);
     focus(&doc);
+}
+
+/// Opens the field of a counting square (as [`open_field`]); the view
+/// zooms to the square once the field is there.
+pub fn open_square(wb: &Workbench, project: String, ask: SquareAsk) {
+    let field = ask.field.clone();
+    wb.images.square_next.set(Some(ask));
+    open_field(wb, project, field);
 }
 
 /// Opens the analysis's `field` as a tab after the Guide (from the

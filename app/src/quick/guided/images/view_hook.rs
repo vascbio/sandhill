@@ -12,6 +12,11 @@ pub fn open_field(wb: &Workbench, project: String, field: String) {
     crate::images::open_field(wb, project, field);
 }
 
+/// Opens a counting square's field in the image view, zoomed to it.
+pub fn open_square(wb: &Workbench, project: String, ask: crate::images::SquareAsk) {
+    crate::images::open_square(wb, project, ask);
+}
+
 /// A small picture of `field`, `width` points wide, or a close-up.
 pub fn small_view(
     wb: &Workbench,

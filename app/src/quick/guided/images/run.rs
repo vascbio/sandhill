@@ -1216,6 +1216,19 @@ impl Workbench {
         crate::quick::guided::images::view_hook::open_field(self, project, field);
     }
 
+    /// A counting square in the image view: its field, zoomed to it.
+    pub fn images_open_square(&self, square: &super::area_facts::SavedSquare) {
+        let Some(project) = self.project_path() else {
+            return;
+        };
+        let ask = crate::images::SquareAsk {
+            field: square.field.clone(),
+            id: square.id.clone(),
+            bounds: square.bounds,
+        };
+        crate::quick::guided::images::view_hook::open_square(self, project, ask);
+    }
+
     /// A small picture of a field (Channels, Image quality).
     pub fn images_picture(&self, field: String, width: f32, crop: Option<[u32; 4]>) -> View {
         let Some(project) = self.project_path() else {

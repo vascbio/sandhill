@@ -325,6 +325,15 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
             }
         });
     });
+    // A row of Positive areas' squares table: the square, once its field
+    // is open (after the reset above).
+    let (square_wb, square_doc) = (wb.clone(), doc.clone());
+    effect(move || {
+        let ask = square_wb.images.square_next.get();
+        let opened = square_doc.opened.get();
+        let canvas = square_doc.canvas.get();
+        untracked(|| show_square(&square_wb, &square_doc, ask, opened, canvas));
+    });
     for key in ["enter", "escape"] {
         let (wb, doc) = (wb.clone(), doc.clone());
         on_key_with(
@@ -526,6 +535,46 @@ pub fn fit(doc: &Doc) {
         doc.zoom.set(None);
         doc.centre.set(None);
     });
+}
+
+/// How much of the canvas's shorter side a square zoomed to fills.
+const SQUARE_FILL: f64 = 0.85;
+
+/// The counting square asked for, once its field is open and the canvas
+/// has its size: centred, filling most of the canvas, and drawn yellow.
+fn show_square(
+    wb: &Workbench,
+    doc: &Doc,
+    ask: Option<super::SquareAsk>,
+    opened: Option<Rc<Opened>>,
+    (cw, ch): (f64, f64),
+) {
+    let (Some(ask), Some(opened)) = (ask, opened) else {
+        return;
+    };
+    let here = matches!(
+        &opened.source,
+        sandhill_proto::ImageSource::Analysis { field, .. } if *field == ask.field
+    );
+    if !here || cw < 2.0 || ch < 2.0 {
+        return;
+    }
+    let (zoom, centre) = square_zoom(ask.bounds, (cw, ch));
+    batch(|| {
+        wb.images.square_next.set(None);
+        doc.zoom.set(Some(zoom));
+        doc.centre.set(Some(centre));
+        doc.regions.on.set(true);
+        doc.regions.square_shown.set(Some(ask.id));
+    });
+}
+
+/// The zoom and centre that show a square (`[left, top, right, bottom]`
+/// in full-resolution pixels) filling most of a canvas.
+pub fn square_zoom([l, t, r, b]: [f64; 4], (cw, ch): (f64, f64)) -> (f64, (f64, f64)) {
+    let side = (r - l).max(b - t).max(1.0);
+    let zoom = (SQUARE_FILL * cw.min(ch) / side).clamp(geometry::ZOOM_MIN, geometry::ZOOM_MAX);
+    (zoom, ((l + r) / 2.0, (t + b) / 2.0))
 }
 
 /// Zoom `zoom` (Actual Size is 1), about the canvas's middle.
@@ -1351,4 +1400,20 @@ pub fn describe(wb: &Workbench, doc: &Doc) -> String {
         ));
     }
     out.join("; ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::square_zoom;
+
+    #[test]
+    fn a_square_fills_most_of_the_canvas_around_its_middle() {
+        // A 1,000-pixel square in an 850 × 600 canvas: 85% of 600 points.
+        let (zoom, centre) = square_zoom([2000.0, 500.0, 3000.0, 1500.0], (850.0, 600.0));
+        assert!((zoom - 0.51).abs() < 1e-9);
+        assert_eq!(centre, (2500.0, 1000.0));
+        // A tiny square stops at the closest zoom.
+        let (zoom, _) = square_zoom([0.0, 0.0, 1.0, 1.0], (850.0, 600.0));
+        assert_eq!(zoom, super::geometry::ZOOM_MAX);
+    }
 }

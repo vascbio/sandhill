@@ -168,7 +168,7 @@ fn placed_table(page: &Page, a: &Actions, squares: &[SavedSquare]) -> View {
             .child(cell(Some(140.0), t("Region"))),
     );
     for (i, s) in squares.iter().enumerate() {
-        let open = a.cells.open_field(s.field.clone());
+        let open = a.cells.open_square(s);
         table = table.child(
             table_row(false, i % 2 == 1)
                 .cursor(Cursor::Pointer)
@@ -202,7 +202,10 @@ fn counted_table(page: &Page, a: &Actions, squares: &[SavedSquare], h: &HandCoun
     for (i, r) in h.squares.iter().enumerate() {
         let square = squares.iter().find(|s| s.id == r.square);
         let field = square.map(|s| s.field.clone()).unwrap_or_default();
-        let open = a.cells.open_field(field.clone());
+        let open = match square {
+            Some(s) => a.cells.open_square(s),
+            None => a.cells.open_field(field.clone()),
+        };
         let region = r
             .region_name
             .clone()

@@ -1196,6 +1196,17 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
             wb.images_remove_square(channel, id.trim());
         }
         "images-squares-open" => wb.images_place_squares(index(arg)? as u32),
+        // `images-square-show CHANNEL N`: a press on square N's row.
+        "images-square-show" => {
+            let (channel, n) = arg.split_once(' ').ok_or("CHANNEL N")?;
+            let analysis = wb.guided_analysis().ok_or("no analysis is open")?;
+            let square = crate::quick::guided::images::area_facts::areas(&analysis)
+                .squares(index(channel)? as u32)
+                .get(index(n.trim())?.saturating_sub(1))
+                .cloned()
+                .ok_or("no such square")?;
+            wb.images_open_square(&square);
+        }
         "images-vessel-hand" => wb.images_vessel_hand(match arg {
             "stop" => None,
             c => Some(index(c)? as u32),

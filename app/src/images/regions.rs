@@ -94,6 +94,8 @@ pub struct RegionsUi {
     pub counting: Signal<Option<u32>>,
     /// The counting square picked, to move with the next click.
     pub square_pick: Signal<Option<String>>,
+    /// The counting square a row of Positive areas' table zoomed to.
+    pub square_shown: Signal<Option<String>>,
     /// Why the last click placed no square.
     pub square_note: Signal<Option<String>>,
     /// "Remove square 2?" asked in its row.
@@ -121,6 +123,7 @@ impl RegionsUi {
             remove_ask: signal(None),
             counting: signal(None),
             square_pick: signal(None),
+            square_shown: signal(None),
             square_note: signal(None),
             square_ask: signal(false),
         }
@@ -138,6 +141,9 @@ impl RegionsUi {
             }
             if self.square_pick.with_untracked(Option::is_some) {
                 self.square_pick.set(None);
+            }
+            if self.square_shown.with_untracked(Option::is_some) {
+                self.square_shown.set(None);
             }
             if self.square_note.with_untracked(Option::is_some) {
                 self.square_note.set(None);
@@ -608,8 +614,10 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
     let mut rest = None;
     let yellow = hex(SELECTED);
     if ui.on.get() {
-        // The counting squares, numbered; the one picked yellow.
+        // The counting squares, numbered; the one picked, or zoomed to
+        // from Positive areas, yellow.
         let picked = ui.square_pick.get();
+        let shown = ui.square_shown.get();
         for v in &k.vessels {
             for (i, s) in v.squares.iter().enumerate() {
                 if s.field != k.field {
@@ -617,7 +625,7 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
                 }
                 let [l, t, r, b] = s.bounds;
                 let ((x0, y0), (x1, y1)) = (at([l, t]), at([r, b]));
-                let stroke = if picked.as_ref() == Some(&s.id) {
+                let stroke = if picked.as_ref() == Some(&s.id) || shown.as_ref() == Some(&s.id) {
                     yellow.as_str()
                 } else {
                     "#ffffff"

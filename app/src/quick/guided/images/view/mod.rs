@@ -375,6 +375,12 @@ impl Do {
         self.act(move |wb| wb.images_open_field(field.clone()))
     }
 
+    /// Opens a counting square's field, zoomed to the square.
+    pub fn open_square(&self, square: &super::area_facts::SavedSquare) -> Act {
+        let square = square.clone();
+        self.act(move |wb| wb.images_open_square(&square))
+    }
+
     /// Opens a project file in a tab.
     pub fn open_file(&self, file: String) -> Act {
         self.act(move |wb| wb.open_file(file.clone()))
