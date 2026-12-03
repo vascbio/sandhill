@@ -502,10 +502,12 @@ fn change(page: &Page, a: &Actions) -> View {
         adjust(ImageMeasureAdjustment::Holm),
         adjust(ImageMeasureAdjustment::None),
     );
+    // Without cells (vessels only) a sample needs fields alone.
+    let with_cells = cells_found(page.analysis);
     let floors = c.floors.map(|(fields, cells)| {
         let submit = a.cells.act(|wb| wb.images_compare_floors());
         let submit2 = submit.clone();
-        row()
+        let mut floor = row()
             .child(t("A sample needs").w(px(160.0)).flex_none())
             .child(
                 field(fields, "")
@@ -513,17 +515,22 @@ fn change(page: &Page, a: &Actions) -> View {
                     .w(px(56.0))
                     .on_submit(move |_: &str| submit())
                     .test_id("compare-min-fields"),
-            )
-            .child(t("fields and"))
-            .child(
-                field(cells, "")
-                    .label("Cells a sample needs")
-                    .w(px(64.0))
-                    .on_submit(move |_: &str| submit2())
-                    .test_id("compare-min-cells"),
-            )
-            .child(t("cells"))
-            .child(line("Fewer: a warning, never a silent drop.", p.muted))
+            );
+        if with_cells {
+            floor = floor
+                .child(t("fields and"))
+                .child(
+                    field(cells, "")
+                        .label("Cells a sample needs")
+                        .w(px(64.0))
+                        .on_submit(move |_: &str| submit2())
+                        .test_id("compare-min-cells"),
+                )
+                .child(t("cells"));
+        } else {
+            floor = floor.child(t("fields"));
+        }
+        floor.child(line("Fewer: a warning, never a silent drop.", p.muted))
     });
     column()
         .gap(px(look::GAP_6))
@@ -569,13 +576,9 @@ fn change(page: &Page, a: &Actions) -> View {
         )
         .children(floors)
         .child(
-            row().child(t("Pool the fields").w(px(160.0)).flex_none()).child(
-                line(
-                    "Shares: all positive cells over all cells of the kept fields, so a nearly empty field weighs less. Brightness: the median over the sample’s cells.",
-                    p.muted,
-                )
-                .max_w(px(540.0)),
-            ),
+            row()
+                .child(t("Pool the fields").w(px(160.0)).flex_none())
+                .child(line(pooling(page.analysis), p.muted).max_w(px(540.0))),
         )
         .child(
             row()
@@ -698,18 +701,7 @@ fn results(
         }
     }
     let mut notes = column().gap(px(look::GAP_6));
-    // Cells were found and measured, not vessels only.
-    let cells = [
-        GuidedStepId::FindCells,
-        GuidedStepId::CheckCells,
-        GuidedStepId::PositiveCells,
-    ]
-    .into_iter()
-    .any(|id| {
-        crate::quick::guided::step(page.analysis, id)
-            .is_some_and(|s| crate::quick::guided::finished(s.status))
-    });
-    if let Some(floor) = floor_line(done, step, cells) {
+    if let Some(floor) = floor_line(done, step, cells_found(page.analysis)) {
         notes = notes.child(mark_line(Mark::Ok, floor, true));
     }
     if let Some(step) = step {
@@ -755,6 +747,39 @@ pub fn is_superplot(done: &CompareFacts, file: &str) -> bool {
     measures
         .iter()
         .any(|m| !m.is_empty() && stem.ends_with(&format!("-{m}")))
+}
+
+fn finished(analysis: &sandhill_proto::GuidedAnalysis, id: GuidedStepId) -> bool {
+    crate::quick::guided::step(analysis, id)
+        .is_some_and(|s| crate::quick::guided::finished(s.status))
+}
+
+/// Cells were found and measured, not vessels only.
+fn cells_found(analysis: &sandhill_proto::GuidedAnalysis) -> bool {
+    [
+        GuidedStepId::FindCells,
+        GuidedStepId::CheckCells,
+        GuidedStepId::PositiveCells,
+    ]
+    .into_iter()
+    .any(|id| finished(analysis, id))
+}
+
+/// How each sample's value is pooled from its fields, for what was
+/// measured: cells, areas and vessels, or both.
+fn pooling(analysis: &sandhill_proto::GuidedAnalysis) -> String {
+    let mut parts = Vec::new();
+    if cells_found(analysis) {
+        parts.push(
+            "Shares: all positive cells over all cells of the kept fields, so a nearly empty field weighs less. Brightness: the median over the sample’s cells.",
+        );
+    }
+    if finished(analysis, GuidedStepId::PositiveAreas) {
+        parts.push(
+            "Areas and vessel density: all positive pixels and vessels over all the tissue of the kept fields. Vessel sizes and coverage: the median over the sample’s vessels.",
+        );
+    }
+    parts.join(" ")
 }
 
 /// "Every sample has at least 2 fields and 100 cells.", when no sample
