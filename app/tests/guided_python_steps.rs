@@ -455,8 +455,12 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
     let scsa = Path::new(&project).join("results/genesets/scsa");
     std::fs::create_dir_all(&scsa).unwrap();
     std::fs::write(scsa.join("pySCSA_2023_v2_plus.db"), b"not the database").unwrap();
-    app.press("id:guided-step-5").unwrap();
-    app.press("id:guided-step-6").unwrap();
+    // The Python recheck can redraw the rail between two headless presses.
+    // Use the check aid to confirm each selection before opening its choices.
+    guide(&mut app, "step 5");
+    app.wait_for_within("text:Marker rows", wait).unwrap();
+    guide(&mut app, "step 6");
+    app.wait_for_within("text:Cluster names", wait).unwrap();
     guide(&mut app, "change");
     app.wait_for_within(
         "text:The local SCSA database is incomplete or different from Sandhill’s copy. Download the checked copy to use SCSA offline.",
