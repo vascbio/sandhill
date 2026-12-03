@@ -1,0 +1,226 @@
+//! The Console as R's console (Juanjose, 2026-12-03: "use the regular
+//! console input style instead of a input box."), with a real Ark kernel,
+//! against a home and a daemon of the test's own: the prompt after the
+//! output, `+` lines where R isn't finished (the kernel says, through the
+//! daemon's is-complete call), and the busy dot in the prompt's place while
+//! code runs, with Enter queueing what is typed meanwhile.
+//!
+//! Skips (with a message) without sandhilld, or without `ark` and `R` on
+//! PATH.
+
+#![cfg(target_os = "macos")]
+
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+use nsh_core::{
+    element::Root,
+    geometry::{px, size},
+    platform::Os,
+};
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use serde_json::json;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+/// The workspace's own build of sandhilld (`cargo build -p sandhill-daemon`).
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+/// Ark, when R is installed too.
+fn ark() -> Option<PathBuf> {
+    let r = Command::new("R")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let found = Command::new("which").arg("ark").output().ok()?;
+    (r && found.status.success())
+        .then(|| PathBuf::from(String::from_utf8_lossy(&found.stdout).trim()))
+}
+
+fn kernelspec(jupyter: &Path, name: &str, spec: serde_json::Value) {
+    let dir = jupyter.join("kernels").join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("kernel.json"), spec.to_string()).unwrap();
+}
+
+/// How many lines the draft shows: the editor's height in code lines (20
+/// points at the default code size).
+fn draft_lines(screen: &nsh_testing::Screen) -> usize {
+    screen
+        .layout("id:console-input")
+        .ok()
+        .flatten()
+        .map_or(0, |n| (n.bounds.size.height.0 / 20.0).round() as usize)
+}
+
+#[test]
+fn the_console_prompt_continues_unfinished_r() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    let Some(ark) = ark() else {
+        eprintln!("skipping: no R with Ark");
+        return;
+    };
+    let temp = common::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let project = root.join("project");
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let jupyter = root.join("jupyter");
+    for folder in [&home, &project, &jupyter] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    kernelspec(
+        &jupyter,
+        "console-prompt-ark",
+        json!({"argv": [ark, "--connection_file", "{connection_file}", "--session-mode", "notebook"],
+               "display_name": "Console Prompt Ark", "language": "R", "env": {"RUST_LOG": "error"}}),
+    );
+    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
+    let mut serve = Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .env("JUPYTER_PATH", &jupyter)
+        .envs(common::daemon_env(temp.path(), false))
+        .stdin(Stdio::null())
+        .stderr(log)
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+    // This is the only test in its process.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        support::set_daemon(&temp, &exe, false);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut config = EngineConfig::new(Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1650.0), px(962.0));
+    let mut app = Headless::start(config).unwrap();
+    let wait = Duration::from_secs(60);
+    let slow = Duration::from_secs(120);
+    app.wait_for_within("id:start-page", wait).unwrap();
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("id:trust-folder", wait).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", wait).unwrap();
+    app.press("id:tab-console").unwrap();
+    app.wait_for_within("id:console-empty >> text:No kernel running", wait)
+        .unwrap();
+    // No kernel, no prompt: it could run nothing.
+    assert!(!app.screen().matches("id:console-input").unwrap());
+    // Variables, the left column's second tab, says when the kernel is the
+    // Console's (a draft is kept per session).
+    app.press("id:tab-variables").unwrap();
+    app.press("id:console-kernel").unwrap();
+    app.wait_for_within("id:kernel-console-prompt-ark", wait)
+        .unwrap();
+    app.press("id:kernel-console-prompt-ark").unwrap();
+    app.wait_for_within("id:console-input", wait).unwrap();
+    app.wait_for_within("text:No variables yet.", slow).unwrap();
+
+    // Finished code runs at Enter; its run keeps `>` before its code, and
+    // the prompt follows its output.
+    app.type_text("id:console-input", "1 + 1").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] 2", slow)
+        .unwrap();
+    app.wait_for_within("id:console-runs >> id:console-prompt-mark", wait)
+        .unwrap();
+    assert!(
+        app.screen()
+            .matches("id:console-input-box >> id:console-prompt-mark")
+            .unwrap()
+    );
+
+    // Unfinished code gets a `+` line at Enter, as R's console does, and
+    // nothing runs; once finished, Enter runs all of it.
+    // The daemon answers "unknown" (and Enter runs) while the kernel is
+    // busy, its Variables read after each run included: a person types
+    // slower than this test.
+    app.wait(Duration::from_secs(2)).unwrap();
+    app.type_text("id:console-input", "total <- 1 +").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-input-box >> text:/^\\+/", wait)
+        .unwrap();
+    app.wait_until("two lines", wait, |s| draft_lines(s) == 2)
+        .unwrap();
+    assert!(
+        !app.screen()
+            .matches("id:console-runs >> text:/total <- 1/")
+            .unwrap()
+    );
+    app.type_text("id:console-input", "2 +").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_until("a third line", wait, |s| draft_lines(s) == 3)
+        .unwrap();
+    app.type_text("id:console-input", "3").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_until("the sum ran", wait, |s| {
+        draft_lines(s) == 1 && !s.matches("id:console-input-box >> text:/^\\+/").unwrap()
+    })
+    .unwrap();
+    // Its run: `>` before its first line, `+` before the next two.
+    app.wait_for_within("id:console-runs >> text:/total <- 1/", wait)
+        .unwrap();
+    let pluses = app
+        .screen()
+        .texts()
+        .into_iter()
+        .filter(|t| t.starts_with('+'))
+        .count();
+    assert_eq!(pluses, 2, "{:?}", app.screen().texts());
+    app.type_text("id:console-input", "total").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] 6", slow)
+        .unwrap();
+
+    // While code runs, the busy dot stands in the prompt's place; what is
+    // typed meanwhile is queued at Enter and runs after it.
+    app.type_text("id:console-input", "Sys.sleep(3)").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-input-box >> id:console-busy", wait)
+        .unwrap();
+    app.type_text("id:console-input", "paste(\"after\", \"sleep\")")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] \"after sleep\"", slow)
+        .unwrap();
+    app.wait_for_gone("id:console-input-box >> id:console-busy", wait)
+        .unwrap();
+    assert!(
+        app.screen()
+            .matches("id:console-input-box >> id:console-prompt-mark")
+            .unwrap()
+    );
+
+    drop(app);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

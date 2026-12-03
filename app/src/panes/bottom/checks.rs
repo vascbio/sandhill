@@ -34,6 +34,9 @@ pub(crate) fn run(
             ),
             "console-start" => console.start(wb, arg.to_string()),
             "console-run" => console.submit(wb, arg.to_string()),
+            // Enter at the prompt, as the key: finished code runs, unfinished
+            // code gets a `+` line.
+            "console-enter" => console.enter(wb),
             "console-history" => console.recall(arg != "newer"),
             // Text put in at the input's caret (`\n` a new line), and Tab
             // there (the completion list and its documentation at once).

@@ -13,8 +13,8 @@ use nsh_base::{
 use nsh_core::{element::input, prelude::*};
 use sandhill_proto::{
     Call, CellRef, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED, EVENT_RUN_STARTED,
-    EVENT_SESSION_ENDED, Event, HistoryPage, RunStarted, SessionInfo, SessionRun, SessionRuns,
-    SessionStatus, Subscribed,
+    EVENT_SESSION_ENDED, Event, HistoryPage, IsCompleteReply, RunStarted, SessionInfo, SessionRun,
+    SessionRuns, SessionStatus, Subscribed,
 };
 use serde_json::Value;
 
@@ -598,7 +598,7 @@ impl Console {
         request_animation_frame(move |_| scroll.scroll_to_end(false));
     }
 
-    /// Code run from the minimized Console's input line opens the pane, so
+    /// Code run from the minimized Console's prompt line opens the pane, so
     /// its output and errors show (the line has no room for them); runs
     /// from scripts and notebooks leave the Console as it is.
     fn show_output(&self, wb: &Workbench) {
@@ -680,13 +680,13 @@ impl Console {
     /// Enter at the prompt (Juanjose, 2026-12-03): finished code runs;
     /// code the kernel finds unfinished gets a new line, marked `+` (`...`
     /// in Python), as R's console does.
-    fn enter(&self, wb: &Workbench) {
+    pub(super) fn enter(&self, wb: &Workbench) {
         let Some(api) = self.editor.api::<EditorApi>() else {
             return;
         };
         let code = api.value();
-        // Not asked while code runs: the kernel would answer only after it,
-        // and Enter queues the draft.
+        // Not asked while code runs: a busy kernel can't answer (the daemon
+        // says "unknown"), so Enter queues the draft at once.
         let session = self
             .active_id()
             .filter(|_| !code.trim().is_empty() && !untracked(|| self.busy()));
@@ -876,15 +876,21 @@ async fn read_pending_prefix(
 }
 
 /// Whether the kernel of `session` finds `code` finished: Jupyter's
-/// is-complete request, through the daemon; with no session to ask, it is.
-/// The daemon doesn't offer the request yet (it is being added), so every
-/// draft is finished and Enter runs it, as before.
+/// is-complete request, through the daemon, which answers "unknown" when
+/// the kernel is busy or takes longer than a second. With no session or
+/// daemon to ask, or no answer, it is finished and Enter runs it.
 async fn ask_complete(
-    _daemon: Option<Rc<crate::daemon::Daemon>>,
-    _session: Option<String>,
-    _code: String,
+    daemon: Option<Rc<crate::daemon::Daemon>>,
+    session: Option<String>,
+    code: String,
 ) -> Finished {
-    finished("unknown", None)
+    let (Some(daemon), Some(session)) = (daemon, session) else {
+        return Finished::Yes;
+    };
+    daemon
+        .call::<IsCompleteReply>(Call::IsComplete { session, code })
+        .await
+        .map_or(Finished::Yes, finished)
 }
 
 /// What Enter does with the draft, by the kernel's answer to Jupyter's
@@ -897,15 +903,18 @@ enum Finished {
     No { indent: Option<String> },
 }
 
-/// Jupyter's is-complete answer (`status`, and `indent` when it is
-/// "incomplete"): only "incomplete" adds a line; "complete", "invalid"
-/// (the kernel shows the error) and "unknown" run.
-fn finished(status: &str, indent: Option<&str>) -> Finished {
-    match status {
-        "incomplete" => Finished::No {
-            indent: indent.filter(|i| !i.is_empty()).map(str::to_owned),
+/// The kernel's answer: only "incomplete" adds a line; "complete",
+/// "invalid" (the kernel shows the error) and "unknown" run. The kernel's
+/// indent is used when it is spaces or tabs: Ark gives R's `+` there, which
+/// would have been typed into the code.
+fn finished(reply: IsCompleteReply) -> Finished {
+    match reply {
+        IsCompleteReply::Incomplete { indent } => Finished::No {
+            indent: indent.filter(|i| !i.is_empty() && i.chars().all(|c| c == ' ' || c == '\t')),
         },
-        _ => Finished::Yes,
+        IsCompleteReply::Complete | IsCompleteReply::Invalid | IsCompleteReply::Unknown => {
+            Finished::Yes
+        }
     }
 }
 
@@ -1277,7 +1286,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
             && current.with(Option::is_none)
             && starting.with(Option::is_none)
     });
-    // Minimized, the input line shows alone (Juanjose, 2026-11-29); the
+    // Minimized, the prompt line shows alone (Juanjose, 2026-11-29); the
     // kernel and history lists need the pane's room, so it opens for them.
     let layout = wb.layout;
     let minimized = computed(move || layout.console_folded());
@@ -2161,20 +2170,32 @@ mod tests {
 
     #[test]
     fn only_unfinished_code_gets_a_new_line() {
-        assert_eq!(finished("complete", None), Finished::Yes);
+        use IsCompleteReply::*;
+        assert_eq!(finished(Complete), Finished::Yes);
         // The kernel shows the error.
-        assert_eq!(finished("invalid", None), Finished::Yes);
-        assert_eq!(finished("unknown", None), Finished::Yes);
+        assert_eq!(finished(Invalid), Finished::Yes);
+        // The kernel busy, or slower than a second.
+        assert_eq!(finished(Unknown), Finished::Yes);
         assert_eq!(
-            finished("incomplete", Some("    ")),
+            finished(Incomplete {
+                indent: Some("    ".into())
+            }),
             Finished::No {
                 indent: Some("    ".into())
             }
         );
-        assert_eq!(
-            finished("incomplete", Some("")),
-            Finished::No { indent: None }
-        );
+        // No indent, an empty one or Ark's `+`: the editor's own new line.
+        for indent in [
+            None,
+            Some(String::new()),
+            Some("+".into()),
+            Some("+ ".into()),
+        ] {
+            assert_eq!(
+                finished(Incomplete { indent }),
+                Finished::No { indent: None }
+            );
+        }
     }
 
     #[test]
