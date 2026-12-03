@@ -1247,12 +1247,31 @@ impl Daemon {
             .await?;
         let _gate = self.imaging_tools_gate.lock().await;
         let resolved = project.canonicalize()?;
-        let running = self.terminals.list().iter().any(|job| {
-            job.running
-                && Work::is_title(&job.title)
-                && same_image_project(job, &project, &resolved)
-        });
-        ensure!(!running, "An image job is already running here.");
+        let running: Vec<_> = self
+            .terminals
+            .list()
+            .into_iter()
+            .filter(|job| {
+                job.running
+                    && Work::is_title(&job.title)
+                    && same_image_project(job, &project, &resolved)
+            })
+            .map(|job| job.id)
+            .collect();
+        if !running.is_empty() {
+            let ended = matches!(task, Work::Areas(..) | Work::Tissue(..))
+                && tokio::time::timeout(images::AREA_HANDOFF, async {
+                    while running
+                        .iter()
+                        .any(|id| self.terminals.info(id).is_ok_and(|job| job.running))
+                    {
+                        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    }
+                })
+                .await
+                .is_ok();
+            ensure!(ended, "An image job is already running here.");
+        }
         let record = self.install_record();
         let executable = self.options.executable.clone();
         blocking({

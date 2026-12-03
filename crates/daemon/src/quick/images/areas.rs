@@ -13,6 +13,7 @@ pub(crate) mod vessel_count;
 
 use super::analysis::{
     advance, imaging, marker_channel, read, revision, source_channel, template, worker_lock,
+    worker_lock_for,
 };
 use super::{cells, run, view};
 use crate::quick::guided::record_lock;
@@ -288,10 +289,6 @@ fn field_jobs(
             f.name
         );
         let map = channel_indices(state, f)?;
-        let found_nuclei = state
-            .channel_map
-            .iter()
-            .position(|m| m.use_as == ImageChannelUse::Nuclei);
         let channels: Vec<_> = map
             .iter()
             .filter(|(i, _)| state.channel_map[**i as usize].use_as != ImageChannelUse::NotUsed)
@@ -323,7 +320,6 @@ fn field_jobs(
                     .map(|r| json!({ "polygons":[{"rings":[r["outline"]]}] })),
             );
         }
-        field["nuclei"] = json!(found_nuclei.and_then(|i| map.get(&(i as u32))));
         field["channels"] = json!(channels);
         field["measured"] = json!(measured);
         field["sample"] = json!(f.sample);
@@ -394,7 +390,7 @@ pub(super) fn measure(
     expected: u64,
     request: &AreaRequest,
 ) -> Result<()> {
-    let _worker = worker_lock(project)?;
+    let _worker = worker_lock_for(project, super::AREA_HANDOFF)?;
     let mut analysis = read(project)?;
     let markers = validate(
         &analysis,
@@ -448,9 +444,9 @@ pub(super) fn measure(
         );
         let folder = output.path().join(id);
         super::temp_files(&folder)?;
-        // Older checkpoints may have treated a uniform nuclear channel as tissue.
+        // Do not resume masks made with cutoffs sampled on raw pixels.
         let fingerprint = view::key(&(
-            "tissue-contrast",
+            "smoothed-tissue",
             &field,
             &markers,
             &request.settings,

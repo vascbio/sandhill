@@ -9,7 +9,7 @@ pub(crate) fn prepare_tissue(
     settings: &ImageAreaSettings,
     fields: &[String],
 ) -> Result<()> {
-    let _worker = worker_lock(project)?;
+    let _worker = worker_lock_for(project, super::super::AREA_HANDOFF)?;
     let mut analysis = read(project)?;
     let markers = validate(&analysis, expected, settings, &[], false)?;
     let selected: BTreeSet<_> = fields.iter().collect();
