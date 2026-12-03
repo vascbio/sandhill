@@ -785,8 +785,9 @@ Codex both use it with the user's own plans. See the
   rights or imply endorsement. See [`icons/README.md`](icons/README.md).
 - **Preview:** `icons/preview.html` shows the set on light and dark panes,
   including control states; `icon-sheet.png` is its refreshed browser capture.
-- **Brand:** the Sandhill crane V1.1 and app icon remain unchanged, from
-  [`brand/`](brand/README.md).
+- **Brand:** the Sandhill crane and app icon come from
+  [`brand/`](brand/README.md); since 2026-12-03 the crane's shape is
+  Juanjose's own V1.2 design.
 - **Fonts:**
   - The system fonts need no licence in the app, because the app does not ship
     them.

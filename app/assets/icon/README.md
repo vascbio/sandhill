@@ -1,9 +1,10 @@
 # App icon
 
-The Sandhill crane (V1.1), from `docs/design/ui/brand`. `source.svg` is the
-app icon: an 824 px rounded tile on Apple's 1024 px grid, navy, with the white
-crane. `source-small.svg` is the version drawn for 16 and 32 px (one leg, a
-larger crown, no feather). Both are written by
+The Sandhill crane V1.2, Juanjose's own design (2026-12-03), from
+`docs/design/ui/brand`. `source.svg` is the app icon: an 824 px rounded tile
+on Apple's 1024 px grid, navy, with the white crane. `source-small.svg` is the
+version drawn for 16 and 32 px (a thicker neck and legs, a larger crown, no
+eye stripe). Both are written by
 `docs/design/ui/brand/build.py`; change them there, then make the icon:
 
 ```sh
@@ -24,5 +25,5 @@ clear appearances. The generator checks that the compiled catalog contains
 distinct light and dark entries as well as the entry used for tinted and
 clear.
 
-Until October 2026 the icon was Juanjose's painting of two cranes at sunset; it is
-in the git history.
+Until October 2026 the icon was Juanjose's painting of two cranes at sunset,
+and from then until December 2026 the V1.1 crane; both are in the git history.
