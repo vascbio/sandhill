@@ -181,6 +181,8 @@ pub struct HandCounts {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct HandRow {
+    /// The square's ID: the daemon writes the saved square itself.
+    #[serde(deserialize_with = "square_id")]
     pub square: String,
     pub field_name: Option<String>,
     pub region_name: Option<String>,
@@ -191,6 +193,19 @@ pub struct HandRow {
     /// Null when nothing was counted by hand.
     pub difference_fraction: Option<f64>,
     pub within_15_percent: bool,
+}
+
+/// A hand count row's square: its ID, or the saved square carrying it.
+fn square_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Square {
+        Id(String),
+        Saved { id: String },
+    }
+    Ok(match Square::deserialize(d)? {
+        Square::Id(id) | Square::Saved { id } => id,
+    })
 }
 
 impl AreaFacts {
@@ -870,6 +885,37 @@ mod tests {
         let facts: AreaFacts = of(Some(&step));
         assert!(facts.measured());
         assert!(facts.vessel_squares.is_empty());
+    }
+
+    #[test]
+    fn a_hand_count_names_its_square_and_a_fact_misread_is_left_out() {
+        // The daemon writes each row's square as the saved square; a fact
+        // the app can't read (here a table name as a number) is left out
+        // alone.
+        let step: sandhill_proto::GuidedStep = serde_json::from_value(serde_json::json!({
+            "id": "positive-areas", "status": "done",
+            "facts": {
+                "areas_table": "results/areas/a/areas.csv",
+                "vessels_table": 7,
+                "vessel_hand_counts": {"1": {"channel": 1, "marker": "CD31", "side_um": 500.0,
+                    "squares": [{"square": {"id": "s1", "field": "f1-1", "region": null,
+                                            "centre": [900.0, 900.0],
+                                            "bounds": [400.0, 400.0, 1400.0, 1400.0],
+                                            "pixels": [400, 400, 1400, 1400]},
+                                 "field_name": "IBEX_05", "region_name": null,
+                                 "marks": [[1000.0, 1000.0]], "sandhill": 0, "by_hand": 1,
+                                 "edge_excluded": 0, "excluded_vessel_ids": [],
+                                 "difference": -1, "difference_fraction": -1.0,
+                                 "within_15_percent": false}]}}
+            }
+        }))
+        .unwrap();
+        let facts: AreaFacts = of(Some(&step));
+        assert!(facts.measured());
+        assert_eq!(facts.vessels_table, None);
+        let rows = &facts.hand_counts(1).unwrap().squares;
+        assert_eq!(rows[0].square, "s1");
+        assert_eq!(rows[0].by_hand, 1);
     }
 
     #[test]
