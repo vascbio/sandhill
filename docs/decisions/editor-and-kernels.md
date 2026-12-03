@@ -47,16 +47,14 @@ by sentence); where an older plan differs, this wins.
   changing width or showing a left selection stripe. Text outputs use I-beam
   and retain selection/copy. The AI input remains transparent with a
   slightly stronger neutral inactive border and brand accent when focused.
-  The Console input has no box (Juanjose, 2026-11-29: "in the console, do
-  not use the round rectangle for the input box. Just use a line to split
-  the output and bottom input areas."): the panes' hairline splits the
-  output from a plain input area under it, its code in line with the runs
-  above (the pane's 12 points and the editor's 4), its line in the middle
-  (7 points above and below); it replaces the rounded box drawn in
-  `docs/design/ui/look-refresh/plan-page.html`.
-  Both can be made taller by dragging their top edge (Juanjose, 2026-11-16),
-  taking room from the pane above (at most 60% of the window); a double
-  click on the edge puts the input back. The height is kept on this Mac.
+  The Console has no input box: code is typed at a prompt after the last
+  output, as in R's console (Juanjose, 2026-12-03; see "Kernels and the
+  Console"). That replaces the hairline over a plain input area of
+  2026-11-29 and the Console input's drag.
+  The AI input can be made taller by dragging its top edge (Juanjose,
+  2026-11-16), taking room from the pane above (at most 60% of the
+  window); a double click on the edge puts it back. The height is kept
+  on this Mac.
   The edge draws nothing: the pointer's up-and-down arrow over it says it
   can be dragged (Juanjose, 2026-11-26; a coloured bar meant to show only
   under the pointer stayed lit in his window).
@@ -94,12 +92,12 @@ by sentence); where an older plan differs, this wins.
   Console"; question 362). The fold button minimizes the panel (Juanjose,
   2026-11-29, replacing the fold to the header: "when minized it, only the
   tab bar and the single line input area are shown."): the tab bar with
-  its buttons and the Console's input, one line high; no output, and the
-  input can't be dragged taller. Minimized, the panel shows the Console
-  tab, whose input that line is: the Terminal and Jobs have no one-line
+  its buttons and the Console's prompt line (2026-12-03); no output.
+  Minimized, the panel shows the Console
+  tab, whose prompt that line is: the Terminal and Jobs have no one-line
   form, so minimizing from either picks the Console, and picking either
   in the minimized bar opens the panel, as any tab picked there does.
-  Code run from the minimized input opens the panel, so its output and
+  Code run from the minimized prompt opens the panel, so its output and
   errors show; so do the kernel and history lists, which need its room.
   Runs from scripts and notebooks leave it as it is. Every project window
   opens with the Console minimized (Juanjose, 2026-11-29: "Default to
@@ -108,6 +106,26 @@ by sentence); where an older plan differs, this wins.
   user did. Minimized and hidden are two states: the title bar's Console
   button hides and shows the panel as it was. How it hides and fills the
   window is in `window.md`.
+- The Console works like R's console (Juanjose, 2026-12-03: "use the
+  regular console input style instead of a input box."; his answers to
+  `docs/design/ui/console-prompt/prompt-page.html`): the prompt sits
+  right after the last output, code is typed after it, and it scrolls
+  with the output. No box, hairline or drag: the draft grows with its
+  lines. The marks are `>` and `+` in R and Python's own `>>>` and
+  `...`, in the code font, bold and green (his note: “Use green bold
+  ">"”; all four marks look alike); each run in the transcript keeps
+  them before its code. Light's green is a step darker than the status
+  dots' for white (`look::Palette::prompt`). A run's first line ends with
+  where it came from in small grey text (a script's or notebook's name,
+  or the agent), with no `[n]` count. Enter runs finished code and adds a
+  `+` line (`...` in Python) to unfinished code, as the kernel says
+  through Jupyter's is-complete request; Shift+Enter always adds a line.
+  While code runs, the busy dot stands in the prompt's place; typing
+  ahead still works, and Enter queues. Minimized, the panel shows its tab
+  bar and the prompt line. The completion list opens as in scripts, under
+  the line when it fits. Typing after scrolling up goes to the prompt and
+  brings it back into view; a press under the prompt puts the caret
+  there, and old output can still be selected and copied.
 - Variables is the left column's list tab (Juanjose, 2026-11-28, question
   322); in the column's width a row shows the name and type, and the
   summary takes what is left (the design, 2026-11-28).
@@ -198,8 +216,10 @@ by sentence); where an older plan differs, this wins.
   something else before binding it is started again, up to twice (2026-11-14).
 - Code that asks something (R's `browser()`, `readline()`, `menu()`;
   Python's `input()`, `getpass()`, pdb, `breakpoint()`, `%debug`) is
-  answered in the Console: it shows the prompt above its input, Enter sends
-  the answer, and a password goes in a hidden field. A tool's quiet run that
+  answered in the Console: the kernel's own prompt takes the place of `>`
+  and the answer is typed after it on the same line (2026-12-03); Enter
+  sends it, a password goes in a hidden field, and once sent the line
+  stays in the output as typed (a password's keeps only the prompt). A tool's quiet run that
   asks is interrupted; an agent is told its code waits for the user. A
   visual debugger (breakpoints in the editor) stays out (Juanjose, 2026-11-17;
   `docs/design/done/console-input-plan.md`).
@@ -261,12 +281,13 @@ by sentence); where an older plan differs, this wins.
   3-second pause (Tab opens it at once), the third letter and letters after
   `. $ @ :: ( , [` at once; accepted functions get `()` with the cursor
   inside (Ark's snippets become plain text); the signature hint sits above
-  the caret line (in the Console, above the input's edge), never under the
+  the caret line, in the Console as in scripts (2026-12-03), never under the
   title bar or over an open menu. The hint and the completion list never
   cover each other (Juanjose, 2026-11-26, as the old app had it): the list
   opens under the line and the hint over it; when either has to go to
-  the other side (the Console's list opens upward; a line just under the
-  title bar puts the hint below), the hint waits while the list is open
+  the other side (a line near the window's foot opens the list upward,
+  the Console's too since 2026-12-03; a line just under the title bar puts
+  the hint below), the hint waits while the list is open
   and comes back when it closes. The hint closes when the caret leaves
   the call's parentheses, when its editor loses the focus or goes (a tab
   or file switched, a pane closed), when the text before its call changes

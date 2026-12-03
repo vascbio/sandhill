@@ -296,21 +296,23 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     app.press_key("backspace").unwrap();
     app.wait_for_within("id:agent-box-hint", wait).unwrap();
 
-    // The boxes' top edges draw nothing, at rest, under the pointer and
-    // after a drag (Juanjose saw a coloured bar there stay lit).
-    for grip in ["id:agent-box-grip", "id:console-input-grip"] {
-        assert_eq!(painted_inside(&app, grip, &[]), [], "{grip} at rest");
-        app.hover(grip).unwrap();
-        app.wait(Duration::from_millis(200)).unwrap();
-        assert_eq!(painted_inside(&app, grip, &[]), [], "{grip} hovered");
-        app.drag(grip, point(px(0.0), px(-30.0)), Default::default())
-            .unwrap();
-        app.wait(Duration::from_millis(200)).unwrap();
-        assert_eq!(painted_inside(&app, grip, &[]), [], "{grip} dragged");
-        // Back down to its least.
-        app.drag(grip, point(px(0.0), px(60.0)), Default::default())
-            .unwrap();
-    }
+    // The message box's top edge draws nothing, at rest, under the pointer
+    // and after a drag (Juanjose saw a coloured bar there stay lit). The
+    // Console has no box to drag since its prompt follows the output
+    // (Juanjose, 2026-12-03).
+    assert!(!app.screen().matches("id:console-input-grip").unwrap());
+    let grip = "id:agent-box-grip";
+    assert_eq!(painted_inside(&app, grip, &[]), [], "at rest");
+    app.hover(grip).unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(painted_inside(&app, grip, &[]), [], "hovered");
+    app.drag(grip, point(px(0.0), px(-30.0)), Default::default())
+        .unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    assert_eq!(painted_inside(&app, grip, &[]), [], "dragged");
+    // Back down to its least.
+    app.drag(grip, point(px(0.0), px(60.0)), Default::default())
+        .unwrap();
 
     // The empty Console paints nothing behind its words but its buttons.
     app.wait_for_within("id:console-empty >> id:choose-kernel", wait)
@@ -324,49 +326,72 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         []
     );
 
-    // The Console's input (Juanjose, 2026-11-29: no rounded box, a line
-    // over a plain area): the panes' hairline at its top and nothing round
-    // or painted around it, its code 16 points in from the pane's edge (the
-    // pane's 12 and the editor's 4, in line with the runs above), its line
-    // in the middle, and a text field's caret, one em (General's code size,
-    // 18 here) tall in the middle of the line.
+    // With no kernel the empty state shows alone: a prompt there could run
+    // nothing.
+    assert!(!app.screen().matches("id:console-input").unwrap());
+
+    // The Console's prompt (Juanjose, 2026-12-03: "use the regular console
+    // input style instead of a input box."), here minimized, where it shows
+    // without a kernel: no box, nothing painted around it, its line 7
+    // points under the tab bar's and 7 over the pane's foot; `>` at the
+    // pane's 12 points, in the code font at its size (18 here), bold and
+    // green (his note: “Use green bold ">"”; Dark's green); the code right
+    // after `> `, and a text field's caret, one em tall in the middle of
+    // the line.
+    app.press("id:console-fold").unwrap();
+    app.wait_for_within("id:console-input", wait).unwrap();
     assert_eq!(
         painted_inside(&app, "id:console-input-box", &["console-input"]),
         []
     );
     let pane = bounds(&app, "id:console-panel");
+    let head = bounds(&app, "id:console-head");
     app.type_text("id:agent-composer", "").unwrap();
     app.wait_for_within("id:rich-editor-caret", wait).unwrap();
     let box_caret = bounds(&app, "id:rich-editor-caret");
     app.type_text("id:console-input", "").unwrap();
     app.wait_for_within("id:console-input >> id:editor-caret", wait)
         .unwrap();
-    let (frame, input, caret) = (
+    let (frame, input, caret, mark) = (
         bounds(&app, "id:console-input-box"),
         bounds(&app, "id:console-input"),
         bounds(&app, "id:console-input >> id:editor-caret"),
+        bounds(&app, "id:console-input-box >> id:console-prompt-mark"),
     );
     // A code line is 1.43 times the code size (18 here): 26 points.
     let line = (18.0f32 * 1.43).round();
     assert!(near(input.size.height.0, line), "{input:?}");
     assert!(
-        near(input.origin.y.0, frame.origin.y.0 + 1.0 + 7.0)
+        near(input.origin.y.0, head.origin.y.0 + head.size.height.0 + 7.0)
             && near(
                 frame.origin.y.0 + frame.size.height.0,
                 input.origin.y.0 + line + 7.0
-            ),
-        "{frame:?} {input:?}"
-    );
-    // Edge to edge, at the pane's foot.
-    assert!(
-        near(frame.origin.x.0, pane.origin.x.0)
-            && near(frame.size.width.0, pane.size.width.0)
+            )
             && near(
                 frame.origin.y.0 + frame.size.height.0,
                 pane.origin.y.0 + pane.size.height.0
             ),
-        "{frame:?} {pane:?}"
+        "{frame:?} {input:?} {head:?} {pane:?}"
     );
+    let style = app
+        .screen()
+        .span_style("id:console-input-box >> id:console-prompt-mark")
+        .unwrap();
+    assert_eq!(style.font_weight, 700, "{style:?}");
+    assert_eq!(style.font_size, px(18.0), "{style:?}");
+    let green = style.color.0 >> 8;
+    let channel = |c: u32, shift: u32| ((c >> shift) & 0xff) as i32;
+    for shift in [16, 8, 0] {
+        assert!(
+            (channel(green, shift) - channel(0x4ADE80, shift)).abs() <= 2,
+            "{:08x}",
+            style.color.0
+        );
+    }
+    assert!(near(mark.origin.x.0, pane.origin.x.0 + 12.0), "{mark:?}");
+    // `> ` is two of the code font's characters wide.
+    assert!(mark.size.width.0 > 1.5 * 18.0 * 0.5, "{mark:?}");
+    assert!(near(input.origin.x.0, mark.origin.x.0 + mark.size.width.0));
     assert!(near(caret.size.height.0, 18.0), "{caret:?}");
     // As wide as the message box's (1.5 points on whole device pixels).
     assert_eq!(
@@ -383,9 +408,9 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     assert!(
         near(
             caret.origin.x.0 + caret.size.width.0 / 2.0,
-            frame.origin.x.0 + 16.0
+            mark.origin.x.0 + mark.size.width.0
         ),
-        "{caret:?} {frame:?}"
+        "{caret:?} {mark:?}"
     );
     // One caret wherever code is typed (Juanjose, 2026-11-26): a script with
     // long lines, a notebook cell and a Quarto document's chunk have the
@@ -406,7 +431,9 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         assert_eq!(caret.size.width, box_caret.size.width, "{file}: {caret:?}");
     }
     app.type_text("id:console-input", "").unwrap();
-    // Two lines: the box grows to both, the first still in view.
+    // Two lines, minimized: still one line high, the caret's in view, and
+    // the panel keeps its height (the draft grows with its lines when the
+    // panel is open; `headless.rs`).
     app.paste(
         "id:console-input",
         &PasteEvent::new("first_line <- 1\nsecond_line <- 2"),
@@ -415,15 +442,16 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     app.wait_for_within("id:console-input >> text:second_line <- 2", wait)
         .unwrap();
     app.wait(Duration::from_millis(300)).unwrap();
-    let (input, first) = (
+    let (input, second) = (
         bounds(&app, "id:console-input"),
-        bounds(&app, "id:console-input >> text:first_line <- 1"),
+        bounds(&app, "id:console-input >> text:second_line <- 2"),
     );
-    assert!(near(input.size.height.0, 2.0 * line), "{input:?}");
+    assert!(near(input.size.height.0, line), "{input:?}");
     assert!(
-        near(first.origin.y.0, input.origin.y.0),
-        "{first:?} {input:?}"
+        near(second.origin.y.0, input.origin.y.0),
+        "{second:?} {input:?}"
     );
+    assert_eq!(bounds(&app, "id:console-panel"), pane);
 
     drop(app);
     let _ = serve.kill();

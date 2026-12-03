@@ -1,7 +1,7 @@
 //! The Console's kernel choice, per-session drafts and journaled runs.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     collections::{BTreeMap, HashMap},
     rc::Rc,
 };
@@ -41,7 +41,6 @@ struct Run {
     by: Option<String>,
     outputs: Vec<Value>,
     pending: bool,
-    count: Option<u64>,
 }
 
 impl From<SessionRun> for Run {
@@ -53,7 +52,6 @@ impl From<SessionRun> for Run {
             by: run.by,
             outputs: run.outputs,
             pending: run.finished_ms.is_none(),
-            count: run.execution_count,
         }
     }
 }
@@ -111,7 +109,6 @@ impl Transcript {
                         by,
                         outputs: Vec::new(),
                         pending: true,
-                        count: None,
                     });
                 }
             });
@@ -136,7 +133,6 @@ impl Transcript {
                 self.runs.update(|runs| {
                     if let Some(run) = runs.iter_mut().find(|run| &run.id == id) {
                         run.pending = false;
-                        run.count = event.content["execution_count"].as_u64();
                     }
                 });
             }
@@ -213,7 +209,6 @@ pub struct Console {
     editor: ComponentRef<Editor>,
     password: ElementRef,
     scroll: ElementRef,
-    input_height: Signal<Option<f32>>,
     focused: Signal<bool>,
     /// Counts the input's focus gains, just after the editor has bound its
     /// own keys for one, so the Console's keys are bound after them.
@@ -236,7 +231,6 @@ impl Console {
             editor: component_ref(),
             password: element_ref(),
             scroll: element_ref(),
-            input_height: signal(crate::settings::console_input_height()),
             focused: signal(false),
             focuses: signal(0),
             walk: Rc::default(),
@@ -540,17 +534,13 @@ impl Console {
         if active && (is_output(&event.msg_type) || event.msg_type == EVENT_RUN_STARTED) {
             self.scroll_to_end();
         }
+        // The answer is typed after the kernel's prompt, in the prompt's
+        // line, hidden for a password.
         if active && event.msg_type == EVENT_INPUT_REQUEST {
-            let (password, editor) = (self.password, self.editor);
-            let secret = event.content["password"].as_bool() == Some(true);
+            let answer = self.password;
             wb.bottom.choose(wb, super::Tab::Console);
-            request_animation_frame(move |_| {
-                if secret {
-                    password.focus();
-                } else if let Some(api) = editor.api::<EditorApi>() {
-                    api.focus();
-                }
-            });
+            self.scroll_to_end();
+            request_animation_frame(move |_| answer.focus());
         }
     }
 
@@ -678,6 +668,61 @@ impl Console {
                 error.set(Some(format!("{err:#}")));
             }
         });
+    }
+
+    /// Whether the shown session is running code (tracked): the busy dot
+    /// stands in the prompt's place.
+    fn busy(&self) -> bool {
+        self.active()
+            .is_some_and(|t| t.runs.with(|runs| runs.iter().any(|run| run.pending)))
+    }
+
+    /// Enter at the prompt (Juanjose, 2026-12-03): finished code runs;
+    /// code the kernel finds unfinished gets a new line, marked `+` (`...`
+    /// in Python), as R's console does.
+    fn enter(&self, wb: &Workbench) {
+        let Some(api) = self.editor.api::<EditorApi>() else {
+            return;
+        };
+        let code = api.value();
+        // Not asked while code runs: the kernel would answer only after it,
+        // and Enter queues the draft.
+        let session = self
+            .active_id()
+            .filter(|_| !code.trim().is_empty() && !untracked(|| self.busy()));
+        let mut asked = Box::pin(ask_complete(wb.daemon(), session, code.clone()));
+        let waker = std::task::Waker::noop();
+        let mut now = std::task::Context::from_waker(waker);
+        if let std::task::Poll::Ready(finished) = asked.as_mut().poll(&mut now) {
+            self.after_enter(wb, code, finished);
+            return;
+        }
+        let (wb, console) = (wb.clone(), self.clone());
+        in_window(wb.bottom.owner, async move {
+            let finished = asked.await;
+            // Typed on while the kernel was asked: its answer was for
+            // other code.
+            if untracked(|| console.draft()) == code {
+                console.after_enter(&wb, code, finished);
+            }
+        });
+    }
+
+    fn after_enter(&self, wb: &Workbench, code: String, finished: Finished) {
+        match finished {
+            Finished::No { indent } => {
+                let Some(api) = self.editor.api::<EditorApi>() else {
+                    return;
+                };
+                let end = editor_position(&code, code.chars().count());
+                api.set_selections(vec![EditorSelection::new(end, end)]);
+                match indent {
+                    Some(indent) => api.insert(format!("\n{indent}")),
+                    None => api.run(EditorCommand::Newline),
+                }
+            }
+            Finished::Yes => self.submit(wb, code),
+        }
     }
 
     pub(super) fn stop(&self, wb: &Workbench, restart: bool) {
@@ -827,6 +872,40 @@ async fn read_pending_prefix(
             }
         }
         from = page.next_seq;
+    }
+}
+
+/// Whether the kernel of `session` finds `code` finished: Jupyter's
+/// is-complete request, through the daemon; with no session to ask, it is.
+/// The daemon doesn't offer the request yet (it is being added), so every
+/// draft is finished and Enter runs it, as before.
+async fn ask_complete(
+    _daemon: Option<Rc<crate::daemon::Daemon>>,
+    _session: Option<String>,
+    _code: String,
+) -> Finished {
+    finished("unknown", None)
+}
+
+/// What Enter does with the draft, by the kernel's answer to Jupyter's
+/// is-complete request.
+#[derive(Clone, Debug, PartialEq)]
+enum Finished {
+    /// It runs.
+    Yes,
+    /// A new line, with the kernel's indent when it gave one.
+    No { indent: Option<String> },
+}
+
+/// Jupyter's is-complete answer (`status`, and `indent` when it is
+/// "incomplete"): only "incomplete" adds a line; "complete", "invalid"
+/// (the kernel shows the error) and "unknown" run.
+fn finished(status: &str, indent: Option<&str>) -> Finished {
+    match status {
+        "incomplete" => Finished::No {
+            indent: indent.filter(|i| !i.is_empty()).map(str::to_owned),
+        },
+        _ => Finished::Yes,
     }
 }
 
@@ -1207,6 +1286,14 @@ pub(super) fn pane(wb: &Workbench) -> View {
             layout.reveal(crate::layout::Panel::Console);
         }
     });
+    // Opened again, the transcript shows its end: the prompt.
+    let reopened = c.clone();
+    effect(move || {
+        if !minimized.get() {
+            reopened.scroll_to_end();
+        }
+    });
+    let focus = c.editor;
     view()
         .size_full()
         .relative()
@@ -1234,49 +1321,79 @@ pub(super) fn pane(wb: &Workbench) -> View {
                     ))
             }
         }))
+        // The prompt sits after the last output and scrolls with it, as in
+        // R's console (Juanjose, 2026-12-03: "use the regular console input
+        // style instead of a input box."). Minimized, it shows alone.
         .child(
             scroll()
                 .flex_1()
                 .test_id("console-transcript")
-                .style_when(move || empty.get() || minimized.get(), |s| s.hidden())
+                .style_when(move || empty.get() && !minimized.get(), |s| s.hidden())
                 .element_ref(&scroll_ref)
                 .child(
                     view()
+                        .min_h(relative(1.0))
                         .pt(px(head_over() + look::PANE_PAD_Y))
                         .px(px(look::PANE_PAD_X))
                         .pb(px(look::GAP_6))
-                        .gap(px(look::GAP_8))
-                        .child(dynamic(move || error.get().map(|e| note(e, p.err))))
-                        .child(each(
-                            move || {
-                                // General's "Show their runs in the Console", live.
-                                let _ = crate::settings::changed();
-                                let notebook_runs = crate::settings::notebook_console();
-                                transcript
-                                    .active()
-                                    .map(|t| {
-                                        let cleared = t.cleared.get();
-                                        t.runs.with(|runs| {
-                                            runs.iter()
-                                                .filter(|r| {
-                                                    !cleared.contains(&r.id)
-                                                        && (notebook_runs
-                                                            || r.cell.as_ref().is_none_or(|c| {
-                                                                !notebook_path(&c.file)
-                                                            }))
+                        .style_when(move || minimized.get(), |s| s.pt(px(0.0)).pb(px(0.0)))
+                        .gap(px(look::GAP_4))
+                        .child(
+                            view()
+                                .test_id("console-runs")
+                                .gap(px(look::GAP_4))
+                                .style_when(move || minimized.get(), |s| s.hidden())
+                                .child(each(
+                                    move || {
+                                        // General's "Show their runs in the Console", live.
+                                        let _ = crate::settings::changed();
+                                        let notebook_runs = crate::settings::notebook_console();
+                                        transcript
+                                            .active()
+                                            .map(|t| {
+                                                let cleared = t.cleared.get();
+                                                t.runs.with(|runs| {
+                                                    runs.iter()
+                                                        .filter(|r| {
+                                                            !cleared.contains(&r.id)
+                                                                && (notebook_runs
+                                                                    || r.cell.as_ref().is_none_or(
+                                                                        |c| !notebook_path(&c.file),
+                                                                    ))
+                                                        })
+                                                        .cloned()
+                                                        .collect::<Vec<_>>()
                                                 })
-                                                .cloned()
-                                                .collect::<Vec<_>>()
-                                        })
-                                    })
-                                    .unwrap_or_default()
-                            },
-                            |run| run.id.clone(),
-                            move |run, _| run_row(&rows, run),
-                        )),
+                                            })
+                                            .unwrap_or_default()
+                                    },
+                                    |run| run.id.clone(),
+                                    move |run, _| run_row(&rows, run),
+                                )),
+                        )
+                        // Why the code didn't run, just over the prompt.
+                        .child(dynamic(move || {
+                            error
+                                .get()
+                                .filter(|_| !minimized.get())
+                                .map(|e| note(e, p.err).px(px(0.0)).py(px(look::GAP_2)))
+                        }))
+                        .child(prompt(wb))
+                        // A press under the prompt puts the caret there.
+                        .child(
+                            view()
+                                .flex_grow(1.0)
+                                .min_h(px(look::GAP_6))
+                                .test_id("console-under-prompt")
+                                .style_when(move || minimized.get(), |s| s.hidden())
+                                .on_press(move || {
+                                    if let Some(api) = focus.api::<EditorApi>() {
+                                        api.focus();
+                                    }
+                                }),
+                        ),
                 ),
         )
-        .child(prompt(wb))
         .child(when(move || popup.get(), {
             let wb = wb.clone();
             move || kernel_popup(&wb)
@@ -1345,13 +1462,10 @@ fn bind_input_keys(wb: &Workbench) {
                 crate::panes::side::help::at_caret(&help, &api, &language, false);
             }
         });
+        // Enter runs finished code and adds a line to unfinished code;
+        // Shift+Enter (the editor's own) always adds one.
         let send = wb.clone();
-        on_key_with("enter", options, move |_| {
-            let c = &send.bottom.console;
-            if let Some(api) = c.editor.api::<EditorApi>() {
-                c.submit(&send, api.value());
-            }
-        });
+        on_key_with("enter", options, move |_| send.bottom.console.enter(&send));
         // Tab after a name, `$`, `.`, `::`, `(`, `,` or `[` opens the
         // completion list with its documentation at once, as in scripts
         // (today's `complete_on_tab` covered the Console); elsewhere it
@@ -1382,6 +1496,60 @@ fn bind_input_keys(wb: &Workbench) {
     });
 }
 
+/// The Console's prompt marks for a kernel's language, each with the space
+/// after it: the first line's and the next lines' (Juanjose, 2026-12-03):
+/// Python's own `>>>` and `...`, else R's `>` and `+`.
+fn prompt_marks(language: Option<&str>) -> (&'static str, &'static str) {
+    match language.map(str::to_ascii_lowercase).as_deref() {
+        Some("python") => (">>>\u{a0}", "...\u{a0}"),
+        _ => (">\u{a0}", "+\u{a0}"),
+    }
+}
+
+/// One prompt mark: the code font at the code size, a code line high, bold
+/// and green (Juanjose, 2026-12-03: “Use green bold ">"”). Its space is a
+/// no-break space, which keeps its width at the line's end.
+fn mark(words: &'static str) -> Text {
+    text(words)
+        .font_family(look::mono_family)
+        .text_size(move || px(look::code()))
+        .line_height(move || px(look::code_line()))
+        .font_weight(FontWeight::BOLD)
+        .text_color(look::palette().prompt)
+        .number_of_lines(1)
+        .flex_shrink_0()
+}
+
+/// The marks before code `rows` lines long, one a line: `marks.0` first,
+/// then `marks.1`. `busy`: the busy dot stands in the first mark's place
+/// (Juanjose, 2026-12-03), which keeps its width.
+fn marks_column(marks: (&'static str, &'static str), rows: usize, busy: bool) -> View {
+    let mut column = view().flex_shrink_0().test_id("console-prompt-marks");
+    for row in 0..rows.max(1) {
+        column = column.child(if row > 0 {
+            mark(marks.1).into_element()
+        } else if busy {
+            view()
+                .relative()
+                .test_id("console-busy")
+                .child(mark(marks.0).invisible())
+                .child(
+                    view()
+                        .absolute()
+                        .inset_0()
+                        .flex_row()
+                        .items_center()
+                        .pl(px(1.0))
+                        .child(look::dot(look::palette().busy)),
+                )
+                .into_element()
+        } else {
+            mark(marks.0).test_id("console-prompt-mark").into_element()
+        });
+    }
+    column
+}
+
 fn prompt(wb: &Workbench) -> View {
     let p = look::palette();
     let c = wb.bottom.console.clone();
@@ -1396,10 +1564,9 @@ fn prompt(wb: &Workbench) -> View {
     let questions = wb.clone();
     let question = computed(move || ask.active().and_then(|session| session.question.get()));
     let placeholder = wb.project;
-    let input_height = c.input_height;
     let layout = wb.layout;
     // Minimized, the pane is its tab bar and this one line (Juanjose,
-    // 2026-11-29).
+    // 2026-11-29), its room above and below it.
     let minimized = computed(move || layout.console_folded());
     // Another session (a kernel picked, started or swapped): the hint and
     // the list described the last one's.
@@ -1413,89 +1580,40 @@ fn prompt(wb: &Workbench) -> View {
             untracked(|| switching.close_popups(&switched));
         }
     });
-    // The lines' height: their own (one to six), or taller when the input
-    // was dragged up by its top edge; one line while minimized. The input's
-    // room above and below them is its padding, so the first line sits in
-    // the middle of an empty input.
-    let text_height = computed({
-        let c = c.clone();
-        move || {
-            let line = look::code_line();
-            if minimized.get() {
-                return px(line);
-            }
-            let max = (window().height.0 * 0.6).max(line);
-            let own = c.draft().lines().count().clamp(1, 6) as f32 * line;
-            px(input_height.get().unwrap_or(own).max(own).min(max))
-        }
+    // The marks: the kernel's language's, one a line of the draft (one
+    // line minimized), the busy dot first while code runs.
+    let marked = c.clone();
+    let marks = computed(move || {
+        let language = marked.kernel().map(|(_, language)| language);
+        let rows = if minimized.get() {
+            1
+        } else {
+            marked.draft().split('\n').count()
+        };
+        (prompt_marks(language.as_deref()), rows, marked.busy())
     });
-    let drag_from = Rc::new(Cell::new(0.0));
-    let last_click = Cell::new(None::<std::time::Instant>);
-    // The edge draws nothing: the pointer's up-and-down arrow over it says
-    // it can be dragged (Juanjose, 2026-11-26; a coloured bar under the pointer
-    // stayed lit in his window).
-    let grip = view()
-        .absolute()
-        .top(px(-look::GAP_2))
-        .left(px(look::GAP_8))
-        .right(px(look::GAP_8))
-        .z_index(1)
-        // Minimized, its one line keeps its height.
-        .style_when(move || minimized.get(), |s| s.hidden())
-        .child(
-            nsh_base::resize_handle()
-                .axis(nsh_core::geometry::Axis::Vertical)
-                .accessibility_label("Console input height")
-                .test_id("console-input-grip")
-                .on_drag_start({
-                    let drag_from = drag_from.clone();
-                    move || drag_from.set(text_height.get_untracked().0)
-                })
-                .on_drag_move(move |delta: &Points| {
-                    if delta.0.abs() > 1.0 {
-                        let min = look::code_line();
-                        input_height.set(Some(
-                            (drag_from.get() - delta.0)
-                                .clamp(min, (window().height.0 * 0.6).max(min)),
-                        ));
-                    }
-                })
-                .on_drag_end(move |delta: &Points| {
-                    if delta.0.abs() > 1.0 {
-                        last_click.set(None);
-                        crate::settings::save_console_input_height(input_height.get_untracked());
-                    } else {
-                        let now = std::time::Instant::now();
-                        if last_click
-                            .replace(Some(now))
-                            .is_some_and(|at| at.elapsed().as_millis() <= 500)
-                        {
-                            last_click.set(None);
-                            input_height.set(None);
-                            crate::settings::save_console_input_height(None);
-                        }
-                    }
-                }),
-        );
     let mut parts = EditorClasses::default();
-    parts.content = Some("bg-transparent".into());
-    // No box (Juanjose, 2026-11-29: "do not use the round rectangle for the
-    // input box. Just use a line to split the output and bottom input
-    // areas."): the panes' hairline over a plain area, its code in line
-    // with the runs' above (the pane's padding and the editor's own 4), its
-    // line in the middle (7 points above and below). Minimized, the tab
-    // bar's own line is over it.
+    // No box: the code follows its mark, as the runs' above do.
+    parts.content = Some("bg-transparent pl-0".into());
     view()
+        .flex_row()
+        .items_start()
         .flex_shrink_0()
-        .relative()
-        .px(px(look::PANE_PAD_X))
-        .py(px(look::INPUT_PAD_Y))
         .test_id("console-input-box")
-        .border_t(px(1.0))
-        .border_t_color(p.line)
-        .style_when(move || minimized.get(), |s| s.border_t(px(0.0)))
+        .style_when(move || minimized.get(), |s| s.py(px(look::INPUT_PAD_Y)))
+        // Code that asks: the kernel's own prompt in the marks' place, the
+        // answer typed after it (Juanjose, 2026-11-17; 2026-12-03).
         .child(dynamic(move || {
-            question.get().map(|q| note(q.prompt, p.text))
+            question.get().map(|q| {
+                text(q.prompt)
+                    .font_family(look::mono_family)
+                    .text_size(move || px(look::code()))
+                    .line_height(move || px(look::code_line()))
+                    .text_color(p.text)
+                    .number_of_lines(1)
+                    .flex_shrink_0()
+                    .test_id("console-question")
+            })
         }))
         .child(when(
             move || question.get().is_none(),
@@ -1537,23 +1655,22 @@ fn prompt(wb: &Workbench) -> View {
                         Some(SharedString::from(if placeholder.with(Option::is_none) {
                             "Open a project to use the Console."
                         } else {
-                            // Without a kernel the empty state above says
-                            // what to do.
                             ""
                         }))
                     })
                     .line_numbers(false)
                     .folding(false)
-                    // Its lines fit the box, so a new line's scroll is
-                    // undone as the box grows to it.
-                    .scroll_beyond_last_line(nsh_base::editor::EditorScrollBeyond::None)
                     .active_line(false)
                     .indent_guides(false)
                     .font_family(|| Some(look::mono_family()))
                     .font_size(move || px(look::code()))
                     .line_height(move || px(look::code_line()))
-                    .h(move || text_height.get())
-                    .w_full()
+                    // It grows with its lines (Juanjose, 2026-12-03: the
+                    // drag to make it taller went); minimized, one line.
+                    .min_rows(Some(1))
+                    .max_rows(move || minimized.get().then_some(1))
+                    .flex_1()
+                    .min_w(px(0.0))
                     .classes(parts.clone())
                     .on_focus(move || {
                         focused.set(true);
@@ -1570,15 +1687,28 @@ fn prompt(wb: &Workbench) -> View {
                         if changed.draft() != value.as_str() {
                             changed.walk.borrow_mut().take();
                             changed.write_draft(value.to_string());
+                            // Typing brings the prompt back into view.
+                            changed.scroll_to_end();
                             // The documentation beside the list waits for
                             // a pause in typing, as in scripts.
                             typing.language.docs.typing();
                         }
                     });
-                crate::editor::language::completion::complete_console(&event, input, api, {
-                    let wb = event.clone();
-                    move || completion_source(&wb)
-                })
+                let input =
+                    crate::editor::language::completion::complete_console(&event, input, api, {
+                        let wb = event.clone();
+                        move || completion_source(&wb)
+                    });
+                view()
+                    .flex_row()
+                    .items_start()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .child(dynamic(move || {
+                        let (marks, rows, busy) = marks.get();
+                        marks_column(marks, rows, busy)
+                    }))
+                    .child(input)
             },
         ))
         .child(when(
@@ -1592,11 +1722,11 @@ fn prompt(wb: &Workbench) -> View {
                     .font_family(look::mono_family)
                     .text_size(move || px(look::code()))
                     .h(move || px(look::code_line()))
-                    .px(px(look::GAP_4))
+                    .flex_1()
+                    .min_w(px(0.0))
                     .on_submit(move |answer: &str| wb.bottom.console.submit(&wb, answer.into()))
             },
         ))
-        .child(grip)
 }
 
 fn popup_shell(open: Signal<bool>, contents: View) -> View {
@@ -1787,83 +1917,89 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
     let copy = run.code.clone();
     let cell = run.cell.clone();
     let editor_ref = component_ref::<Editor>();
-    let prefix = row;
     let output_wb = wb.clone();
     let run_id = run.id.clone();
+    let lines = run.code.lines().count().max(1);
+    // Where it came from, at its first line's end: an agent, else its
+    // script's or notebook's name; typed here, nothing (Juanjose,
+    // 2026-12-03; the `[n]` count went).
+    let from = run.by.clone().or_else(|| {
+        run.cell
+            .as_ref()
+            .and_then(|c| c.file.rsplit('/').next().map(str::to_owned))
+    });
+    let marked = c.clone();
+    let marks = computed(move || prompt_marks(marked.kernel().map(|(_, l)| l).as_deref()));
+    let mut parts = EditorClasses::default();
+    parts.content = Some("pl-0".into());
     view()
         .gap(px(look::GAP_2))
         .child(
             view()
                 .flex_row()
-                .items_center()
-                .gap(px(look::GAP_6))
+                .items_start()
+                .child(dynamic(move || marks_column(marks.get(), lines, false)))
                 .child(
-                    text(move || {
-                        prefix.with(|r| {
-                            let count = r.count.map(|n| format!("[{n}]")).unwrap_or_default();
-                            let from = r.by.clone().or_else(|| {
-                                r.cell
-                                    .as_ref()
-                                    .and_then(|c| c.file.rsplit('/').next().map(str::to_owned))
-                            });
-                            match from {
-                                Some(from) => format!("> {from} {count}"),
-                                None => format!("> {count}"),
+                    editor()
+                        .component_ref(&editor_ref)
+                        .default_value(Some(SharedString::from(run.code.clone())))
+                        .language(move || {
+                            let id = c.current.get()?;
+                            c.live.with(|s| {
+                                s.iter()
+                                    .find(|s| s.id == id)
+                                    .map(|s| SharedString::from(s.language.clone()))
+                            })
+                        })
+                        .highlighting(false)
+                        .decorations({
+                            let code = run.code.clone();
+                            move || {
+                                let Some(id) = c.current.get() else {
+                                    return Vec::new();
+                                };
+                                let language = c.live.with(|s| {
+                                    s.iter().find(|s| s.id == id).map(|s| s.language.clone())
+                                });
+                                language
+                                    .map_or_else(Vec::new, |l| crate::editor::colour_now(&l, &code))
                             }
                         })
-                    })
-                    .text_color(p.muted)
-                    .text_size(move || px(look::small())),
+                        .read_only(true)
+                        .line_numbers(false)
+                        .folding(false)
+                        .active_line(false)
+                        .indent_guides(false)
+                        .min_rows(Some(1))
+                        .max_rows(Some(lines as u32))
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .classes(parts)
+                        .font_family(|| Some(look::mono_family()))
+                        .font_size(move || px(look::code()))
+                        .line_height(move || px(look::code_line()))
+                        .on_context_menu(move |_: &EditorContextMenuEvent| {
+                            let selected = editor_ref.api::<EditorApi>().and_then(|api| {
+                                let selection = api.selections().pop()?;
+                                let a = byte_at(&copy, selection.anchor);
+                                let b = byte_at(&copy, selection.head);
+                                (a != b).then(|| copy[a.min(b)..a.max(b)].to_string())
+                            });
+                            drop(set_clipboard(selected.unwrap_or_else(|| copy.clone())));
+                        }),
                 )
-                .child(when(
-                    move || row.with(|r| r.pending),
-                    move || look::dot(p.busy),
-                )),
-        )
-        .child(
-            editor()
-                .component_ref(&editor_ref)
-                .default_value(Some(SharedString::from(run.code.clone())))
-                .language(move || {
-                    let id = c.current.get()?;
-                    c.live.with(|s| {
-                        s.iter()
-                            .find(|s| s.id == id)
-                            .map(|s| SharedString::from(s.language.clone()))
+                .child(dynamic(move || {
+                    from.clone().map(|from| {
+                        text(from)
+                            .text_color(p.muted)
+                            .text_size(move || px(look::small()))
+                            .line_height(move || px(look::code_line()))
+                            .number_of_lines(1)
+                            .flex_shrink_0()
+                            .pl(px(look::GAP_12))
+                            .test_id("console-run-source")
                     })
-                })
-                .highlighting(false)
-                .decorations({
-                    let code = run.code.clone();
-                    move || {
-                        let Some(id) = c.current.get() else {
-                            return Vec::new();
-                        };
-                        let language = c
-                            .live
-                            .with(|s| s.iter().find(|s| s.id == id).map(|s| s.language.clone()));
-                        language.map_or_else(Vec::new, |l| crate::editor::colour_now(&l, &code))
-                    }
-                })
-                .read_only(true)
-                .line_numbers(false)
-                .folding(false)
-                .active_line(false)
-                .indent_guides(false)
-                .min_rows(Some(1))
-                .max_rows(Some(run.code.lines().count().max(1) as u32))
-                .font_family(|| Some(look::mono_family()))
-                .font_size(move || px(look::code()))
-                .line_height(move || px(look::code_line()))
-                .on_context_menu(move |_: &EditorContextMenuEvent| {
-                    let selected = editor_ref.api::<EditorApi>().and_then(|api| {
-                        let selection = api.selections().pop()?;
-                        let a = byte_at(&copy, selection.anchor);
-                        let b = byte_at(&copy, selection.head);
-                        (a != b).then(|| copy[a.min(b)..a.max(b)].to_string())
-                    });
-                    drop(set_clipboard(selected.unwrap_or_else(|| copy.clone())));
-                }),
+                })),
         )
         .child(each(
             move || row.with(|r| r.outputs.iter().cloned().enumerate().collect::<Vec<_>>()),
@@ -2007,6 +2143,38 @@ mod tests {
         );
         assert_eq!(name(None, None, None, Some("gone")), None);
         assert_eq!(name(None, None, None, None), None);
+    }
+
+    #[test]
+    fn the_prompt_is_rs_or_pythons_own() {
+        // Juanjose, 2026-12-03: `>` and `+` in R, `>>>` and `...` in Python,
+        // each with a space that keeps its width at the line's end.
+        assert_eq!(prompt_marks(Some("R")), (">\u{a0}", "+\u{a0}"));
+        assert_eq!(prompt_marks(Some("python")), (">>>\u{a0}", "...\u{a0}"));
+        assert_eq!(prompt_marks(Some("Python")), (">>>\u{a0}", "...\u{a0}"));
+        assert_eq!(prompt_marks(None), (">\u{a0}", "+\u{a0}"));
+        // The marks of one language are as wide as each other.
+        for (first, next) in [prompt_marks(Some("r")), prompt_marks(Some("python"))] {
+            assert_eq!(first.chars().count(), next.chars().count());
+        }
+    }
+
+    #[test]
+    fn only_unfinished_code_gets_a_new_line() {
+        assert_eq!(finished("complete", None), Finished::Yes);
+        // The kernel shows the error.
+        assert_eq!(finished("invalid", None), Finished::Yes);
+        assert_eq!(finished("unknown", None), Finished::Yes);
+        assert_eq!(
+            finished("incomplete", Some("    ")),
+            Finished::No {
+                indent: Some("    ".into())
+            }
+        );
+        assert_eq!(
+            finished("incomplete", Some("")),
+            Finished::No { indent: None }
+        );
     }
 
     #[test]

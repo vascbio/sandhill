@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use nsh_core::PasteEvent;
 use nsh_core::geometry::{point, px, size};
 use nsh_core::platform::Os;
 use nsh_engine::EngineConfig;
@@ -525,6 +526,49 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     );
     app.press_key("enter").unwrap();
     app.wait_for_within("text:bottom console 42", long).unwrap();
+    // R's console's way (Juanjose, 2026-12-03): Python's own `>>>` before
+    // the run's code and at the prompt under its output, bold, in the code
+    // font; no `[n]` count. A draft grows with its lines, `...` before the
+    // next.
+    app.wait_for_within("id:console-runs >> id:console-prompt-mark", long)
+        .unwrap();
+    let mark = app
+        .screen()
+        .span_style("id:console-input-box >> id:console-prompt-mark")
+        .unwrap();
+    assert_eq!(mark.font_weight, 700, "{mark:?}");
+    assert_eq!(mark.font_size, px(24.0), "{mark:?}");
+    assert!(
+        app.screen()
+            .matches("id:console-input-box >> text:/^>>>/")
+            .unwrap()
+    );
+    assert!(
+        !app.screen()
+            .matches("id:console-runs >> text:/\\[\\d+\\]/")
+            .unwrap()
+    );
+    let place =
+        |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
+    let (last, prompt) = (
+        place(&app, "text:bottom console 42"),
+        place(&app, "id:console-input-box"),
+    );
+    assert!(
+        prompt.origin.y.0 >= last.origin.y.0 + last.size.height.0 - 0.5,
+        "the prompt follows the output: {last:?} {prompt:?}"
+    );
+    let one = place(&app, "id:console-input").size.height.0;
+    app.paste("id:console-input", &PasteEvent::new("a = 1\nb = 2"))
+        .unwrap();
+    app.wait_for_within("id:console-input-box >> text:/^\\.\\.\\./", long)
+        .unwrap();
+    let two = place(&app, "id:console-input").size.height.0;
+    assert!((two - 2.0 * one).abs() < 1.0, "{one} {two}");
+    app.press_key("mod+a").unwrap();
+    app.press_key("backspace").unwrap();
+    app.wait_for_gone("id:console-input-box >> text:/^\\.\\.\\./", long)
+        .unwrap();
     app.press_key("up").unwrap();
     app.press_key("enter").unwrap();
     app.wait_until("the recalled Console command ran again", long, |screen| {

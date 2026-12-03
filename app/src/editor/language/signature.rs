@@ -556,7 +556,6 @@ pub fn follow(
         return;
     }
     hint.asked.replace(Some(key.clone()));
-    let console = source.path.ends_with("/.sandhill/console");
     let before = text[..call.open + 1].to_string();
     let editor = api;
     let wb = wb.clone();
@@ -568,16 +567,11 @@ pub fn follow(
         let Some(api) = api.api::<EditorApi>() else {
             return;
         };
-        let Some(mut line) = api.caret_bounds().map(|b| b.page_bounds) else {
+        // The caret's line, the Console's as a script's: its prompt sits in
+        // the transcript, with no edge to keep clear (Juanjose, 2026-12-03).
+        let Some(line) = api.caret_bounds().map(|b| b.page_bounds) else {
             return;
         };
-        // The Console's line sits in its input's room: above the input's
-        // edge, not over it.
-        if console {
-            let lift = px(look::INPUT_PAD_Y + 1.0);
-            line.origin.y -= lift;
-            line.size.height += lift;
-        }
         match found {
             Some(found) => {
                 hint.subject.replace(Some(Subject {
