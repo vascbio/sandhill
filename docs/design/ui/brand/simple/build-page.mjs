@@ -285,7 +285,7 @@ ${css}</style>
     <section data-question="${Q_WHITE}" data-choice="Pale grey-teal on the white tile">
       <span class="gx-ribbon">Recommended</span>
       <h3>A. Pale grey-teal on the white tile</h3>
-      <p class="how">The crane’s white is <code>#DCE6E5</code> in Light only. The body and wings show against the tile at every size.</p>
+      <p class="how">The crane’s white is <code>#DCE6E5</code> in Light only. The body and wings show against the tile at 128 and 32 px; at 16 px the crane is a soft teal-grey bird.</p>
       ${whites(false)}
     </section>
     <section data-question="${Q_WHITE}" data-choice="Pure white, as in your picture">
@@ -317,7 +317,7 @@ ${css}</style>
   <div class="gx-callout">
     <ul class="why">
       <li><b>The drawing’s source:</b> the outlines and colours are written by the code in <code>docs/design/ui/brand/simple/</code>. Building moves it in beside <code>docs/design/ui/brand/build.py</code> (or into it), and the rejected rounds (<code>picture/</code>, <code>redraw/</code>, <code>flying/</code> and their pages) are cleared.</li>
-      <li><b>macOS 26 and later:</b> <code>app/assets/icon/Sandhill.icon</code> gets new layers in place of today’s three (crane, feather, crown). Simplest is solid colours only, so it goes in as today’s does: one layer per colour (white, teal, red, gold, legs), with a Light and a Dark colour where they differ (the white, the legs) and the tile white in Light and navy in Dark. Simpler’s teal fades and gold edges would go in as the drawing’s own colours, which Icon Composer has not been tried with. <code>make.mjs</code> then compiles <code>Assets.car</code>.</li>
+      <li><b>macOS 26 and later:</b> <code>app/assets/icon/Sandhill.icon</code> gets new layers in place of today’s three (crane, feather, crown). Simplest is solid colours only, so it goes in as today’s does: one layer per colour (the white, the eye’s white ring, three teals, the red, the bill, the pupil and the legs), with a Light and a Dark colour where they differ (the white, the legs) and the tile white in Light and navy in Dark. Simpler’s teal fades and gold edges would go in as the drawing’s own colours, which Icon Composer has not been tried with. <code>make.mjs</code> then compiles <code>Assets.car</code>.</li>
       <li><b>Older macOS:</b> <code>source.svg</code> and <code>source-small.svg</code> both get the one drawing on the navy tile, so <code>make.mjs</code> needs no change; then <code>icon.icns</code> and <code>app/assets/brand/icon.png</code>, which the Start page, the Quit card and the Settings sidebar show.</li>
       <li><b>The brand files <code>build.py</code> writes:</b> <code>crane/</code> (the menu bar’s black template becomes the new crane’s outline), <code>small/</code>, <code>app-icon/</code> and their PNGs, and the brand README and its boards.</li>
       <li><b>docs/decisions/look.md:</b> the crane entry records the new crane and these answers. Its colours become your picture’s white, teal, red and gold in place of the navy crane with a teal feather. No Rust code changes; the app takes the new pictures at its next build.</li>

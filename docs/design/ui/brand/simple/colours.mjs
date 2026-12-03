@@ -11,7 +11,7 @@ const GOLD = "#EEA02A";
 const base = {
   line: GOLD,
   white: "#FFFEFD", red: "#DE3034", bill: "#F2B64C", eyeRing: "#FFFEFD", pupil: "#161112",
-  neck: "#2B5759", thigh: "#3A6B6C", legs: "#21171A",
+  neck: "#2B5759", thigh: "#386A6B", legs: "#21171A",
 };
 
 // 1. Simpler: one soft teal fade under each wing, from the deep teal by the
