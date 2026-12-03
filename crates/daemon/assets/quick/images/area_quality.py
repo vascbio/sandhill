@@ -106,6 +106,26 @@ def lab_flat(field, channel, pair):
     return np.clip(surface,.25,4).tolist(), ndimage.map_coordinates(dark,points,order=1).tolist()
 
 
+def unmixing_matrix(markers, pairs):
+    mixing = np.eye(len(markers))
+    for pair in pairs:
+        if pair['suggest_correction']:
+            source, target = pair['channels']
+            mixing[markers.index(target), markers.index(source)] = pair['fraction']
+    if np.linalg.cond(mixing) > 20:
+        raise ValueError('The controls do not separate the dyes reliably enough to correct them.')
+    return {str(c): {str(src): float(a) for src, a in zip(markers, weights) if a != 0}
+            for c, weights in zip(markers, np.linalg.inv(mixing), strict=True)}
+
+
+def calibration_baseline(field, markers, flat, dark, brightness=False):
+    grids = quality_grid(field, brightness)
+    h, w = next(iter(grids.values())).shape
+    corrected = correct_values({int(c):v for c,v in grids.items()},markers,
+                               {'flat':flat,'dark':dark},h,w,slice(0,h),slice(0,w))
+    return {str(c):float(np.quantile(values,.2)) for c,values in corrected.items()}
+
+
 def image_calibration(params):
     fields = params['fields']
     flat, dark = {}, {}
@@ -162,15 +182,7 @@ def image_calibration(params):
         markers = params['markers']
         if set(markers) - set(controls.values()):
             raise ValueError('Choose a single-stained control for each marker before correcting bleed-through.')
-        mixing = np.eye(len(markers))
-        for pair in pairs:
-            if pair['suggest_correction']:
-                source, target = pair['channels']
-                mixing[markers.index(target), markers.index(source)] = pair['fraction']
-        if np.linalg.cond(mixing) > 20:
-            raise ValueError('The controls do not separate the dyes reliably enough to correct them.')
-        matrix = {str(c): {str(src): float(a) for src, a in zip(markers, weights) if a != 0}
-                  for c, weights in zip(markers, np.linalg.inv(mixing), strict=True)}
+        matrix = unmixing_matrix(markers,pairs)
         for field in fields:
             if field['display_only']:
                 continue
@@ -178,18 +190,22 @@ def image_calibration(params):
                 if brightness and (field['slices'] == 1 or field['projection'] == 'sharpest'):
                     rows[field['id']] = baselines[field['id']]
                     continue
-                grids = quality_grid(field, brightness)
-                h, w = next(iter(grids.values())).shape
-                corrected = correct_values({int(c): v for c, v in grids.items()}, markers,
-                                           {'flat': flat, 'dark':dark}, h, w, slice(0, h), slice(0, w))
-                rows[field['id']] = {str(c): float(np.quantile(values, .2))
-                                     for c, values in corrected.items()}
+                rows[field['id']] = calibration_baseline(field,markers,flat,dark,brightness)
     return dict(flat=flat, dark=dark, pairs=pairs, matrix=matrix, baselines=baselines,
                 brightness_baselines=brightness_baselines)
 
 
 def calibration_tile(params):
     field = params['field']
+    proposed = params.get('proposed')
+    if proposed:
+        markers = proposed['markers']
+        flat = field['correction']['flat']
+        dark = field['correction']['dark']
+        local = dict(field, channels={str(c):c for c in markers})
+        base = calibration_baseline(local,markers,flat,dark)
+        matrix = unmixing_matrix(markers,proposed['pairs'])
+        field = dict(field, correction=dict(field['correction'], matrix=matrix, base=base))
     scale, x, y = params['scale'], params['x'], params['y']
     source = params['source']
     out = np.empty((params['height'], params['width']), dtype='<f8')

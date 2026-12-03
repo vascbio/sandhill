@@ -506,6 +506,18 @@ impl Daemon {
                 })
                 .await
             }
+            Call::ReadImageVesselSquareCounts {
+                project,
+                revision,
+                channel,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let _limit = self.image_readers.acquire().await?;
+                blocking(move || {
+                    images::areas::vessel_count::read_counts(&record, &project, revision, channel)
+                })
+                .await
+            }
             Call::ConfirmImageVesselSquares {
                 project,
                 revision,
@@ -569,6 +581,44 @@ impl Daemon {
                 })
                 .await
             }
+            Call::ReadImageBleedPreviewTile {
+                project,
+                revision,
+                field,
+                source_channel,
+                receiving_channel,
+                level,
+                x,
+                y,
+            } => {
+                let project = PathBuf::from(projects::normalize(&project)?);
+                let _limit = self.image_readers.acquire().await?;
+                let request = TileRequest {
+                    layer: ImageLayer::Finding,
+                    channel: receiving_channel,
+                    level,
+                    x,
+                    y,
+                };
+                let (file, width, height) = blocking(move || {
+                    images::calibration::tile(
+                        &record,
+                        &project,
+                        revision,
+                        &field,
+                        request,
+                        Some(source_channel),
+                    )
+                })
+                .await?;
+                let url = self.pages.serve(&file).await?;
+                Ok(serde_json::to_value(ImageTile {
+                    url,
+                    width,
+                    height,
+                    encoding: "f64le".into(),
+                })?)
+            }
             Call::ReadImageCalibrationTile {
                 project,
                 revision,
@@ -589,7 +639,7 @@ impl Daemon {
                     y,
                 };
                 let (file, width, height) = blocking(move || {
-                    images::calibration::tile(&record, &project, revision, &field, request)
+                    images::calibration::tile(&record, &project, revision, &field, request, None)
                 })
                 .await?;
                 let url = self.pages.serve(&file).await?;

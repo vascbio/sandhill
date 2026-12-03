@@ -113,6 +113,75 @@ pub(crate) fn save(
     read(project)
 }
 
+fn saved_squares(facts: &Value, channel: u32) -> Result<Vec<Square>> {
+    let data = &facts["vessel_squares"][channel.to_string()];
+    if data.is_null() {
+        return Ok(Vec::new());
+    }
+    Ok(serde_json::from_value(data.clone())?)
+}
+
+fn square_jobs(
+    project: &Path,
+    guide: &GuidedAnalysis,
+    channel: u32,
+    squares: Vec<Square>,
+) -> Result<Vec<Value>> {
+    let named = regions(guide)?;
+    let facts = &guide.steps[STEP].facts;
+    squares.into_iter().map(|square| {
+        let source = cells::checked_path(
+            project,
+            facts["fields"][&square.field].as_str().context("Measure this square's field first.")?,
+        )?.join(format!("vessels-{channel}.tif"));
+        ensure!(source.symlink_metadata().is_ok_and(|m| m.is_file()),
+            "Measure this square's vessel marker first.");
+        let region = square.region.as_ref().and_then(|id|named.iter().find(|r|r.id==*id)).map(|r|&r.name);
+        let field = field(imaging(guide), &square.field)?;
+        Ok(json!({"square":square,"source":source,"region_name":region,"field_name":field.name}))
+    }).collect()
+}
+
+pub(crate) fn read_counts(
+    record: &Path,
+    project: &Path,
+    expected: u64,
+    channel: u32,
+) -> Result<Value> {
+    let guide = read(project)?;
+    revision(&guide, expected)?;
+    let choice = choices(&guide)?
+        .into_iter()
+        .find(|m| m.channel == channel && m.vessels)
+        .context("Choose a vessel marker from Channels.")?;
+    let facts = &guide.steps[STEP].facts;
+    let squares = saved_squares(facts, channel)?;
+    if squares.is_empty() {
+        return Ok(json!([]));
+    }
+    ensure!(
+        ready(&guide),
+        "Measure vessels before showing the square counts."
+    );
+    let table = choice
+        .coverage
+        .map(|_| {
+            cells::checked_path(
+                project,
+                facts["vessels_table"]
+                    .as_str()
+                    .context("Measure coverage first.")?,
+            )
+        })
+        .transpose()?;
+    run(
+        record,
+        project,
+        &json!({"task":"vessel_square_counts","squares":square_jobs(project,&guide,channel,squares)?,
+        "vessels_table":table,"channel":channel}),
+    )
+}
+
 pub(crate) fn confirm(
     record: &Path,
     project: &Path,
@@ -129,8 +198,7 @@ pub(crate) fn confirm(
     );
     let key = channel.to_string();
     let facts = &guide.steps[STEP].facts;
-    let squares: Vec<Square> = serde_json::from_value(facts["vessel_squares"][&key].clone())
-        .context("Place the counting squares first.")?;
+    let squares = saved_squares(facts, channel)?;
     ensure!(
         squares.len() == SQUARES && counts.len() == SQUARES,
         "Submit a hand count for each of the five squares."
@@ -142,13 +210,15 @@ pub(crate) fn confirm(
             "Submit each square once."
         );
     }
-    let named = regions(&guide)?;
-    let mut input = Vec::new();
-    for square in squares {
+    let mut input = square_jobs(project, &guide, channel, squares)?;
+    for row in &mut input {
+        let square = &row["square"];
+        let id = square["id"].as_str().context("Missing saved square ID.")?;
         let marks = by_id
-            .remove(&square.id)
+            .remove(id)
             .context("Submit a count for every saved square.")?;
-        let [left, top, right, bottom] = square.bounds;
+        let [left, top, right, bottom]: [f64; 4] =
+            serde_json::from_value(square["bounds"].clone())?;
         ensure!(
             marks.len() <= 100_000
                 && marks
@@ -156,24 +226,7 @@ pub(crate) fn confirm(
                     .all(|[x, y]| (left..right).contains(x) && (top..bottom).contains(y)),
             "Keep the hand marks inside their square."
         );
-        let source = cells::checked_path(
-            project,
-            facts["fields"][&square.field]
-                .as_str()
-                .context("Measure this square's field first.")?,
-        )?
-        .join(format!("vessels-{channel}.tif"));
-        ensure!(
-            source.symlink_metadata().is_ok_and(|m| m.is_file()),
-            "Measure this square's vessel marker first."
-        );
-        let region_name = square
-            .region
-            .as_ref()
-            .and_then(|id| named.iter().find(|r| r.id == *id))
-            .map(|r| &r.name);
-        let field = field(imaging(&guide), &square.field)?;
-        input.push(json!({"square":square,"marks":marks,"source":source,"region_name":region_name,"field_name":field.name}));
+        row["marks"] = json!(marks);
     }
     let rows: Value = run(
         record,

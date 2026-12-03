@@ -479,8 +479,7 @@ def draft_area_tile(params):
     return None
 
 
-def vessel_hand_counts(params):
-    rows = []
+def square_vessels(params):
     with ExitStack() as stack:
         masks = {}
         for item in params['squares']:
@@ -489,20 +488,46 @@ def vessel_hand_counts(params):
                 masks[path] = cell_labels(path, stack)
             square = item['square']
             left, top, right, bottom = square['pixels']
-            patch = masks[path][top:bottom, left:right]
+            mask = masks[path]
             ids = set()
-            for window in area_windows(patch.shape):
-                ids.update(map(int, np.unique(patch[window])))
+            for ys,xs in area_windows((bottom-top,right-left)):
+                patch = mask[top+ys.start:top+ys.stop,left+xs.start:left+xs.stop]
+                ids.update(map(int,np.unique(patch)))
             ids.discard(0)
-            cut = (set(map(int, np.unique(patch[-1]))) | set(map(int, np.unique(patch[:,-1])))) & ids
-            count = len(ids) - len(cut)
-            hand = len(item['marks'])
-            difference = count - hand
-            rows.append(dict(square=square, field_name=item['field_name'], region_name=item['region_name'],
-                             marks=item['marks'], sandhill=count, by_hand=hand, edge_excluded=len(cut),
-                             difference=difference, difference_fraction=difference/hand if hand else None,
-                             within_15_percent=100*abs(difference) <= 15*hand,
-                             excluded_vessel_ids=sorted(cut)))
+            cut = (set(map(int,np.unique(mask[bottom-1,left:right]))) |
+                   set(map(int,np.unique(mask[top:bottom,right-1])))) & ids
+            details = {k:item[k] for k in ('square','field_name','region_name')}
+            yield item,details,ids-cut,cut
+
+
+def vessel_square_counts(params):
+    coverage = None
+    if params['vessels_table'] is not None:
+        coverage = defaultdict(dict)
+        fields = {item['square']['field'] for item in params['squares']}
+        with open(params['vessels_table'],newline='') as stream:
+            for row in csv.DictReader(stream):
+                if row['field'] in fields and not row['region'] and int(row['channel']) == params['channel']:
+                    if row['covered']:
+                        coverage[row['field']][int(row['vessel'])] = row['covered'].casefold() == 'true'
+    rows = []
+    for _, detail, ids, cut in square_vessels(params):
+        values = coverage[detail['square']['field']] if coverage is not None else None
+        covered = sum(values.get(i,False) for i in ids) if values is not None else None
+        judged = sum(i in values for i in ids) if values is not None else None
+        rows.append(dict(detail,vessels=len(ids),edge_excluded=len(cut),covered=covered,coverage_measured=judged))
+    return rows
+
+
+def vessel_hand_counts(params):
+    rows = []
+    for item,detail,ids,cut in square_vessels(params):
+        sandhill = len(ids)
+        hand = len(item['marks'])
+        difference = sandhill-hand
+        rows.append(dict(detail,marks=item['marks'],sandhill=sandhill,by_hand=hand,edge_excluded=len(cut),
+                         difference=difference,difference_fraction=difference/hand if hand else None,
+                         within_15_percent=100*abs(difference) <= 15*hand,excluded_vessel_ids=sorted(cut)))
     return rows
 
 

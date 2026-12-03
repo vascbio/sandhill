@@ -449,12 +449,68 @@ pub(super) fn area_warnings(analysis: &GuidedAnalysis, markers: &[ImageAreaMarke
     json!(pairs)
 }
 
+/// Build the proposed correction in the source plane order of this control.
+fn preview_model(
+    analysis: &GuidedAnalysis,
+    field: &ImageField,
+    source: u32,
+    receiver: u32,
+) -> Result<Value> {
+    let calibration = &analysis.steps[STEP].facts["calibration"];
+    let pairs = &calibration["model"]["pairs"];
+    ensure!(
+        field.role == ImageRole::SingleStained
+            && field.exclusion.is_none()
+            && !field.display_only
+            && calibration["settings"]["single_stains"][&field.id] == source
+            && pairs
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|pair| pair["channels"] == json!([source, receiver])
+                    && pair["fields"]
+                        .as_array()
+                        .is_some_and(|ids| ids.iter().any(|id| id == &field.id))),
+        "Choose a pair measured in this single-stained control."
+    );
+    if calibration["settings"]["unmix"] == true {
+        return Ok(Value::Null);
+    }
+    let state = imaging(analysis);
+    let rows = areas::channel_indices(state, field)?;
+    let planes = state
+        .channel_map
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.use_as == ImageChannelUse::Marker)
+        .map(|(i, _)| {
+            rows.get(&(i as u32))
+                .copied()
+                .context("Match every marker in the control.")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut remapped = Vec::new();
+    for mut pair in flagged_pairs(pairs) {
+        let channels: [u32; 2] = serde_json::from_value(pair["channels"].clone())?;
+        let Some(a) = rows.get(&channels[0]) else {
+            continue;
+        };
+        let Some(b) = rows.get(&channels[1]) else {
+            continue;
+        };
+        pair["channels"] = json!([a, b]);
+        remapped.push(pair);
+    }
+    Ok(json!({"markers":planes,"pairs":remapped}))
+}
+
 pub(crate) fn tile(
     record: &Path,
     project: &Path,
     expected: u64,
     field_id: &str,
     request: super::TileRequest,
+    preview_source: Option<u32>,
 ) -> Result<(std::path::PathBuf, u32, u32)> {
     let analysis = read(project)?;
     revision(&analysis, expected)?;
@@ -466,13 +522,17 @@ pub(crate) fn tile(
     );
     let source = channel_for_tile(state, field, request.channel)?;
     let correction = for_field(&analysis, field)?;
+    let proposed = preview_source
+        .map(|c| preview_model(&analysis, field, c, request.channel))
+        .transpose()?
+        .unwrap_or(Value::Null);
     let mut data = areas::field_data(project, &analysis, field)?;
     data["correction"] = correction;
     let (x, y, width, height, scale) =
         super::view::tile_geometry(field, request.level, request.x, request.y)?;
     let folder = super::view::display_folder(project)?;
     super::temp_files(&folder)?;
-    let key = super::view::key(&(field_id, &data, request))?;
+    let key = super::view::key(&(field_id, &data, request, &proposed))?;
     let tile = folder.join(format!("corrected-{key}.bin"));
     let size = 8 * u64::from(width) * u64::from(height);
     if !tile
@@ -484,7 +544,7 @@ pub(crate) fn tile(
             record,
             project,
             &json!({
-                "task":"calibration_tile","field":data,"source":source,"layer":request.layer,
+                "task":"calibration_tile","field":data,"source":source,"layer":request.layer,"proposed":proposed,
                 "x":x,"y":y,"scale":scale,"width":width,"height":height,"output":temporary.path(),
             }),
         )?;
