@@ -186,6 +186,11 @@ pub enum Call {
         /// Unicode scalar offset (Jupyter), not UTF-8 bytes or LSP UTF-16.
         cursor_pos: usize,
     },
+    /// Checks a Console draft without executing it. Returns [`IsCompleteReply`].
+    IsComplete {
+        session: String,
+        code: String,
+    },
     /// Attaches this connection to the project's shared language server.
     LspStart {
         project: String,

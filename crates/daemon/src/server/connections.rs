@@ -120,7 +120,9 @@ impl Daemon {
         );
         // Discovery does not start or stop a managed resource. In particular,
         // a blocked kernel scan must not hold up StopResources or StopDaemon.
-        let discovery = matches!(
+        // Console draft checks also avoid this gate so Enter stays bounded
+        // even while another client stops or cleans up resources.
+        let without_lifecycle_gate = matches!(
             request.call,
             Call::QuickReadiness
                 | Call::ListKernelspecs
@@ -128,10 +130,11 @@ impl Daemon {
                 | Call::ListRWithoutIrkernel { .. }
                 | Call::ListRLibraries { .. }
                 | Call::ListAgents
+                | Call::IsComplete { .. }
         );
         let (_read, _write) = if exclusive {
             (None, Some(self.lifecycle_gate.write().await))
-        } else if discovery {
+        } else if without_lifecycle_gate {
             (None, None)
         } else {
             (Some(self.lifecycle_gate.read().await), None)
