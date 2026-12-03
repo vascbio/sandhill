@@ -168,6 +168,20 @@ impl SavedSquare {
     }
 }
 
+/// A square's automatic counts (`read_image_vessel_square_counts`), for
+/// the image view's line once the square is counted by hand.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SquareCount {
+    /// The placement record, as saved.
+    pub square: SavedSquare,
+    pub vessels: u64,
+    pub edge_excluded: u64,
+    /// None when coverage wasn't asked for the marker.
+    pub covered: Option<u64>,
+    pub coverage_measured: Option<u64>,
+}
+
 /// Five squares counted by hand against Sandhill's vessels.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]

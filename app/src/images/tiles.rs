@@ -61,6 +61,33 @@ pub fn source_key(source: &ImageSource) -> String {
     serde_json::to_string(source).unwrap_or_default()
 }
 
+/// Tiles that aren't a source's own: the bleed card's control with its
+/// bleed-through taken out (`read_image_bleed_preview_tile`), the tile
+/// key's channel being the channel it reaches. Keyed by its JSON, as a
+/// source is.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BleedPreview {
+    pub project: String,
+    pub revision: u64,
+    pub field: String,
+    pub source_channel: u32,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Keyed {
+    bleed_preview: BleedPreview,
+}
+
+impl BleedPreview {
+    /// Its tiles' key, in place of a source's.
+    pub fn key(&self) -> String {
+        serde_json::to_string(&Keyed {
+            bleed_preview: self.clone(),
+        })
+        .unwrap_or_default()
+    }
+}
+
 /// One tile of one channel.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TileKey {
@@ -352,20 +379,36 @@ impl Default for Tiles {
     }
 }
 
-/// Asks the daemon for one tile, then reads its values through the page
-/// server.
-async fn fetch(daemon: &crate::daemon::Daemon, key: &TileKey) -> Result<Tile> {
-    let source: ImageSource = serde_json::from_str(&key.source)?;
-    let tile: ImageTile = daemon
-        .call(Call::ReadImageTile {
+/// The daemon's call for a tile: a source's own, or a bleed preview's.
+fn tile_call(key: &TileKey) -> Result<Call> {
+    let (level, x, y) = (key.at.level, key.at.tx, key.at.ty);
+    if let Ok(source) = serde_json::from_str::<ImageSource>(&key.source) {
+        return Ok(Call::ReadImageTile {
             source,
             layer: layer_of(key.layer),
             channel: key.channel,
-            level: key.at.level,
-            x: key.at.tx,
-            y: key.at.ty,
-        })
-        .await?;
+            level,
+            x,
+            y,
+        });
+    }
+    let Keyed { bleed_preview: p } = serde_json::from_str(&key.source)?;
+    Ok(Call::ReadImageBleedPreviewTile {
+        project: p.project,
+        revision: p.revision,
+        field: p.field,
+        source_channel: p.source_channel,
+        receiving_channel: key.channel,
+        level,
+        x,
+        y,
+    })
+}
+
+/// Asks the daemon for one tile, then reads its values through the page
+/// server.
+async fn fetch(daemon: &crate::daemon::Daemon, key: &TileKey) -> Result<Tile> {
+    let tile: ImageTile = daemon.call(tile_call(key)?).await?;
     ensure!(
         tile.encoding == "f64le",
         "the daemon sent a tile as {}, not f64le",
@@ -391,6 +434,56 @@ mod tests {
             bytes.extend_from_slice(&v.to_le_bytes());
         }
         assert_eq!(decode(&bytes), vec![0.0, 4095.0, 1.5, -2.0]);
+    }
+
+    #[test]
+    fn a_bleed_preview_asks_for_its_corrected_tile() {
+        let preview = BleedPreview {
+            project: "/p".into(),
+            revision: 7,
+            field: "f1".into(),
+            source_channel: 1,
+        };
+        let key = TileKey {
+            source: preview.key().into(),
+            version: 0,
+            layer: layer_key(ImageLayer::Finding),
+            channel: 2,
+            at: TileAt {
+                level: 1,
+                tx: 3,
+                ty: 4,
+                x: 0,
+                y: 0,
+                w: 0,
+                h: 0,
+            },
+        };
+        let call = serde_json::to_value(tile_call(&key).unwrap()).unwrap();
+        assert_eq!(call["method"], "read_image_bleed_preview_tile");
+        let p = &call["params"];
+        assert_eq!(
+            [
+                &p["source_channel"],
+                &p["receiving_channel"],
+                &p["revision"],
+                &p["level"],
+                &p["x"],
+                &p["y"]
+            ],
+            [1, 2, 7, 1, 3, 4].map(serde_json::Value::from).each_ref()
+        );
+        // A source's own tile still asks for itself.
+        let own = TileKey {
+            source: source_key(&ImageSource::Analysis {
+                project: "/p".into(),
+                field: "f1".into(),
+            })
+            .into(),
+            ..key
+        };
+        let call = serde_json::to_value(tile_call(&own).unwrap()).unwrap();
+        assert_eq!(call["method"], "read_image_tile");
     }
 
     #[test]

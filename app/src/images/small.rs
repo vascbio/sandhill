@@ -3,14 +3,17 @@
 //! analysis's ranges, a scale bar, on black; with `crop`, a close-up of
 //! those full-resolution pixels.
 
+use std::rc::Rc;
+
 use nsh_core::prelude::*;
 use sandhill_proto::{ImageLayer, ImageRange, ImageSource};
 
+use super::Opened;
 use super::areas::{self as area_layers, AreaDraw};
 use super::geometry;
 use super::outlines::{self, OutlineSpec};
 use super::paint::{self, black};
-use super::tiles::{Priority, TileKey};
+use super::tiles::{BleedPreview, Priority, TileKey};
 use crate::look;
 use crate::workbench::Workbench;
 
@@ -55,7 +58,7 @@ pub fn small_view_outlined(
     crop: Option<[u32; 4]>,
     outlined: Option<OutlineSpec>,
 ) -> View {
-    small_view_with(wb, source, width, crop, outlined, None, true, None)
+    small_view_with(wb, source, width, crop, outlined, None, true, None, None)
 }
 
 /// A small view with a marker's area edge over it (phase 3: Positive
@@ -67,7 +70,7 @@ pub fn small_view_areas(
     crop: Option<[u32; 4]>,
     areas: Option<AreaDraw>,
 ) -> View {
-    small_view_with(wb, source, width, crop, None, None, true, areas)
+    small_view_with(wb, source, width, crop, None, None, true, areas, None)
 }
 
 /// A check sheet patch: outlined, its scale bar alone (the sheet's line
@@ -79,7 +82,7 @@ pub fn patch_view(
     crop: Option<[u32; 4]>,
     outlined: Option<OutlineSpec>,
 ) -> View {
-    small_view_with(wb, source, width, crop, outlined, None, false, None)
+    small_view_with(wb, source, width, crop, outlined, None, false, None, None)
 }
 
 /// One channel alone in grey, at its own range (the bleed-through card's
@@ -96,7 +99,48 @@ pub fn channel_view(
         ranges: Vec::new(),
         scale_bar: true,
     };
-    small_view_with(wb, source, width, crop, None, Some(paper), true, None)
+    small_view_with(wb, source, width, crop, None, Some(paper), true, None, None)
+}
+
+/// The bleed card's Corrected picture: the control's `channel` with the
+/// bleed-through from `preview`'s source channel taken out, in grey at the
+/// same range as [`channel_view`]'s.
+pub fn corrected_view(
+    wb: &Workbench,
+    source: ImageSource,
+    width: f32,
+    channel: u32,
+    preview: &BleedPreview,
+) -> View {
+    let paper = Paper {
+        grey: Some(channel),
+        ranges: Vec::new(),
+        scale_bar: true,
+    };
+    let key: Rc<str> = preview.key().into();
+    small_view_with(
+        wb,
+        source,
+        width,
+        None,
+        None,
+        Some(paper),
+        true,
+        None,
+        Some(key),
+    )
+}
+
+/// The field as opened, its tiles asked for under `key` instead of its own
+/// (a bleed preview's).
+fn retargeted(opened: Rc<Opened>, key: Option<&Rc<str>>) -> Rc<Opened> {
+    match key {
+        Some(key) => Rc::new(Opened {
+            key: key.clone(),
+            ..(*opened).clone()
+        }),
+        None => opened,
+    }
 }
 
 /// A whole field drawn as a picture for the paper (see [`Paper`]).
@@ -107,7 +151,17 @@ pub fn paper_view(
     paper: Paper,
     areas: Option<AreaDraw>,
 ) -> View {
-    small_view_with(wb, source, width, None, None, Some(paper), true, areas)
+    small_view_with(
+        wb,
+        source,
+        width,
+        None,
+        None,
+        Some(paper),
+        true,
+        areas,
+        None,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -120,6 +174,7 @@ fn small_view_with(
     paper: Option<Paper>,
     label: bool,
     areas: Option<AreaDraw>,
+    key: Option<Rc<str>>,
 ) -> View {
     let grey = paper.as_ref().and_then(|p| p.grey);
     let images = wb.images.clone();
@@ -136,6 +191,7 @@ fn small_view_with(
     };
     let (want_images, want_source, want_wb) = (images.clone(), source.clone(), wb.clone());
     let want_project = project.clone();
+    let want_key = key.clone();
     effect(move || {
         want_images.ensure_open(&want_wb, &want_source);
         if let Some(project) = &want_project {
@@ -144,6 +200,7 @@ fn small_view_with(
         let Some(opened) = want_images.opened_for(&want_source) else {
             return;
         };
+        let opened = retargeted(opened, want_key.as_ref());
         let record = match &want_project {
             Some(project) => match want_images.record_for(project) {
                 Some(record) => Some(record),
@@ -193,7 +250,7 @@ fn small_view_with(
         }
     });
     let draw = dynamic(move || {
-        let opened = images.opened_for(&source)?;
+        let opened = retargeted(images.opened_for(&source)?, key.as_ref());
         let record = match &project {
             Some(project) => Some(images.record_for(project)?),
             None => None,

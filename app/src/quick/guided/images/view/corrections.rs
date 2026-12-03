@@ -769,6 +769,9 @@ pub(super) fn ask_row(question: String, detail: &str, buttons: Vec<View>) -> Vie
 
 /// Bleed-through from the single-stained controls (question 536): each
 /// control's stained marker, what its other channels show, and Correct.
+/// The bleed card's two pictures' width.
+const PICTURE: f32 = 160.0;
+
 fn bleed_card(page: &Page, a: &Actions) -> View {
     let p = gp();
     let cal = calibration(page);
@@ -888,23 +891,37 @@ fn bleed_card(page: &Page, a: &Actions) -> View {
         let into = sc.markers.get(1).cloned().unwrap_or_default();
         let mut pictures = row().items_start().gap(px(look::GAP_12));
         pictures = pictures.child(bleed_scatter_view(sc));
-        if let (Some(field), Some(channel)) = (sc.field.clone(), sc.channels.get(1)) {
-            pictures = pictures.child(
+        if let (Some(field), Some(from), Some(channel)) =
+            (sc.field.clone(), sc.channels.first(), sc.channels.get(1))
+        {
+            let labelled = |picture: View, label: String| {
                 column()
                     .gap(px(look::GAP_2))
                     .flex_none()
-                    .child(a.cells.channel_picture(field.clone(), 160.0, *channel))
-                    .child(
-                        line(
-                            format!(
-                                "{} · {into}’s channel",
-                                words::field_place(page.imaging, &field)
-                            ),
-                            p.muted,
-                        )
-                        .max_w(px(160.0)),
+                    .child(picture)
+                    .child(line(label, p.muted).max_w(px(PICTURE)))
+            };
+            pictures = pictures
+                .child(labelled(
+                    a.cells.channel_picture(field.clone(), PICTURE, *channel),
+                    format!(
+                        "{} · {into}’s channel",
+                        words::field_place(page.imaging, &field)
                     ),
-            );
+                ))
+                .child(
+                    labelled(
+                        a.cells.corrected_picture(
+                            field.clone(),
+                            PICTURE,
+                            *from,
+                            *channel,
+                            page.imaging.revision,
+                        ),
+                        "Corrected".into(),
+                    )
+                    .test_id("quality-bleed-corrected"),
+                );
         }
         v = v.child(pictures).child(muted(format!(
             "Each pixel of the control’s tissue, its {from} channel against its {into} channel. The dashed line’s slope is the share of {from}’s light that reaches {into}’s channel."

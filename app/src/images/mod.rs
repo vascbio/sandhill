@@ -79,7 +79,7 @@ pub enum State {
 
 /// A field as the daemon opened it (`ImageOpen::Ready`): the field, its
 /// channels in the view's order with their colours, and the ranges.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Opened {
     pub source: ImageSource,
     /// The source as a tile key.
@@ -477,6 +477,8 @@ pub struct Images {
     /// A row of Positive areas' squares table: the counting square the
     /// view zooms to once its field is open.
     pub square_next: Signal<Option<SquareAsk>>,
+    /// Each square's automatic counts, for the Areas and vessels section.
+    pub square_counts: area_view::SquareCounts,
 }
 
 /// A counting square to show, from a row of Positive areas' squares
@@ -510,6 +512,7 @@ impl Images {
             region_next: Rc::new(Cell::new(false)),
             squares_next: Rc::new(Cell::new(None)),
             square_next: signal_with(None, SignalEquals::Never),
+            square_counts: area_view::SquareCounts::new(),
             last_field: Rc::default(),
         }
     }

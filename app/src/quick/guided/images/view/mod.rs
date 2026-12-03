@@ -352,6 +352,38 @@ impl Do {
         )
     }
 
+    /// The bleed card's Corrected picture: `field`'s `channel` with
+    /// `from`'s bleed-through taken out, in grey (a black square in
+    /// drawings without a window).
+    pub fn corrected_picture(
+        &self,
+        field: String,
+        width: f32,
+        from: u32,
+        channel: u32,
+        revision: u64,
+    ) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        let preview = crate::images::tiles::BleedPreview {
+            project: project.clone(),
+            revision,
+            field: field.clone(),
+            source_channel: from,
+        };
+        crate::images::small::corrected_view(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            channel,
+            &preview,
+        )
+    }
+
     /// `field`'s `channel` alone, in grey, cropped to `crop` (x, y, width,
     /// height): Count by Hand's square.
     pub fn channel_crop(&self, field: String, width: f32, crop: [u32; 4], channel: u32) -> View {

@@ -5,19 +5,21 @@
 //! section on the right with a tick per layer, the legend and this
 //! field's counts; and a click on a vessel picks it.
 
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
-use sandhill_proto::{ImageAreaLayer, ImageSource};
+use sandhill_proto::{Call, ImageAreaLayer, ImageSource};
 
 use super::areas::{AreaDraw, AreaLayer, AreaSource, rgb};
 use super::geometry;
 use super::view as iv;
 use super::{Doc, Opened};
 use crate::look::{self, palette};
-use crate::quick::guided::images::area_facts::{self, AreaSum, AreaTables, Vessel};
+use crate::quick::guided::images::area_facts::{self, AreaSum, AreaTables, SquareCount, Vessel};
 use crate::quick::guided::images::view::toggle;
+use crate::quick::guided::images::words;
 use crate::workbench::Workbench;
 
 /// A document's areas: shown or not, the layers hidden, the vessel picked.
@@ -74,6 +76,78 @@ pub struct Known {
     /// Before measuring: the tissue pass's line for this field, shown in
     /// place of the counts.
     pub preview: Option<String>,
+    /// The counting squares on this field.
+    pub squares: Vec<SquareHere>,
+    /// Counting vessels by hand now: Sandhill's vessels and counts stay
+    /// hidden.
+    pub counting: bool,
+}
+
+/// A counting square on the shown field.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SquareHere {
+    pub channel: u32,
+    pub id: String,
+    /// "Square 2", or "CD31 square 2" with several vessel markers.
+    pub label: String,
+    /// Its marker's five squares are counted by hand and confirmed.
+    pub counted: bool,
+}
+
+/// Each square's automatic counts (`read_image_vessel_square_counts`), by
+/// project, revision and vessel marker: asked for once.
+#[derive(Clone)]
+pub struct SquareCounts {
+    kept: Rc<RefCell<HashMap<(String, u64, u32), Option<Result<Rc<Vec<SquareCount>>, String>>>>>,
+    arrived: Signal<u64>,
+}
+
+impl Default for SquareCounts {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SquareCounts {
+    pub fn new() -> Self {
+        SquareCounts {
+            kept: Rc::default(),
+            arrived: signal(0),
+        }
+    }
+
+    /// `channel`'s squares' counts (tracked); none while the daemon is
+    /// asked.
+    pub fn read(
+        &self,
+        wb: &Workbench,
+        project: &str,
+        revision: u64,
+        channel: u32,
+    ) -> Option<Result<Rc<Vec<SquareCount>>, String>> {
+        let _ = self.arrived.get();
+        let key = (project.to_string(), revision, channel);
+        if let Some(kept) = self.kept.borrow().get(&key) {
+            return kept.clone();
+        }
+        let daemon = wb.daemon()?;
+        self.kept.borrow_mut().insert(key.clone(), None);
+        let me = self.clone();
+        wb.task(async move {
+            let read = daemon
+                .call::<Vec<SquareCount>>(Call::ReadImageVesselSquareCounts {
+                    project: key.0.clone(),
+                    revision: key.1,
+                    channel: key.2,
+                })
+                .await
+                .map(Rc::new)
+                .map_err(|err| format!("{err:#}"));
+            me.kept.borrow_mut().insert(key, Some(read));
+            me.arrived.update(|n| *n += 1);
+        });
+        None
+    }
 }
 
 /// The shown field's areas, once Positive areas has measured.
@@ -232,6 +306,25 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
             });
         }
     }
+    let mut squares = Vec::new();
+    for (c, _) in &vessels {
+        let counted = facts.hand_counts(*c).is_some();
+        for (i, sq) in facts.squares(*c).iter().enumerate() {
+            if sq.field != field {
+                continue;
+            }
+            squares.push(SquareHere {
+                channel: *c,
+                id: sq.id.clone(),
+                label: if several {
+                    format!("{} square {}", name(*c), i + 1)
+                } else {
+                    format!("Square {}", i + 1)
+                },
+                counted,
+            });
+        }
+    }
     // Counting vessels by hand: Sandhill's vessels stay hidden until all
     // five squares are in.
     if counting {
@@ -256,6 +349,8 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
         vessels,
         field_vessels,
         preview: None,
+        squares,
+        counting,
     })
 }
 
@@ -308,6 +403,8 @@ fn tissue_known(
             "{:.3} mm² of tissue{share}, found before any line.",
             found.tissue_um2 / 1e6
         )),
+        squares: Vec::new(),
+        counting: false,
     })
 }
 
@@ -478,6 +575,61 @@ fn picked_line(k: &Known, vessel: u32) -> Option<String> {
 }
 
 /// A legend line: a chip in the layer's colour, as on the picture.
+/// The counting squares' lines on this field: the square zoomed to, else
+/// each one here, as "Square 2 · 49 vessels · 11 covered". Sandhill's
+/// counts stay hidden until the marker's hand count is confirmed, so
+/// counting by hand stays blind.
+pub fn square_lines(
+    k: &Known,
+    zoomed: Option<&str>,
+    counts: impl Fn(u32) -> Option<Result<Rc<Vec<SquareCount>>, String>>,
+) -> Vec<String> {
+    let here: Vec<&SquareHere> = match zoomed.and_then(|id| k.squares.iter().find(|s| s.id == id)) {
+        Some(one) => vec![one],
+        None => k.squares.iter().collect(),
+    };
+    let mut lines = Vec::new();
+    let mut hidden: Vec<&SquareHere> = Vec::new();
+    for sq in here {
+        if k.counting || !sq.counted {
+            hidden.push(sq);
+            continue;
+        }
+        lines.push(match counts(sq.channel) {
+            Some(Ok(rows)) => match rows.iter().find(|r| r.square.id == sq.id) {
+                Some(r) => square_line(&sq.label, r),
+                None => format!("{}: no count yet.", sq.label),
+            },
+            Some(Err(why)) => format!("{}: the count couldn’t be read. {why}", sq.label),
+            None => format!("{} · counting…", sq.label),
+        });
+    }
+    match hidden.as_slice() {
+        [] => {}
+        [one] => lines.push(format!(
+            "{}: Sandhill’s count shows once the squares are counted by hand.",
+            one.label
+        )),
+        many => lines.push(format!(
+            "{} here: Sandhill’s counts show once they are counted by hand.",
+            words::n(many.len(), "square", "squares")
+        )),
+    }
+    lines
+}
+
+/// "Square 2 · 49 vessels · 11 covered" (no coverage without its marker).
+pub fn square_line(label: &str, r: &SquareCount) -> String {
+    let mut s = format!(
+        "{label} · {}",
+        words::n(r.vessels as usize, "vessel", "vessels")
+    );
+    if let Some(c) = r.covered {
+        s.push_str(&format!(" · {} covered", crate::quick::guided::count(c)));
+    }
+    s
+}
+
 fn legend_item(colour: [u8; 3], fill: bool, label: &str) -> View {
     let [r, g, b] = colour;
     let c = rgb_colour(r, g, b);
@@ -593,6 +745,12 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
             crate::quick::guided::images::words::n(left as usize, "vessel", "vessels")
         )));
     }
+    let zoomed = doc.regions.square_shown.get();
+    for line in square_lines(&k, zoomed.as_deref(), |c| {
+        wb.images.square_counts.read(wb, &k.project, k.revision, c)
+    }) {
+        s = s.child(iv::note(line).test_id("image-square-count"));
+    }
     if let Some(v) = ui.picked.get()
         && let Some(line) = picked_line(&k, v)
     {
@@ -631,6 +789,74 @@ mod tests {
     }
 
     #[test]
+    fn a_square_shows_its_count_only_once_counted_by_hand() {
+        let here = |id: &str, label: &str, counted: bool| SquareHere {
+            channel: 1,
+            id: id.into(),
+            label: label.into(),
+            counted,
+        };
+        let mut k = Known {
+            project: "/p".into(),
+            field: "f".into(),
+            revision: 3,
+            layers: Vec::new(),
+            markers: Vec::new(),
+            vessels: vec![(1, Some(2))],
+            sum: None,
+            field_vessels: Vec::new(),
+            left_out: Vec::new(),
+            preview: None,
+            squares: vec![here("a", "Square 1", false), here("b", "Square 2", false)],
+            counting: false,
+        };
+        let row = |id: &str, vessels: u64, covered: Option<u64>| SquareCount {
+            square: area_facts::SavedSquare {
+                id: id.into(),
+                ..Default::default()
+            },
+            vessels,
+            covered,
+            ..Default::default()
+        };
+        let rows = Rc::new(vec![row("a", 1, Some(0)), row("b", 49, Some(11))]);
+        let counts = |_| Some(Ok(rows.clone()));
+        // Not counted by hand yet: no number shows.
+        assert_eq!(
+            square_lines(&k, None, counts),
+            ["2 squares here: Sandhill’s counts show once they are counted by hand."]
+        );
+        assert_eq!(
+            square_lines(&k, Some("b"), counts),
+            ["Square 2: Sandhill’s count shows once the squares are counted by hand."]
+        );
+        // Confirmed: the zoomed square's line, or each one's.
+        for sq in &mut k.squares {
+            sq.counted = true;
+        }
+        assert_eq!(
+            square_lines(&k, Some("b"), counts),
+            ["Square 2 · 49 vessels · 11 covered"]
+        );
+        assert_eq!(
+            square_lines(&k, None, counts),
+            [
+                "Square 1 · 1 vessel · 0 covered",
+                "Square 2 · 49 vessels · 11 covered"
+            ]
+        );
+        // Counting again: hidden while it lasts.
+        k.counting = true;
+        assert_eq!(square_lines(&k, Some("a"), counts).len(), 1);
+        assert!(!square_lines(&k, Some("a"), counts)[0].contains("vessel"));
+        // Without coverage asked for, no covered count.
+        assert_eq!(
+            square_line("Square 3", &row("c", 7, None)),
+            "Square 3 · 7 vessels"
+        );
+    }
+
+    #[test]
     fn the_counts_leave_out_vessels_at_the_bottom_and_right_edges() {
         let mut sum = AreaSum {
             tissue_um2: 98_000.0,
@@ -656,6 +882,8 @@ mod tests {
             ],
             left_out: vec![(1, 1)],
             preview: None,
+            squares: Vec::new(),
+            counting: false,
         };
         assert_eq!(
             counts_line(&k),
