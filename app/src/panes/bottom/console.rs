@@ -630,7 +630,7 @@ impl Console {
             && let Some(request) = crate::panes::side::help::console_help(&value, &language)
         {
             self.write_draft(String::new());
-            wb.language.signature.hide();
+            self.close_popups(wb);
             wb.side.help.ask(wb, request);
             return;
         }
@@ -639,8 +639,9 @@ impl Console {
         self.walk.borrow_mut().take();
         self.write_draft(String::new());
         self.show_output(wb);
-        // The emptied input has no call left for a signature hint.
-        wb.language.signature.hide();
+        // The emptied input has no call left for a signature hint, nor a
+        // word for the completion list.
+        self.close_popups(wb);
         let error = self.error;
         let state = wb.bottom.clone();
         let epoch = state.epoch();
@@ -1505,20 +1506,19 @@ fn bind_input_keys(wb: &Workbench) {
     });
 }
 
-/// The Console's prompt marks for a kernel's language, each with the space
-/// after it: the first line's and the next lines' (Juanjose, 2026-12-03):
-/// Python's own `>>>` and `...`, else R's `>` and `+`.
+/// The Console's prompt marks for a kernel's language: the first line's and
+/// the next lines' (Juanjose, 2026-12-03): Python's own `>>>` and `...`,
+/// else R's `>` and `+`. [`mark`] adds the space after each.
 fn prompt_marks(language: Option<&str>) -> (&'static str, &'static str) {
     match language.map(str::to_ascii_lowercase).as_deref() {
-        Some("python") => (">>>\u{a0}", "...\u{a0}"),
-        _ => (">\u{a0}", "+\u{a0}"),
+        Some("python") => (">>>", "..."),
+        _ => (">", "+"),
     }
 }
 
-/// One prompt mark: the code font at the code size, a code line high, bold
-/// and green (Juanjose, 2026-12-03: “Use green bold ">"”). Its space is a
-/// no-break space, which keeps its width at the line's end.
-fn mark(words: &'static str) -> Text {
+/// The marks' letters: the code font at the code size, a code line high,
+/// bold and green (Juanjose, 2026-12-03: “Use green bold ">"”).
+fn mark_text(words: &'static str) -> Text {
     text(words)
         .font_family(look::mono_family)
         .text_size(move || px(look::code()))
@@ -1527,6 +1527,18 @@ fn mark(words: &'static str) -> Text {
         .text_color(look::palette().prompt)
         .number_of_lines(1)
         .flex_shrink_0()
+}
+
+/// One prompt mark and the space after it, as R's console has: the space is
+/// an unseen character of the code font, one character wide at any code
+/// font and size (the Mac's text drops a space at a text's end, a no-break
+/// one too).
+fn mark(words: &'static str) -> View {
+    view()
+        .flex_row()
+        .flex_shrink_0()
+        .child(mark_text(words))
+        .child(mark_text("0").invisible())
 }
 
 /// The marks before code `rows` lines long, one a line: `marks.0` first,
@@ -2157,11 +2169,11 @@ mod tests {
     #[test]
     fn the_prompt_is_rs_or_pythons_own() {
         // Juanjose, 2026-12-03: `>` and `+` in R, `>>>` and `...` in Python,
-        // each with a space that keeps its width at the line's end.
-        assert_eq!(prompt_marks(Some("R")), (">\u{a0}", "+\u{a0}"));
-        assert_eq!(prompt_marks(Some("python")), (">>>\u{a0}", "...\u{a0}"));
-        assert_eq!(prompt_marks(Some("Python")), (">>>\u{a0}", "...\u{a0}"));
-        assert_eq!(prompt_marks(None), (">\u{a0}", "+\u{a0}"));
+        // `mark` adds the space after each.
+        assert_eq!(prompt_marks(Some("R")), (">", "+"));
+        assert_eq!(prompt_marks(Some("python")), (">>>", "..."));
+        assert_eq!(prompt_marks(Some("Python")), (">>>", "..."));
+        assert_eq!(prompt_marks(None), (">", "+"));
         // The marks of one language are as wide as each other.
         for (first, next) in [prompt_marks(Some("r")), prompt_marks(Some("python"))] {
             assert_eq!(first.chars().count(), next.chars().count());

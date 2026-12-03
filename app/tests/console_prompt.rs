@@ -158,6 +158,20 @@ fn the_console_prompt_continues_unfinished_r() {
             .matches("id:console-input-box >> id:console-prompt-mark")
             .unwrap()
     );
+    // `> `: the mark and one character's space before the code.
+    let width = |selector: &str| {
+        app.screen()
+            .layout(selector)
+            .unwrap()
+            .unwrap()
+            .bounds
+            .size
+            .width
+            .0
+    };
+    let mark = width("id:console-input-box >> id:console-prompt-mark");
+    let letter = width("id:console-input-box >> id:console-prompt-mark >> text:>");
+    assert!((mark - 2.0 * letter).abs() < 1.0, "{mark} {letter}");
 
     // Unfinished code gets a `+` line at Enter, as R's console does, and
     // nothing runs; once finished, Enter runs all of it.

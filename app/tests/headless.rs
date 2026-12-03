@@ -534,7 +534,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .unwrap();
     let mark = app
         .screen()
-        .span_style("id:console-input-box >> id:console-prompt-mark")
+        .span_style("id:console-input-box >> id:console-prompt-mark >> text:/^>/")
         .unwrap();
     assert_eq!(mark.font_weight, 700, "{mark:?}");
     assert_eq!(mark.font_size, px(24.0), "{mark:?}");

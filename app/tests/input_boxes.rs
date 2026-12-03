@@ -375,7 +375,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     );
     let style = app
         .screen()
-        .span_style("id:console-input-box >> id:console-prompt-mark")
+        .span_style("id:console-input-box >> id:console-prompt-mark >> text:/^>/")
         .unwrap();
     assert_eq!(style.font_weight, 700, "{style:?}");
     assert_eq!(style.font_size, px(18.0), "{style:?}");
