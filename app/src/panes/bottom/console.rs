@@ -209,6 +209,8 @@ pub struct Console {
     editor: ComponentRef<Editor>,
     password: ElementRef,
     scroll: ElementRef,
+    /// The prompt line's row, measured to place the signature hint.
+    prompt_row: ElementRef,
     focused: Signal<bool>,
     /// Counts the input's focus gains, just after the editor has bound its
     /// own keys for one, so the Console's keys are bound after them.
@@ -231,6 +233,7 @@ impl Console {
             editor: component_ref(),
             password: element_ref(),
             scroll: element_ref(),
+            prompt_row: element_ref(),
             focused: signal(false),
             focuses: signal(0),
             walk: Rc::default(),
@@ -596,6 +599,37 @@ impl Console {
     fn scroll_to_end(&self) {
         let scroll = self.scroll;
         request_animation_frame(move |_| scroll.scroll_to_end(false));
+    }
+
+    /// The signature hint of the prompt stands over the caret's line,
+    /// measured afresh: the editor's own idea of where it is in the window
+    /// lags when the transcript around it scrolls, as it does to show a
+    /// line Return added (2026-12-03).
+    fn place_hint(&self, wb: &Workbench) {
+        let hint = wb.language.signature.clone();
+        if !hint.is_consoles() {
+            return;
+        }
+        let Some(api) = self.editor.api::<EditorApi>() else {
+            return;
+        };
+        let (Some(caret), Some(line)) = (
+            api.caret_bounds().map(|b| b.page_bounds),
+            api.selections().first().map(|s| s.head.line),
+        ) else {
+            return;
+        };
+        let row = self.prompt_row;
+        in_window(wb.bottom.owner, async move {
+            let Some(at) = row.measure().await else {
+                return;
+            };
+            let top = at.page.y + px(line as f32 * look::code_line());
+            hint.move_to(Bounds::new(
+                point(caret.origin.x, top),
+                size(caret.size.width, px(look::code_line())),
+            ));
+        });
     }
 
     /// Code run from the minimized Console's prompt line opens the pane, so
@@ -1340,6 +1374,11 @@ pub(super) fn pane(wb: &Workbench) -> View {
                 .test_id("console-transcript")
                 .style_when(move || empty.get() && !minimized.get(), |s| s.hidden())
                 .element_ref(&scroll_ref)
+                // The prompt's signature hint moves with its line.
+                .on_scroll({
+                    let wb = wb.clone();
+                    move |_: &ScrollEvent| wb.bottom.console.place_hint(&wb)
+                })
                 .child(
                     view()
                         .min_h(relative(1.0))
@@ -1584,6 +1623,15 @@ fn prompt(wb: &Workbench) -> View {
     let focuses = c.focuses;
     let questions = wb.clone();
     let question = computed(move || ask.active().and_then(|session| session.question.get()));
+    let row = c.prompt_row;
+    // A signature hint shown for the prompt goes over its line as measured
+    // now (see `place_hint`).
+    let (hinted, placing) = (wb.clone(), c.clone());
+    effect(move || {
+        if hinted.language.signature.shown.with(Option::is_some) {
+            untracked(|| placing.place_hint(&hinted));
+        }
+    });
     let placeholder = wb.project;
     let layout = wb.layout;
     // Minimized, the pane is its tab bar and this one line (Juanjose,
@@ -1708,8 +1756,11 @@ fn prompt(wb: &Workbench) -> View {
                         if changed.draft() != value.as_str() {
                             changed.walk.borrow_mut().take();
                             changed.write_draft(value.to_string());
-                            // Typing brings the prompt back into view.
+                            // Typing brings the prompt back into view, and
+                            // its signature hint with it (after the scroll).
                             changed.scroll_to_end();
+                            let (placing, at) = (changed.clone(), typing.clone());
+                            request_animation_frame(move |_| placing.place_hint(&at));
                             // The documentation beside the list waits for
                             // a pause in typing, as in scripts.
                             typing.language.docs.typing();
@@ -1725,6 +1776,7 @@ fn prompt(wb: &Workbench) -> View {
                     .items_start()
                     .flex_1()
                     .min_w(px(0.0))
+                    .element_ref(&row)
                     .child(dynamic(move || {
                         let (marks, rows, busy) = marks.get();
                         marks_column(marks, rows, busy)
