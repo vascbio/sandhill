@@ -25,6 +25,11 @@ pub const POSITIVE_PURPOSE: &str = "one line per marker, set once";
 pub const AREAS_PURPOSE: &str = "tissue, positive areas and vessels";
 pub const COMPARE_PURPOSE: &str = "the samples compared, one value each";
 pub const REPORT_PURPOSE: &str = "figures, tables and methods in one document";
+/// A cell step skipped on purpose (a vessels-only analysis): why, and the
+/// Measure menu that brings the cell steps back.
+pub const SKIPPED_WHY: &str = "Skipped: only areas and vessels are measured. No marker’s Measure menu in Channels counts cells, so no cells are found, and Compare groups and the Report leave cells out.";
+pub const SKIPPED_HOW: &str = "To count cells, open Channels and choose Whole cell or Nucleus only under Positive cells in a marker’s Measure menu. Find the cells, Check the cells and Positive cells then come back.";
+pub const SKIPPED_FOOTER: &str = "Skipped: Channels counts no cells.";
 pub const CHANNELS_EXPLAINED: &str = "Name each channel as its marker and say what it is for. Measure says what each marker is counted as: Positive cells, Positive areas and the vessels use it. The colours start from each dye’s wavelength; they are for looking only and change no numbers.";
 
 /// Measure's note under the Channels table (questions 501, 502 and 532).

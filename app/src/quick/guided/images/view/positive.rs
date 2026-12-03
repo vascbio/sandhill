@@ -103,6 +103,9 @@ fn number(v: f64) -> String {
 }
 
 pub fn positive_body(page: &Page, a: &Actions) -> View {
+    if super::skipped_step(page, GuidedStepId::PositiveCells) {
+        return super::skipped_body(GuidedStepId::PositiveCells);
+    }
     let p = gp();
     let c = &page.g.cells;
     let mut body = column()
@@ -1040,6 +1043,9 @@ fn double_view(page: &Page, a: &Actions, saved: &PositiveFacts) -> View {
 }
 
 pub fn positive_footer(page: &Page, a: &Actions) -> View {
+    if super::skipped_step(page, GuidedStepId::PositiveCells) {
+        return super::skipped_footer(a);
+    }
     let c = &page.g.cells;
     let busy = page.sending() || page.g.running.is_some();
     if !crate::quick::guided::finished(page.status(GuidedStepId::CheckCells)) {

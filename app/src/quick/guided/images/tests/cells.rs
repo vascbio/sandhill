@@ -1224,3 +1224,58 @@ fn the_rail_says_cell_finding_is_being_added() {
     let page = Page { g: &making, ..page };
     assert_eq!(pages::images_rail(&page), "Making sandhill-imaging…");
 }
+
+#[test]
+fn a_vessels_only_analysis_shows_the_cell_steps_skipped() {
+    use super::super::{area_facts, skipped, words};
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    ready(&mut a);
+    // Measure counts no cells; CD31 is measured as areas and vessels. The
+    // cells were found before Measure changed: still skipped.
+    step(&mut a, GuidedStepId::Channels).facts = json!({
+        "positive_cells": [],
+        "area_markers": [{"channel": 1, "positive_area": true, "vessels": true}],
+    });
+    step(&mut a, GuidedStepId::FindCells).status = GuidedStatus::Done;
+    step(&mut a, GuidedStepId::FindCells).facts = json!({
+        "full": run(&[600, 620, 640, 610, 600, 590, 605, 600, 610]),
+    });
+    assert_eq!(
+        skipped(&a, GuidedStepId::FindCells),
+        Some("Skipped: vessels only")
+    );
+    assert!(!area_facts::qupath_export_defaults(&a).cells);
+    for id in [
+        GuidedStepId::FindCells,
+        GuidedStepId::CheckCells,
+        GuidedStepId::PositiveCells,
+    ] {
+        let texts = draw(i.clone(), a.clone(), id);
+        for want in [
+            id.label(),
+            words::SKIPPED_WHY,
+            words::SKIPPED_HOW,
+            words::SKIPPED_FOOTER,
+            "Open Channels",
+            "Continue",
+        ] {
+            assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+        }
+        for never in [
+            "Add and Find the Cells",
+            "Try on a Few Fields",
+            "Find Again…",
+        ] {
+            assert!(!texts.iter().any(|t| t == never), "{never}: {texts:?}");
+        }
+    }
+    // Measure counting cells again: Find the cells is its own page.
+    step(&mut a, GuidedStepId::Channels).facts = json!({
+        "positive_cells": [{"channel": 1, "compartment": "whole_cell"}],
+        "area_markers": [{"channel": 1, "positive_area": true, "vessels": true}],
+    });
+    assert_eq!(skipped(&a, GuidedStepId::FindCells), None);
+    let texts = draw(i, a, GuidedStepId::FindCells);
+    assert!(!texts.iter().any(|t| t == words::SKIPPED_WHY), "{texts:?}");
+}

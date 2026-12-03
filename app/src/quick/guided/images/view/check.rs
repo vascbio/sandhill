@@ -154,6 +154,9 @@ pub fn bleed_line(b: &Bleed) -> String {
 }
 
 pub fn check_body(page: &Page, a: &Actions) -> View {
+    if super::skipped_step(page, GuidedStepId::CheckCells) {
+        return super::skipped_body(GuidedStepId::CheckCells);
+    }
     let p = gp();
     let c = &page.g.cells;
     let find = facts::find(page.analysis);
@@ -961,6 +964,9 @@ fn hand_count(page: &Page, a: &Actions, check: &CheckFacts) -> View {
 }
 
 pub fn check_footer(page: &Page, a: &Actions) -> View {
+    if super::skipped_step(page, GuidedStepId::CheckCells) {
+        return super::skipped_footer(a);
+    }
     if let Some(ask) = find_again_bar(page, a) {
         return ask;
     }

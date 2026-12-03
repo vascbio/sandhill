@@ -106,6 +106,9 @@ fn failure<'a>(page: &'a Page) -> Option<(Failure, Option<&'a CellProgress>)> {
 }
 
 pub fn find_body(page: &Page, a: &Actions) -> View {
+    if super::skipped_step(page, GuidedStepId::FindCells) {
+        return super::skipped_body(GuidedStepId::FindCells);
+    }
     let p = gp();
     let c = &page.g.cells;
     let find = facts::find(page.analysis);
@@ -1280,6 +1283,9 @@ fn change_form(page: &Page, a: &Actions, d: &FindDraft) -> View {
 }
 
 pub fn find_footer(page: &Page, a: &Actions) -> View {
+    if super::skipped_step(page, GuidedStepId::FindCells) {
+        return super::skipped_footer(a);
+    }
     let c = &page.g.cells;
     if page.g.running(Work::Tools)
         && c.after_tools.is_some()

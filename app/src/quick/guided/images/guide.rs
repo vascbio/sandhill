@@ -147,11 +147,13 @@ pub fn rail_line(s: &Shown, step: &GuidedStep) -> Option<(GuidedStatus, String)>
 }
 
 /// A step skipped on purpose (a vessels-only analysis's cell steps): its
-/// number and name faint with "Skipped", never opened.
-pub fn skipped_row(ix: usize, id: GuidedStepId, summary: &'static str) -> View {
+/// number and name faint with "Skipped", never opened from the rail. When
+/// its page is the one shown (opened before Measure changed), it is raised
+/// like any shown step, and the page says the same.
+pub fn skipped_row(ix: usize, id: GuidedStepId, summary: &'static str, shown: bool) -> View {
     let p = gp();
     let faint = p.faint;
-    view()
+    let row = view()
         .flex_row()
         .items_start()
         .gap(px(look::GAP_8))
@@ -177,7 +179,12 @@ pub fn skipped_row(ix: usize, id: GuidedStepId, summary: &'static str) -> View {
                 .min_w(px(0.0))
                 .child(line(format!("{} {}", ix + 1, id.label()), p.muted).number_of_lines(1))
                 .child(line(summary, faint).number_of_lines(1)),
-        )
+        );
+    if shown {
+        look::selected(row.rounded(px(look::CONTROL_RADIUS)))
+    } else {
+        row
+    }
 }
 
 /// The open step's page.

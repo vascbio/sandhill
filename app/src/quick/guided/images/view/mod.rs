@@ -907,3 +907,38 @@ fn bar_with(kind: Option<Mark>, message: String, buttons: Vec<View>) -> View {
 pub fn plain_bar(message: String, buttons: Vec<View>) -> View {
     bar_with(None, message, buttons)
 }
+
+/// A cell step skipped on purpose (a vessels-only analysis), as the rail
+/// draws it: why, and where to change it. Nothing here finds or measures
+/// cells.
+fn skipped_step(page: &Page, id: GuidedStepId) -> bool {
+    super::skipped(page.analysis, id).is_some()
+}
+
+fn skipped_body(id: GuidedStepId) -> View {
+    crate::quick::guided::view::column()
+        .gap(px(look::GAP_8))
+        .test_id("cells-skipped")
+        .child(crate::quick::guided::reads::view::title(id.label()))
+        .child(crate::quick::guided::view::prose(super::words::SKIPPED_WHY))
+        .child(crate::quick::guided::view::prose(super::words::SKIPPED_HOW))
+}
+
+/// Open Channels for its Measure menu, or go on to Positive areas, the
+/// next step not skipped.
+fn skipped_footer(a: &Actions) -> View {
+    let (channels, next) = (a.open.clone(), a.open.clone());
+    plain_bar(
+        super::words::SKIPPED_FOOTER.into(),
+        vec![
+            small_button("Open Channels", Kind::Plain, true, move || {
+                channels(GuidedStepId::Channels)
+            })
+            .test_id("cells-skipped-channels"),
+            small_button("Continue", Kind::Primary, true, move || {
+                next(GuidedStepId::PositiveAreas)
+            })
+            .test_id("guided-continue"),
+        ],
+    )
+}

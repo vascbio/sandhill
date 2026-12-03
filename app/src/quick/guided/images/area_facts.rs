@@ -520,15 +520,16 @@ pub fn area_markers(a: &GuidedAnalysis) -> Option<Vec<ImageAreaMarker>> {
     of::<ChannelAreas>(step_of(a, GuidedStepId::Channels)).area_markers
 }
 
-/// Save for QuPath's starting ticks: cells only when cells were found,
-/// vessels whenever they were measured.
+/// Save for QuPath's starting ticks: cells only when cells were found (and
+/// their steps aren't skipped), vessels whenever they were measured.
 pub fn qupath_export_defaults(a: &GuidedAnalysis) -> sandhill_proto::ImageQuPathExport {
-    let cells = step_of(a, GuidedStepId::FindCells).is_some_and(|s| {
-        matches!(
-            s.status,
-            sandhill_proto::GuidedStatus::Done | sandhill_proto::GuidedStatus::Warning
-        )
-    });
+    let cells = super::skipped(a, GuidedStepId::FindCells).is_none()
+        && step_of(a, GuidedStepId::FindCells).is_some_and(|s| {
+            matches!(
+                s.status,
+                sandhill_proto::GuidedStatus::Done | sandhill_proto::GuidedStatus::Warning
+            )
+        });
     let vessels = area_markers(a)
         .unwrap_or_default()
         .iter()

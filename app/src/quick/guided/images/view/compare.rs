@@ -754,15 +754,17 @@ fn finished(analysis: &sandhill_proto::GuidedAnalysis, id: GuidedStepId) -> bool
         .is_some_and(|s| crate::quick::guided::finished(s.status))
 }
 
-/// Cells were found and measured, not vessels only.
+/// Cells were found and measured, not vessels only. Cells found before
+/// Measure stopped counting them don't count: their steps are skipped.
 fn cells_found(analysis: &sandhill_proto::GuidedAnalysis) -> bool {
-    [
-        GuidedStepId::FindCells,
-        GuidedStepId::CheckCells,
-        GuidedStepId::PositiveCells,
-    ]
-    .into_iter()
-    .any(|id| finished(analysis, id))
+    super::super::skipped(analysis, GuidedStepId::FindCells).is_none()
+        && [
+            GuidedStepId::FindCells,
+            GuidedStepId::CheckCells,
+            GuidedStepId::PositiveCells,
+        ]
+        .into_iter()
+        .any(|id| finished(analysis, id))
 }
 
 /// How each sample's value is pooled from its fields, for what was
