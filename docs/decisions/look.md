@@ -310,6 +310,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   tile and navy crane in light, a navy tile and white crane in dark, tinted
   and clear looks drawn by the system with the crane light; older macOS
   keeps the navy `icon.icns`.
+  The crane's shape is Juanjose's own V1.2 design (2026-12-03):
+  "设计的图标都不行，用这个图标" ("none of the designed icons work; use this icon"), then
+  "只换鹤的形状" ("only change the crane's shape"). A crane flying up and to
+  the right: two raised wings with feathered tips, the teal feather inside
+  the front wing, a long neck and pointed beak, the red crown with a stripe
+  and the eye under it, and two trailing legs. Only the shape changed; the
+  colours and tiles above stay. The 16 to 32 px drawing follows his small
+  mark (`docs/design/ui/brand/README.md`).
   Fonts (Juanjose, 2026-11-18): the interface always uses the system font, and
   is not a choice. Code uses SF Mono, the Mac's own code font, by default;
   Settings → General can pick any installed monospaced font instead, and set
