@@ -1,0 +1,63 @@
+  .how { margin: 2px 0 10px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .why { margin: 0; padding-left: 18px; } .why li { margin: 6px 0; }
+  .lt { display: none !important; }
+  [data-gx-theme=light] .dk { display: none !important; }
+  [data-gx-theme=light] .lt { display: inline-block !important; }
+  svg.tile, svg.mk, svg.mk-today { display: block; flex: none; }
+  .mk-today { --k: #F5F5F7; --t: #67B7A4; --r: #FC6A5D; }
+  [data-gx-theme=light] .mk-today { --k: #142844; }
+  img.px { image-rendering: pixelated; image-rendering: crisp-edges; display: block; flex: none; }
+  .pair { display: flex; gap: 6px; justify-content: center; margin: 4px 0 8px; }
+  .s16 { display: flex; align-items: center; gap: 12px; justify-content: center; font-size: 12px; color: var(--gx-muted); }
+  .s16 span { min-width: 0; }
+  .s16 img.px { border-radius: 4px; }
+
+  /* The large view: each level on both tiles, at a fixed size */
+  .hero { width: 1000px; display: grid; grid-template-columns: repeat(4, 232px); gap: 12px 24px; justify-items: center; }
+  .hero figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .hero figcaption { font-size: 12px; color: var(--gx-muted); text-align: center; }
+  .hero figcaption b { color: var(--gx-fg); font-weight: 600; }
+
+  /* Size by size: today's crane and the two levels in rows */
+  .cmp { width: 720px; display: grid; grid-template-columns: 96px 150px 128px 172px 92px; gap: 10px 14px; align-items: center; }
+  .cmp .dk-c { gap: 10px; }
+
+  /* The white on the white tile: the same level two ways */
+  .whites { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: center; margin: 4px 0 8px; }
+
+  /* The Dock table: three tiles at three sizes */
+  .dock { width: 640px; display: grid; grid-template-columns: 104px 176px 136px 1fr; gap: 10px 12px; align-items: center; }
+  .dk-h { font-size: 12px; color: var(--gx-muted); }
+  .dk-l b { display: block; font-size: 14px; color: var(--gx-fg); font-weight: 600; } .dk-l small { font-size: 12px; color: var(--gx-muted); }
+  .dk-c { display: flex; align-items: center; gap: 14px; }
+  .dk-c .real { display: inline-flex; flex: none; }
+
+  /* Sandhill's own surfaces, as look.rs gives them (dark first, light under the switch) */
+  .sx { --bg: #1e1e1e; --text: #fafafa; --mu: #a3a3a3; --line: #262626; --float: #1c1c1c;
+    --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5); --fedge: rgba(255,255,255,.09);
+    color: var(--text); font: 14px/19px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif; text-align: left; }
+  [data-gx-theme=light] .sx { --bg: #ffffff; --text: #0a0a0a; --mu: #737373; --line: #e5e5e5; --float: #ffffff;
+    --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14); --fedge: rgba(0,0,0,.08); }
+  .sx.small { width: max-content; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; border-radius: 10px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+  .sx.small figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .sx.small figcaption { font-size: 12px; color: var(--mu); }
+  .real-row, .pix-row { display: flex; gap: 18px; align-items: flex-end; }
+  .places { width: max-content; display: flex; gap: 16px; align-items: flex-end; }
+  .sx.side { --side: #2b2b2d; width: 260px; height: 200px; display: flex; flex-direction: column; justify-content: flex-end; border-radius: 10px 0 0 10px; background: var(--side); box-shadow: inset -1px 0 0 var(--line), 0 0 0 1px var(--line); }
+  [data-gx-theme=light] .sx.side { --side: #ececee; }
+  .sbrand { padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .sbrand .bt { display: flex; align-items: flex-end; gap: 5px; }
+  .sbrand .nm2 { font-weight: 600; }
+  .sbrand .ver, .sbrand .tag { color: var(--mu); } .sbrand .tag { font-size: 12px; line-height: 16px; }
+  .sx.start { width: 300px; padding: 28px; border-radius: 10px; background: var(--bg); box-shadow: 0 0 0 1px var(--line); }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .bt { display: flex; align-items: flex-end; gap: 5px; }
+  .brand .nm { font-size: 17px; line-height: 22px; font-weight: 600; }
+  .brand .ver { font-size: 13px; line-height: 18px; color: var(--mu); }
+  .brand .tag { font-size: 12px; line-height: 16px; color: var(--mu); }
+  .sx.quitwrap { width: 344px; padding: 14px 0; display: flex; justify-content: center; border-radius: 10px; background: color-mix(in srgb, var(--bg) 70%, #000 30%); box-shadow: 0 0 0 1px var(--line); }
+  .quit { width: 300px; padding: 20px; border-radius: 12px; background: var(--float); box-shadow: var(--fsh); display: flex; flex-direction: column; gap: 12px; }
+  .qrow { display: flex; align-items: center; gap: 8px; }
+  .qt { font-size: 17px; line-height: 22px; font-weight: 600; }
+  .qm { color: var(--mu); }
