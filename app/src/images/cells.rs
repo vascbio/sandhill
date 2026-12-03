@@ -189,7 +189,7 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
     let positive = facts::positive(&analysis);
     let (busy, counting, mine) = wb.guide.images.with(|g| {
         (
-            g.sending || g.running(Work::Find),
+            g.waiting() || g.running(Work::Find),
             g.cells.hand.is_some(),
             g.project.as_deref() == Some(project.as_str()),
         )

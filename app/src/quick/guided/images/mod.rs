@@ -229,6 +229,10 @@ pub struct ImagesGuide {
     /// A job that ended badly: its title and the end of its log.
     pub failed: Option<(Work, String)>,
     pub sending: bool,
+    /// Reads of the record asked after a save or a job, not landed yet.
+    /// Until they land, `imaging` holds the revision that save or job
+    /// replaced, which the daemon refuses ("The image analysis changed").
+    pub reading: u32,
     pub error: Option<String>,
     pub draft: Option<ImagesDraft>,
     pub channels: Option<Vec<ChannelRow>>,
@@ -265,6 +269,24 @@ impl ImagesGuide {
 
     pub fn running(&self, work: Work) -> bool {
         self.running.as_ref().is_some_and(|r| r.work == work)
+    }
+
+    /// A save or a job's start is on its way, or the record is being read
+    /// again after one: nothing that carries the revision is sent, and the
+    /// pages' buttons wait, until the revision held here is the latest.
+    pub fn waiting(&self) -> bool {
+        self.sending || self.reading > 0
+    }
+
+    /// The revision to send with a save or a run: none while `waiting`.
+    pub fn send_revision(&self) -> Option<u64> {
+        let imaging = self.imaging.as_ref()?;
+        (!self.waiting()).then_some(imaging.revision)
+    }
+
+    /// A read asked with `images_reload` landed, failed or was dropped.
+    pub fn read_landed(&mut self) {
+        self.reading = self.reading.saturating_sub(1);
     }
 
     pub fn ready_tools(&self) -> bool {

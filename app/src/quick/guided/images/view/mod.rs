@@ -76,9 +76,10 @@ impl Page<'_> {
         self.status(GuidedStepId::Images) == GuidedStatus::Done
     }
 
-    /// A save or a job's start is on its way.
+    /// A save or a job's start is on its way, or the record is read again
+    /// after one: the buttons that send wait (`ImagesGuide::waiting`).
     pub fn sending(&self) -> bool {
-        self.g.sending
+        self.g.waiting()
     }
 }
 

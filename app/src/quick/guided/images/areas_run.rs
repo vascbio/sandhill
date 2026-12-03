@@ -40,6 +40,15 @@ impl Workbench {
         })
     }
 
+    /// `areas_target` for a save or a run: none while the last one's
+    /// revision is still on its way (`ImagesGuide::waiting`).
+    pub(super) fn areas_send_target(&self) -> Option<(String, u64, bool)> {
+        let project = self.project_path()?;
+        self.guide
+            .images
+            .with_untracked(|g| Some((project, g.send_revision()?, g.allow_node)))
+    }
+
     /// A record read now: Measure's area ticks (kept while Channels' save
     /// is on its way), the lines set by eye, the corrections' controls and
     /// the saved tables.
@@ -154,13 +163,11 @@ impl Workbench {
         areas: Vec<ImageAreaMarker>,
         then: Option<GuidedStepId>,
     ) {
-        let (Some(daemon), Some((project, revision, _))) = (self.daemon(), self.areas_target())
+        let (Some(daemon), Some((project, revision, _))) =
+            (self.daemon(), self.areas_send_target())
         else {
             return;
         };
-        if self.guide.images.with_untracked(|g| g.sending) {
-            return;
-        }
         self.images_update(|g| {
             g.sending = true;
             g.error = None;
@@ -188,6 +195,9 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            // Read again (counted) before `sending` ends: Find the cells
+            // right after waits for this save's revision.
+            wb.images_reload();
             wb.images_update(|g| g.sending = false);
             match saved {
                 Ok(()) => {
@@ -197,7 +207,6 @@ impl Workbench {
                 }
                 Err(err) => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
             }
-            wb.images_reload();
         });
     }
 
@@ -391,7 +400,7 @@ impl Workbench {
 
     /// Save the Lines: every field measured with them, as a job.
     pub fn images_area_measure(&self) {
-        let Some((project, revision, allow)) = self.areas_target() else {
+        let Some((project, revision, allow)) = self.areas_send_target() else {
             return;
         };
         let Some((hidden, settings, thresholds)) = self.areas_with(|a| {
@@ -474,7 +483,7 @@ impl Workbench {
     /// (questions 534 to 536), and Undo the Correction: the calibration
     /// asked again with the switch off.
     pub fn images_calibrate(&self, settings: ImageCalibration) {
-        let Some((project, revision, allow)) = self.areas_target() else {
+        let Some((project, revision, allow)) = self.areas_send_target() else {
             return;
         };
         self.areas_update(|a| {
@@ -817,7 +826,8 @@ impl Workbench {
     /// Bring In: each matched file read into its field, one after another
     /// (`import_image_qupath`, with the classes mapped).
     pub fn images_qupath_import(&self) {
-        let (Some(daemon), Some((project, _, _))) = (self.daemon(), self.areas_target()) else {
+        let (Some(daemon), Some((project, _, _))) = (self.daemon(), self.areas_send_target())
+        else {
             return;
         };
         let Some((files, table, exclude, classes)) = self.areas_with(|a| {
@@ -896,7 +906,8 @@ impl Workbench {
     /// QuPath's detections as the first cells, or the changes made in
     /// QuPath as fixes "in QuPath" on cells already found (question 543).
     pub fn images_qupath_apply(&self, use_detections: bool) {
-        let (Some(daemon), Some((project, _, _))) = (self.daemon(), self.areas_target()) else {
+        let (Some(daemon), Some((project, _, _))) = (self.daemon(), self.areas_send_target())
+        else {
             return;
         };
         let Some(fields) = self.areas_with(|a| a.qupath_in.as_ref().map(|q| q.done.clone())) else {
@@ -1024,7 +1035,7 @@ impl Workbench {
         let (busy, failed) = self
             .guide
             .images
-            .with_untracked(|g| (g.running.is_some() || g.sending, g.failed.is_some()));
+            .with_untracked(|g| (g.running.is_some() || g.waiting(), g.failed.is_some()));
         let asked = self.areas_with(|a| a.tissue_asked == Some(revision));
         if !ready || markers.is_empty() || measured || current || busy {
             return;
@@ -1032,7 +1043,7 @@ impl Workbench {
         if !again && (asked || failed) {
             return;
         }
-        let Some((project, revision, allow)) = self.areas_target() else {
+        let Some((project, revision, allow)) = self.areas_send_target() else {
             return;
         };
         self.areas_update(|a| a.tissue_asked = Some(revision));
@@ -1154,7 +1165,8 @@ impl Workbench {
     /// Save for QuPath: one GeoJSON per field with a measurement table, and
     /// one cells.csv for them all (`export_image_qupath_fields`).
     pub fn images_qupath_export(&self, fields: Vec<String>) {
-        let (Some(daemon), Some((project, revision, _))) = (self.daemon(), self.areas_target())
+        let (Some(daemon), Some((project, revision, _))) =
+            (self.daemon(), self.areas_send_target())
         else {
             return;
         };

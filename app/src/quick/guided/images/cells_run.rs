@@ -316,7 +316,8 @@ impl Workbench {
     /// Find the Cells (every field) or Try on a Few Fields. Find Again's
     /// question was answered first when there are fixes (question 508).
     pub fn images_find(&self, trial: bool) {
-        let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
+        let (Some(project), Some(revision)) = (self.project_path(), self.images_send_revision())
+        else {
             return;
         };
         let (settings, replace_fixes, allow) = self.guide.images.with_untracked(|g| {
@@ -348,7 +349,8 @@ impl Workbench {
     /// Try Other Fields: the trial again on fields it didn't use, with its
     /// settings (followed like the trial; its job has the same title).
     pub fn images_try_other_fields(&self) {
-        let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
+        let (Some(project), Some(revision)) = (self.project_path(), self.images_send_revision())
+        else {
             return;
         };
         let allow = self.guide.images.with_untracked(|g| g.allow_node);
@@ -994,7 +996,8 @@ impl Workbench {
     /// Compare the Groups: the R job, with the matched-experiments column
     /// (question 515: blocked ANOVA then Dunnett's for three or more).
     pub fn images_compare(&self) {
-        let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
+        let (Some(project), Some(revision)) = (self.project_path(), self.images_send_revision())
+        else {
             return;
         };
         self.images_compare_floors();
@@ -1039,7 +1042,8 @@ impl Workbench {
     /// Write the Report, with the fields chosen by eye if any (question
     /// 517: else the field nearest each group's median).
     pub fn images_report(&self) {
-        let (Some(project), Some(revision)) = (self.project_path(), self.images_revision()) else {
+        let (Some(project), Some(revision)) = (self.project_path(), self.images_send_revision())
+        else {
             return;
         };
         let (fields, allow, chosen) = self.guide.images.with_untracked(|g| {

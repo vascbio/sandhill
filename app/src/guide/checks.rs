@@ -411,11 +411,29 @@ fn state(wb: &Workbench) -> String {
         )
     });
     format!(
-        "guide: tab {visible}, shown {shown}, guided layout {guided}; {panes}; R {}; busy {busy:?}; error {error:?}; steps: {steps}{}{}",
+        "guide: tab {visible}, shown {shown}, guided layout {guided}; {panes}; R {}; busy {busy:?}; error {error:?}; steps: {steps}{}{}{}",
         if loaded { "ready" } else { "not ready" },
         python_state(wb).unwrap_or_default(),
+        images_state(wb).unwrap_or_default(),
         again.unwrap_or_default()
     )
+}
+
+/// An immunofluorescence analysis's part of `state`: the revision held,
+/// whether a save or a job's start is on its way or the record is being
+/// read again after one, the job running and the images Guide's error.
+fn images_state(wb: &Workbench) -> Option<String> {
+    wb.guide.images.with_untracked(|g| {
+        let imaging = g.imaging.as_ref()?;
+        Some(format!(
+            "; images: revision {}, sending {}, reading {}, running {:?}, error {:?}",
+            imaging.revision,
+            g.sending,
+            g.reading,
+            g.running.as_ref().map(|r| r.work),
+            g.error
+        ))
+    })
 }
 
 /// A Python analysis's part of `state`: the Python the Guide uses (its
@@ -823,6 +841,15 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         _ => Err(format!("instanseg, classical or cellpose, not {s:?}")),
     };
     let g = wb.guide.images;
+    // A run pressed while its button waits (a save or a read on its way)
+    // says so, as the greyed button would.
+    let held = || {
+        if g.with_untracked(|g| g.waiting()) {
+            Err("refused: a save or a read of the record is on its way".to_string())
+        } else {
+            Ok(())
+        }
+    };
     match cmd {
         "images-make" => wb.images_make(),
         "images-command" => g.update(|g| g.show_command = !g.show_command),
@@ -1063,8 +1090,14 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
             };
             wb.images_cell_make(finder(first)?, after);
         }
-        "images-find" => wb.images_find(false),
-        "images-trial" => wb.images_find(true),
+        "images-find" => {
+            held()?;
+            wb.images_find(false)
+        }
+        "images-trial" => {
+            held()?;
+            wb.images_find(true)
+        }
         "images-try-other" => wb.images_try_other_fields(),
         "images-use-finder" => wb.images_use_finder(finder(arg)?),
         "images-show-classical" => wb.images_show_classical(on(arg)?),
@@ -1262,7 +1295,10 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         }
         "images-area-show" => wb.images_area_show(index(arg)?),
         "images-area-edit" => wb.images_area_edit(on(arg)?),
-        "images-area-measure" => wb.images_area_measure(),
+        "images-area-measure" => {
+            held()?;
+            wb.images_area_measure()
+        }
         "images-card" => {
             use crate::quick::guided::images::areas::Correction;
             wb.images_area_card(match arg {

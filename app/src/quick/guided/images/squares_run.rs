@@ -40,7 +40,7 @@ impl Workbench {
                     .into(),
             );
         }
-        if self.guide.images.with_untracked(|g| g.sending) {
+        if self.guide.images.with_untracked(|g| g.waiting()) {
             return Err("Wait for the last square to be saved.".into());
         }
         let facts = area_facts::areas(&analysis);
@@ -191,9 +191,11 @@ impl Workbench {
     /// The five squares' marks sent (`confirm_image_vessel_squares`); the
     /// comparison shows once they are scored.
     fn images_vessel_confirm(&self) {
-        let (Some(daemon), Some((project, revision, _)), Some(analysis)) =
-            (self.daemon(), self.areas_target(), self.guided_analysis())
-        else {
+        let (Some(daemon), Some((project, revision, _)), Some(analysis)) = (
+            self.daemon(),
+            self.areas_send_target(),
+            self.guided_analysis(),
+        ) else {
             return;
         };
         let Some(hand) = self.areas_with(|a| a.vessel_hand.clone()) else {
@@ -201,7 +203,7 @@ impl Workbench {
         };
         let facts = area_facts::areas(&analysis);
         let squares = facts.squares(hand.channel);
-        if squares.len() != SQUARES || self.guide.images.with_untracked(|g| g.sending) {
+        if squares.len() != SQUARES {
             return;
         }
         let counts = squares
@@ -228,6 +230,7 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            wb.images_reload();
             wb.images_update(|g| {
                 g.sending = false;
                 match &sent {
@@ -236,7 +239,6 @@ impl Workbench {
                     Err(err) => g.error = Some(format!("{err:#}")),
                 }
             });
-            wb.images_reload();
         });
     }
 

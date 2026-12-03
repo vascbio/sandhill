@@ -200,7 +200,7 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
     let f = imaging.fields.iter().find(|f| f.id == field)?;
     let (busy, mine) = wb.guide.images.with(|g| {
         (
-            g.sending || g.running.is_some(),
+            g.waiting() || g.running.is_some(),
             g.project.as_deref() == Some(project.as_str()),
         )
     });

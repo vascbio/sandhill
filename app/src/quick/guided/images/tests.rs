@@ -449,6 +449,37 @@ fn draw_on(
     edit: fn(&mut ImagesGuide),
     server: bool,
 ) -> Vec<String> {
+    look_on(imaging, analysis, step, edit, server, |app| {
+        app.screen()
+            .texts()
+            .into_iter()
+            .map(str::to_string)
+            .collect()
+    })
+}
+
+/// Whether the button `id` takes a click in the drawing.
+fn enabled(
+    imaging: GuidedImaging,
+    analysis: GuidedAnalysis,
+    step: GuidedStepId,
+    edit: fn(&mut ImagesGuide),
+    id: &str,
+) -> bool {
+    look_on(imaging, analysis, step, edit, false, |app| {
+        app.screen().enabled(&format!("id:{id}")).unwrap()
+    })
+}
+
+/// The drawing, read with `look`.
+fn look_on<T>(
+    imaging: GuidedImaging,
+    analysis: GuidedAnalysis,
+    step: GuidedStepId,
+    edit: fn(&mut ImagesGuide),
+    server: bool,
+    look: impl FnOnce(&mut nsh_testing::Headless) -> T,
+) -> T {
     let _turn = TURN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -462,11 +493,7 @@ fn draw_on(
     let mut app = nsh_testing::Headless::start(config).unwrap();
     app.wait_for_within("id:guided-footer", std::time::Duration::from_secs(5))
         .unwrap();
-    app.screen()
-        .texts()
-        .into_iter()
-        .map(str::to_string)
-        .collect()
+    look(&mut app)
 }
 
 #[test]
@@ -1064,4 +1091,80 @@ fn positive_areas_first_page_shows_the_tissue_once_found() {
         !texts.iter().any(|t| t == "tissue in 8 fields"),
         "{texts:?}"
     );
+}
+
+/// Positive areas' lines page with both lines from the control.
+fn area_lines(g: &mut ImagesGuide) {
+    use super::area_facts::AreaLine;
+    let line = |channel, label: &str| AreaLine {
+        channel,
+        label: label.into(),
+        suggestion: Some(200.0),
+        method: sandhill_proto::CellThresholdMethod::Control,
+        ..AreaLine::default()
+    };
+    g.areas.lines = Some(Ok(vec![line(1, "CD31"), line(2, "aSMA")]));
+}
+
+/// The same, while the record is read again after a save.
+fn area_lines_reading(g: &mut ImagesGuide) {
+    area_lines(g);
+    g.reading = 1;
+}
+
+#[test]
+fn a_run_right_after_a_save_waits_for_the_saved_revision() {
+    // The handoff: a save on its way, its answer, then the record read
+    // again. The revision it replaced is never offered to a run.
+    let mut g = ImagesGuide {
+        imaging: Some(imaging()),
+        ..ImagesGuide::default()
+    };
+    assert_eq!(g.send_revision(), Some(3));
+    g.sending = true;
+    assert_eq!(g.send_revision(), None, "while the save is on its way");
+    // The save answered: the read is counted before `sending` ends.
+    g.reading += 1;
+    g.sending = false;
+    assert!(g.waiting());
+    assert_eq!(g.send_revision(), None, "while the record is read again");
+    // A job ended meanwhile: its own read is counted too.
+    g.reading += 1;
+    g.read_landed();
+    assert_eq!(g.send_revision(), None, "until the last read lands");
+    g.imaging.as_mut().unwrap().revision = 4;
+    g.read_landed();
+    assert_eq!(g.send_revision(), Some(4), "the save's revision");
+    g.read_landed();
+    assert_eq!(g.reading, 0, "a read dropped twice never goes below none");
+
+    // Drawn: Save the Lines (Positive areas' Measure) waits for the read.
+    let i = imaging();
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut() {
+        if matches!(
+            s.id,
+            GuidedStepId::Images
+                | GuidedStepId::Channels
+                | GuidedStepId::Samples
+                | GuidedStepId::ImageQuality
+        ) {
+            s.status = GuidedStatus::Done;
+        }
+        if s.id == GuidedStepId::Channels {
+            s.facts = serde_json::json!({"area_markers": [{"channel": 1, "vessels": true}, {"channel": 2}]});
+        }
+    }
+    let mut i = i;
+    i.quality = Some(quality());
+    a.imaging = Some(Box::new(i.clone()));
+    let step = GuidedStepId::PositiveAreas;
+    assert!(enabled(
+        i.clone(),
+        a.clone(),
+        step,
+        area_lines,
+        "areas-save"
+    ));
+    assert!(!enabled(i, a, step, area_lines_reading, "areas-save"));
 }

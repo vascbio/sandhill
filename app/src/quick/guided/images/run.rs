@@ -49,7 +49,7 @@ impl Workbench {
                 ..ImagesGuide::default()
             });
         }
-        self.images_take(analysis);
+        self.images_take(analysis, false);
         if self.with_quick_untracked(|q| q.step_open.is_none()) == Some(true) {
             let open = first_open_step(analysis);
             self.update_quick(|q| q.step_open = Some(open));
@@ -66,8 +66,13 @@ impl Workbench {
     }
 
     /// Takes a record read now: its imaging part and fresh drafts.
-    fn images_take(&self, analysis: &GuidedAnalysis) {
+    /// `landed`: read by `images_reload`, counted down in the same change
+    /// that takes its revision.
+    fn images_take(&self, analysis: &GuidedAnalysis, landed: bool) {
         let Some(imaging) = analysis.imaging.as_deref().cloned() else {
+            if landed {
+                self.images_update(ImagesGuide::read_landed);
+            }
             return;
         };
         let samples_saved = super::super::step(analysis, GuidedStepId::Samples)
@@ -102,6 +107,9 @@ impl Workbench {
                 g.exclude_autofluorescence = None;
             }
             g.imaging = Some(imaging);
+            if landed {
+                g.read_landed();
+            }
         });
         // Phase 3 reads Measure's pending flag before phase 2 clears it.
         self.images_areas_take(analysis, changed);
@@ -116,11 +124,14 @@ impl Workbench {
         }
     }
 
-    /// Reads the record again (after a job or a save).
+    /// Reads the record again (after a job or a save). It counts as
+    /// `reading` until it lands, so call it before ending `sending` or
+    /// `running`: nothing is sent with the replaced revision meanwhile.
     pub fn images_reload(&self) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
+        self.images_update(|g| g.reading += 1);
         let read = daemon.call::<GuidedAnalysis>(Call::GuidedRead {
             project: project.clone(),
         });
@@ -128,17 +139,27 @@ impl Workbench {
         self.task(async move {
             let read = read.await;
             if wb.project_path().as_deref() != Some(&project) {
+                // Counted down only while these are still this analysis's
+                // (another one's start from nothing).
+                wb.images_update(|g| {
+                    if g.project.as_deref() == Some(project.as_str()) {
+                        g.read_landed();
+                    }
+                });
                 return;
             }
             match read {
                 Ok(mut analysis) => {
                     analysis.add_missing_steps();
                     wb.update_quick(|q| q.analysis = Some(analysis.clone()));
-                    wb.images_take(&analysis);
+                    wb.images_take(&analysis, true);
                     // An open image tab of this analysis reads its field again.
                     crate::images::analysis_changed(&wb, &project);
                 }
-                Err(err) => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
+                Err(err) => wb.images_update(|g| {
+                    g.read_landed();
+                    g.error = Some(format!("{err:#}"));
+                }),
             }
         });
     }
@@ -341,15 +362,21 @@ impl Workbench {
         let started = daemon.call::<QuickInstalling>(call);
         let wb = self.clone();
         self.task(async move {
+            // `running` (or the read) is set before `sending` ends, so the
+            // pages never see a moment with neither.
             match started.await {
                 Ok(job) => {
-                    wb.images_update(|g| g.sending = false);
                     wb.images_follow(work, job.job, Some(job.log), now_ms());
+                    wb.images_update(|g| g.sending = false);
                 }
-                Err(err) => wb.images_update(|g| {
-                    g.sending = false;
-                    g.error = Some(format!("{err:#}"));
-                }),
+                Err(err) => {
+                    // Read again: a refused revision gets the latest.
+                    wb.images_reload();
+                    wb.images_update(|g| {
+                        g.sending = false;
+                        g.error = Some(format!("{err:#}"));
+                    });
+                }
             }
         });
     }
@@ -404,6 +431,12 @@ impl Workbench {
     }
 
     fn images_ended(&self, work: Work, ok: bool, output: &str) {
+        // Every job but the add-ons' changes the record: it is read again
+        // before `running` ends, so nothing is sent with the revision the
+        // job replaced (Positive areas right after Find the cells).
+        if work != Work::Tools {
+            self.images_reload();
+        }
         self.images_update(|g| {
             g.running = None;
             if !ok {
@@ -434,21 +467,15 @@ impl Workbench {
                     made();
                 }
             }
-            Work::Read => {
-                // Even a failed read leaves its reasons in the record.
-                self.images_reload();
-                self.images_storage();
-            }
+            // Even a failed read leaves its reasons in the record.
+            Work::Read => self.images_storage(),
             Work::Quality
             | Work::Compare
             | Work::Report
             | Work::Calibrate
             | Work::Areas
-            | Work::Tissue => self.images_reload(),
-            Work::Trial | Work::Find => {
-                self.images_reload();
-                self.images_cell_progress();
-            }
+            | Work::Tissue => {}
+            Work::Trial | Work::Find => self.images_cell_progress(),
         }
     }
 
@@ -518,20 +545,27 @@ impl Workbench {
             .with_untracked(|g| g.imaging.as_ref().map(|i| i.revision))
     }
 
+    /// The revision for a save or a run: none while one is on its way or
+    /// the record is still being read again after one
+    /// (`ImagesGuide::waiting`), so a run asked right after a save waits
+    /// for the save's revision instead of being refused.
+    pub(super) fn images_send_revision(&self) -> Option<u64> {
+        self.guide.images.with_untracked(ImagesGuide::send_revision)
+    }
+
     /// Sends a save, then reads the record again for the steps' states.
     pub(super) fn images_save(
         &self,
         call: impl FnOnce(String, u64) -> Call,
         then: Option<GuidedStepId>,
     ) {
-        let (Some(daemon), Some(project), Some(revision)) =
-            (self.daemon(), self.project_path(), self.images_revision())
-        else {
+        let (Some(daemon), Some(project), Some(revision)) = (
+            self.daemon(),
+            self.project_path(),
+            self.images_send_revision(),
+        ) else {
             return;
         };
-        if self.guide.images.with_untracked(|g| g.sending) {
-            return;
-        }
         self.images_update(|g| {
             g.sending = true;
             g.error = None;
@@ -545,6 +579,9 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            // Read again either way (a stale revision gets the latest),
+            // counted before `sending` ends.
+            wb.images_reload();
             wb.images_update(|g| g.sending = false);
             match saved {
                 Ok(_) => {
@@ -554,8 +591,6 @@ impl Workbench {
                 }
                 Err(err) => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
             }
-            // Read again either way: a stale revision gets the latest.
-            wb.images_reload();
         });
     }
 
@@ -650,14 +685,13 @@ impl Workbench {
 
     /// The folder chosen: the analysis's images replaced, then read.
     fn images_take_folder(&self, folder: String) {
-        let (Some(daemon), Some(project), Some(revision)) =
-            (self.daemon(), self.project_path(), self.images_revision())
-        else {
+        let (Some(daemon), Some(project), Some(revision)) = (
+            self.daemon(),
+            self.project_path(),
+            self.images_send_revision(),
+        ) else {
             return;
         };
-        if self.guide.images.with_untracked(|g| g.sending) {
-            return;
-        }
         self.images_update(|g| {
             g.sending = true;
             g.error = None;
@@ -675,17 +709,15 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            wb.images_reload();
             wb.images_update(|g| g.sending = false);
             match changed {
                 Ok(_) => {
                     wb.update_quick(|q| q.step_open = Some(GuidedStepId::Images));
-                    wb.images_reload();
+                    // The read sends no revision.
                     wb.images_read();
                 }
-                Err(err) => {
-                    wb.images_update(|g| g.error = Some(format!("{err:#}")));
-                    wb.images_reload();
-                }
+                Err(err) => wb.images_update(|g| g.error = Some(format!("{err:#}"))),
             }
         });
     }
@@ -1158,6 +1190,7 @@ impl Workbench {
             return;
         };
         let Some((fields, revision)) = self.guide.images.with_untracked(|g| {
+            let revision = g.send_revision()?;
             let imaging = g.imaging.as_ref()?;
             let row = g.draft.as_ref()?.rows.get(ix)?;
             let fields: Vec<String> = row
@@ -1172,11 +1205,11 @@ impl Workbench {
                 })
                 .cloned()
                 .collect();
-            Some((fields, imaging.revision))
+            Some((fields, revision))
         }) else {
             return;
         };
-        if fields.is_empty() || self.guide.images.with_untracked(|g| g.sending) {
+        if fields.is_empty() {
             return;
         }
         self.images_update(|g| {
@@ -1203,8 +1236,8 @@ impl Workbench {
                     }
                 }
             }
-            wb.images_update(|g| g.sending = false);
             wb.images_reload();
+            wb.images_update(|g| g.sending = false);
         });
     }
 
