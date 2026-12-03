@@ -1297,6 +1297,10 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
         "images-area-edit" => wb.images_area_edit(on(arg)?),
         "images-area-measure" => {
             held()?;
+            // As Save the Lines: greyed while a job runs or the lines are read.
+            if g.with_untracked(|g| g.running.is_some() || g.areas.loading) {
+                return Err("refused: a job runs or the lines are being read".into());
+            }
             wb.images_area_measure()
         }
         "images-card" => {
