@@ -24,12 +24,12 @@ impl Workbench {
         self.guide.images.update(|g| f(&mut g.areas));
     }
 
-    fn areas_with<T>(&self, f: impl FnOnce(&AreasGuide) -> T) -> T {
+    pub(super) fn areas_with<T>(&self, f: impl FnOnce(&AreasGuide) -> T) -> T {
         self.guide.images.with_untracked(|g| f(&g.areas))
     }
 
     /// The project, the latest revision and "allowed on this node".
-    fn areas_target(&self) -> Option<(String, u64, bool)> {
+    pub(super) fn areas_target(&self) -> Option<(String, u64, bool)> {
         let project = self.project_path()?;
         self.guide.images.with_untracked(|g| {
             Some((
@@ -129,6 +129,10 @@ impl Workbench {
         let read = self.areas_with(|a| a.lines.is_some());
         if changed && read {
             self.images_area_lines();
+        }
+        // Positive areas open: its first page's tissue, once a revision.
+        if self.with_quick_untracked(|q| q.step_open) == Some(Some(GuidedStepId::PositiveAreas)) {
+            self.images_tissue_maybe(false);
         }
         let revision = imaging.revision;
         let have = self.areas_with(|a| a.tables.as_ref().map(|(r, _)| *r));
@@ -279,14 +283,15 @@ impl Workbench {
     }
 
     /// The edge to draw for `spec` on `field`: the marker's saved positive
-    /// area, once measured with that line (question 538). The daemon has
-    /// no edge for a line not yet measured, so then none.
+    /// area once measured with that line (question 538), else the
+    /// daemon's outline at the line not yet saved
+    /// (`read_image_area_line_tile`).
     pub fn images_area_draw(
         &self,
         field: &str,
         spec: &crate::images::areas::AreaSpec,
     ) -> Option<crate::images::areas::AreaDraw> {
-        use crate::images::areas::{AreaDraw, AreaLayer, rgb};
+        use crate::images::areas::{AreaDraw, AreaLayer, AreaSource, rgb};
         let project = self.project_path()?;
         let analysis = self.guided_analysis()?;
         let imaging = analysis.imaging.as_deref()?;
@@ -295,13 +300,17 @@ impl Workbench {
             crate::quick::guided::step(&analysis, GuidedStepId::PositiveAreas).map(|s| s.status),
             Some(sandhill_proto::GuidedStatus::Done | sandhill_proto::GuidedStatus::Warning)
         ) && saved.measured();
-        let line = saved
-            .thresholds
-            .iter()
-            .find(|t| t.channel == spec.channel)?;
-        if !measured || spec.line.is_some_and(|l| (l - line.value).abs() > 1e-9) {
-            return None;
-        }
+        let line = saved.thresholds.iter().find(|t| t.channel == spec.channel);
+        let source = match (line, spec.line) {
+            (Some(l), want) if measured && want.is_none_or(|v| (v - l.value).abs() <= 1e-9) => {
+                AreaSource::Saved
+            }
+            (_, Some(value)) => AreaSource::Line {
+                value,
+                settings: self.areas_with(|a| a.settings.clone()),
+            },
+            _ => return None,
+        };
         let colour = colour_hex(imaging, spec.channel);
         Some(AreaDraw {
             project,
@@ -309,10 +318,65 @@ impl Workbench {
             revision: imaging.revision,
             layers: vec![AreaLayer {
                 layer: sandhill_proto::ImageAreaLayer::Positive,
+                source,
                 channel: Some(spec.channel),
                 colour: rgb(&colour),
                 fill: false,
                 dashed: false,
+                covered: None,
+            }],
+            picked: None,
+        })
+    }
+
+    /// A vessel marker's saved vessel outlines on `field`, for the
+    /// Report's pictures.
+    pub fn images_vessel_draw(
+        &self,
+        field: &str,
+        channel: u32,
+    ) -> Option<crate::images::areas::AreaDraw> {
+        use crate::images::areas::{AreaDraw, AreaLayer, AreaSource, rgb};
+        let project = self.project_path()?;
+        let analysis = self.guided_analysis()?;
+        let imaging = analysis.imaging.as_deref()?;
+        area_facts::measured_vessels(&analysis)
+            .iter()
+            .any(|m| m.0 == channel)
+            .then(|| AreaDraw {
+                project,
+                field: field.to_string(),
+                revision: imaging.revision,
+                layers: vec![AreaLayer {
+                    layer: sandhill_proto::ImageAreaLayer::Vessels,
+                    source: AreaSource::Saved,
+                    channel: Some(channel),
+                    colour: rgb(&colour_hex(imaging, channel)),
+                    fill: false,
+                    dashed: false,
+                    covered: None,
+                }],
+                picked: None,
+            })
+    }
+
+    /// The tissue pass's edge on `field`, dashed, while it is current.
+    pub fn images_tissue_draw(&self, field: &str) -> Option<crate::images::areas::AreaDraw> {
+        use crate::images::areas::{AreaDraw, AreaLayer, AreaSource};
+        let project = self.project_path()?;
+        let analysis = self.guided_analysis()?;
+        let preview = area_facts::tissue_preview(&analysis)?;
+        preview.fields.contains_key(field).then(|| AreaDraw {
+            project,
+            field: field.to_string(),
+            revision: preview.revision,
+            layers: vec![AreaLayer {
+                layer: sandhill_proto::ImageAreaLayer::Tissue,
+                source: AreaSource::TissuePreview,
+                channel: None,
+                colour: [200, 200, 200],
+                fill: false,
+                dashed: true,
                 covered: None,
             }],
             picked: None,
@@ -446,6 +510,54 @@ impl Workbench {
         self.areas_update(|a| {
             a.card = card;
             a.undo_ask = None;
+        });
+        if card == Some(Correction::Bleed) {
+            self.images_bleed_scatter();
+        }
+    }
+
+    /// The bleed-through card's scatter: the measured pair to look at (the
+    /// first above the 5% mark, else the largest share), its controls'
+    /// pixels read with `read_image_bleed_scatter`.
+    pub fn images_bleed_scatter(&self) {
+        let (Some(daemon), Some((project, revision, _)), Some(analysis)) =
+            (self.daemon(), self.areas_target(), self.guided_analysis())
+        else {
+            return;
+        };
+        let Some(pairs) = area_facts::calibration(&analysis).map(|c| c.model.pairs) else {
+            return;
+        };
+        let pair = pairs
+            .iter()
+            .find(|p| p.suggested())
+            .or_else(|| {
+                pairs.iter().max_by(|a, b| {
+                    a.fraction
+                        .unwrap_or_default()
+                        .total_cmp(&b.fraction.unwrap_or_default())
+                })
+            })
+            .cloned();
+        let Some(pair) = pair.filter(|p| p.channels.len() == 2) else {
+            return;
+        };
+        let wb = self.clone();
+        self.task(async move {
+            let got = daemon
+                .call::<serde_json::Value>(Call::ReadImageBleedScatter {
+                    project: project.clone(),
+                    revision,
+                    source_channel: pair.channels[0],
+                    receiving_channel: pair.channels[1],
+                    field: None,
+                })
+                .await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let scatter = got.ok().map(|v| area_facts::BleedScatter::read(&v));
+            wb.areas_update(|a| a.bleed_scatter = scatter);
         });
     }
 
@@ -862,6 +974,80 @@ impl Workbench {
         );
     }
 
+    /// Show the Tissue on Every Field: the first sample field in the image
+    /// view, its tissue's edge shown (the strip goes through the rest).
+    pub fn images_show_tissue(&self) {
+        let Some(field) = self.guided_analysis().and_then(|a| {
+            a.imaging.as_ref().and_then(|i| {
+                i.fields
+                    .iter()
+                    .find(|f| f.role == sandhill_proto::ImageRole::Sample && f.exclusion.is_none())
+                    .map(|f| f.id.clone())
+            })
+        }) else {
+            return;
+        };
+        self.images_open_field(field);
+    }
+
+    /// Positive areas' first page: the tissue in every kept sample field,
+    /// found before any line (`prepare_image_tissue`), when the record
+    /// has no pass for this revision and these settings. Asked once a
+    /// revision; a stopped or failed pass waits for Try Again (`again`).
+    pub fn images_tissue_maybe(&self, again: bool) {
+        let Some(analysis) = self.guided_analysis() else {
+            return;
+        };
+        let Some(imaging) = analysis
+            .imaging
+            .as_deref()
+            .filter(|_| super::is_images(&analysis))
+        else {
+            return;
+        };
+        let status = |id| crate::quick::guided::step(&analysis, id).map(|s| s.status);
+        let ready = status(GuidedStepId::ImageQuality).is_some_and(crate::quick::guided::finished)
+            && imaging.quality.is_some();
+        let facts = area_facts::areas(&analysis);
+        let markers = area_facts::area_markers(&analysis).unwrap_or_default();
+        let measured = status(GuidedStepId::PositiveAreas)
+            .is_some_and(crate::quick::guided::finished)
+            && facts.measured();
+        let revision = imaging.revision;
+        let settings = self.areas_with(|a| a.settings.clone());
+        let current = facts
+            .tissue_preview
+            .as_ref()
+            .is_some_and(|p| p.current(revision, &settings));
+        // A failed job's message stays until Try Again: starting a pass
+        // would clear it.
+        let (busy, failed) = self
+            .guide
+            .images
+            .with_untracked(|g| (g.running.is_some() || g.sending, g.failed.is_some()));
+        let asked = self.areas_with(|a| a.tissue_asked == Some(revision));
+        if !ready || markers.is_empty() || measured || current || busy {
+            return;
+        }
+        if !again && (asked || failed) {
+            return;
+        }
+        let Some((project, revision, allow)) = self.areas_target() else {
+            return;
+        };
+        self.areas_update(|a| a.tissue_asked = Some(revision));
+        self.images_start(
+            Work::Tissue,
+            Call::PrepareImageTissue {
+                project,
+                revision,
+                settings,
+                fields: Vec::new(),
+                allow_scheduler_node: allow,
+            },
+        );
+    }
+
     /// Save for QuPath…'s card, opened or put away.
     pub fn images_qupath_out(&self, open: bool) {
         let include = open
@@ -869,11 +1055,79 @@ impl Workbench {
             .flatten()
             .map(|analysis| area_facts::qupath_export_defaults(&analysis))
             .unwrap_or_default();
+        // This field: the analysis field the image view showed last.
+        let project = self.project_path();
+        let this_field = self
+            .images
+            .last_field
+            .borrow()
+            .clone()
+            .filter(|(p, _)| Some(p) == project.as_ref())
+            .map(|(_, field)| field);
+        let into = open.then(|| {
+            self.in_window(|| nsh_core::prelude::signal(super::areas::QUPATH_INTO.to_string()))
+        });
         self.areas_update(|a| {
             a.qupath_out = open.then(|| QuPathOut {
                 include,
+                this_field,
+                into,
                 ..QuPathOut::default()
             })
+        });
+        if open {
+            self.images_qupath_plan();
+        }
+    }
+
+    /// Save for QuPath's counts, asked again as its fields or ticks change
+    /// (`plan_image_qupath_export`: nothing is written).
+    pub fn images_qupath_plan(&self) {
+        let (Some(daemon), Some((project, revision, _)), Some(analysis)) =
+            (self.daemon(), self.areas_target(), self.guided_analysis())
+        else {
+            return;
+        };
+        let Some(imaging) = analysis.imaging.as_deref() else {
+            return;
+        };
+        let Some((fields, include)) = self.areas_with(|a| {
+            a.qupath_out.as_ref().map(|o| {
+                (
+                    super::areas::qupath_fields(imaging, o.scope, o.this_field.as_deref()),
+                    o.include.clone(),
+                )
+            })
+        }) else {
+            return;
+        };
+        let mut asked = 0;
+        self.areas_update(|a| {
+            if let Some(o) = a.qupath_out.as_mut() {
+                o.plan_asked += 1;
+                asked = o.plan_asked;
+                o.plan = None;
+            }
+        });
+        if fields.is_empty() {
+            return;
+        }
+        let wb = self.clone();
+        self.task(async move {
+            let got = daemon
+                .call::<serde_json::Value>(Call::PlanImageQuPathExport {
+                    project,
+                    revision,
+                    fields,
+                    include,
+                    into: None,
+                })
+                .await;
+            wb.areas_update(|a| {
+                if let Some(o) = a.qupath_out.as_mut().filter(|o| o.plan_asked == asked) {
+                    o.plan = got.ok().map(|v| super::areas::QuPathPlan::read(&v));
+                }
+            });
         });
     }
 
@@ -884,6 +1138,7 @@ impl Workbench {
                 out.scope = scope;
             }
         });
+        self.images_qupath_plan();
     }
 
     /// Save for QuPath's Include and Cells as.
@@ -893,6 +1148,7 @@ impl Workbench {
                 f(&mut out.include);
             }
         });
+        self.images_qupath_plan();
     }
 
     /// Save for QuPath: one GeoJSON per field with a measurement table, and
@@ -902,12 +1158,20 @@ impl Workbench {
         else {
             return;
         };
-        let include = self.areas_with(|a| {
+        let (include, into) = self.areas_with(|a| {
             a.qupath_out
                 .as_ref()
-                .map(|o| o.include.clone())
+                .map(|o| {
+                    (
+                        o.include.clone(),
+                        super::areas::qupath_into(
+                            &o.into.map(|s| s.get_untracked()).unwrap_or_default(),
+                        ),
+                    )
+                })
                 .unwrap_or_default()
         });
+        let usual = super::areas::qupath_into("");
         self.areas_update(|a| {
             let out = a.qupath_out.get_or_insert_with(QuPathOut::default);
             out.busy = true;
@@ -916,14 +1180,27 @@ impl Workbench {
         });
         let wb = self.clone();
         self.task(async move {
-            let done = daemon
-                .call::<serde_json::Value>(Call::ExportImageQuPathFields {
-                    project,
-                    revision,
-                    fields,
-                    include,
-                })
-                .await;
+            // Into: the usual folder, or one the lab chose (it must exist).
+            let done = if into == usual {
+                daemon
+                    .call::<serde_json::Value>(Call::ExportImageQuPathFields {
+                        project,
+                        revision,
+                        fields,
+                        include,
+                    })
+                    .await
+            } else {
+                daemon
+                    .call::<serde_json::Value>(Call::ExportImageQuPathInto {
+                        project,
+                        revision,
+                        fields,
+                        into,
+                        include,
+                    })
+                    .await
+            };
             wb.areas_update(|a| {
                 let Some(out) = a.qupath_out.as_mut() else {
                     return;
@@ -937,6 +1214,7 @@ impl Workbench {
                             .unwrap_or_default();
                         out.cells_table = answer["cells_table"].as_str().map(str::to_string);
                         out.cells = answer["cells"].as_u64();
+                        out.written_into = answer["into"].as_str().map(str::to_string);
                     }
                     Err(err) => out.error = Some(format!("{err:#}")),
                 }

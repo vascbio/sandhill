@@ -752,7 +752,7 @@ fn set_stage(w: &Welcome, stage: Stage) {
         d.stage = stage;
         d.problem = None;
     });
-    w.content_scroll.scroll_to(point(px(0.0), px(0.0)), false);
+    w.scroll_to_top();
 }
 
 /// Back: to an earlier stage, or out of GEO (`Off`).

@@ -18,7 +18,7 @@ use super::Doc;
 use super::outlines::SELECTED;
 use super::view as iv;
 use crate::look::{self, palette};
-use crate::quick::guided::images::area_facts;
+use crate::quick::guided::images::area_facts::{self, SavedSquare};
 use crate::quick::guided::images::view::{Act, dropdown_with, toggle};
 use crate::quick::view::{pill, small_button};
 use crate::welcome::widgets::Kind;
@@ -90,6 +90,14 @@ pub struct RegionsUi {
     pub dragging: Rc<Cell<bool>>,
     /// "Remove Tumour here?" asked in its row.
     pub remove_ask: Signal<Option<(String, bool)>>,
+    /// Name's Square: this vessel marker's counting squares are placed.
+    pub counting: Signal<Option<u32>>,
+    /// The counting square picked, to move with the next click.
+    pub square_pick: Signal<Option<String>>,
+    /// Why the last click placed no square.
+    pub square_note: Signal<Option<String>>,
+    /// "Remove square 2?" asked in its row.
+    pub square_ask: Signal<bool>,
 }
 
 impl Default for RegionsUi {
@@ -111,6 +119,10 @@ impl RegionsUi {
             points: signal(Vec::new()),
             dragging: Rc::new(Cell::new(false)),
             remove_ask: signal(None),
+            counting: signal(None),
+            square_pick: signal(None),
+            square_note: signal(None),
+            square_ask: signal(false),
         }
     }
 
@@ -123,6 +135,15 @@ impl RegionsUi {
             }
             if self.remove_ask.with_untracked(Option::is_some) {
                 self.remove_ask.set(None);
+            }
+            if self.square_pick.with_untracked(Option::is_some) {
+                self.square_pick.set(None);
+            }
+            if self.square_note.with_untracked(Option::is_some) {
+                self.square_note.set(None);
+            }
+            if self.square_ask.get_untracked() {
+                self.square_ask.set(false);
             }
         });
     }
@@ -142,6 +163,22 @@ pub struct Known {
     /// µm per pixel, when known (Square needs it).
     pub um: Option<f64>,
     pub busy: bool,
+    /// The shown field, for the counting squares' frame.
+    pub data: sandhill_proto::ImageField,
+    /// The pixel size typed in Your images, when the files had none.
+    pub manual: Option<[f64; 2]>,
+    /// The vessel markers chosen in Channels: row, name, their squares,
+    /// and whether they were counted by hand.
+    pub vessels: Vec<VesselSquares>,
+}
+
+/// A vessel marker's counting squares.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VesselSquares {
+    pub channel: u32,
+    pub name: String,
+    pub squares: Vec<SavedSquare>,
+    pub counted: bool,
 }
 
 /// The shown field's regions, once Image quality has run.
@@ -164,13 +201,100 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
     if !mine {
         return None;
     }
+    let facts = area_facts::areas(&analysis);
+    let vessels = area_facts::area_markers(&analysis)
+        .unwrap_or_default()
+        .iter()
+        .filter(|m| m.vessels)
+        .map(|m| VesselSquares {
+            channel: m.channel,
+            name: imaging
+                .channel_map
+                .get(m.channel as usize)
+                .map(|r| r.marker.trim().to_string())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| format!("Channel {}", m.channel + 1)),
+            squares: facts.squares(m.channel).to_vec(),
+            counted: facts.hand_counts(m.channel).is_some(),
+        })
+        .collect();
     Some(Known {
         regions: area_facts::regions(&analysis),
         size: (f.width, f.height),
         um: f.pixel_x_um.filter(|u| *u > 0.0),
         busy,
+        data: f.clone(),
+        manual: imaging.settings.manual_pixel_um,
+        vessels,
         field,
     })
+}
+
+/// Place Squares… from Positive areas: the field shown now gets the
+/// tool at once; another opens with it.
+pub fn place_squares_next(wb: &Workbench, field: &str, channel: u32) {
+    let shown = wb.images.doc.get_untracked().filter(|d| {
+        matches!(d.source.get_untracked(), Some(ImageSource::Analysis { field: f, .. }) if f == field)
+    });
+    match shown {
+        Some(doc) => place_squares(&doc, channel),
+        None => wb.images.squares_next.set(Some(channel)),
+    }
+}
+
+/// Name a Region with the marker's Square picked.
+pub fn place_squares(doc: &Doc, channel: u32) {
+    batch(|| {
+        doc.regions.reset();
+        doc.regions.tool.set(Tool::Name);
+        doc.regions.counting.set(Some(channel));
+        doc.regions.on.set(true);
+        doc.hand.set(false);
+    });
+}
+
+/// The square label: its number, with the marker when there are several.
+fn square_tag(k: &Known, v: &VesselSquares, i: usize) -> String {
+    if k.vessels.len() > 1 {
+        format!("{} {}", v.name, i + 1)
+    } else {
+        format!("{}", i + 1)
+    }
+}
+
+/// A click while placing squares: on a square, it is picked (to move);
+/// elsewhere, the picked square moves there, or a new one is placed.
+fn press_square(wb: &Workbench, doc: &Doc, k: &Known, channel: u32, at: (f64, f64)) {
+    let ui = &doc.regions;
+    if k.busy {
+        ui.square_note
+            .set(Some("Wait for Sandhill to finish first.".into()));
+        return;
+    }
+    let picked = ui.square_pick.get_untracked();
+    let hit = k
+        .vessels
+        .iter()
+        .find(|v| v.channel == channel)
+        .and_then(|v| {
+            v.squares.iter().find(|s| {
+                let [l, t, r, b] = s.bounds;
+                s.field == k.field && (l..r).contains(&at.0) && (t..b).contains(&at.1)
+            })
+        })
+        .map(|s| s.id.clone());
+    if let Some(id) = hit.filter(|id| picked.as_ref() != Some(id)) {
+        batch(|| {
+            ui.square_pick.set(Some(id));
+            ui.square_note.set(None);
+            ui.square_ask.set(false);
+        });
+        return;
+    }
+    match wb.images_place_square(channel, &k.field, [at.0, at.1], picked.as_deref()) {
+        Ok(()) => ui.reset(),
+        Err(why) => ui.square_note.set(Some(why)),
+    }
 }
 
 impl Known {
@@ -354,6 +478,12 @@ pub fn press(wb: &Workbench, doc: &Doc) -> bool {
         return true;
     };
     let at = (f64::from(x) + 0.5, f64::from(y) + 0.5);
+    if ui.tool.get_untracked() == Tool::Name
+        && let Some(channel) = ui.counting.get_untracked()
+    {
+        press_square(wb, doc, &k, channel, at);
+        return true;
+    }
     match ui.shape.get_untracked() {
         // Freehand draws by dragging (`drag_*`).
         Shape::Freehand => {}
@@ -402,7 +532,11 @@ fn source_point(doc: &Doc, at: (f64, f64)) -> Option<(f64, f64)> {
 /// A drag begins: Freehand starts its outline.
 pub fn drag_start(wb: &Workbench, doc: &Doc, at: (f64, f64)) -> bool {
     let ui = &doc.regions;
-    if !ui.drawing() || doc.hand.get_untracked() || ui.shape.get_untracked() != Shape::Freehand {
+    if !ui.drawing()
+        || doc.hand.get_untracked()
+        || ui.shape.get_untracked() != Shape::Freehand
+        || ui.counting.get_untracked().is_some()
+    {
         return false;
     }
     let Some(k) = untracked(|| known(wb, doc)) else {
@@ -470,8 +604,32 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
     };
     let mut shapes = String::new();
     let mut tags: Vec<(f64, f64, String)> = Vec::new();
+    let mut numbers: Vec<(f64, f64, String)> = Vec::new();
     let mut rest = None;
+    let yellow = hex(SELECTED);
     if ui.on.get() {
+        // The counting squares, numbered; the one picked yellow.
+        let picked = ui.square_pick.get();
+        for v in &k.vessels {
+            for (i, s) in v.squares.iter().enumerate() {
+                if s.field != k.field {
+                    continue;
+                }
+                let [l, t, r, b] = s.bounds;
+                let ((x0, y0), (x1, y1)) = (at([l, t]), at([r, b]));
+                let stroke = if picked.as_ref() == Some(&s.id) {
+                    yellow.as_str()
+                } else {
+                    "#ffffff"
+                };
+                shapes.push_str(&format!(
+                    r#"<rect x="{x0:.1}" y="{y0:.1}" width="{:.1}" height="{:.1}" fill="none" stroke="{stroke}" stroke-width="1.6"/>"#,
+                    x1 - x0,
+                    y1 - y0
+                ));
+                numbers.push((x1 + 3.0, y0, square_tag(&k, v, i)));
+            }
+        }
         for r in k.here() {
             if r.polygons.is_empty() {
                 rest = Some(r.name.clone());
@@ -502,7 +660,6 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
         }
     }
     // The shape being drawn, in the selection's yellow.
-    let yellow = hex(SELECTED);
     let points = ui.points.get();
     if !points.is_empty() {
         let mut ring: Vec<[f64; 2]> = points.iter().map(|(x, y)| [*x, *y]).collect();
@@ -524,8 +681,30 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
             }
         }
     }
+    // A counting square: where the click would place it, red where the
+    // whole square wouldn't fit.
+    let counting = ui.counting.get().filter(|_| ui.tool.get() == Tool::Name);
+    if counting.is_some()
+        && let Some((x, y)) = doc.pointer.get()
+        && let Some(frame) =
+            area_facts::square_frame(&k.data, k.manual, [f64::from(x) + 0.5, f64::from(y) + 0.5])
+    {
+        let [l, t, r, b] = frame;
+        let ((x0, y0), (x1, y1)) = (at([l, t]), at([r, b]));
+        let colour = if area_facts::frame_fits(&k.data, frame) {
+            yellow.clone()
+        } else {
+            "#ff6b6b".to_string()
+        };
+        shapes.push_str(&format!(
+            r#"<rect x="{x0:.1}" y="{y0:.1}" width="{:.1}" height="{:.1}" fill="none" stroke="{colour}" stroke-width="1.6" stroke-dasharray="5 3"/>"#,
+            x1 - x0,
+            y1 - y0
+        ));
+    }
     // Square: where the click would place it.
     if ui.tool.get() != Tool::Off
+        && counting.is_none()
         && ui.shape.get() == Shape::Square
         && let (Some(um), Some((x, y))) = (k.um, doc.pointer.get())
     {
@@ -540,6 +719,15 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
     if shapes.is_empty() && tags.is_empty() && rest.is_none() {
         return None;
     }
+    let number = |words: String| {
+        text(words)
+            .text_size(move || px(look::small()))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgba(0xffffffff))
+            .px(px(3.0))
+            .rounded(px(look::CONTROL_RADIUS))
+            .bg(rgba(0x0000008c))
+    };
     let (w, h) = (g.cw, g.ch);
     let markup = format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w:.0}" height="{h:.0}" viewBox="0 0 {w:.0} {h:.0}">{shapes}</svg>"#
@@ -571,6 +759,15 @@ pub fn overlay(wb: &Workbench, doc: &Doc) -> Option<View> {
                 .left(px((x - 26.0) as f32))
                 .top(px((y - 9.0) as f32))
                 .child(tag(name, false)),
+        );
+    }
+    for (x, y, n) in numbers {
+        v = v.child(
+            view()
+                .absolute()
+                .left(px(x as f32))
+                .top(px(y as f32))
+                .child(number(n)),
         );
     }
     if let Some(name) = rest {
@@ -797,20 +994,38 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
         false,
         rest_act,
     )));
-    s = s.child(
-        view()
-            .flex_row()
-            .items_center()
-            .gap(px(look::GAP_6))
-            .child(label("Shape").w(px(52.0)))
-            .child(dropdown_with(
-                shape.label(),
-                150.0,
-                "image-region-shape",
-                shapes,
-            )),
-    );
-    if shape == Shape::Square {
+    let tool = ui.tool.get();
+    let counting = ui
+        .counting
+        .get()
+        .filter(|_| tool == Tool::Name)
+        .and_then(|c| k.vessels.iter().find(|v| v.channel == c).cloned());
+    if counting.is_some() {
+        // A counting square's shape and size are fixed.
+        s = s.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(label("Shape").w(px(52.0)))
+                .child(iv::note("Square, 0.5 × 0.5 mm".into())),
+        );
+    } else {
+        s = s.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(label("Shape").w(px(52.0)))
+                .child(dropdown_with(
+                    shape.label(),
+                    150.0,
+                    "image-region-shape",
+                    shapes,
+                )),
+        );
+    }
+    if shape == Shape::Square && counting.is_none() {
         let size = ui.square_um.get();
         let items = SQUARES
             .iter()
@@ -838,8 +1053,8 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
                 )),
         );
     }
-    // Name: those in use, New Name… and Exclude.
-    let tool = ui.tool.get();
+    // Name: those in use, New Name…, Exclude, and each vessel marker's
+    // counting squares.
     let mut names = k.names();
     for n in ["Tumour", "Stroma"] {
         if !names.iter().any(|x| x == n) && names.len() < 2 {
@@ -855,10 +1070,12 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
             let (ui, n2) = (ui.clone(), n.clone());
             Some((
                 n.clone(),
-                tool != Tool::Exclude && *n == name,
+                tool != Tool::Exclude && counting.is_none() && *n == name,
                 Rc::new(move || {
                     batch(|| {
                         ui.name.set(n2.clone());
+                        ui.counting.set(None);
+                        ui.square_pick.set(None);
                         if ui.tool.get_untracked() == Tool::Exclude {
                             ui.tool.set(Tool::Name);
                         }
@@ -883,12 +1100,34 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
     items.push(Some((
         "Exclude".into(),
         tool == Tool::Exclude,
-        Rc::new(move || exclude_ui.tool.set(Tool::Exclude)) as Act,
+        Rc::new(move || {
+            batch(|| {
+                exclude_ui.counting.set(None);
+                exclude_ui.tool.set(Tool::Exclude);
+            })
+        }) as Act,
     )));
-    let shown = if tool == Tool::Exclude {
-        EXCLUDED.to_string()
-    } else {
-        name.clone()
+    if !k.vessels.is_empty() && k.um.is_some() {
+        items.push(None);
+        for v in &k.vessels {
+            let (square_ui, channel) = (ui.clone(), v.channel);
+            items.push(Some((
+                square_name(&k, v),
+                counting.as_ref().is_some_and(|c| c.channel == v.channel),
+                Rc::new(move || {
+                    batch(|| {
+                        square_ui.reset();
+                        square_ui.counting.set(Some(channel));
+                        square_ui.tool.set(Tool::Name);
+                    })
+                }) as Act,
+            )));
+        }
+    }
+    let shown = match (&counting, tool) {
+        (Some(v), _) => square_name(&k, v),
+        (None, Tool::Exclude) => EXCLUDED.to_string(),
+        (None, _) => name.clone(),
     };
     s = s.child(
         view()
@@ -1002,8 +1241,10 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
         let ui2 = ui.clone();
         look::on_escape(move || ui2.remove_ask.set(None));
     }
-    let hint = match tool {
-        Tool::Off => "One name can be the rest of the tissue, from Shape. Drawn once on a field, a region stays with that field.".to_string(),
+    s = s.children(squares_rows(wb, doc, &k, counting.as_ref()));
+    let hint = match (tool, &counting) {
+        (_, Some(_)) => "A click places a square for counting vessels by hand; a click on a square picks it to move.".to_string(),
+        (Tool::Off, _) => "One name can be the rest of the tissue, from Shape. Drawn once on a field, a region stays with that field.".to_string(),
         _ => shape.hint().to_string(),
     };
     s = s.child(iv::note(hint));
@@ -1025,6 +1266,145 @@ pub fn section(wb: &Workbench, doc: &Doc) -> Option<View> {
         ),
     );
     Some(s)
+}
+
+/// The Name menu's entry for a vessel marker's counting squares.
+fn square_name(k: &Known, v: &VesselSquares) -> String {
+    if k.vessels.len() > 1 {
+        format!("{} Square", v.name)
+    } else {
+        "Square".into()
+    }
+}
+
+/// The counting squares' lines: how many are placed, the one picked
+/// (with Remove… asked in its row), and why a click placed none.
+fn squares_rows(
+    wb: &Workbench,
+    doc: &Doc,
+    k: &Known,
+    counting: Option<&VesselSquares>,
+) -> Vec<View> {
+    let ui = &doc.regions;
+    let p = palette();
+    let mut rows = Vec::new();
+    let row_of = |name: String, what: String| {
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_6))
+            .min_h(px(look::row()))
+            .child(
+                text(name)
+                    .text_size(move || px(look::small()))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(palette().text)
+                    .w(px(70.0))
+                    .flex_none(),
+            )
+            .child(iv::note(what).flex_1())
+    };
+    for v in &k.vessels {
+        if v.squares.is_empty() && counting.is_none_or(|c| c.channel != v.channel) {
+            continue;
+        }
+        let here = v.squares.iter().filter(|s| s.field == k.field).count();
+        let name = if k.vessels.len() > 1 {
+            format!("{} squares", v.name)
+        } else {
+            "Squares".into()
+        };
+        rows.push(
+            row_of(
+                name,
+                format!(
+                    "{} of {} · {} here · 0.25 mm² each",
+                    v.squares.len(),
+                    area_facts::SQUARES,
+                    here
+                ),
+            )
+            .test_id("image-squares"),
+        );
+    }
+    let Some(v) = counting else {
+        return rows;
+    };
+    let picked = ui.square_pick.get();
+    if let Some((i, s)) = picked
+        .as_ref()
+        .and_then(|id| v.squares.iter().enumerate().find(|(_, s)| &s.id == id))
+    {
+        let n = square_tag(k, v, i);
+        if ui.square_ask.get() {
+            let (cancel_ui, wb2, doc2, id, channel) =
+                (ui.clone(), wb.clone(), doc.clone(), s.id.clone(), v.channel);
+            let escape_ui = ui.clone();
+            look::on_escape(move || escape_ui.square_ask.set(false));
+            rows.push(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_6))
+                    .min_h(px(look::row()))
+                    .bg(p.ink(look::ROW_HOVER))
+                    .child(iv::note(format!("Remove square {n}?")).flex_1())
+                    .child(
+                        small_button("Cancel", Kind::Plain, true, move || {
+                            cancel_ui.square_ask.set(false)
+                        })
+                        .test_id("image-square-remove-cancel"),
+                    )
+                    .child(
+                        small_button("Remove", Kind::Danger, !k.busy, move || {
+                            wb2.images_remove_square(channel, &id);
+                            doc2.regions.reset();
+                        })
+                        .test_id("image-square-remove"),
+                    ),
+            );
+        } else {
+            let ask_ui = ui.clone();
+            rows.push(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_6))
+                    .min_h(px(look::row()))
+                    .child(
+                        iv::note(format!(
+                            "Square {n} picked: click where it goes, or press Escape."
+                        ))
+                        .flex_1(),
+                    )
+                    .child(
+                        small_button("Remove…", Kind::Plain, !k.busy, move || {
+                            ask_ui.square_ask.set(true)
+                        })
+                        .test_id("image-square-remove-ask"),
+                    ),
+            );
+        }
+        if v.counted {
+            rows.push(view().child(iv::note(
+                "Moving or removing a square clears its marker’s hand count.".into(),
+            )));
+        }
+    } else if v.squares.len() >= area_facts::SQUARES {
+        rows.push(view().child(iv::note(
+            "All five are placed: click one to move it.".into(),
+        )));
+    }
+    if let Some(why) = ui.square_note.get() {
+        rows.push(
+            view().test_id("image-square-note").child(
+                text(why)
+                    .text_size(move || px(look::small()))
+                    .text_color(p.err),
+            ),
+        );
+    }
+    rows
 }
 
 fn square_label(um: f64) -> String {

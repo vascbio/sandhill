@@ -159,6 +159,9 @@ pub fn areas_body(page: &Page, a: &Actions) -> View {
         return body.child(measuring(page));
     }
     let saved = area_facts::areas(page.analysis);
+    if let Some(counting) = super::squares::counting(page, a, &saved) {
+        return body.child(counting);
+    }
     if measured(page, &saved) && !g.editing {
         return body.child(saved_view(page, a, &saved));
     }
@@ -309,6 +312,50 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
         .filter(|f| f.exclusion.is_some())
         .count();
     let mut checks = column().gap(px(look::GAP_6)).max_w(px(440.0));
+    // The tissue pass's tiles, once it has run at this revision.
+    let tissue = area_facts::tissue(page.analysis).filter(|t| t.fields > 0);
+    let finding = page.g.running(Work::Tissue);
+    if finding {
+        checks = checks.child(mark_line(Mark::Busy, tissue_progress(page), false));
+    } else if let Some((Work::Tissue, log)) = &page.g.failed {
+        let again = a.cells.act(|wb| wb.images_tissue_maybe(true));
+        checks = checks
+            .child(mark_line(
+                Mark::No,
+                "Finding the tissue stopped before the end.",
+                true,
+            ))
+            .child(muted(log.clone()))
+            .child(
+                row().child(
+                    small_button("Try Again", Kind::Plain, true, move || again())
+                        .test_id("areas-tissue-again"),
+                ),
+            );
+    }
+    if let Some(tf) = &tissue {
+        checks = checks.child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(look::GAP_8))
+                .test_id("areas-tissue")
+                .child(tile(
+                    area_facts::mm2(tf.tissue_um2),
+                    &format!(
+                        "tissue in {}",
+                        words::n(tf.fields as usize, "field", "fields")
+                    ),
+                    None,
+                ))
+                .child(tile(
+                    tf.share().map(pct).unwrap_or_else(|| "—".into()),
+                    "of the fields’ area",
+                    None,
+                ))
+                .child(tile(area_facts::mm2(tf.excluded_um2), "excluded", None)),
+        );
+    }
     checks = checks.child(ok_line(if s.whole_field {
         "Tissue: the whole field, less what is excluded.".to_string()
     } else {
@@ -326,12 +373,43 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             words::n(named, "region", "regions")
         )));
     }
-    let field = page
-        .imaging
-        .fields
-        .iter()
-        .find(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
-        .map(|f| f.id.clone());
+    if let Some(tf) = &tissue {
+        let n = tf.under_half.len();
+        if n > 0 {
+            checks = checks.child(mark_line(
+                Mark::Note,
+                if n == 1 {
+                    "1 field is under half tissue. It counts by its tissue only, so it weighs less in its sample.".to_string()
+                } else {
+                    format!("{n} fields are under half tissue. They count by their tissue only, so they weigh less in their sample.")
+                },
+                true,
+            ));
+        }
+        let show = a.cells.act(|wb| wb.images_show_tissue());
+        checks = checks.child(
+            row().child(
+                small_button(
+                    "Show the Tissue on Every Field",
+                    Kind::Plain,
+                    true,
+                    move || show(),
+                )
+                .test_id("areas-show-tissue"),
+            ),
+        );
+    }
+    // A field at the tissue's edge, once the tissue is found.
+    let field = tissue
+        .as_ref()
+        .and_then(|t| t.under_half.first().cloned())
+        .or_else(|| {
+            page.imaging
+                .fields
+                .iter()
+                .find(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
+                .map(|f| f.id.clone())
+        });
     let mut row_ = view()
         .flex_row()
         .flex_wrap()
@@ -342,12 +420,21 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             column()
                 .gap(px(look::GAP_2))
                 .flex_none()
-                .child((a.picture)(field.clone(), 280.0, None))
+                .child(a.cells.tissue_picture(field.clone(), 280.0))
                 .child(
                     row()
                         .gap(px(look::GAP_4))
                         .child(t(words::field_place(page.imaging, &field)))
-                        .child(line("· the tissue is found when measured", gp().muted)),
+                        .child(line(
+                            if tissue.is_some() {
+                                "· the tissue’s edge, dashed"
+                            } else if finding {
+                                "· finding the tissue"
+                            } else {
+                                "· the tissue is found when measured"
+                            },
+                            gp().muted,
+                        )),
                 ),
         );
     }
@@ -393,6 +480,28 @@ fn start(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
         .child(t(what_sentence(page)).max_w(px(WIDE)))
         .child(row_)
         .child(makes(&[("Plots", &plots), ("Tables", &tables)]))
+}
+
+/// "Finding the tissue: field 3 of 15", from the pass's log.
+fn tissue_progress(page: &Page) -> String {
+    let all = page
+        .imaging
+        .fields
+        .iter()
+        .filter(|f| f.role == ImageRole::Sample && f.exclusion.is_none())
+        .count();
+    let done = page.g.running.as_ref().map_or(0, |r| {
+        r.job
+            .output
+            .lines()
+            .filter(|l| l.trim_start().starts_with("Preparing tissue for "))
+            .count()
+    });
+    if done == 0 || all == 0 {
+        "Finding the tissue in every field…".into()
+    } else {
+        format!("Finding the tissue: field {} of {all}…", done.min(all))
+    }
 }
 
 /// The line in use: set by eye, else the suggestion.
@@ -779,6 +888,10 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             notes = notes.child(mark_line(Mark::Warn, check.text.clone(), true));
         }
     }
+    // What a vessel profile is: a note, not a warning.
+    if let Some(caution) = &saved.vessel_caution {
+        notes = notes.child(mark_line(Mark::Note, caution.clone(), true));
+    }
     notes = notes.child(look_at_note(
         "Whether the edge follows the vessel walls in a field of each group, not the background between them. The image view shows it on every field.",
     ));
@@ -795,6 +908,7 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             .test_id("areas-save-qupath"),
         ),
     );
+    results = results.children(super::squares::squares_section(page, a, saved));
     column()
         .gap(px(look::GAP_8))
         .child(split(results, notes))
@@ -1058,48 +1172,57 @@ fn sample_table(page: &Page, tb: &AreaTables) -> Option<View> {
     if tb.by_sample.is_empty() {
         return None;
     }
-    const SAMPLE: f32 = 120.0;
-    const NUM: f32 = 120.0;
+    // Each column is as wide as its longest text, as drawn, so the
+    // table fits beside the notes instead of being cut off.
+    let fit = |texts: &[&str], least: f32| {
+        let longest = texts.iter().map(|s| s.chars().count()).max().unwrap_or(0);
+        (longest as f32 * look::body() * 0.56 + 2.0 * look::GAP_8).max(least)
+    };
     let m = markers(page);
     let head = |s: String| t(s).font_weight(FontWeight::SEMIBOLD);
-    let mut header = table_row(true, false).child(super::cell(Some(SAMPLE), head("Sample".into())));
-    let mut width = SAMPLE;
+    let samples: Vec<&str> = tb.by_sample.iter().map(|(s, _)| s.as_str()).collect();
+    let sample = fit(&[&samples[..], &["Sample"]].concat(), 72.0);
+    let mut names = Vec::new();
     for c in &m {
-        header = header.child(super::number_cell(
-            NUM,
-            format!("{}+ area", label(page, c.channel)),
-        ));
-        width += NUM;
+        names.push(format!("{}+ area", label(page, c.channel)));
     }
     for c in m.iter().filter(|c| c.vessels) {
-        header = header.child(super::number_cell(NUM, "Vessels per mm²"));
-        width += NUM;
+        names.push("Vessels per mm²".to_string());
         if c.coverage.is_some() {
-            header = header.child(super::number_cell(NUM, "Covered"));
-            width += NUM;
+            names.push("Covered".to_string());
         }
     }
+    let widths: Vec<f32> = names
+        .iter()
+        .map(|n| fit(&[n.as_str(), "100.0%"], 72.0))
+        .collect();
+    let width = sample + widths.iter().sum::<f32>();
+    let mut header = table_row(true, false).child(super::cell(Some(sample), head("Sample".into())));
+    for (n, w) in names.into_iter().zip(&widths) {
+        header = header.child(super::number_cell(*w, n));
+    }
     let mut b = table_box().child(header);
-    for (i, (sample, sum)) in tb.by_sample.iter().enumerate() {
+    for (i, (name, sum)) in tb.by_sample.iter().enumerate() {
         let mut r = table_row(false, i % 2 == 1)
-            .child(super::cell(Some(SAMPLE), super::cell_text(sample.clone())));
+            .child(super::cell(Some(sample), super::cell_text(name.clone())));
+        let mut w = widths.iter().copied();
         for c in &m {
             r = r.child(super::number_cell(
-                NUM,
+                w.next().unwrap_or(72.0),
                 sum.share(c.channel).map(pct).unwrap_or_else(|| "—".into()),
             ));
         }
         for c in m.iter().filter(|c| c.vessels) {
             r = r.child(super::number_cell(
-                NUM,
-                tb.density(c.channel, Some(sample))
+                w.next().unwrap_or(72.0),
+                tb.density(c.channel, Some(name))
                     .map(|d| count(d.round() as u64))
                     .unwrap_or_else(|| "—".into()),
             ));
             if c.coverage.is_some() {
                 r = r.child(super::number_cell(
-                    NUM,
-                    tb.vessels_of(c.channel, Some(sample))
+                    w.next().unwrap_or(72.0),
+                    tb.vessels_of(c.channel, Some(name))
                         .covered_share()
                         .map(|s| format!("{:.0}%", s * 100.0))
                         .unwrap_or_else(|| "—".into()),
@@ -1116,6 +1239,11 @@ fn sample_table(page: &Page, tb: &AreaTables) -> Option<View> {
 pub fn areas_footer(page: &Page, a: &Actions) -> View {
     let g = &page.g.areas;
     let busy = page.sending() || page.g.running.is_some();
+    if page.g.running(Work::Tissue)
+        && let Some(v) = super::running_footer(page, a, tissue_progress(page), "finding the tissue")
+    {
+        return v;
+    }
     if page.g.running(Work::Areas) {
         let message = page
             .g
@@ -1126,6 +1254,9 @@ pub fn areas_footer(page: &Page, a: &Actions) -> View {
         if let Some(v) = super::running_footer(page, a, message, "measuring") {
             return v;
         }
+    }
+    if let Some(counting) = super::squares::counting_footer(page) {
+        return counting;
     }
     if !ready(page) {
         return bar(

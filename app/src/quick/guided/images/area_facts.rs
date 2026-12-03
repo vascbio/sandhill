@@ -127,6 +127,265 @@ pub struct AreaFacts {
     pub edge_excluded: Vec<serde_json::Value>,
     /// Each field's blocks, once measured in blocks.
     pub blocks: Option<serde_json::Value>,
+    /// The tissue found before any line (`prepare_image_tissue`), for the
+    /// first page's tiles and pictures.
+    pub tissue_preview: Option<TissuePreview>,
+    /// What a vessel profile measures, for every vessel measure.
+    pub vessel_caution: Option<String>,
+    /// The counting squares placed, by vessel marker's Channels row.
+    pub vessel_squares: BTreeMap<String, Vec<SavedSquare>>,
+    /// The hand counts in them, once all five are in.
+    pub vessel_hand_counts: BTreeMap<String, HandCounts>,
+}
+
+/// A 0.5 mm counting square as saved: its frame in source pixels
+/// (`bounds`: left, top, right, bottom) and the whole pixels in it
+/// (`pixels`, the same order, right and bottom outside).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedSquare {
+    pub id: String,
+    pub field: String,
+    pub region: Option<String>,
+    pub centre: [f64; 2],
+    pub bounds: [f64; 4],
+    pub pixels: [u32; 4],
+}
+
+impl SavedSquare {
+    /// The square as a crop: x, y, width, height.
+    pub fn crop(&self) -> [u32; 4] {
+        let [l, t, r, b] = self.pixels;
+        [l, t, r.saturating_sub(l), b.saturating_sub(t)]
+    }
+
+    /// A point kept inside the frame, as the daemon checks the marks
+    /// (left and top in, right and bottom out).
+    pub fn keep_inside(&self, [x, y]: [f64; 2]) -> [f64; 2] {
+        let [l, t, r, b] = self.bounds;
+        let below = |v: f64| v - (v.abs() * 1e-9).max(1e-6);
+        [x.clamp(l, below(r)), y.clamp(t, below(b))]
+    }
+}
+
+/// Five squares counted by hand against Sandhill's vessels.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HandCounts {
+    pub channel: u32,
+    pub marker: String,
+    pub side_um: f64,
+    pub squares: Vec<HandRow>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct HandRow {
+    /// The square's ID: the daemon writes the saved square itself.
+    #[serde(deserialize_with = "square_id")]
+    pub square: String,
+    pub field_name: Option<String>,
+    pub region_name: Option<String>,
+    pub sandhill: u64,
+    pub by_hand: u64,
+    pub edge_excluded: u64,
+    pub difference: f64,
+    /// Null when nothing was counted by hand.
+    pub difference_fraction: Option<f64>,
+    pub within_15_percent: bool,
+}
+
+/// A hand count row's square: its ID, or the saved square carrying it.
+fn square_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Square {
+        Id(String),
+        Saved { id: String },
+    }
+    Ok(match Square::deserialize(d)? {
+        Square::Id(id) | Square::Saved { id } => id,
+    })
+}
+
+impl AreaFacts {
+    pub fn squares(&self, channel: u32) -> &[SavedSquare] {
+        self.vessel_squares
+            .get(&channel.to_string())
+            .map_or(&[], Vec::as_slice)
+    }
+
+    pub fn hand_counts(&self, channel: u32) -> Option<&HandCounts> {
+        self.vessel_hand_counts.get(&channel.to_string())
+    }
+}
+
+/// How many counting squares each vessel marker takes.
+pub const SQUARES: usize = 5;
+
+/// A counting square's side.
+pub const SQUARE_UM: f64 = 500.0;
+
+/// The square's frame centred at `centre` on a field, in source pixels,
+/// sized by the field's two axes (or the pixel size typed in Your
+/// images), as the daemon sizes it; none when the pixel size is unknown.
+pub fn square_frame(
+    field: &sandhill_proto::ImageField,
+    manual: Option<[f64; 2]>,
+    [x, y]: [f64; 2],
+) -> Option<[f64; 4]> {
+    let half = |own: Option<f64>, axis: usize| {
+        own.or_else(|| manual.map(|p| p[axis]))
+            .filter(|p| p.is_finite() && *p > 0.0)
+            .map(|p| SQUARE_UM / (2.0 * p))
+    };
+    let (dx, dy) = (half(field.pixel_x_um, 0)?, half(field.pixel_y_um, 1)?);
+    Some([x - dx, y - dy, x + dx, y + dy])
+}
+
+/// Whether a frame lies wholly inside the field (the daemon refuses
+/// one that doesn't).
+pub fn frame_fits(field: &sandhill_proto::ImageField, [l, t, r, b]: [f64; 4]) -> bool {
+    l >= 0.0 && t >= 0.0 && r <= f64::from(field.width) && b <= f64::from(field.height)
+}
+
+/// The named region a point falls in on a field, for a square's label:
+/// a drawn shape holding it, else the field's rest of the tissue.
+pub fn region_at(regions: &[ImageRegion], field: &str, [x, y]: [f64; 2]) -> Option<String> {
+    let inside = |ring: &[[f64; 2]]| {
+        let n = ring.len();
+        let mut hit = false;
+        for i in 0..n {
+            let ([xi, yi], [xj, yj]) = (ring[i], ring[(i + n - 1) % n]);
+            if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi {
+                hit = !hit;
+            }
+        }
+        hit
+    };
+    let here = || regions.iter().filter(|r| r.field == field && !r.exclude);
+    here()
+        .find(|r| {
+            r.polygons.iter().any(|p| {
+                let mut rings = p.rings.iter();
+                rings.next().is_some_and(|o| inside(o)) && !rings.any(|h| inside(h))
+            })
+        })
+        .or_else(|| here().find(|r| r.polygons.is_empty()))
+        .map(|r| r.id.clone())
+}
+
+/// The tissue pass as saved: the revision it is for, the settings it
+/// used, and each field's tissue.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TissuePreview {
+    pub revision: u64,
+    pub settings: Option<ImageAreaSettings>,
+    pub fields: BTreeMap<String, TissueField>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct TissueField {
+    /// A count, read as a number so a float never loses the whole record.
+    pub tissue_pixels: f64,
+    pub tissue_um2: f64,
+}
+
+impl TissuePreview {
+    /// Still current: made at the record's revision with these settings
+    /// (a later save needs a new pass).
+    pub fn current(&self, revision: u64, settings: &ImageAreaSettings) -> bool {
+        self.revision == revision && self.settings.as_ref().is_none_or(|s| s == settings)
+    }
+}
+
+/// The current tissue pass, if any.
+pub fn tissue_preview(a: &GuidedAnalysis) -> Option<TissuePreview> {
+    let revision = a.imaging.as_ref()?.revision;
+    areas(a)
+        .tissue_preview
+        .filter(|p| p.revision == revision && !p.fields.is_empty())
+}
+
+/// The first page's tiles from the current tissue pass: the tissue, the
+/// fields' own area, the excluded regions in them, and the fields under
+/// half tissue.
+pub fn tissue(a: &GuidedAnalysis) -> Option<TissueFacts> {
+    let preview = tissue_preview(a)?;
+    let imaging = a.imaging.as_ref()?;
+    let excluded: Vec<ImageRegion> = regions(a).into_iter().filter(|r| r.exclude).collect();
+    let mut out = TissueFacts::default();
+    for (id, t) in &preview.fields {
+        let Some(f) = imaging.fields.iter().find(|f| &f.id == id) else {
+            continue;
+        };
+        let pixels = u64::from(f.width) * u64::from(f.height);
+        let um2 = f.pixel_x_um.unwrap_or(1.0) * f.pixel_y_um.unwrap_or(f.pixel_x_um.unwrap_or(1.0));
+        out.fields += 1;
+        out.tissue_um2 += t.tissue_um2;
+        out.fields_um2 += pixels as f64 * um2;
+        out.excluded_um2 += excluded
+            .iter()
+            .filter(|r| &r.field == id)
+            .flat_map(|r| &r.polygons)
+            .map(|p| polygon_pixels(p) * um2)
+            .sum::<f64>();
+        if pixels > 0 && t.tissue_pixels < 0.5 * pixels as f64 {
+            out.under_half.push(id.clone());
+        }
+    }
+    Some(out)
+}
+
+/// A polygon's area in pixels: its outer ring less its holes.
+fn polygon_pixels(p: &sandhill_proto::ImagePolygon) -> f64 {
+    let ring = |r: &Vec<[f64; 2]>| {
+        let n = r.len();
+        (0..n)
+            .map(|i| {
+                let (a, b) = (r[i], r[(i + 1) % n]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum::<f64>()
+            .abs()
+            / 2.0
+    };
+    let mut rings = p.rings.iter();
+    let outer = rings.next().map(ring).unwrap_or_default();
+    (outer - rings.map(ring).sum::<f64>()).max(0.0)
+}
+
+/// The tissue found in the sample fields, before any marker's line.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TissueFacts {
+    pub tissue_um2: f64,
+    /// The fields' own area, tissue or not.
+    pub fields_um2: f64,
+    pub excluded_um2: f64,
+    pub fields: u64,
+    /// Fields under half tissue.
+    pub under_half: Vec<String>,
+}
+
+impl TissueFacts {
+    /// The share of the fields' area that is tissue.
+    pub fn share(&self) -> Option<f64> {
+        (self.fields_um2 > 0.0).then(|| self.tissue_um2 / self.fields_um2)
+    }
+}
+
+/// An area in mm², as the tiles show it: "5.65 mm²", "23.6 mm²".
+pub fn mm2(um2: f64) -> String {
+    let v = um2 / 1e6;
+    if v >= 100.0 {
+        format!("{v:.0} mm²")
+    } else if v >= 10.0 {
+        format!("{v:.1} mm²")
+    } else {
+        format!("{v:.2} mm²")
+    }
 }
 
 impl AreaFacts {
@@ -159,6 +418,45 @@ pub struct CalibrationPair {
     pub fields: Vec<String>,
     /// Above 5%: correcting is suggested (question 536).
     pub suggest_correction: bool,
+}
+
+/// A single-stained control's tissue pixels for one dye pair: each its
+/// stained channel against the channel its dye reaches, for the
+/// bleed-through card's scatter.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BleedScatter {
+    /// From, into.
+    pub channels: Vec<u32>,
+    pub markers: Vec<String>,
+    pub fraction: Option<f64>,
+    /// The control field the pixels are from.
+    pub field: Option<String>,
+    /// [from, into] brightness, a sample of the tissue's pixels.
+    pub pixels: Vec<[f64; 2]>,
+}
+
+impl BleedScatter {
+    /// `read_image_bleed_scatter`'s reply: every control's points, the
+    /// first control's field for its picture.
+    pub fn read(v: &serde_json::Value) -> Self {
+        let controls = v["controls"].as_array().cloned().unwrap_or_default();
+        let pixels = controls
+            .iter()
+            .flat_map(|c| c["points"].as_array().cloned().unwrap_or_default())
+            .filter_map(|p| Some([p.get(0)?.as_f64()?, p.get(1)?.as_f64()?]))
+            .collect();
+        BleedScatter {
+            channels: serde_json::from_value(v["channels"].clone()).unwrap_or_default(),
+            markers: serde_json::from_value(v["markers"].clone()).unwrap_or_default(),
+            fraction: v["fraction"].as_f64(),
+            field: controls
+                .first()
+                .and_then(|c| c["field"].as_str())
+                .map(str::to_string),
+            pixels,
+        }
+    }
 }
 
 impl CalibrationPair {
@@ -260,6 +558,55 @@ pub fn single_stains(a: &GuidedAnalysis) -> BTreeMap<String, u32> {
 
 pub fn areas(a: &GuidedAnalysis) -> AreaFacts {
     of(step_of(a, GuidedStepId::PositiveAreas))
+}
+
+/// The vessel markers measured, with their names: for the Report's
+/// vessel outlines.
+pub fn measured_vessels(a: &GuidedAnalysis) -> Vec<(u32, String)> {
+    let done = step_of(a, GuidedStepId::PositiveAreas)
+        .is_some_and(|s| crate::quick::guided::finished(s.status));
+    let facts = areas(a);
+    if !done || !facts.measured() {
+        return Vec::new();
+    }
+    let names = a.imaging.as_ref().map(|i| &i.channel_map);
+    area_markers(a)
+        .unwrap_or_default()
+        .iter()
+        .filter(|m| m.vessels)
+        .map(|m| {
+            let name = facts
+                .thresholds
+                .iter()
+                .find(|t| t.channel == m.channel)
+                .map(|t| t.marker.clone())
+                .or_else(|| {
+                    names
+                        .and_then(|n| n.get(m.channel as usize))
+                        .map(|r| r.marker.trim().to_string())
+                })
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| format!("Channel {}", m.channel + 1));
+            (m.channel, name)
+        })
+        .collect()
+}
+
+/// The Report's vessel outlines: as chosen, else as the report was
+/// written, else the first vessel marker measured.
+pub fn report_vessels(a: &GuidedAnalysis, chosen: Option<Option<u32>>) -> Option<u32> {
+    let measured = measured_vessels(a);
+    let pick = chosen.unwrap_or_else(|| {
+        if a.report_file.is_some() {
+            super::facts::report(a)
+                .panels
+                .iter()
+                .find_map(|p| p.vessel_channel)
+        } else {
+            measured.first().map(|m| m.0)
+        }
+    });
+    pick.filter(|c| measured.iter().any(|m| m.0 == *c))
 }
 
 // ---- The saved tables ------------------------------------------------------------
@@ -523,6 +870,109 @@ fn add(sum: &mut AreaSum, row: &BTreeMap<String, String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_null_fact_leaves_the_others_read() {
+        // The measure copies `vessel_squares` as null before any square.
+        let step: sandhill_proto::GuidedStep = serde_json::from_value(serde_json::json!({
+            "id": "positive-areas", "status": "done",
+            "facts": {
+                "areas_table": "results/areas/a/areas.csv",
+                "vessel_squares": null, "qupath_annotations": null
+            }
+        }))
+        .unwrap();
+        let facts: AreaFacts = of(Some(&step));
+        assert!(facts.measured());
+        assert!(facts.vessel_squares.is_empty());
+    }
+
+    #[test]
+    fn a_hand_count_names_its_square_and_a_fact_misread_is_left_out() {
+        // The daemon writes each row's square as the saved square; a fact
+        // the app can't read (here a table name as a number) is left out
+        // alone.
+        let step: sandhill_proto::GuidedStep = serde_json::from_value(serde_json::json!({
+            "id": "positive-areas", "status": "done",
+            "facts": {
+                "areas_table": "results/areas/a/areas.csv",
+                "vessels_table": 7,
+                "vessel_hand_counts": {"1": {"channel": 1, "marker": "CD31", "side_um": 500.0,
+                    "squares": [{"square": {"id": "s1", "field": "f1-1", "region": null,
+                                            "centre": [900.0, 900.0],
+                                            "bounds": [400.0, 400.0, 1400.0, 1400.0],
+                                            "pixels": [400, 400, 1400, 1400]},
+                                 "field_name": "IBEX_05", "region_name": null,
+                                 "marks": [[1000.0, 1000.0]], "sandhill": 0, "by_hand": 1,
+                                 "edge_excluded": 0, "excluded_vessel_ids": [],
+                                 "difference": -1, "difference_fraction": -1.0,
+                                 "within_15_percent": false}]}}
+            }
+        }))
+        .unwrap();
+        let facts: AreaFacts = of(Some(&step));
+        assert!(facts.measured());
+        assert_eq!(facts.vessels_table, None);
+        let rows = &facts.hand_counts(1).unwrap().squares;
+        assert_eq!(rows[0].square, "s1");
+        assert_eq!(rows[0].by_hand, 1);
+    }
+
+    #[test]
+    fn a_square_is_sized_on_each_axis_and_must_fit_whole() {
+        let field: sandhill_proto::ImageField = serde_json::from_value(serde_json::json!({
+            "id": "f1", "name": "IBEX_05", "sample": "A", "role": "sample", "format": "tiff",
+            "bytes": 1, "width": 4400, "height": 4400, "slices": 1, "time_points": 1,
+            "pixel_x_um": 0.5, "pixel_y_um": 0.25, "z_step_um": null, "stage_x_um": null,
+            "stage_y_um": null, "channels": [], "planes": [], "serial_settings": {},
+            "display_only": false, "thumbnail": false, "warnings": [], "exclusion": null,
+            "sharpest": 0, "sum_first": 0, "sum_count": 1, "ranges": []
+        }))
+        .unwrap();
+        let frame = square_frame(&field, None, [2000.0, 2000.0]).unwrap();
+        assert_eq!(frame, [1500.0, 1000.0, 2500.0, 3000.0]);
+        assert!(frame_fits(&field, frame));
+        let near_edge = square_frame(&field, None, [300.0, 2000.0]).unwrap();
+        assert!(!frame_fits(&field, near_edge), "refused, never clamped");
+        let square = SavedSquare {
+            bounds: frame,
+            pixels: [1500, 1000, 2500, 3000],
+            ..SavedSquare::default()
+        };
+        assert_eq!(square.crop(), [1500, 1000, 1000, 2000]);
+        let [x, y] = square.keep_inside([2600.0, 999.0]);
+        assert!(x < 2500.0 && y == 1000.0, "right and bottom are outside");
+    }
+
+    #[test]
+    fn a_square_takes_the_region_it_falls_in() {
+        let ring = vec![[0.0, 0.0], [100.0, 0.0], [100.0, 100.0], [0.0, 100.0]];
+        let regions = vec![
+            ImageRegion {
+                id: "medulla".into(),
+                field: "f1".into(),
+                name: "Medulla".into(),
+                exclude: false,
+                polygons: vec![sandhill_proto::ImagePolygon { rings: vec![ring] }],
+            },
+            ImageRegion {
+                id: "cortex".into(),
+                field: "f1".into(),
+                name: "Cortex".into(),
+                exclude: false,
+                polygons: Vec::new(),
+            },
+        ];
+        assert_eq!(
+            region_at(&regions, "f1", [50.0, 50.0]).as_deref(),
+            Some("medulla")
+        );
+        assert_eq!(
+            region_at(&regions, "f1", [150.0, 50.0]).as_deref(),
+            Some("cortex")
+        );
+        assert_eq!(region_at(&regions, "f2", [50.0, 50.0]), None);
+    }
 
     const AREAS: &str = "field,sample,region,region_name,channel,tissue_um2,positive_um2,positive_fraction\r\n\
         f1,A,,,,1000000,,\r\n\

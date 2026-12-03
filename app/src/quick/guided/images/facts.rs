@@ -13,11 +13,47 @@ use sandhill_proto::{
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-/// A step's facts read as `T`, or `T::default()`.
+/// A step's facts read as `T`, or `T::default()`. A fact written as null
+/// (`vessel_squares` before any square is placed) reads as missing. A fact
+/// the app can't read is left out on its own, named once in the log, so
+/// the others are still read: one change in the daemon's record never
+/// empties a whole step.
 pub fn of<T: DeserializeOwned + Default>(step: Option<&GuidedStep>) -> T {
-    step.filter(|s| !s.facts.is_null())
-        .and_then(|s| serde_json::from_value(s.facts.clone()).ok())
-        .unwrap_or_default()
+    use serde_json::{Map, Value};
+    let map = match step.map(|s| &s.facts) {
+        None | Some(Value::Null) => return T::default(),
+        Some(Value::Object(map)) => map,
+        Some(other) => return serde_json::from_value(other.clone()).unwrap_or_default(),
+    };
+    let mut kept: Map<String, Value> = map
+        .iter()
+        .filter(|(_, v)| !v.is_null())
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    if let Ok(read) = serde_json::from_value(Value::Object(kept.clone())) {
+        return read;
+    }
+    kept.retain(|key, value| {
+        let alone = Value::Object(Map::from_iter([(key.clone(), value.clone())]));
+        let read = serde_json::from_value::<T>(alone).is_ok();
+        if !read {
+            unread(key);
+        }
+        read
+    });
+    serde_json::from_value(Value::Object(kept)).unwrap_or_default()
+}
+
+/// A fact left out, named in the log the first time.
+fn unread(key: &str) {
+    thread_local! {
+        static NAMED: std::cell::RefCell<std::collections::BTreeSet<String>> =
+            const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+    }
+    let first = NAMED.with(|n| n.borrow_mut().insert(key.to_string()));
+    if first {
+        tracing::warn!("the step fact {key:?} couldn't be read; it is left out");
+    }
 }
 
 pub fn step_of(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&GuidedStep> {
@@ -658,6 +694,9 @@ pub struct Panel {
     pub name: String,
     pub channels: Vec<PanelChannel>,
     pub scale_um: Option<f64>,
+    /// The vessel marker whose outlines are drawn on the pictures
+    /// (`report_image_paper`), or none.
+    pub vessel_channel: Option<u32>,
 }
 
 /// The report's facts.

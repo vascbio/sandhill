@@ -502,10 +502,12 @@ fn change(page: &Page, a: &Actions) -> View {
         adjust(ImageMeasureAdjustment::Holm),
         adjust(ImageMeasureAdjustment::None),
     );
+    // Without cells (vessels only) a sample needs fields alone.
+    let with_cells = cells_found(page.analysis);
     let floors = c.floors.map(|(fields, cells)| {
         let submit = a.cells.act(|wb| wb.images_compare_floors());
         let submit2 = submit.clone();
-        row()
+        let mut floor = row()
             .child(t("A sample needs").w(px(160.0)).flex_none())
             .child(
                 field(fields, "")
@@ -513,17 +515,22 @@ fn change(page: &Page, a: &Actions) -> View {
                     .w(px(56.0))
                     .on_submit(move |_: &str| submit())
                     .test_id("compare-min-fields"),
-            )
-            .child(t("fields and"))
-            .child(
-                field(cells, "")
-                    .label("Cells a sample needs")
-                    .w(px(64.0))
-                    .on_submit(move |_: &str| submit2())
-                    .test_id("compare-min-cells"),
-            )
-            .child(t("cells"))
-            .child(line("Fewer: a warning, never a silent drop.", p.muted))
+            );
+        if with_cells {
+            floor = floor
+                .child(t("fields and"))
+                .child(
+                    field(cells, "")
+                        .label("Cells a sample needs")
+                        .w(px(64.0))
+                        .on_submit(move |_: &str| submit2())
+                        .test_id("compare-min-cells"),
+                )
+                .child(t("cells"));
+        } else {
+            floor = floor.child(t("fields"));
+        }
+        floor.child(line("Fewer: a warning, never a silent drop.", p.muted))
     });
     column()
         .gap(px(look::GAP_6))
@@ -569,13 +576,9 @@ fn change(page: &Page, a: &Actions) -> View {
         )
         .children(floors)
         .child(
-            row().child(t("Pool the fields").w(px(160.0)).flex_none()).child(
-                line(
-                    "Shares: all positive cells over all cells of the kept fields, so a nearly empty field weighs less. Brightness: the median over the sample’s cells.",
-                    p.muted,
-                )
-                .max_w(px(540.0)),
-            ),
+            row()
+                .child(t("Pool the fields").w(px(160.0)).flex_none())
+                .child(line(pooling(page.analysis), p.muted).max_w(px(540.0))),
         )
         .child(
             row()
@@ -623,6 +626,9 @@ fn failure(page: &Page, a: &Actions, log: &str) -> View {
     }
 }
 
+/// The longest measure name kept beside its sentence.
+const LABEL_BESIDE: usize = 36;
+
 /// The results: a sentence per measure with its warnings, the SuperPlots,
 /// the tables, and the notes.
 fn results(
@@ -633,18 +639,27 @@ fn results(
 ) -> View {
     let mut res = column().gap(px(look::GAP_8));
     for test in &done.tests {
+        // A long name (a region's measure) on its own line, so its
+        // sentence keeps the width.
+        let head = bold(format!("{}:", test.label));
+        let line = if test.label.chars().count() > LABEL_BESIDE {
+            column()
+                .gap(px(look::GAP_2))
+                .child(head)
+                .child(t(sentence(test)))
+        } else {
+            view()
+                .flex_row()
+                .items_start()
+                .gap(px(look::GAP_4))
+                .child(head.flex_none())
+                .child(t(sentence(test)).flex_1().min_w(px(0.0)))
+        };
         res = res.child(
             column()
                 .gap(px(look::GAP_2))
                 .max_w(px(WIDE))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_start()
-                        .gap(px(look::GAP_4))
-                        .child(bold(format!("{}:", test.label)).flex_none())
-                        .child(t(sentence(test)).flex_1().min_w(px(0.0))),
-                )
+                .child(line)
                 .children(test.caution().map(|w| {
                     mark_line(Mark::Warn, format!("{}.", caution_short(w)), true)
                         .test_id("compare-caution")
@@ -686,7 +701,7 @@ fn results(
         }
     }
     let mut notes = column().gap(px(look::GAP_6));
-    if let Some(floor) = floor_line(done, step) {
+    if let Some(floor) = floor_line(done, step, cells_found(page.analysis)) {
         notes = notes.child(mark_line(Mark::Ok, floor, true));
     }
     if let Some(step) = step {
@@ -734,20 +749,59 @@ pub fn is_superplot(done: &CompareFacts, file: &str) -> bool {
         .any(|m| !m.is_empty() && stem.ends_with(&format!("-{m}")))
 }
 
+fn finished(analysis: &sandhill_proto::GuidedAnalysis, id: GuidedStepId) -> bool {
+    crate::quick::guided::step(analysis, id)
+        .is_some_and(|s| crate::quick::guided::finished(s.status))
+}
+
+/// Cells were found and measured, not vessels only.
+fn cells_found(analysis: &sandhill_proto::GuidedAnalysis) -> bool {
+    [
+        GuidedStepId::FindCells,
+        GuidedStepId::CheckCells,
+        GuidedStepId::PositiveCells,
+    ]
+    .into_iter()
+    .any(|id| finished(analysis, id))
+}
+
+/// How each sample's value is pooled from its fields, for what was
+/// measured: cells, areas and vessels, or both.
+fn pooling(analysis: &sandhill_proto::GuidedAnalysis) -> String {
+    let mut parts = Vec::new();
+    if cells_found(analysis) {
+        parts.push(
+            "Shares: all positive cells over all cells of the kept fields, so a nearly empty field weighs less. Brightness: the median over the sample’s cells.",
+        );
+    }
+    if finished(analysis, GuidedStepId::PositiveAreas) {
+        parts.push(
+            "Areas and vessel density: all positive pixels and vessels over all the tissue of the kept fields. Vessel sizes and coverage: the median over the sample’s vessels.",
+        );
+    }
+    parts.join(" ")
+}
+
 /// "Every sample has at least 2 fields and 100 cells.", when no sample
-/// was warned about for having fewer.
+/// was warned about for having fewer; without cells found (vessels
+/// only), the fields alone.
 pub fn floor_line(
     done: &CompareFacts,
     step: Option<&sandhill_proto::GuidedStep>,
+    cells: bool,
 ) -> Option<String> {
     let c = done.comparison.as_ref()?;
     let warned = step.is_some_and(|s| s.checks.iter().any(|k| k.text.contains("has fewer than")));
+    let fields = words::n(c.min_fields as usize, "field", "fields");
     (!warned).then(|| {
-        format!(
-            "Every sample has at least {} and {}.",
-            words::n(c.min_fields as usize, "field", "fields"),
-            words::n(c.min_cells as usize, "cell", "cells")
-        )
+        if cells {
+            format!(
+                "Every sample has at least {fields} and {}.",
+                words::n(c.min_cells as usize, "cell", "cells")
+            )
+        } else {
+            format!("Every sample has at least {fields}.")
+        }
     })
 }
 

@@ -16,7 +16,9 @@ use std::rc::Rc;
 use anyhow::{Result, ensure};
 use nsh_core::element::ImageSrc;
 use nsh_core::prelude::*;
-use sandhill_proto::{Call, ImageAreaLayer, ImageTile};
+use sandhill_proto::{
+    Call, CellThreshold, CellThresholdMethod, ImageAreaLayer, ImageAreaSettings, ImageTile,
+};
 
 use super::geometry::{self, TileAt};
 use super::outlines::{SELECTED, decode};
@@ -26,10 +28,28 @@ use crate::workbench::Workbench;
 const IN_FLIGHT: usize = 3;
 const KEPT: usize = 400;
 
+/// Where a layer's tiles come from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum AreaSource {
+    /// The saved measure (`read_image_area_overlay`).
+    #[default]
+    Saved,
+    /// The tissue pass, before any line (`read_image_tissue_preview_tile`,
+    /// at the pass's revision).
+    TissuePreview,
+    /// A marker's edge at a line not yet saved
+    /// (`read_image_area_line_tile`): the daemon sends the outline itself.
+    Line {
+        value: f64,
+        settings: ImageAreaSettings,
+    },
+}
+
 /// One layer drawn: which mask, in what colour, as an edge or a fill.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AreaLayer {
     pub layer: ImageAreaLayer,
+    pub source: AreaSource,
     pub channel: Option<u32>,
     pub colour: [u8; 3],
     /// A see-through fill (the coverage rings) rather than an edge.
@@ -70,16 +90,58 @@ pub struct AreaDraw {
 impl AreaDraw {
     fn key(&self, layer: &AreaLayer, at: &TileAt) -> String {
         format!(
-            "{}|{}|{}|{:?}|{:?}|{}|{}|{}",
+            "{}|{}|{}|{:?}|{:?}|{:?}|{}|{}|{}",
             self.project,
             self.field,
             self.revision,
+            layer.source,
             layer.layer,
             layer.channel,
             at.level,
             at.tx,
             at.ty
         )
+    }
+
+    /// The daemon's call for `layer`'s tile at `at`.
+    fn call(&self, layer: &AreaLayer, at: &TileAt) -> Option<Call> {
+        let (project, revision, field) = (self.project.clone(), self.revision, self.field.clone());
+        let (level, x, y) = (at.level, at.tx, at.ty);
+        Some(match &layer.source {
+            AreaSource::Saved => Call::ReadImageAreaOverlay {
+                project,
+                revision,
+                field,
+                layer: layer.layer,
+                channel: layer.channel,
+                level,
+                x,
+                y,
+            },
+            AreaSource::TissuePreview => Call::ReadImageTissuePreviewTile {
+                project,
+                revision,
+                field,
+                level,
+                x,
+                y,
+            },
+            AreaSource::Line { value, settings } => Call::ReadImageAreaLineTile {
+                project,
+                revision,
+                field,
+                settings: settings.clone(),
+                threshold: CellThreshold {
+                    channel: layer.channel?,
+                    value: *value,
+                    // The preview uses the value whatever the method.
+                    method: CellThresholdMethod::Manual,
+                },
+                level,
+                x,
+                y,
+            },
+        })
     }
 }
 
@@ -150,6 +212,7 @@ impl Areas {
             return None;
         }
         let daemon = wb.daemon()?;
+        let call = draw.call(layer, at)?;
         {
             let mut tiles = self.tiles.borrow_mut();
             if tiles.len() >= KEPT {
@@ -158,16 +221,6 @@ impl Areas {
             tiles.insert(key.clone(), Entry::Asking);
         }
         self.in_flight.set(self.in_flight.get() + 1);
-        let call = Call::ReadImageAreaOverlay {
-            project: draw.project.clone(),
-            revision: draw.revision,
-            field: draw.field.clone(),
-            layer: layer.layer,
-            channel: layer.channel,
-            level: at.level,
-            x: at.tx,
-            y: at.ty,
-        };
         let me = self.clone();
         wb.task(async move {
             let got = fetch(&daemon, call).await;
@@ -247,11 +300,13 @@ pub fn is_edge(words: &[u32], w: u32, h: u32, i: usize) -> bool {
 }
 
 /// A tile's layer as RGBA: its edges in the layer's colour (dashed for
-/// the tissue), or a see-through fill; the picked vessel yellow.
+/// the tissue), or a see-through fill; the picked vessel yellow. A line
+/// not yet saved comes as its outline already.
 pub fn rgba(tile: &AreaTile, layer: &AreaLayer, picked: Option<u32>) -> Vec<u8> {
     let (w, h) = (tile.width, tile.height);
     let mut out = vec![0_u8; tile.words.len() * 4];
     let [r, g, b] = layer.colour;
+    let outline = matches!(layer.source, AreaSource::Line { .. });
     for (i, v) in tile.words.iter().enumerate() {
         if *v == 0 {
             continue;
@@ -262,7 +317,7 @@ pub fn rgba(tile: &AreaTile, layer: &AreaLayer, picked: Option<u32>) -> Vec<u8> 
                 Some(set) if !set.contains(v) => Some([170, 170, 170, 80]),
                 _ => Some([r, g, b, 90]),
             }
-        } else if is_edge(&tile.words, w, h, i) {
+        } else if outline || is_edge(&tile.words, w, h, i) {
             let (x, y) = ((i as u32) % w, (i as u32) / w);
             if layer.dashed && ((x + y) / 4) % 2 == 1 {
                 None
@@ -349,6 +404,7 @@ mod tests {
         };
         let vessels = AreaLayer {
             layer: ImageAreaLayer::Vessels,
+            source: AreaSource::Saved,
             channel: Some(1),
             colour: [1, 2, 3],
             fill: false,

@@ -80,8 +80,13 @@ pub fn samples_body(page: &Page, a: &Actions) -> View {
             .map(|r| r.usable_fields)
             .collect();
         if checks.is_empty() {
-            for ok in words::samples_ok(&usable) {
-                body = body.child(mark_line(Mark::Ok, ok, false));
+            let group = d.group.and_then(|i| names.get(i)).map(String::as_str);
+            let (ok, short) = words::samples_ok(&rows, group, &usable);
+            for line in short {
+                body = body.child(mark_line(Mark::Warn, line, true));
+            }
+            for line in ok {
+                body = body.child(mark_line(Mark::Ok, line, false));
             }
         }
     }

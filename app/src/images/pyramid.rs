@@ -45,6 +45,9 @@ pub enum State {
 #[derive(Clone)]
 pub struct PyramidUi {
     pub state: Signal<State>,
+    /// Where the pyramid is written, as the daemon's plan says (`space`);
+    /// else the device's own free space is shown.
+    pub space: Signal<Option<Space>>,
     /// The source and channels already planned.
     planned: Rc<RefCell<BTreeSet<(String, u32)>>>,
     source: Rc<RefCell<String>>,
@@ -60,6 +63,7 @@ impl PyramidUi {
     pub fn new() -> Self {
         PyramidUi {
             state: signal(State::Quiet),
+            space: signal(None),
             planned: Rc::default(),
             source: Rc::default(),
         }
@@ -133,6 +137,9 @@ pub fn check(wb: &Workbench, doc: &Doc) {
             else {
                 continue;
             };
+            if let Some(space) = Space::read(&plan["space"]) {
+                doc.pyramid.space.set(Some(space));
+            }
             if plan["requires_approval"].as_bool() == Some(true) {
                 ask(
                     &doc,
@@ -215,6 +222,28 @@ fn ask(doc: &Doc, key: &str, channel: u32, bytes: u64, seconds: f64) {
             }
         }
     });
+}
+
+/// The room where a pyramid is written: free, Sandhill's reserve (the
+/// smaller of 20 GB and a tenth of the disk), what the copy needs, and
+/// whether it fits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Space {
+    pub free_bytes: u64,
+    pub reserve_bytes: u64,
+    pub required_bytes: u64,
+    pub can_prepare: bool,
+}
+
+impl Space {
+    fn read(v: &serde_json::Value) -> Option<Space> {
+        Some(Space {
+            free_bytes: v["free_bytes"].as_u64()?,
+            reserve_bytes: v["reserve_bytes"].as_u64().unwrap_or_default(),
+            required_bytes: v["required_bytes"].as_u64().unwrap_or_default(),
+            can_prepare: v["can_prepare"].as_bool().unwrap_or(true),
+        })
+    }
 }
 
 /// Make the Pyramid: each channel's copy made once, beside the analysis.
@@ -330,11 +359,15 @@ pub fn card(wb: &Workbench, doc: &Doc) -> Option<View> {
             } else {
                 wb.host.clone()
             };
-            let free = wb.guide.images.with(|g| {
-                g.stats
-                    .as_ref()
-                    .and_then(|s| s.disk.as_ref())
-                    .map(|d| d.available)
+            let space = doc.pyramid.space.get();
+            let fits = space.is_none_or(|s| s.can_prepare);
+            let free = space.map(|s| s.free_bytes).or_else(|| {
+                wb.guide.images.with(|g| {
+                    g.stats
+                        .as_ref()
+                        .and_then(|s| s.disk.as_ref())
+                        .map(|d| d.available)
+                })
             });
             view()
                 .gap(px(look::GAP_6))
@@ -370,7 +403,20 @@ pub fn card(wb: &Workbench, doc: &Doc) -> Option<View> {
                         .flex_row()
                         .gap(px(look::GAP_12))
                         .child(small(format!("Free on {where_}"), false))
-                        .child(small(free_line(bytes), true))
+                        .child(small(
+                            format!("{}; Sandhill’s free-space reserve applies", free_line(bytes)),
+                            true,
+                        ))
+                }))
+                .children(space.filter(|s| !s.can_prepare).map(|s| {
+                    text(format!(
+                        "Not enough room: the pyramid needs {}, and Sandhill keeps {} free.",
+                        free_line(s.required_bytes),
+                        free_line(s.reserve_bytes)
+                    ))
+                    .text_size(move || px(look::small()))
+                    .text_color(p.warn)
+                    .test_id("image-pyramid-no-room")
                 }))
                 .child(small(
                     "Made once, beside the analysis in Sandhill’s own folder, and used for showing only: measuring reads the original. Another channel gets its copy when you turn it on. Sizes and times are estimates until made.".into(),
@@ -406,7 +452,7 @@ pub fn card(wb: &Workbench, doc: &Doc) -> Option<View> {
                             .test_id("image-pyramid-not-now"),
                         )
                         .child(
-                            small_button("Make the Pyramid", Kind::Primary, true, move || {
+                            small_button("Make the Pyramid", Kind::Primary, fits, move || {
                                 make(&make_wb, &make_doc)
                             })
                             .test_id("image-pyramid-make"),

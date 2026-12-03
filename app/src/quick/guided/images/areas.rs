@@ -177,6 +177,16 @@ pub fn class_default(class: &str) -> String {
 pub struct QuPathOut {
     pub scope: QuPathScope,
     pub include: sandhill_proto::ImageQuPathExport,
+    /// The field the image view showed last, for This field.
+    pub this_field: Option<String>,
+    /// Into: the folder in the project the files go to.
+    pub into: Option<nsh_core::prelude::Signal<String>>,
+    /// What Save would write, as the daemon counts it (none until asked).
+    pub plan: Option<QuPathPlan>,
+    /// The plan asked for last: an older answer is dropped.
+    pub plan_asked: u64,
+    /// Where the last save wrote, as the daemon says.
+    pub written_into: Option<String>,
     /// Fields written, the combined table and its cells.
     pub written: Vec<String>,
     pub cells_table: Option<String>,
@@ -190,6 +200,99 @@ pub enum QuPathScope {
     #[default]
     All,
     Flagged,
+    /// The field the image view showed last.
+    This,
+}
+
+/// Where Save for QuPath writes, unless Into says otherwise.
+pub const QUPATH_INTO: &str = "results/qupath/";
+
+/// What Save for QuPath would write, as the daemon counts it
+/// (`plan_image_qupath_export`): the files, and the objects in them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QuPathPlan {
+    /// The files' names, when the daemon names them.
+    pub files: Vec<String>,
+    pub geojson_files: u64,
+    pub cells: Option<u64>,
+    pub regions: Option<u64>,
+    pub exclusions: Option<u64>,
+    pub vessels: Option<u64>,
+}
+
+impl QuPathPlan {
+    pub fn read(v: &serde_json::Value) -> Self {
+        let files = v["fields"]
+            .as_object()
+            .map(|m| {
+                m.values()
+                    .filter_map(|f| f["geojson"].as_str())
+                    .map(|p| p.rsplit('/').next().unwrap_or(p).to_string())
+                    .collect()
+            })
+            .unwrap_or_default();
+        QuPathPlan {
+            files,
+            geojson_files: v["geojson_files"].as_u64().unwrap_or_default(),
+            cells: v["cells"].as_u64(),
+            regions: v["regions"].as_u64(),
+            exclusions: v["exclusions"].as_u64(),
+            vessels: v["vessels"].as_u64(),
+        }
+    }
+}
+
+/// The fields Save for QuPath writes: every field still in, those a
+/// quality check flagged, or the one the image view showed last.
+pub fn qupath_fields(
+    imaging: &sandhill_proto::GuidedImaging,
+    scope: QuPathScope,
+    this: Option<&str>,
+) -> Vec<String> {
+    let flagged: std::collections::BTreeSet<&str> = imaging
+        .quality
+        .as_ref()
+        .map(|q| {
+            q.checks
+                .iter()
+                .filter(|c| c.status == sandhill_proto::ImageCheckStatus::Warning)
+                .flat_map(|c| c.fields.iter().map(String::as_str))
+                .collect()
+        })
+        .unwrap_or_default();
+    imaging
+        .fields
+        .iter()
+        .filter(|f| f.exclusion.is_none())
+        .filter(|f| match scope {
+            QuPathScope::All => true,
+            QuPathScope::Flagged => flagged.contains(f.id.as_str()),
+            QuPathScope::This => this == Some(f.id.as_str()),
+        })
+        .map(|f| f.id.clone())
+        .collect()
+}
+
+/// Into as typed, without its last slash; the usual folder when empty.
+pub fn qupath_into(typed: &str) -> String {
+    let t = typed.trim().trim_end_matches('/');
+    if t.is_empty() {
+        QUPATH_INTO.trim_end_matches('/').to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+/// Count by Hand for vessels: the five squares in turn, each vessel
+/// clicked in the marker's channel alone; Sandhill's vessels stay hidden
+/// until all five are sent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VesselHand {
+    pub channel: u32,
+    /// The square shown, of the five.
+    pub square: usize,
+    /// The marks in each square, in source pixels.
+    pub marks: Vec<Vec<[f64; 2]>>,
 }
 
 /// Phase 3's part of a window's immunofluorescence Guide.
@@ -213,6 +316,8 @@ pub struct AreasGuide {
     pub stains: BTreeMap<String, u32>,
     /// Undo the Correction, asked in its row.
     pub undo_ask: Option<Correction>,
+    /// The control's pixels for the bleed-through card's scatter, once read.
+    pub bleed_scatter: Option<super::area_facts::BleedScatter>,
 
     // ---- Positive areas ----
     /// The lines read by `plan_image_areas` (blinded while hidden).
@@ -230,8 +335,13 @@ pub struct AreasGuide {
     pub change: bool,
     /// The saved tables, read for the results (the revision they are for).
     pub tables: Option<(u64, Result<AreaTables, String>)>,
-    /// The tissue shown on every field.
-    pub show_tissue: bool,
+    /// The record's revision the tissue pass was last asked at (asked
+    /// once a revision).
+    pub tissue_asked: Option<u64>,
+    /// The Report's vessel outlines, once chosen: a vessel marker or none.
+    pub report_vessels: Option<Option<u32>>,
+    /// Count by Hand for vessels, while counting.
+    pub vessel_hand: Option<VesselHand>,
     /// The measure's block progress (`read_image_area_progress`).
     pub progress: Option<serde_json::Value>,
 
@@ -262,7 +372,10 @@ impl Default for AreasGuide {
             settings: ImageAreaSettings::default(),
             change: false,
             tables: None,
-            show_tissue: false,
+            tissue_asked: None,
+            report_vessels: None,
+            vessel_hand: None,
+            bleed_scatter: None,
             progress: None,
             qupath_in: None,
             qupath_out: None,

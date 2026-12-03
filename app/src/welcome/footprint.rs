@@ -290,7 +290,7 @@ impl FootprintPage {
             self.commands.set(BTreeSet::new());
             self.message.set(None);
         });
-        w.content_scroll.scroll_to(point(px(0.0), px(0.0)), false);
+        w.scroll_to_top();
         let page = self.clone();
         self.task(async move {
             let mut plans = Vec::new();
@@ -480,7 +480,7 @@ impl FootprintPage {
             self.message.set(None);
             self.phase.set(Phase::Choose);
         });
-        w.content_scroll.scroll_to(point(px(0.0), px(0.0)), false);
+        w.scroll_to_top();
     }
 }
 

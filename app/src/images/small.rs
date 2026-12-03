@@ -82,9 +82,32 @@ pub fn patch_view(
     small_view_with(wb, source, width, crop, outlined, None, false, None)
 }
 
+/// One channel alone in grey, at its own range (the bleed-through card's
+/// control, seen in the channel its dye reaches).
+pub fn channel_view(
+    wb: &Workbench,
+    source: ImageSource,
+    width: f32,
+    crop: Option<[u32; 4]>,
+    channel: u32,
+) -> View {
+    let paper = Paper {
+        grey: Some(channel),
+        ranges: Vec::new(),
+        scale_bar: true,
+    };
+    small_view_with(wb, source, width, crop, None, Some(paper), true, None)
+}
+
 /// A whole field drawn as a picture for the paper (see [`Paper`]).
-pub fn paper_view(wb: &Workbench, source: ImageSource, width: f32, paper: Paper) -> View {
-    small_view_with(wb, source, width, None, None, Some(paper), true, None)
+pub fn paper_view(
+    wb: &Workbench,
+    source: ImageSource,
+    width: f32,
+    paper: Paper,
+    areas: Option<AreaDraw>,
+) -> View {
+    small_view_with(wb, source, width, None, None, Some(paper), true, areas)
 }
 
 #[allow(clippy::too_many_arguments)]

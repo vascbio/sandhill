@@ -468,6 +468,12 @@ pub struct Images {
     /// Name a Region… in Image quality: the next field shown opens with
     /// Name a Region picked.
     pub region_next: Rc<Cell<bool>>,
+    /// The analysis field shown last, as (project, field): Save for
+    /// QuPath's This field.
+    pub last_field: Rc<RefCell<Option<(String, String)>>>,
+    /// Place Squares…: the next field shown opens with this vessel
+    /// marker's counting squares to place.
+    pub squares_next: Rc<Cell<Option<u32>>>,
 }
 
 impl Default for Images {
@@ -489,6 +495,8 @@ impl Images {
             outlines: outlines::Outlines::new(),
             areas: areas::Areas::new(),
             region_next: Rc::new(Cell::new(false)),
+            squares_next: Rc::new(Cell::new(None)),
+            last_field: Rc::default(),
         }
     }
 
@@ -916,6 +924,11 @@ fn start(wb: &Workbench, doc: &Doc, source: Option<ImageSource>) {
 
 /// Asks the daemon for `source` and shows what it answers.
 pub fn open_source(wb: &Workbench, doc: &Doc, source: ImageSource) {
+    if let ImageSource::Analysis { project, field } = &source {
+        wb.images
+            .last_field
+            .replace(Some((project.clone(), field.clone())));
+    }
     let Some(daemon) = wb.daemon() else {
         return;
     };

@@ -12,6 +12,7 @@
 //!   (`skills`, `connectors`, `usage`), or a page opened from another
 //!   (`footprint`: Sandhill's Files); `recent`, `analysis` and `explore`
 //!   go to the main window's Start page, where they are now;
+//! - `scroll Y`: the page scrolled to Y points down;
 //! - `device HOST`: a device's row; `menu device HOST`: its right-click
 //!   menu; `menu project HOST PATH`: a project row's ⋯ menu;
 //! - `rename HOST NAME`: Rename… with NAME typed, then Rename;
@@ -142,6 +143,10 @@ pub async fn run(line: &str) -> Result<String, String> {
             let _ = run_on_main_thread(press_close).await;
         }
         "page" => w.show_page(Page::from_name(arg).ok_or(format!("no page {arg:?}"))?),
+        "scroll" => {
+            let y: f32 = arg.parse().map_err(|_| format!("{arg:?} isn't a number"))?;
+            w.scroll_page_to(y);
+        }
         "device" => w.show_device(arg),
         "menu" => {
             let (kind, rest) = two(arg)?;

@@ -97,6 +97,9 @@ impl Workbench {
         if id == GuidedStepId::Samples {
             self.sc_maybe_read();
         }
+        if id == GuidedStepId::PositiveAreas {
+            self.images_tissue_maybe(false);
+        }
         // Both counts: the comparison again, as Find changed genes may
         // have run since.
         let project = self.project_path();

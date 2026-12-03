@@ -439,9 +439,12 @@ impl Workbench {
                 self.images_reload();
                 self.images_storage();
             }
-            Work::Quality | Work::Compare | Work::Report | Work::Calibrate | Work::Areas => {
-                self.images_reload()
-            }
+            Work::Quality
+            | Work::Compare
+            | Work::Report
+            | Work::Calibrate
+            | Work::Areas
+            | Work::Tissue => self.images_reload(),
             Work::Trial | Work::Find => {
                 self.images_reload();
                 self.images_cell_progress();

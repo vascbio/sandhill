@@ -7,6 +7,7 @@
 use nsh_core::prelude::*;
 use sandhill_proto::ImageRole;
 
+use super::super::area_facts;
 use super::super::facts::{self, Panel, ReportFacts};
 use super::super::{Work, run, words};
 use super::{Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, plain_bar, running_footer};
@@ -14,7 +15,7 @@ use crate::images::small::Paper;
 use crate::look;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row, title};
 use crate::quick::guided::view::{bold, column, prose, row, t};
-use crate::quick::view::{gp, line, small_button};
+use crate::quick::view::{gp, line, pill, small_button};
 use crate::welcome::widgets::Kind;
 
 const PROSE: &str = "One document with every step’s figures, tables and methods, and the pictures for the paper. Its code is folded away: a click shows it.";
@@ -27,6 +28,10 @@ const MAKES: &[(&str, &[(&str, &str)])] = &[(
             "Keep the analysis, figures and methods in one editable document, with areas, vessels, regions and the corrections when they were measured.",
         ),
         (
+            "HTML report",
+            "A version you can open in a browser or share.",
+        ),
+        (
             "Methods",
             "The methods paragraph on its own, ready for a paper.",
         ),
@@ -36,6 +41,37 @@ const MAKES: &[(&str, &[(&str, &str)])] = &[(
         ),
     ],
 )];
+
+/// With vessels measured, the pictures can carry their outlines.
+const MAKES_VESSELS: &[(&str, &[(&str, &str)])] = &[(
+    "Files",
+    &[
+        (
+            "Quarto report",
+            "Keep the analysis, figures and methods in one editable document, with areas, vessels, regions and the corrections when they were measured.",
+        ),
+        (
+            "HTML report",
+            "A version you can open in a browser or share.",
+        ),
+        (
+            "Methods",
+            "The methods paragraph on its own, ready for a paper.",
+        ),
+        (
+            "Pictures for the paper",
+            "TIFF, PNG and PDF at full resolution, with vessel outlines as a choice.",
+        ),
+    ],
+)];
+
+fn makes_for(page: &Page) -> View {
+    makes(if area_facts::measured_vessels(page.analysis).is_empty() {
+        MAKES
+    } else {
+        MAKES_VESSELS
+    })
+}
 
 /// Every finished step's methods, in order, as the report writes them:
 /// with phase 3 the corrections, tissue, areas, vessels, regions and the
@@ -88,7 +124,7 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
         .test_id("report")
         .child(title("Report"))
         .child(prose(PROSE));
-    if let Some(error) = &page.g.error {
+    if let Some(error) = page.g.error.as_ref().or(page.html.error.as_ref()) {
         body = body.child(line(error.clone(), p.err).max_w(px(WIDE)));
     }
     if !ready(page) {
@@ -126,7 +162,7 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
             .child(muted(
                 "Write the Report gathers every step and chooses the pictures for the paper: the field nearest each group’s median.",
             ))
-            .child(makes(MAKES)),
+            .child(makes_for(page)),
         Some(file) => {
             let open = a.cells.open_file(file.clone());
             let mut buttons = row().child(
@@ -138,6 +174,13 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
                 buttons = buttons.child(
                     small_button("Open the Methods", Kind::Plain, true, move || open())
                         .test_id("report-open-methods"),
+                );
+            }
+            if let Some(html) = page.html.html.clone() {
+                let show = a.cells.reveal(html);
+                buttons = buttons.child(
+                    small_button("Show the HTML in Finder", Kind::Plain, true, move || show())
+                        .test_id("report-show-html"),
                 );
             }
             body = body
@@ -156,7 +199,7 @@ pub fn report_body(page: &Page, a: &Actions) -> View {
                     true,
                 ));
             }
-            body.child(paper(page, a, &report)).child(makes(MAKES))
+            body.child(paper(page, a, &report)).child(makes_for(page))
         }
     }
 }
@@ -231,10 +274,51 @@ fn paper(page: &Page, a: &Actions, report: &ReportFacts) -> View {
         )
         .child(pictures)
         .child(muted(why))
+        .children(vessel_choice(page, a, report))
         .child(scrolling_table(ranges, 520.0))
         .child(muted(
             "Each channel in grey with the same range in every group, and the merge; a 50 µm scale bar. Saved as TIFF and PNG at full resolution, and as PDF, in results/figures/. Brightness here never changes a number.",
         ))
+}
+
+/// Vessel outlines on the pictures, as a choice: a tick for one vessel
+/// marker, pills for several. A change is used when the report is
+/// written again.
+fn vessel_choice(page: &Page, a: &Actions, report: &ReportFacts) -> Option<View> {
+    let measured = area_facts::measured_vessels(page.analysis);
+    if measured.is_empty() {
+        return None;
+    }
+    let chosen = area_facts::report_vessels(page.analysis, page.g.areas.report_vessels);
+    let written = report.panels.iter().find_map(|p| p.vessel_channel);
+    let mut v = column().gap(px(look::GAP_4)).test_id("report-vessels");
+    if let [(c, name)] = measured.as_slice() {
+        let (on, off) = (
+            a.cells.report_vessels(Some(*c)),
+            a.cells.report_vessels(None),
+        );
+        v = v.child(
+            crate::welcome::widgets::checkbox(
+                chosen.is_some(),
+                &format!("{name}’s vessel outlines on the pictures"),
+                move |v| if v { on() } else { off() },
+            )
+            .test_id("report-vessels-tick"),
+        );
+    } else {
+        let mut pills = row().child(t("Vessel outlines"));
+        let none = a.cells.report_vessels(None);
+        pills = pills.child(pill("None", chosen.is_none(), move || none()));
+        for (c, name) in &measured {
+            let pick = a.cells.report_vessels(Some(*c));
+            pills = pills.child(pill(name, chosen == Some(*c), move || pick()));
+        }
+        v = v.child(pills);
+    }
+    if chosen != written {
+        v = v.child(muted("Write Again to draw the pictures this way."));
+    }
+    Some(v)
 }
 
 /// The grid of pictures for the paper (Q522): a row per chosen field,
@@ -290,7 +374,7 @@ fn paper_grid(page: &Page, a: &Actions, panels: &[Panel]) -> View {
                 None => super::black(size),
             });
         }
-        pictures = pictures.child(a.cells.paper(
+        pictures = pictures.child(a.cells.paper_with(
             panel.field.clone(),
             size,
             Paper {
@@ -298,6 +382,7 @@ fn paper_grid(page: &Page, a: &Actions, panels: &[Panel]) -> View {
                 ranges,
                 scale_bar: true,
             },
+            panel.vessel_channel,
         ));
         grid = grid.child(pictures);
     }
@@ -416,12 +501,24 @@ pub fn report_footer(page: &Page, a: &Actions) -> View {
         );
     }
     if page.analysis.report_file.is_some() {
+        let make = a.cells.make_html();
+        let making = page.html.making.is_some();
         return bar(
-            Mark::Ok,
-            "Written".into(),
+            if making { Mark::Busy } else { Mark::Ok },
+            if making {
+                "Making the HTML with Quarto".into()
+            } else {
+                "Written".into()
+            },
             vec![
-                small_button("Write Again", Kind::Plain, !busy, move || write())
-                    .test_id("report-write"),
+                small_button("Make the HTML", Kind::Plain, !busy && !making, move || {
+                    make()
+                })
+                .test_id("report-make-html"),
+                small_button("Write Again", Kind::Plain, !busy && !making, move || {
+                    write()
+                })
+                .test_id("report-write"),
             ],
         );
     }

@@ -386,6 +386,7 @@ fn Shown() -> impl IntoElement {
         device: if server { "lab-server" } else { "This Mac" },
         server,
         now_ms: 0,
+        html: Default::default(),
     };
     let (body, footer) = match step {
         GuidedStepId::Channels => (
@@ -406,6 +407,9 @@ fn Shown() -> impl IntoElement {
             pages::positive_body(&page, &a),
             pages::positive_footer(&page, &a),
         ),
+        GuidedStepId::PositiveAreas => {
+            (pages::areas_body(&page, &a), pages::areas_footer(&page, &a))
+        }
         GuidedStepId::CompareGroups => (
             pages::compare_body(&page, &a),
             pages::compare_footer(&page, &a),
@@ -935,4 +939,129 @@ fn names_repeated_between_folders_say_which_folder() {
     ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
+}
+
+#[test]
+fn two_samples_in_each_group_is_ticked_only_when_counted() {
+    let row = |name: &str, group: &str| {
+        let mut factors = BTreeMap::new();
+        factors.insert("group".to_string(), group.to_string());
+        (name.to_string(), factors)
+    };
+    // One sample and no group chosen: the record says nothing, so this
+    // says it is short instead of ticking it.
+    let (ok, short) = words::samples_ok(&[row("A", "")], None, &[1]);
+    assert!(!ok.iter().any(|l| l.starts_with("At least 2")));
+    assert_eq!(
+        short,
+        ["Only 1 sample: Compare groups needs at least 2 samples in each group."]
+    );
+    let (ok, short) = words::samples_ok(
+        &[row("A", "N"), row("B", "N"), row("C", "T")],
+        Some("group"),
+        &[3, 3, 3],
+    );
+    assert!(!ok.iter().any(|l| l.starts_with("At least 2")));
+    assert_eq!(
+        short,
+        ["T has only 1 sample: Compare groups needs at least 2 in each group."]
+    );
+    let four = [row("A", "N"), row("B", "N"), row("C", "T"), row("D", "T")];
+    let (ok, short) = words::samples_ok(&four, Some("group"), &[3, 3, 3, 3]);
+    assert!(short.is_empty());
+    assert_eq!(ok[0], "At least 2 samples in each group.");
+}
+
+#[test]
+fn the_bleed_through_card_draws_the_controls_pixels() {
+    let mut i = imaging();
+    i.quality = Some(quality());
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut().take(3) {
+        s.status = GuidedStatus::Done;
+    }
+    let texts = draw_with(i, a, GuidedStepId::ImageQuality, |g| {
+        g.areas.card = Some(super::areas::Correction::Bleed);
+        g.areas.bleed_scatter = Some(super::area_facts::BleedScatter {
+            channels: vec![1, 2],
+            markers: vec!["CD31".into(), "aSMA".into()],
+            fraction: Some(0.072),
+            field: None,
+            pixels: (0..400)
+                .map(|k| {
+                    let v = f64::from(k) * 10.0;
+                    [v, v * 0.072]
+                })
+                .collect(),
+        });
+    });
+    for want in [
+        "7.2% of CD31’s light",
+        "CD31 channel",
+        "aSMA channel",
+        "4,000",
+        "Each pixel of the control’s tissue, its CD31 channel against its aSMA channel. The dashed line’s slope is the share of CD31’s light that reaches aSMA’s channel.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn positive_areas_first_page_shows_the_tissue_once_found() {
+    let mut i = imaging();
+    i.quality = Some(quality());
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut() {
+        match s.id {
+            GuidedStepId::Images
+            | GuidedStepId::Channels
+            | GuidedStepId::Samples
+            | GuidedStepId::ImageQuality => s.status = GuidedStatus::Done,
+            _ => {}
+        }
+        if s.id == GuidedStepId::Channels {
+            s.facts = serde_json::json!({"area_markers": [{"channel": 1, "vessels": true, "coverage": 2}, {"channel": 2}]});
+        }
+        if s.id == GuidedStepId::PositiveAreas {
+            // The tissue pass at this revision: four fields under half
+            // tissue (of 1,048,576 pixels), and a 500 × 400 fold left out.
+            let fields: serde_json::Map<String, serde_json::Value> = (1..=8)
+                .map(|n| {
+                    let pixels = if n <= 4 { 400_000.0 } else { 1_000_000.0 };
+                    (
+                        format!("f{n}"),
+                        serde_json::json!({"folder": format!("areas/tissue-1/f{n}"),
+                            "tissue_pixels": pixels, "tissue_um2": pixels * 0.31 * 0.31, "blocks": []}),
+                    )
+                })
+                .collect();
+            s.facts = serde_json::json!({
+                "tissue_preview": {"revision": 3, "settings": null, "fields": fields},
+                "regions": [{"id": "r1", "field": "f1", "name": "Fold", "exclude": true,
+                    "polygons": [{"rings": [[[0.0, 0.0], [500.0, 0.0], [500.0, 400.0], [0.0, 400.0]]]}]}]
+            });
+        }
+    }
+    let texts = draw(i.clone(), a.clone(), GuidedStepId::PositiveAreas);
+    for want in [
+        "0.54 mm²",
+        "tissue in 8 fields",
+        "66.8%",
+        "of the fields’ area",
+        "0.02 mm²",
+        "excluded",
+        "4 fields are under half tissue. They count by their tissue only, so they weigh less in their sample.",
+        "Show the Tissue on Every Field",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    // A later save: the pass is out of date, so no tiles.
+    let (mut later, mut a) = (i, a);
+    later.revision = 4;
+    a.imaging = Some(Box::new(later.clone()));
+    let texts = draw(later, a, GuidedStepId::PositiveAreas);
+    assert!(
+        !texts.iter().any(|t| t == "tissue in 8 fields"),
+        "{texts:?}"
+    );
 }

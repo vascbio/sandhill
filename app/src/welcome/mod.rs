@@ -182,7 +182,10 @@ pub struct Welcome {
     /// Server folder dialog, when one is open.
     pub folder: Signal<Option<folder_dialog::FolderDialog>>,
     pub general: general::GeneralState,
-    pub content_scroll: ElementRef,
+    /// The page column's scroll view, made in the window that draws it:
+    /// a reference belongs to the window it was made in, so one made
+    /// before Settings opened would scroll the main window's Start page.
+    scroll: Rc<Cell<Option<ElementRef>>>,
     /// Where it draws: Welcome's window, or the main window's Start page.
     pub surface: Surface,
     inner: Rc<Inner>,
@@ -254,7 +257,7 @@ impl Welcome {
             rename_text: signal(String::new()),
             folder: signal(None),
             general: general::GeneralState::new(),
-            content_scroll: element_ref(),
+            scroll: Rc::new(Cell::new(None)),
             surface,
             inner: Rc::new(Inner {
                 owner: Owner::current(),
@@ -277,6 +280,26 @@ impl Welcome {
 
     /// The Start page's view over the list of devices, made once under an
     /// owner of its own, as Welcome's.
+    /// A reference for the page column's scroll view, made in the window
+    /// drawing it, which [`Welcome::scroll_to_top`] then reaches.
+    pub fn page_scroll(&self) -> ElementRef {
+        let r = element_ref();
+        self.scroll.set(Some(r));
+        r
+    }
+
+    /// The page column back at its top.
+    pub fn scroll_to_top(&self) {
+        self.scroll_page_to(0.0);
+    }
+
+    /// The page column scrolled to `y` points down.
+    pub fn scroll_page_to(&self, y: f32) {
+        if let Some(r) = self.scroll.get() {
+            r.scroll_to(point(px(0.0), px(y)), false);
+        }
+    }
+
     pub(crate) fn start_view() -> Welcome {
         START.with(|s| {
             s.get_or_init(|| {
@@ -356,8 +379,7 @@ impl Welcome {
             return;
         }
         if self.page.get_untracked() != page {
-            self.content_scroll
-                .scroll_to(point(px(0.0), px(0.0)), false);
+            self.scroll_to_top();
         }
         if page != Page::Resources {
             self.resources.leave();
@@ -432,8 +454,7 @@ impl Welcome {
             }
         };
         if self.page.get_untracked() != page {
-            self.content_scroll
-                .scroll_to(point(px(0.0), px(0.0)), false);
+            self.scroll_to_top();
         }
         if page != Page::Analysis {
             start_analysis::geo::leave(self);
@@ -1456,7 +1477,7 @@ fn content(w: &Welcome) -> impl IntoElement {
         .flex_1()
         .h_full()
         .bg(p.bg)
-        .element_ref(&w.content_scroll)
+        .element_ref(&w.page_scroll())
         // Folders dragged from Finder open as projects on this Mac, and
         // tables in Explore a Table (Juanjose, 2026-11-19).
         .on_file_drop(move |e: &FileDropEvent| {
