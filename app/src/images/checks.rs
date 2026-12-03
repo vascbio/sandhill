@@ -129,6 +129,12 @@ pub fn run(wb: &Workbench, args: &str) -> Result<String> {
             }
         }
         "hand" => doc(wb)?.hand.update(|h| *h = !*h),
+        // `image panel Y`: the right side scrolled to Y points.
+        "panel" => {
+            let y: f32 = number(words.next(), "the scroll")?;
+            let to = nsh_core::prelude::point(nsh_core::prelude::px(0.0), nsh_core::prelude::px(y));
+            doc(wb)?.side.scroll_to(to, false);
+        }
         "pointer" => {
             let doc = doc(wb)?;
             let x: u32 = number(words.next(), "x")?;

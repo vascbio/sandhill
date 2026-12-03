@@ -291,6 +291,8 @@ pub struct DocInner {
     pub pyramid: pyramid::PyramidUi,
     /// The view's root, for the keyboard.
     pub root: ElementRef,
+    /// The right side's scroller (`image panel Y` in the check commands).
+    pub side: ElementRef,
     /// Counts the opens: an older one's answer is dropped.
     load: Cell<u64>,
 }
@@ -324,6 +326,7 @@ impl Doc {
                 areas: area_view::AreasUi::new(),
                 pyramid: pyramid::PyramidUi::new(),
                 root: element_ref(),
+                side: element_ref(),
                 load: Cell::new(0),
             }))
         })

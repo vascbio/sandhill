@@ -538,29 +538,32 @@ pub fn map(wb: &Workbench, doc: &Doc) -> Option<View> {
         (y1 - y0).max(2.0)
     );
     let picture = super::small::small_view(wb, opened.source.clone(), w as f32, None);
-    let reading = wb.images.tiles.in_flight();
-    let mut v = view()
-        .absolute()
-        .bottom(px(look::GAP_12))
-        .right(px(look::GAP_12))
-        .gap(px(look::GAP_4))
-        .items_end()
-        .test_id("image-map");
-    if reading > 0 {
-        v = v.child(
+    let tiles = wb.images.tiles.clone();
+    // Its own redraw, as tiles land: the map itself isn't rebuilt.
+    let reading = dynamic(move || {
+        let _ = tiles.arrived.get();
+        let n = tiles.in_flight();
+        (n > 0).then(|| {
             text(format!(
-                "Reading {} {}…",
-                reading,
-                if reading == 1 { "tile" } else { "tiles" }
+                "Reading {n} {}…",
+                if n == 1 { "tile" } else { "tiles" }
             ))
             .text_size(move || px(look::small()))
             .text_color(rgba(0xfffffff2))
             .px(px(6.0))
             .py(px(2.0))
             .rounded(px(look::CONTROL_RADIUS))
-            .bg(rgba(0x0000008c)),
-        );
-    }
+            .bg(rgba(0x0000008c))
+        })
+    });
+    let v = view()
+        .absolute()
+        .bottom(px(look::GAP_12))
+        .right(px(look::GAP_12))
+        .gap(px(look::GAP_4))
+        .items_end()
+        .test_id("image-map")
+        .child(reading);
     Some(
         v.child(
             view()

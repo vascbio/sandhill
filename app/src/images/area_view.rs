@@ -94,11 +94,16 @@ pub struct SquareHere {
     pub counted: bool,
 }
 
+/// One vessel marker's squares' counts, or why they couldn't be read.
+type CountsRead = Result<Rc<Vec<SquareCount>>, String>;
+/// A project, its revision and a vessel marker.
+type CountsKey = (String, u64, u32);
+
 /// Each square's automatic counts (`read_image_vessel_square_counts`), by
-/// project, revision and vessel marker: asked for once.
+/// project, revision and vessel marker: asked for once (none while asked).
 #[derive(Clone)]
 pub struct SquareCounts {
-    kept: Rc<RefCell<HashMap<(String, u64, u32), Option<Result<Rc<Vec<SquareCount>>, String>>>>>,
+    kept: Rc<RefCell<HashMap<CountsKey, Option<CountsRead>>>>,
     arrived: Signal<u64>,
 }
 
@@ -124,7 +129,7 @@ impl SquareCounts {
         project: &str,
         revision: u64,
         channel: u32,
-    ) -> Option<Result<Rc<Vec<SquareCount>>, String>> {
+    ) -> Option<CountsRead> {
         let _ = self.arrived.get();
         let key = (project.to_string(), revision, channel);
         if let Some(kept) = self.kept.borrow().get(&key) {

@@ -530,10 +530,15 @@ pub fn zoom_step(doc: &Doc, factor: f64) {
 }
 
 /// Fit: the whole field, centred.
+/// The whole field: it also leaves a square zoomed to, so the square goes
+/// back to white and the panel lists every square here again.
 pub fn fit(doc: &Doc) {
     batch(|| {
         doc.zoom.set(None);
         doc.centre.set(None);
+        if doc.regions.square_shown.with_untracked(Option::is_some) {
+            doc.regions.square_shown.set(None);
+        }
     });
 }
 
@@ -843,7 +848,7 @@ fn side(wb: &Workbench, doc: &Doc) -> View {
         .bg(p.chrome)
         .test_id("image-side")
         .child(
-            scroll().flex_1().child(
+            scroll().flex_1().element_ref(&doc.side).child(
                 view()
                     .child(channels(wb, doc))
                     .child(dynamic(move || {
