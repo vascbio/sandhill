@@ -13,11 +13,21 @@ use sandhill_proto::{
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-/// A step's facts read as `T`, or `T::default()`.
+/// A step's facts read as `T`, or `T::default()`. A fact written as null
+/// (`vessel_squares` before any square is placed) reads as missing, so it
+/// takes its default instead of emptying every other fact.
 pub fn of<T: DeserializeOwned + Default>(step: Option<&GuidedStep>) -> T {
-    step.filter(|s| !s.facts.is_null())
-        .and_then(|s| serde_json::from_value(s.facts.clone()).ok())
-        .unwrap_or_default()
+    let facts = match step.map(|s| &s.facts) {
+        None | Some(serde_json::Value::Null) => return T::default(),
+        Some(serde_json::Value::Object(map)) => serde_json::Value::Object(
+            map.iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        ),
+        Some(other) => other.clone(),
+    };
+    serde_json::from_value(facts).unwrap_or_default()
 }
 
 pub fn step_of(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&GuidedStep> {

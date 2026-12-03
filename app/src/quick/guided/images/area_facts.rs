@@ -857,6 +857,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_null_fact_leaves_the_others_read() {
+        // The measure copies `vessel_squares` as null before any square.
+        let step: sandhill_proto::GuidedStep = serde_json::from_value(serde_json::json!({
+            "id": "positive-areas", "status": "done",
+            "facts": {
+                "areas_table": "results/areas/a/areas.csv",
+                "vessel_squares": null, "qupath_annotations": null
+            }
+        }))
+        .unwrap();
+        let facts: AreaFacts = of(Some(&step));
+        assert!(facts.measured());
+        assert!(facts.vessel_squares.is_empty());
+    }
+
+    #[test]
     fn a_square_is_sized_on_each_axis_and_must_fit_whole() {
         let field: sandhill_proto::ImageField = serde_json::from_value(serde_json::json!({
             "id": "f1", "name": "IBEX_05", "sample": "A", "role": "sample", "format": "tiff",
