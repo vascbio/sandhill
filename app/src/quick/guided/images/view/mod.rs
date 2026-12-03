@@ -16,6 +16,7 @@ mod quality;
 mod qupath;
 mod report;
 mod samples;
+pub(crate) mod squares;
 
 use std::rc::Rc;
 
@@ -349,6 +350,29 @@ impl Do {
             None,
             channel,
         )
+    }
+
+    /// `field`'s `channel` alone, in grey, cropped to `crop` (x, y, width,
+    /// height): Count by Hand's square.
+    pub fn channel_crop(&self, field: String, width: f32, crop: [u32; 4], channel: u32) -> View {
+        let Some(wb) = &self.0 else {
+            return black(width);
+        };
+        let Some(project) = wb.project_path() else {
+            return black(width);
+        };
+        crate::images::small::channel_view(
+            wb,
+            sandhill_proto::ImageSource::Analysis { project, field },
+            width,
+            Some(crop),
+            channel,
+        )
+    }
+
+    /// Opens an analysis field in the image view.
+    pub fn open_field(&self, field: String) -> Act {
+        self.act(move |wb| wb.images_open_field(field.clone()))
     }
 
     /// Opens a project file in a tab.

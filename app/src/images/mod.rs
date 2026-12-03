@@ -471,6 +471,9 @@ pub struct Images {
     /// The analysis field shown last, as (project, field): Save for
     /// QuPath's This field.
     pub last_field: Rc<RefCell<Option<(String, String)>>>,
+    /// Place Squares…: the next field shown opens with this vessel
+    /// marker's counting squares to place.
+    pub squares_next: Rc<Cell<Option<u32>>>,
 }
 
 impl Default for Images {
@@ -492,6 +495,7 @@ impl Images {
             outlines: outlines::Outlines::new(),
             areas: areas::Areas::new(),
             region_next: Rc::new(Cell::new(false)),
+            squares_next: Rc::new(Cell::new(None)),
             last_field: Rc::default(),
         }
     }

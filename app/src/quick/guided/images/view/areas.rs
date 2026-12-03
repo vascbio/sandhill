@@ -159,6 +159,9 @@ pub fn areas_body(page: &Page, a: &Actions) -> View {
         return body.child(measuring(page));
     }
     let saved = area_facts::areas(page.analysis);
+    if let Some(counting) = super::squares::counting(page, a, &saved) {
+        return body.child(counting);
+    }
     if measured(page, &saved) && !g.editing {
         return body.child(saved_view(page, a, &saved));
     }
@@ -905,6 +908,7 @@ fn saved_view(page: &Page, a: &Actions, saved: &AreaFacts) -> View {
             .test_id("areas-save-qupath"),
         ),
     );
+    results = results.children(super::squares::squares_section(page, a, saved));
     column()
         .gap(px(look::GAP_8))
         .child(split(results, notes))
@@ -1250,6 +1254,9 @@ pub fn areas_footer(page: &Page, a: &Actions) -> View {
         if let Some(v) = super::running_footer(page, a, message, "measuring") {
             return v;
         }
+    }
+    if let Some(counting) = super::squares::counting_footer(page) {
+        return counting;
     }
     if !ready(page) {
         return bar(

@@ -5,7 +5,7 @@
 use serde_json::json;
 
 use sandhill_proto::{
-    CellFinder, GuidedAnalysis, GuidedStatus, GuidedStepId, ImageModelReview,
+    CellFinder, GuidedAnalysis, GuidedImaging, GuidedStatus, GuidedStepId, ImageModelReview,
     ImagingCellToolsReview, PlannedPackage,
 };
 
@@ -1067,6 +1067,110 @@ fn the_report_offers_vessel_outlines_and_the_html() {
             .any(|t| t == "Write Again to draw the pictures this way."),
         "{texts:?}"
     );
+}
+
+/// Measured vessels on a field 2,000 pixels (620 µm) across, with five
+/// squares placed on it.
+fn squares_ready(counted: bool) -> (GuidedImaging, GuidedAnalysis) {
+    let mut i = imaging();
+    i.quality = Some(super::quality());
+    i.fields[0].width = 2000;
+    i.fields[0].height = 2000;
+    let mut a = compared_ready();
+    a.imaging = Some(Box::new(i.clone()));
+    step(&mut a, GuidedStepId::ImageQuality).status = GuidedStatus::Done;
+    step(&mut a, GuidedStepId::Channels).facts =
+        json!({"area_markers": [{"channel": 1, "positive_area": true, "vessels": true}]});
+    let squares: Vec<serde_json::Value> = (0..5)
+        .map(|n| {
+            let x = 400.0 + 200.0 * f64::from(n);
+            json!({"id": format!("s{n}"), "field": "f1", "region": null, "centre": [x, 1000.0],
+                "bounds": [x - 806.4, 193.5, x + 806.4, 1806.5], "pixels": [0, 194, 1206, 1807]})
+        })
+        .collect();
+    let rows: Vec<serde_json::Value> = [(52, 48), (49, 51), (47, 45), (84, 66), (80, 86)]
+        .iter()
+        .enumerate()
+        .map(|(n, (sandhill, hand))| {
+            let d = f64::from(*sandhill) - f64::from(*hand);
+            json!({"square": format!("s{n}"), "field_name": "P01_N · 1", "region_name": null,
+                "marks": [], "sandhill": sandhill, "by_hand": hand, "edge_excluded": 2,
+                "excluded_vessel_ids": [], "difference": d,
+                "difference_fraction": d / f64::from(*hand),
+                "within_15_percent": (d / f64::from(*hand)).abs() <= 0.15})
+        })
+        .collect();
+    let s = step(&mut a, GuidedStepId::PositiveAreas);
+    s.status = GuidedStatus::Done;
+    s.facts = json!({
+        "thresholds": [{"channel": 1, "value": 540.0, "method": "control", "marker": "CD31"}],
+        "areas_table": "results/areas/areas.csv",
+        "vessels_table": "results/areas/vessels.csv",
+        "vessel_squares": {"1": squares},
+    });
+    if counted {
+        s.facts["vessel_hand_counts"] =
+            json!({"1": {"channel": 1, "marker": "CD31", "side_um": 500.0, "squares": rows}});
+    }
+    (i, a)
+}
+
+#[test]
+fn five_squares_show_sandhill_beside_the_hand_count() {
+    let (i, a) = squares_ready(false);
+    let texts = draw(i, a, GuidedStepId::PositiveAreas);
+    for want in [
+        "Squares, 0.5 × 0.5 mm",
+        "Move Squares…",
+        "Count by Hand…",
+        "Whole tissue",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    let (i, a) = squares_ready(true);
+    let texts = draw(i, a, GuidedStepId::PositiveAreas);
+    for want in [
+        "Count Again…",
+        "Sandhill",
+        "By hand",
+        "+8%",
+        "−4%",
+        "+27%",
+        "Square 4 is more than 15% from your count: look at it in the image view.",
+        "10 vessels touching a square’s bottom or right edge left out of Sandhill’s count, as in yours.",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
+#[test]
+fn counting_vessels_by_hand_shows_one_square_at_a_time() {
+    let (i, a) = squares_ready(false);
+    let texts = draw_with(i, a, GuidedStepId::PositiveAreas, |g: &mut ImagesGuide| {
+        g.areas.vessel_hand = Some(super::super::areas::VesselHand {
+            channel: 1,
+            square: 1,
+            marks: vec![
+                vec![[500.0, 900.0], [520.0, 950.0]],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+        });
+    });
+    for want in [
+        "Count by Hand · square 2 of 5",
+        "0 vessels marked in this square",
+        "Square 1: 2 marked.",
+        "Next Square",
+        "Stop Counting",
+        "Counting vessels by hand: square 2 of 5",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+    // Sandhill's comparison stays hidden while counting.
+    assert!(!texts.iter().any(|t| t == "By hand"), "{texts:?}");
 }
 
 #[test]

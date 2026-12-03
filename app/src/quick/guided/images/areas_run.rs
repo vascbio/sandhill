@@ -24,12 +24,12 @@ impl Workbench {
         self.guide.images.update(|g| f(&mut g.areas));
     }
 
-    fn areas_with<T>(&self, f: impl FnOnce(&AreasGuide) -> T) -> T {
+    pub(super) fn areas_with<T>(&self, f: impl FnOnce(&AreasGuide) -> T) -> T {
         self.guide.images.with_untracked(|g| f(&g.areas))
     }
 
     /// The project, the latest revision and "allowed on this node".
-    fn areas_target(&self) -> Option<(String, u64, bool)> {
+    pub(super) fn areas_target(&self) -> Option<(String, u64, bool)> {
         let project = self.project_path()?;
         self.guide.images.with_untracked(|g| {
             Some((
@@ -1019,12 +1019,12 @@ impl Workbench {
             .tissue_preview
             .as_ref()
             .is_some_and(|p| p.current(revision, &settings));
-        let (busy, failed) = self.guide.images.with_untracked(|g| {
-            (
-                g.running.is_some() || g.sending,
-                matches!(g.failed, Some((Work::Tissue, _))),
-            )
-        });
+        // A failed job's message stays until Try Again: starting a pass
+        // would clear it.
+        let (busy, failed) = self
+            .guide
+            .images
+            .with_untracked(|g| (g.running.is_some() || g.sending, g.failed.is_some()));
         let asked = self.areas_with(|a| a.tissue_asked == Some(revision));
         if !ready || markers.is_empty() || measured || current || busy {
             return;

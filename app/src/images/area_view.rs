@@ -95,9 +95,14 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
             .then(|| tissue_known(&analysis, project, field))
             .flatten();
     }
-    let tables = wb.guide.images.with(|g| match &g.areas.tables {
-        Some((r, Ok(t))) if *r == imaging.revision => Some(t.clone()),
-        _ => None,
+    let (tables, counting) = wb.guide.images.with(|g| {
+        (
+            match &g.areas.tables {
+                Some((r, Ok(t))) if *r == imaging.revision => Some(t.clone()),
+                _ => None,
+            },
+            g.areas.vessel_hand.is_some(),
+        )
     });
     if !mine {
         return None;
@@ -219,6 +224,16 @@ pub fn known(wb: &Workbench, doc: &Doc) -> Option<Known> {
                 shown_first: true,
             });
         }
+    }
+    // Counting vessels by hand: Sandhill's vessels stay hidden until all
+    // five squares are in.
+    if counting {
+        layers.retain(|l| {
+            !matches!(
+                l.layer.layer,
+                ImageAreaLayer::Vessels | ImageAreaLayer::Rings
+            )
+        });
     }
     Some(Known {
         sum: tables.as_ref().and_then(|t| field_sum(t, &field)),

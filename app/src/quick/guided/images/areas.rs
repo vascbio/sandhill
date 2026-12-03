@@ -283,6 +283,18 @@ pub fn qupath_into(typed: &str) -> String {
     }
 }
 
+/// Count by Hand for vessels: the five squares in turn, each vessel
+/// clicked in the marker's channel alone; Sandhill's vessels stay hidden
+/// until all five are sent.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VesselHand {
+    pub channel: u32,
+    /// The square shown, of the five.
+    pub square: usize,
+    /// The marks in each square, in source pixels.
+    pub marks: Vec<Vec<[f64; 2]>>,
+}
+
 /// Phase 3's part of a window's immunofluorescence Guide.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AreasGuide {
@@ -328,6 +340,8 @@ pub struct AreasGuide {
     pub tissue_asked: Option<u64>,
     /// The Report's vessel outlines, once chosen: a vessel marker or none.
     pub report_vessels: Option<Option<u32>>,
+    /// Count by Hand for vessels, while counting.
+    pub vessel_hand: Option<VesselHand>,
     /// The measure's block progress (`read_image_area_progress`).
     pub progress: Option<serde_json::Value>,
 
@@ -360,6 +374,7 @@ impl Default for AreasGuide {
             tables: None,
             tissue_asked: None,
             report_vessels: None,
+            vessel_hand: None,
             bleed_scatter: None,
             progress: None,
             qupath_in: None,

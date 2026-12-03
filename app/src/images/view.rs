@@ -319,6 +319,10 @@ fn canvas(wb: &Workbench, doc: &Doc) -> View {
                     reset_doc.hand.set(false);
                 });
             }
+            // Place Squares… in Positive areas opened this field.
+            if let Some(channel) = reset_wb.images.squares_next.take() {
+                super::regions::place_squares(&reset_doc, channel);
+            }
         });
     });
     for key in ["enter", "escape"] {

@@ -35,6 +35,7 @@ pub(crate) mod facts;
 pub(crate) mod guide;
 pub(crate) mod review;
 pub(crate) mod run;
+pub(crate) mod squares_run;
 pub(crate) mod view;
 pub(crate) mod view_hook;
 pub(crate) mod words;

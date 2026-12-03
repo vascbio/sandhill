@@ -787,8 +787,13 @@ fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String>
 ///   Anyway…), `images-anyway MEASURE`, `images-compare-change on|off`
 ///   (Change…), `images-adjust holm|none`, `images-compare`; the
 ///   Report's `images-report`, `images-report-vessels none|CHANNEL` and
-///   `images-make-html`; and Positive areas' tissue pass again,
-///   `images-tissue`.
+///   `images-make-html`; Positive areas' tissue pass again,
+///   `images-tissue`; and the vessel squares: `images-square CHANNEL
+///   FIELD X Y [MOVING_ID]` (placed or moved as a click would),
+///   `images-square-remove CHANNEL ID`, `images-squares-open CHANNEL`
+///   (Place Squares…), `images-vessel-hand CHANNEL|stop` (Count by
+///   Hand…), `images-vessel-mark X Y` (source pixels), `images-vessel-undo`
+///   and `images-vessel-next` (Next Square, Finish).
 fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
     use crate::quick::guided::images::{Detail, words};
     use sandhill_proto::{
@@ -1173,6 +1178,39 @@ fn images(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String
                 .update(|g| g.areas.report_vessels = Some(pick));
         }
         "images-make-html" => wb.guided_report(true),
+        "images-square" => {
+            let w: Vec<&str> = arg.split_whitespace().collect();
+            let num = |s: &str| {
+                s.parse::<f64>()
+                    .map_err(|_| format!("{s:?} isn't a number"))
+            };
+            let [channel, field, x, y, rest @ ..] = w.as_slice() else {
+                return Err("CHANNEL FIELD X Y [MOVING_ID]".into());
+            };
+            let channel = num(channel)? as u32;
+            wb.images_place_square(channel, field, [num(x)?, num(y)?], rest.first().copied())?;
+        }
+        "images-square-remove" => {
+            let (channel, id) = arg.split_once(' ').ok_or("CHANNEL ID")?;
+            let channel = index(channel)? as u32;
+            wb.images_remove_square(channel, id.trim());
+        }
+        "images-squares-open" => wb.images_place_squares(index(arg)? as u32),
+        "images-vessel-hand" => wb.images_vessel_hand(match arg {
+            "stop" => None,
+            c => Some(index(c)? as u32),
+        }),
+        "images-vessel-mark" => {
+            let (x, y) = arg.split_once(' ').ok_or("X Y")?;
+            let num = |s: &str| {
+                s.trim()
+                    .parse::<f64>()
+                    .map_err(|_| format!("{s:?} isn't a number"))
+            };
+            wb.images_vessel_mark(num(x)?, num(y)?, 0.0);
+        }
+        "images-vessel-undo" => wb.images_vessel_undo(),
+        "images-vessel-next" => wb.images_vessel_next(),
         "images-tissue" => wb.images_tissue_maybe(true),
         // ---- Phase 3: areas and vessels, corrections, regions, QuPath ----
         // `images-area-pick ROW area|vessels|both|none [COVERAGE_ROW]`.
