@@ -623,6 +623,9 @@ fn failure(page: &Page, a: &Actions, log: &str) -> View {
     }
 }
 
+/// The longest measure name kept beside its sentence.
+const LABEL_BESIDE: usize = 36;
+
 /// The results: a sentence per measure with its warnings, the SuperPlots,
 /// the tables, and the notes.
 fn results(
@@ -633,18 +636,27 @@ fn results(
 ) -> View {
     let mut res = column().gap(px(look::GAP_8));
     for test in &done.tests {
+        // A long name (a region's measure) on its own line, so its
+        // sentence keeps the width.
+        let head = bold(format!("{}:", test.label));
+        let line = if test.label.chars().count() > LABEL_BESIDE {
+            column()
+                .gap(px(look::GAP_2))
+                .child(head)
+                .child(t(sentence(test)))
+        } else {
+            view()
+                .flex_row()
+                .items_start()
+                .gap(px(look::GAP_4))
+                .child(head.flex_none())
+                .child(t(sentence(test)).flex_1().min_w(px(0.0)))
+        };
         res = res.child(
             column()
                 .gap(px(look::GAP_2))
                 .max_w(px(WIDE))
-                .child(
-                    view()
-                        .flex_row()
-                        .items_start()
-                        .gap(px(look::GAP_4))
-                        .child(bold(format!("{}:", test.label)).flex_none())
-                        .child(t(sentence(test)).flex_1().min_w(px(0.0))),
-                )
+                .child(line)
                 .children(test.caution().map(|w| {
                     mark_line(Mark::Warn, format!("{}.", caution_short(w)), true)
                         .test_id("compare-caution")
@@ -686,7 +698,18 @@ fn results(
         }
     }
     let mut notes = column().gap(px(look::GAP_6));
-    if let Some(floor) = floor_line(done, step) {
+    // Cells were found and measured, not vessels only.
+    let cells = [
+        GuidedStepId::FindCells,
+        GuidedStepId::CheckCells,
+        GuidedStepId::PositiveCells,
+    ]
+    .into_iter()
+    .any(|id| {
+        crate::quick::guided::step(page.analysis, id)
+            .is_some_and(|s| crate::quick::guided::finished(s.status))
+    });
+    if let Some(floor) = floor_line(done, step, cells) {
         notes = notes.child(mark_line(Mark::Ok, floor, true));
     }
     if let Some(step) = step {
@@ -735,19 +758,25 @@ pub fn is_superplot(done: &CompareFacts, file: &str) -> bool {
 }
 
 /// "Every sample has at least 2 fields and 100 cells.", when no sample
-/// was warned about for having fewer.
+/// was warned about for having fewer; without cells found (vessels
+/// only), the fields alone.
 pub fn floor_line(
     done: &CompareFacts,
     step: Option<&sandhill_proto::GuidedStep>,
+    cells: bool,
 ) -> Option<String> {
     let c = done.comparison.as_ref()?;
     let warned = step.is_some_and(|s| s.checks.iter().any(|k| k.text.contains("has fewer than")));
+    let fields = words::n(c.min_fields as usize, "field", "fields");
     (!warned).then(|| {
-        format!(
-            "Every sample has at least {} and {}.",
-            words::n(c.min_fields as usize, "field", "fields"),
-            words::n(c.min_cells as usize, "cell", "cells")
-        )
+        if cells {
+            format!(
+                "Every sample has at least {fields} and {}.",
+                words::n(c.min_cells as usize, "cell", "cells")
+            )
+        } else {
+            format!("Every sample has at least {fields}.")
+        }
     })
 }
 

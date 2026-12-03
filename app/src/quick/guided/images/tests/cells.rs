@@ -952,9 +952,15 @@ fn compared_groups_show_each_result_with_its_bleed_through() {
             warned
                 .steps
                 .iter()
-                .find(|s| s.id == GuidedStepId::CompareGroups)
+                .find(|s| s.id == GuidedStepId::CompareGroups),
+            true
         ),
         None
+    );
+    // Vessels only: no cells were found, so the floor is the fields alone.
+    assert_eq!(
+        floor_line(&done, None, false).as_deref(),
+        Some("Every sample has at least 2 fields.")
     );
     let texts = draw(i, a, GuidedStepId::CompareGroups);
     for want in [

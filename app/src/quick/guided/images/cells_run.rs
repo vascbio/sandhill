@@ -118,8 +118,12 @@ impl Workbench {
         if positive_done && positive.sample_shares.is_empty() && (!read || changed) {
             self.images_sample_shares();
         }
+        // Positive areas measured: its areas and vessels can be compared
+        // without any cell found (vessels only).
+        let areas_done = super::super::step(analysis, sandhill_proto::GuidedStepId::PositiveAreas)
+            .is_some_and(|s| super::super::finished(s.status));
         let planned = self.cells_with(|c| c.plan.is_some());
-        if (positive_done || (checked && no_markers)) && (!planned || changed) {
+        if (positive_done || areas_done || (checked && no_markers)) && (!planned || changed) {
             self.images_compare_plan();
         }
     }
