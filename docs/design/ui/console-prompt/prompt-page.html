@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Console: type at the prompt, after the output</title>
+<style>
+  .how { margin: -2px 0 10px; font-size: 13px; line-height: 1.45; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .list { margin: 6px 0 0; padding-left: 18px; }
+  .list li { margin: 4px 0; }
+  .card-title { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--gx-fg); }
+
+  /* ---- Sandhill as built: app/src/look.rs's Palette at Interface 14 and code 14,
+     app/src/editor/colour.rs (code), app/src/editor/popups.rs (completion),
+     app/src/panes/bottom/console.rs (the Console). Dark here, Light below. ---- */
+  .sh { --c: #1e1e1e; --ln: #262626; --tx: #fafafa; --mu: #a3a3a3; --fa: rgba(82,82,82,.9);
+    --busy: #22d3ee; --ok: #4ade80; --err: #f87171;
+    --capbg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --tabsh: 0 1px 2px rgba(10,10,10,.35);
+    --fl: #1c1c1c; --fle: rgba(255,255,255,.09); --flsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5);
+    --tint: rgba(250,250,250,.08); --thumb: rgba(250,250,250,.28);
+    --kw: #fc5fa3; --st: #fc6a5d; --nu: #d0bf69; --cm: #6c7986; --fn: #67b7a4; --ar: #41a1c0;
+    --b0: #facc15; --b1: #c084fc; --b2: #60a5fa;
+    --bf: #c084fc; --bv: #60a5fa; --bc: #4ade80;
+    --frame: 0 1px 2px rgba(0,0,0,.4), 0 10px 28px rgba(0,0,0,.35);
+    position: relative; width: 500px; background: var(--c); color: var(--tx);
+    border: 1px solid var(--ln); border-radius: 10px; box-shadow: var(--frame); overflow: hidden;
+    font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: none; text-size-adjust: none; }
+  [data-gx-theme=light] .sh { --c: #ffffff; --ln: #e5e5e5; --tx: #0a0a0a; --mu: #737373; --fa: rgba(163,163,163,.9);
+    --busy: #06b6d4; --ok: #22c55e; --err: #ef4444;
+    --capbg: rgba(10,10,10,.055); --capon: #ffffff; --tabsh: 0 1px 2px rgba(10,10,10,.14), 0 0 0 .5px rgba(10,10,10,.06);
+    --fl: #ffffff; --fle: rgba(0,0,0,.08); --flsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14);
+    --tint: rgba(10,10,10,.08); --thumb: rgba(10,10,10,.28);
+    --kw: #9b2393; --st: #c41a16; --nu: #1c00cf; --cm: #5d6c79; --fn: #326d74; --ar: #0f68a0;
+    --b0: #ca8a04; --b1: #9333ea; --b2: #2563eb;
+    --bf: #9333ea; --bv: #2563eb; --bc: #16a34a;
+    --frame: 0 1px 2px rgba(0,0,0,.08), 0 10px 28px rgba(0,0,0,.10); }
+  .sh.mini { width: 316px; }
+  .sh.wide { width: 560px; }
+
+  /* The panel's bar: Console, Terminal and Jobs, the kernel picker, the tools, fold. */
+  .sh .bar { display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 5px 0 7px; box-sizing: border-box; border-bottom: 1px solid var(--ln); }
+  .sh .bar.flat { border-bottom: 0; }
+  .sh .tabs { display: flex; flex: none; height: 23px; padding: 2px; box-sizing: border-box; border-radius: 99px; background: var(--capbg); }
+  .sh .tabs span { height: 19px; padding: 0 8px; border-radius: 99px; font-size: 13px; line-height: 19px; color: var(--mu); white-space: nowrap; }
+  .sh .tabs .on { background: var(--capon); box-shadow: var(--tabsh); color: var(--tx); }
+  .sh .grow { flex: 1 1 auto; min-width: 0; }
+  .sh .kp { display: flex; align-items: center; gap: 5px; height: 23px; padding: 0 6px 0 9px; margin-right: 2px; border-radius: 99px; background: var(--capbg); font-size: 13px; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
+  .sh .kp .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sh .kp .i { width: 12px; height: 12px; color: var(--mu); }
+  .sh .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+  .sh .dot.busy { background: var(--busy); }
+  .sh .ib { width: 23px; height: 23px; display: flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .i { display: inline-block; width: 14px; height: 14px; background: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; flex: none; }
+  .i.up { transform: rotate(180deg); }
+  .i-refresh { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Ik0zIDEyYTkgOSAwIDAgMSA5LTkgOS43NSA5Ljc1IDAgMCAxIDYuNzQgMi43NEwyMSA4IiAvPgogIDxwYXRoIGQ9Ik0yMSAzdjVoLTUiIC8+CiAgPHBhdGggZD0iTTIxIDEyYTkgOSAwIDAgMS05IDkgOS43NSA5Ljc1IDAgMCAxLTYuNzQtMi43NEwzIDE2IiAvPgogIDxwYXRoIGQ9Ik04IDE2SDN2NSIgLz4KPC9nPjwvc3ZnPgo=); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Ik0zIDEyYTkgOSAwIDAgMSA5LTkgOS43NSA5Ljc1IDAgMCAxIDYuNzQgMi43NEwyMSA4IiAvPgogIDxwYXRoIGQ9Ik0yMSAzdjVoLTUiIC8+CiAgPHBhdGggZD0iTTIxIDEyYTkgOSAwIDAgMS05IDkgOS43NSA5Ljc1IDAgMCAxLTYuNzQtMi43NEwzIDE2IiAvPgogIDxwYXRoIGQ9Ik04IDE2SDN2NSIgLz4KPC9nPjwvc3ZnPgo=); }
+  .i-power { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Ik0xMiAydjEwIiAvPgogIDxwYXRoIGQ9Ik0xOC40IDYuNmE5IDkgMCAxIDEtMTIuNzcuMDQiIC8+CjwvZz48L3N2Zz4K); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Ik0xMiAydjEwIiAvPgogIDxwYXRoIGQ9Ik0xOC40IDYuNmE5IDkgMCAxIDEtMTIuNzcuMDQiIC8+CjwvZz48L3N2Zz4K); }
+  .i-interrupt { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxyZWN0IHg9IjE0IiB5PSIzIiB3aWR0aD0iNSIgaGVpZ2h0PSIxOCIgcng9IjEiIC8+CiAgPHJlY3QgeD0iNSIgeT0iMyIgd2lkdGg9IjUiIGhlaWdodD0iMTgiIHJ4PSIxIiAvPgo8L2c+PC9zdmc+Cg==); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxyZWN0IHg9IjE0IiB5PSIzIiB3aWR0aD0iNSIgaGVpZ2h0PSIxOCIgcng9IjEiIC8+CiAgPHJlY3QgeD0iNSIgeT0iMyIgd2lkdGg9IjUiIGhlaWdodD0iMTgiIHJ4PSIxIiAvPgo8L2c+PC9zdmc+Cg==); }
+  .i-more { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEiIC8+CiAgPGNpcmNsZSBjeD0iMTkiIGN5PSIxMiIgcj0iMSIgLz4KICA8Y2lyY2xlIGN4PSI1IiBjeT0iMTIiIHI9IjEiIC8+CjwvZz48L3N2Zz4K); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTIiIHI9IjEiIC8+CiAgPGNpcmNsZSBjeD0iMTkiIGN5PSIxMiIgcj0iMSIgLz4KICA8Y2lyY2xlIGN4PSI1IiBjeT0iMTIiIHI9IjEiIC8+CjwvZz48L3N2Zz4K); }
+  .i-history { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Ik0zIDEyYTkgOSAwIDEgMCA5LTkgOS43NSA5Ljc1IDAgMCAwLTYuNzQgMi43NEwzIDgiIC8+CiAgPHBhdGggZD0iTTMgM3Y1aDUiIC8+CiAgPHBhdGggZD0iTTEyIDd2NWw0IDIiIC8+CjwvZz48L3N2Zz4K); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Ik0zIDEyYTkgOSAwIDEgMCA5LTkgOS43NSA5Ljc1IDAgMCAwLTYuNzQgMi43NEwzIDgiIC8+CiAgPHBhdGggZD0iTTMgM3Y1aDUiIC8+CiAgPHBhdGggZD0iTTEyIDd2NWw0IDIiIC8+CjwvZz48L3N2Zz4K); }
+  .i-delete { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Ik0xMCAxMXY2IiAvPgogIDxwYXRoIGQ9Ik0xNCAxMXY2IiAvPgogIDxwYXRoIGQ9Ik0xOSA2djE0YTIgMiAwIDAgMS0yIDJIN2EyIDIgMCAwIDEtMi0yVjYiIC8+CiAgPHBhdGggZD0iTTMgNmgxOCIgLz4KICA8cGF0aCBkPSJNOCA2VjRhMiAyIDAgMCAxIDItMmg0YTIgMiAwIDAgMSAyIDJ2MiIgLz4KPC9nPjwvc3ZnPgo=); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Ik0xMCAxMXY2IiAvPgogIDxwYXRoIGQ9Ik0xNCAxMXY2IiAvPgogIDxwYXRoIGQ9Ik0xOSA2djE0YTIgMiAwIDAgMS0yIDJIN2EyIDIgMCAwIDEtMi0yVjYiIC8+CiAgPHBhdGggZD0iTTMgNmgxOCIgLz4KICA8cGF0aCBkPSJNOCA2VjRhMiAyIDAgMCAxIDItMmg0YTIgMiAwIDAgMSAyIDJ2MiIgLz4KPC9nPjwvc3ZnPgo=); }
+  .i-chevron-down { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Im02IDkgNiA2IDYtNiIgLz4KPC9nPjwvc3ZnPgo=); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxwYXRoIGQ9Im02IDkgNiA2IDYtNiIgLz4KPC9nPjwvc3ZnPgo=); }
+  .i-zoom { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxjaXJjbGUgY3g9IjExIiBjeT0iMTEiIHI9IjgiIC8+CiAgPGxpbmUgeDE9IjIxIiB4Mj0iMTYuNjUiIHkxPSIyMSIgeTI9IjE2LjY1IiAvPgogIDxsaW5lIHgxPSIxMSIgeDI9IjExIiB5MT0iOCIgeTI9IjE0IiAvPgogIDxsaW5lIHgxPSI4IiB4Mj0iMTQiIHkxPSIxMSIgeTI9IjExIiAvPgo8L2c+PC9zdmc+Cg==); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxjaXJjbGUgY3g9IjExIiBjeT0iMTEiIHI9IjgiIC8+CiAgPGxpbmUgeDE9IjIxIiB4Mj0iMTYuNjUiIHkxPSIyMSIgeTI9IjE2LjY1IiAvPgogIDxsaW5lIHgxPSIxMSIgeDI9IjExIiB5MT0iOCIgeTI9IjE0IiAvPgogIDxsaW5lIHgxPSI4IiB4Mj0iMTQiIHkxPSIxMSIgeTI9IjExIiAvPgo8L2c+PC9zdmc+Cg==); }
+  .i-share { -webkit-mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxjaXJjbGUgY3g9IjE4IiBjeT0iNSIgcj0iMyIgLz4KICA8Y2lyY2xlIGN4PSI2IiBjeT0iMTIiIHI9IjMiIC8+CiAgPGNpcmNsZSBjeD0iMTgiIGN5PSIxOSIgcj0iMyIgLz4KICA8bGluZSB4MT0iOC41OSIgeDI9IjE1LjQyIiB5MT0iMTMuNTEiIHkyPSIxNy40OSIgLz4KICA8bGluZSB4MT0iMTUuNDEiIHgyPSI4LjU5IiB5MT0iNi41MSIgeTI9IjEwLjQ5IiAvPgo8L2c+PC9zdmc+Cg==); mask-image: url(data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgYXJpYS1oaWRkZW49InRydWUiPjxnIGZpbGw9Im5vbmUiIHN0cm9rZT0iY3VycmVudENvbG9yIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgdHJhbnNmb3JtPSJtYXRyaXgoMC42NjY2NjcgMCAwIDAuNjY2NjY3IDAgMCkiPjxjaXJjbGUgY3g9IjE4IiBjeT0iNSIgcj0iMyIgLz4KICA8Y2lyY2xlIGN4PSI2IiBjeT0iMTIiIHI9IjMiIC8+CiAgPGNpcmNsZSBjeD0iMTgiIGN5PSIxOSIgcj0iMyIgLz4KICA8bGluZSB4MT0iOC41OSIgeDI9IjE1LjQyIiB5MT0iMTMuNTEiIHkyPSIxNy40OSIgLz4KICA8bGluZSB4MT0iMTUuNDEiIHgyPSI4LjU5IiB5MT0iNi41MSIgeTI9IjEwLjQ5IiAvPgo8L2c+PC9zdmc+Cg==); }
+
+  /* The transcript: code 14 on 20, the pane's 12 on the sides. */
+  .sh .tr { position: relative; padding: 8px 12px 6px; font: 14px/20px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; }
+  .sh .tr.fill { height: 268px; box-sizing: border-box; }
+  .sh .run { position: relative; }
+  .sh .run + .run { margin-top: 4px; }
+  .sh .l { display: flex; align-items: center; min-height: 20px; }
+  .sh .p { flex: none; display: inline-flex; align-items: center; height: 20px; width: 2ch; color: var(--mu); white-space: pre; }
+  .sh .p.py { width: 4ch; }
+  .sh .p.ipy { width: 8ch; }
+  .sh .p.faint { color: var(--fa); }
+  .sh .p .dot { margin-left: 1px; }
+  .sh .cd { white-space: pre; min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+  .sh .o { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .sh .o.err { color: var(--err); }
+  .sh .src { margin-left: auto; padding-left: 12px; font: 12px/20px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--mu); white-space: nowrap; flex: none; }
+  .sh .caret { display: inline-block; width: 1.5px; height: 14px; background: var(--tx); vertical-align: -2px; flex: none; }
+  .sh .thumb { position: absolute; right: 3px; width: 6px; border-radius: 3px; background: var(--thumb); }
+
+  /* Today: a small line over each run, the run's code in the editor (its own 4),
+     runs 8 apart, then the hairline and the input under it. */
+  .sh .body { display: flex; flex-direction: column; height: 268px; }
+  .sh .body .tr { flex: 1 1 auto; }
+  .sh .today .run + .run { margin-top: 8px; }
+  .sh .hd { margin-bottom: 2px; font: 12px/16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--mu); }
+  .sh .today .cd.in { padding-left: 4px; }
+  .sh .inp { flex: none; border-top: 1px solid var(--ln); padding: 7px 12px 7px 16px; font: 14px/20px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; }
+  .sh .inp.none { border-top: 0; }
+  .sh .inp .ask { margin: 0 0 0 -4px; padding: 1px 0 7px; font: 12px/16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--tx); }
+  .sh .one { min-height: 20px; display: flex; align-items: center; }
+
+  /* Code colours (editor/colour.rs). */
+  .k { color: var(--kw); } .k.it { font-style: italic; } .s { color: var(--st); } .n { color: var(--nu); }
+  .f { color: var(--fn); } .a { color: var(--ar); font-style: italic; } .cm { color: var(--cm); }
+  .b0 { color: var(--b0); } .b1 { color: var(--b1); } .b2 { color: var(--b2); }
+
+  /* The completion list and its documentation, on the floating surface. */
+  .sh .pop { position: absolute; z-index: 2; display: flex; background: var(--fl); border: 1px solid var(--fle); border-radius: 12px; box-shadow: var(--flsh); overflow: hidden; }
+  .sh .pop .items { padding: 4px; width: 196px; box-sizing: border-box; flex: none; }
+  .sh .pop .it { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 0 6px; border-radius: 7px; font: 13px/22px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+  .sh .pop .it.on { background: var(--tint); }
+  .sh .pop .lb { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .sh .badge { width: 16px; height: 16px; border-radius: 4px; display: flex; align-items: center; justify-content: center; flex: none; font: 600 10px/16px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  .sh .badge.fn { color: var(--bf); background: color-mix(in srgb, var(--bf) 16%, transparent); }
+  .sh .pop .doc { width: 186px; box-sizing: border-box; padding: 4px 8px; border-left: 1px solid var(--ln); font: 12px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  .sh .pop .doc p { margin: 0 0 6px; }
+  .sh .pop .doc code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; background: none; padding: 0; color: inherit; }
+
+  /* A slice of the editor above the panel. */
+  .sh .ed { padding: 4px 0 6px; font: 14px/20px ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace; }
+  .sh .ed .l { padding-left: 8px; }
+  .sh .ed .ln { flex: none; width: 3ch; margin-right: 14px; text-align: right; color: var(--mu); }
+  .sh .ed + .bar { border-top: 1px solid var(--ln); }
+  .sh .bar .tr { min-width: 0; overflow: hidden; }
+  .sh .pop.under { top: calc(100% + 2px); left: calc(7ch - 32px); }
+  .sh .pop.over { bottom: calc(100% + 2px); left: calc(7ch - 32px); }
+  /* Text a popup covers on purpose, drawn by CSS. */
+  .tt::before { content: attr(data-t); }
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the agent">
+  <header>
+    <span class="gx-eyebrow">Console · regular prompt</span>
+    <h1>Console: type at the prompt, after the output</h1>
+    <p class="gx-lede">Juanjose asked on 2026-12-03: “use the regular console input style instead of a input box.” Here is today, the new style drawn like the app, and eight open points, each with my recommendation picked.</p>
+    <div class="gx-chips">
+      <span class="gx-chip"><b>8</b> questions</span>
+      <span class="gx-chip">R and Python</span>
+      <span class="gx-chip">Light and Dark: the switch by the title</span>
+    </div>
+  </header>
+
+  <h2>Today and the new style</h2>
+  <p>The same moment in both: three runs, the third from a script, and <code>table(Idents(pbmc))</code> typed but not run yet.</p>
+  <gx-wide>
+    <div class="gx-grid" style="--gx-grid-min: 536px">
+      <div class="gx-card">
+        <p class="card-title">Today: an input area under a hairline</p>
+        <div class="gx-frame">
+          <div class="sh">
+            <div class="bar">
+              <div class="tabs"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></div>
+              <div class="grow"></div>
+              <div class="kp"><span class="nm">R 4.6.2</span><span class="dot"></span><i class="i i-chevron-down"></i></div>
+              <span class="ib"><i class="i i-refresh"></i></span><span class="ib"><i class="i i-power"></i></span><span class="ib"><i class="i i-interrupt"></i></span><span class="ib"><i class="i i-more"></i></span><span class="ib"><i class="i i-history"></i></span><span class="ib"><i class="i i-delete"></i></span><span class="ib"><i class="i i-chevron-down"></i></span>
+            </div>
+            <div class="body">
+              <div class="tr today">
+                <div class="run"><div class="hd">&gt; [1]</div><div class="cd in">pbmc &lt;- <span class="f">readRDS</span><span class="b0">(</span><span class="s">"data/pbmc3k_final.rds"</span><span class="b0">)</span></div></div>
+                <div class="run"><div class="hd">&gt; [2]</div><div class="cd in"><span class="f">dim</span><span class="b0">(</span>pbmc<span class="b0">)</span></div><span class="o">[1] 13714  2638</span></div>
+                <div class="run"><div class="hd">&gt; 02_markers.R [3]</div><div class="cd in">markers &lt;- <span class="f">FindAllMarkers</span><span class="b0">(</span>pbmc,</div><div class="cd in">  <span class="a">only.pos</span> = <span class="n">TRUE</span>, <span class="a">min.pct</span> = <span class="n">0.25</span><span class="b0">)</span></div><span class="o">Calculating cluster 0</span><span class="o">Calculating cluster 1</span></div>
+              </div>
+              <div class="inp"><div class="one"><span class="cd"><span class="f">table</span><span class="b0">(</span><span class="f">Idents</span><span class="b1">(</span>pbmc<span class="b1">)</span><span class="b0">)</span></span><span class="caret"></span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="gx-card">
+        <p class="card-title">New: the prompt right after the output</p>
+        <div class="gx-frame">
+          <div class="sh">
+            <div class="bar">
+              <div class="tabs"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></div>
+              <div class="grow"></div>
+              <div class="kp"><span class="nm">R 4.6.2</span><span class="dot"></span><i class="i i-chevron-down"></i></div>
+              <span class="ib"><i class="i i-refresh"></i></span><span class="ib"><i class="i i-power"></i></span><span class="ib"><i class="i i-interrupt"></i></span><span class="ib"><i class="i i-more"></i></span><span class="ib"><i class="i i-history"></i></span><span class="ib"><i class="i i-delete"></i></span><span class="ib"><i class="i i-chevron-down"></i></span>
+            </div>
+            <div class="tr fill">
+              <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">pbmc &lt;- <span class="f">readRDS</span><span class="b0">(</span><span class="s">"data/pbmc3k_final.rds"</span><span class="b0">)</span></span></div></div>
+              <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">dim</span><span class="b0">(</span>pbmc<span class="b0">)</span></span></div><span class="o">[1] 13714  2638</span></div>
+              <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">markers &lt;- <span class="f">FindAllMarkers</span><span class="b0">(</span>pbmc,</span><span class="src">02_markers.R</span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="a">only.pos</span> = <span class="n">TRUE</span>, <span class="a">min.pct</span> = <span class="n">0.25</span><span class="b0">)</span></span></div><span class="o">Calculating cluster 0</span><span class="o">Calculating cluster 1</span></div>
+              <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">table</span><span class="b0">(</span><span class="f">Idents</span><span class="b1">(</span>pbmc<span class="b1">)</span><span class="b0">)</span></span><span class="caret"></span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </gx-wide>
+  <ul class="list">
+    <li><b>What changes:</b> no hairline and no separate area. The prompt <code>&gt;</code> follows the last output, you type after it, and what you type scrolls with the output. A continued line shows <code>+</code>, in past runs and while typing. Runs sit 4 points apart (8 today).</li>
+    <li><b>The prompt has a margin of its own:</b> <code>&gt;</code> and <code>+</code> stand left of the code, so selecting and copying a run's code (with its colours, settled 2026-11-16) never takes them.</li>
+    <li><b>What stays:</b> the bar and its tools, completion and its documentation, F1 and <code>?topic</code>, Up and Down through history and the history list, answers to <code>readline()</code> and passwords, Interrupt, plots inline with Zoom and Send to Plots, and Install for a missing package. With no kernel, the empty Console still says “No kernel running” and offers one, with no prompt.</li>
+  </ul>
+
+  <h2>1. The line over each run</h2>
+  <p>Today a small line names each run: <code>&gt; [3]</code>, or <code>&gt; 02_markers.R [3]</code> when it came from a script, a notebook cell or an agent. With <code>&gt;</code> now in front of the code, that line goes; the question is what survives from it.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min: 350px">
+    <section data-question="Q577" data-choice="nothing">
+      <h3>A. Only the prompt, as R</h3>
+      <p class="how">No count and no source. You can't tell a script's run or an agent's from your own.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">dim</span><span class="b0">(</span>pbmc<span class="b0">)</span></span></div><span class="o">[1] 13714  2638</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">nrow</span><span class="b0">(</span>markers<span class="b0">)</span></span></div><span class="o">[1] 4932</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">ncol</span><span class="b0">(</span>pbmc<span class="b0">)</span></span></div><span class="o">[1] 2638</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+    <section data-question="Q577" data-choice="source">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>B. Where it came from, at the line's end</h3>
+      <p class="how">A script's, a cell's or an agent's run names it, quietly, at the right of its first line. What you type shows nothing.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">dim</span><span class="b0">(</span>pbmc<span class="b0">)</span></span></div><span class="o">[1] 13714  2638</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">nrow</span><span class="b0">(</span>markers<span class="b0">)</span></span><span class="src">02_markers.R</span></div><span class="o">[1] 4932</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">ncol</span><span class="b0">(</span>pbmc<span class="b0">)</span></span><span class="src">Claude</span></div><span class="o">[1] 2638</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+    <section data-question="Q577" data-choice="source and count">
+      <h3>C. Where it came from and its count</h3>
+      <p class="how">As B, plus the kernel's run count on every run, as today's <code>[3]</code>.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">dim</span><span class="b0">(</span>pbmc<span class="b0">)</span></span><span class="src">[3]</span></div><span class="o">[1] 13714  2638</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">nrow</span><span class="b0">(</span>markers<span class="b0">)</span></span><span class="src">02_markers.R [4]</span></div><span class="o">[1] 4932</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">ncol</span><span class="b0">(</span>pbmc<span class="b0">)</span></span><span class="src">Claude [5]</span></div><span class="o">[1] 2638</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q577" title="What should a run's first line keep, now that > starts it?">
+    <p>I recommend B: knowing that a run came from a script or an agent is real information, and the count adds little once the prompt is there (R shows none).</p>
+    <gx-choice value="nothing">A. Only the prompt, as R</gx-choice>
+    <gx-choice value="source" recommended>B. Where it came from, at the line's end</gx-choice>
+    <gx-choice value="source and count">C. Where it came from and its count</gx-choice>
+  </gx-question>
+
+  <h2>2. Python's prompt</h2>
+  <p>R's prompt is <code>&gt;</code> and <code>+</code>. Python has two common ones, or it can follow R.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min: 350px">
+    <section data-question="Q578" data-choice="python">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. &gt;&gt;&gt; and ..., Python's own</h3>
+      <p class="how">What <code>python</code> shows in a terminal, and what RStudio and Positron show for Python.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p py">&gt;&gt;&gt; </span><span class="cd">adata.shape</span></div><span class="o">(2638, 1838)</span></div>
+        <div class="run"><div class="l"><span class="p py">&gt;&gt;&gt; </span><span class="cd">genes = adata.var_names</span></div></div>
+        <div class="run"><div class="l"><span class="p py">&gt;&gt;&gt; </span><span class="cd"><span class="k">for</span> g <span class="k">in</span> <span class="b0">[</span><span class="s">"CD3E"</span>, <span class="s">"LYZ"</span><span class="b0">]</span>:</span></div><div class="l"><span class="p py">... </span><span class="cd">    <span class="f">print</span><span class="b0">(</span>g, g <span class="k">in</span> genes<span class="b0">)</span></span></div><span class="o">CD3E True</span><span class="o">LYZ True</span></div>
+        <div class="run"><div class="l"><span class="p py">&gt;&gt;&gt; </span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+    <section data-question="Q578" data-choice="ipython">
+      <h3>B. In [n]: and ...:, IPython's</h3>
+      <p class="how">What IPython and Jupyter's console show. Results get <code>Out[n]:</code> too.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p ipy">In [3]: </span><span class="cd">adata.shape</span></div><span class="o">Out[3]: (2638, 1838)</span></div>
+        <div class="run"><div class="l"><span class="p ipy">In [4]: </span><span class="cd">genes = adata.var_names</span></div></div>
+        <div class="run"><div class="l"><span class="p ipy">In [5]: </span><span class="cd"><span class="k">for</span> g <span class="k">in</span> <span class="b0">[</span><span class="s">"CD3E"</span>, <span class="s">"LYZ"</span><span class="b0">]</span>:</span></div><div class="l"><span class="p ipy">   ...: </span><span class="cd">    <span class="f">print</span><span class="b0">(</span>g, g <span class="k">in</span> genes<span class="b0">)</span></span></div><span class="o">CD3E True</span><span class="o">LYZ True</span></div>
+        <div class="run"><div class="l"><span class="p ipy">In [6]: </span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+    <section data-question="Q578" data-choice="same as R">
+      <h3>C. &gt; and +, as R</h3>
+      <p class="how">One look for both languages; the kernel picker already says which one runs.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">adata.shape</span></div><span class="o">(2638, 1838)</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">genes = adata.var_names</span></div></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="k">for</span> g <span class="k">in</span> <span class="b0">[</span><span class="s">"CD3E"</span>, <span class="s">"LYZ"</span><span class="b0">]</span>:</span></div><div class="l"><span class="p">+ </span><span class="cd">    <span class="f">print</span><span class="b0">(</span>g, g <span class="k">in</span> genes<span class="b0">)</span></span></div><span class="o">CD3E True</span><span class="o">LYZ True</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q578" title="Which prompt should a Python Console show?">
+    <p>I recommend A: it is the prompt Python users know, and the other IDEs that mix R and Python use it.</p>
+    <gx-choice value="python" recommended>A. &gt;&gt;&gt; and ..., Python's own</gx-choice>
+    <gx-choice value="ipython">B. In [n]: and ...:, IPython's</gx-choice>
+    <gx-choice value="same as R">C. &gt; and +, as R</gx-choice>
+  </gx-question>
+
+  <h2>3. Typing more than one line</h2>
+  <p>A draft of several lines shows <code>+</code> on each line after the first (<code>...</code> in Python). Today Enter always runs the draft and Shift+Enter adds a line. The question is what Enter does on code that isn't finished, like the open <code>{</code> here.</p>
+  <figure class="gx-figure">
+    <div class="gx-frame"><div class="sh">
+      <div class="tr">
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">dim</span><span class="b0">(</span>pbmc<span class="b0">)</span></span></div><span class="o">[1] 13714  2638</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">score &lt;- <span class="k">function</span><span class="b0">(</span>x<span class="b0">)</span> <span class="b0">{</span></span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="f">mean</span><span class="b1">(</span>x, <span class="a">na.rm</span> = <span class="n">TRUE</span><span class="b1">)</span></span></div><div class="l"><span class="p">+ </span><span class="cd">  </span><span class="caret"></span></div></div>
+      </div>
+    </div></div>
+    <figcaption>A draft of three lines at the prompt, the caret on the third.</figcaption>
+  </figure>
+  <gx-question tag="Q579" title="What should Enter do on code that isn't finished?">
+    <p>I recommend A, as R's own console does: you never send half a function by accident. It costs one new step: the Console asks the kernel whether the code is complete before running it (Jupyter's “is it complete” request, which Ark and IPython both answer), so the daemon gains that call and its test with real R and Python kernels.</p>
+    <gx-choice value="enter continues" recommended>A. Enter adds a + line while code is unfinished<small>Finished code runs on Enter; Shift+Enter always adds a line.</small></gx-choice>
+    <gx-choice value="enter runs">B. Enter always runs, as today<small>Shift+Enter adds a + line; unfinished code sent alone comes back as the kernel's error.</small></gx-choice>
+  </gx-question>
+
+  <h2>4. While code runs</h2>
+  <p>R shows no prompt until a run ends. Today the input stays open while code runs: what you send waits and runs next.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min: 350px">
+    <section data-question="Q580" data-choice="dot, type ahead">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. The busy dot in the prompt's place</h3>
+      <p class="how">No <code>&gt;</code> until the run ends, as R. You can still type: Enter queues it, as today, and it runs next.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">m &lt;- <span class="f">FindAllMarkers</span><span class="b0">(</span>pbmc<span class="b0">)</span></span></div><span class="o">Calculating cluster 0</span><span class="o">Calculating cluster 1</span></div>
+        <div class="run"><div class="l"><span class="p"><span class="dot busy"></span></span><span class="cd"><span class="f">head</span><span class="b0">(</span>m<span class="b0">)</span></span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+    <section data-question="Q580" data-choice="faint prompt">
+      <h3>B. A faint prompt, the dot on the run</h3>
+      <p class="how">The prompt stays, faint, and Enter queues as in A. The busy dot sits at the running run's end.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">m &lt;- <span class="f">FindAllMarkers</span><span class="b0">(</span>pbmc<span class="b0">)</span></span><span class="src"><span class="dot busy"></span></span></div><span class="o">Calculating cluster 0</span><span class="o">Calculating cluster 1</span></div>
+        <div class="run"><div class="l"><span class="p faint">&gt; </span><span class="cd"><span class="f">head</span><span class="b0">(</span>m<span class="b0">)</span></span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+    <section data-question="Q580" data-choice="wait">
+      <h3>C. Nothing to type until it ends</h3>
+      <p class="how">Only the busy dot, as R in a terminal. Typing ahead, which works today, goes.</p>
+      <div class="gx-frame"><div class="sh mini"><div class="tr">
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">m &lt;- <span class="f">FindAllMarkers</span><span class="b0">(</span>pbmc<span class="b0">)</span></span></div><span class="o">Calculating cluster 0</span><span class="o">Calculating cluster 1</span></div>
+        <div class="run"><div class="l"><span class="p"><span class="dot busy"></span></span></div></div>
+      </div></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q580" title="What shows in the prompt's place while code runs?">
+    <p>I recommend A: it reads as R does (no prompt means busy) and keeps typing ahead. Interrupt stays in the bar in every case.</p>
+    <gx-choice value="dot, type ahead" recommended>A. The busy dot in the prompt's place</gx-choice>
+    <gx-choice value="faint prompt">B. A faint prompt, the dot on the run</gx-choice>
+    <gx-choice value="wait">C. Nothing to type until it ends</gx-choice>
+  </gx-question>
+
+  <h2>Code that asks</h2>
+  <p>Settled on 2026-11-17 and kept: <code>readline()</code>, <code>menu()</code>, <code>browser()</code>, <code>input()</code>, pdb and passwords are answered in the Console. The kernel's own prompt now takes the place of <code>&gt;</code>, and the answer is typed after it on the same line. A password shows dots; once sent, its line keeps only the prompt. An answered line stays in the transcript as it was typed.</p>
+  <gx-wide>
+    <div class="gx-grid" style="--gx-grid-min: 536px">
+      <div class="gx-card">
+        <p class="card-title">Today: the question over the input</p>
+        <div class="gx-frame"><div class="sh"><div class="body" style="height: auto">
+          <div class="tr today">
+            <div class="run"><div class="hd">&gt; [7]</div><div class="cd in">choice &lt;- <span class="f">menu</span><span class="b0">(</span><span class="f">c</span><span class="b1">(</span><span class="s">"Seurat"</span>, <span class="s">"Scanpy"</span><span class="b1">)</span><span class="b0">)</span></div><span class="o"> </span><span class="o">1: Seurat</span><span class="o">2: Scanpy</span><span class="o"> </span></div>
+          </div>
+          <div class="inp"><div class="ask">Selection: </div><div class="one"><span class="cd">1</span><span class="caret"></span></div></div>
+        </div></div></div>
+      </div>
+      <div class="gx-card">
+        <p class="card-title">New: R's readline() answered, menu() asking</p>
+        <div class="gx-frame"><div class="sh"><div class="tr">
+          <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">name &lt;- <span class="f">readline</span><span class="b0">(</span><span class="s">"Sample? "</span><span class="b0">)</span></span></div><span class="o">Sample? PBMC_1</span></div>
+          <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">choice &lt;- <span class="f">menu</span><span class="b0">(</span><span class="f">c</span><span class="b1">(</span><span class="s">"Seurat"</span>, <span class="s">"Scanpy"</span><span class="b1">)</span><span class="b0">)</span></span></div><span class="o"> </span><span class="o">1: Seurat</span><span class="o">2: Scanpy</span><span class="o"> </span><div class="l"><span class="cd">Selection: 1</span><span class="caret"></span></div></div>
+        </div></div></div>
+      </div>
+      <div class="gx-card">
+        <p class="card-title">New: R's browser()</p>
+        <div class="gx-frame"><div class="sh"><div class="tr">
+          <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">f &lt;- <span class="k">function</span><span class="b0">(</span>x<span class="b0">)</span> <span class="b0">{</span> <span class="f">browser</span><span class="b1">()</span>; x + <span class="n">1</span> <span class="b0">}</span></span></div></div>
+          <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">f</span><span class="b0">(</span><span class="n">2</span><span class="b0">)</span></span></div><span class="o">Called from: f(2)</span><span class="o">Browse[1]&gt; x</span><span class="o">[1] 2</span><div class="l"><span class="cd">Browse[1]&gt; </span><span class="caret"></span></div></div>
+        </div></div></div>
+      </div>
+      <div class="gx-card">
+        <p class="card-title">New: a Python password</p>
+        <div class="gx-frame"><div class="sh"><div class="tr">
+          <div class="run"><div class="l"><span class="p py">&gt;&gt;&gt; </span><span class="cd"><span class="k it">import</span> getpass</span></div></div>
+          <div class="run"><div class="l"><span class="p py">&gt;&gt;&gt; </span><span class="cd">token = getpass.<span class="f">getpass</span><span class="b0">(</span><span class="s">"Token: "</span><span class="b0">)</span></span></div><div class="l"><span class="cd">Token: ••••••••</span><span class="caret"></span></div></div>
+        </div></div></div>
+      </div>
+    </div>
+  </gx-wide>
+
+  <h2>5. Instead of dragging the input taller</h2>
+  <p>Today the input's top edge drags it taller (kept on this Mac; a double click puts it back). With no separate input, there is no edge to drag.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min: 536px">
+    <section data-question="Q581" data-choice="drop it">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. Nothing: the draft grows with its lines</h3>
+      <p class="how">A long draft makes the transcript scroll, as output does. The Console's height comes from the panel's own top edge, as the Terminal's does. The saved input height goes.</p>
+      <div class="gx-frame"><div class="sh"><div class="tr fill">
+        <span class="thumb" style="top: 192px; height: 64px"></span>
+        <div class="run"><span class="o">Calculating cluster 4</span><span class="o">Calculating cluster 5</span><span class="o">Calculating cluster 6</span><span class="o">Calculating cluster 7</span><span class="o">Calculating cluster 8</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">nrow</span><span class="b0">(</span>markers<span class="b0">)</span></span></div><span class="o">[1] 4932</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">top &lt;- markers <span class="k">|&gt;</span></span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="f">group_by</span><span class="b0">(</span>cluster<span class="b0">)</span> <span class="k">|&gt;</span></span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="f">slice_max</span><span class="b0">(</span>avg_log2FC, <span class="a">n</span> = <span class="n">5</span><span class="b0">)</span> <span class="k">|&gt;</span></span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="f">ungroup</span><span class="b0">()</span></span></div><div class="l"><span class="p">+ </span><span class="cd"><span class="f">nrow</span><span class="b0">(</span>top<span class="b0">)</span></span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+    <section data-question="Q581" data-choice="keep a drag">
+      <h3>B. Keep a drag: room kept under the draft</h3>
+      <p class="how">Dragging the prompt line's top edge (it draws nothing; the pointer's up-and-down arrow shows it) leaves empty lines under the draft, kept on this Mac; a double click takes them away.</p>
+      <div class="gx-frame"><div class="sh"><div class="tr fill">
+        <span class="thumb" style="top: 192px; height: 64px"></span>
+        <div class="run"><span class="o">Calculating cluster 6</span><span class="o">Calculating cluster 7</span><span class="o">Calculating cluster 8</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">nrow</span><span class="b0">(</span>markers<span class="b0">)</span></span></div><span class="o">[1] 4932</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">top &lt;- markers <span class="k">|&gt;</span></span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="f">group_by</span><span class="b0">(</span>cluster<span class="b0">)</span> <span class="k">|&gt;</span></span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="f">slice_max</span><span class="b0">(</span>avg_log2FC, <span class="a">n</span> = <span class="n">5</span><span class="b0">)</span> <span class="k">|&gt;</span></span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="f">ungroup</span><span class="b0">()</span></span></div><div class="l"><span class="p">+ </span><span class="cd"><span class="f">nrow</span><span class="b0">(</span>top<span class="b0">)</span></span><span class="caret"></span></div></div>
+        <div style="height: 40px"></div>
+      </div></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q581" title="What replaces dragging the Console input taller?">
+    <p>I recommend A: the draft is part of the transcript now, so its height is just its lines; the panel's edge already sets how much room the Console has.</p>
+    <gx-choice value="drop it" recommended>A. Nothing: the draft grows with its lines</gx-choice>
+    <gx-choice value="keep a drag">B. Keep a drag: room kept under the draft</gx-choice>
+  </gx-question>
+
+  <h2>6. The minimized panel</h2>
+  <p>Settled 2026-11-29: minimized, the panel shows its tab bar and the Console's one-line input. Today that line is empty until you type:</p>
+  <figure class="gx-figure">
+    <div class="gx-frame"><div class="sh wide">
+      <div class="bar flat">
+        <div class="tabs"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></div>
+        <div class="grow"></div>
+        <div class="kp"><span class="nm">R 4.6.2</span><span class="dot"></span><i class="i i-chevron-down"></i></div>
+        <span class="ib"><i class="i i-refresh"></i></span><span class="ib"><i class="i i-power"></i></span><span class="ib"><i class="i i-interrupt"></i></span><span class="ib"><i class="i i-more"></i></span><span class="ib"><i class="i i-history"></i></span><span class="ib"><i class="i i-delete"></i></span><span class="ib"><i class="i i-chevron-down up"></i></span>
+      </div>
+      <div class="inp none"><div class="one"><span class="caret"></span></div></div>
+    </div></div>
+    <figcaption>Today, minimized.</figcaption>
+  </figure>
+  <div class="gx-options" style="--gx-option-min: 600px">
+    <section data-question="Q582" data-choice="prompt line">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. The tab bar and the prompt line</h3>
+      <p class="how">Today's rule, with <code>&gt;</code> in front. Running from it opens the panel, as today.</p>
+      <div class="gx-frame"><div class="sh wide">
+        <div class="bar flat">
+          <div class="tabs"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></div>
+          <div class="grow"></div>
+          <div class="kp"><span class="nm">R 4.6.2</span><span class="dot"></span><i class="i i-chevron-down"></i></div>
+          <span class="ib"><i class="i i-refresh"></i></span><span class="ib"><i class="i i-power"></i></span><span class="ib"><i class="i i-interrupt"></i></span><span class="ib"><i class="i i-more"></i></span><span class="ib"><i class="i i-history"></i></span><span class="ib"><i class="i i-delete"></i></span><span class="ib"><i class="i i-chevron-down up"></i></span>
+        </div>
+        <div class="tr" style="padding-top: 7px; padding-bottom: 7px"><div class="l"><span class="p">&gt; </span><span class="caret"></span></div></div>
+      </div></div>
+    </section>
+    <section data-question="Q582" data-choice="last line and prompt">
+      <h3>B. The last output line, then the prompt</h3>
+      <p class="how">Two lines: a short result reads without opening the panel, so running from here could leave it minimized.</p>
+      <div class="gx-frame"><div class="sh wide">
+        <div class="bar flat">
+          <div class="tabs"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></div>
+          <div class="grow"></div>
+          <div class="kp"><span class="nm">R 4.6.2</span><span class="dot"></span><i class="i i-chevron-down"></i></div>
+          <span class="ib"><i class="i i-refresh"></i></span><span class="ib"><i class="i i-power"></i></span><span class="ib"><i class="i i-interrupt"></i></span><span class="ib"><i class="i i-more"></i></span><span class="ib"><i class="i i-history"></i></span><span class="ib"><i class="i i-delete"></i></span><span class="ib"><i class="i i-chevron-down up"></i></span>
+        </div>
+        <div class="tr" style="padding-top: 7px; padding-bottom: 7px"><span class="o">[1] 13714  2638</span><div class="l"><span class="p">&gt; </span><span class="caret"></span></div></div>
+      </div></div>
+    </section>
+    <section data-question="Q582" data-choice="prompt in the bar">
+      <h3>C. Only the tab bar, the prompt inside it</h3>
+      <p class="how">The smallest: the prompt sits in the bar after the tabs, one line less.</p>
+      <div class="gx-frame"><div class="sh wide">
+        <div class="bar flat">
+          <div class="tabs"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></div>
+          <div class="tr grow" style="padding: 0 0 0 12px; flex: 1 0 auto"><div class="l"><span class="p">&gt; </span><span class="caret"></span></div></div>
+          <div class="kp"><span class="nm">R 4.6.2</span><span class="dot"></span><i class="i i-chevron-down"></i></div>
+          <span class="ib"><i class="i i-refresh"></i></span><span class="ib"><i class="i i-power"></i></span><span class="ib"><i class="i i-interrupt"></i></span><span class="ib"><i class="i i-more"></i></span><span class="ib"><i class="i i-history"></i></span><span class="ib"><i class="i i-delete"></i></span><span class="ib"><i class="i i-chevron-down up"></i></span>
+        </div>
+      </div></div>
+    </section>
+  </div>
+  <gx-question tag="Q582" title="What should the minimized Console panel show?">
+    <p>I recommend A: it keeps the rule of 2026-11-29 and only adds the prompt. A long draft there still shows one line, as today.</p>
+    <gx-choice value="prompt line" recommended>A. The tab bar and the prompt line</gx-choice>
+    <gx-choice value="last line and prompt">B. The last output line, then the prompt</gx-choice>
+    <gx-choice value="prompt in the bar">C. Only the tab bar, the prompt inside it</gx-choice>
+  </gx-question>
+
+  <h2>7. Where the completion list opens</h2>
+  <p>Today the Console's list always opens upward, since the input is at the pane's bottom. Now the prompt can be high in the pane, just after a Clear or a new kernel.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min: 536px">
+    <section data-question="Q583" data-choice="as in scripts">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. As in scripts: under the line when it fits</h3>
+      <p class="how">Under the prompt line, flipping above it when the prompt is near the pane's bottom; the signature hint takes the other side, as settled for scripts.</p>
+      <div class="gx-frame"><div class="sh">
+        <div class="ed">
+          <div class="l"><span class="ln">7</span><span class="cd">pbmc &lt;- <span class="f">RunUMAP</span><span class="b0">(</span>pbmc, <span class="a">dims</span> = <span class="n">1</span>:<span class="n">10</span><span class="b0">)</span></span></div>
+          <div class="l"><span class="ln">8</span><span class="cd"><span class="f">DimPlot</span><span class="b0">(</span>pbmc, <span class="a">label</span> = <span class="n">TRUE</span><span class="b0">)</span></span></div>
+          <div class="l"><span class="ln">9</span><span class="cd"></span></div>
+        </div>
+        <div class="bar">
+          <div class="tabs"><span class="on">Console</span><span>Terminal</span><span>Jobs</span></div>
+          <div class="grow"></div>
+          <div class="kp"><span class="nm">R 4.6.2</span><span class="dot"></span><i class="i i-chevron-down"></i></div>
+          <span class="ib"><i class="i i-refresh"></i></span><span class="ib"><i class="i i-power"></i></span><span class="ib"><i class="i i-interrupt"></i></span><span class="ib"><i class="i i-more"></i></span><span class="ib"><i class="i i-history"></i></span><span class="ib"><i class="i i-delete"></i></span><span class="ib"><i class="i i-chevron-down"></i></span>
+        </div>
+        <div class="tr" style="height: 220px; box-sizing: border-box">
+          <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="k it">library</span><span class="b0">(</span>Seurat<span class="b0">)</span></span></div></div>
+          <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">m &lt;- Find</span><span class="caret"></span></div>
+          <div class="pop under">
+            <div class="items">
+              <div class="it on"><span class="badge fn">f</span><span class="lb">FindAllMarkers</span></div>
+              <div class="it"><span class="badge fn">f</span><span class="lb">FindClusters</span></div>
+              <div class="it"><span class="badge fn">f</span><span class="lb">FindMarkers</span></div>
+              <div class="it"><span class="badge fn">f</span><span class="lb">FindNeighbors</span></div>
+              <div class="it"><span class="badge fn">f</span><span class="lb">FindSubCluster</span></div>
+            </div>
+            <div class="doc"><p><b>Gene expression markers for all identity classes</b></p><p>Finds markers (differentially expressed genes) for each of the identity classes in a dataset</p></div>
+          </div>
+          </div>
+        </div>
+      </div></div>
+    </section>
+    <section data-question="Q583" data-choice="always above">
+      <h3>B. Always above the line, as today</h3>
+      <p class="how">With the prompt high, the list covers the panel's bar and the script above it.</p>
+      <div class="gx-frame"><div class="sh">
+        <div class="ed">
+          <div class="l"><span class="ln">7</span><span class="cd"><span class="tt" data-t="pbmc &lt;- "></span><span class="tt f" data-t="RunUMAP"></span><span class="tt b0" data-t="("></span><span class="tt" data-t="pbmc, "></span><span class="tt a" data-t="dims"></span><span class="tt" data-t=" = "></span><span class="tt n" data-t="1"></span><span class="tt" data-t=":"></span><span class="tt n" data-t="10"></span><span class="tt b0" data-t=")"></span></span></div>
+          <div class="l"><span class="ln">8</span><span class="cd"><span class="tt f" data-t="DimPlot"></span><span class="tt b0" data-t="("></span><span class="tt" data-t="pbmc, "></span><span class="tt a" data-t="label"></span><span class="tt" data-t=" = "></span><span class="tt n" data-t="TRUE"></span><span class="tt b0" data-t=")"></span></span></div>
+          <div class="l"><span class="ln">9</span><span class="cd"></span></div>
+        </div>
+        <div class="bar">
+          <div class="tabs"><span class="on tt" data-t="Console"></span><span class="tt" data-t="Terminal"></span><span class="tt" data-t="Jobs"></span></div>
+          <div class="grow"></div>
+          <div class="kp"><span class="nm tt" data-t="R 4.6.2"></span><span class="dot"></span><i class="i i-chevron-down"></i></div>
+          <span class="ib"><i class="i i-refresh"></i></span><span class="ib"><i class="i i-power"></i></span><span class="ib"><i class="i i-interrupt"></i></span><span class="ib"><i class="i i-more"></i></span><span class="ib"><i class="i i-history"></i></span><span class="ib"><i class="i i-delete"></i></span><span class="ib"><i class="i i-chevron-down"></i></span>
+        </div>
+        <div class="tr" style="height: 220px; box-sizing: border-box">
+          <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="tt k it" data-t="library"></span><span class="tt b0" data-t="("></span><span class="tt" data-t="Seurat"></span><span class="tt b0" data-t=")"></span></span></div></div>
+          <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">m &lt;- Find</span><span class="caret"></span></div>
+        <div class="pop over">
+          <div class="items">
+            <div class="it on"><span class="badge fn">f</span><span class="lb">FindAllMarkers</span></div>
+            <div class="it"><span class="badge fn">f</span><span class="lb">FindClusters</span></div>
+            <div class="it"><span class="badge fn">f</span><span class="lb">FindMarkers</span></div>
+            <div class="it"><span class="badge fn">f</span><span class="lb">FindNeighbors</span></div>
+            <div class="it"><span class="badge fn">f</span><span class="lb">FindSubCluster</span></div>
+          </div>
+          <div class="doc"><p><b>Gene expression markers for all identity classes</b></p><p>Finds markers (differentially expressed genes) for each of the identity classes in a dataset</p></div>
+        </div>
+          </div>
+        </div>
+      </div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q583" title="Where should the Console's completion list open?">
+    <p>I recommend A: one rule for scripts and the Console, and the list never hides the runs you are reading. It replaces “the Console's list opens upward” in the completion decision.</p>
+    <gx-choice value="as in scripts" recommended>A. As in scripts: under the line when it fits</gx-choice>
+    <gx-choice value="always above">B. Always above the line, as today</gx-choice>
+  </gx-question>
+
+  <h2>8. Scrolled up, then typing</h2>
+  <p>Up and Down at the prompt walk through history as today (inside a draft of several lines they move between its lines first), and the history list stays in the bar. Open: what happens when you have scrolled up to read old output and start typing.</p>
+  <gx-wide><div class="gx-options" style="--gx-option-min: 536px">
+    <section data-question="Q584" data-choice="go to the prompt">
+      <span class="gx-ribbon">Recommended</span>
+      <h3>A. Typing goes to the prompt</h3>
+      <p class="how">A key scrolls back down and types at the prompt, as RStudio does. A click on the empty space under the prompt puts the caret there too. Selecting old output still copies it.</p>
+      <div class="gx-frame"><div class="sh"><div class="tr fill">
+        <span class="thumb" style="top: 192px; height: 64px"></span>
+        <div class="run"><span class="o">Calculating cluster 4</span><span class="o">Calculating cluster 5</span><span class="o">Calculating cluster 6</span><span class="o">Calculating cluster 7</span><span class="o">Calculating cluster 8</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">nrow</span><span class="b0">(</span>markers<span class="b0">)</span></span></div><span class="o">[1] 4932</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">table</span><span class="b0">(</span>markers<span class="k">$</span>cluster<span class="b0">)</span></span></div><span class="o"> </span><span class="o">  0   1   2   3   4   5   6   7   8 </span><span class="o">612 538 701 455 623 590 497 512 404 </span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">h</span><span class="caret"></span></div></div>
+      </div></div></div>
+    </section>
+    <section data-question="Q584" data-choice="stay">
+      <h3>B. Typing waits until you scroll back</h3>
+      <p class="how">Scrolled up, keys do nothing until you scroll down or click the prompt line.</p>
+      <div class="gx-frame"><div class="sh"><div class="tr fill">
+        <span class="thumb" style="top: 6px; height: 64px"></span>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">pbmc &lt;- <span class="f">readRDS</span><span class="b0">(</span><span class="s">"data/pbmc3k_final.rds"</span><span class="b0">)</span></span></div></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd"><span class="f">dim</span><span class="b0">(</span>pbmc<span class="b0">)</span></span></div><span class="o">[1] 13714  2638</span></div>
+        <div class="run"><div class="l"><span class="p">&gt; </span><span class="cd">markers &lt;- <span class="f">FindAllMarkers</span><span class="b0">(</span>pbmc,</span><span class="src">02_markers.R</span></div><div class="l"><span class="p">+ </span><span class="cd">  <span class="a">only.pos</span> = <span class="n">TRUE</span>, <span class="a">min.pct</span> = <span class="n">0.25</span><span class="b0">)</span></span></div><span class="o">Calculating cluster 0</span><span class="o">Calculating cluster 1</span><span class="o">Calculating cluster 2</span><span class="o">Calculating cluster 3</span><span class="o">Calculating cluster 4</span><span class="o">Calculating cluster 5</span><span class="o">Calculating cluster 6</span></div>
+      </div></div></div>
+    </section>
+  </div></gx-wide>
+  <gx-question tag="Q584" title="When you have scrolled up and start typing, where do the keys go?">
+    <p>I recommend A: the prompt is the only place to type, so a key can't mean anything else, and it is what R users expect from RStudio.</p>
+    <gx-choice value="go to the prompt" recommended>A. Typing goes to the prompt</gx-choice>
+    <gx-choice value="stay">B. Typing waits until you scroll back</gx-choice>
+  </gx-question>
+
+  <h2>What this replaces</h2>
+  <p>Once answered, the new rule goes into <code>docs/decisions/editor-and-kernels.md</code> with the date and Juanjose's words, replacing:</p>
+  <ul class="list">
+    <li>Notebook cells and outputs: the Console input with no box under the panes' hairline (2026-11-29), and dragging it taller with a double click to put it back (2026-11-16, 2026-11-26).</li>
+    <li>Kernels and the Console: minimized, “the Console's input, one line high” becomes the prompt line (or as question 6 decides).</li>
+    <li>Code that asks: “it shows the prompt above its input” becomes the prompt in the line, the answer after it.</li>
+    <li>Completion: “the Console's list opens upward” (or as question 7 decides).</li>
+  </ul>
+</gx-questions>
+</body>
+</html>
