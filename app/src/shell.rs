@@ -724,7 +724,11 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
     crate::devices::devices().start();
     let body_shell = shell.clone();
     let [row_menu, cards, chooser] = crate::welcome::start_page::overlays();
+    // Where the keyboard focus is, for the data explorer's Edit menu items.
+    let root = element_ref();
+    crate::panes::side::data::follow_window_focus(root);
     view()
+        .element_ref(&root)
         .size_full()
         .bg(look::wall)
         .text_color(p.text)

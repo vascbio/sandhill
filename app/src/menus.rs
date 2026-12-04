@@ -25,8 +25,14 @@ pub fn bind_main_keys(shell: &crate::shell::Shell) {
     effect(move || {
         let _ = current.get();
         let _ = front_shell.tick.get();
+        let front = untracked(|| front_shell.front());
+        // Edit ▸ Copy and Select All follow the data explorer's grid as it
+        // takes the keyboard and gives it up (`edit_items`).
+        if let Some(wb) = &front {
+            let _ = wb.side.data.edit_menu();
+        }
         untracked(|| {
-            if let Some(wb) = front_shell.front() {
+            if let Some(wb) = front {
                 set_menus(&wb);
             }
         })
@@ -43,6 +49,7 @@ fn set_menus(wb: &Workbench) {
     let close = wb.clone();
     let (guided, full) = (wb.clone(), wb.clone());
     let l = wb.layout;
+    let (copy, select_all) = edit_items(wb);
     desktop::set_application_menu(vec![
         MenuItem::submenu(
             "Sandhill",
@@ -135,9 +142,9 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::role(MenuRole::Redo),
                 MenuItem::separator(),
                 MenuItem::role(MenuRole::Cut),
-                MenuItem::role(MenuRole::Copy),
+                copy,
                 MenuItem::role(MenuRole::Paste),
-                MenuItem::role(MenuRole::SelectAll),
+                select_all,
             ],
         ),
         MenuItem::submenu(
@@ -186,6 +193,45 @@ fn set_menus(wb: &Workbench) {
             ],
         ),
     ]);
+}
+
+/// Edit ▸ Copy and Select All. While a data explorer grid has the keyboard
+/// in the window in front, they are Sandhill's own, acting as ⌘C and ⌘A do
+/// there and greyed out when there is no block to copy or no row to
+/// select: macOS's items send their actions to the view that has the
+/// keyboard, which knows only selected text, so the grid never heard them.
+/// Otherwise they are macOS's, for the text that has the keyboard (the
+/// editor, the Console, the chat, fields), which also greys them out.
+fn edit_items(wb: &Workbench) -> (MenuItem, MenuItem) {
+    let Some(edit) = wb.side.data.edit_menu() else {
+        return (
+            MenuItem::role(MenuRole::Copy),
+            MenuItem::role(MenuRole::SelectAll),
+        );
+    };
+    // The grid may have given the keyboard up since the menu was made (the
+    // menu follows a moment later): the key or the item then goes to
+    // macOS's action, for the text that has the keyboard now.
+    let copies = wb.clone();
+    let selects = wb.side.data.clone();
+    (
+        MenuItem::new("Copy")
+            .shortcut("mod+c")
+            .disabled(!edit.copy)
+            .on_select(move || {
+                if !copies.side.data.menu_copy(&copies) {
+                    desktop::perform_menu_role(MenuRole::Copy);
+                }
+            }),
+        MenuItem::new("Select All")
+            .shortcut("mod+a")
+            .disabled(!edit.select_all)
+            .on_select(move || {
+                if !selects.menu_select_all() {
+                    desktop::perform_menu_role(MenuRole::SelectAll);
+                }
+            }),
+    )
 }
 
 /// Sandhill → Settings… (⌘,): Welcome's General page; there is no

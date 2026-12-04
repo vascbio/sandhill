@@ -4,7 +4,9 @@
 //! Shift-arrows and ⌘A each select a block; ⌘C and the right-click menu
 //! copy it from the rows the explorer holds or from the kernel. Cancel
 //! and the size limit keep the clipboard; a pin clears the block; ⌘C goes to
-//! the table only while it has the keyboard.
+//! the table only while it has the keyboard. The menu bar's Edit ▸ Copy and
+//! Select All do what ⌘C and ⌘A do while the table has the keyboard, greyed
+//! out when they can't, and are macOS's own again once it gives it up.
 //!
 //! The tables are human: a DESeq2-like result (made-up numbers, human gene
 //! symbols as its row names) and a PBMC-like `obs` of 3,000 cells.
@@ -17,10 +19,13 @@
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use nsh_core::{
+    EventKind, EventPayload, MountItem, PayloadValue, ROOT_ID,
+    desktop::{DesktopCommand, MenuAction, MenuItem, MenuRole},
     element::Root,
     geometry::{point, px, size},
     platform::{Idiom, Os},
@@ -129,6 +134,85 @@ fn click(app: &mut Headless, text: &str) {
     app.press_at(&hit, at).unwrap();
 }
 
+/// The menu bar the app put up last (its latest `SetMenu`).
+type MenuBar = Arc<Mutex<Option<Arc<[MenuItem]>>>>;
+
+/// Keeps the menu bar the app puts up, as the Mac shows it.
+fn watch_menu_bar(app: &mut Headless) -> MenuBar {
+    let bar = MenuBar::default();
+    let seen = bar.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Command {
+                command: nsh_core::Command::Desktop(desktop),
+                ..
+            } = item
+                && let DesktopCommand::SetMenu(items) = &**desktop
+            {
+                *seen.lock().unwrap() = items.clone();
+            }
+        }
+    });
+    bar
+}
+
+/// Edit ▸ `label` in the menu bar shown now: Sandhill's own item, or
+/// macOS's (a role, labelled by the platform).
+fn edit_item(bar: &MenuBar, label: &str) -> MenuAction {
+    let bar = bar.lock().unwrap();
+    let edit = bar
+        .as_deref()
+        .expect("a menu bar")
+        .iter()
+        .find_map(|item| match item {
+            MenuItem::Submenu { label, items, .. } if label == "Edit" => Some(items),
+            _ => None,
+        })
+        .expect("an Edit menu");
+    edit.iter()
+        .find_map(|item| match item {
+            MenuItem::Action(action)
+                if action.label == label
+                    || (action.label.is_empty()
+                        && action.role.is_some_and(|role| role.label() == label)) =>
+            {
+                Some(action.clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("the Edit menu has no {label}"))
+}
+
+/// Edit ▸ `label` is the explorer's (`true`, with whether it can be
+/// chosen) or macOS's (`false`).
+fn explorers(bar: &MenuBar, label: &str, enabled: bool) -> bool {
+    let item = edit_item(bar, label);
+    item.id != 0 && item.role.is_none() && item.enabled == enabled
+}
+
+/// Edit ▸ `label` is macOS's `role` item, for the text that has the
+/// keyboard.
+fn macos(bar: &MenuBar, label: &str, role: MenuRole) -> bool {
+    let item = edit_item(bar, label);
+    (item.id, item.role) == (0, Some(role))
+}
+
+/// Chooses Edit ▸ `label` from the menu bar, as a click on it does: the
+/// app hears the item's id.
+fn choose_edit_item(app: &mut Headless, bar: &MenuBar, label: &str) {
+    let item = edit_item(bar, label);
+    assert!(item.enabled, "Edit ▸ {label} is greyed out");
+    assert!(
+        item.id != 0,
+        "Edit ▸ {label} is macOS's, not the explorer's"
+    );
+    app.engine().control().dispatch_event(
+        ROOT_ID,
+        EventKind::Menu,
+        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(item.id)))]),
+    );
+}
+
 fn kernelspec(jupyter: &Path, name: &str, python: &Path) {
     let dir = jupyter.join("kernels").join(name);
     std::fs::create_dir_all(&dir).unwrap();
@@ -203,6 +287,7 @@ fn select_and_copy_a_block_of_cells() {
     config.environment.idiom = Idiom::Desktop;
     config.viewport = size(px(1650.0), px(962.0));
     let mut app = Headless::start(config).unwrap();
+    let bar = watch_menu_bar(&mut app);
     let wait = Duration::from_secs(60);
     app.wait_for_within("id:start-page", wait).unwrap();
     app.on_pick_paths(vec![project.clone()]).unwrap();
@@ -239,6 +324,13 @@ fn select_and_copy_a_block_of_cells() {
     app.wait_for_within("id:data-grid >> text:n2", wait)
         .unwrap();
     assert!(!app.screen().matches("id:data-block").unwrap());
+    // Edit ▸ Copy and Select All are macOS's until the table has the
+    // keyboard.
+    assert_eq!(edit_item(&bar, "Copy").role, Some(MenuRole::Copy));
+    assert_eq!(
+        edit_item(&bar, "Select All").role,
+        Some(MenuRole::SelectAll)
+    );
 
     // A press, then a Shift-press: a block, the row names in it.
     click(&mut app, "CD3E");
@@ -250,14 +342,26 @@ fn select_and_copy_a_block_of_cells() {
 
     // ⌘C: values only, as shown; a missing value is an empty cell, text
     // with quotes or a tab is quoted.
+    let three = "CD3E\t100\t-1.83\t3.1e-131\tn0\nCD3D\t137.5\t-1.22\t0.002\t\"say \"\"hi\"\"\"\nCD4\t175\t-0.61\t\tn2";
     app.set_clipboard(Some("before".into()));
     app.press_key("mod+c").unwrap();
-    assert_eq!(
-        app.screen().clipboard(),
-        Some(
-            "CD3E\t100\t-1.83\t3.1e-131\tn0\nCD3D\t137.5\t-1.22\t0.002\t\"say \"\"hi\"\"\"\nCD4\t175\t-0.61\t\tn2"
-        )
-    );
+    assert_eq!(app.screen().clipboard(), Some(three));
+    block(&mut app, "Copied 15 cells", wait);
+
+    // The menu bar's Edit ▸ Copy, while the table has the keyboard: the
+    // explorer's own item, enabled, copying what ⌘C copies.
+    app.wait_until("the explorer's Edit ▸ Copy", wait, {
+        let bar = bar.clone();
+        move |_| explorers(&bar, "Copy", true) && explorers(&bar, "Select All", true)
+    })
+    .unwrap();
+    app.set_clipboard(Some("before".into()));
+    choose_edit_item(&mut app, &bar, "Copy");
+    app.wait_until("Edit ▸ Copy copied", wait, |s| {
+        s.clipboard() != Some("before")
+    })
+    .unwrap();
+    assert_eq!(app.screen().clipboard(), Some(three));
     block(&mut app, "Copied 15 cells", wait);
 
     // The Shift-arrows move the far corner; ⌘⇧↓ goes to the last row.
@@ -275,6 +379,11 @@ fn select_and_copy_a_block_of_cells() {
     assert_eq!(all.lines().count(), 61, "{all}");
     assert!(all.starts_with("CD3E\t100\t"), "{all}");
     assert!(all.ends_with("\nCD247\t2350\t0.61\t0.061\tn60"), "{all}");
+    // Edit ▸ Select All, as ⌘A: back to every cell after a smaller block.
+    app.press_key("shift+left").unwrap();
+    block(&mut app, "61 rows × 4 columns", wait);
+    choose_edit_item(&mut app, &bar, "Select All");
+    block(&mut app, "61 rows × 5 columns", wait);
 
     // A right-click in the block: Copy with Names adds the titles, and
     // the row names under an empty corner.
@@ -356,13 +465,32 @@ fn select_and_copy_a_block_of_cells() {
     app.press_key("mod+c").unwrap();
     assert_eq!(app.screen().clipboard(), Some("typed_in_the_console"));
     assert!(app.screen().matches("text:1 row × 1 column").unwrap());
+    // So are Edit ▸ Copy and Select All: macOS's, for the input's text,
+    // though the table kept its block and the keyboard as it knows it.
+    app.wait_until("macOS's Edit items in the Console", wait, {
+        let bar = bar.clone();
+        move |_| {
+            macos(&bar, "Copy", MenuRole::Copy) && macos(&bar, "Select All", MenuRole::SelectAll)
+        }
+    })
+    .unwrap();
     click(&mut app, "SELL");
     app.press_key("escape").unwrap();
     app.wait_for_gone("id:data-block", wait).unwrap();
+    // Nothing selected: Edit ▸ Copy is greyed out, Select All is not.
+    app.wait_until("Edit ▸ Copy greyed out", wait, {
+        let bar = bar.clone();
+        move |_| explorers(&bar, "Copy", false) && explorers(&bar, "Select All", true)
+    })
+    .unwrap();
     app.press_key("escape").unwrap();
     app.set_clipboard(Some("before".into()));
     app.press_key("mod+c").unwrap();
     assert_eq!(app.screen().clipboard(), Some("before"));
+    // The table gave the keyboard up: macOS's items again, for the text
+    // that has it.
+    assert!(macos(&bar, "Copy", MenuRole::Copy));
+    assert!(macos(&bar, "Select All", MenuRole::SelectAll));
 
     // A block past those rows copies what the kernel reads in view order.
     app.wait_for_within("id:view-obs", wait).unwrap();
