@@ -7,7 +7,9 @@ Plots, and the map itself is not saved as a picture). Step 0, the trial,
 is built first. Step 0 ran on 2026-12-04: zooming 2 million points gave
 about 40 frames a second, under the limit of 60, so `shader` is off
 again and the next step waits for Juanjose (numbers under "To confirm
-while building").
+while building"). A measuring copy of nsh with a fourth frame buffer
+(Q625) reached 60 the same day; what that would take is under "A fourth
+buffer".
 Juanjose picked it on 2026-12-04 from the features nsh 0.8 makes possible
 (item 5, "Interactive cell maps drawn by the graphics card"). That page
 advised waiting, so this plan says plainly whether it is worth doing.
@@ -788,7 +790,8 @@ web page, positions kept on the Mac, figures left to the sessions.
 ## To confirm while building
 
 - Step 0's numbers, against the limits in section 5.9. [Measured on
-  2026-12-04, below: one limit crossed, the frames a second.]
+  2026-12-04, below: one limit crossed, the frames a second. With a
+  fourth frame buffer in nsh, 60 (Q625, below).]
 - Whether the check machines on GitHub give the renderer test a graphics
   card. If they don't, it skips there and runs on this Mac. [2026-12-04:
   not settled by reading, below.]
@@ -839,8 +842,9 @@ builds, except twice, briefly, during the test run with `shader` on.
   window server keeps two of them in use. A copy of nsh-engine with a
   fourth buffer would show whether that is it. It was not tried: it
   would be a third patched copy of an nsh crate. [2026-12-04: Juanjose
-  asked for that copy, for measuring only (Q625). It is built; its frame
-  rates are still missing. See "A fourth buffer" below.]
+  asked for that copy, for measuring only (Q625). It confirmed the
+  cause: with four buffers the map zooms at 60 frames a second. See "A
+  fourth buffer" below.]
 - **Other numbers.** The 2 million points were made up in 0.12 s and put
   on the graphics card in 8 ms; the first frame came 79 ms after the
   window opened. The map's memory counts only positions and groups, not
@@ -884,11 +888,9 @@ Juanjose decided on 2026-12-04 (Q625) to try a fourth frame buffer in
 nsh, for measuring only, to see whether the map can zoom at 60 frames a
 second. Nothing of it goes into `main`.
 
-**Status: built, not measured.** The Mac's screen was locked from 09:23
-until at least 12:06, the whole time the copy was ready. A locked Mac
-gives windows no display frames, so **the frame rates with four buffers
-are missing.** They are measured once the screen is unlocked, with the
-build and the steps below, which are ready.
+**Status: measured. Four buffers give 60 frames a second; three give
+40.** The Mac's screen was locked from 09:23 until after 12:42, so the
+frame rates were measured at 12:57 and 12:58, once it was unlocked.
 
 **What was built.** On the trial branch only (started from
 `cell-map-trial-step0`, not pushed):
@@ -925,44 +927,43 @@ buffers:
 When it is let go a little late, no buffer is free, and the frame comes
 a refresh later. That gives gaps of 17 and 33 ms in turn, about 40
 frames a second, as step 0 measured. A fourth buffer leaves one free
-even when the window server is late. This is still a reading, not a
-measurement. The counters show it directly: a skip with a buffer "let
-go by nsh but still held by the window server" confirms it.
+even when the window server is late.
 
-**What was measured, with the screen locked.** One launch, the same
-steps as step 0, four buffers, the counters on:
-- Turning by itself (`spin`) drew 1 frame in 4 seconds. Zooming through
-  the view (`sweep`) drew 17 a second, from nsh's fallback timer, not
-  from the screen. The counters agreed: no skips, every frame asked for
-  was drawn. These numbers say nothing about 60.
-- Drawn off screen, each frame waited for: 3.20 ms (step 0: 3.09 ms).
-  Unchanged.
+**What the counters showed.** The reading holds:
+- **Three buffers:** in about 1,050 screen refreshes, 690 frames were
+  drawn and shown and 342 were skipped, 20 in every 60. In 339 of the
+  342 skips the buffers were in the same places: one just shown, and the
+  other two let go by nsh but still held by the window server.
+- **Four buffers:** in about 1,050 refreshes, 2 frames were skipped, both
+  as the first turn started. Every other refresh showed a new frame.
+
+**The measurement, 2026-12-04.** The release build of the trial branch,
+the trial window (1,650 × 962 points) on the 60 Hz U28H75x, its own test
+home and daemon under `/tmp`. Two launches a minute apart, the same
+build, with 3 buffers then 4, the same steps as step 0. Each step was
+sent only once the screen was unlocked and the test app's window was the
+top window on the U28H75x. Nothing was compiling (load about 2).
 
 | Buffers | Turning by itself, 4 s | Zooming, 4 s | Turning by itself, 6 s | Gaps between frames |
 | --- | ---: | ---: | ---: | --- |
 | 3, nsh 0.8.1 (step 0) | 39.2 | 39.8 | 39.9 | 17, 33, 17, 33 ms |
-| 3, this build | missing | missing | missing | missing |
-| 4, this build | missing | missing | missing | missing |
-| 5, this build (if 4 falls short) | missing | missing | missing | missing |
+| 3, this build | 39.7 | 39.9 | 40.1 | 17, 33, 17, 33 ms |
+| 4, this build | 59.5 | 60.0 | 60.0 | 16.7 ms each; 2 of 33 ms as the first turn started |
+| 5 | not measured: 4 reached 60 | | | |
 
-**Whether 60 is reachable: not known yet.** The reading says a fourth
-buffer should reach it. Only the measurement can say it does.
+- **20,000 points:** 39.8 frames a second with 3 buffers, 60.0 with 4.
+- **Drawn off screen**, 2 million points, each frame waited for: 2.71 ms
+  (3 buffers) and 2.67 ms (4); step 0 had 3.09 ms. The drawing is
+  unchanged; only the hand-off to the screen differs.
+- With the screen locked, earlier the same day, the same build drew 1
+  frame in 4 s turning by itself and 17 a second zooming, from nsh's
+  fallback timer. A locked Mac gives windows no screen refreshes, so
+  those numbers say nothing about 60.
 
-**Measuring, once the screen is unlocked.** The release build of the
-trial branch, the trial window on the U28H75x, its own test home and
-daemon under `/tmp`. Three launches, with 3, 4 and 5 buffers: each one
-turns by itself for 4 s, zooms for 4 s, turns by itself for 6 s, draws
-off screen, then repeats with 20,000 points. If 4 buffers don't reach
-60, the counters point to the next step:
-- skips still held by the window server: 5 buffers;
-- no skips but fewer frames shown than refreshes: frames finish too late
-  to be shown at the next refresh, so mark them done when the graphics
-  card finishes, not at the next refresh;
-- fewer refreshes than 60: the screen's own timing (the display link)
-  sets the pace. That is outside this copy and would be reported, not
-  changed.
+**Whether 60 is reachable: yes, with a fourth buffer, and not with
+three.** No other change was needed, so none was tried.
 
-**What it would take, if four buffers reach 60.**
+**What it would take.**
 - **Nothing in Sandhill's own code can do it.** The number of buffers is
   inside nsh-engine, and GpuView gives the renderer no say over it.
   Going around it means drawing with Metal directly, which section 2 set
@@ -972,11 +973,11 @@ off screen, then repeats with 20,000 points. If 4 buffers don't reach
   third patched nsh crate, which step 0 wanted to avoid. That is
   Juanjose's decision, not this experiment's.
 - **The cost.** One more buffer per view, width × height × 4 bytes:
-  about 25 MB for the trial window (3,300 × 1,924 pixels), at most 64 MB
-  at GpuView's largest size, 4,096 pixels a side.
+  about 25 MB for the trial view (3,300 × 1,860 pixels), at most about
+  67 MB at GpuView's largest size, 4,096 pixels a side. Worked out, not
+  measured.
 
-**A note that could go to nsh's makers.** A draft, not sent; it is
-finished with the measured numbers:
+**A note that could go to nsh's makers.** A draft, not sent:
 
 > **GpuView on macOS: about 40 frames a second on a 60 Hz screen
 > (nsh-engine 0.8.1)**
@@ -987,17 +988,22 @@ finished with the measured numbers:
 > points give the same 40 as 2 million, so drawing isn't the limit.
 >
 > `shader_surfaces.rs` keeps `SLOTS = 3` IOSurfaces per view and skips
-> the frame when none is free (idle and not `is_in_use()`). At a
-> display-link tick, one surface was just set as the layer's contents,
-> one is on screen, and the one replaced a tick earlier is often still
-> held by the window server. Then the frame waits a tick.
+> the frame when none is free (idle and not `is_in_use()`). We counted
+> where the surfaces were each time `render()` found none free. In 339
+> of 342 such frames, one surface was the one just set as the layer's
+> contents, and the other two were idle in the pool but still
+> `is_in_use()`, held by the window server. That happened on 20 of
+> every 60 display-link ticks, and each time the frame waited a tick.
 >
-> With `SLOTS = 4` we measured [frames a second]. Would you consider 4
-> surfaces on macOS, or adding one to the pool when every idle surface
-> is still in use, up to a cap? It costs one surface per view, about
-> 25 MB at 3,300 × 1,924 pixels.
+> With `SLOTS = 4` and nothing else changed, the same view shows 59.5 to
+> 60.0 frames a second over three runs of 4 to 6 s, with every gap
+> 16.7 ms. Only 2 frames in about 1,050 ticks waited for a surface, as
+> the animation started. With 3 surfaces it shows 39.7 to 40.1. Would
+> you consider 4 surfaces on macOS, or adding one to the pool when every
+> idle surface is still in use, up to a cap? It costs one surface per
+> view, about 25 MB at 3,300 × 1,860 pixels.
 >
-> Measured on an Apple M1 Ultra, macOS 27.2, a 60 Hz display, release
+> Measured on an Apple M1 Ultra, macOS 27.2.1, a 60 Hz display, release
 > build, with a GpuView drawing up to 2 million instanced points.
 
 ## Not checked for this plan
