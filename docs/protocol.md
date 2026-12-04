@@ -48,6 +48,7 @@ Responses can arrive out of order; match them by `id`.
 | `table_rows` | `session`, `path`, `offset?`, `limit?`, `sort?`, `filters?`, `search?`, `columns?`, `column_offset?`, `column_limit?`, `cells_only?` | `TableRows`: a page of a data frame or matrix, for the Data Explorer |
 | `table_summary` | `session`, `path`, `filters?`, `search?`, `column_offset?`, `column_limit?` | `TableSummary`: each column's counts, range and commonest values |
 | `table_export` | `session`, `path`, `sort?`, `filters?`, `search?`, `file` | `{path, mtime_ms}` once the CSV is written |
+| `table_copy` | `session`, `path`, `sort?`, `filters?`, `search?`, `offset`, `limit`, `columns`, `titles`, `labels` | `{text, rows, columns}` for the clipboard |
 | `help_topics` | `session`, `query?`, `package?`, `limit?` | `HelpTopics`: the help topics that match, for the Help pane |
 | `help_page` | `session`, `topic`, `package?` | `HelpPage`: R's page as HTML, or Python's signature, docstring and members |
 | `help_source` | `session`, `topic`, `package?` | `{session, topic, package, text, file?, line?}`: a function's source |
@@ -367,10 +368,13 @@ An empty projection returns no columns; out-of-range positions and more than
 1000 requested columns return clear errors. Sorting/filtering still uses
 original positions and runs before projection. Old daemons may ignore
 `columns`; clients detect the absent echo and hide/project locally.
+`named_rows` is true when the labels are supplied by the table. Automatic
+R row numbers, the default pandas index (0, 1, 2, …), and NumPy array
+indices are not names. This field is present in cells-only replies too.
 
 ```json
 {"id": 21, "method": "table_rows", "params": {"session": "s", "path": ["df"], "columns": [2, 0], "limit": 1}}
-{"type": "response", "id": 21, "result": {"session": "s", "path": ["df"], "code": "df", "matrix": false, "columns": [{"name": "score", "kind": "number", "type": "int64"}, {"name": "gene", "kind": "text", "type": "object"}], "column_indices": [2, 0], "column_offset": 0, "width": 3, "total": 3, "rows": 3, "offset": 0, "labels": ["0"], "values": [[42, "TP53"]]}}
+{"type": "response", "id": 21, "result": {"session": "s", "path": ["df"], "code": "df", "matrix": false, "columns": [{"name": "score", "kind": "number", "type": "int64"}, {"name": "gene", "kind": "text", "type": "object"}], "column_indices": [2, 0], "column_offset": 0, "width": 3, "total": 3, "rows": 3, "offset": 0, "labels": ["0"], "named_rows": false, "values": [[42, "TP53"]]}}
 ```
 
 `table_summary` returns `{session, path, rows, columns}` for the rows that
@@ -384,6 +388,27 @@ at most 10).
 `table_export` writes the rows that pass the filters and search, sorted, to a CSV `file`
 (made with its folders if need be; R's `write.csv`, pandas' `to_csv`), with
 the row names or index first when the table has them, and returns the file's `{path, mtime_ms}`.
+
+`table_copy` reads one rectangle with a quiet kernel call. The `offset` is zero
+based and `limit` is the maximum number of data rows, both after applying the
+same filters, literal search and sort as `table_rows`. `columns` is a list of
+zero-based original column positions in clipboard order. `titles` adds a
+header row. `labels` is `"none"` to omit the index, `"shown"` to include
+the labels as displayed, or `"named"` to include them only if the table has
+row names. An included label column has an empty header.
+
+The result `{text, rows, columns}` includes any label column in the width and
+excludes the title row from the height. The text is tab-separated, with
+missing values left empty and no truncation of cell text. Cells with tabs,
+line breaks or quotes are quoted, with doubled inner quotes. A single cell
+is returned bare. The call refuses requests over 1,000,000 data cells,
+counting an included label column, and output over 64 MiB of UTF-8 text. It
+fails for busy or ended sessions.
+
+```json
+{"id": 22, "method": "table_copy", "params": {"session": "s", "path": ["df"], "offset": 0, "limit": 1, "columns": [0, 2], "titles": true, "labels": "named"}}
+{"type": "response", "id": 22, "result": {"text": "gene\tscore\nTP53\t42", "rows": 1, "columns": 2}}
+```
 
 `help_topics`, `help_page`, `help_source`, `list_packages` and
 `package_updates` also run quiet snippets, so they fail while the session runs

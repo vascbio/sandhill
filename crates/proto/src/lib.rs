@@ -390,6 +390,25 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         cells_only: bool,
     },
+    /// Copies a view's rectangle as tab-separated text. Returns [`TableCopy`].
+    TableCopy {
+        session: String,
+        path: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sort: Vec<TableSort>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        filters: Vec<TableFilter>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        search: String,
+        /// Zero-based offset in the filtered, sorted view.
+        offset: u64,
+        /// Maximum number of data rows.
+        limit: u32,
+        /// Original zero-based column positions, in clipboard order.
+        columns: Vec<u32>,
+        titles: bool,
+        labels: TableCopyLabels,
+    },
     /// The summaries of the columns from `column_offset` (100 unless
     /// `column_limit` says) over the rows that pass `filters`: missing
     /// values, distinct values, a histogram or the commonest values.

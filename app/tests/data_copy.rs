@@ -1,9 +1,9 @@
 //! Selecting a block of cells in the data explorer and copying it
-//! (`docs/design/explorer-copy-plan.md`, step 1), with a real Python kernel
+//! (`docs/design/explorer-copy-plan.md`), with a real Python kernel
 //! and a daemon of the test's own: a press and a Shift-press, a drag, the
 //! Shift-arrows and ⌘A each select a block; ⌘C and the right-click menu
-//! copy it from the rows the explorer holds; a block that needs rows not
-//! read yet copies nothing and says so; a pin clears the block; ⌘C goes to
+//! copy it from the rows the explorer holds or from the kernel. Cancel
+//! and the size limit keep the clipboard; a pin clears the block; ⌘C goes to
 //! the table only while it has the keyboard.
 //!
 //! The tables are human: a DESeq2-like result (made-up numbers, human gene
@@ -62,7 +62,8 @@ fn tables_code() -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "import pandas as pd; \
+        "import pandas as pd; import numpy as np; \
+         SlowLabel = type('SlowLabel', (), {{'__str__': lambda self: (__import__('time').sleep(1), 'AAAC002999-1')[1]}}); \
          res = pd.DataFrame({{\
          'baseMean': [round(100 + 37.5 * i, 2) for i in range(61)], \
          'log2FoldChange': [round((i % 7 - 3) * 0.61, 3) for i in range(61)], \
@@ -73,7 +74,8 @@ fn tables_code() -> String {
          'n_genes': [800 + i % 900 for i in range(3000)], \
          'percent_mt': [round(1 + (i % 50) / 10, 1) for i in range(3000)], \
          'cell_type': pd.Categorical([['CD4 T', 'B', 'CD14 Mono', 'NK'][i % 4] for i in range(3000)])}}, \
-         index=[f'AAAC{{i:06d}}-1' for i in range(3000)]); \
+         index=[f'AAAC{{i:06d}}-1' for i in range(2999)] + [SlowLabel()]); \
+         large = pd.DataFrame(np.ones((250001, 3), dtype=int), columns=['CD3E', 'MS4A1', 'LYZ']); \
          print('tables ' + 'ready')"
     )
 }
@@ -362,8 +364,7 @@ fn select_and_copy_a_block_of_cells() {
     app.press_key("mod+c").unwrap();
     assert_eq!(app.screen().clipboard(), Some("before"));
 
-    // A block past the rows the explorer read copies nothing, and says so
-    // until the selection changes.
+    // A block past those rows copies what the kernel reads in view order.
     app.wait_for_within("id:view-obs", wait).unwrap();
     app.press("id:view-obs").unwrap();
     app.wait_for_within("text:3,000 of 3,000 rows · 3 columns", wait)
@@ -378,19 +379,63 @@ fn select_and_copy_a_block_of_cells() {
     block(&mut app, "3,000 rows × 4 columns", wait);
     app.set_clipboard(Some("before".into()));
     app.press_key("mod+c").unwrap();
-    app.wait_for_within(
-        "text:Copying rows the explorer hasn't read yet comes in step 2.",
-        wait,
-    )
-    .unwrap();
+    block(&mut app, "Copying 12,000 cells…", wait);
+    block(&mut app, "Copied 12,000 cells", wait);
+    let clipboard = app.screen().clipboard().unwrap();
+    assert_eq!(clipboard.lines().count(), 3000);
+    assert!(clipboard.starts_with("AAAC000000-1\t800\t1\tCD4 T\n"));
+    assert!(clipboard.ends_with("\nAAAC002999-1\t1099\t5.9\tNK"));
+
+    // Cancel while the kernel is still formatting the special last label.
+    app.set_clipboard(Some("before".into()));
+    app.press_key("mod+c").unwrap();
+    block(&mut app, "Copying 12,000 cells…", wait);
+    app.press("id:data-copy-cancel").unwrap();
+    app.wait_for_gone("id:data-copy-cancel", wait).unwrap();
+    // Wait for the same kernel to read the last page, beyond the first
+    // request's completion, before checking that it discarded the answer.
+    app.wheel("id:data-grid", point(px(0.0), px(1_000_000.0)))
+        .unwrap();
+    app.wait_for_within("id:data-grid >> text:AAAC002999-1", wait)
+        .unwrap();
     assert_eq!(app.screen().clipboard(), Some("before"));
+
+    app.press("id:data-column-0").unwrap();
+    app.choose_menu_item("Copy Column").unwrap();
+    block(&mut app, "Copied 3,000 cells", wait);
+    let column = app.screen().clipboard().unwrap();
+    assert_eq!(column.lines().count(), 3001);
+    assert!(column.starts_with("n_genes\n800\n801\n"));
+    assert!(column.ends_with("\n1099"));
+    app.wheel("id:data-grid", point(px(0.0), px(-1_000_000.0)))
+        .unwrap();
+    app.wait_for_within("id:data-grid >> text:AAAC000001-1", wait)
+        .unwrap();
     click(&mut app, "AAAC000001-1");
-    app.wait_for_gone("id:data-copy-note", wait).unwrap();
     // A category copies as its label.
     app.press_key("shift+mod+right").unwrap();
     block(&mut app, "1 row × 4 columns", wait);
     app.press_key("mod+c").unwrap();
     assert_eq!(app.screen().clipboard(), Some("AAAC000001-1\t801\t1.1\tB"));
+
+    app.wait_for_within("id:view-large", wait).unwrap();
+    app.press("id:view-large").unwrap();
+    app.wait_for_within("text:250,001 of 250,001 rows · 3 columns", wait)
+        .unwrap();
+    app.wait_for_within("id:data-grid >> text:0", wait).unwrap();
+    click(&mut app, "0");
+    app.press_key("mod+a").unwrap();
+    app.set_clipboard(Some("before".into()));
+    app.press_key("mod+c").unwrap();
+    block(
+        &mut app,
+        "Too many cells to copy: 1,000,004. Copy takes 1,000,000 at most. Select fewer, or save the whole table.",
+        wait,
+    );
+    assert!(app.screen().matches("id:data-copy-save").unwrap());
+    assert_eq!(app.screen().clipboard(), Some("before"));
+    click(&mut app, "0");
+    app.wait_for_gone("id:data-copy-note", wait).unwrap();
 
     drop(app);
     let _ = serve.kill();

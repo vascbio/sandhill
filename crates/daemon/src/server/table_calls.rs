@@ -96,8 +96,72 @@ impl Daemon {
             rows: rows.rows,
             offset,
             labels: rows.labels,
+            named_rows: rows.named_rows,
             values: rows.values,
         })?)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn table_copy(
+        &self,
+        session: String,
+        path: Vec<String>,
+        sort: Vec<sandhill_proto::TableSort>,
+        filters: Vec<sandhill_proto::TableFilter>,
+        search: String,
+        offset: u64,
+        limit: u32,
+        columns: Vec<u32>,
+        titles: bool,
+        labels: sandhill_proto::TableCopyLabels,
+    ) -> Result<Value> {
+        use sandhill_proto::TableCopyLabels;
+        let width = columns.len() as u64 + u64::from(labels == TableCopyLabels::Shown);
+        // Named labels are checked again in the kernel once it knows the
+        // table's index. The row limit also bounds labels-only requests.
+        if width > tables::MAX_COPY_CELLS
+            || u64::from(limit) * width.max(1) > tables::MAX_COPY_CELLS
+        {
+            bail!(
+                "too many cells to copy: at most {} can be copied",
+                tables::MAX_COPY_CELLS
+            );
+        }
+        if self.live(&session).is_err() {
+            bail!("the session has ended");
+        }
+        // A large clipboard would otherwise go through IOPub and the run
+        // journal. The kernel and daemon share this temporary directory.
+        let scratch = tempfile::tempdir()?;
+        let file = scratch.path().join("table");
+        // The kernel skips writing a zero-width result.
+        std::fs::File::create(&file)?;
+        let ask = tables::Ask {
+            mode: tables::Mode::Copy(labels),
+            path: &path,
+            sort: &sort,
+            filters: &filters,
+            search: &search,
+            offset,
+            limit,
+            column_offset: 0,
+            column_limit: 0,
+            columns: Some(&columns),
+            headers: titles,
+            file: file.to_str().context("invalid table copy path")?,
+        };
+        let printed = self
+            .quietly(&session, "copy the table", |language| {
+                tables::code(language, &ask)
+            })
+            .await?;
+        tokio::task::spawn_blocking(move || {
+            let _scratch = scratch;
+            let data = std::io::BufReader::new(std::fs::File::open(file)?);
+            let copied = tables::read_copy(data, &printed.stdout, titles)?;
+            Ok(serde_json::to_value(copied)?)
+        })
+        .await?
     }
 
     pub(super) async fn table_summary(

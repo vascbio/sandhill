@@ -30,7 +30,7 @@ pub(crate) fn run(
                 .check_pin(wb, value.parse().map_err(|_| "Expected a column number.")?),
             "data-pop-out" => side.data.check_pop_out(wb)?,
             "data-select" => side.data.check_select(value)?,
-            "data-copy" => return side.data.check_copy(value == "names").map(Some),
+            "data-copy" => return side.data.check_copy(wb, value == "names").map(Some),
             "data-fold" => side
                 .data
                 .check_fold(wb, value.parse().map_err(|_| "Expected a column number.")?)?,

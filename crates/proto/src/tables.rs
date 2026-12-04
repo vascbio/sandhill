@@ -154,9 +154,30 @@ pub struct TableRows {
     pub offset: u64,
     /// Each returned row's label: its row name, or index label.
     pub labels: Vec<String>,
+    /// True when the table supplied these labels rather than using its default index.
+    #[serde(default)]
+    pub named_rows: bool,
     /// Each returned row's cells: numbers in number columns, otherwise
     /// text, and null where missing.
     pub values: Vec<Vec<Value>>,
+}
+
+/// Which labels to include in [`Call::TableCopy`].
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TableCopyLabels {
+    None,
+    Shown,
+    Named,
+}
+
+/// Clipboard text and its dimensions, excluding the optional title row.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TableCopy {
+    pub text: String,
+    pub rows: u32,
+    /// Includes the label column when present.
+    pub columns: u32,
 }
 
 /// Each column's summary, as [`Call::TableSummary`] asked.
