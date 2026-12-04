@@ -41,6 +41,10 @@ like PR and CI.
 - `docs/design/quarto-page-plan.md`: Quarto documents as one page with
   results under each chunk, approved by Juanjose on 2026-12-04; built in
   phases. Drawings in `docs/design/ui/quarto-page/`.
+- `docs/design/cell-map-plan.md`: the cell map, a UMAP of the object in a
+  session drawn by the Mac's graphics card, in a tab beside the documents,
+  approved by Juanjose on 2026-12-04; built in steps, step 0 a measured
+  trial. Drawings in `docs/design/ui/cell-map/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

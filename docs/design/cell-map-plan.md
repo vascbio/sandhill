@@ -1,13 +1,17 @@
 # Cell maps drawn by the graphics card
 
-Juanjose, 2026-12-04. Status: **waiting for approval** (Q618 to Q620).
+Juanjose, 2026-12-04. Status: **approved** by Juanjose on 2026-12-04
+(Q618 approve; Q619 A, a tab beside the documents, opened from Variables
+like a table; Q620 A, R or Python draws a saved figure and it lands in
+Plots, and the map itself is not saved as a picture). Step 0, the trial,
+is built first.
 Juanjose picked it on 2026-12-04 from the features nsh 0.8 makes possible
 (item 5, "Interactive cell maps drawn by the graphics card"). That page
 advised waiting, so this plan says plainly whether it is worth doing.
 Drawings: [`ui/cell-map/cell-map-page.html`](ui/cell-map/cell-map-page.html).
 
-This is a plan only. Nothing is built, and no settled decision is changed
-yet.
+This was written as a plan only. Its decision is recorded in
+`docs/decisions/` (see "Decision to record once approved").
 
 Words used here:
 - **Cell map:** the picture of a single-cell dataset where each dot is one
@@ -684,9 +688,19 @@ Following `docs/decisions/look.md`, with the values in `app/src/look.rs`.
     lands in Plots.
   - B: that, and Copy Picture for the map as it looks.
 
+His answers (2026-12-04): Q618 approve; Q619 A, a tab beside the
+documents, opened from Variables like a table; Q620 A, R or Python draws a
+saved figure and it lands in Plots; the map itself is not saved as a
+picture.
+
 ## Decision to record once approved
 
 Adjusted to Juanjose's answers; written here for Q619 A and Q620 A.
+Written into `docs/decisions/`, `docs/design.md` and `CLAUDE.md`'s list of
+design docs on 2026-12-04, once Juanjose approved. The stack line in
+`CLAUDE.md` and the two comments in `app/Cargo.toml` change only with
+`shader`, in step 0, and only if the trial passes. The line numbers in
+this plan are those of when it was written; other work has moved some.
 
 **`CLAUDE.md`, Conventions.** The line "Current stack: nsh 0.8.1
 (`nsh-core`, `nsh-base`, `nsh-platform-macos`, exact versions, no `js` or

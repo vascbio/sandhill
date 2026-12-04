@@ -999,6 +999,35 @@ Positron is the target experience. The plan is to keep its features and drop its
 - *R kernels' JSON.* R kernels write JSON from R lists, so an empty map can arrive as `[]` (IRkernel) or `null` (Ark), and IRkernel answers an interrupted run with the status `abort`, which the protocol doesn't have. The protocol crate couldn't read those messages, and one ended the reader: Ark's widgets were lost and an interrupted IRkernel run never finished. The daemon reads kernel sockets itself and mends those first (`quirks`), so an interrupted R run ends with an error as Python's does; a message it still can't read is skipped with a warning.
 - *Not yet.* The Viewer uses Safari's engine (WKWebView), which plotly, DT and leaflet support, but it is tried here in Chromium only, and an app's page from `http://127.0.0.1` inside the app's own window is untried there too; links inside a page go in its frame, and the frame's own Back is the page's.
 
+**Cell map (approved 2026-12-04, not built yet).** Juanjose approved
+`design/cell-map-plan.md` on 2026-12-04 (Q618; Q619 A; Q620 A): a UMAP or
+other embedding of an AnnData, Seurat object or SingleCellExperiment in a
+session, in a tab beside the documents opened from Variables, drawn on the
+Mac by the graphics card. Built in steps; step 0, a measured trial with 2
+million made-up points, decides whether the rest goes ahead. See
+`decisions/editor-and-kernels.md`, Cell map. Why it is made this way:
+- *GpuView over a web page.* nsh's GpuView draws with wgpu (Metal on a
+  Mac) on a thread of its own, hands the frame to macOS without copying,
+  and takes ordinary nsh views on top for the tooltip, labels and lasso,
+  so they follow the look rules. A web page drawing with WebGL (what
+  cellxgene and jupyter-scatter use) would need no `shader`, but costs a
+  second language, a WebKit process per map, copying the data into the
+  page and a look that isn't native; it stays the fallback if GpuView
+  isn't ready. All GpuView and wgpu code stays in one file, so a change in
+  nsh touches one place. This turns nsh's `shader` feature on, replacing
+  "no `js` or `shader`" in the stack.
+- *Positions kept on the Mac.* Quiet daemon calls, like the table ones,
+  read the positions once, through a temporary file rather than the
+  session's message channel (8 bytes a cell). Zooming, panning, the cell
+  under the pointer and the lasso then never ask the session, so the map
+  keeps working while R or Python is busy, and nothing is installed into
+  the session.
+- *Figures left to the sessions.* Save as Figure writes and runs the
+  plotting line for the same view, so a paper's figure comes from code
+  that can be run again, and every picture in Plots is still one a
+  session drew. The map is a live view of an object, as the Data Explorer
+  is of a table, not a plot (Q620 A).
+
 ### What code can be reused
 - **Ark** (R kernel, LSP and the variables, data-explorer, plots and help comms) and **Air** (R formatter) are **MIT**. Use them freely. Ark alone gives the R side of most of the MVP panes.
 - **Positron itself** and **Kallichore** (its Rust kernel supervisor, which resembles our daemon) are under the **Elastic License 2.0** ([licensing](https://positron.posit.co/licensing)). ELv2 allows personal and commercial use and derivative works. The main restriction is offering it to others as a hosted service. Copying ELv2 code puts that part of your project under those terms. Safer path: implement the same comm protocol (Ark's MIT code shows the message shapes) and write our side fresh. Use Kallichore as a design reference.

@@ -318,6 +318,10 @@ by sentence); where an older plan differs, this wins.
   the pane settles. A size already picked for a project stays picked. The
   zoom card and Save/Export still draw the plot again at the size picked
   there.
+- Plots holds the pictures R and Python draw. A cell map is not a plot
+  and is never kept in Plots; a figure saved from one is drawn by R or
+  Python and lands here like any plot (Juanjose, 2026-12-04; see Cell
+  map).
 
 ## Completion, documentation and Help
 - Code completion (Juanjose,
@@ -490,3 +494,31 @@ by sentence); where an older plan differs, this wins.
   - **The look.** The block takes the 2026-11-14 tint, with a 1-point
     accent outline. The footer shows its size at the left and the counts at
     the right.
+
+## Cell map
+- Sandhill has a cell map (Juanjose, 2026-12-04;
+  `docs/design/cell-map-plan.md`, approved): a UMAP or other
+  embedding of the object in a session, drawn on the Mac by the graphics
+  card. It is built in steps; step 0, a measured trial, decides whether
+  the rest goes ahead.
+  - **The drawing.** nsh's GpuView with wgpu; nsh's `shader` feature is
+    on for it. This replaces "no `js` or `shader`" in the stack
+    (`CLAUDE.md`, until 2026-12-04).
+  - **Where.** A tab beside the documents, opened by the map button on
+    an AnnData, Seurat object or SingleCellExperiment in Variables; one
+    tab per object; Open in a New Window as a Data Explorer has (Q619 A).
+  - **Data.** Positions are read once through quiet daemon calls and
+    kept on the Mac, so zooming, panning, the name under the pointer and
+    the lasso never ask the session. It is live after each run.
+  - **Colour.** By a column or a gene. Categories take the object's own
+    colours when it has them, else the plot style's D3 colours in the
+    data explorer's values; the legend is the column's values in the
+    panel. Numbers and genes run from a faint grey to the single-cell
+    teal.
+  - **Picking.** A lasso. Copy Names, and Send to Python or R, which
+    shows its code and runs it as an ordinary run.
+  - **Figures.** Save as Figure asks R or Python to draw the same view;
+    it lands in Plots. The map itself is not saved as a picture (Q620 A).
+  - **The look.** The data explorer's row, panel and footer; the
+    floating surface for the tooltip; the accent only for what is
+    picked.
