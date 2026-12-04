@@ -385,7 +385,11 @@ Each ends with Juanjose trying it on human data before the next starts.
    `delete_cell`) work on a page as they already do on today's Source
    view (`agents/edits.rs`): they read the cells from the page's text,
    make the change, save, and the document then shows as cells, with Keep
-   and Undo as today. The run line's Ask AI, and Fix and Explain, wait for
+   and Undo as today. [Replaced on 2026-12-04 (Juanjose, Q622): after the
+   AI adds, changes or deletes a chunk on a Quarto page, the file stays
+   unsaved, as in today's Source view, so he can look and undo before
+   saving; see `docs/decisions/editor-and-kernels.md`, Notebook cells and
+   outputs.] The run line's Ask AI, and Fix and Explain, wait for
    phase 3.
 2. **Editing.** Completion, hover, the signature hint, F1 help and
    problems inside chunks; ⌘↵ as Q600 says; Insert Chunk (⌥⌘I); the chunk's

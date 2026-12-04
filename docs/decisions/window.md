@@ -212,7 +212,8 @@ differs, this wins.
   the main window. A new Sandhill window (the main window, Settings, a
   Data Explorer of its own) opens on the screen of the Sandhill window
   used last (Juanjose, 2026-11-22: with two monitors the main window
-  opened on the other one).
+  opened on the other one). [2026-12-04: a cell map of its own is such a
+  window too; `docs/design/cell-map-plan.md`.]
   Starting and quitting (Juanjose, 2026-11-30: "The well come will become
   the setting window. The default startup window will be the main
   window."; built by 2026-12-01): Sandhill starts on the main window
