@@ -469,6 +469,26 @@ pub fn save_editor_soft_wrap(kind: &str, on: bool) {
     write("editorSoftWrap", all);
 }
 
+/// The pipes ⇧⌘M can type in R: R's own (the default) and magrittr's, as
+/// RStudio's "Use native pipe operator" chooses (Juanjose, 2026-12-04).
+pub const R_PIPES: [&str; 2] = ["|>", "%>%"];
+
+/// The pipe ⇧⌘M types in R, General's choice.
+pub fn r_pipe() -> &'static str {
+    r_pipe_of(&read()["rPipe"])
+}
+
+fn r_pipe_of(saved: &Value) -> &'static str {
+    R_PIPES
+        .into_iter()
+        .find(|pipe| saved.as_str() == Some(*pipe))
+        .unwrap_or(R_PIPES[0])
+}
+
+pub fn save_r_pipe(pipe: &str) {
+    write("rPipe", json!(r_pipe_of(&json!(pipe))));
+}
+
 /// A project the main window holds (today's `Place`).
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Place {
@@ -1108,6 +1128,27 @@ mod tests {
             (json!(true), 50),
         ] {
             assert_eq!(see_through_of(&saved), read, "{saved}");
+        }
+    }
+
+    #[test]
+    fn the_pipe_is_rs_own_until_magrittrs_is_chosen() {
+        with_home(|_| {
+            assert_eq!(r_pipe(), "|>", "R's own pipe when nothing is saved");
+            save_r_pipe("%>%");
+            assert_eq!(r_pipe(), "%>%");
+            save_r_pipe("|>");
+            assert_eq!(r_pipe(), "|>");
+        });
+        // What a hand-edited file may hold.
+        for (saved, read) in [
+            (json!("%>%"), "%>%"),
+            (json!("|>"), "|>"),
+            (json!("%in%"), "|>"),
+            (json!(true), "|>"),
+            (json!(null), "|>"),
+        ] {
+            assert_eq!(r_pipe_of(&saved), read, "{saved}");
         }
     }
 

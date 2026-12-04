@@ -4,8 +4,10 @@
 //!   first argument, or one step in when the bracket ends its line (R 2,
 //!   Python 4 spaces); after the call closes, the next line goes back to its
 //!   statement's indent (`app/src/editor/indent.rs`, Juanjose 2026-11-16);
-//! - in R, ⌥- types `<- ` and ⇧⌘M types `|> ` (`+ ` in a ggplot chain), a
-//!   space first after anything but a space (`app/src/editor/r_keys.rs`);
+//! - in R, ⌥- types `<- ` and ⇧⌘M types `|> `, or `%>% ` when General
+//!   chooses magrittr's pipe (Juanjose, 2026-12-04), and `+ ` in a ggplot
+//!   chain, a space first after anything but a space
+//!   (`app/src/editor/r_keys.rs`); the Console's input too;
 //! - Tab completes after a name (`completion::tab`).
 //!
 //! The finding of the indent and of the operator is today's, unchanged,
@@ -110,7 +112,9 @@ pub fn continuation(before: &str, python: bool) -> Option<String> {
     Some(" ".repeat(column))
 }
 
-pub fn insertion(text: &str, cursor: usize, assignment: bool) -> String {
+/// What ⌥- (`assignment`) or ⇧⌘M types at `cursor`, with `pipe` the one
+/// General chose (`settings::r_pipe`).
+pub fn insertion(text: &str, cursor: usize, assignment: bool, pipe: &str) -> String {
     let leading = cursor > 0
         && !text[..cursor]
             .chars()
@@ -121,9 +125,17 @@ pub fn insertion(text: &str, cursor: usize, assignment: bool) -> String {
     } else if super::statements::ggplot_chain(text, cursor) {
         "+"
     } else {
-        "|>"
+        pipe
     };
     format!("{}{operator} ", if leading { " " } else { "" })
+}
+
+/// ⌥- or ⇧⌘M in an R editor: the operator typed at `api`'s caret. The
+/// project's editors and the Console's input both use it.
+pub fn type_operator(api: &EditorApi, assignment: bool) {
+    if let Some((text, at)) = caret(api) {
+        api.insert(insertion(&text, at, assignment, crate::settings::r_pipe()));
+    }
 }
 
 /// `r` or `python` for the editor that has the keyboard (a Quarto chunk's
@@ -221,9 +233,7 @@ pub fn bind(wb: &Workbench) {
                 if focused_language(&w) != Some("r") {
                     return;
                 }
-                if let Some((text, at)) = caret(&api) {
-                    api.insert(insertion(&text, at, assignment));
-                }
+                type_operator(&api, assignment);
             });
         }
     });
@@ -283,10 +293,10 @@ mod key_tests {
     use super::insertion;
     #[test]
     fn assignment_respects_existing_whitespace() {
-        assert_eq!(insertion("x", 1, true), " <- ");
-        assert_eq!(insertion("x ", 2, true), "<- ");
-        assert_eq!(insertion("", 0, true), "<- ");
-        assert_eq!(insertion("\n", 1, true), "<- ");
+        assert_eq!(insertion("x", 1, true, "|>"), " <- ");
+        assert_eq!(insertion("x ", 2, true, "|>"), "<- ");
+        assert_eq!(insertion("", 0, true, "|>"), "<- ");
+        assert_eq!(insertion("\n", 1, true, "|>"), "<- ");
     }
     #[test]
     fn ggplot_chain_is_statement_local() {
@@ -295,7 +305,11 @@ mod key_tests {
             "ggplot(df) +\n  geom_point()",
             "plot +\n  layer",
         ] {
-            assert_eq!(insertion(source, source.len(), false), " + ", "{source}");
+            assert_eq!(
+                insertion(source, source.len(), false, "|>"),
+                " + ",
+                "{source}"
+            );
         }
         for source in [
             "ggplot(df)\nx",
@@ -303,7 +317,40 @@ mod key_tests {
             "x # ggplot(",
             "data |>\n  transform()",
         ] {
-            assert_eq!(insertion(source, source.len(), false), " |> ", "{source}");
+            assert_eq!(
+                insertion(source, source.len(), false, "|>"),
+                " |> ",
+                "{source}"
+            );
         }
+    }
+    /// General's magrittr pipe (Juanjose, 2026-12-04): the same spacing,
+    /// and a ggplot chain still gets `+`.
+    #[test]
+    fn magrittr_pipe_when_chosen() {
+        assert_eq!(insertion("x", 1, false, "%>%"), " %>% ");
+        assert_eq!(insertion("x ", 2, false, "%>%"), "%>% ");
+        assert_eq!(insertion("", 0, false, "%>%"), "%>% ");
+        assert_eq!(insertion("\n", 1, false, "%>%"), "%>% ");
+        for source in [
+            "df %>%\n  filter(x > 1)",
+            "data |>\n  transform()",
+            "ggplot(df)\nx",
+        ] {
+            assert_eq!(
+                insertion(source, source.len(), false, "%>%"),
+                " %>% ",
+                "{source}"
+            );
+        }
+        for source in ["ggplot(df)", "df %>%\n  ggplot(aes(x, y))"] {
+            assert_eq!(
+                insertion(source, source.len(), false, "%>%"),
+                " + ",
+                "{source}"
+            );
+        }
+        // ⌥- is `<-` whichever pipe is chosen.
+        assert_eq!(insertion("x", 1, true, "%>%"), " <- ");
     }
 }

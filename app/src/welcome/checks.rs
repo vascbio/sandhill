@@ -38,6 +38,7 @@
 //!   see-through); `sizes UI CODE`: General's interface and code sizes;
 //! - `code-font NAME|system`: General's code font; `italic on|off`,
 //!   `ligatures on|off`: its Italic in syntax highlighting and Ligatures;
+//! - `pipe native|magrittr`: General's Pipe typed by ⇧⌘M, `|>` or `%>%`;
 //! - `resources-host HOST`, `resources-select CATEGORY`,
 //!   `resources-ask ACTION`, `resources-cancel`: Resources and Storage
 //!   (never `resources-run`: it would act on this Mac's real daemon);
@@ -313,6 +314,15 @@ pub async fn run(line: &str) -> Result<String, String> {
                 t.ligatures = on;
             }
             prefs::save_typography(&t);
+            w.bump();
+        }
+        "pipe" => {
+            let pipe = match arg {
+                "native" => "|>",
+                "magrittr" => "%>%",
+                _ => return Err("pipe native|magrittr".into()),
+            };
+            prefs::save_r_pipe(pipe);
             w.bump();
         }
         "resources-host" => w.resources.toggle_host(&w, arg),

@@ -1670,6 +1670,19 @@ fn bind_input_keys(wb: &Workbench) {
         // indents. The list's own Tab, bound while it shows, accepts.
         let tab = wb.clone();
         on_key_with("tab", options, move |_| tab_key(&tab));
+        // ⌥- and ⇧⌘M type `<-` and General's pipe with an R kernel, as in
+        // scripts (today's app had them in the Console too).
+        for (key, assignment) in [("alt+-", true), ("shift+mod+m", false)] {
+            let c = console.clone();
+            on_key_with(key, options, move |_| {
+                let r = c
+                    .kernel()
+                    .is_some_and(|(_, language)| language.eq_ignore_ascii_case("r"));
+                if r && let Some(api) = c.editor.api::<EditorApi>() {
+                    crate::editor::keys::type_operator(&api, assignment);
+                }
+            });
+        }
         // Up/Down walk history on one line, leaving multi-line caret
         // navigation alone until a history walk has already begun. The
         // draft is read at the press, not here: read here, it bound these

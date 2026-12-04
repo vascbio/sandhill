@@ -39,6 +39,13 @@ by sentence); where an older plan differs, this wins.
   by default, code does not (Juanjose, 2026-11-13).
 - Brackets
   and quotes close themselves, brackets are coloured by depth.
+- In R, ⌥- types `<-` and ⇧⌘M types a pipe, with a space before it after
+  anything but a space and one after it; in a ggplot chain ⇧⌘M types `+`.
+  The pipe is R's own `|>` unless General's Pipe typed by ⇧⌘M (in its
+  Editor group) chooses magrittr's `%>%`, as RStudio's "Use native pipe
+  operator" does (Juanjose, 2026-12-04). `|>` stays the default; the note
+  under it says `%>%` needs magrittr or dplyr loaded. The choice holds in
+  scripts, notebook cells, Quarto chunks and the Console with an R kernel.
 - Chinese isn't guaranteed and isn't tested; no check or test is written for
   Chinese input (Juanjose, 2026-11-24).
 

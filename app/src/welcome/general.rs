@@ -193,6 +193,17 @@ pub fn page(w: &Welcome) -> AnyElement {
         }
     };
     let glass_w = w.clone();
+    // Juanjose, 2026-12-04: ⇧⌘M types magrittr's pipe when chosen, as
+    // RStudio's "Use native pipe operator" off.
+    let pipe_w = w.clone();
+    let pipes = widgets::choice_tabs(
+        &prefs::R_PIPES,
+        prefs::R_PIPES.iter().position(|p| *p == prefs::r_pipe()),
+        move |i| {
+            prefs::save_r_pipe(prefs::R_PIPES[i]);
+            pipe_w.bump();
+        },
+    );
     view()
         .w_full()
         .gap(px(look::GAP_12))
@@ -278,6 +289,12 @@ pub fn page(w: &Welcome) -> AnyElement {
                     ))
                     .child(kinds)
                     .into_element(),
+                widgets::settings_row(
+                    "Pipe typed by ⇧⌘M",
+                    Some("In R scripts, notebooks and the Console. %>% needs magrittr or dplyr loaded."),
+                )
+                .child(pipes.test_id("general-r-pipe"))
+                .into_element(),
             ],
         ))
         .child(widgets::settings_group(

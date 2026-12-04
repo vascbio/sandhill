@@ -353,7 +353,7 @@ differs, this wins.
   Dark), Glass and how see-through it is (look.md's Glass, colours and
   tabs, 2026-12-01), notebooks' runs in the Console and plots in Plots, suggesting the
   next cell, following the AI's edits, wrapping long lines per kind of
-  file, the Files sort order, and whether plot windows' settings column and
+  file, the pipe ⇧⌘M types in R (2026-12-04), the Files sort order, and whether plot windows' settings column and
   the Data Explorer's column panel show at first. ⌘, and Sandhill →
   Settings… open it. This reverses "there is no separate settings window"
   (2026-11-15): the Settings window is Welcome itself (Juanjose,
