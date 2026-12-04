@@ -408,6 +408,7 @@ fn bind_keys(wb: &Workbench, table: &Table) {
     // keyboard, as its table does.
     keys.set(false);
     cleanup(move || keys.set(false));
+    follow_edit_menu(&wb.side.data, table);
     let table = table.clone();
     let wb = wb.clone();
     effect(move || {
@@ -446,6 +447,27 @@ fn bind_keys(wb: &Workbench, table: &Table) {
             on_key_with(key, moves, move |_| table.extend(step));
         }
     });
+}
+
+/// The Edit menu's Copy and Select All act on this pane's grid while it has
+/// the keyboard and its window is in front (`menus.rs`): the macOS items
+/// send their actions to the view that has the keyboard, which knows only
+/// selected text, so the grid's keys never heard them. Another pane of the
+/// table (in its own window) has its own number.
+fn follow_edit_menu(explorer: &Explorer, table: &Table) {
+    static PANES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let pane = PANES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let window = desktop::current_window();
+    let keys = table.0.keys;
+    let (follows, table) = (explorer.clone(), table.clone());
+    effect(move || {
+        // A window not reported yet is taken to be in front.
+        let front = keys.get() && window.state().is_none_or(|state| state.focused);
+        let table = front.then(|| table.clone());
+        untracked(|| follows.set_menu_table(pane, table));
+    });
+    let explorer = explorer.clone();
+    cleanup(move || explorer.set_menu_table(pane, None));
 }
 
 /// A cell's right-click menu. A right-click outside the block selects that

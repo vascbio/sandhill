@@ -31,15 +31,39 @@ pub struct Explorer {
     active: Signal<Option<u64>>,
     next: Signal<u64>,
     owner: Option<Owner>,
+    /// The grid that has the keyboard in the window in front, with the
+    /// number of the pane showing it: the Edit menu's Copy and Select All
+    /// act on it ([`Self::edit_menu`]).
+    menu: Signal<Option<(u64, Table)>>,
+    /// What those two items can do there, read by the menu bar: it is
+    /// made again only when this changes, not at each step of a drag.
+    edit: Memo<Option<EditMenu>>,
+}
+
+/// What the Edit menu's Copy and Select All can do in the grid that has
+/// the keyboard: Copy needs a block, Select All a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditMenu {
+    pub copy: bool,
+    pub select_all: bool,
 }
 
 impl Default for Explorer {
     fn default() -> Self {
+        let menu = signal(None::<(u64, Table)>);
         Self {
             tabs: signal(Default::default()),
             active: signal(Default::default()),
             next: signal(Default::default()),
             owner: Default::default(),
+            menu,
+            edit: computed(move || {
+                let table = menu.with(|menu| menu.as_ref().map(|(_, table)| table.clone()))?;
+                Some(EditMenu {
+                    copy: table.block(true).is_some(),
+                    select_all: table.row_count(true) > 0,
+                })
+            }),
         }
     }
 }
@@ -338,6 +362,53 @@ impl Explorer {
 
     pub fn shown(&self) -> bool {
         self.active.with(Option::is_some)
+    }
+
+    /// What the Edit menu's Copy and Select All can do here: `None` unless
+    /// a grid has the keyboard in the window in front, when they are the
+    /// macOS items for the text that has it.
+    pub fn edit_menu(&self) -> Option<EditMenu> {
+        self.edit.get()
+    }
+
+    /// Edit ▸ Copy, as ⌘C in the grid that has the keyboard. False when no
+    /// grid has it any more: the menu's own Copy is the caller's.
+    pub fn menu_copy(&self, wb: &Workbench) -> bool {
+        let Some(table) = self.menu_table() else {
+            return false;
+        };
+        drop(table.copy(wb, copy::Style::Values));
+        true
+    }
+
+    /// Edit ▸ Select All, as ⌘A there; false as [`Self::menu_copy`].
+    pub fn menu_select_all(&self) -> bool {
+        let Some(table) = self.menu_table() else {
+            return false;
+        };
+        table.select_all();
+        true
+    }
+
+    fn menu_table(&self) -> Option<Table> {
+        self.menu
+            .with_untracked(|menu| menu.as_ref().map(|(_, table)| table.clone()))
+    }
+
+    /// Pane `pane`'s grid has the keyboard in the window in front
+    /// (`table`), or no longer has (`None`: forgotten only if it is still
+    /// the one the menu acts on).
+    fn set_menu_table(&self, pane: u64, table: Option<Table>) {
+        match table {
+            Some(table) => self.menu.set(Some((pane, table))),
+            None if self
+                .menu
+                .with_untracked(|menu| menu.as_ref().is_some_and(|(p, _)| *p == pane)) =>
+            {
+                self.menu.set(None)
+            }
+            None => {}
+        }
     }
 
     pub fn finished(&self, wb: &Workbench, session: &str) {
