@@ -82,6 +82,9 @@ pub struct Variable {
     /// Whether it opens in the Data Explorer (a data frame or a matrix).
     #[serde(default)]
     pub table: bool,
+    /// The object and optional embedding to open in the cell map.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cellmap: Option<CellMapTarget>,
     /// Dimensions, the first values, or the like: "2,638 × 7; columns: …".
     pub summary: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
