@@ -1,6 +1,6 @@
 use base64::Engine as _;
 use nsh_core::{
-    element::desktop::{MenuItem, popup_menu},
+    element::desktop::{MenuItem, popup_menu, popup_menu_at},
     prelude::*,
 };
 use sandhill_daemon::outputs::ImageDisplaySize;
@@ -41,7 +41,7 @@ pub fn tools(wb: &Workbench) -> View {
             // in this strip.
             crate::viewers::bar_button(None, &sizing.get().label())
                 .test_id("plot-size")
-                .on_press(move || size_menu(&wb))
+                .on_press(move || size_menu(&wb, None))
         }))
         .child(
             icon_action("delete", "Clear plots")
@@ -51,11 +51,13 @@ pub fn tools(wb: &Workbench) -> View {
         )
 }
 
-fn size_menu(wb: &Workbench) {
+/// The size menu, at the pointer or, for the checks, at `at`.
+pub(super) fn size_menu(wb: &Workbench, at: Option<Point<Points>>) {
     let fit = wb.side.plots.fit.clone();
     let sizing = fit.sizing.get_untracked();
     let mut options = Vec::new();
     for (label, value) in [
+        ("As drawn", Sizing::Drawn),
         ("Fit to pane", Sizing::Fit),
         (
             "3.5 × 3 in",
@@ -75,7 +77,10 @@ fn size_menu(wb: &Workbench) {
         fit.error.set(None);
         fit.changing.set(true);
     }));
-    drop(popup_menu(options));
+    drop(match at {
+        Some(at) => popup_menu_at(options, at),
+        None => popup_menu(options),
+    });
 }
 
 fn custom_size(wb: &Workbench) -> impl IntoElement {
@@ -146,8 +151,9 @@ fn custom_size(wb: &Workbench) -> impl IntoElement {
 
 /// Plots (Juanjose, 2026-11-28): every plot in one list that scrolls, each
 /// on a card, a new one below the others and brought into view; no
-/// thumbnails. The newest fills the room the pane shows and is redrawn to
-/// fit it, as the one plot shown before was.
+/// thumbnails. The newest fills the room the pane shows, as its session
+/// drew it (Juanjose, 2026-12-04), or drawn again to fit the pane or at the
+/// size picked.
 pub fn pane(wb: &Workbench) -> View {
     let p = look::palette();
     let state = wb.side.plots.clone();
@@ -248,8 +254,8 @@ const CARD_MARGIN: f32 = 10.0;
 const CARD_CHROME: f32 = 30.0 + 30.0;
 
 /// One plot's card: zoom and copy over it, the plot (the newest filling
-/// the list's room, redrawn to fit), and where it came from, how long ago
-/// and Export under it. A double click opens it in the zoom window too.
+/// the list's room), and where it came from, how long ago and Export under
+/// it. A double click opens it in the zoom window too.
 fn card(
     wb: &Workbench,
     item: Item,
