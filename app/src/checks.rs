@@ -64,7 +64,7 @@
 //! - `copy`: the Edit menu's Copy, sent to the view with the keyboard
 //!   (a posted Cmd+C reaches no menu while the screen is locked);
 //! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter,
-//!   `space`, `tab`, `enter` or `escape`, alone or with `mod`, `shift`,
+//!   `space`, `tab`, `enter`, `escape`, `up` or `down`, alone or with `mod`, `shift`,
 //!   `alt` or `ctrl`), posted as the system posts
 //!   one, so the keymap and the menus see it (the keyboard stays with the
 //!   app that has it);
@@ -890,9 +890,11 @@ fn press(keys: &str) -> Result<(), String> {
         b"tab" => (48, "\t"),
         b"enter" => (36, "\r"),
         b"escape" => (53, "\u{1b}"),
+        b"up" => (126, "\u{f700}"),
+        b"down" => (125, "\u{f701}"),
         _ => {
             return Err(format!(
-                "press: {letter} is not a letter from a to z, space, tab, enter or escape"
+                "press: {letter} is not a letter from a to z, space, tab, enter, escape, up or down"
             ));
         }
     };

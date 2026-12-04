@@ -17,6 +17,12 @@ follows:
   stays in it. Only the Console's Return, ⌘↵ and ⇧↵ check for untouched
   blanks.
 - A template's documentation is made in `items.rs`, not `popups.rs`.
+- Section 5's order was not enough. Ark 0.1.252 sorts every package
+  (`3-1-forcats`) and function (`4-1-format`) ahead of its keywords and
+  templates (`4-for`), so with real packages installed `for` came last of
+  about a hundred names. A template named exactly what was typed now
+  goes to the top, its keyword next; anything typed shorter keeps Ark's
+  order, the template still before its keyword.
 
 On 2026-12-04 Juanjose asked for code completion that fills in templates
 and a function's required arguments as **blanks**. A blank is a word

@@ -422,14 +422,18 @@ pub fn rank(
             .then_with(|| a.label.cmp(&b.label))
     });
     let mut ranked: Vec<CompletionItem> = ranked.into_iter().map(|(_, item)| item).collect();
-    templates_first(&mut ranked);
+    templates_first(&mut ranked, &text[start.min(offset)..offset]);
     ranked
 }
 
 /// Moves each template (Ark's `for`, `if`...) just before the keyword of
-/// the same name, which Ark sorts ahead of it: `for` and Return give the
-/// loop (2026-12-04, `docs/design/completion-blanks-plan.md`).
-fn templates_first(items: &mut Vec<CompletionItem>) {
+/// the same name, which Ark may sort ahead of it (both are `4-for`); and
+/// a template named exactly what was `typed` to the top, its keyword
+/// next, so `for` and Return give the loop. Ark sorts every package and
+/// function ahead of its keywords and templates (`3-1-forcats`,
+/// `4-1-format`, `4-for`), which left `for` last of about a hundred
+/// (2026-12-04, `docs/design/completion-blanks-plan.md`).
+fn templates_first(items: &mut Vec<CompletionItem>, typed: &str) {
     let mut at = 0;
     while at < items.len() {
         let keyword = (items[at].kind == Some(CompletionItemKind::SNIPPET))
@@ -445,6 +449,22 @@ fn templates_first(items: &mut Vec<CompletionItem>) {
             items.insert(keyword, template);
         }
         at += 1;
+    }
+    let named = |item: &CompletionItem, kind| item.kind == Some(kind) && item.label == typed;
+    if !typed.is_empty()
+        && let Some(at) = items
+            .iter()
+            .position(|item| named(item, CompletionItemKind::SNIPPET))
+    {
+        let template = items.remove(at);
+        items.insert(0, template);
+        if let Some(at) = items
+            .iter()
+            .position(|item| named(item, CompletionItemKind::KEYWORD))
+        {
+            let keyword = items.remove(at);
+            items.insert(1, keyword);
+        }
     }
 }
 
@@ -1034,7 +1054,7 @@ mod tests {
             item("for", CompletionItemKind::SNIPPET),
             item("fun", CompletionItemKind::SNIPPET),
         ];
-        templates_first(&mut items);
+        templates_first(&mut items, "fo");
         let order: Vec<_> = items
             .iter()
             .map(|i| {
@@ -1052,6 +1072,78 @@ mod tests {
                 ("format", false),
                 ("fun", true)
             ]
+        );
+    }
+
+    /// As Ark 0.1.252 sorts them: packages `3-1-`, functions `4-1-`,
+    /// keywords and templates `4-`, so `for` came after every `fo…` name.
+    #[test]
+    fn the_template_named_what_was_typed_comes_first() {
+        let item = |label: &str, kind, sort: &str, insert: &str| CompletionItem {
+            label: label.into(),
+            kind: Some(kind),
+            sort_text: Some(sort.into()),
+            insert_text: Some(insert.into()),
+            insert_text_format: insert.contains('$').then_some(InsertTextFormat::SNIPPET),
+            ..Default::default()
+        };
+        let items = vec![
+            item(
+                "force",
+                CompletionItemKind::FUNCTION,
+                "4-1-force",
+                "force($0)",
+            ),
+            item(
+                "forcats",
+                CompletionItemKind::MODULE,
+                "3-1-forcats",
+                "forcats::",
+            ),
+            item(
+                "for",
+                CompletionItemKind::SNIPPET,
+                "4-for",
+                "for (${1:variable} in ${2:vector}) {\n\t${0}\n}",
+            ),
+            item(
+                "format",
+                CompletionItemKind::FUNCTION,
+                "4-1-format",
+                "format($0)",
+            ),
+            item("for", CompletionItemKind::KEYWORD, "4-for", "for"),
+        ];
+        let order = |typed: &str| -> Vec<(String, bool)> {
+            rank(items.clone(), typed, typed.len(), 0, false, false)
+                .iter()
+                .map(|i| (i.label.clone(), i.kind == Some(CompletionItemKind::SNIPPET)))
+                .collect()
+        };
+        let owned = |list: &[(&str, bool)]| -> Vec<(String, bool)> {
+            list.iter().map(|(l, s)| (l.to_string(), *s)).collect()
+        };
+        assert_eq!(
+            order("for"),
+            owned(&[
+                ("for", true),
+                ("for", false),
+                ("forcats", false),
+                ("force", false),
+                ("format", false)
+            ])
+        );
+        // Not yet the whole name: Ark's order, the template before its
+        // keyword.
+        assert_eq!(
+            order("fo"),
+            owned(&[
+                ("forcats", false),
+                ("force", false),
+                ("format", false),
+                ("for", true),
+                ("for", false)
+            ])
         );
     }
 
