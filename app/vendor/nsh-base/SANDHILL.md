@@ -104,6 +104,14 @@ file is the release's, unchanged, except the files below.
   to send on Enter, move through mentions and recall earlier prompts.
 - `src/rich_editor/view/controller.rs`: the editor reads that context and
   asks it first about each key.
+- `src/rich_editor/view/mod.rs`: `RichEditorApi::copy`, `cut` and
+  `select_all`, Rust only (not methods JS sees), which run what Command+C,
+  Command+X and Command+A run (2026-12-04). The editor takes the keyboard
+  through its sink, an empty native input, so the Mac's Edit ▸ Copy, Cut
+  and Select All reached that input: greyed out, or selecting nothing.
+  Sandhill's Edit menu runs these in the chat box instead
+  (`app/src/editor/edit_menu.rs`). nsh 0.8.1's ref offers no clipboard
+  commands (checked 2026-12-04).
 - `src/data_table/mod.rs` and `src/data_table/controller.rs`: a
   `DataTable` event, `FocusChange(bool)` (`onFocusChange`), when the table
   takes the keyboard or gives it up (2026-12-04,
@@ -120,7 +128,8 @@ item's range against the text as it is when the item is accepted, not as
 it was when asked; its snippet walk offers Rust no calls, ends when a
 suggestion is accepted inside a blank and lingers after its last stop;
 its editors drop typing
-while read-only; its RichEditor offers Rust no key hook; its TextView has
+while read-only; its RichEditor offers Rust no key hook and no clipboard
+commands; its TextView has
 no body size, code font, spacing or heading sizes). All are to be offered
 to nsh. Return to the crates.io release, and remove the patch, once nsh
 offers the same.

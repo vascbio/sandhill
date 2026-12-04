@@ -357,6 +357,32 @@ impl RichEditorApi {
     }
 }
 
+/// Sandhill: the clipboard keys' own commands, for the menu bar's Edit
+/// items (`app/vendor/nsh-base/SANDHILL.md`). The editor takes the keyboard
+/// through its sink, an empty native input, so the platform's Edit items
+/// reach that input and not the editor. Rust only: not part of the methods
+/// JS sees.
+impl RichEditorApi {
+    /// Copies the selection, as Command+C does.
+    pub fn copy(&self) {
+        self.rv.copy();
+    }
+
+    /// Cuts the selection, as Command+X does: copies it, and deletes it
+    /// where the document can be edited.
+    pub fn cut(&self) {
+        self.rv.copy();
+        if self.rv.editable() {
+            self.rv.delete_selection();
+        }
+    }
+
+    /// Selects the whole document, as Command+A does.
+    pub fn select_all(&self) {
+        self.rv.select_all();
+    }
+}
+
 /// A rich text editor: the document of an [`EditorSession`] rendered with
 /// native views (every node and mark a part the app styles by name, node
 /// views for the types the app renders itself, the plugins' decorations),

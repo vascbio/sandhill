@@ -23,19 +23,27 @@ pub fn bind_main_keys(shell: &crate::shell::Shell) {
     });
     let current = shell.current;
     let front_shell = shell.clone();
+    let front_window = window.clone();
     effect(move || {
         let _ = current.get();
         let _ = front_shell.tick.get();
         let front = untracked(|| front_shell.front());
-        // Edit ▸ Cut, Copy and Select All follow the data explorer's grid
-        // and the code editors as they take the keyboard and give it up,
-        // and as code is selected (`edit_items`).
+        // Edit ▸ Cut, Copy and Select All follow the data explorer's grid,
+        // the code editors and the chat box as they take the keyboard and
+        // give it up, and as text is selected (`edit_items`).
         if let Some(wb) = &front {
             let _ = wb.side.data.edit_menu();
             let _ = wb.code_editors.edit_menu();
         }
+        // Only while the window has the focus: the Mac has one menu bar, and
+        // the window in front keeps its own up (Settings', where turning an
+        // agent off changes the chat box's Cut). Back in front, the window
+        // puts its menus up as they are then (`on_focus_change` above).
+        // Before the Mac reports the window, it puts them up.
         untracked(|| {
-            if let Some(wb) = front {
+            if let Some(wb) = front
+                && front_window.state().is_none_or(|state| state.focused)
+            {
                 set_menus(&wb);
             }
         })
@@ -199,20 +207,20 @@ fn set_menus(wb: &Workbench) {
 }
 
 /// Edit ▸ Cut, Copy and Select All. macOS's items send their actions to
-/// the view that has the keyboard, which knows only selected text, so two
-/// of Sandhill's own panes never heard them.
+/// the view that has the keyboard, which knows only selected text, so
+/// Sandhill's own panes and nsh's editors never heard them.
 ///
 /// - While a data explorer grid has the keyboard in the window in front,
 ///   Copy and Select All are the explorer's, acting as ⌘C and ⌘A do there
 ///   and greyed out when there is no block to copy or no row to select.
 /// - While a code editor has it (a script, a cell, the Quarto page, the
-///   Console's prompt or runs), Select All is the editor's, and so are Cut
-///   and Copy while code is selected in it, as ⌘A, ⌘X and ⌘C
-///   (`editor/edit_menu.rs`).
+///   Console's prompt or runs) or the chat box does, Select All is the
+///   editor's, and so are Cut and Copy while text is selected in it, as
+///   ⌘A, ⌘X and ⌘C (`editor/edit_menu.rs`).
 ///
-/// Otherwise they are macOS's, for the text that has the keyboard (the
-/// chat, fields, text selected around an editor), which also greys them
-/// out.
+/// Otherwise they are macOS's, for the text that has the keyboard (fields,
+/// text selected around an editor such as a conversation's messages),
+/// which also greys them out.
 fn edit_items(wb: &Workbench) -> [MenuItem; 3] {
     if let Some(edit) = wb.side.data.edit_menu() {
         return explorer_items(wb, edit);
@@ -230,7 +238,8 @@ fn edit_items(wb: &Workbench) -> [MenuItem; 3] {
             })
         };
         // With nothing selected, Cut and Copy stay macOS's: greyed out,
-        // unless text selected around the editor can be copied.
+        // unless text selected around the editor can be copied (the
+        // conversation above the chat box).
         return [
             if edit.cut {
                 item("Cut", "mod+x", MenuRole::Cut, EditorCommand::Cut)

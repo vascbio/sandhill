@@ -167,8 +167,8 @@ pub struct Workbench {
     pub bottom: crate::panes::bottom::Bottom,
     pub agents: crate::agents::Agents,
     pub side: crate::panes::side::Side,
-    /// The code editor that has the keyboard, for the Edit menu's Cut,
-    /// Copy and Select All (`editor/edit_menu.rs`).
+    /// The code editor or chat box that has the keyboard, for the Edit
+    /// menu's Cut, Copy and Select All (`editor/edit_menu.rs`).
     pub code_editors: crate::editor::edit_menu::CodeEditors,
     /// The Files pane's actions, the Viewer, Git and Packages
     /// (`panes/files.rs`, `viewer.rs`, `git.rs`, `packages.rs`).
