@@ -1450,6 +1450,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
         }
     });
     let focus = c.editor;
+    let runs_focused = signal(false);
     view()
         .size_full()
         .relative()
@@ -1497,10 +1498,12 @@ pub(super) fn pane(wb: &Workbench) -> View {
                 // a selection act on them, and a typed character moves into
                 // the first input in here, the prompt's (or the answer's).
                 // That is why the parts come bottom up, laid out in
-                // reverse: the prompt is first, under the runs.
+                // reverse: the prompt is first, under the runs. Room to
+                // spare stays below them, as before.
                 .child(
                     view()
                         .flex_col_reverse()
+                        .justify_end()
                         .capture_keys(KeyCapture::Text)
                         .min_h(relative(1.0))
                         .pt(px(head_over() + look::PANE_PAD_Y))
@@ -1533,12 +1536,22 @@ pub(super) fn pane(wb: &Workbench) -> View {
                             view()
                                 .test_id("console-runs")
                                 .focusable(true)
+                                .on_focus(move || runs_focused.set(true))
+                                .on_blur(move || runs_focused.set(false))
                                 // Space, which would scroll the runs, is
-                                // typed at the prompt too.
-                                .capture_keys(KeyCapture::keys(
-                                    ["space", "shift+space"]
-                                        .map(|k| Keystroke::parse_with(k, true).expect(k)),
-                                ))
+                                // typed at the prompt too, while the runs
+                                // themselves have the keyboard: a button in
+                                // them reached by Tab keeps its Space.
+                                .capture_keys(move || {
+                                    if runs_focused.get() {
+                                        KeyCapture::keys(
+                                            ["space", "shift+space"]
+                                                .map(|k| Keystroke::parse_with(k, true).expect(k)),
+                                        )
+                                    } else {
+                                        KeyCapture::None
+                                    }
+                                })
                                 .on_key_down({
                                     let c = c.clone();
                                     move |key: &KeyEvent| {

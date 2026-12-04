@@ -290,6 +290,31 @@ fn the_console_prompt_continues_unfinished_r() {
             .unwrap()
     );
 
+    // Minimized, the prompt line shows alone at the top of the transcript's
+    // place (Juanjose, 2026-11-29), as before its parts were listed bottom
+    // up.
+    let top = |app: &Headless, selector: &str| {
+        app.screen()
+            .layout(selector)
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y
+            .0
+    };
+    app.press("id:console-fold").unwrap();
+    app.wait_for_gone("id:console-runs >> text:[1] 2", wait)
+        .unwrap();
+    let (line, place) = (
+        top(&app, "id:console-input-box"),
+        top(&app, "id:console-transcript"),
+    );
+    assert!((line - place).abs() < 1.0, "{line} {place}");
+    app.press("id:console-fold").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] 2", wait)
+        .unwrap();
+
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();
