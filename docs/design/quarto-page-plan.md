@@ -104,7 +104,9 @@ All of these are today's drawings (`render_output`, `output_table` in
 ### Running
 
 - **⇧↵ (Shift+Return)** in a chunk runs that chunk, as Shift+Return runs a
-  notebook cell today. The caret stays.
+  notebook cell in today's app (`bind_run_key` in `cells.rs`): the caret
+  stays. (`design.md` line 485 says it "runs and moves on"; today's app
+  does not, and the page follows the app.)
 - **⌘↵ (Command+Return)** in a chunk: **question Q600**. Recommended:
   it runs the statement at the caret (or the selection), as in scripts,
   and its result shows under the chunk in place of the chunk's last
@@ -140,16 +142,19 @@ What today's app does was read from its code (`app/src/cells.rs`,
 | Run line `#3  Output [5]  0.2s` | Same words, after Run, `#` counting chunks | Kept |
 | "edited since run" | Same, in the run line | Kept |
 | Output box (inset 8, border on sides and bottom) | Same | Kept |
+| One box, at most 480 tall, holds all of a cell's results and scrolls | Each result scrolls in its own box, at most 480 tall | Changed (one block per result; see "Speed") |
 | Wheel over an output scrolls it, then the document | Same | Kept |
+| Chunk options: `#\|` lines are the first lines of the cell's code; options in an R Markdown fence (`{r top-genes, echo=FALSE}`) are hidden with the fence | Both show as typed, fence line included; the label is still read from them | Kept, and fence options now show |
+| No Stop on a cell | Run becomes Stop while the chunk runs | New |
 | A clicked cell's frames turn stronger | The caret shows where you are | Lost |
-| Shift+Return runs the cell | Runs the chunk at the caret | Kept |
+| Shift+Return runs the cell; the caret stays | Runs the chunk at the caret; the caret stays | Kept |
 | Run All, kernel picker | In the editor's bar | Kept |
 | Clear outputs | Clear Result (chunk ⋯), Clear All Results (bar ⋯), cleared in the daemon too | Back: the daemon has it (`ClearCellOutputs`) but today's app shows no button |
 | Esc, A/B, D D, Z, M/Y keys; rows that add a cell | Type a fence or use Insert Chunk; delete as text; ⌘Z brings it back | Lost for Quarto (they stay for `.ipynb`) |
 | Outline: headings and labelled chunks | Same, from the whole text | Kept |
 | Find and replace across cells | Find and replace in one editor: YAML, text and code | Kept, simpler. Results are not searched (they are not today either). |
 | Completion, hover, signature hint, F1 help, problems in cells | Same in chunks; none in the YAML or the text | Kept (phase 2) |
-| Fix, Explain, Install under an error | Same, in the result | Kept |
+| Fix, Explain, Install under an error | Same, in the result | Kept (Install from phase 1; Fix and Explain in phase 3) |
 | Open … in the Data Explorer under a table | Same | Kept |
 | Missing packages bar at the top | Same | Kept |
 | The AI: `#` picks a cell by number | Picks a chunk by number | Kept (phase 3) |
@@ -370,19 +375,26 @@ Each ends with Juanjose trying it on human data before the next starts.
 
 1. **Read and run** (the first to try). `.qmd` and `.Rmd` open as one page:
    line numbers, colours, chunk colour, wrap. Results under each chunk
-   from the folder and new runs: text, errors (Install, Fix, Explain),
-   plots and tables (Open in the Data Explorer); pages as a one-line
-   "Open in the Viewer". The run line: Run and Stop, number, count, time,
-   waiting, running, failed, edited since run. ⇧↵, Run All, the kernel
-   picker, Save, Clear Result and Clear All Results. Results follow their
-   chunks while typing. Today's cell view stays under ⋯ "Show as Cells".
+   from the folder and new runs: text, errors (with Install), plots and
+   tables (Open in the Data Explorer); pages as a one-line "Open in the
+   Viewer". The run line: Run and Stop, number, count, time, waiting,
+   running, failed, edited since run. ⇧↵, Run All, the kernel picker,
+   Save, Clear Result and Clear All Results. Results follow their chunks
+   while typing. Today's cell view stays under ⋯ "Show as Cells".
+   Until phase 3, the AI's cell tools (`add_cell`, `edit_cell`,
+   `delete_cell`) work on a page as they already do on today's Source
+   view (`agents/edits.rs`): they read the cells from the page's text,
+   make the change, save, and the document then shows as cells, with Keep
+   and Undo as today. The run line's Ask AI, and Fix and Explain, wait for
+   phase 3.
 2. **Editing.** Completion, hover, the signature hint, F1 help and
    problems inside chunks; ⌘↵ as Q600 says; Insert Chunk (⌥⌘I); the chunk's
    ⋯ (Run Chunks Above, Run This Chunk and Below, Fold Result); the
    outline; ids moved on save; results of deleted chunks let go on close.
-3. **The AI in the page.** The AI's added and changed chunks as edits in
-   the page (one ⌘Z), Keep and Undo under the chunk, `#` picking chunks,
-   where the caret is, the brief highlight, Explain and Improve.
+3. **The AI in the page.** Fix and Explain under errors, Ask AI in the run
+   line; the AI's added and changed chunks as edits in the page (one ⌘Z),
+   Keep and Undo under the chunk, `#` picking chunks, where the caret is,
+   the brief highlight, Explain and Improve this document.
 4. **Pages, long documents, and the end of Quarto cells.** Web pages and
    HTML widgets under their chunks; picture sizes from the daemon; the
    long-report check; then today's Quarto cell view, its Source switch and
@@ -420,7 +432,7 @@ Nothing was built or run for this plan. When it is built:
   ⇧↵ runs the chunk at the caret; Select All and Copy give the file
   exactly; folding a chunk hides its results.
 - **Juanjose's checks** use human data only: a DESeq2 report on the
-  human `airway` data (airway smooth muscle cells, Himes et al. 2014), and
+  human `airway` data (airway smooth muscle cells, GEO GSE52778), and
   for phase 4 a long single-cell report on human cells.
 
 ## Questions for Juanjose
@@ -479,6 +491,13 @@ his answers to Q600 and Q601.)
   by the page; "The editor's action row switches each Quarto document
   between Notebook and whole-file Source views" (line 492) is replaced (the
   page is the source).
+- `docs/design.md` line 479, "Long outputs scroll in a box 480 px tall":
+  for Quarto, each result scrolls in its own box up to 480 (one box per
+  result in the page). The wheel rule that replaced the rest of that
+  sentence (`editor-and-kernels.md` line 68) is kept.
+- `docs/design.md` line 485, "Shift+Enter runs and moves on": for Quarto,
+  ⇧↵ runs the chunk and the caret stays, as today's app already does for
+  cells.
 
 Kept as they are, now also for the page: "edited since run"
 (`editor-and-kernels.md` line 72), the wheel over an output (line 68), the
@@ -493,5 +512,8 @@ Read in the code, not seen on screen, because nothing was built or run:
 - How web pages clip at the edges of the editor's scrolling.
 - Whether the text you read stays put when a block above it grows.
 - What a screen reader reads in the page.
+- The drawings against a screenshot of the running app: they follow the
+  sizes and colours in the code (`look.rs`, `colour.rs`, `cells.rs`,
+  `editor/jump.rs`), but the app was not run to compare.
 - Whether a `{python}` chunk in an R document runs as it does today: the
   page keeps today's run code, which was not traced for mixed documents.
