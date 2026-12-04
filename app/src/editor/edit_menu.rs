@@ -30,6 +30,8 @@ use crate::workbench::Workbench;
 #[derive(Clone, Copy)]
 pub struct CodeEditors {
     focused: Signal<Option<Focused>>,
+    /// Counts the selection reports of the editors (`follow`).
+    moves: Signal<u64>,
     /// What the Edit items can do there, read by the menu bar: it is made
     /// again only when this changes, not at each move of the caret.
     edit: Memo<Option<EditorMenu>>,
@@ -42,8 +44,6 @@ struct Focused {
     /// forgets only itself.
     id: u64,
     api: ComponentRef<Editor>,
-    /// Some of its code is selected (one selection of several will do).
-    selected: Signal<bool>,
     read_only: bool,
     window: WindowRef,
 }
@@ -68,12 +68,22 @@ pub struct EditorMenu {
 impl Default for CodeEditors {
     fn default() -> Self {
         let focused = signal(None::<Focused>);
+        let moves = signal(0u64);
         Self {
             focused,
+            moves,
             edit: computed(move || {
-                let (selected, read_only) =
-                    focused.with(|f| f.as_ref().map(|f| (f.selected, f.read_only)))?;
-                let selected = selected.get();
+                let (api, read_only) =
+                    focused.with(|f| f.as_ref().map(|f| (f.api, f.read_only)))?;
+                // Read again at each report of a selection, and when the
+                // text changes: text the app gives the editor (the
+                // Console's prompt emptied after a run, a line recalled)
+                // moves its selection without a report.
+                let _ = moves.get();
+                let selected = api.api::<EditorApi>().is_some_and(|api| {
+                    let _ = api.text_revision_tracked();
+                    any_selected(&api.selections())
+                });
                 Some(EditorMenu {
                     copy: selected,
                     cut: selected && !read_only,
@@ -132,31 +142,20 @@ pub fn follow(
     static EDITORS: AtomicU64 = AtomicU64::new(0);
     let id = EDITORS.fetch_add(1, Ordering::Relaxed);
     let editors = wb.code_editors;
-    let selected = signal(false);
     let window = desktop::current_window();
     cleanup(move || editors.forget(id));
     editor
         .on_focus(move || {
-            // Its selection as it is now: one kept from before comes back
-            // with the keyboard, and changes are heard from here on.
-            let now = api
-                .api::<EditorApi>()
-                .is_some_and(|api| any_selected(&api.selections()));
-            selected.set(now);
             editors.focused.set(Some(Focused {
                 id,
                 api,
-                selected,
                 read_only,
                 window: window.clone(),
             }));
         })
         .on_blur(move || editors.forget(id))
-        .on_selection_change(move |selections: &Vec<EditorSelection>| {
-            let now = any_selected(selections);
-            if selected.get_untracked() != now {
-                selected.set(now);
-            }
+        .on_selection_change(move |_: &Vec<EditorSelection>| {
+            editors.moves.update(|n| *n = n.wrapping_add(1));
         })
 }
 

@@ -409,9 +409,19 @@ fn edit_menu_in_the_editors_and_the_console() {
     // The driver pastes as a step of its own; Enter runs it.
     app.paste("id:console-input", &nsh_core::PasteEvent::new(TYPED))
         .unwrap();
+    choose(&mut app, &bar, "Select All");
+    wait_items(&mut app, &bar, "the pasted code selected", SELECTED);
     app.press_key("enter").unwrap();
     app.wait_for_within(&format!("id:console-runs >> text:{TYPED}"), wait)
         .unwrap();
+    // The run emptied the prompt, which the editor doesn't report as a
+    // move of its selection: Cut and Copy are macOS's again.
+    wait_items(
+        &mut app,
+        &bar,
+        "the prompt emptied by its run",
+        NONE_SELECTED,
+    );
 
     // A run's code: Select All and Copy are the editor's, Cut stays
     // macOS's (the code can't be edited there).
