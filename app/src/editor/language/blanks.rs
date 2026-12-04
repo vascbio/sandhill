@@ -10,7 +10,8 @@
 //!   end (or its body) ends the walk, so the next Tab is an ordinary one.
 //! - Escape closes an open list and the walk goes on; otherwise one Escape
 //!   stops the walk and closes the signature hint. The blanks stay as
-//!   written.
+//!   written, and the one selected becomes a caret at its end, as Escape
+//!   does in the editor.
 //! - A blank nobody typed into never runs: Return in the Console, ⌘↵ and
 //!   ⇧↵ select the first such blank instead ([`select_untouched`]).
 //!
@@ -18,7 +19,7 @@
 //! faint wash ([`marks`]); the one selected is the editor's selection.
 
 use nsh_base::editor::{EditorSnippetKey, EditorSnippetKeys, EditorSnippetWalk};
-use nsh_base::{Editor, EditorApi, EditorDecoration};
+use nsh_base::{Editor, EditorApi, EditorCommand, EditorDecoration};
 use nsh_core::element::{Style, StyleRefinement};
 use nsh_core::prelude::*;
 
@@ -42,6 +43,15 @@ pub fn walk_keys(hint: SignatureHint) -> EditorSnippetKeys {
                 return;
             }
             api.end_snippet();
+            // The editor's own Escape, which the walk's took over: the
+            // blank selected collapses to a caret at its end, so a run
+            // after it never runs the bare name (a blank in two places
+            // is two selections, hence twice).
+            for _ in 0..2 {
+                if api.selections().iter().any(|s| s.anchor != s.head) {
+                    api.run(EditorCommand::SingleSelection);
+                }
+            }
             if hint.shown.with_untracked(Option::is_some) {
                 hint.dismiss();
             }

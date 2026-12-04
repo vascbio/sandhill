@@ -1243,6 +1243,20 @@ mod tests {
     }
 
     #[test]
+    fn escape_on_a_selected_blank_leaves_a_caret_at_its_end() {
+        let mut app = start_walker("", false);
+        accept_for(&mut app);
+        // `variable` is selected; Escape ends the walk, and a run after it
+        // can't take the bare name.
+        app.press_key("escape").unwrap();
+        app.wait_for("text:Blanks: 0").unwrap();
+        app.wait_for(r#"text:Selected: """#).unwrap();
+        app.type_text("id:walk-editor", "s").unwrap();
+        app.wait_for(r#"text:Buffer: "for (variables in vector) {\n  \n}""#)
+            .unwrap();
+    }
+
+    #[test]
     fn an_untouched_blank_never_runs() {
         let mut app = start_walker("", false);
         accept_for(&mut app);

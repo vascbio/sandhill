@@ -23,6 +23,10 @@ follows:
   about a hundred names. A template named exactly what was typed now
   goes to the top, its keyword next; anything typed shorter keeps Ark's
   order, the template still before its keyword.
+- The walk's Escape takes over the editor's own, which turns a
+  selection into a caret. On screen, Escape on `condition` left it
+  selected and ⌘↵ then ran just `condition`. The walk's Escape now does
+  that too: the selected blank becomes a caret at its end.
 
 On 2026-12-04 Juanjose asked for code completion that fills in templates
 and a function's required arguments as **blanks**. A blank is a word
