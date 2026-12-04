@@ -114,6 +114,18 @@ impl Points {
     pub fn drawn(&self) -> usize {
         self.shuffled.len()
     }
+
+    /// Whether `other` puts every cell exactly where this does, the cells
+    /// without a position included.
+    pub fn same_as(&self, other: &Points) -> bool {
+        let bits = |[x, y]: [f32; 2]| (x.to_bits(), y.to_bits());
+        self.xy.len() == other.xy.len()
+            && self
+                .xy
+                .iter()
+                .zip(&other.xy)
+                .all(|(&a, &b)| bits(a) == bits(b))
+    }
 }
 
 /// A colouring's values, one a cell.
@@ -519,24 +531,6 @@ impl MapView {
         )
     }
 
-    /// Whether any cell of `points` is in a view of `size` points: false
-    /// once the cells have moved away from where the view looks, or left
-    /// it on a gap between them.
-    pub fn shows(self, points: &Points, size: (f64, f64)) -> bool {
-        let (left, top) = self.to_map((0.0, 0.0), size);
-        let (right, bottom) = self.to_map(size, size);
-        let [x0, y0, x1, y1] = points.bounds.map(f64::from);
-        // Cells moved right away: their box tells at once.
-        if x1 < left || x0 > right || y1 < bottom || y0 > top {
-            return false;
-        }
-        // The first cell inside will do; a cell without a position is
-        // never inside.
-        points.xy.iter().any(|&[x, y]| {
-            (left..=right).contains(&f64::from(x)) && (bottom..=top).contains(&f64::from(y))
-        })
-    }
-
     /// Zoomed by `factor` about `at` (points from the view's top left): the
     /// cell under it stays put. `fit` is the scale that shows every cell.
     pub fn zoom_about(self, factor: f64, at: (f64, f64), size: (f64, f64), fit: f64) -> Self {
@@ -842,36 +836,6 @@ mod tests {
             (half.scale - fit.scale * 4.0).abs() < 1e-6,
             "the zoom moves on a log scale"
         );
-    }
-
-    #[test]
-    fn a_view_knows_when_no_cell_is_in_it() {
-        let size = (300.0, 200.0);
-        // Two clusters far apart, and a cell without a position.
-        let at = |dx: f32| {
-            vec![
-                [-10.0 + dx, -10.0 + dx],
-                [-9.0 + dx, -9.0 + dx],
-                [9.0 + dx, 9.0 + dx],
-                [10.0 + dx, 10.0 + dx],
-                [f32::NAN, f32::NAN],
-            ]
-        };
-        let points = Points::new(at(0.0));
-        let fit = MapView::fit(points.bounds, size);
-        assert!(fit.shows(&points, size));
-        let on_cluster = fit.zoom_about(8.0, fit.to_screen((9.5, 9.5), size), size, fit.scale);
-        assert!(on_cluster.shows(&points, size));
-        assert!(
-            !on_cluster.shows(&Points::new(at(50.0)), size),
-            "every cell moved away"
-        );
-        let on_gap = fit.zoom_about(8.0, (150.0, 100.0), size, fit.scale);
-        assert!(
-            !on_gap.shows(&points, size),
-            "the cells' box takes in the view, but no cell is in it"
-        );
-        assert!(!fit.shows(&Points::new(vec![[f32::NAN, f32::NAN]]), size));
     }
 
     #[test]

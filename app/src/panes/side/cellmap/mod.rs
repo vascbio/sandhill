@@ -539,21 +539,11 @@ impl Map {
             if !self.current(request) {
                 return Err(Failure::Cancelled);
             }
-            let same_place = s.shown.borrow().as_ref().is_some_and(|old| {
-                old.embedding == wanted.embedding && old.components == wanted.components
-            }) && s.points.with_untracked(|p| p.as_ref().map(|p| p.len()))
-                == Some(points.len());
-            // A view kept with no cell left in it (the cells moved away,
-            // or a new layout left it on a gap between them) would show an
-            // empty map: it fits them again instead.
-            let canvas = s.canvas.get_untracked();
-            let lost = canvas.0 >= 1.0
-                && canvas.1 >= 1.0
-                && s.view
-                    .get_untracked()
-                    .is_some_and(|v| !v.shows(&points, canvas));
+            let refit = s
+                .points
+                .with_untracked(|shown| fits_again(shown.as_deref(), &points));
             batch(|| {
-                if (!same_place && s.points.with_untracked(Option::is_some)) || lost {
+                if refit {
                     s.view.set(None);
                     s.motion.set(None);
                 }
@@ -876,6 +866,14 @@ fn positions_changed(shown: Option<&Shown>, wanted: &Shown, all: bool) -> bool {
     all || shown != Some(wanted)
 }
 
+/// Whether a map shown with `shown` fits every cell again on getting
+/// `read`: whenever the positions changed in any way, whatever the zoom
+/// was; the same positions read again keep the view, and a map's first
+/// positions keep the view it was opened with (Juanjose, Q630).
+fn fits_again(shown: Option<&Points>, read: &Points) -> bool {
+    shown.is_some_and(|shown| !shown.same_as(read))
+}
+
 /// Whether the colouring's column is read again after a run: when what
 /// `cellmap_describe` says of it changed, and always for an object of up
 /// to [`ALWAYS_READ`] cells, as a run may change values without that.
@@ -1108,6 +1106,51 @@ mod tests {
             );
             assert!(colouring_changed(None, Some(column), d.cells));
         }
+    }
+
+    #[test]
+    fn a_map_fits_again_whenever_its_positions_change() {
+        use CellMapColumnKind::{Category, Number};
+        // Made-up human cells: two in place, one without a position.
+        let umap = |dx: f32| Points::new(vec![[-4.0 + dx, 3.0], [6.0 + dx, -2.0], [f32::NAN; 2]]);
+        let shown = umap(0.0);
+        // A UMAP run again, under the same name and for as many cells,
+        // even one that moved them a little: the whole new layout, whatever
+        // the zoom was (Juanjose, Q630).
+        assert!(fits_again(Some(&shown), &umap(0.5)));
+        assert!(fits_again(Some(&shown), &umap(50.0)));
+        // Fewer cells after a filter, or another embedding read.
+        assert!(fits_again(Some(&shown), &Points::new(vec![[-4.0, 3.0]])));
+        // Read Again, or a run that left every position as it was.
+        assert!(!fits_again(Some(&shown), &umap(0.0)));
+        // A map's first positions keep the view it was opened with.
+        assert!(!fits_again(None, &umap(0.5)));
+
+        // A new column, or a category's values renamed: the embedding's
+        // fingerprint is the same, so its positions are not read again and
+        // the view is not touched.
+        let before = described(
+            sandhill_proto::CellMapObject::AnnData,
+            2_638,
+            &[("X_umap", 2, "a2")],
+            &[("leiden", Category, 8)],
+        );
+        let after = described(
+            sandhill_proto::CellMapObject::AnnData,
+            2_638,
+            &[("X_umap", 2, "a2")],
+            &[("leiden", Category, 9), ("n_genes", Number, 2_638)],
+        );
+        let shown_of = |d: &CellMapDescription| Shown {
+            embedding: "X_umap".into(),
+            components: [1, 2],
+            fingerprint: d.embeddings[0].fingerprint.clone(),
+        };
+        assert!(!positions_changed(
+            Some(&shown_of(&before)),
+            &shown_of(&after),
+            false
+        ));
     }
 
     #[test]

@@ -413,10 +413,13 @@ how it gets its data.
   One tab per object: the button goes back to an open one.
 - **Live.** After each run in the session the map checks whether the
   object changed and reads it again if so, as a table tab does.
-  [2026-12-04, step 1: a map read again keeps its zoom while some cell is
-  still in the view; once none is (the cells moved away, or a new layout
-  left the view on a gap between them), it fits them again. Keeping it
-  always left a zoomed map empty after a real R run moved the UMAP by 50.]
+  [2026-12-04, step 1: keeping the zoom when positions were read again
+  left a zoomed map empty after a real R run moved the UMAP by 50.
+  Juanjose's answer, Q630 "Always fit": whenever the positions of an open
+  map change in any way, it fits the whole new layout, whatever the zoom
+  was; recolouring, renaming values, or a run that leaves every position
+  exactly as it was keeps the view
+  (`docs/decisions/editor-and-kernels.md`, Cell map).]
 - **Remembered.** The project keeps each map's embedding, colouring and
   zoom, as it keeps a table's view.
 
