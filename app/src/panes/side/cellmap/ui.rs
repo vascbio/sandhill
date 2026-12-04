@@ -399,7 +399,7 @@ fn column_row(wb: &Workbench, map: &Map, name: String, kind: CellMapColumnKind) 
 fn legend(map: &Map) -> View {
     let p = look::palette();
     let s = &map.0;
-    let (values, description, colour) = (s.values, s.description, s.colour);
+    let (values, coloured, colour, loading) = (s.values, s.coloured, s.colour, s.loading);
     let (hidden, pointed) = (s.hidden, s.pointed);
     let saver = map.clone();
     view()
@@ -408,15 +408,19 @@ fn legend(map: &Map) -> View {
         .pb(px(look::GAP_4))
         .test_id("cell-map-legend")
         .child(dynamic(move || {
+            // A column just picked: its values are on their way, and the
+            // map keeps the colours it has until they come.
+            let read = coloured.with(|c| c.as_ref().map(|c| c.name.clone()));
+            if read != colour.get() {
+                let said = if loading.get() {
+                    "Reading…"
+                } else {
+                    "Not read yet"
+                };
+                return Some(view().child(note(said, p.muted)));
+            }
             let values = values.get()?;
-            let given = colour.with(|c| {
-                description.with(|d| {
-                    d.as_ref()
-                        .zip(c.as_ref())
-                        .and_then(|(d, c)| d.columns.iter().find(|col| &col.name == c))
-                        .and_then(|col| col.colors.clone())
-                })
-            });
+            let given = coloured.with(|c| c.as_ref().and_then(|c| c.colors.clone()));
             match &*values {
                 cells::Values::Number(n) => Some(colour_bar(n)),
                 cells::Values::Category(c) => {
@@ -806,25 +810,12 @@ fn bind_keys(map: &Map) {
 /// appearance, the hidden values or the pointed one change.
 fn follow_palette(map: &Map) {
     let s = &map.0;
-    let (values, description, colour, hidden, pointed, drawn) = (
-        s.values,
-        s.description,
-        s.colour,
-        s.hidden,
-        s.pointed,
-        s.drawn,
-    );
+    let (values, coloured, hidden, pointed, drawn) =
+        (s.values, s.coloured, s.hidden, s.pointed, s.drawn);
     let scene = s.scene.clone();
     effect(move || {
         let values = values.get();
-        let given = colour.with(|c| {
-            description.with(|d| {
-                d.as_ref()
-                    .zip(c.as_ref())
-                    .and_then(|(d, c)| d.columns.iter().find(|col| &col.name == c))
-                    .and_then(|col| col.colors.clone())
-            })
-        });
+        let given = coloured.with(|c| c.as_ref().and_then(|c| c.colors.clone()));
         let colours = palette(
             values.as_deref(),
             given.as_deref(),
@@ -851,7 +842,7 @@ fn spoken_label(map: &Map) -> String {
         crate::images::mix::grouped(cells),
         if cells == 1 { "cell" } else { "cells" }
     );
-    if let Some(c) = s.colour.get() {
+    if let Some(c) = s.coloured.with(|c| c.as_ref().map(|c| c.name.clone())) {
         said.push_str(&format!(", coloured by {c}"));
     }
     said
@@ -878,14 +869,9 @@ fn pointed_cell(map: &Map, cell: u32, at: (f64, f64)) -> View {
     let swatch = s.values.with_untracked(|v| {
         let v = v.as_ref()?;
         let key = v.key(cell as usize) as usize;
-        let given = s.colour.with_untracked(|c| {
-            s.description.with_untracked(|d| {
-                d.as_ref()
-                    .zip(c.as_ref())
-                    .and_then(|(d, c)| d.columns.iter().find(|col| &col.name == c))
-                    .and_then(|col| col.colors.clone())
-            })
-        });
+        let given = s
+            .coloured
+            .with_untracked(|c| c.as_ref().and_then(|c| c.colors.clone()));
         let empty = Default::default();
         let light = palette(Some(v), given.as_deref(), &empty, None, false);
         let dark = palette(Some(v), given.as_deref(), &empty, None, true);

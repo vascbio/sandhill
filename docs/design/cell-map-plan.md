@@ -805,7 +805,11 @@ web page, positions kept on the Mac, figures left to the sessions.
 - Where the file of picked names goes in the project.
 - The number scale's exact colours.
 - That Sandhill's scroll patches and the map's zoom don't meet.
-  [2026-12-04: half checked, below.]
+  [2026-12-04: half checked, below. Step 1, the same day: three real
+  wheel notches posted from outside the app over the map in its tab all
+  reached it and zoomed it about the pointer, and nothing around it
+  scrolled. Trackpad scrolls and pinches still unchecked: the tool that
+  posts events sends wheel lines only.]
 
 ### Step 0, measured on 2026-12-04
 

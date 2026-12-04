@@ -13,6 +13,7 @@
 //!   embedding and components;
 //! - `hide LABEL`, `point LABEL|none`: a legend value pressed, pointed at;
 //! - `hover X Y`: the pointer at X Y in the map: logs its tooltip;
+//!   `hover-cell N`: the pointer on cell N (from 0);
 //! - `panel`: the panel shown or hidden; `pop-out`: Open in a New Window;
 //! - `sweep SECONDS`: zooms in and out over the middle for SECONDS, as a
 //!   pinch does, and logs the frames a second the graphics card drew.
@@ -115,8 +116,20 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             s.pointed.set(at.map(|i| i as u32));
             Ok(String::new())
         }
-        "hover" => {
-            map.point_at((number(0)?, number(1)?));
+        "hover" | "hover-cell" => {
+            let at = if command == "hover" {
+                (number(0)?, number(1)?)
+            } else {
+                // Where cell N shows now.
+                let cell = number(0)? as usize;
+                let (_, view) = map.fitted(false).ok_or("The map isn't shown.")?;
+                let [x, y] = s
+                    .points
+                    .with_untracked(|p| p.as_ref().and_then(|p| p.xy.get(cell).copied()))
+                    .ok_or("No such cell.")?;
+                view.to_screen((f64::from(x), f64::from(y)), s.canvas.get_untracked())
+            };
+            map.point_at(at);
             Ok(match s.hover.get_untracked() {
                 Some((cell, _)) => {
                     let (name, value) = map.said(cell);

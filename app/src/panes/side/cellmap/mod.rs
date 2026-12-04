@@ -128,8 +128,10 @@ pub(crate) struct State {
     request: Cell<u64>,
     arranged: Cell<u64>,
     shown: RefCell<Option<Shown>>,
-    /// The column the values are of, as it was described.
-    coloured: RefCell<Option<CellMapColumn>>,
+    /// The column the values are of, as it was described: the legend,
+    /// the palette and the tooltip follow it, not `colour`, which changes
+    /// at once when another column is picked.
+    coloured: Signal<Option<CellMapColumn>>,
     kept: RefCell<Vec<(String, Arc<Values>)>>,
     scene: Arc<Scene>,
     /// Changes with the scene: asks the view for a frame.
@@ -263,7 +265,7 @@ impl Maps {
                 request: Cell::new(0),
                 arranged: Cell::new(0),
                 shown: RefCell::new(None),
-                coloured: RefCell::new(None),
+                coloured: signal(None),
                 kept: RefCell::new(Vec::new()),
                 scene: Scene::new(),
                 drawn: signal(0),
@@ -559,11 +561,9 @@ impl Map {
         // The colouring.
         let recolour = moved
             || colour_changed
-            || colouring_changed(
-                s.coloured.borrow().as_ref(),
-                column.as_ref(),
-                description.cells,
-            );
+            || s.coloured.with_untracked(|read| {
+                colouring_changed(read.as_ref(), column.as_ref(), description.cells)
+            });
         if recolour {
             match (&colour, &column) {
                 (Some(name), Some(column)) => {
@@ -572,13 +572,15 @@ impl Map {
                         return Err(Failure::Cancelled);
                     }
                     self.keep(name, values.clone());
-                    s.values.set(Some(values));
-                    *s.coloured.borrow_mut() = Some(column.clone());
+                    batch(|| {
+                        s.values.set(Some(values));
+                        s.coloured.set(Some(column.clone()));
+                    });
                 }
-                _ => {
+                _ => batch(|| {
                     s.values.set(None);
-                    *s.coloured.borrow_mut() = None;
-                }
+                    s.coloured.set(None);
+                }),
             }
         }
         if moved || recolour {
@@ -672,8 +674,10 @@ impl Map {
         });
         match kept {
             Some(values) => {
-                s.values.set(Some(values));
-                *s.coloured.borrow_mut() = column;
+                batch(|| {
+                    s.values.set(Some(values));
+                    s.coloured.set(column);
+                });
                 let map = self.clone();
                 wb.task(async move { map.arrange().await });
                 self.save_soon();
