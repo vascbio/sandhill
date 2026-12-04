@@ -23,6 +23,7 @@ pub fn bind_main_keys(shell: &crate::shell::Shell) {
     });
     let current = shell.current;
     let front_shell = shell.clone();
+    let front_window = window.clone();
     effect(move || {
         let _ = current.get();
         let _ = front_shell.tick.get();
@@ -34,8 +35,15 @@ pub fn bind_main_keys(shell: &crate::shell::Shell) {
             let _ = wb.side.data.edit_menu();
             let _ = wb.code_editors.edit_menu();
         }
+        // Only while the window has the focus: the Mac has one menu bar, and
+        // the window in front keeps its own up (Settings', where turning an
+        // agent off changes the chat box's Cut). Back in front, the window
+        // puts its menus up as they are then (`on_focus_change` above).
+        // Before the Mac reports the window, it puts them up.
         untracked(|| {
-            if let Some(wb) = front {
+            if let Some(wb) = front
+                && front_window.state().is_none_or(|state| state.focused)
+            {
                 set_menus(&wb);
             }
         })

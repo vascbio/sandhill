@@ -110,6 +110,34 @@ pub fn wait_items(app: &mut Headless, bar: &MenuBar, what: &str, items: [Item; 3
 pub fn choose(app: &mut Headless, bar: &MenuBar, label: &str) {
     let (who, id) = edit_item(bar, label);
     assert_eq!(who, Item::Sandhill(true), "Edit ▸ {label}");
+    select(app, id);
+}
+
+/// `menu` ▸ `label` in the menu bar shown now: the id of Sandhill's item,
+/// `None` when the bar has no such item.
+pub fn menu_item(bar: &MenuBar, menu: &str, label: &str) -> Option<u32> {
+    let bar = bar.lock().unwrap();
+    bar.as_deref()?.iter().find_map(|item| match item {
+        MenuItem::Submenu {
+            label: name, items, ..
+        } if name == menu => items.iter().find_map(|item| match item {
+            MenuItem::Action(action) if action.label == label => Some(action.id),
+            _ => None,
+        }),
+        _ => None,
+    })
+}
+
+/// Chooses `menu` ▸ `label`, one of Sandhill's own items, from the menu
+/// bar shown now.
+pub fn choose_from(app: &mut Headless, bar: &MenuBar, menu: &str, label: &str) {
+    let id = menu_item(bar, menu, label)
+        .unwrap_or_else(|| panic!("the menu bar has no {menu} ▸ {label}"));
+    select(app, id);
+}
+
+/// The app hears its menu item `id` chosen, as a click on it does.
+fn select(app: &mut Headless, id: u32) {
     app.engine().control().dispatch_event(
         ROOT_ID,
         EventKind::Menu,

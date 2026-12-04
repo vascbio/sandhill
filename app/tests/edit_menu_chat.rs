@@ -3,7 +3,9 @@
 //! Cut and Copy are macOS's (greyed out, or copying the conversation's
 //! selected text) with nothing selected in the box, and Paste is always
 //! macOS's: the box hears its paste. A script's code selected before the
-//! chat box takes the keyboard is not what the box's Copy copies.
+//! chat box takes the keyboard is not what the box's Copy copies. With
+//! Settings in front, its menus stay up while the box's items change
+//! (agents turned off there); the main window's come back with it.
 //!
 //! The chat box's editor takes the keyboard through a hidden native input
 //! that holds no text, so macOS's own items acted on that empty input
@@ -34,7 +36,8 @@ mod common;
 mod support;
 
 use support::menu_bar::{
-    NONE_SELECTED, SELECTED, choose, choose_and_copy, wait_items, watch_menu_bar,
+    ALL_MACOS, MenuBar, NONE_SELECTED, SELECTED, choose, choose_and_copy, choose_from, menu_item,
+    wait_items, watch_menu_bar,
 };
 
 fn sandhilld() -> Option<PathBuf> {
@@ -48,6 +51,8 @@ fn sandhilld() -> Option<PathBuf> {
 
 const SCRIPT: &str = "genes <- c(\"CD3E\", \"MS4A1\", \"CD14\")\nlength(genes)\n";
 const MESSAGE: &str = "Which of CD3E, MS4A1 and CD14 mark human T cells?";
+/// Under the chat box while its agent is turned off.
+const AGENT_OFF: &str = "text:This agent is off. Older conversations can still be read.";
 
 #[test]
 fn edit_menu_in_the_chat_box() {
@@ -172,6 +177,78 @@ fn edit_menu_in_the_chat_box() {
     );
     choose(&mut app, &bar, "Select All");
     wait_items(&mut app, &bar, "the message selected again", SELECTED);
+    choose_and_copy(&mut app, &bar, "Copy", MESSAGE);
+
+    // Settings in front, the message still selected: the menu bar is
+    // Settings'. Closed, the main window in front puts its menus back, the
+    // message still selected.
+    let settings_bar = |bar: &MenuBar| {
+        menu_item(bar, "File", "Connect to Server…").is_some()
+            && menu_item(bar, "File", "New File…").is_none()
+    };
+    let open_settings = |app: &mut Headless| {
+        choose_from(app, &bar, "Sandhill", "Settings…");
+        app.wait_for_within("text:Code font", wait).unwrap();
+        let seen = bar.clone();
+        app.wait_until("Settings' menus", wait, move |_| settings_bar(&seen))
+            .unwrap();
+    };
+    let close_settings = |app: &mut Headless| {
+        app.press_window_close("welcome").unwrap();
+        let main = app.window_state("main").unwrap().expect("the main window");
+        assert!(main.visible && main.focused, "{main:?}");
+        let seen = bar.clone();
+        app.wait_until("the main window's menus", wait, move |_| {
+            menu_item(&seen, "File", "New File…").is_some()
+        })
+        .unwrap();
+    };
+    open_settings(&mut app);
+    close_settings(&mut app);
+    wait_items(&mut app, &bar, "the main window in front again", SELECTED);
+
+    // Turning both agents off in Settings greys the box's Cut (with only
+    // Codex off, the box goes to Claude Code), and on again brings it
+    // back. The main window's menus follow only once it is in front
+    // again: Settings' stay up (the Mac has one menu bar).
+    open_settings(&mut app);
+    app.press("id:page-accounts").unwrap();
+    let claude = "id:welcome-agent-claude >> role:switch[Claude Code]";
+    let codex = "id:welcome-agent-codex >> role:switch[Codex]";
+    // Each switch is pressed once the page shows it again: it reads the
+    // agents again after each change.
+    let flip = |app: &mut Headless, switch: &str| {
+        app.wait_for_within(switch, wait).unwrap();
+        app.press(switch).unwrap();
+    };
+    flip(&mut app, claude);
+    flip(&mut app, codex);
+    app.wait_for_within(AGENT_OFF, wait).unwrap();
+    assert!(
+        settings_bar(&bar),
+        "the agents turned off with Settings in front: the main window's menus took the bar"
+    );
+    flip(&mut app, codex);
+    app.wait_for_gone(AGENT_OFF, wait).unwrap();
+    flip(&mut app, claude);
+    app.wait_for_within(claude, wait).unwrap();
+    assert!(
+        settings_bar(&bar),
+        "the agents turned on again with Settings in front: the main window's menus took the bar"
+    );
+
+    // Back in front: the box gave up the keyboard while it couldn't be
+    // edited, so the items are macOS's, as the keys are. A press in it
+    // gives it back, the message still selected.
+    close_settings(&mut app);
+    wait_items(
+        &mut app,
+        &bar,
+        "the main window after the agents were off",
+        ALL_MACOS,
+    );
+    app.press("id:agent-box-text").unwrap();
+    wait_items(&mut app, &bar, "the chat box pressed again", SELECTED);
     choose_and_copy(&mut app, &bar, "Copy", MESSAGE);
 
     drop(app);
