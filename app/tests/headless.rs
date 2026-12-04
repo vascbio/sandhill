@@ -532,6 +532,9 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     // next.
     app.wait_for_within("id:console-runs >> id:console-prompt-mark", long)
         .unwrap();
+    // Once the run has finished (its output may come first).
+    app.wait_for_within("id:console-input-box >> id:console-prompt-mark", long)
+        .unwrap();
     let mark = app
         .screen()
         .span_style("id:console-input-box >> id:console-prompt-mark >> text:/^>/")

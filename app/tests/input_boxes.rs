@@ -335,7 +335,8 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     // without a kernel: no box, nothing painted around it, its line 7
     // points under the tab bar's and 7 over the pane's foot; `>` at the
     // pane's 12 points, in the code font at its size (18 here), bold and
-    // green (his note: “Use green bold ">"”; Dark's green); the code right
+    // green (his note: “Use green bold ">"”; Light's, as the headless
+    // driver draws, as the menus above); the code right
     // after `> `, and a text field's caret, one em tall in the middle of
     // the line.
     app.press("id:console-fold").unwrap();
@@ -383,7 +384,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     let channel = |c: u32, shift: u32| ((c >> shift) & 0xff) as i32;
     for shift in [16, 8, 0] {
         assert!(
-            (channel(green, shift) - channel(0x4ADE80, shift)).abs() <= 2,
+            (channel(green, shift) - channel(0x15803D, shift)).abs() <= 2,
             "{:08x}",
             style.color.0
         );
