@@ -68,6 +68,9 @@ file is the release's, unchanged, except the files below.
     methods. The app decides at the press. The list then binds no Tab
     while a walk is on (the walk's keys would win anyway). Without the
     context the editor binds the walk's keys as before.
+  - The blank Tab is on grows with what is typed at either of its edges
+    (0.8.1 kept text typed at a blank's end out of it, so a third letter
+    typed there ended the walk); the other blanks keep it out.
   - The walk survives a suggestion accepted inside the blank Tab is on:
     its edit moves the blanks (an accepted item's edit no longer skips
     them), and a suggestion with blanks of its own is walked first, then

@@ -331,6 +331,15 @@ fn bind_run_key(wb: &Workbench) {
         };
         on_key_with("shift+enter", options, move |_| {
             if let Some(cell) = wb.focused_cell.get_untracked() {
+                // A template's blank nobody typed into is selected, and
+                // nothing runs (2026-12-04).
+                if wb
+                    .find
+                    .focused_editor()
+                    .is_some_and(|api| crate::editor::language::blanks::select_untouched(&api))
+                {
+                    return;
+                }
                 wb.run_cell(cell);
             }
         });

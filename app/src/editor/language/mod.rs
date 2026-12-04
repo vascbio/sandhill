@@ -2,6 +2,7 @@
 //! documentation, hover, from the daemon's language servers (Ark for R, the
 //! Python server) and the kernels, as `app/src/editor/language/` gets them.
 
+pub mod blanks;
 pub mod completion;
 pub mod diagnostics;
 pub mod doc;

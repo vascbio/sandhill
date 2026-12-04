@@ -801,6 +801,17 @@ impl Console {
         let Some(api) = self.editor.api::<EditorApi>() else {
             return;
         };
+        // A template's blanks (2026-12-04): the open list takes Return;
+        // a blank nobody typed into is selected and nothing runs.
+        if api.snippet_walk().is_some() {
+            if api.completion_open() {
+                api.accept_completion();
+                return;
+            }
+            if crate::editor::language::blanks::select_untouched(&api) {
+                return;
+            }
+        }
         let code = api.value();
         // Not asked while code runs: a busy kernel can't answer (the daemon
         // says "unknown"), so Enter queues the draft at once.
@@ -1864,9 +1875,12 @@ fn prompt(wb: &Workbench) -> View {
                             let language = live.with(|s| {
                                 s.iter().find(|s| s.id == id).map(|s| s.language.clone())
                             });
-                            language.map_or_else(Vec::new, |l| {
+                            let mut all = language.map_or_else(Vec::new, |l| {
                                 crate::editor::colour_now(&l, &draft.draft())
-                            })
+                            });
+                            // A template's blanks still waiting.
+                            all.extend(crate::editor::language::blanks::marks(api));
+                            all
                         }
                     })
                     .placeholder(move || {

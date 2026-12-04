@@ -32,8 +32,22 @@ pub fn statement_at(text: &str, language: &str, line: usize) -> (Option<String>,
 }
 
 /// ⌘↵ in the script's editor `api`, written in `language` (`r`, `python`).
+/// While a template's blanks are walked (2026-12-04), a blank nobody typed
+/// into is selected and nothing runs; otherwise the whole statement runs,
+/// never just the selected blank, and the walk ends.
 pub fn run_statement(wb: &Workbench, api: &EditorApi, language: &str) {
-    let selected = api.selected_text();
+    if crate::editor::language::blanks::select_untouched(api) {
+        return;
+    }
+    let walking = api.snippet_walk().is_some();
+    if walking {
+        api.end_snippet();
+    }
+    let selected = if walking {
+        String::new()
+    } else {
+        api.selected_text()
+    };
     if !selected.is_empty() {
         if !selected.trim().is_empty() {
             wb.run_script_code(selected);

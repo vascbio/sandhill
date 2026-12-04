@@ -1,5 +1,6 @@
 //! Completion items from the language servers and kernels, made ready for
-//! the editor's list: mapped into a cell, ranked, snippets made plain. The
+//! the editor's list: mapped into a cell, ranked, R's templates kept as
+//! snippets whose blanks Tab walks, other snippets made plain. The
 //! pure parts of `app/src/editor/language/providers/completion_items.rs`,
 //! unchanged but for the columns (UTF-16 here, as nsh counts them).
 
@@ -420,7 +421,31 @@ pub fn rank(
             .then_with(|| a.label.len().cmp(&b.label.len()))
             .then_with(|| a.label.cmp(&b.label))
     });
-    ranked.into_iter().map(|(_, item)| item).collect()
+    let mut ranked: Vec<CompletionItem> = ranked.into_iter().map(|(_, item)| item).collect();
+    templates_first(&mut ranked);
+    ranked
+}
+
+/// Moves each template (Ark's `for`, `if`...) just before the keyword of
+/// the same name, which Ark sorts ahead of it: `for` and Return give the
+/// loop (2026-12-04, `docs/design/completion-blanks-plan.md`).
+fn templates_first(items: &mut Vec<CompletionItem>) {
+    let mut at = 0;
+    while at < items.len() {
+        let keyword = (items[at].kind == Some(CompletionItemKind::SNIPPET))
+            .then(|| {
+                items[..at].iter().position(|other| {
+                    other.kind == Some(CompletionItemKind::KEYWORD)
+                        && other.label == items[at].label
+                })
+            })
+            .flatten();
+        if let Some(keyword) = keyword {
+            let template = items.remove(at);
+            items.insert(keyword, template);
+        }
+        at += 1;
+    }
 }
 
 /// Moves the names the user has, in the Variables pane or assigned in the
@@ -556,7 +581,7 @@ pub fn trigger(line: &str, inserted: &str) -> bool {
     };
     let typed = format!("{line}{inserted}");
     if in_comment(&typed) {
-        return false;
+        return roxygen_tag(&typed);
     }
     let numeric = |text: &str| {
         text.chars()
@@ -572,6 +597,20 @@ pub fn trigger(line: &str, inserted: &str) -> bool {
         ch if ch.is_alphanumeric() || ch == '_' => !numeric(&typed),
         _ => false,
     }
+}
+
+/// Whether `typed` (a line up to the caret) ends in a roxygen tag being
+/// typed: `@` in a `#'` line, after a space or the `#'`, and the letters
+/// after it. Ark offers the installed roxygen2's tags there; other
+/// comments stay quiet.
+fn roxygen_tag(typed: &str) -> bool {
+    let Some(rest) = typed.trim_start().strip_prefix("#'") else {
+        return false;
+    };
+    let before_word = rest.trim_end_matches(|ch: char| ch.is_alphanumeric() || ch == '_');
+    before_word
+        .strip_suffix('@')
+        .is_some_and(|before| before.chars().next_back().is_none_or(char::is_whitespace))
 }
 
 fn in_comment(line: &str) -> bool {
@@ -620,17 +659,59 @@ pub fn pauses(line: &str, inserted: &str) -> bool {
 /// `$0`, else at the lowest-numbered tab stop. Placeholders keep their
 /// default, choices their first option, variables their default (if any).
 fn snippet_text(snippet: &str) -> (String, Option<usize>) {
-    let chars: Vec<char> = snippet.chars().collect();
-    let mut text = String::new();
-    let mut stops = Vec::new();
-    let mut at = 0;
-    snippet_part(&chars, &mut at, &mut text, &mut stops, false);
+    let (text, stops) = snippet_stops(snippet);
     let cursor = stops
         .iter()
         .find(|(stop, _)| *stop == 0)
         .or_else(|| stops.iter().filter(|(stop, _)| *stop > 0).min())
         .map(|(_, byte)| *byte);
     (text, cursor)
+}
+
+/// A snippet's text without its syntax, and its tab stops: each one's
+/// number and byte in the text.
+fn snippet_stops(snippet: &str) -> (String, Vec<(u32, usize)>) {
+    let chars: Vec<char> = snippet.chars().collect();
+    let mut text = String::new();
+    let mut stops = Vec::new();
+    let mut at = 0;
+    snippet_part(&chars, &mut at, &mut text, &mut stops, false);
+    (text, stops)
+}
+
+/// Whether a snippet has blanks to Tab through: a stop other than `$0`.
+/// Ark's `library($0)`, `else` and `repeat` have none.
+fn has_blanks(snippet: &str) -> bool {
+    snippet_stops(snippet).1.iter().any(|(stop, _)| *stop > 0)
+}
+
+/// A snippet written at a line indented `indent`: each line after the
+/// first starts with that indent, and each tab starting a line becomes one
+/// indent step `step` (Ark writes its templates' bodies with `\t`).
+pub fn indent_snippet(snippet: &str, indent: &str, step: &str) -> String {
+    let mut out = String::with_capacity(snippet.len());
+    for (n, line) in snippet.split('\n').enumerate() {
+        if n == 0 {
+            out.push_str(line);
+            continue;
+        }
+        let body = line.trim_start_matches('\t');
+        out.push('\n');
+        out.push_str(indent);
+        out.push_str(&step.repeat(line.len() - body.len()));
+        out.push_str(body);
+    }
+    out
+}
+
+/// A template's documentation: the code it writes, its blanks as their
+/// names, in place of Ark's (the snippet's own syntax).
+fn template_docs(snippet: &str, step: &str) -> Documentation {
+    let (code, _) = snippet_text(&indent_snippet(snippet, "", step));
+    Documentation::MarkupContent(MarkupContent {
+        kind: MarkupKind::Markdown,
+        value: format!("```r\n{code}\n```"),
+    })
 }
 
 /// Text up to the end of `chars` (or a placeholder's `}` when `nested`).
@@ -759,10 +840,18 @@ fn snippet_element(
     }
 }
 
-/// Makes an item insert plain text and says where the cursor belongs: a
-/// snippet loses its syntax; a Python function, method or constructor gets
-/// `()` (not in `import`, `def`, `class` or decorator lines); neither adds
-/// `()` before an existing `(`.
+/// Makes an item ready to insert and says where the cursor belongs:
+///
+/// - an R template (Ark's `for`, `if`, `while`, `fun`, a roxygen tag with a
+///   template) stays a snippet of kind snippet, for the editor to walk its
+///   blanks with Tab, the first selected; it has no cursor of its own;
+/// - other snippets become plain text (`else`, `repeat`, Ark's
+///   `library($0)`, Python's), the cursor where their `$0` was;
+/// - a snippet's new lines take the line's indent, and the tab starting
+///   one an indent step (R 2 spaces, Python 4);
+/// - a Python function, method or constructor gets `()` (not in `import`,
+///   `def`, `class` or decorator lines); none adds `()` before an existing
+///   `(`.
 pub fn finish(item: &mut CompletionItem, text: &str, python: bool) -> Option<Accept> {
     let range = match item.text_edit.as_ref()? {
         CompletionTextEdit::Edit(edit) => edit.range,
@@ -770,14 +859,29 @@ pub fn finish(item: &mut CompletionItem, text: &str, python: bool) -> Option<Acc
     };
     let start = component_byte(text, range.start);
     let end = component_byte(text, range.end).max(start);
+    let next = text[end..].chars().next();
+    let line = &text[text[..start].rfind('\n').map_or(0, |at| at + 1)..start];
     let (mut plain, mut cursor) = if item.insert_text_format == Some(InsertTextFormat::SNIPPET) {
+        let indent: String = line
+            .chars()
+            .take_while(|ch| matches!(ch, ' ' | '\t'))
+            .collect();
+        let step = if python { "    " } else { "  " };
+        let snippet = indent_snippet(inserted_text(item), &indent, step);
+        if item.kind == Some(CompletionItemKind::SNIPPET) {
+            item.documentation = Some(template_docs(inserted_text(item), step));
+        }
+        if !python && has_blanks(&snippet) {
+            // Roxygen's tags come without a kind.
+            item.kind = Some(CompletionItemKind::SNIPPET);
+            set_new_text(item, &snippet);
+            return None;
+        }
         item.insert_text_format = Some(InsertTextFormat::PLAIN_TEXT);
-        snippet_text(inserted_text(item))
+        snippet_text(&snippet)
     } else {
         (inserted_text(item).to_string(), None)
     };
-    let next = text[end..].chars().next();
-    let line = &text[text[..start].rfind('\n').map_or(0, |at| at + 1)..start];
     if python
         && cursor.is_none()
         && matches!(
@@ -801,10 +905,7 @@ pub fn finish(item: &mut CompletionItem, text: &str, python: bool) -> Option<Acc
         plain.truncate(plain.len() - 2);
         cursor = None;
     }
-    match item.text_edit.as_mut()? {
-        CompletionTextEdit::Edit(edit) => edit.new_text.clone_from(&plain),
-        CompletionTextEdit::InsertAndReplace(edit) => edit.new_text.clone_from(&plain),
-    }
+    set_new_text(item, &plain);
     let cursor = cursor.filter(|cursor| *cursor < plain.len())?;
     Some(Accept {
         start,
@@ -812,4 +913,159 @@ pub fn finish(item: &mut CompletionItem, text: &str, python: bool) -> Option<Acc
         text: plain,
         cursor,
     })
+}
+
+/// What accepting `item` writes.
+fn set_new_text(item: &mut CompletionItem, text: &str) {
+    match item.text_edit.as_mut() {
+        Some(CompletionTextEdit::Edit(edit)) => text.clone_into(&mut edit.new_text),
+        Some(CompletionTextEdit::InsertAndReplace(edit)) => text.clone_into(&mut edit.new_text),
+        None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ark's item for `label` with `snippet`, over the word ending at the
+    /// end of `text`'s only line.
+    fn ark(
+        label: &str,
+        kind: Option<CompletionItemKind>,
+        snippet: &str,
+        text: &str,
+    ) -> CompletionItem {
+        let end = text.encode_utf16().count() as u32;
+        let start = word_start(text, text.len(), true).min(text.len());
+        let start = text[..start].encode_utf16().count() as u32;
+        CompletionItem {
+            label: label.into(),
+            kind,
+            insert_text_format: Some(InsertTextFormat::SNIPPET),
+            text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                range: Range::new(Position::new(0, start), Position::new(0, end)),
+                new_text: snippet.into(),
+            })),
+            ..Default::default()
+        }
+    }
+
+    fn new_text(item: &CompletionItem) -> &str {
+        inserted_text(item)
+    }
+
+    #[test]
+    fn templates_keep_their_blanks_and_take_the_lines_indent() {
+        let mut item = ark(
+            "for",
+            Some(CompletionItemKind::SNIPPET),
+            "for (${1:variable} in ${2:vector}) {\n\t${0}\n}",
+            "  fo",
+        );
+        assert_eq!(finish(&mut item, "  fo", false), None);
+        assert_eq!(item.kind, Some(CompletionItemKind::SNIPPET));
+        assert_eq!(item.insert_text_format, Some(InsertTextFormat::SNIPPET));
+        assert_eq!(
+            new_text(&item),
+            "for (${1:variable} in ${2:vector}) {\n    ${0}\n  }"
+        );
+        // Its documentation is the code it writes, not Ark's syntax.
+        assert_eq!(
+            docs_markdown(&item).as_deref(),
+            Some("```r\nfor (variable in vector) {\n  \n}\n```")
+        );
+    }
+
+    #[test]
+    fn else_repeat_and_calls_stay_plain_with_the_caret_placed() {
+        let mut item = ark(
+            "else",
+            Some(CompletionItemKind::SNIPPET),
+            "else {\n\t${0}\n}",
+            "els",
+        );
+        let accept = finish(&mut item, "els", false).unwrap();
+        assert_eq!(accept.text, "else {\n  \n}");
+        assert_eq!(&accept.text[accept.cursor..], "\n}");
+        assert_eq!(item.insert_text_format, Some(InsertTextFormat::PLAIN_TEXT));
+        let mut item = ark(
+            "library",
+            Some(CompletionItemKind::FUNCTION),
+            "library($0)",
+            "libr",
+        );
+        let accept = finish(&mut item, "libr", false).unwrap();
+        assert_eq!((accept.text.as_str(), accept.cursor), ("library()", 8));
+        assert_eq!(item.kind, Some(CompletionItemKind::FUNCTION));
+    }
+
+    #[test]
+    fn roxygen_tags_with_a_template_become_snippets() {
+        let text = "#' @pa";
+        let mut item = ark("param", None, "param ${1:name} ${2:description}", text);
+        assert_eq!(finish(&mut item, text, false), None);
+        assert_eq!(item.kind, Some(CompletionItemKind::SNIPPET));
+        assert_eq!(new_text(&item), "param ${1:name} ${2:description}");
+        // A new line in a tag's template is continued with `#' `.
+        assert_eq!(
+            indent_snippet("section ${1:title}:\n#' ${0}", "", "  "),
+            "section ${1:title}:\n#' ${0}"
+        );
+    }
+
+    #[test]
+    fn python_snippets_stay_plain() {
+        let mut item = ark("f", Some(CompletionItemKind::SNIPPET), "f(${1:x})", "f");
+        let accept = finish(&mut item, "f", true).unwrap();
+        assert_eq!(accept.text, "f(x)");
+    }
+
+    #[test]
+    fn a_template_comes_before_its_keyword() {
+        let item = |label: &str, kind| CompletionItem {
+            label: label.into(),
+            kind: Some(kind),
+            ..Default::default()
+        };
+        let mut items = vec![
+            item("for", CompletionItemKind::KEYWORD),
+            item("format", CompletionItemKind::FUNCTION),
+            item("for", CompletionItemKind::SNIPPET),
+            item("fun", CompletionItemKind::SNIPPET),
+        ];
+        templates_first(&mut items);
+        let order: Vec<_> = items
+            .iter()
+            .map(|i| {
+                (
+                    i.label.as_str(),
+                    i.kind == Some(CompletionItemKind::SNIPPET),
+                )
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("for", true),
+                ("for", false),
+                ("format", false),
+                ("fun", true)
+            ]
+        );
+    }
+
+    #[test]
+    fn at_opens_the_tags_in_roxygen_lines_only() {
+        assert!(trigger("#' ", "@"));
+        assert!(trigger("  #' @pa", "r"));
+        assert!(trigger("#'", "@"));
+        assert!(!pauses("#' @", "p"));
+        // Other comments, and `@` inside a word, stay quiet.
+        assert!(!trigger("# ", "@"));
+        assert!(!trigger("#' an email@", "x"));
+        assert!(!trigger("#' text", "s"));
+        // Code is as before.
+        assert!(trigger("obj", "@"));
+    }
 }

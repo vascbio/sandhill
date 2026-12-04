@@ -9,8 +9,10 @@
 //! - a plain word's first two letters open the list after a 3-second pause,
 //!   the third letter and letters after `. $ @ :: ( , [` at once; never in a
 //!   comment or a number;
-//! - an accepted Python function gets `()` with the caret inside, snippets
-//!   become plain text, R's `...` is never offered and files only on Tab.
+//! - an accepted Python function gets `()` with the caret inside, R's
+//!   templates keep their blanks for Tab to walk (`blanks.rs`), other
+//!   snippets become plain text, R's `...` is never offered and files only
+//!   on Tab.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -584,7 +586,7 @@ pub fn complete(
             super::hover::hovered(&hover_wb, hover_source(), event)
         })
         .on_hover_end(move || end_lang.hover.ended());
-    lists(wb, editor, api, source)
+    lists(wb, editor, api, source, false)
 }
 
 /// Turns on completion in the Console's input, as today's app had it there
@@ -597,19 +599,22 @@ pub fn complete_console(
     api: ComponentRef<Editor>,
     source: impl Fn() -> Option<Source> + 'static,
 ) -> nsh_base::EditorElement {
-    lists(wb, editor, api, Rc::new(source))
+    lists(wb, editor, api, Rc::new(source), true)
 }
 
-/// The completion list and the signature hint, answered for `source`.
+/// The completion list and the signature hint, answered for `source`
+/// (`console`: the Console's input).
 fn lists(
     wb: &crate::workbench::Workbench,
     editor: nsh_base::EditorElement,
     api: ComponentRef<Editor>,
     source: Rc<dyn Fn() -> Option<Source>>,
+    console: bool,
 ) -> nsh_base::EditorElement {
     let lang = wb.language.clone();
     let (req_wb, req_lang, req_source) = (wb.clone(), lang.clone(), source.clone());
     let accept_lang = lang.clone();
+    let accept_wb = wb.clone();
     let (sig_wb, sig_source) = (wb.clone(), source.clone());
     let (blur_wb, blur_source) = (wb.clone(), source.clone());
     // This editor's hint goes with it (a tab or file switched, a pane
@@ -639,13 +644,24 @@ fn lists(
             request_completions(&req_wb, &req_lang, api, &*req_source, request.clone())
         })
         .on_completion_accept(move |event: &EditorCompletionAcceptEvent| {
+            // A template over several lines (`for`, `if`, `while`, `fun`)
+            // opens the minimized Console, whose one line can't show it.
+            let lines = event
+                .item
+                .insert_text
+                .as_deref()
+                .is_some_and(|text| text.contains('\n'));
+            if console && lines && untracked(|| accept_wb.layout.console_folded()) {
+                accept_wb.layout.reveal(crate::layout::Panel::Console);
+            }
             let Some(shown) = accept_lang.shown(&event.item) else {
                 return;
             };
             let Some(accept) = shown.accept else {
                 return;
             };
-            // The caret goes inside what was inserted (`mean(|)`).
+            // The caret goes inside what was inserted (`mean(|)`); a
+            // template's first blank is selected already (no `accept`).
             let back = accept.text[accept.cursor..].encode_utf16().count();
             if let Some(api) = api.api::<EditorApi>() {
                 for _ in 0..back {
@@ -976,5 +992,285 @@ mod tests {
         app.type_text("id:fixture-editor", "t").unwrap();
         app.press_key("enter").unwrap();
         app.wait_for(r#"text:Buffer: "\"😀\"; print()""#).unwrap();
+    }
+
+    // Completion blanks (2026-12-04, `docs/design/completion-blanks-plan.md`).
+
+    /// Ark's items for R: the `for` template and its keyword, a variable
+    /// and a function.
+    fn ark_items() -> Vec<Value> {
+        vec![
+            json!({"label": "for", "kind": CompletionItemKind::KEYWORD, "sortText": "1", "insertText": "for"}),
+            json!({"label": "for", "kind": CompletionItemKind::SNIPPET, "sortText": "2",
+                "insertText": "for (${1:variable} in ${2:vector}) {\n\t${0}\n}",
+                "insertTextFormat": InsertTextFormat::SNIPPET}),
+            json!({"label": "genes", "kind": CompletionItemKind::VARIABLE, "sortText": "3"}),
+            json!({"label": "rownames", "kind": CompletionItemKind::FUNCTION, "sortText": "4",
+                "insertText": "rownames($0)", "insertTextFormat": InsertTextFormat::SNIPPET}),
+        ]
+    }
+
+    #[derive(Clone, PartialEq, Props)]
+    struct WalkFixture {
+        before: String,
+        /// The text is the app's (`value`), as the Console's is.
+        controlled: bool,
+    }
+
+    /// An R editor answered with [`ark_items`], the walk's keys taken as
+    /// the project window takes them, Tab and ⌘↵ bound as `keys.rs` and
+    /// `run.rs` bind them (after the editor's own, at the focus), and its
+    /// state written out.
+    #[component]
+    fn Walker(props: WalkFixture) -> impl IntoElement {
+        let hint = super::super::signature::SignatureHint::default();
+        provide_context(super::super::blanks::walk_keys(hint.clone()));
+        let api = component_ref::<Editor>();
+        let value = signal(props.before.clone());
+        let selected = signal(String::new());
+        let ran = signal(0u32);
+        let focuses = signal(0u32);
+        let lang = Language::default();
+        effect(move || {
+            if focuses.get() == 0 {
+                return;
+            }
+            let options = KeyOptions {
+                when: nsh_core::keymap::When::Always,
+                ..Default::default()
+            };
+            let tab_lang = lang.clone();
+            on_key_with("tab", options, move |_| {
+                if let Some(api) = api.api::<EditorApi>() {
+                    tab(&tab_lang, &api);
+                }
+            });
+            on_key_with("mod+enter", options, move |_| {
+                if let Some(api) = api.api::<EditorApi>()
+                    && !super::super::blanks::select_untouched(&api)
+                {
+                    api.end_snippet();
+                    ran.update(|n| *n += 1);
+                }
+            });
+        });
+        let shown_hint = hint.shown;
+        let mut editor = nsh_base::editor::editor()
+            .component_ref(&api)
+            .language(Some(SharedString::from("r")))
+            .h(px(300.0))
+            .auto_close(true)
+            .completion(true)
+            .completion_trigger_characters(vec![SharedString::from("(")])
+            .on_focus(move || {
+                spawn(async move {
+                    timer(Duration::ZERO).await;
+                    focuses.update(|n| *n += 1);
+                });
+            })
+            .on_change(move |s: &SharedString| value.set(s.to_string()))
+            .on_selection_change(move |_: &Vec<nsh_base::EditorSelection>| {
+                if let Some(api) = api.api::<EditorApi>() {
+                    selected.set(api.selected_text());
+                }
+            })
+            .on_completion_request(move |request: &EditorCompletionRequest| {
+                let editor = api.api::<EditorApi>().unwrap();
+                let text = editor.value();
+                let cursor = utf16_byte(&text, request.offset);
+                let start = items::word_start(&text, cursor, true);
+                let token = Range::new(
+                    component_position(&text, start),
+                    component_position(&text, cursor),
+                );
+                let source = Source {
+                    project: "/fixture".into(),
+                    path: "/fixture/script.R".into(),
+                    language: "r".into(),
+                    script: true,
+                    cells: vec![(0, text.clone())],
+                    cell: 0,
+                    lsp_session: None,
+                    kernel_session: None,
+                    revision: 0,
+                };
+                let found: Vec<CompletionItem> = ark_items()
+                    .into_iter()
+                    .filter_map(|item| {
+                        let mut item: CompletionItem = serde_json::from_value(item).unwrap();
+                        items::map_completion(&mut item, &source.document(), 0, token.end, token)
+                            .then_some(item)
+                    })
+                    .collect();
+                let list: Vec<EditorCompletionItem> =
+                    items::rank(found, &text, cursor, start, false, false)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(at, mut item)| {
+                            let accept = items::finish(&mut item, &text, false);
+                            let shown = Shown {
+                                item,
+                                accept,
+                                source: source.clone(),
+                            };
+                            list_item(&shown, at)
+                        })
+                        .collect();
+                editor.present_completions(request.id, list, None);
+            });
+        editor = if props.controlled {
+            editor.value(move || Some(SharedString::from(value.get())))
+        } else {
+            editor.default_value(props.before.clone())
+        };
+        view()
+            .child(view().test_id("walk-editor").child(editor))
+            .child(text(move || format!("Buffer: {:?}", value.get())))
+            .child(text(move || format!("Selected: {:?}", selected.get())))
+            .child(text(move || {
+                value.get();
+                selected.get();
+                let blanks = api
+                    .api::<EditorApi>()
+                    .and_then(|api| api.snippet_walk_tracked())
+                    .map_or(0, |walk| walk.blanks.len());
+                format!("Blanks: {blanks}")
+            }))
+            .child(text(move || format!("Ran: {}", ran.get())))
+            .child(text(move || {
+                format!("Hint: {}", shown_hint.with(Option::is_some))
+            }))
+            .child(
+                view()
+                    .test_id("show-hint")
+                    .w(px(20.0))
+                    .h(px(20.0))
+                    .on_press(move || {
+                        let hint = super::super::signature::Hint {
+                            label: "f(x)".into(),
+                            params: std::iter::once(2..3).collect(),
+                            active: Some(0),
+                        };
+                        shown_hint.set(Some((hint, Bounds::default())));
+                    }),
+            )
+    }
+
+    fn start_walker(before: &str, controlled: bool) -> Headless {
+        let fixture = WalkFixture {
+            before: before.into(),
+            controlled,
+        };
+        let mut config = EngineConfig::new(nsh_testing::windowed_root_with::<Walker>(move || {
+            fixture.clone()
+        }));
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("id:walk-editor").unwrap();
+        app.type_text("id:walk-editor", "").unwrap();
+        app.press_key("mod+down").unwrap();
+        app
+    }
+
+    /// Types `fo` and accepts the top item, the `for` template.
+    fn accept_for(app: &mut Headless) {
+        app.type_text("id:walk-editor", "fo").unwrap();
+        app.wait_for("text:for").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for(r#"text:Selected: "variable""#).unwrap();
+    }
+
+    #[test]
+    fn a_template_is_walked_blank_by_blank() {
+        for controlled in [false, true] {
+            let mut app = start_walker("", controlled);
+            accept_for(&mut app);
+            app.wait_for(r#"text:Buffer: "for (variable in vector) {\n  \n}""#)
+                .unwrap();
+            app.wait_for("text:Blanks: 2").unwrap();
+            // Typing replaces the blank; with the list open, Tab keeps what
+            // was typed and goes on (Q604 A).
+            app.type_text("id:walk-editor", "gene").unwrap();
+            app.wait_for("text:genes").unwrap();
+            app.press_key("tab").unwrap();
+            app.wait_for(r#"text:Selected: "vector""#).unwrap();
+            app.wait_for(r#"text:Buffer: "for (gene in vector) {\n  \n}""#)
+                .unwrap();
+            // Shift+Tab goes back, Tab on again.
+            app.press_key("shift+tab").unwrap();
+            app.wait_for(r#"text:Selected: "gene""#).unwrap();
+            app.press_key("tab").unwrap();
+            app.wait_for(r#"text:Selected: "vector""#).unwrap();
+            // Return takes a suggestion, and the walk goes on.
+            app.type_text("id:walk-editor", "rown").unwrap();
+            app.wait_for("text:rownames").unwrap();
+            app.press_key("enter").unwrap();
+            app.wait_for(r#"text:Buffer: "for (gene in rownames()) {\n  \n}""#)
+                .unwrap();
+            app.wait_for("text:Blanks: 2").unwrap();
+            // The last Tab puts the caret in the body and ends the walk.
+            app.press_key("tab").unwrap();
+            app.wait_for("text:Blanks: 0").unwrap();
+            app.wait_for(r#"text:Selected: """#).unwrap();
+            // Then Tab is an ordinary Tab again.
+            app.press_key("tab").unwrap();
+            app.wait_for(r#"text:Buffer: "for (gene in rownames()) {\n    \n}""#)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn one_escape_stops_the_walk_and_closes_the_hint() {
+        let mut app = start_walker("", false);
+        accept_for(&mut app);
+        // An open list takes the first Escape; the walk goes on.
+        app.type_text("id:walk-editor", "gene").unwrap();
+        app.wait_for("text:genes").unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("text:genes", Duration::from_secs(2))
+            .unwrap();
+        app.wait_for("text:Blanks: 2").unwrap();
+        app.press("id:show-hint").unwrap();
+        app.wait_for("text:Hint: true").unwrap();
+        app.type_text("id:walk-editor", "").unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for("text:Hint: false").unwrap();
+        app.wait_for("text:Blanks: 0").unwrap();
+        // The blanks stay as written.
+        app.wait_for(r#"text:Buffer: "for (gene in vector) {\n  \n}""#)
+            .unwrap();
+    }
+
+    #[test]
+    fn an_untouched_blank_never_runs() {
+        let mut app = start_walker("", false);
+        accept_for(&mut app);
+        app.type_text("id:walk-editor", "gene").unwrap();
+        app.press_key("escape").unwrap();
+        // `vector` is untouched: ⌘↵ selects it and runs nothing.
+        app.press_key("mod+enter").unwrap();
+        app.wait_for(r#"text:Selected: "vector""#).unwrap();
+        app.wait_for("text:Ran: 0").unwrap();
+        app.type_text("id:walk-editor", "genes").unwrap();
+        app.press_key("escape").unwrap();
+        app.press_key("mod+enter").unwrap();
+        app.wait_for("text:Ran: 1").unwrap();
+    }
+
+    #[test]
+    fn the_walk_ends_when_the_caret_leaves_the_template() {
+        let mut app = start_walker("x <- 1\n", false);
+        accept_for(&mut app);
+        app.wait_for("text:Blanks: 2").unwrap();
+        // Within the template, it goes on.
+        app.press_key("right").unwrap();
+        app.wait_for("text:Blanks: 2").unwrap();
+        app.press_key("mod+up").unwrap();
+        app.wait_for("text:Blanks: 0").unwrap();
+        // Tab is an ordinary Tab there.
+        app.press_key("tab").unwrap();
+        app.wait_for(r#"text:Buffer: "  x <- 1\nfor (variable in vector) {\n  \n}""#)
+            .unwrap();
     }
 }

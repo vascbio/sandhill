@@ -154,22 +154,36 @@ impl Session {
         })
     }
 
-    /// The placeholders and the span moved with `changes`, and the stops
-    /// they landed in marked as typed into.
+    /// The placeholders and the span moved with `changes`, and the stop
+    /// each landed in marked as typed into (the one Tab is on first, where
+    /// two meet). The current stop grows with what is typed at either of
+    /// its edges, so typing on at a blank's end stays in it; the others
+    /// keep what is typed against them out.
     pub(crate) fn update(&mut self, changes: &[Change]) {
         let editable = self.editable().len();
-        for (stop, ranges) in self.stops.iter().enumerate().take(editable) {
-            if changes
-                .iter()
-                .any(|change| ranges.iter().any(|range| inside(&change.range, range)))
-            {
+        for change in changes {
+            let holds = |stop: usize| {
+                self.stops[stop]
+                    .iter()
+                    .any(|range| inside(&change.range, range))
+            };
+            let landed = (self.at < editable && holds(self.at))
+                .then_some(self.at)
+                .or_else(|| (0..editable).find(|stop| holds(*stop)));
+            if let Some(stop) = landed {
                 self.typed[stop] = true;
             }
         }
-        for range in self.stops.iter_mut().flatten() {
-            let start = map_offset(changes, range.start, Bias::Right);
-            let end = map_offset(changes, range.end, Bias::Left);
-            *range = start.min(end)..start.max(end);
+        for (stop, ranges) in self.stops.iter_mut().enumerate() {
+            let (from, to) = match stop == self.at {
+                true => (Bias::Left, Bias::Right),
+                false => (Bias::Right, Bias::Left),
+            };
+            for range in ranges {
+                let start = map_offset(changes, range.start, from);
+                let end = map_offset(changes, range.end, to);
+                *range = start.min(end)..start.max(end);
+            }
         }
         // The span grows with what is typed at either of its ends.
         self.span = map_offset(changes, self.span.start, Bias::Left)
@@ -642,6 +656,12 @@ mod tests {
             (blanks[1].ranges.clone(), blanks[1].typed),
             (vec![13..19], false)
         );
+        // Typing on at the blank's end stays in it (`genes`), and the
+        // blank after it moves on.
+        walk.edited(&[change(9..9, 1)]);
+        let blanks = walk.blanks();
+        assert_eq!(blanks[0].ranges, vec![5..10]);
+        assert_eq!((blanks[1].ranges.clone(), blanks[1].typed), (vec![14..20], false));
         // An edit outside every blank ends the walk.
         walk.edited(&[change(0..0, 1)]);
         assert!(!walk.is_on());
