@@ -105,12 +105,14 @@ its date.
   pinned in that crate. Both need access to release.files.ghostty.org. Where that host is blocked, `DOCS_RS=1 cargo
   clippy` still checks the code (it skips the library, so nothing links).
   Current stack: nsh 0.8.1 (`nsh-core`, `nsh-base`,
-  `nsh-platform-macos`, exact versions, no `js` or `shader`);
+  `nsh-platform-macos`, `nsh-gpu`, exact versions, no `js`; `shader` is on
+  for the cell map: Juanjose, 2026-12-04,
+  `docs/design/cell-map-plan.md`);
   Rust 1.97 or later. Keep nsh on its newest release, never nightly
   builds (Juanjose, 2026-11-24).
-  The patched copies under `app/vendor/nsh-base` and
-  `app/vendor/nsh-platform-macos` describe their changes in their
-  `SANDHILL.md` files. Drop them when nsh offers the same behaviour.
+  The patched copies under `app/vendor/nsh-base`,
+  `app/vendor/nsh-platform-macos` and `app/vendor/nsh-engine` describe
+  their changes in their `SANDHILL.md` files. Drop them when nsh offers the same behaviour.
   tree-sitter and its grammars are Sandhill's own dependencies (the
   editor's colouring); move them together.
 - Rust workspace at the repo root; crates live in `crates/`. The app is not

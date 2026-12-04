@@ -64,16 +64,20 @@ rust-embed = { version = "8", features = ["include-exclude"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 libc = "0.2"
 
-# nsh (Native Shell): exact versions, only the parts Sandhill uses (no `js`,
-# `shader` or `updater`, and no `highlight`: Sandhill colours code with
-# tree-sitter, so syntect and its bundled syntaxes stay out). Kept on nsh's
+# nsh (Native Shell): exact versions, only the parts Sandhill uses (no `js`
+# or `updater`, and no `highlight`: Sandhill colours code with tree-sitter,
+# so syntect and its bundled syntaxes stay out; `shader` for the cell map,
+# Juanjose, 2026-12-04, docs/design/cell-map-plan.md). Kept on nsh's
 # newest release; moved when one is out, never nightly (Juanjose, 2026-11-24;
 # docs/design/done/nsh-rewrite-plan.md).
 [target.'cfg(target_os = "macos")'.dependencies]
 sandhill-terminal = { path = "terminal" }
 nsh-core = { version = "=0.8.1", default-features = false, features = ["svg"] }
 nsh-base = { version = "=0.8.1", default-features = false, features = ["editor", "rich-editor", "term"] }
-nsh-platform-macos = { version = "=0.8.1", default-features = false, features = ["editor", "rich-editor", "term", "svg"] }
+nsh-platform-macos = { version = "=0.8.1", default-features = false, features = ["editor", "rich-editor", "term", "svg", "shader"] }
+# The cell map's renderer (src/panes/side/cellmap/gpu.rs), and the wgpu it
+# hands on.
+nsh-gpu = "=0.8.1"
 # The check aid's pictures of the app's own windows (src/checks.rs), the
 # glass (src/glass.rs), with the versions nsh already uses.
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry", "CGColor"] }
@@ -86,7 +90,7 @@ libc = "0.2"
 objc2 = "0.6"
 
 # nsh's headless driver for the screen tests (tests/headless.rs). Its nsh-core
-# asks for the `shader` feature, so test builds have it; the app does not.
+# asks for the `shader` feature, so test builds have it.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 nsh-testing = { version = "=0.8.1", default-features = false }
 nsh-engine = { version = "=0.8.1", default-features = false }
@@ -108,6 +112,10 @@ opt-level = 3
 # - nsh-platform-macos 0.8.1: wheel and glide handoff at nested scroll
 #   edges, ligatures turned off in code (General's Ligatures), the
 #   appearance, and Copy and Select All from a focused view.
+# - nsh-engine 0.8.1: a fourth frame buffer per GPU view, so the cell map
+#   draws 60 frames a second, not 40 (Juanjose, 2026-12-04, Q629; nsh
+#   issue #4415).
 [patch.crates-io]
 nsh-base = { path = "vendor/nsh-base" }
 nsh-platform-macos = { path = "vendor/nsh-platform-macos" }
+nsh-engine = { path = "vendor/nsh-engine" }
