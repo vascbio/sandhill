@@ -48,6 +48,34 @@ file is the release's, unchanged, except the files below.
   the completion list shows, read reactively (Sandhill's signature hint
   goes when the text before its call changes, and waits while the list
   could cover it); the list's box has the test id `editor-completion`.
+- `src/editor/snippet.rs`, `src/editor/completion.rs`,
+  `src/editor/controller.rs` and `src/editor/mod.rs`: blanks the app can
+  drive (2026-12-04, phase 1 of `docs/design/completion-blanks-plan.md`).
+  A snippet's walk (`snippet::Walk`, with its tests) keeps, per snippet,
+  its stops, the one Tab is on, which were typed into, and the whole text
+  it inserted.
+  - `EditorApi` gains, outside the methods JS sees: `snippet_walk` and
+    `snippet_walk_tracked` (the blanks' places, which is current, which
+    were typed into; the second read reactively), `snippet_step` (Tab and
+    Shift+Tab), `snippet_select` (make a blank current), `end_snippet`,
+    `insert_snippet` (a snippet over a range, walked), `accept_completion`
+    (the list's selected item) and `completion_open` (untracked).
+  - `EditorSnippetKeys`, given to the editors below with
+    `provide_context`: while a walk lasts, the editor binds Tab, Shift+Tab
+    and Escape with `OverFocused::Always`, so they win over every other
+    binding of those keys (the list's, the editor's Escape that collapses
+    a selection, the app's), and hands each to the app with the editor's
+    methods. The app decides at the press. The list then binds no Tab
+    while a walk is on (the walk's keys would win anyway). Without the
+    context the editor binds the walk's keys as before.
+  - The walk survives a suggestion accepted inside the blank Tab is on:
+    its edit moves the blanks (an accepted item's edit no longer skips
+    them), and a suggestion with blanks of its own is walked first, then
+    the outer walk goes on. Accepted elsewhere, it ends the walk as before.
+  - The walk ends sooner: when Tab reaches its final stop (`$0`, else the
+    text's end), so the next Tab is an ordinary one; when the caret leaves
+    the text the snippet inserted; and when the app sets the text through
+    `set_value`, as it already did through `value`.
 - `src/text_view/view.rs`: `TextView`'s `body_size` and `code_family` let
   Sandhill set the document's body size and code font. With `body_size`
   set, code inherits the surrounding text's size (2026-11-25). Its
@@ -78,7 +106,9 @@ nsh 0.7.0 has none of these changes (checked 2026-11-24), nor has 0.7.1
 (checked 2026-11-25), nor 0.8.1 (checked 2026-12-04: its completion list
 has no app hook for kinds, documentation or its box, and still reads an
 item's range against the text as it is when the item is accepted, not as
-it was when asked; its editors drop typing
+it was when asked; its snippet walk offers Rust no calls, ends when a
+suggestion is accepted inside a blank and lingers after its last stop;
+its editors drop typing
 while read-only; its RichEditor offers Rust no key hook; its TextView has
 no body size, code font, spacing or heading sizes). All are to be offered
 to nsh. Return to the crates.io release, and remove the patch, once nsh
