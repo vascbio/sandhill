@@ -916,6 +916,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn table_numbers_read_from_json_are_shown_and_copied_at_the_same_precision() {
+        let values: Vec<Vec<Value>> =
+            serde_json::from_str("[[1.27e-24, 0.30000000000000004, 5560]]").unwrap();
+        let shown: Vec<_> = values[0].iter().map(cell_text).collect();
+        assert_eq!(shown, ["1.27e-24", "0.30000000000000004", "5560"]);
+
+        let page = buffered(0, vec![0, 1, 2], vec!["1".into()], values);
+        let block = copy::Block {
+            rows: 0..1,
+            labels: false,
+            columns: vec![0, 1, 2],
+        };
+        assert_eq!(
+            copy::from_page(&page, &block, None).as_deref(),
+            Some("1.27e-24\t0.30000000000000004\t5560")
+        );
+    }
+
+    #[test]
     fn a_far_horizontal_view_still_fetches_the_pinned_columns() {
         let mut view = ViewState::default();
         view.pinned.extend([9, 5]);
