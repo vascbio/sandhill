@@ -190,6 +190,20 @@ pub fn open_html(wb: &Workbench, path: String, title: String) {
     );
 }
 
+/// Shows `page` (a web page or HTML widget a Quarto chunk made) in the
+/// Viewer, as `title`; `key` names it, so asking again shows it again.
+pub fn show_page(wb: &Workbench, key: String, title: String, page: Page) {
+    add_extra(
+        wb,
+        Extra {
+            key,
+            title,
+            state: ExtraState::Ready(page),
+            terminal: None,
+        },
+    );
+}
+
 /// Shows text (a vignette's R code) in the Viewer, as written.
 pub fn show_text(wb: &Workbench, key: String, title: String, text: &str) {
     let escaped = text

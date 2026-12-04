@@ -216,6 +216,11 @@ pub(super) fn make_edit(
         } else {
             nb = cells.clone();
         }
+        // A Quarto page's chunks as typed: the code a chunk last ran with,
+        // kept under its id, must not stand in for them below.
+        for cell in &nb.cells {
+            wb.set_run_code(&cell.id, &cell.source);
+        }
     }
     let code = params["code"].as_str().unwrap_or_default();
     // Who made the edit, as its tools name it, for "Changed by Claude".

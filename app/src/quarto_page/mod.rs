@@ -1,0 +1,491 @@
+//! Quarto and R Markdown documents as one page
+//! (`docs/design/quarto-page-plan.md`, approved by Juanjose on 2026-12-04;
+//! this is its phase 1, "Read and run").
+//!
+//! One editor holds the whole `.qmd` or `.Rmd` as it is on disk: the YAML
+//! header, the text and the chunks, with line numbers, coloured as today's
+//! Source view coloured it (Markdown, each chunk in its own language), long
+//! lines wrapped by default. Each chunk's lines sit on the chunk colour,
+//! and under its closing fence come its run line and its results, each in
+//! an nsh editor block of its own (`results`), which move with their lines
+//! as the text is edited.
+//!
+//! The document stays `Format::Quarto` in its Source form
+//! (`Notebook::quarto_source`): one text, saved as it is, and it runs with
+//! the notebook's kernel, session and run code (`Workbench::run_cell`), each
+//! chunk under its id from `qmd::parse_chunks` (its label, else
+//! `chunk-<n>`). Results live in `Workbench::cell_runs` under those ids, as
+//! in today's cell view, so ⋯ "Show as Cells" (kept until phase 4) shows
+//! the same results.
+//!
+//! A moment after typing stops the chunks are read again ([`Page::reread`])
+//! and each result follows its chunk (`chunks::tie`); a chunk's id can
+//! change with its place, and its results are moved to its new id
+//! (`Workbench::rename_cells`).
+
+pub mod chunks;
+mod results;
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+use nsh_base::{
+    EditorApi, EditorBlock, EditorCommand, EditorDecoration, EditorPosition, EditorRange,
+};
+use nsh_core::element::{Style, StyleRefinement};
+use nsh_core::prelude::*;
+use sandhill_proto::Call;
+
+pub use chunks::Chunk;
+
+use crate::look::{self, palette};
+use crate::notebook::{self, Notebook};
+use crate::workbench::{Session, Workbench};
+
+/// The id the page's one text is kept under among the document's
+/// (`Workbench::edited`); never a chunk's, whose ids are labels or
+/// `chunk-<n>`.
+pub const PAGE_CELL: &str = "quarto-page";
+
+/// How long typing pauses before the chunks are read again.
+const PAUSE: Duration = Duration::from_millis(400);
+
+/// The open page's chunks and blocks. One per window: the page view
+/// starts it again from its text whenever it is made.
+#[derive(Clone)]
+pub struct Page {
+    /// The chunks as last read, each with its key.
+    pub chunks: Signal<Vec<Chunk>>,
+    /// Each block's height as drawn, by block id (`results`).
+    heights: Signal<HashMap<SharedString, f32>>,
+    inner: Rc<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    next_key: Cell<u64>,
+    /// Counts the text's changes; `read` is the count the chunks were read
+    /// at.
+    typed: Cell<u64>,
+    read: Cell<u64>,
+    /// Chunks deleted from the text: ⌘Z (or typing them again) brings them
+    /// back with their results, which wait in `Workbench::cell_runs` under
+    /// a key of their own.
+    graves: RefCell<Vec<Grave>>,
+}
+
+struct Grave {
+    key: u64,
+    label: Option<String>,
+    code: String,
+    /// Where its results wait.
+    id: String,
+}
+
+impl Default for Page {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Page {
+    pub fn new() -> Page {
+        Page {
+            chunks: signal(Vec::new()),
+            heights: signal(HashMap::new()),
+            inner: Rc::new(Inner::default()),
+        }
+    }
+
+    fn fresh_key(&self) -> u64 {
+        let key = self.inner.next_key.get() + 1;
+        self.inner.next_key.set(key);
+        key
+    }
+
+    /// Starts from `text`: its chunks, each with a new key.
+    pub fn open(&self, text: &str) {
+        let found = chunks::read(text);
+        let keys: Vec<u64> = found.iter().map(|_| self.fresh_key()).collect();
+        self.inner.graves.borrow_mut().clear();
+        self.inner.read.set(self.inner.typed.get());
+        batch(|| {
+            self.heights.set(HashMap::new());
+            self.chunks.set(chunks::keyed(&found, &keys));
+        });
+    }
+
+    /// The text changed: the chunks are read again once typing pauses.
+    fn typed(&self, wb: &Workbench) {
+        let now = self.inner.typed.get() + 1;
+        self.inner.typed.set(now);
+        let (page, wb) = (self.clone(), wb.clone());
+        spawn(async move {
+            timer(PAUSE).await;
+            if page.inner.typed.get() == now {
+                page.reread(&wb);
+            }
+        });
+    }
+
+    /// Reads the chunks again from the page's text, if it changed since
+    /// they were last read: each keeps its key (and its results follow it
+    /// to its new id), deleted ones are kept aside, and ones typed back
+    /// take theirs again.
+    pub fn reread(&self, wb: &Workbench) {
+        if self.inner.read.get() == self.inner.typed.get() {
+            return;
+        }
+        self.inner.read.set(self.inner.typed.get());
+        let text = text(wb);
+        let found = chunks::read(&text);
+        let known = self.chunks.get_untracked();
+        let tied = chunks::tie(&known, &found);
+        let mut renames: Vec<(String, String)> = Vec::new();
+        let mut keys = Vec::with_capacity(found.len());
+        let mut graves = self.inner.graves.borrow_mut();
+        for (chunk, tie) in found.iter().zip(&tied) {
+            if let Some(i) = tie {
+                keys.push(known[*i].key);
+                renames.push((known[*i].id.clone(), chunk.cell_id.clone()));
+                continue;
+            }
+            // Typed back: the label, else the code, of a deleted chunk.
+            let code = chunks::code_of(chunk);
+            let back = graves.iter().position(|g| match &chunk.label {
+                Some(label) => g.label.as_ref() == Some(label),
+                None => g.label.is_none() && g.code == code,
+            });
+            if let Some(g) = back {
+                let grave = graves.remove(g);
+                keys.push(grave.key);
+                renames.push((grave.id, chunk.cell_id.clone()));
+            } else {
+                keys.push(self.fresh_key());
+            }
+        }
+        for (i, chunk) in known.iter().enumerate() {
+            if tied.contains(&Some(i)) {
+                continue;
+            }
+            let id = format!("quarto-page-deleted-{}", chunk.key);
+            renames.push((chunk.id.clone(), id.clone()));
+            graves.push(Grave {
+                key: chunk.key,
+                label: chunk.label.clone(),
+                code: chunk.code.clone(),
+                id,
+            });
+        }
+        drop(graves);
+        batch(|| {
+            wb.rename_cells(&renames);
+            self.chunks.set(chunks::keyed(&found, &keys));
+        });
+    }
+
+    /// Each chunk's key and the line its results stand under now: from
+    /// the text as it is when it changed since the chunks were read (so
+    /// blocks set again while typing stand where their chunks are), else
+    /// as read. Reads no signal but the chunks.
+    fn closing_lines(&self, wb: &Workbench) -> Vec<(u64, u32)> {
+        let known = self.chunks.get();
+        if self.inner.read.get() == self.inner.typed.get() {
+            return known.iter().map(|c| (c.key, c.close)).collect();
+        }
+        let found = chunks::read(&untracked(|| text(wb)));
+        let tied = chunks::tie(&known, &found);
+        known
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let now = tied
+                    .iter()
+                    .position(|t| *t == Some(i))
+                    .map_or(c.close, |j| found[j].close_line.saturating_sub(1) as u32);
+                (c.key, now)
+            })
+            .collect()
+    }
+
+    /// The chunk with `key`, as last read.
+    pub fn chunk(&self, key: u64) -> Option<Chunk> {
+        self.chunks
+            .with_untracked(|c| c.iter().find(|c| c.key == key).cloned())
+    }
+}
+
+/// The page's text now (its editor's, else as read).
+pub fn text(wb: &Workbench) -> String {
+    wb.source_text(PAGE_CELL).unwrap_or_else(|| {
+        wb.notebook
+            .with_untracked(|n| {
+                n.as_ref()
+                    .and_then(|n| n.cells.first().map(|c| c.source.clone()))
+            })
+            .unwrap_or_default()
+    })
+}
+
+/// Whether the open document shows as a Quarto page.
+pub fn is_open(wb: &Workbench) -> bool {
+    wb.notebook
+        .with_untracked(|n| n.as_ref().is_some_and(Notebook::quarto_source))
+}
+
+/// The document as a page: a Quarto document read as cells (with its
+/// cells' text now), else as it is.
+pub fn as_page(nb: &Notebook, sources: &[String]) -> Notebook {
+    if nb.format != notebook::Format::Quarto || nb.quarto_source() {
+        return nb.clone();
+    }
+    nb.as_quarto_source(sources).unwrap_or_else(|_| nb.clone())
+}
+
+/// Runs the chunks with `keys`, in order, after reading the chunks again
+/// (so each runs under its id now): each chunk's code goes to the
+/// document's kernel, started if need be.
+pub fn run_keys(wb: &Workbench, keys: &[u64]) {
+    let page = &wb.page;
+    page.reread(wb);
+    for key in keys {
+        if let Some(chunk) = page.chunk(*key) {
+            wb.set_run_code(&chunk.id, &chunk.code);
+            wb.run_cell(chunk.id);
+        }
+    }
+}
+
+/// Run All: every chunk, top to bottom.
+pub fn run_all(wb: &Workbench) {
+    wb.page.reread(wb);
+    let keys: Vec<u64> = wb
+        .page
+        .chunks
+        .with_untracked(|c| c.iter().map(|c| c.key).collect());
+    run_keys(wb, &keys);
+}
+
+/// ⇧↵ in the page's editor: in a chunk (its fences included), runs it and
+/// the caret stays; in the text between chunks, a new line, as typed.
+pub fn shift_return(wb: &Workbench, api: &EditorApi) {
+    // A template's blank nobody typed into is selected, and nothing runs
+    // (2026-12-04).
+    if crate::editor::language::blanks::select_untouched(api) {
+        return;
+    }
+    wb.page.reread(wb);
+    let line = api.selections().last().map_or(0, |s| s.head.line);
+    let key = wb.page.chunks.with_untracked(|c| {
+        c.iter()
+            .find(|c| c.open <= line && line <= c.close)
+            .map(|c| c.key)
+    });
+    match key {
+        Some(key) => run_keys(wb, &[key]),
+        None => api.run(EditorCommand::Newline),
+    }
+}
+
+/// Stop: interrupts the document's kernel (a chunk running).
+pub fn stop(wb: &Workbench) {
+    if let (Some(daemon), Session::Ready(session)) = (wb.daemon(), wb.session.get_untracked()) {
+        daemon.fire(Call::Interrupt { session });
+    }
+}
+
+/// Clears the results of chunks `ids`, in the daemon too, so they stay
+/// cleared when the document opens again.
+pub fn clear(wb: &Workbench, ids: Vec<String>) {
+    let Some(path) = wb
+        .notebook
+        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
+    else {
+        return;
+    };
+    let busy = wb
+        .cell_runs
+        .with_untracked(|r| ids.iter().any(|id| r.get(id).is_some_and(|r| !r.finished)));
+    if busy {
+        wb.notice
+            .notice("Wait for the chunk to finish, or stop it, before clearing its result.");
+        return;
+    }
+    wb.cell_runs.update(|r| {
+        for id in &ids {
+            r.remove(id);
+        }
+    });
+    if let Some(daemon) = wb.daemon() {
+        let cleared = daemon.call::<usize>(Call::ClearCellOutputs {
+            file: path,
+            cell_ids: ids,
+        });
+        let notice = wb.notice;
+        wb.task(async move {
+            if let Err(err) = cleared.await {
+                notice.problem(format!("The result could not be cleared: {err:#}"));
+            }
+        });
+    }
+}
+
+/// Clear All Results.
+pub fn clear_all(wb: &Workbench) {
+    wb.page.reread(wb);
+    let ids: Vec<String> = wb
+        .page
+        .chunks
+        .with_untracked(|c| c.iter().map(|c| c.id.clone()).collect());
+    clear(wb, ids);
+}
+
+/// The chunk colour behind every chunk's lines, its fences included.
+fn chunk_marks(chunks: &[Chunk]) -> Vec<EditorDecoration> {
+    let style = Style::from(StyleRefinement::default().bg(palette().chunk));
+    chunks
+        .iter()
+        .map(|c| {
+            let mut d = EditorDecoration::default();
+            d.range = EditorRange::new(
+                EditorPosition::new(c.open, 0),
+                EditorPosition::new(c.close, u32::MAX),
+            );
+            d.line_style = Some(style.clone());
+            d
+        })
+        .collect()
+}
+
+/// The editor pane with a Quarto page open.
+pub fn page_view(wb: &Workbench) -> AnyElement {
+    let Some(nb) = wb.notebook.get_untracked() else {
+        return view().into_element();
+    };
+    let Some(cell) = nb.cells.first().cloned() else {
+        return view().into_element();
+    };
+    let page = wb.page.clone();
+    let start = text(wb);
+    page.open(&start);
+    let edit_wb = wb.clone();
+    let id = cell.id.clone();
+    let typed_page = page.clone();
+    // Long lines wrap as Quarto's saved choice says (on by default, as
+    // Markdown's).
+    let wrap_changes = wb.wrap_changes;
+    let wraps = Prop::bind(move || {
+        wrap_changes.get();
+        let _ = crate::settings::changed();
+        crate::settings::editor_soft_wrap(crate::viewers::QUARTO_WRAP)
+    });
+    let marks_page = page.clone();
+    let marks = computed(move || marks_page.chunks.with(|c| chunk_marks(c)));
+    // Today's Source view colouring: Markdown, with the YAML header and
+    // each chunk in its own language.
+    let editor = crate::editor::code_editor_with("quarto", &start, Some(marks), move |text| {
+        edit_wb.edited(&id, text);
+        edit_wb.find.refresh();
+        edit_wb.outline.edits.update(|n| *n += 1);
+        typed_page.typed(&edit_wb);
+    });
+    let api = editor.api;
+    let (focus, blur) = (wb.clone(), wb.find.clone());
+    let blocks_wb = wb.clone();
+    let blocks_page = page.clone();
+    let render_wb = wb.clone();
+    let code = editor
+        .element
+        .line_numbers(true)
+        .soft_wrap(wraps)
+        .blocks(move || results::blocks(&blocks_wb, &blocks_page))
+        .render_block(move |block: &EditorBlock| results::block(&render_wb, block))
+        .test_id("quarto-page")
+        .flex_1()
+        .min_h(px(0.0))
+        .on_focus(move || {
+            focus.find.focused(0);
+            // After the editor binds its own keys for the focus.
+            let focuses = focus.focuses;
+            spawn(async move {
+                timer(Duration::ZERO).await;
+                focuses.update(|n| *n += 1);
+            });
+        })
+        .on_blur(move || blur.blurred(0));
+    let code = wb.find.attach(code, api, 0);
+    bind_keys(wb);
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(view().flex_1().min_h(px(0.0)).relative().child(code))
+        .into_element()
+}
+
+/// ⇧↵ while the page's editor has the keyboard, bound again each time it
+/// takes it (after the editor binds its own Return keys). ⌘↵ is phase 2
+/// (Q600 A: its result under the chunk); until then it is the editor's.
+fn bind_keys(wb: &Workbench) {
+    let wb = wb.clone();
+    let ticks = wb.find.focus_ticks;
+    effect(move || {
+        ticks.get();
+        if wb.find.focused_order().is_none() {
+            return;
+        }
+        let wb = wb.clone();
+        let options = KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            ..Default::default()
+        };
+        on_key_with("shift+enter", options, move |_| {
+            if let Some(api) = wb.find.focused_editor() {
+                shift_return(&wb, &api);
+            }
+        });
+    });
+}
+
+/// Show as Cells (⋯, until phase 4): today's cell view of the document,
+/// its text and results as they are.
+pub fn show_as_cells(wb: &Workbench) {
+    let Some(nb) = wb.notebook.get_untracked().filter(Notebook::quarto_source) else {
+        return;
+    };
+    let text = text(wb);
+    match notebook::parse_as(&nb.path, &text, notebook::Format::Quarto) {
+        Ok(mut cells) => {
+            cells.language = nb.language.clone().or(cells.language);
+            cells.kernel = nb.kernel.clone().or(cells.kernel);
+            wb.reshape(cells);
+        }
+        Err(err) => wb.notice.problem(format!("{err:#}")),
+    }
+}
+
+/// Show as Page (in the cell view's ⋯): the document as one page again.
+pub fn show_as_page(wb: &Workbench) {
+    let Some(nb) = wb
+        .notebook
+        .get_untracked()
+        .filter(|n| n.format == notebook::Format::Quarto && !n.quarto_source())
+    else {
+        return;
+    };
+    let sources: Vec<String> = nb
+        .cells
+        .iter()
+        .map(|c| wb.source_text(&c.id).unwrap_or_else(|| c.source.clone()))
+        .collect();
+    match nb.as_quarto_source(&sources) {
+        Ok(page) => wb.reshape(page),
+        Err(err) => wb.notice.problem(format!("{err:#}")),
+    }
+}
+
+/// How tall a run line is.
+fn run_line_height() -> f32 {
+    look::control_row() + 6.0
+}

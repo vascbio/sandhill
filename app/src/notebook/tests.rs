@@ -149,7 +149,8 @@ fn quarto_source_notebook_round_trip_is_lossless() {
                 let nb = parse(&path, &original).unwrap();
                 let source = nb.as_quarto_source(&sources(&nb)).unwrap();
                 assert!(source.single_editor());
-                assert!(!source.can_run());
+                // The Quarto page runs its chunks (2026-12-04).
+                assert!(source.can_run());
                 assert_eq!(source.render(&sources(&source)).unwrap(), original);
                 let (restored, _) = source.as_quarto_notebook(&original).unwrap();
                 assert_eq!(restored, nb);

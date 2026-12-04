@@ -164,6 +164,8 @@ impl Notebook {
         let text = notebook.render(sources)?;
         let mut source = parse_text(&self.path, &text, Format::Quarto);
         source.cells[0].kind = CellKind::Text;
+        // Never a chunk's id (a label, or `chunk-<n>`).
+        source.cells[0].id = crate::quarto_page::PAGE_CELL.into();
         source.language.clone_from(&self.language);
         source.kernel.clone_from(&self.kernel);
         source.original = Original::Source(Box::new(notebook));

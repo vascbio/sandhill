@@ -256,6 +256,9 @@ pub struct Workbench {
     pub focuses: Signal<u64>,
     /// Find and replace in the open document.
     pub find: crate::editor::find::Find,
+    /// A Quarto document shown as one page: its chunks and their blocks
+    /// (`crate::quarto_page`).
+    pub page: crate::quarto_page::Page,
     /// Completion and the language servers.
     pub language: crate::editor::language::Language,
     /// The outline of the open document.
@@ -414,6 +417,7 @@ impl Workbench {
             selected_cell: signal(None),
             focuses: signal(0),
             find: crate::editor::find::Find::new(),
+            page: crate::quarto_page::Page::new(),
             language: crate::editor::language::Language::default(),
             outline: crate::editor::outline::Outline::default(),
             history: crate::editor::history::History::default(),
@@ -1705,6 +1709,19 @@ impl Workbench {
                 Some(choice) if nb.can_recolour() => nb.recoloured(&choice),
                 _ => nb,
             };
+            // A Quarto or R Markdown document opens as one page, its
+            // results under its chunks (Juanjose, 2026-12-04,
+            // `docs/design/quarto-page-plan.md`).
+            let nb = if nb.format == notebook::Format::Quarto && !nb.truncated {
+                let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
+                crate::quarto_page::as_page(&nb, &sources)
+            } else {
+                nb
+            };
+            // Its chunks, which its results are kept under.
+            let page_chunks = nb
+                .quarto_source()
+                .then(|| crate::quarto_page::chunks::read(&nb.cells[0].source));
             {
                 let mut sources = wb.inner.sources.borrow_mut();
                 for cell in &nb.cells {
@@ -1738,9 +1755,32 @@ impl Workbench {
                     .max_by_key(|c| c.started_ms)
                     .map(|c| c.session.clone());
                 let mut views = HashMap::new();
-                for c in saved.cells.into_iter().filter(|c| ids.contains(&c.cell_id)) {
+                // A Quarto page's results go to their chunks as the plan
+                // ties them (by label, by id with the same code, by
+                // identical code, by id); a notebook's by cell id.
+                let mine: Vec<(String, sandhill_proto::CellOutputs)> = match &page_chunks {
+                    Some(found) => {
+                        let tied = crate::quarto_page::chunks::tie_saved(found, &saved.cells);
+                        let mut cells: Vec<Option<sandhill_proto::CellOutputs>> =
+                            saved.cells.into_iter().map(Some).collect();
+                        found
+                            .iter()
+                            .zip(tied)
+                            .filter_map(|(chunk, tie)| {
+                                Some((chunk.cell_id.clone(), cells[tie?].take()?))
+                            })
+                            .collect()
+                    }
+                    None => saved
+                        .cells
+                        .into_iter()
+                        .filter(|c| ids.contains(&c.cell_id))
+                        .map(|c| (c.cell_id.clone(), c))
+                        .collect(),
+                };
+                for (id, c) in mine {
                     views.insert(
-                        c.cell_id.clone(),
+                        id,
                         RunView {
                             outputs: c.outputs,
                             finished: c.finished_ms.is_some(),
@@ -2019,6 +2059,101 @@ impl Workbench {
         self.inner.sources.borrow().get(id).cloned()
     }
 
+    /// The code a run of `id` sends: a Quarto page's chunk, which has no
+    /// editor of its own (`crate::quarto_page`).
+    pub(crate) fn set_run_code(&self, id: &str, code: &str) {
+        self.inner
+            .sources
+            .borrow_mut()
+            .insert(id.to_string(), code.to_string());
+    }
+
+    /// Cells' ids changed (`(old, new)` pairs; a Quarto page's unlabelled
+    /// chunk moved, which changes its `chunk-<n>`): their runs, the runs
+    /// still under way and waiting ones, and their code, move to the new
+    /// ids together, so two ids can swap.
+    pub(crate) fn rename_cells(&self, renames: &[(String, String)]) {
+        let map: HashMap<&str, &str> = renames
+            .iter()
+            .filter(|(old, new)| old != new)
+            .map(|(old, new)| (old.as_str(), new.as_str()))
+            .collect();
+        if map.is_empty() {
+            return;
+        }
+        let moved = |all: &mut HashMap<String, RunView>| {
+            let taken: Vec<(&str, RunView)> = map
+                .iter()
+                .filter_map(|(old, new)| all.remove(*old).map(|v| (*new, v)))
+                .collect();
+            for (new, view) in taken {
+                all.insert(new.to_string(), view);
+            }
+        };
+        self.cell_runs.update(|runs| moved(runs));
+        for run in self.inner.runs.borrow_mut().values_mut() {
+            if let Some(new) = run.cell.as_deref().and_then(|c| map.get(c)) {
+                run.cell = Some(new.to_string());
+            }
+        }
+        if self
+            .waiting
+            .with_untracked(|w| w.iter().any(|c| map.contains_key(c.as_str())))
+        {
+            self.waiting.update(|w| {
+                for cell in w.iter_mut() {
+                    if let Some(new) = map.get(cell.as_str()) {
+                        *cell = new.to_string();
+                    }
+                }
+            });
+        }
+        let mut sources = self.inner.sources.borrow_mut();
+        let taken: Vec<(&str, String)> = map
+            .iter()
+            .filter_map(|(old, new)| sources.remove(*old).map(|s| (*new, s)))
+            .collect();
+        for (new, code) in taken {
+            sources.insert(new.to_string(), code);
+        }
+    }
+
+    /// Shows the open document in another shape (a Quarto document as one
+    /// page, or as cells), its text, unsaved edits and runs kept: what was
+    /// last saved is read in the new shape, so it is unsaved only if it was.
+    pub(crate) fn reshape(&self, nb: Notebook) {
+        let saved_text = self.notebook.with_untracked(|old| {
+            old.as_ref()
+                .and_then(|old| old.render(&self.inner.saved.borrow()).ok())
+        });
+        let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
+        let saved = saved_text
+            .and_then(|text| {
+                if nb.single_editor() {
+                    return Some(vec![text]);
+                }
+                let again = notebook::parse_as(&nb.path, &text, nb.format).ok()?;
+                let ids = |n: &Notebook| n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+                (ids(&again) == ids(&nb))
+                    .then(|| again.cells.iter().map(|c| c.source.clone()).collect())
+            })
+            .unwrap_or_default();
+        {
+            let mut all = self.inner.sources.borrow_mut();
+            for cell in &nb.cells {
+                all.insert(cell.id.clone(), cell.source.clone());
+            }
+        }
+        let dirty = sources != saved;
+        *self.inner.saved.borrow_mut() = saved;
+        batch(|| {
+            self.find.clear();
+            self.focused_cell.set(None);
+            self.notebook.set(Some(nb));
+            self.dirty.set(dirty);
+        });
+    }
+
     /// Each cell's text now, in the notebook's order.
     fn current_sources(&self) -> Vec<String> {
         let sources = self.inner.sources.borrow();
@@ -2097,6 +2232,9 @@ impl Workbench {
                         n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>()
                     };
                     match notebook::parse_as(&path, &text, nb.format) {
+                        // A Quarto page is its text, written as it is: it
+                        // stays as it is.
+                        _ if nb.quarto_source() => {}
                         Ok(mut again) if ids(&again) == ids(&nb) => {
                             again.language = nb.language.clone();
                             wb.notebook.set(Some(again));

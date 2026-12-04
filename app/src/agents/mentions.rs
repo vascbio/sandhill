@@ -366,7 +366,14 @@ async fn project_mentions(daemon: &Daemon, project: &str) -> Vec<Mention> {
 
 pub(super) fn open_cells(wb: &Workbench, path: &str) -> Option<Vec<DocCell>> {
     let notebook = wb.notebook.get_untracked().filter(|nb| nb.path == path)?;
-    let notebook = notebook.source_notebook().unwrap_or(&notebook);
+    // A Quarto page: its chunks as its text is now, their code as typed
+    // (a chunk has no editor of its own to ask).
+    let page = notebook.quarto_source();
+    let notebook = if page {
+        crate::notebook::parse_as(path, &crate::quarto_page::text(wb), Format::Quarto).ok()?
+    } else {
+        notebook
+    };
     let mut chunk = 0;
     Some(
         notebook
@@ -384,9 +391,12 @@ pub(super) fn open_cells(wb: &Workbench, path: &str) -> Option<Vec<DocCell>> {
                 DocCell {
                     id: cell.id.clone(),
                     name,
-                    code: wb
-                        .source_text(&cell.id)
-                        .unwrap_or_else(|| cell.source.clone()),
+                    code: if page {
+                        cell.source.clone()
+                    } else {
+                        wb.source_text(&cell.id)
+                            .unwrap_or_else(|| cell.source.clone())
+                    },
                 }
             })
             .collect(),

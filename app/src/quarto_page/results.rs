@@ -1,0 +1,485 @@
+//! What stands under each chunk of a Quarto page: its output box, as
+//! today's cells draw it (inset 8 from each side, a 1-point border on its
+//! sides and bottom, rounded at the bottom, no top border; the line colour,
+//! the busy colour while it runs, red when it failed), made of nsh editor
+//! blocks below the chunk's closing fence:
+//!
+//! - `<key>/run`: the run line, Run (Stop while it runs), then
+//!   `#2  Output [5]  0.4s` in the code font, small and faint, and
+//!   "edited since run"; ⋯ at its right holds Clear Result.
+//! - `<key>/out/<n>`: each result, a block of its own (the plan's "one block
+//!   per result"), so text streaming into one never draws a plot beside it
+//!   again. Text and tables scroll in their own box past 480 points.
+//! - `<key>/end`: Install under a missing package's error, and the box's
+//!   bottom.
+//!
+//! nsh never measures a block: each is given a height, first worked out
+//! from what it shows, then the height its content was drawn at, so a
+//! block is corrected once (`Page::heights`).
+
+use std::collections::HashMap;
+
+use nsh_base::EditorBlock;
+use nsh_core::element::desktop::{MenuItem, popup_menu};
+use nsh_core::prelude::*;
+use serde_json::Value;
+
+use super::{Page, run_line_height};
+use crate::look::{self, palette};
+use crate::notebook::{self, Shown};
+use crate::workbench::{RunView, Session, Workbench};
+
+/// What a block of `key` holds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Part {
+    Run,
+    Out(usize),
+    End,
+}
+
+fn block_id(key: u64, part: Part) -> SharedString {
+    match part {
+        Part::Run => format!("{key}/run"),
+        Part::Out(n) => format!("{key}/out/{n}"),
+        Part::End => format!("{key}/end"),
+    }
+    .into()
+}
+
+fn parse_id(id: &str) -> Option<(u64, Part)> {
+    let mut parts = id.split('/');
+    let key = parts.next()?.parse().ok()?;
+    let part = match (parts.next()?, parts.next()) {
+        ("run", None) => Part::Run,
+        ("end", None) => Part::End,
+        ("out", Some(n)) => Part::Out(n.parse().ok()?),
+        _ => return None,
+    };
+    Some((key, part))
+}
+
+/// The room under the box, before the next line of text.
+const AFTER_BOX: f32 = 6.0;
+
+/// The blocks under every chunk, at the line its results stand under now.
+/// Reads the chunks, their runs and the heights drawn.
+pub(super) fn blocks(wb: &Workbench, page: &Page) -> Vec<EditorBlock> {
+    let lines = page.closing_lines(wb);
+    let heights = page.heights.get();
+    let ids: HashMap<u64, String> = page
+        .chunks
+        .with(|c| c.iter().map(|c| (c.key, c.id.clone())).collect());
+    let mut out = Vec::new();
+    wb.cell_runs.with(|runs| {
+        for (key, line) in lines {
+            let run = ids.get(&key).and_then(|id| runs.get(id));
+            let height = |part: Part, estimate: f32| {
+                let id = block_id(key, part);
+                let h = heights.get(&id).copied().unwrap_or(estimate);
+                EditorBlock::below(id, line, px(h))
+            };
+            out.push(height(Part::Run, run_line_height()));
+            for (n, output) in run
+                .map(|r| r.outputs.as_slice())
+                .unwrap_or_default()
+                .iter()
+                .enumerate()
+            {
+                out.push(height(Part::Out(n), estimate(output)));
+            }
+            out.push(height(Part::End, 1.0 + AFTER_BOX));
+        }
+    });
+    out
+}
+
+/// A result's height before it is drawn: its rows for text (the code font
+/// makes lines exact; wrapping is corrected once drawn), its size for a
+/// plot, its rows for a table, one line for the rest.
+fn estimate(output: &Value) -> f32 {
+    let pad = 4.0;
+    let line = look::code_line();
+    let capped = |h: f32| h.min(look::OUTPUT_MAX_HEIGHT) + pad;
+    match notebook::show(output) {
+        Shown::Text(s) | Shown::Warning(s) | Shown::Error(s) => {
+            capped(s.trim_end_matches('\n').split('\n').count().max(1) as f32 * line)
+        }
+        Shown::Plot { display_size, .. } => {
+            // Its display size when the kernel gave one (scaled to at most
+            // 720 wide), else a common plot's; corrected once drawn.
+            let height = match (display_size.width, display_size.height) {
+                (Some(w), Some(h)) if w > look::PLOT_MAX_WIDTH => h * look::PLOT_MAX_WIDTH / w,
+                (_, Some(h)) => h,
+                _ => 300.0,
+            };
+            height + pad
+        }
+        Shown::Table(table) => {
+            capped((table.rows.len() + 1) as f32 * look::dense_row() + line + look::control_row())
+        }
+        Shown::Note(_) | Shown::Page(_) => look::control_row() + pad,
+    }
+}
+
+/// The content of `block`: what its id names, measured once drawn.
+pub(super) fn block(wb: &Workbench, block: &EditorBlock) -> AnyElement {
+    let Some((key, part)) = parse_id(&block.id) else {
+        return view().into_element();
+    };
+    let page = wb.page.clone();
+    let content = match part {
+        Part::Run => run_line(wb, &page, key).into_element(),
+        Part::Out(n) => output(wb, &page, key, n),
+        Part::End => end(wb, &page, key).into_element(),
+    };
+    measured(page.heights, block.id.clone(), content)
+}
+
+/// `content` at its own height in its block, which it reports once drawn
+/// (nsh lays the block's content out at the block's height, so it is
+/// measured inside, not as the block).
+fn measured(
+    heights: Signal<HashMap<SharedString, f32>>,
+    id: SharedString,
+    content: AnyElement,
+) -> AnyElement {
+    view()
+        .size_full()
+        .relative()
+        .child(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .right(px(0.0))
+                .on_layout(move |b: &Bounds<Points>| {
+                    let h = b.size.height.0;
+                    let differs = heights
+                        .with_untracked(|m| m.get(&id).is_none_or(|old| (old - h).abs() > 0.5));
+                    if differs {
+                        heights.update(|m| {
+                            m.insert(id.clone(), h);
+                        });
+                    }
+                })
+                .child(content),
+        )
+        .into_element()
+}
+
+/// The id of the chunk with `key` now (it changes as unlabelled chunks
+/// move), tracked.
+fn chunk_id(page: &Page, key: u64) -> impl Fn() -> Option<String> + Clone + 'static {
+    let chunks = page.chunks;
+    move || chunks.with(|c| c.iter().find(|c| c.key == key).map(|c| c.id.clone()))
+}
+
+/// The chunk's id when its block is made, for test ids (`run-line-genes`).
+fn named(page: &Page, key: u64) -> String {
+    page.chunk(key).map_or_else(|| key.to_string(), |c| c.id)
+}
+
+/// The chunk's latest run, tracked.
+fn run_of(wb: &Workbench, page: &Page, key: u64) -> impl Fn() -> Option<RunView> + Clone + 'static {
+    let runs = wb.cell_runs;
+    let id = chunk_id(page, key);
+    move || {
+        let id = id()?;
+        runs.with(|r| r.get(&id).cloned())
+    }
+}
+
+/// The box's sides, in the colour of how its chunk's run went.
+fn sides(wb: &Workbench, page: &Page, key: u64) -> View {
+    let p = palette();
+    let run = run_of(wb, page, key);
+    view()
+        .mx(px(8.0))
+        .border_l(px(1.0))
+        .border_r(px(1.0))
+        .border_color(move || match run() {
+            Some(r) if !r.finished => p.busy,
+            Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
+            _ => p.line,
+        })
+}
+
+/// The run line: Run or Stop, the chunk's number, its run count, how its
+/// run went, "edited since run", and ⋯.
+fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
+    let p = palette();
+    let run = run_of(wb, page, key);
+    let chunks = page.chunks;
+    let waiting = wb.waiting;
+    let id = chunk_id(page, key);
+    let running = {
+        let (run, id) = (run.clone(), id.clone());
+        computed(move || {
+            run().is_some_and(|r| !r.finished)
+                || id().is_some_and(|id| waiting.with(|w| w.contains(&id)))
+        })
+    };
+    let tick = signal(0u64);
+    // A running chunk counts its seconds.
+    set_interval(std::time::Duration::from_secs(1), move || {
+        if running.get_untracked() {
+            tick.update(|t| *t += 1);
+        }
+    });
+    let number = move || {
+        chunks.with(|c| {
+            c.iter()
+                .position(|c| c.key == key)
+                .map(|i| format!("#{}", i + 1))
+                .unwrap_or_default()
+        })
+    };
+    let caption = |words: Box<dyn Fn() -> String>| {
+        text(words)
+            .font_family(look::mono_family)
+            .text_size(move || px(look::caption()))
+            .text_color(p.faint)
+            .number_of_lines(1)
+    };
+    let press_wb = wb.clone();
+    let count = {
+        let run = run.clone();
+        move || {
+            run()
+                .map(|r| match r.execution_count {
+                    Some(n) => format!("Output [{n}]"),
+                    None => "Output".into(),
+                })
+                .unwrap_or_default()
+        }
+    };
+    let status = {
+        let run = run.clone();
+        move || {
+            tick.get();
+            crate::cells::status_text(run().as_ref())
+        }
+    };
+    let tone = status.clone();
+    // The chunk's code now, for "edited since run".
+    let current = signal(String::new());
+    effect(move || {
+        let code = chunks.with(|c| c.iter().find(|c| c.key == key).map(|c| c.code.clone()));
+        if let Some(code) = code {
+            current.set(code);
+        }
+    });
+    let (ran, busy) = (run.clone(), run.clone());
+    let clear = (wb.clone(), id.clone());
+    sides(wb, page, key).child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(10.0))
+            .min_h(move || px(run_line_height()))
+            .pl(px(8.0))
+            .pr(px(6.0))
+            .test_id(&format!("run-line-{}", named(page, key)))
+            .child(dynamic(move || {
+                let wb = press_wb.clone();
+                if running.get() {
+                    crate::window::button_with(
+                        Some(crate::icons::icon("stop", look::icon_small, p.text).into_element()),
+                        "Stop",
+                        false,
+                    )
+                    .test_id("chunk-stop")
+                    .on_press(move || super::stop(&wb))
+                } else {
+                    crate::window::button_with(
+                        Some(crate::icons::icon("run", look::icon_small, p.text).into_element()),
+                        "Run",
+                        false,
+                    )
+                    .test_id("chunk-run")
+                    .on_press(move || super::run_keys(&wb, &[key]))
+                }
+            }))
+            .child(caption(Box::new(number)))
+            .child(caption(Box::new(count)))
+            .child(
+                text(move || status().0)
+                    .font_family(look::mono_family)
+                    .text_size(move || px(look::caption()))
+                    .number_of_lines(1)
+                    .text_color(move || match tone().1 {
+                        crate::cells::Tone::Busy => p.busy,
+                        crate::cells::Tone::Err => p.err,
+                        crate::cells::Tone::Faint => p.faint,
+                    }),
+            )
+            // "· edited since run", in the warning colour.
+            .child(crate::editor::diff::edited_label(
+                current,
+                move || ran().and_then(|r| r.code),
+                move || busy().is_some_and(|r| !r.finished),
+            ))
+            .child(view().flex_1())
+            .child(
+                look::icon_button("more", false, || false)
+                    .test_id("chunk-more")
+                    .tooltip(look::tip("More"))
+                    .on_press(move || {
+                        let (wb, id) = clear.clone();
+                        let Some(id) = id() else { return };
+                        drop(popup_menu(vec![
+                            MenuItem::new("Clear Result")
+                                .on_select(move || super::clear(&wb, vec![id.clone()])),
+                        ]));
+                    }),
+            ),
+    )
+}
+
+/// Result `n` of the chunk with `key`, in its own box: past 480 points
+/// text and tables scroll (the wheel moves on to the page at the box's
+/// edge); plots are their own height.
+fn output(wb: &Workbench, page: &Page, key: u64, n: usize) -> AnyElement {
+    let run = run_of(wb, page, key);
+    let item = computed(move || run().and_then(|r| r.outputs.get(n).cloned()));
+    let (pictures, pages) = (wb.pictures, wb.pages);
+    let workbench = wb.clone();
+    let chunks = page.chunks;
+    let body = dynamic(move || {
+        let Some(output) = item.get() else {
+            return view().into_element();
+        };
+        let wb = workbench.clone();
+        match notebook::show(&output) {
+            Shown::Page(found) => web_page_line(&wb, key, &output, found),
+            Shown::Table(table) => {
+                let code = chunks
+                    .with_untracked(|c| c.iter().find(|c| c.key == key).map(|c| c.code.clone()));
+                let name = code.as_deref().and_then(notebook::html_table::shown_name);
+                let open = match (wb.session.get(), name) {
+                    (Session::Ready(session), Some(name)) => {
+                        let label = format!("Open {name} in the Data Explorer");
+                        Some(
+                            crate::viewers::bar_button(Some("table"), &label)
+                                .test_id("cell-open-data")
+                                .on_press(move || {
+                                    wb.side.data.open(&wb, session.clone(), vec![name.clone()]);
+                                }),
+                        )
+                    }
+                    _ => None,
+                };
+                view()
+                    .gap(px(4.0))
+                    .child(capped(crate::cells::output_table(table)))
+                    .child(open)
+                    .into_element()
+            }
+            plot @ Shown::Plot { .. } => crate::cells::render_output(plot, pictures, pages),
+            other => capped(crate::cells::render_output(other, pictures, pages)),
+        }
+    });
+    sides(wb, page, key)
+        .child(
+            view()
+                .px(px(12.0))
+                .py(px(2.0))
+                .test_id(&format!("result-{}-{n}", named(page, key)))
+                .child(body),
+        )
+        .into_element()
+}
+
+/// At most 480 points of `content`, scrolling past that.
+fn capped(content: AnyElement) -> AnyElement {
+    scroll()
+        .bounces(false)
+        .max_h(px(look::OUTPUT_MAX_HEIGHT))
+        .child(content)
+        .into_element()
+}
+
+/// A web page or an HTML widget, until phase 4 draws it under its chunk:
+/// one line naming it, and Open in the Viewer.
+fn web_page_line(wb: &Workbench, key: u64, output: &Value, found: notebook::Page) -> AnyElement {
+    let p = palette();
+    let title = notebook::page_title(output);
+    let wb = wb.clone();
+    let shown = title.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .child(
+            text(title)
+                .text_size(move || px(look::small()))
+                .text_color(p.muted)
+                .number_of_lines(1),
+        )
+        .child(
+            crate::viewers::bar_button(Some("viewer"), "Open in the Viewer")
+                .test_id("result-open-viewer")
+                .on_press(move || {
+                    crate::panes::viewer::show_page(
+                        &wb,
+                        format!("quarto-result:{key}:{shown}"),
+                        shown.clone(),
+                        found.clone(),
+                    );
+                }),
+        )
+        .into_element()
+}
+
+/// The box's end: Install under an error naming a missing package, then
+/// its bottom border with its rounded corners.
+fn end(wb: &Workbench, page: &Page, key: u64) -> View {
+    let p = palette();
+    let run = run_of(wb, page, key);
+    let id = chunk_id(page, key);
+    let install = wb.clone();
+    view().mb(px(AFTER_BOX)).child(
+        view()
+            .mx(px(8.0))
+            .min_h(px(1.0))
+            .border_l(px(1.0))
+            .border_r(px(1.0))
+            .border_b(px(1.0))
+            .rounded_bl(px(look::RADIUS))
+            .rounded_br(px(look::RADIUS))
+            .border_color(move || match run() {
+                Some(r) if !r.finished => p.busy,
+                Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
+                _ => p.line,
+            })
+            .pb(px(4.0))
+            .child(dynamic(move || {
+                id().map(|id| crate::missing_packages::cell_error(&install, &id))
+            })),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_ids_name_their_chunk_and_part() {
+        for part in [Part::Run, Part::Out(0), Part::Out(12), Part::End] {
+            assert_eq!(parse_id(&block_id(7, part)), Some((7, part)));
+        }
+        assert_eq!(parse_id("7/out"), None);
+        assert_eq!(parse_id("x/run"), None);
+    }
+
+    #[test]
+    fn heights_before_drawing_follow_what_shows() {
+        let line = look::code_line();
+        let text =
+            serde_json::json!({"output_type": "stream", "name": "stdout", "text": "a\nb\nc\n"});
+        assert_eq!(estimate(&text), 3.0 * line + 4.0);
+        // Long text stops at 480, and scrolls.
+        let long = serde_json::json!({"output_type": "stream", "name": "stdout", "text": "x\n".repeat(400)});
+        assert_eq!(estimate(&long), look::OUTPUT_MAX_HEIGHT + 4.0);
+    }
+}

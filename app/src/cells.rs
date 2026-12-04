@@ -36,6 +36,8 @@ pub fn editor_pane(wb: &Workbench) -> View {
         Image,
         Cells(String, u64),
         Document(String),
+        // A Quarto document as one page (`crate::quarto_page`).
+        Page(String),
         Opening,
         Nothing,
     }
@@ -56,9 +58,13 @@ pub fn editor_pane(wb: &Workbench) -> View {
         if image.with(Option::is_some) {
             return Shows::Image;
         }
-        match nb.with(|n| n.as_ref().map(|n| (n.path.clone(), n.single_editor()))) {
-            Some((path, true)) => Shows::Document(path),
-            Some((path, false)) => Shows::Cells(path, agent_edits.get()),
+        match nb.with(|n| {
+            n.as_ref()
+                .map(|n| (n.path.clone(), n.single_editor(), n.quarto_source()))
+        }) {
+            Some((path, _, true)) => Shows::Page(path),
+            Some((path, true, false)) => Shows::Document(path),
+            Some((path, false, false)) => Shows::Cells(path, agent_edits.get()),
             None if open.with(Option::is_some) => Shows::Opening,
             None => Shows::Nothing,
         }
@@ -66,8 +72,10 @@ pub fn editor_pane(wb: &Workbench) -> View {
     // The missing-packages bar, under the strip, over a notebook or script.
     let bar_wb = wb.clone();
     let barred = computed(move || {
-        matches!(shows.get(), Shows::Cells(_, _) | Shows::Document(_))
-            && crate::missing_packages::bar_shown(&bar_wb)
+        matches!(
+            shows.get(),
+            Shows::Cells(_, _) | Shows::Document(_) | Shows::Page(_)
+        ) && crate::missing_packages::bar_shown(&bar_wb)
     });
     // Notebooks' strip floats over their cells, solid (Juanjose after
     // stage 3, question 380), as today's does;
@@ -119,6 +127,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     Shows::H5ad(_) => crate::h5ad::summary(&wb2),
                     Shows::Image => crate::images::image_view(&wb2),
                     Shows::Document(_) => crate::viewers::document_view(&wb2),
+                    Shows::Page(_) => crate::quarto_page::page_view(&wb2),
                     Shows::Cells(_, _) => cell_list(&wb2).into_element(),
                     Shows::Opening => opening(&wb2).into_element(),
                     Shows::Nothing => welcome_note(&wb3).into_element(),
@@ -666,13 +675,14 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
         ))
 }
 
-enum Tone {
+pub(crate) enum Tone {
     Faint,
     Busy,
     Err,
 }
 
-fn status_text(run: Option<&RunView>) -> (String, Tone) {
+/// How a run went, in words, and their tone (a Quarto page's run line too).
+pub(crate) fn status_text(run: Option<&RunView>) -> (String, Tone) {
     let Some(run) = run else {
         return (String::new(), Tone::Faint);
     };

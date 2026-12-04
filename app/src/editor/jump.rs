@@ -88,6 +88,8 @@ enum Kind {
     Image,
     Document,
     Notebook,
+    /// A Quarto document as one page (`crate::quarto_page`).
+    Page,
 }
 
 /// The parts the open file's bar has, read once per file.
@@ -125,7 +127,7 @@ fn parts(wb: &Workbench, kind: Kind) -> Parts {
         None
     };
     let wrap = match kind {
-        Kind::Document => viewers::wrapped(wb, 0).map(|_| 0),
+        Kind::Document | Kind::Page => viewers::wrapped(wb, 0).map(|_| 0),
         Kind::Notebook => wb.notebook.with_untracked(|n| {
             n.as_ref().and_then(|n| {
                 n.cells
@@ -149,12 +151,12 @@ fn parts(wb: &Workbench, kind: Kind) -> Parts {
 
 impl Parts {
     fn editable(&self) -> bool {
-        matches!(self.kind, Kind::Document | Kind::Notebook)
+        matches!(self.kind, Kind::Document | Kind::Notebook | Kind::Page)
     }
 
     /// Whether ⋯ has items of the file's own, shown even with room.
     fn extras(&self) -> bool {
-        self.kind == Kind::Notebook || self.job
+        matches!(self.kind, Kind::Notebook | Kind::Page) || self.job
     }
 }
 
@@ -190,6 +192,12 @@ fn needs(parts: &Parts, kernel: &str, length: &str) -> Needs {
     let mut actions = 0.0;
     match parts.kind {
         Kind::Notebook => actions += bar_button_width(true, "Run All") + gap + kernel_picker,
+        Kind::Page => {
+            actions += bar_button_width(true, "Run All") + gap + kernel_picker;
+            if !length.is_empty() {
+                actions += words(length, look::small()) + gap;
+            }
+        }
         Kind::Document => {
             if parts.markdown {
                 actions += bar_button_width(false, "Rendered view") + gap;
@@ -241,9 +249,10 @@ pub fn bar(wb: &Workbench) -> View {
         } else if image.with(Option::is_some) {
             Kind::Image
         } else {
-            match nb.with(|n| n.as_ref().map(|n| n.single_editor())) {
-                Some(true) => Kind::Document,
-                Some(false) => Kind::Notebook,
+            match nb.with(|n| n.as_ref().map(|n| (n.single_editor(), n.quarto_source()))) {
+                Some((_, true)) => Kind::Page,
+                Some((true, false)) => Kind::Document,
+                Some((false, false)) => Kind::Notebook,
                 None => Kind::None,
             }
         }
@@ -356,6 +365,16 @@ fn contents(wb: &Workbench, parts: &Parts, folded: Fold) -> AnyElement {
                 )
                 .child(crate::cells::kernel_capsule(wb, wb.notebook, wb.session));
         }
+        Kind::Page => {
+            let run_all = wb.clone();
+            row = row
+                .child(
+                    bar_button(Some("run"), "Run All")
+                        .test_id("run-all")
+                        .on_press(move || crate::quarto_page::run_all(&run_all)),
+                )
+                .child(crate::cells::kernel_capsule(wb, wb.notebook, wb.session));
+        }
         Kind::Document => {
             row = row.child(viewers::markdown_switch(wb));
             if let Some(language) = &parts.script {
@@ -375,7 +394,7 @@ fn contents(wb: &Workbench, parts: &Parts, folded: Fold) -> AnyElement {
     });
     // The file's length always shows, at the right before the outline
     // (editor-and-kernels.md; Juanjose after stage 2).
-    if parts.kind == Kind::Document {
+    if matches!(parts.kind, Kind::Document | Kind::Page) {
         row = row.child(crate::editor::outline::size_label(wb));
     }
     if folded == Fold::None {
@@ -447,6 +466,29 @@ fn more_menu(wb: &Workbench, parts: &Parts, tools: bool) {
             MenuItem::new("Suggest the next cell after each run")
                 .checked(suggesting)
                 .on_select(move || crate::settings::save_flag("ghostCells", !suggesting)),
+        );
+        // A Quarto document shown as cells goes back to its page.
+        if wb.notebook.with_untracked(|n| {
+            n.as_ref()
+                .is_some_and(|n| n.format == notebook::Format::Quarto)
+        }) {
+            let page = wb.clone();
+            own.push(
+                MenuItem::new("Show as Page")
+                    .on_select(move || crate::quarto_page::show_as_page(&page)),
+            );
+        }
+    }
+    if parts.kind == Kind::Page {
+        let (clear, cells) = (wb.clone(), wb.clone());
+        own.push(
+            MenuItem::new("Clear All Results")
+                .on_select(move || crate::quarto_page::clear_all(&clear)),
+        );
+        // Today's cell view, until phase 4 of the plan.
+        own.push(
+            MenuItem::new("Show as Cells")
+                .on_select(move || crate::quarto_page::show_as_cells(&cells)),
         );
     }
     if parts.job {

@@ -249,6 +249,17 @@ pub struct CodeEditor {
 /// `changed` hears each new text. (Set no other `on_change` or
 /// `component_ref` on it: the colouring and the find bar use these.)
 pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static) -> CodeEditor {
+    code_editor_with(language, text, None, changed)
+}
+
+/// [`code_editor`] with `extra` decorations after its colouring (the Quarto
+/// page's chunk colour).
+pub fn code_editor_with(
+    language: &str,
+    text: &str,
+    extra: Option<Memo<Vec<EditorDecoration>>>,
+    changed: impl Fn(&str) + 'static,
+) -> CodeEditor {
     let colouring = Colouring::new(language, text);
     let decorations = colouring.decorations;
     let edits = colouring.clone();
@@ -269,6 +280,9 @@ pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static)
         .decorations(move || {
             let mut all = italic_as_chosen(decorations.get());
             all.extend(language::blanks::marks(api));
+            if let Some(extra) = extra {
+                all.extend(extra.get());
+            }
             all
         })
         .font_family(|| Some(look::mono_family()))

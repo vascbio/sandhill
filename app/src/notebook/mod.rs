@@ -119,13 +119,17 @@ impl Notebook {
         matches!(
             self.format,
             Format::Markdown | Format::Text | Format::Delimited
-        ) || self.quarto_source()
+        )
     }
 
+    /// One editor for the whole file: scripts, text documents and a Quarto
+    /// page (`crate::quarto_page`), which runs its chunks.
     pub fn single_editor(&self) -> bool {
-        self.format == Format::Script || self.is_text_document()
+        self.format == Format::Script || self.is_text_document() || self.quarto_source()
     }
 
+    /// A Quarto document as one page (`crate::quarto_page`): its whole text
+    /// in one editor, its chunks run from there.
     pub(crate) fn quarto_source(&self) -> bool {
         matches!(self.original, Original::Source(_))
     }

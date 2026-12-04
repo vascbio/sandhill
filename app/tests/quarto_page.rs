@@ -1,0 +1,487 @@
+//! Quarto documents as one page (`docs/design/quarto-page-plan.md`,
+//! phase 1), with a real Python kernel, a home and a daemon of the test's
+//! own.
+//!
+//! `report.qmd` is short enough to show whole: a saved result under its
+//! chunk when the page opens, Run All, results following their chunks
+//! through typing above them, Clear Result, ⇧↵ running the chunk at the
+//! caret, a chunk deleted and brought back with ⌘Z, a labelled chunk cut
+//! and pasted elsewhere, Select All and Copy giving the file exactly, Save
+//! writing it exactly, ⋯ "Show as Cells" and back, and Clear All Results.
+//! `kinds.qmd` has a table (Open in the Data Explorer), a web page (Open
+//! in the Viewer), and a picture followed by an error, each under its
+//! chunk at its height.
+//!
+//! nsh draws an editor's blocks beside the rows in view only (and keeps
+//! the line views it moved out of view), so the longer document is read
+//! by moving the caret with keys, never by pressing a line out of view.
+//!
+//! The made-up results name human genes. Skips (with a message) without
+//! `sandhilld` or a Python with ipykernel (`SANDHILL_TEST_PYTHON`, else
+//! `tests/.venv`).
+
+#![cfg(target_os = "macos")]
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use nsh_core::PasteEvent;
+use nsh_core::geometry::{px, size};
+use nsh_core::platform::Os;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+const REPORT: &str = r##"---
+title: "Gene results"
+jupyter: python3
+---
+
+Made-up results for five human genes.
+
+```{python}
+#| label: genes
+genes = ["TP53", "BRCA1", "EGFR", "MYC", "GAPDH"]
+log2fc = [2.1, -1.4, 3.2, 0.8, 0.1]
+print(len(genes), "genes")
+```
+
+The largest and smallest changes:
+
+```{python}
+#| label: top
+print("top gene:", genes[log2fc.index(max(log2fc))])
+```
+
+```{python}
+#| label: low
+print("low gene:", genes[log2fc.index(min(log2fc))])
+```
+"##;
+
+const INTRO: &str = "text:Made-up results for five human genes.";
+const GENES_CODE: &str = r#"text:print(len(genes), "genes")"#;
+const TOP_CODE: &str = r#"print("top gene:", genes[log2fc.index(max(log2fc))])"#;
+const LOW_CODE: &str = r#"text:print("low gene:", genes[log2fc.index(min(log2fc))])"#;
+
+/// One chunk of each other kind. The picture is a PNG made with the
+/// standard library: the test Python has no plotting package.
+const KINDS: &str = r##"---
+title: "Result kinds"
+jupyter: python3
+---
+
+The genes as a table:
+
+```{python}
+#| label: table
+genes = ["TP53", "BRCA1", "EGFR", "MYC", "GAPDH"]
+log2fc = [2.1, -1.4, 3.2, 0.8, 0.1]
+class Results:
+    def _repr_html_(self):
+        cells = "<td>{}</td><td>{}</td>"
+        rows = "".join(
+            "<tr>" + cells.format(g, f) + "</tr>"
+            for g, f in zip(genes, log2fc)
+        )
+        head = "<tr><th>gene</th><th>log2fc</th></tr>"
+        return (
+            '<table class="dataframe"><thead>' + head
+            + "</thead><tbody>" + rows + "</tbody></table>"
+        )
+results = Results()
+results
+```
+
+A page for the Viewer:
+
+```{python}
+#| label: browser
+from IPython.display import HTML, display
+script = "<script>document.body.textContent = 'TP53';</script>"
+head = "<head><title>Gene browser</title></head>"
+display(HTML("<html>" + head + "<body>" + script + "</body></html>"))
+```
+
+A picture, then a mistake:
+
+```{python}
+#| label: fails
+import struct, zlib
+from IPython.display import Image, display
+def part(kind, data):
+    crc = struct.pack(">I", zlib.crc32(kind + data))
+    return struct.pack(">I", len(data)) + kind + data + crc
+def png(w, h):
+    row = b"\x00" + bytes([200, 60, 60]) * w
+    head = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    body = zlib.compress(row * h)
+    parts = part(b"IHDR", head) + part(b"IDAT", body)
+    return b"\x89PNG\r\n\x1a\n" + parts + part(b"IEND", b"")
+display(Image(data=png(240, 120)))
+raise ValueError("no such gene: NOTAGENE")
+```
+
+End of the report.
+"##;
+
+/// The results folder as an earlier run left it: `top`'s result.
+fn saved_results(project: &Path) {
+    let dir = project.join(".report.qmd.out");
+    std::fs::create_dir_all(&dir).unwrap();
+    let index = serde_json::json!({
+        "sandhill_outputs": 1,
+        "document": "report.qmd",
+        "cells": {
+            "top": {
+                "code": format!("#| label: top\n{TOP_CODE}"),
+                "language": "python",
+                "kernel": "python3",
+                "run": "earlier-run",
+                "started_ms": 1_764_800_000_000_i64,
+                "finished_ms": 1_764_800_000_400_i64,
+                "status": "ok",
+                "execution_count": 3,
+                "outputs": [{"output_type": "stream", "name": "stdout", "text": "top gene: EGFR (saved)\n"}]
+            }
+        }
+    });
+    std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
+}
+
+fn top(app: &Headless, selector: &str) -> f32 {
+    bounds(app, selector).0
+}
+
+/// `selector`'s top and bottom on screen.
+fn bounds(app: &Headless, selector: &str) -> (f32, f32) {
+    let found = app
+        .screen()
+        .layout(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("`{selector}` isn't on screen"));
+    let b = found.bounds;
+    (b.origin.y.0, b.origin.y.0 + b.size.height.0)
+}
+
+/// `result` stands under `code` (its chunk's last line, or what comes
+/// before it) and above `next`, nothing overlapping.
+fn under(app: &Headless, result: &str, code: &str, next: &str) {
+    let (code_top, code_bottom) = bounds(app, code);
+    let (result_top, result_bottom) = bounds(app, result);
+    let next_top = top(app, next);
+    assert!(
+        code_bottom <= result_top + 0.5 && result_bottom <= next_top + 0.5,
+        "{result} ({result_top}..{result_bottom}) isn't between {code} \
+         ({code_top}..{code_bottom}) and {next} (from {next_top})"
+    );
+}
+
+/// Waits past the pause after typing, when the chunks are read again.
+fn after_typing(app: &mut Headless) {
+    app.wait(Duration::from_millis(900)).unwrap();
+}
+
+/// Puts the caret at the start of `line` of `text` with keys, the page
+/// scrolling to show it (and what stands above it).
+fn caret_to(app: &mut Headless, text: &str, line: &str) {
+    let n = text
+        .lines()
+        .position(|l| l == line)
+        .unwrap_or_else(|| panic!("no line {line:?}"));
+    app.type_text("id:quarto-page", "").unwrap();
+    app.press_key("mod+up").unwrap();
+    for _ in 0..n {
+        app.press_key("down").unwrap();
+    }
+    app.press_key("mod+left").unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+}
+
+#[test]
+fn a_quarto_document_reads_and_runs_as_one_page() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    if support::python_kernel(&home).is_none() {
+        eprintln!("skipping: the test Python cannot import ipykernel");
+        return;
+    }
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let report = project.join("report.qmd");
+    std::fs::write(&report, REPORT).unwrap();
+    std::fs::write(project.join("kinds.qmd"), KINDS).unwrap();
+    saved_results(&project);
+    let mut serve = std::process::Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .env("JUPYTER_PATH", home.join("jupyter"))
+        .envs(common::daemon_env(dir.path(), false))
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+    // SAFETY: this test is the only one in its process that reads them.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        support::set_daemon(&dir, &exe, false);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::remove_var("SANDHILL_DAEMON_BUILDS");
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1650.0), px(962.0));
+    let mut app = Headless::start(config).unwrap();
+    let long = Duration::from_secs(60);
+    let run = Duration::from_secs(120);
+
+    app.wait_for_within("id:start-page", long).unwrap();
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("text:report.qmd", long).unwrap();
+    app.wait_for_within("id:trust-folder", long).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+
+    // One page: the file's text with its line numbers, and the saved
+    // result under its chunk, with its run line.
+    app.press("text:report.qmd").unwrap();
+    app.wait_for_within("id:quarto-page", long).unwrap();
+    app.wait_for_within("text:top gene: EGFR (saved)", long)
+        .unwrap();
+    app.wait_for_within("id:run-line-top", long).unwrap();
+    let top_code = format!("text:{TOP_CODE}");
+    under(&app, "id:result-top-0", &top_code, "text:#| label: low");
+    assert!(app.screen().matches("id:run-all").unwrap());
+
+    // Select All and Copy give the file exactly.
+    app.press(INTRO).unwrap();
+    app.press_key("mod+a").unwrap();
+    app.press_key("mod+c").unwrap();
+    assert_eq!(app.screen().clipboard(), Some(REPORT));
+    app.press(INTRO).unwrap();
+
+    // Run All: each chunk's result under it, the saved one replaced.
+    app.press("id:run-all").unwrap();
+    app.wait_for_within("text:5 genes", run).unwrap();
+    app.wait_for_within("text:top gene: EGFR", run).unwrap();
+    app.wait_for_within("text:low gene: BRCA1", run).unwrap();
+    app.wait_for_gone("text:top gene: EGFR (saved)", long)
+        .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    under(
+        &app,
+        "id:result-genes-0",
+        GENES_CODE,
+        "text:The largest and smallest changes:",
+    );
+    under(&app, "id:result-top-0", &top_code, "text:#| label: low");
+
+    // Typing above a chunk: its result follows it.
+    app.press("text:The largest and smallest changes:").unwrap();
+    app.press_key("mod+left").unwrap();
+    let gaps = |app: &Headless| {
+        let code = top(app, &top_code);
+        (code - top(app, INTRO), top(app, "id:result-top-0") - code)
+    };
+    let (code_before, result_before) = gaps(&app);
+    app.type_text("id:quarto-page", "Two lines typed\nabove the chunks.\n")
+        .unwrap();
+    after_typing(&mut app);
+    let (code_after, result_after) = gaps(&app);
+    let moved = code_after - code_before;
+    assert!(moved > 10.0, "the chunk moved down ({moved})");
+    assert!(
+        (result_after - result_before).abs() < 1.0,
+        "the result stayed under its chunk ({result_before} then {result_after})"
+    );
+    under(&app, "id:result-top-0", &top_code, "text:#| label: low");
+
+    // Clear Result, then ⇧↵ in the chunk runs it again (the caret stays,
+    // and no line is added: Save's check below).
+    app.press("id:run-line-genes >> id:chunk-more").unwrap();
+    app.choose_menu_item("Clear Result").unwrap();
+    app.wait_for_gone("text:5 genes", long).unwrap();
+    assert!(!app.screen().matches("id:result-genes-0").unwrap());
+    app.press(GENES_CODE).unwrap();
+    app.press_key("shift+enter").unwrap();
+    app.wait_for_within("text:5 genes", run).unwrap();
+
+    // Its code edited, the run line says so; run again, it no longer does.
+    app.press_key("mod+right").unwrap();
+    app.type_text("id:quarto-page", "  # five").unwrap();
+    after_typing(&mut app);
+    app.wait_for_within("id:run-line-genes >> id:edited-since-run", long)
+        .unwrap();
+    app.press_key("shift+enter").unwrap();
+    app.wait_for_gone("id:run-line-genes >> id:edited-since-run", run)
+        .unwrap();
+
+    // A chunk deleted takes its result with it; ⌘Z brings both back.
+    app.press("text:#| label: low").unwrap();
+    app.press_key("up").unwrap();
+    app.press_key("mod+left").unwrap();
+    for _ in 0..4 {
+        app.press_key("shift+down").unwrap();
+    }
+    app.press_key("backspace").unwrap();
+    after_typing(&mut app);
+    app.wait_for_gone("text:low gene: BRCA1", long).unwrap();
+    app.press_key("mod+z").unwrap();
+    after_typing(&mut app);
+    app.wait_for_within("text:low gene: BRCA1", long).unwrap();
+    let (low_bottom, result_top) = (bounds(&app, LOW_CODE).1, top(&app, "id:result-low-0"));
+    assert!(low_bottom <= result_top + 0.5, "{low_bottom} {result_top}");
+
+    // A labelled chunk cut and pasted above the text: its result goes
+    // with it.
+    app.press("text:#| label: top").unwrap();
+    app.press_key("up").unwrap();
+    app.press_key("mod+left").unwrap();
+    for _ in 0..4 {
+        app.press_key("shift+down").unwrap();
+    }
+    app.press_key("mod+x").unwrap();
+    let cut = app.screen().clipboard().unwrap().to_string();
+    assert_eq!(
+        cut,
+        format!("```{{python}}\n#| label: top\n{TOP_CODE}\n```\n")
+    );
+    app.press(INTRO).unwrap();
+    app.press_key("mod+left").unwrap();
+    // The driver pastes as a step of its own, not with ⌘V.
+    app.paste("id:quarto-page", &PasteEvent::new(cut)).unwrap();
+    after_typing(&mut app);
+    app.wait_for_within("text:top gene: EGFR", long).unwrap();
+    under(&app, "id:result-top-0", &top_code, INTRO);
+
+    // Save writes the page's text exactly.
+    app.press_key("mod+a").unwrap();
+    app.press_key("mod+c").unwrap();
+    let edited = app.screen().clipboard().unwrap().to_string();
+    assert!(edited.contains("Two lines typed\nabove the chunks.\n"));
+    let moved_chunk = format!("```{{python}}\n#| label: top\n{TOP_CODE}\n```\nMade-up");
+    assert!(edited.contains(&moved_chunk), "{edited}");
+    app.press(INTRO).unwrap();
+    app.press_key("mod+s").unwrap();
+    let saved = Instant::now();
+    while std::fs::read_to_string(&report).unwrap() != edited {
+        assert!(saved.elapsed() < long, "Save didn't write the page's text");
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+
+    // ⋯ Show as Cells: today's cell view, the same results; and back.
+    app.press("id:jump-more").unwrap();
+    app.choose_menu_item("Show as Cells").unwrap();
+    app.wait_for_gone("id:quarto-page", long).unwrap();
+    app.wait_for_within("text:top gene: EGFR", long).unwrap();
+    app.press("id:jump-more").unwrap();
+    app.choose_menu_item("Show as Page").unwrap();
+    app.wait_for_within("id:quarto-page", long).unwrap();
+    app.wait_for_within("text:top gene: EGFR", long).unwrap();
+
+    // Clear All Results: every result goes, from the results folder too.
+    app.press("id:jump-more").unwrap();
+    app.choose_menu_item("Clear All Results").unwrap();
+    app.wait_for_gone("text:top gene: EGFR", long).unwrap();
+    app.wait_for_gone("text:5 genes", long).unwrap();
+    app.wait_for_gone("text:low gene: BRCA1", long).unwrap();
+    let index = project.join(".report.qmd.out/index.json");
+    let cleared = Instant::now();
+    loop {
+        let left: serde_json::Value = std::fs::read_to_string(&index)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        if left["cells"].as_object().is_none_or(|c| c.is_empty()) {
+            break;
+        }
+        assert!(cleared.elapsed() < long, "the results folder kept {left}");
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+
+    // The other kinds, each under its chunk at its height: nothing
+    // overlaps the text under it once drawn.
+    app.press("text:kinds.qmd").unwrap();
+    app.wait_for_within("text:The genes as a table:", long)
+        .unwrap();
+    app.press("id:run-all").unwrap();
+    caret_to(&mut app, KINDS, "End of the report.");
+    app.wait_for_within("text:/ValueError: no such gene/", run)
+        .unwrap();
+    app.wait_for_within("id:result-fails-1", long).unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    under(
+        &app,
+        "id:result-fails-0",
+        r#"text:raise ValueError("no such gene: NOTAGENE")"#,
+        "id:result-fails-1",
+    );
+    under(
+        &app,
+        "id:result-fails-1",
+        "id:result-fails-0",
+        "text:End of the report.",
+    );
+    let (picture_top, picture_bottom) = bounds(&app, "id:result-fails-0");
+    assert!(
+        picture_bottom - picture_top >= 120.0,
+        "the picture is drawn at its size"
+    );
+    caret_to(&mut app, KINDS, "A picture, then a mistake:");
+    app.wait_for_within("id:result-browser-0 >> text:Gene browser", long)
+        .unwrap();
+    app.wait_for_within("id:result-browser-0 >> id:result-open-viewer", long)
+        .unwrap();
+    under(
+        &app,
+        "id:result-browser-0",
+        "id:run-line-browser",
+        "text:A picture, then a mistake:",
+    );
+    caret_to(&mut app, KINDS, "A page for the Viewer:");
+    app.wait_for_within("id:result-table-0 >> text:BRCA1", long)
+        .unwrap();
+    app.wait_for_within("id:result-table-0 >> id:cell-open-data", long)
+        .unwrap();
+    under(
+        &app,
+        "id:result-table-0",
+        "text:results",
+        "text:A page for the Viewer:",
+    );
+
+    drop(app);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

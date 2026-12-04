@@ -457,7 +457,8 @@ pub fn editor_soft_wrap(kind: &str) -> bool {
 fn soft_wrap_in(choices: &Value, kind: &str) -> bool {
     choices[kind]
         .as_bool()
-        .unwrap_or(matches!(kind, "markdown" | "text"))
+        // Quarto pages wrap by default, as Markdown does (2026-12-04).
+        .unwrap_or(matches!(kind, "markdown" | "text" | "quarto"))
 }
 
 pub fn save_editor_soft_wrap(kind: &str, on: bool) {

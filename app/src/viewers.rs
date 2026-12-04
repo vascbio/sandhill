@@ -374,7 +374,7 @@ pub fn markdown_switch(wb: &Workbench) -> Option<View> {
 pub fn script_language(wb: &Workbench) -> Option<String> {
     wb.notebook.with_untracked(|doc| {
         doc.as_ref()
-            .filter(|d| d.single_editor())
+            .filter(|d| d.single_editor() && !d.quarto_source())
             .filter(|d| !d.can_recolour())
             .and_then(|d| d.language.as_deref())
             .and_then(crate::editor::language::code_language)
@@ -408,12 +408,20 @@ pub fn run_as_job(wb: &Workbench) {
     wb.bottom.jobs.run_open_script(wb);
 }
 
+/// The kind of file a Quarto page wraps as: its own, on by default
+/// (`docs/decisions/editor-and-kernels.md`, 2026-12-04).
+pub(crate) const QUARTO_WRAP: &str = "quarto";
+
 /// The file type a document's cell `ix` wraps by (today's
 /// `editor_wrap_type`): Markdown and text cells by "markdown", plain text
 /// by its colouring, code by its language; CSV and TSV never wrap.
 pub(crate) fn wrap_kind(nb: &notebook::Notebook, ix: usize) -> Option<&'static str> {
     if nb.format == Format::Delimited {
         return None;
+    }
+    // A Quarto page wraps as Quarto files do (on by default, as Markdown).
+    if nb.quarto_source() {
+        return Some(QUARTO_WRAP);
     }
     let cell = nb.cells.get(ix)?;
     if cell.kind == notebook::CellKind::Text || nb.format == Format::Markdown {
