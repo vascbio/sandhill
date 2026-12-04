@@ -71,9 +71,9 @@ libc = "0.2"
 # docs/design/done/nsh-rewrite-plan.md).
 [target.'cfg(target_os = "macos")'.dependencies]
 sandhill-terminal = { path = "terminal" }
-nsh-core = { version = "=0.7.1", default-features = false, features = ["svg"] }
-nsh-base = { version = "=0.7.1", default-features = false, features = ["editor", "rich-editor", "term"] }
-nsh-platform-macos = { version = "=0.7.1", default-features = false, features = ["editor", "rich-editor", "term", "svg"] }
+nsh-core = { version = "=0.8.1", default-features = false, features = ["svg"] }
+nsh-base = { version = "=0.8.1", default-features = false, features = ["editor", "rich-editor", "term"] }
+nsh-platform-macos = { version = "=0.8.1", default-features = false, features = ["editor", "rich-editor", "term", "svg"] }
 # The check aid's pictures of the app's own windows (src/checks.rs), the
 # glass (src/glass.rs), with the versions nsh already uses.
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry", "CGColor"] }
@@ -88,8 +88,8 @@ objc2 = "0.6"
 # nsh's headless driver for the screen tests (tests/headless.rs). Its nsh-core
 # asks for the `shader` feature, so test builds have it; the app does not.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-nsh-testing = { version = "=0.7.1", default-features = false }
-nsh-engine = { version = "=0.7.1", default-features = false }
+nsh-testing = { version = "=0.8.1", default-features = false }
+nsh-engine = { version = "=0.8.1", default-features = false }
 tempfile = "3"
 # The GEO stand-in's gzipped files (tests/geo.rs); the version the daemon uses.
 flate2 = "1"
@@ -102,10 +102,12 @@ opt-level = 3
 
 # Sandhill's copy of an nsh crate, with its changes listed in its
 # SANDHILL.md; drop it when nsh offers the same:
-# - nsh-base 0.7.1: a hook for the completion list's kind badges and
-#   documentation panel, completion ranges, and the conversation composer's keys.
-# - nsh-platform-macos 0.7.1: wheel handoff at nested scroll edges, and
-#   ligatures turned off in code (General's Ligatures).
+# - nsh-base 0.8.1: a hook for the completion list's kind badges and
+#   documentation panel, completion ranges, the conversation composer's
+#   keys, the caret, the TextView's sizes, and typing in read-only code.
+# - nsh-platform-macos 0.8.1: wheel and glide handoff at nested scroll
+#   edges, ligatures turned off in code (General's Ligatures), the
+#   appearance, and Copy and Select All from a focused view.
 [patch.crates-io]
 nsh-base = { path = "vendor/nsh-base" }
 nsh-platform-macos = { path = "vendor/nsh-platform-macos" }

@@ -97,7 +97,7 @@ its date.
   links Ghostty's prebuilt library instead, checked against the fingerprint
   pinned in that crate. Both need access to release.files.ghostty.org. Where that host is blocked, `DOCS_RS=1 cargo
   clippy` still checks the code (it skips the library, so nothing links).
-  Current stack: nsh 0.7.1 (`nsh-core`, `nsh-base`,
+  Current stack: nsh 0.8.1 (`nsh-core`, `nsh-base`,
   `nsh-platform-macos`, exact versions, no `js` or `shader`);
   Rust 1.97 or later. Keep nsh on its newest release, never nightly
   builds (Juanjose, 2026-11-24).

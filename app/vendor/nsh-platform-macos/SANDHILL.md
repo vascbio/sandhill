@@ -1,13 +1,20 @@
-# Sandhill's copy of nsh-platform-macos 0.7.1
+# Sandhill's copy of nsh-platform-macos 0.8.1
 
-Source: crates.io release `nsh-platform-macos` 0.7.1
+Source: crates.io release `nsh-platform-macos` 0.8.1
 (<https://github.com/longbridge/nsh>), Apache-2.0 (`LICENSE-APACHE`).
-Used through `[patch.crates-io]` in `app/Cargo.toml`.
+Used through `[patch.crates-io]` in `app/Cargo.toml`. Copied again from
+0.8.1 and every change below re-applied on 2026-12-04 (before: 0.7.1).
 
 - `src/input.rs` and `src/scroll.rs`: a nested scroll view configured
   with `bounces(false)` can pass subsequent turns to a scrollable ancestor
   at its edge. Mouse wheels, trackpad gestures and momentum keep their
   current owner otherwise, even as other views pass under the pointer.
+  Since 0.8 nsh glides a flick itself, as `NSScrollView` does, and the
+  system's momentum events move nothing. So a glide on such a view that
+  runs into its edge hands the speed it has left there to the ancestor,
+  which glides on with it (`scroll::glide`, `input::glide_out`); the
+  system's momentum ending stops that glide as it stops any. Fingers still
+  on the trackpad hand the gesture over at the edge, as before.
 - `src/view.rs`, `src/native.rs` and `src/output_wheel.js`: an ongoing
   notebook scroll stays with the host as embedded WebKit views pass under
   the pointer. A scroll started over a web page is handled there while it
@@ -34,4 +41,9 @@ Used through `[patch.crates-io]` in `app/Cargo.toml`.
   view itself, which only a root has, so with a `focusable` view focused
   (the Console's runs after a press in them) Copy copied nothing.
 
-Return to the crates.io release once upstream offers the same behavior.
+nsh 0.8.1 has none of these (checked 2026-12-04): a scroll view at its
+edge still keeps the rest of a scroll, web views still take every scroll
+over them, the host still follows only its root view's appearance,
+`fontVariant` still has no ligature setting, and Copy and Select All
+still ask the view itself. Return to the crates.io release once upstream
+offers the same behavior.
