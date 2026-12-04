@@ -6,7 +6,8 @@
 //! Cut stays macOS's in a run's code (it can't be edited), and Paste is
 //! always macOS's: the editor hears its paste. In a field (the find bar)
 //! all of them are macOS's. A press on a data explorer cell and then in an
-//! editor or the Console's prompt gives the items back to the editor.
+//! editor or the Console's prompt gives the items back to the editor. The
+//! chat box's own are checked in `edit_menu_chat.rs`.
 //!
 //! nsh's editor takes the keyboard through a hidden native input that
 //! holds no text, so macOS's own items acted on that empty input
@@ -21,13 +22,10 @@
 use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Mutex},
     time::Duration,
 };
 
 use nsh_core::{
-    EventKind, EventPayload, MountItem, PayloadValue, ROOT_ID,
-    desktop::{DesktopCommand, MenuItem},
     element::Root,
     geometry::{point, px, size},
     platform::{Idiom, Os},
@@ -39,6 +37,10 @@ use serde_json::json;
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
+
+use support::menu_bar::{
+    ALL_MACOS, Item, NONE_SELECTED, SELECTED, choose, choose_and_copy, wait_items, watch_menu_bar,
+};
 
 fn sandhilld() -> Option<PathBuf> {
     let path = std::env::var_os("SANDHILL_DAEMON")
@@ -62,126 +64,6 @@ const GENES: [&str; 40] = [
     "HLA-DRB1", "CD74", "GZMB", "GZMA", "GZMK", "PRF1", "KLRD1", "KLRB1", "SELL", "LEF1", "TCF7",
     "FOXP3", "IL2RA", "CTLA4", "MKI67", "TOP2A", "ACTB", "GAPDH",
 ];
-
-/// The menu bar the app put up last (its latest `SetMenu`).
-type MenuBar = Arc<Mutex<Option<Arc<[MenuItem]>>>>;
-
-/// Keeps the menu bar the app puts up, as the Mac shows it.
-fn watch_menu_bar(app: &mut Headless) -> MenuBar {
-    let bar = MenuBar::default();
-    let seen = bar.clone();
-    app.observe(move |_, batch| {
-        for item in &batch.items {
-            if let MountItem::Command {
-                command: nsh_core::Command::Desktop(desktop),
-                ..
-            } = item
-                && let DesktopCommand::SetMenu(items) = &**desktop
-            {
-                *seen.lock().unwrap() = items.clone();
-            }
-        }
-    });
-    bar
-}
-
-/// Who answers an Edit item.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Item {
-    /// macOS's item (a role): its action goes to the view that has the
-    /// keyboard, and macOS greys it out when that view can't.
-    MacOs,
-    /// Sandhill's own, enabled or greyed out.
-    Sandhill(bool),
-}
-
-/// Edit ▸ `label` in the menu bar shown now, with its id (0 for macOS's).
-fn edit_item(bar: &MenuBar, label: &str) -> (Item, u32) {
-    let bar = bar.lock().unwrap();
-    let edit = bar
-        .as_deref()
-        .expect("a menu bar")
-        .iter()
-        .find_map(|item| match item {
-            MenuItem::Submenu { label, items, .. } if label == "Edit" => Some(items),
-            _ => None,
-        })
-        .expect("an Edit menu");
-    edit.iter()
-        .find_map(|item| match item {
-            MenuItem::Action(action)
-                if action.label == label
-                    || (action.label.is_empty()
-                        && action.role.is_some_and(|role| role.label() == label)) =>
-            {
-                let who = match action.role {
-                    Some(_) => Item::MacOs,
-                    None => Item::Sandhill(action.enabled),
-                };
-                Some((who, action.id))
-            }
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("the Edit menu has no {label}"))
-}
-
-/// Waits for Edit ▸ Cut, Copy and Select All to be `items`; Paste is
-/// always macOS's.
-fn wait_items(app: &mut Headless, bar: &MenuBar, what: &str, items: [Item; 3]) {
-    let seen = bar.clone();
-    let now = move || ["Cut", "Copy", "Select All", "Paste"].map(|label| edit_item(&seen, label).0);
-    let want = [items[0], items[1], items[2], Item::MacOs];
-    let check = now.clone();
-    if app
-        .wait_until(what, Duration::from_secs(30), move |_| check() == want)
-        .is_err()
-    {
-        panic!(
-            "{what}: Edit ▸ Cut, Copy, Select All and Paste are {:?}",
-            now()
-        );
-    }
-}
-
-/// Chooses Edit ▸ `label` from the menu bar, as a click on it does: the
-/// app hears the item's id.
-fn choose(app: &mut Headless, bar: &MenuBar, label: &str) {
-    let (who, id) = edit_item(bar, label);
-    assert_eq!(who, Item::Sandhill(true), "Edit ▸ {label}");
-    app.engine().control().dispatch_event(
-        ROOT_ID,
-        EventKind::Menu,
-        EventPayload::Map(vec![("id", PayloadValue::Number(f64::from(id)))]),
-    );
-}
-
-/// Chooses Edit ▸ `label` and waits for the clipboard to hold `copied`.
-fn choose_and_copy(app: &mut Headless, bar: &MenuBar, label: &str, copied: &str) {
-    app.set_clipboard(Some("before".into()));
-    choose(app, bar, label);
-    let want = copied.to_string();
-    if app
-        .wait_until(
-            &format!("Edit ▸ {label} copied"),
-            Duration::from_secs(30),
-            move |s| s.clipboard() == Some(want.as_str()),
-        )
-        .is_err()
-    {
-        panic!(
-            "Edit ▸ {label}: the clipboard holds {:?}, not {copied:?}",
-            app.screen().clipboard()
-        );
-    }
-}
-
-const NONE_SELECTED: [Item; 3] = [Item::MacOs, Item::MacOs, Item::Sandhill(true)];
-const SELECTED: [Item; 3] = [
-    Item::Sandhill(true),
-    Item::Sandhill(true),
-    Item::Sandhill(true),
-];
-const ALL_MACOS: [Item; 3] = [Item::MacOs, Item::MacOs, Item::MacOs];
 
 /// The view that takes the table's presses (nsh's hit layer): the tallest
 /// view in the grid with nothing in it.
@@ -346,11 +228,11 @@ fn edit_menu_in_the_editors_and_the_console() {
         .unwrap();
 
     // The chat box takes the keyboard from the script with its code
-    // selected: the items are macOS's again, for the chat box's own text.
+    // selected: the items are the chat box's, empty (Cut and Copy macOS's).
     choose(&mut app, &bar, "Select All");
     wait_items(&mut app, &bar, "the script selected again", SELECTED);
     app.press("id:agent-box-text").unwrap();
-    wait_items(&mut app, &bar, "the chat box", ALL_MACOS);
+    wait_items(&mut app, &bar, "the chat box", NONE_SELECTED);
     app.press("id:document >> text:length(genes)").unwrap();
     wait_items(
         &mut app,

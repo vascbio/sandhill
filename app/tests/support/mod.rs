@@ -2,6 +2,7 @@
 //! test uses what it needs.
 #![allow(dead_code)]
 
+pub mod menu_bar;
 pub mod recovery;
 
 use std::ffi::OsStr;

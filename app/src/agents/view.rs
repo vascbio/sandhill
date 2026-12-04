@@ -1949,6 +1949,12 @@ fn composer_box(wb: &Workbench) -> View {
     }));
     let hint = a.clone();
     let empty_box = a.clone();
+    // Whether the text can be edited: the box's, and the Edit menu's Cut
+    // (`editor/edit_menu.rs`).
+    let editable: std::rc::Rc<dyn Fn() -> bool> = std::rc::Rc::new(move || {
+        !turned_off(&style_wb.agents.provider()) && !style_wb.agents.command_line.get()
+    });
+    let box_editable = editable.clone();
     // The text's height: its own (44 to 196 points), or taller when the
     // box was dragged up by its top edge, kept across launches
     // (docs/decisions/editor-and-kernels.md, Juanjose, 2026-11-16).
@@ -2051,7 +2057,8 @@ fn composer_box(wb: &Workbench) -> View {
                 })
                 .min_h(move || px(dragged.get().unwrap_or(BOX_LEAST).max(BOX_LEAST)))
                 .max_h(move || px(dragged.get().unwrap_or(BOX_MOST).max(BOX_LEAST)))
-                .child(
+                .child(crate::editor::edit_menu::follow_chat(
+                    &menu_wb,
                     rich_editor()
                         .component_ref(&reference)
                         .test_id("agent-composer")
@@ -2068,10 +2075,7 @@ fn composer_box(wb: &Workbench) -> View {
                         .font_family(look::UI_FONT)
                         .text_size(move || px(look::reading()))
                         .text_color(palette().text)
-                        .editable(move || {
-                            !turned_off(&style_wb.agents.provider())
-                                && !style_wb.agents.command_line.get()
-                        })
+                        .editable(move || box_editable())
                         .on_change(move |_: &RichEditorChange| composer_changed(&typed, reference))
                         .on_selection_change(move |_: &RichEditorSelection| {
                             composer_changed(&moved, reference)
@@ -2081,7 +2085,9 @@ fn composer_box(wb: &Workbench) -> View {
                                 paste_wb.agents.paste(&paste_wb, file);
                             }
                         }),
-                )
+                    reference,
+                    editable,
+                ))
                 // While the box is empty, what @, # and / do, directly
                 // under the placeholder (Juanjose, 2026-11-26; idea B): one
                 // place for the hints.
