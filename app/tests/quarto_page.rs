@@ -9,8 +9,9 @@
 //! and pasted elsewhere, Select All and Copy giving the file exactly, Save
 //! writing it exactly, ⋯ "Show as Cells" and back, and Clear All Results.
 //! `kinds.qmd` has a table (Open in the Data Explorer), a web page (Open
-//! in the Viewer), and a picture followed by an error, each under its
-//! chunk at its height.
+//! in the Viewer), a picture followed by an error, and a missing
+//! package's error with Install under it, each under its chunk at its
+//! height.
 //!
 //! nsh draws an editor's blocks beside the rows in view only (and keeps
 //! the line views it moved out of view), so the longer document is read
@@ -133,6 +134,13 @@ def png(w, h):
     return b"\x89PNG\r\n\x1a\n" + parts + part(b"IEND", b"")
 display(Image(data=png(240, 120)))
 raise ValueError("no such gene: NOTAGENE")
+```
+
+A package that isn't installed:
+
+```{python}
+#| label: missing
+import sandhillnotapkg
 ```
 
 End of the report.
@@ -436,7 +444,9 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
     app.wait_for_within("text:The genes as a table:", long)
         .unwrap();
     app.press("id:run-all").unwrap();
-    caret_to(&mut app, KINDS, "End of the report.");
+    // Run All stops at an error, as Jupyter does: the chunk after it
+    // doesn't run.
+    caret_to(&mut app, KINDS, "A package that isn't installed:");
     app.wait_for_within("text:/ValueError: no such gene/", run)
         .unwrap();
     app.wait_for_within("id:result-fails-1", long).unwrap();
@@ -451,12 +461,32 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
         &app,
         "id:result-fails-1",
         "id:result-fails-0",
-        "text:End of the report.",
+        "text:A package that isn't installed:",
     );
     let (picture_top, picture_bottom) = bounds(&app, "id:result-fails-0");
     assert!(
         picture_bottom - picture_top >= 120.0,
         "the picture is drawn at its size"
+    );
+    // Run on its own, a missing package's error has Install under it.
+    caret_to(&mut app, KINDS, "End of the report.");
+    app.wait_for_within("id:run-line-missing >> id:chunk-run", long)
+        .unwrap();
+    app.press("id:run-line-missing >> id:chunk-run").unwrap();
+    app.wait_for_within("id:install-error-package", run)
+        .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    under(
+        &app,
+        "id:result-missing-0",
+        "text:import sandhillnotapkg",
+        "id:install-error-package",
+    );
+    under(
+        &app,
+        "id:install-error-package",
+        "id:result-missing-0",
+        "text:End of the report.",
     );
     caret_to(&mut app, KINDS, "A picture, then a mistake:");
     app.wait_for_within("id:result-browser-0 >> text:Gene browser", long)

@@ -414,13 +414,13 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         "{caret:?} {mark:?}"
     );
     // One caret wherever code is typed (Juanjose, 2026-11-26): a script with
-    // long lines, a notebook cell and a Quarto document's chunk have the
+    // long lines, a notebook cell and a Quarto page (2026-12-04) have the
     // Console's thin caret, one em (the code size, 18 here) tall in the
     // middle of its line.
     for (file, editor) in [
         ("long.py", "id:document"),
         ("cells.ipynb", "id:cell-0"),
-        ("notes.qmd", "id:cell-1"),
+        ("notes.qmd", "id:quarto-page"),
     ] {
         app.press(&format!("text:{file}")).unwrap();
         app.wait_for_within(editor, wait).unwrap();

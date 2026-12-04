@@ -310,7 +310,8 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     // Save leaves the file as it was.
     app.type_text("id:cell-1", "y = 1\n").unwrap();
     app.press("text:report.qmd").unwrap();
-    app.wait_for_within("text:A Quarto report", long).unwrap();
+    app.wait_for_within("id:quarto-page >> text:# A Quarto report", long)
+        .unwrap();
     app.press("id:file-tab-first.ipynb").unwrap();
     app.wait_for_within("text:y = 1", long).unwrap();
     app.press("id:close-first.ipynb").unwrap();
@@ -320,14 +321,18 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_gone("id:file-tab-first.ipynb", long).unwrap();
     assert!(!std::fs::read_to_string(&first).unwrap().contains("y = 1"));
     app.press("id:file-tab-report.qmd").unwrap();
-    app.wait_for_within("text:A Quarto report", long).unwrap();
+    app.wait_for_within("id:quarto-page >> text:# A Quarto report", long)
+        .unwrap();
 
-    // A Quarto document: prose and chunks, a chunk run, an edit saved with
-    // the prose and the chunk's options kept.
-    app.wait_for_within("id:run-1", long).unwrap();
-    app.press("id:run-1").unwrap();
+    // A Quarto document, one page since 2026-12-04: a chunk run from its
+    // run line, an edit saved with the prose and the chunk's options kept.
+    let chunk = "id:run-line-chunk-1 >> id:chunk-run";
+    app.wait_for_within(chunk, long).unwrap();
+    app.press(chunk).unwrap();
     app.wait_for_within("text:quarto 7", long).unwrap();
-    app.type_text("id:cell-1", "z = 3\n").unwrap();
+    app.press("text:print('quarto', 3 + 4)").unwrap();
+    app.press_key("mod+left").unwrap();
+    app.type_text("id:quarto-page", "z = 3\n").unwrap();
     app.press_key("mod+s").unwrap();
     let report = project.join("report.qmd");
     app.wait_until("the Quarto document saved", long, |_| {
