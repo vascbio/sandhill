@@ -888,19 +888,22 @@ define_class!(
             self.pointer(event);
         }
 
-        /// The Edit menu's Copy (Cmd+C): the selected text.
+        /// The Edit menu's Copy (Cmd+C): the selected text. Sandhill: a
+        /// focused view inside a root (`focusable`) copies its root's
+        /// selection too; it had no surface of its own and copied nothing.
         #[unsafe(method(copy:))]
         fn copy(&self, _sender: Option<&AnyObject>) {
-            if let Some(surface) = self.input_surface() {
+            if let Some(surface) = self.keyboard_surface() {
                 crate::text::copy(&surface);
             }
         }
 
         /// The Edit menu's Select All (Cmd+A): a selectable text's or a
-        /// selectable view's.
+        /// selectable view's (Sandhill: from a focused view inside a root
+        /// too, as Copy).
         #[unsafe(method(selectAll:))]
         fn select_all(&self, _sender: Option<&AnyObject>) {
-            if let Some(surface) = self.input_surface() {
+            if let Some(surface) = self.keyboard_surface() {
                 crate::text::select_all(&surface);
             }
         }

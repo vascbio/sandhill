@@ -61,8 +61,10 @@
 //!   title, frame and content size in points, as AppKit has them;
 //! - `place-main W H`: put the visible check windows on the U28H75x;
 //!   `fullscreen`: the project window in or out of full screen;
+//! - `copy`: the Edit menu's Copy, sent to the view with the keyboard
+//!   (a posted Cmd+C reaches no menu while the screen is locked);
 //! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter
-//!   with `mod`, `shift`, `alt` or `ctrl`), posted as the system posts
+//!   or `space` with `mod`, `shift`, `alt` or `ctrl`), posted as the system posts
 //!   one, so the keymap and the menus see it (the keyboard stays with the
 //!   app that has it);
 //! - `mouse-drag X1 Y1 X2 Y2`: the mouse pressed at (X1, Y1), moved to
@@ -670,6 +672,13 @@ async fn run(dir: &std::path::Path, line: &str) {
             let key = cmd == "key";
             let _ = run_on_main_thread(move || keyboard(key)).await;
         }
+        "copy" => {
+            let sent = run_on_main_thread(copy).await;
+            if !sent.unwrap_or(false) {
+                log(dir, "copy: nothing in the app took it");
+                return;
+            }
+        }
         "frames" => {
             let listed = run_on_main_thread(frames).await;
             log(dir, &format!("frames: {}", listed.unwrap_or_default()));
@@ -874,9 +883,14 @@ fn press(keys: &str) -> Result<(), String> {
             other => return Err(format!("press: {other} is not a modifier")),
         };
     }
-    let code = match letter.as_bytes() {
-        [c @ b'a'..=b'z'] => CODES[usize::from(c - b'a')],
-        _ => return Err(format!("press: {letter} is not a letter from a to z")),
+    let (code, letter) = match letter.as_bytes() {
+        [c @ b'a'..=b'z'] => (CODES[usize::from(c - b'a')], letter),
+        b"space" => (49, " "),
+        _ => {
+            return Err(format!(
+                "press: {letter} is not a letter from a to z or space"
+            ));
+        }
     };
     let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
     let app = NSApplication::sharedApplication(mtm);
@@ -946,6 +960,31 @@ fn mouse(kind: Mouse, x: f64, y: f64) -> Result<(), String> {
     .ok_or("mouse-drag: AppKit made no mouse event")?;
     app.postEvent_atStart(&event, false);
     Ok(())
+}
+
+/// The Edit menu's Copy as its item sends it: `copy:` to the responder
+/// chain, from the view with the window's keyboard (with the screen
+/// locked no window is key, and an action with no target finds none).
+/// Whether something in the app took it.
+fn copy() -> bool {
+    use nsh_platform_macos::objc2::{MainThreadMarker, sel};
+    use nsh_platform_macos::objc2_app_kit::NSApplication;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return false;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    let Some(window) = app
+        .mainWindow()
+        .or_else(|| app.windows().iter().find(|w| w.isVisible()))
+    else {
+        return false;
+    };
+    let Some(responder) = window.firstResponder() else {
+        return false;
+    };
+    // SAFETY: AppKit's own action, with no sender, on the main thread, as
+    // the menu item sends it.
+    unsafe { app.sendAction_to_from(sel!(copy:), Some(&responder), None) }
 }
 
 /// Puts the app's windows in front of other apps' (not taking the keyboard)

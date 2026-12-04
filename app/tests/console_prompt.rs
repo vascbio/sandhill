@@ -67,6 +67,15 @@ fn draft_lines(screen: &nsh_testing::Screen) -> usize {
         .map_or(0, |n| (n.bounds.size.height.0 / 20.0).round() as usize)
 }
 
+/// The draft: the prompt editor's text, as its input reports it.
+fn draft(screen: &nsh_testing::Screen) -> String {
+    screen
+        .input_text("id:console-input")
+        .unwrap()
+        .unwrap_or_default()
+        .to_owned()
+}
+
 #[test]
 fn the_console_prompt_continues_unfinished_r() {
     let Some(exe) = sandhilld() else {
@@ -153,11 +162,9 @@ fn the_console_prompt_continues_unfinished_r() {
         .unwrap();
     app.wait_for_within("id:console-runs >> id:console-prompt-mark", wait)
         .unwrap();
-    assert!(
-        app.screen()
-            .matches("id:console-input-box >> id:console-prompt-mark")
-            .unwrap()
-    );
+    // Once the run has finished (its output may come first).
+    app.wait_for_within("id:console-input-box >> id:console-prompt-mark", wait)
+        .unwrap();
     // `> `: the mark and one character's space before the code.
     let width = |selector: &str| {
         app.screen()
@@ -223,6 +230,46 @@ fn the_console_prompt_continues_unfinished_r() {
     app.press_key("enter").unwrap();
     app.wait_for_within("id:console-runs >> text:[1] 6", slow)
         .unwrap();
+
+    // Typing after a press in old output goes to the prompt (Juanjose,
+    // 2026-12-03, as in RStudio): a run's code takes the press, and a
+    // letter typed there goes to the prompt, which then has the keys (its
+    // Backspace takes the letter back).
+    app.press("id:console-runs >> text:1 + 1").unwrap();
+    app.press_key("q").unwrap();
+    app.wait_until("q at the prompt", wait, |s| draft(s) == "q")
+        .unwrap();
+    app.press_key("backspace").unwrap();
+    app.wait_until("the prompt's Backspace", wait, |s| draft(s).is_empty())
+        .unwrap();
+    // Copying, and the keys that move or extend a selection, stay with the
+    // run's code (a single press: its caret's line is copied).
+    app.wait(Duration::from_secs(1)).unwrap();
+    app.press("id:console-runs >> text:1 + 1").unwrap();
+    app.press_key("mod+c").unwrap();
+    app.press_key("shift+right").unwrap();
+    app.press_key("left").unwrap();
+    assert!(
+        app.screen()
+            .clipboard()
+            .is_some_and(|c| c.trim() == "1 + 1"),
+        "{:?}",
+        app.screen().clipboard()
+    );
+    assert_eq!(draft(app.screen()), "");
+    // While the kernel asks a question, typing there goes to the answer.
+    app.type_text("id:console-input", "sample <- readline(\"Sample? \")")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-answer", slow).unwrap();
+    app.press("id:console-runs >> text:1 + 1").unwrap();
+    app.press_key("q").unwrap();
+    app.wait_until("q in the answer", wait, |s| {
+        s.input_text("id:console-answer").unwrap() == Some("q")
+    })
+    .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_gone("id:console-answer", slow).unwrap();
 
     // While code runs, the busy dot stands in the prompt's place; what is
     // typed meanwhile is queued at Enter and runs after it.

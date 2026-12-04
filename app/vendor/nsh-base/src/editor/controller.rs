@@ -81,6 +81,21 @@ struct Sink {
     held: Option<String>,
 }
 
+/// Where typing in a read-only editor goes (Sandhill): an app installs it
+/// in the editor's parent with `provide_context`, and the editor hands it
+/// each text typed there, a line break excepted, in place of dropping it.
+/// A console sends typing in its old runs to its prompt. Without it,
+/// typing in a read-only editor does nothing, as before.
+#[derive(Clone)]
+pub struct EditorReadOnlyTyping(Rc<dyn Fn(&str)>);
+
+impl EditorReadOnlyTyping {
+    /// Wraps the app's handler.
+    pub fn new(handler: impl Fn(&str) + 'static) -> Self {
+        Self(Rc::new(handler))
+    }
+}
+
 /// The editor's controller. Cloned into the closures that need it.
 #[derive(Clone)]
 pub(crate) struct Ed {
@@ -146,6 +161,8 @@ pub(crate) struct Ed {
     pub(crate) completion: super::completion::Completion,
     /// The definition link: the hover request out, the range underlined.
     pub(crate) definition: super::definition::Definition,
+    /// Sandhill: the app's [`EditorReadOnlyTyping`], read when made.
+    read_only_typing: Option<EditorReadOnlyTyping>,
 }
 
 impl Ed {
@@ -207,6 +224,7 @@ impl Ed {
             rows_window: Default::default(),
             completion: super::completion::Completion::new(),
             definition: super::definition::Definition::new(),
+            read_only_typing: use_context::<EditorReadOnlyTyping>(),
         };
         ed.follow_props();
         ed.follow_hooks();
@@ -796,6 +814,16 @@ impl Ed {
             edit
         };
         self.sink_value.set(text.to_owned());
+        // Sandhill: read-only, what is typed goes where the app says.
+        if let Some(typing) = &self.read_only_typing
+            && self.props.read_only.get_untracked()
+            && !edit.inserted.is_empty()
+            && edit.inserted != "\n"
+        {
+            self.empty_sink();
+            (typing.0)(&edit.inserted);
+            return;
+        }
         for _ in 0..edit.backspaces {
             self.run(Command::Backspace);
         }

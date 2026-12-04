@@ -43,6 +43,12 @@ pub(crate) fn run(
             "console-type" => super::console::check_type(wb, arg)?,
             "console-tab" => super::console::tab_key(wb),
             "console-stop" => console.stop(wb, false),
+            // The transcript scrolled to Y points from its top.
+            "console-scroll" => {
+                console.check_scroll(arg.parse().map_err(|_| "Expected a number of points.")?)
+            }
+            // The draft, and whether the prompt has the keyboard.
+            "console-draft" => return Ok(Some(console.check_draft())),
             // The kernel picker's list, opened or closed.
             "console-picker" => console.popup.update(|o| *o = !*o),
             "terminal-new" => terminals.start(wb),

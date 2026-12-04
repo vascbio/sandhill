@@ -55,6 +55,12 @@ unchanged, except the files below.
   and blocks that many points under the text around them, a heading's
   included (2026-11-26, Sandhill's Text design). Without these settings
   the sizes and font are nsh's.
+- `src/editor/controller.rs` and `src/editor/mod.rs`: an
+  `EditorReadOnlyTyping` an app gives the editors below it with
+  `provide_context`. A read-only editor hands it what is typed there (a
+  line break excepted) in place of dropping it (2026-12-03: the Console's
+  old runs send typing to its prompt). Without the context, typing in a
+  read-only editor does nothing, as before.
 - `src/rich_editor/view/mod.rs`: a `RichEditorShortcuts`, a Rust shortcut
   handler an app gives a RichEditor through its parent context with
   `provide_context`; returning true takes the key before the editor

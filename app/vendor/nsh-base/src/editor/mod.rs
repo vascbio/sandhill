@@ -50,6 +50,7 @@ pub use data::{
     EditorOverviewRulerLane, EditorOverviewRulerMark, EditorPosition, EditorRange, EditorSearch,
     EditorSearchResult, EditorSelection, EditorToken,
 };
+pub use controller::EditorReadOnlyTyping;
 pub use definition::{EditorCodeActionRequest, EditorDefinitionRequest, EditorDefinitionTrigger};
 pub use highlighter::{
     EditorHighlighter, EditorText, EditorTextEdit, EditorTextPoint, EditorTokens,

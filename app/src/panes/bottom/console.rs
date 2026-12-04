@@ -9,9 +9,9 @@ use std::{
 
 use nsh_base::{
     Editor, EditorApi, EditorClasses, EditorCommand, EditorPosition, EditorSelection, editor,
-    editor::EditorContextMenuEvent,
+    editor::{EditorContextMenuEvent, EditorReadOnlyTyping},
 };
-use nsh_core::{element::input, prelude::*};
+use nsh_core::{KeyEvent, element::input, keyboard::KeyCapture, keymap::Keystroke, prelude::*};
 use sandhill_proto::{
     Call, CellRef, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED, EVENT_RUN_STARTED,
     EVENT_SESSION_ENDED, Event, HistoryPage, IsCompleteReply, RunStarted, SessionInfo, SessionRun,
@@ -751,6 +751,42 @@ impl Console {
         });
     }
 
+    /// Typing that landed in old output goes to the prompt, or to the
+    /// answer the kernel waits for, focused there, and the prompt comes
+    /// back into view (Juanjose, 2026-12-03: keys go to the prompt after
+    /// scrolling up, as in RStudio). Copying and the keys that move or
+    /// extend a selection stay with the old output.
+    fn type_at_prompt(&self, text: &str) {
+        let asking = untracked(|| {
+            self.active()
+                .is_some_and(|t| t.question.with(Option::is_some))
+        });
+        if asking {
+            self.password.focus();
+            self.password.insert_text(text);
+        } else if let Some(api) = self.editor.api::<EditorApi>() {
+            api.focus();
+            api.insert(text.to_owned());
+        }
+        self.scroll_to_end();
+    }
+
+    /// The check aid's `console-scroll`: the transcript at `y` points from
+    /// its top.
+    pub(super) fn check_scroll(&self, y: f32) {
+        self.scroll.scroll_to(point(px(0.0), px(y)), false);
+    }
+
+    /// The check aid's `console-draft`: the draft, and whether the prompt
+    /// has the keyboard.
+    pub(super) fn check_draft(&self) -> String {
+        format!(
+            "draft: {:?} focused: {}",
+            untracked(|| self.draft()),
+            self.focused.get_untracked()
+        )
+    }
+
     /// Whether the shown session is running code (tracked): the busy dot
     /// stands in the prompt's place.
     fn busy(&self) -> bool {
@@ -1455,17 +1491,62 @@ pub(super) fn pane(wb: &Workbench) -> View {
                     let wb = wb.clone();
                     move |_: &ScrollEvent| wb.bottom.console.place_hint(&wb)
                 })
+                // Typing after a press in old output goes to the prompt
+                // (Juanjose, 2026-12-03, as in RStudio): the press gives
+                // the runs the keyboard, so copying and the keys that move
+                // a selection act on them, and a typed character moves into
+                // the first input in here, the prompt's (or the answer's).
+                // That is why the parts come bottom up, laid out in
+                // reverse: the prompt is first, under the runs.
                 .child(
                     view()
+                        .flex_col_reverse()
+                        .capture_keys(KeyCapture::Text)
                         .min_h(relative(1.0))
                         .pt(px(head_over() + look::PANE_PAD_Y))
                         .px(px(look::PANE_PAD_X))
                         .pb(px(look::GAP_6))
                         .style_when(move || minimized.get(), |s| s.pt(px(0.0)).pb(px(0.0)))
                         .gap(px(look::GAP_4))
+                        // A press under the prompt puts the caret there.
+                        .child(
+                            view()
+                                .flex_grow(1.0)
+                                .min_h(px(look::GAP_6))
+                                .test_id("console-under-prompt")
+                                .style_when(move || minimized.get(), |s| s.hidden())
+                                .on_press(move || {
+                                    if let Some(api) = focus.api::<EditorApi>() {
+                                        api.focus();
+                                    }
+                                }),
+                        )
+                        .child(prompt(wb))
+                        // Why the code didn't run, just over the prompt.
+                        .child(dynamic(move || {
+                            error
+                                .get()
+                                .filter(|_| !minimized.get())
+                                .map(|e| note(e, p.err).px(px(0.0)).py(px(look::GAP_2)))
+                        }))
                         .child(
                             view()
                                 .test_id("console-runs")
+                                .focusable(true)
+                                // Space, which would scroll the runs, is
+                                // typed at the prompt too.
+                                .capture_keys(KeyCapture::keys(
+                                    ["space", "shift+space"]
+                                        .map(|k| Keystroke::parse_with(k, true).expect(k)),
+                                ))
+                                .on_key_down({
+                                    let c = c.clone();
+                                    move |key: &KeyEvent| {
+                                        if key.default_prevented && key.key.as_str() == " " {
+                                            c.type_at_prompt(" ");
+                                        }
+                                    }
+                                })
                                 .gap(px(look::GAP_4))
                                 .style_when(move || minimized.get(), |s| s.hidden())
                                 .child(each(
@@ -1495,27 +1576,6 @@ pub(super) fn pane(wb: &Workbench) -> View {
                                     |run| run.id.clone(),
                                     move |run, _| run_row(&rows, run),
                                 )),
-                        )
-                        // Why the code didn't run, just over the prompt.
-                        .child(dynamic(move || {
-                            error
-                                .get()
-                                .filter(|_| !minimized.get())
-                                .map(|e| note(e, p.err).px(px(0.0)).py(px(look::GAP_2)))
-                        }))
-                        .child(prompt(wb))
-                        // A press under the prompt puts the caret there.
-                        .child(
-                            view()
-                                .flex_grow(1.0)
-                                .min_h(px(look::GAP_6))
-                                .test_id("console-under-prompt")
-                                .style_when(move || minimized.get(), |s| s.hidden())
-                                .on_press(move || {
-                                    if let Some(api) = focus.api::<EditorApi>() {
-                                        api.focus();
-                                    }
-                                }),
                         ),
                 ),
         )
@@ -2079,6 +2139,12 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
     });
     let marked = c.clone();
     let marks = computed(move || prompt_marks(marked.kernel().map(|(_, l)| l).as_deref()));
+    // A run's code takes presses, selection and copying; what is typed in
+    // it goes to the prompt.
+    let typed = c.clone();
+    provide_context(EditorReadOnlyTyping::new(move |text| {
+        typed.type_at_prompt(text)
+    }));
     let mut parts = EditorClasses::default();
     parts.content = Some("pl-0".into());
     view()

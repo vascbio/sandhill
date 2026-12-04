@@ -127,7 +127,11 @@ by sentence); where an older plan differs, this wins.
   bar and the prompt line. The completion list opens as in scripts, under
   the line when it fits. Typing after scrolling up goes to the prompt and
   brings it back into view; a press under the prompt puts the caret
-  there, and old output can still be selected and copied.
+  there, and old output can still be selected and copied. After a press
+  in old output (a run's code or its output), a typed character, Space
+  included, goes to the prompt (or to the answer the kernel waits for)
+  and brings it into view, while Cmd+C and the keys that move or extend
+  a selection still act on the old output, as in RStudio (2026-12-03).
 - Variables is the left column's list tab (Juanjose, 2026-11-28, question
   322); in the column's width a row shows the name and type, and the
   summary takes what is left (the design, 2026-11-28).

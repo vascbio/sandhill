@@ -28,5 +28,10 @@ Used through `[patch.crates-io]` in `app/Cargo.toml`.
   keep theirs. It is part of the font cache's key and the layout's, so a
   change lays text out again. `without_ligatures` gives an `NSFont` the
   same settings, for the Terminal's AppKit grid.
+- `src/view.rs`: the Edit menu's Copy and Select All (`copy:`,
+  `selectAll:`) find their window's surface from a focused view inside
+  the root too, as its keys do (2026-12-03). nsh 0.7.1 looked only at the
+  view itself, which only a root has, so with a `focusable` view focused
+  (the Console's runs after a press in them) Copy copied nothing.
 
 Return to the crates.io release once upstream offers the same behavior.
