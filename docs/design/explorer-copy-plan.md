@@ -1,8 +1,8 @@
 # Copy a block of cells from the data explorer
 
-Juanjose, 2026-12-04. Status: **waiting for Juanjose's approval**
-(questions Q605 to Q607). This is a plan only: nothing is built. Juanjose
-picked it on 2026-12-04 from the features nsh 0.8 makes possible (item 2,
+Juanjose, 2026-12-04. Status: **approved by Juanjose on 2026-12-04**
+(Q605: approve; Q606: A; Q607: a), recorded in
+`docs/decisions/editor-and-kernels.md`. Juanjose picked it on 2026-12-04 from the features nsh 0.8 makes possible (item 2,
 "Copy a block of cells from the data explorer").
 
 ## In short

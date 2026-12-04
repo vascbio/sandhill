@@ -390,3 +390,40 @@ by sentence); where an older plan differs, this wins.
   Clicking a column scrolls the table to it. Columns start as wide as their
   first rows' measured values (at most 320px); a whole-column selection
   uses the lighter tint.
+- Copying a block of cells (Juanjose, 2026-12-04;
+  `docs/design/explorer-copy-plan.md`, approved; it brings
+  back the GPUI app's *Read-only table selection* of 2026-11-11, lost in
+  the move to nsh).
+  - **Selecting.**
+    - A drag, or a press and a Shift-press, selects a rectangle of cells
+      (nsh 0.8's `cellRangeSelectable`).
+    - Shift-arrows grow it, and ⌘⇧ with an arrow goes to the table's
+      edge.
+    - A title's press selects its column, and a Shift-press on another
+      selects every column between.
+    - ⌘A selects every cell shown.
+    - Escape clears it, and so do a sort, filters, the search, pins,
+      hiding or showing columns, and Reset View.
+    - ⌘-click is not offered (one rectangle).
+    - The `#` column's row names can be part of a block (Q607).
+  - **Copying.** ⌘C, the right-click Copy and ⋮ ▸ Copy Column all go
+    through Sandhill's one copy. It gives:
+    - tab-separated text without a header row (2026-11-11);
+    - numbers as shown (15 significant digits from R, exact from Python);
+    - missing values as empty cells;
+    - factors and categories as their labels;
+    - text with tabs, line breaks or quotes in double quotes, and text in
+      full;
+    - hidden columns left out, pinned columns first, and rows in the order
+      shown.
+
+    Right-click ▸ Copy with Names adds the column titles and the row names
+    (Q606).
+  - **Big blocks.**
+    - A block in the loaded page copies at once.
+    - Otherwise one daemon call (`table_copy`) reads it, with "Copying N
+      cells…" and Cancel in the footer.
+    - More than 1,000,000 cells copies nothing and points to Save as CSV….
+  - **The look.** The block takes the 2026-11-14 tint, with a 1-point
+    accent outline. The footer shows its size at the left and the counts at
+    the right.
