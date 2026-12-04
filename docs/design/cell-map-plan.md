@@ -838,7 +838,9 @@ builds, except twice, briefly, during the test run with `shader` on.
   `shader_surfaces.rs`) and skips a frame when none is free; the Mac's
   window server keeps two of them in use. A copy of nsh-engine with a
   fourth buffer would show whether that is it. It was not tried: it
-  would be a third patched copy of an nsh crate.
+  would be a third patched copy of an nsh crate. [2026-12-04: Juanjose
+  asked for that copy, for measuring only (Q625). It is built; its frame
+  rates are still missing. See "A fourth buffer" below.]
 - **Other numbers.** The 2 million points were made up in 0.12 s and put
   on the graphics card in 8 ms; the first frame came 79 ms after the
   window opened. The map's memory counts only positions and groups, not
@@ -875,6 +877,128 @@ the map is a tab.
 `shader` is off again, as section 5.9 says. The trial's code is kept on a
 local branch, `cell-map-trial-step0` (not pushed), so a later try doesn't
 start over.
+
+### A fourth buffer, 2026-12-04 (Q625)
+
+Juanjose decided on 2026-12-04 (Q625) to try a fourth frame buffer in
+nsh, for measuring only, to see whether the map can zoom at 60 frames a
+second. Nothing of it goes into `main`.
+
+**Status: built, not measured.** The Mac's screen was locked from 09:23
+until at least 12:06, the whole time the copy was ready. A locked Mac
+gives windows no display frames, so **the frame rates with four buffers
+are missing.** They are measured once the screen is unlocked, with the
+build and the steps below, which are ready.
+
+**What was built.** On the trial branch only (started from
+`cell-map-trial-step0`, not pushed):
+- A copy of nsh-engine 0.8.1 in `app/vendor/nsh-engine`, used through
+  `[patch.crates-io]` in `app/Cargo.toml`. One line differs in what it
+  does: `SLOTS` is 4, not 3, in `shader_surfaces.rs`. Its `SANDHILL.md`
+  says what changed and that it is a measuring experiment.
+- Two measuring aids in the copy. They do nothing unless their switch is
+  set:
+  - `SANDHILL_TRIAL_SLOTS=N` sets how many buffers a view keeps, so one
+    build measures 3, 4 and 5 back to back, under the same conditions.
+  - `SANDHILL_TRIAL_COUNTERS=1` prints, once a second, what happened in
+    that second: the screen refreshes nsh got, the frames shown, the
+    frames asked for, the frames drawn, and the frames skipped. For each
+    skip it also prints where every buffer was: being drawn, done, on
+    screen, or let go by nsh but still held by the window server.
+- `app/Cargo.lock` changes only nsh-engine's source line. The program is
+  117.6 MB (117.4 MB at step 0). `cargo fmt` and `cargo clippy
+  --all-targets -- -D warnings` pass.
+
+**Why a fourth buffer should help, from reading the code.** On each
+screen refresh, nsh's main thread does two things. It shows the newest
+finished frame by making its buffer the view's picture, and it asks the
+drawing thread for the next frame. The drawing thread draws only into a
+buffer that nsh is done with *and* the window server has let go. When
+there is none, it draws nothing until the next refresh. With three
+buffers:
+- one was handed over this refresh and waits for the window server's
+  next pass;
+- one is on the screen;
+- the one it replaced a refresh earlier is let go by the window server
+  only around this refresh.
+
+When it is let go a little late, no buffer is free, and the frame comes
+a refresh later. That gives gaps of 17 and 33 ms in turn, about 40
+frames a second, as step 0 measured. A fourth buffer leaves one free
+even when the window server is late. This is still a reading, not a
+measurement. The counters show it directly: a skip with a buffer "let
+go by nsh but still held by the window server" confirms it.
+
+**What was measured, with the screen locked.** One launch, the same
+steps as step 0, four buffers, the counters on:
+- Turning by itself (`spin`) drew 1 frame in 4 seconds. Zooming through
+  the view (`sweep`) drew 17 a second, from nsh's fallback timer, not
+  from the screen. The counters agreed: no skips, every frame asked for
+  was drawn. These numbers say nothing about 60.
+- Drawn off screen, each frame waited for: 3.20 ms (step 0: 3.09 ms).
+  Unchanged.
+
+| Buffers | Turning by itself, 4 s | Zooming, 4 s | Turning by itself, 6 s | Gaps between frames |
+| --- | ---: | ---: | ---: | --- |
+| 3, nsh 0.8.1 (step 0) | 39.2 | 39.8 | 39.9 | 17, 33, 17, 33 ms |
+| 3, this build | missing | missing | missing | missing |
+| 4, this build | missing | missing | missing | missing |
+| 5, this build (if 4 falls short) | missing | missing | missing | missing |
+
+**Whether 60 is reachable: not known yet.** The reading says a fourth
+buffer should reach it. Only the measurement can say it does.
+
+**Measuring, once the screen is unlocked.** The release build of the
+trial branch, the trial window on the U28H75x, its own test home and
+daemon under `/tmp`. Three launches, with 3, 4 and 5 buffers: each one
+turns by itself for 4 s, zooms for 4 s, turns by itself for 6 s, draws
+off screen, then repeats with 20,000 points. If 4 buffers don't reach
+60, the counters point to the next step:
+- skips still held by the window server: 5 buffers;
+- no skips but fewer frames shown than refreshes: frames finish too late
+  to be shown at the next refresh, so mark them done when the graphics
+  card finishes, not at the next refresh;
+- fewer refreshes than 60: the screen's own timing (the display link)
+  sets the pace. That is outside this copy and would be reported, not
+  changed.
+
+**What it would take, if four buffers reach 60.**
+- **Nothing in Sandhill's own code can do it.** The number of buffers is
+  inside nsh-engine, and GpuView gives the renderer no say over it.
+  Going around it means drawing with Metal directly, which section 2 set
+  aside.
+- **A change in nsh.** One line, the same as this copy without its
+  measuring aids. Until nsh makes it, Sandhill could keep this copy as a
+  third patched nsh crate, which step 0 wanted to avoid. That is
+  Juanjose's decision, not this experiment's.
+- **The cost.** One more buffer per view, width × height × 4 bytes:
+  about 25 MB for the trial window (3,300 × 1,924 pixels), at most 64 MB
+  at GpuView's largest size, 4,096 pixels a side.
+
+**A note that could go to nsh's makers.** A draft, not sent; it is
+finished with the measured numbers:
+
+> **GpuView on macOS: about 40 frames a second on a 60 Hz screen
+> (nsh-engine 0.8.1)**
+>
+> A GpuView that animates on a 60 Hz screen shows about 40 frames a
+> second. The gaps between frames go 17, 33, 17, 33 ms. The GPU draws
+> each frame in about 3 ms and encoding takes about 0.5 ms, and 20,000
+> points give the same 40 as 2 million, so drawing isn't the limit.
+>
+> `shader_surfaces.rs` keeps `SLOTS = 3` IOSurfaces per view and skips
+> the frame when none is free (idle and not `is_in_use()`). At a
+> display-link tick, one surface was just set as the layer's contents,
+> one is on screen, and the one replaced a tick earlier is often still
+> held by the window server. Then the frame waits a tick.
+>
+> With `SLOTS = 4` we measured [frames a second]. Would you consider 4
+> surfaces on macOS, or adding one to the pool when every idle surface
+> is still in use, up to a cap? It costs one surface per view, about
+> 25 MB at 3,300 × 1,924 pixels.
+>
+> Measured on an Apple M1 Ultra, macOS 27.2, a 60 Hz display, release
+> build, with a GpuView drawing up to 2 million instanced points.
 
 ## Not checked for this plan
 
