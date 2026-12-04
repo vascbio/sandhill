@@ -35,9 +35,10 @@ use objc2_metal::{
 /// The format of the surfaces' textures: the IOSurface's `'BGRA'`.
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 
-/// The surfaces of a view: the one shown, one being rendered, and one the
-/// window server may still hold.
-const SLOTS: usize = 3;
+/// The surfaces of a view: the one shown, one being rendered, and two the
+/// window server may still hold. Sandhill's copy (`SANDHILL.md`): 3 in
+/// nsh-engine 0.8.1.
+const SLOTS: usize = 4;
 
 /// `'BGRA'`: 8 bits a channel, premultiplied, blue first in memory.
 const BGRA: i32 = 0x4247_5241;
