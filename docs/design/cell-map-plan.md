@@ -858,8 +858,10 @@ What turned out different from the plan:
 
 GitHub's check machines: not settled by reading. They are virtual Macs.
 GitHub's page on its larger runners says Metal Performance Shaders don't
-work there, because of Apple's virtualization; wgpu runs its own graphics
-tests on GitHub's hosted Mac machines. The trial's drawing test skips
+work there, because of Apple's virtualization. wgpu runs its own
+graphics tests on Macs hired from another company, and on GitHub's own
+(`macos-26`) only in other people's copies of its project, which hints
+but doesn't show that they work there. The trial's drawing test skips
 with a message when no graphics card answers, so it can't fail there for
 that reason; the first check run with `shader` on would show which.
 
