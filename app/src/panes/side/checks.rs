@@ -19,10 +19,11 @@ pub(crate) fn run(
             "plot-step" => side.plots.check_step(wb, value == "next"),
             "plot-close" => side.plots.check_close(),
             // The size menu: `plot-sizing drawn|fit` picks in it,
-            // `plot-size-menu` opens it at the pointer, and `plot-state`
-            // logs the size and whether the newest plot was drawn again.
+            // `plot-size-menu [X Y]` opens it at the pointer or at X Y in the
+            // window, and `plot-state` logs the size and whether the newest
+            // plot was drawn again.
             "plot-sizing" => side.plots.check_sizing(wb, value)?,
-            "plot-size-menu" => side.plots.check_size_menu(wb),
+            "plot-size-menu" => side.plots.check_size_menu(wb, value)?,
             "plot-state" => return Ok(Some(side.plots.check_state())),
             "data-open" => {
                 let (session, language) = wb.bottom.console.kernel().ok_or("No active kernel.")?;

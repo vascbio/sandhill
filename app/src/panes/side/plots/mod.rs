@@ -479,8 +479,19 @@ impl Plots {
         Ok(())
     }
 
-    pub(crate) fn check_size_menu(&self, wb: &Workbench) {
-        ui::size_menu(wb);
+    /// The size menu, at the pointer, or at `X Y` points in the window
+    /// (where its button is), so the pointer can stay where it is.
+    pub(crate) fn check_size_menu(&self, wb: &Workbench, value: &str) -> Result<(), String> {
+        let at = match value.split_whitespace().collect::<Vec<_>>()[..] {
+            [] => None,
+            [x, y] => Some(nsh_core::geometry::point(
+                nsh_core::geometry::px(x.parse::<f32>().map_err(|_| "Expected X Y.")?),
+                nsh_core::geometry::px(y.parse::<f32>().map_err(|_| "Expected X Y.")?),
+            )),
+            _ => return Err("Expected X Y.".into()),
+        };
+        ui::size_menu(wb, at);
+        Ok(())
     }
 
     /// The size picked, how many redraws the newest plot was asked for,

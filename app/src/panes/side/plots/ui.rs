@@ -1,6 +1,6 @@
 use base64::Engine as _;
 use nsh_core::{
-    element::desktop::{MenuItem, popup_menu},
+    element::desktop::{MenuItem, popup_menu, popup_menu_at},
     prelude::*,
 };
 use sandhill_daemon::outputs::ImageDisplaySize;
@@ -41,7 +41,7 @@ pub fn tools(wb: &Workbench) -> View {
             // in this strip.
             crate::viewers::bar_button(None, &sizing.get().label())
                 .test_id("plot-size")
-                .on_press(move || size_menu(&wb))
+                .on_press(move || size_menu(&wb, None))
         }))
         .child(
             icon_action("delete", "Clear plots")
@@ -51,7 +51,8 @@ pub fn tools(wb: &Workbench) -> View {
         )
 }
 
-pub(super) fn size_menu(wb: &Workbench) {
+/// The size menu, at the pointer or, for the checks, at `at`.
+pub(super) fn size_menu(wb: &Workbench, at: Option<Point<Points>>) {
     let fit = wb.side.plots.fit.clone();
     let sizing = fit.sizing.get_untracked();
     let mut options = Vec::new();
@@ -76,7 +77,10 @@ pub(super) fn size_menu(wb: &Workbench) {
         fit.error.set(None);
         fit.changing.set(true);
     }));
-    drop(popup_menu(options));
+    drop(match at {
+        Some(at) => popup_menu_at(options, at),
+        None => popup_menu(options),
+    });
 }
 
 fn custom_size(wb: &Workbench) -> impl IntoElement {
