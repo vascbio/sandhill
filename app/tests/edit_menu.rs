@@ -345,6 +345,20 @@ fn edit_menu_in_the_editors_and_the_console() {
     app.wait_for_within("id:document >> text:length(genes)", wait)
         .unwrap();
 
+    // The chat box takes the keyboard from the script with its code
+    // selected: the items are macOS's again, for the chat box's own text.
+    choose(&mut app, &bar, "Select All");
+    wait_items(&mut app, &bar, "the script selected again", SELECTED);
+    app.press("id:agent-box-text").unwrap();
+    wait_items(&mut app, &bar, "the chat box", ALL_MACOS);
+    app.press("id:document >> text:length(genes)").unwrap();
+    wait_items(
+        &mut app,
+        &bar,
+        "the script after the chat box",
+        NONE_SELECTED,
+    );
+
     // A field (the find bar's query): macOS's items, for its text.
     app.press_key("mod+f").unwrap();
     app.wait_for_within("id:find-query", wait).unwrap();
