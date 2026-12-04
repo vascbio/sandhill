@@ -49,6 +49,12 @@ Responses can arrive out of order; match them by `id`.
 | `table_summary` | `session`, `path`, `filters?`, `search?`, `column_offset?`, `column_limit?` | `TableSummary`: each column's counts, range and commonest values |
 | `table_export` | `session`, `path`, `sort?`, `filters?`, `search?`, `file` | `{path, mtime_ms}` once the CSV is written |
 | `table_copy` | `session`, `path`, `sort?`, `filters?`, `search?`, `offset`, `limit`, `columns`, `titles`, `labels` | `{text, rows, columns}` for the clipboard |
+| `cellmap_describe` | `session`, `path` | `{kind, cells, too_large, embeddings, columns, has_genes}` |
+| `cellmap_points` | `session`, `path`, `embedding`, `components` | `{cells, missing, transfer}` |
+| `cellmap_values` | `session`, `path`, `source` | `{cells, kind, transfer}` |
+| `cellmap_names` | `session`, `path` | `{cells, transfer}` |
+| `cellmap_read` | `transfer`, `offset` | `{offset, data}`: the next piece of a map download |
+| `cellmap_release` | `transfer` | `null`: cancel a map download |
 | `help_topics` | `session`, `query?`, `package?`, `limit?` | `HelpTopics`: the help topics that match, for the Help pane |
 | `help_page` | `session`, `topic`, `package?` | `HelpPage`: R's page as HTML, or Python's signature, docstring and members |
 | `help_source` | `session`, `topic`, `package?` | `{session, topic, package, text, file?, line?}`: a function's source |
@@ -409,6 +415,49 @@ fails for busy or ended sessions.
 {"id": 22, "method": "table_copy", "params": {"session": "s", "path": ["df"], "offset": 0, "limit": 1, "columns": [0, 2], "titles": true, "labels": "named"}}
 {"type": "response", "id": 22, "result": {"text": "gene\tscore\nTP53\t42", "rows": 1, "columns": 2}}
 ```
+
+`list_variables` can include `cellmap: {path, embedding?}` on a row. The
+path is to the owning object even when the row represents an embedding.
+Pass that path to all four cell map calls. The optional `embedding` is
+the row's requested starting embedding.
+
+`cellmap_describe` describes an `ann_data`, `seurat`, or
+`single_cell_experiment` object. Each embedding is
+`{name, components, fingerprint: {cells, shape, sample_hash}}`. Only
+embeddings with at least two components are listed. The shape is
+`[rows, columns]` for the original embedding matrix and `sample_hash`
+is an opaque hash of sampled positions. Each column is
+`{name, kind, values, colors?}`. For `kind: "category"`, `values` is the
+number of labels, including unused levels, and `colors` is the optional
+palette in label order. For `kind: "number"`, `values` counts finite
+entries. When the object has more than 10,000,000 cells, `too_large` is
+true, both lists are empty and requests for its data fail.
+
+`cellmap_points` takes an embedding's exact name and two one-based
+component numbers, for example `[2, 3]`. Payloads preserve the object's
+cell order across calls.
+
+- Positions are interleaved pairs of little-endian 32-bit floats, 8
+  bytes per cell. A missing or non-finite position has two NaNs and
+  contributes to `missing`.
+- Values accept `source: {"kind":"column","name":"leiden"}`. Numeric
+  payloads are little-endian 64-bit floats with NaN for missing or
+  non-finite values. Categorical payloads start with one little-endian
+  signed 32-bit code per cell, using zero-based codes and -1 for missing,
+  followed at byte `cells * 4` by a UTF-8 JSON array of label strings.
+- Names are a UTF-8 JSON array of barcodes in cell order, with null for
+  absent names.
+
+The four session calls run quietly and fail with
+`the session is busy running code; try again once it is idle` when it
+is busy. Each data call writes its payload to a temporary file shared by
+the session and daemon and returns a `transfer: {id, size}`, where `size`
+is in decoded bytes. Read it on the same connection with `cellmap_read`,
+passing the transfer's `id` as `transfer` and starting at byte offset 0.
+Advance by the number of decoded bytes. Each response carries up to
+4 MiB of base64-encoded data. Stop at `size`; zero-sized transfers need
+no reads. The daemon releases the file on the last read, on
+`cellmap_release`, or when the connection closes.
 
 `help_topics`, `help_page`, `help_source`, `list_packages` and
 `package_updates` also run quiet snippets, so they fail while the session runs

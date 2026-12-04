@@ -9,6 +9,7 @@
 
 mod atac;
 mod bounded;
+mod cellmap;
 pub mod client;
 mod connectors;
 mod files;
@@ -30,6 +31,7 @@ mod terminals;
 mod usage;
 
 pub use atac::*;
+pub use cellmap::*;
 pub use connectors::*;
 pub use files::*;
 pub use geo::*;
@@ -408,6 +410,40 @@ pub enum Call {
         columns: Vec<u32>,
         titles: bool,
         labels: TableCopyLabels,
+    },
+    /// Lists the map metadata for an object at a Variables path. Returns
+    /// [`CellMapDescription`].
+    CellmapDescribe {
+        session: String,
+        path: Vec<String>,
+    },
+    /// Reads all positions for two one-based components. Returns [`CellMapPoints`].
+    CellmapPoints {
+        session: String,
+        path: Vec<String>,
+        embedding: String,
+        components: [u32; 2],
+    },
+    /// Reads a colour source in cell order. Returns [`CellMapValues`].
+    CellmapValues {
+        session: String,
+        path: Vec<String>,
+        source: CellMapSource,
+    },
+    /// Reads barcodes in cell order. Returns [`CellMapNames`].
+    CellmapNames {
+        session: String,
+        path: Vec<String>,
+    },
+    /// Reads the next piece of a map transfer on this connection. Returns
+    /// [`CellMapChunk`].
+    CellmapRead {
+        transfer: String,
+        offset: u64,
+    },
+    /// Cancels a map transfer on this connection.
+    CellmapRelease {
+        transfer: String,
     },
     /// The summaries of the columns from `column_offset` (100 unless
     /// `column_limit` says) over the rows that pass `filters`: missing
