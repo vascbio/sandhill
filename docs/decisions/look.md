@@ -50,7 +50,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   of their own, so the sidebar shows, with their lists below them (the
   right column's as the left's, 2026-11-29); the notebook's bar and
   the Settings window's title strip are solid too (question 389). Notebook cells hide
-  line numbers; scripts and Quarto Source view keep them.
+  line numbers; scripts and Quarto Source view keep them. [2026-12-04: the Quarto
+  Source view is replaced by the Quarto page, which keeps them.]
   Sandhill's theme supplies neutral surfaces, semantic status, chart and
   terminal ANSI colours (the values of Kit's Default Light/Dark, kept
   when the app moved to nsh). Interactive accents use the crane icon's
@@ -391,6 +392,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   than that, the page sits in the middle with equal room on both sides,
   as GitHub and VS Code show Markdown. Notebook text cells take the same
   width but keep to the left, lined up with the code cells around them;
+  [replaced for Quarto on 2026-12-04: the Quarto page has no text cells;
+  kept for `.ipynb`]
   code cells keep the full width. Help shows its page's title once, above the page.
   Agent marks have no background (Juanjose, 2026-11-12). Claude Code uses
   its logo and Codex uses OpenAI's logo in the text colour. Saved

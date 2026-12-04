@@ -38,6 +38,9 @@ like PR and CI.
   conversations, message box, panes, popups and motion), answered by Juanjose
   on 2026-11-26; next to be built. Drawings in
   `docs/design/ui/look-refresh/`.
+- `docs/design/quarto-page-plan.md`: Quarto documents as one page with
+  results under each chunk, approved by Juanjose on 2026-12-04; built in
+  phases. Drawings in `docs/design/ui/quarto-page/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or

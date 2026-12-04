@@ -1,7 +1,7 @@
 # Quarto as one page: plan
 
-*Written 2026-12-04 for Juanjose's approval. A plan only: nothing is built
-yet. Drawings: [`ui/quarto-page/quarto-page.html`](ui/quarto-page/quarto-page.html),
+*Written 2026-12-04; approved by Juanjose on 2026-12-04 (Q599), with Q600
+A and Q601 B. Phase 1 is built first. Drawings: [`ui/quarto-page/quarto-page.html`](ui/quarto-page/quarto-page.html),
 in Light and Dark.*
 
 ## What Juanjose chose (2026-12-04)
@@ -449,10 +449,14 @@ Nothing was built or run for this plan. When it is built:
   small. C: B, and the text in the interface font, like a document; more
   work, and Markdown tables and lists no longer line up.
 
+His answers (2026-12-04): Q599 approve; Q600 A, under the chunk; Q601 B,
+larger headings and pictures shown under their Markdown line.
+
 ## Decision to record once approved
 
-Not written into `docs/decisions/` yet (the coordinator's instruction,
-2026-12-04): once Juanjose approves, these go in.
+Written into `docs/decisions/` on 2026-12-04, once Juanjose approved. The
+line numbers below are those of when the plan was written; other work had
+moved the ones in `editor-and-kernels.md` since.
 
 **`docs/decisions/editor-and-kernels.md`**, under "Notebook cells and
 outputs", and **`docs/decisions/files.md`**, after "Notebook formats":

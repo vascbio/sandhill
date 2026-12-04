@@ -5,6 +5,11 @@ unchanged from `CLAUDE.md` on 2026-11-15; where an older plan differs, this
 wins.
 
 - Notebook formats: Jupyter `.ipynb` and Quarto `.qmd`/`.Rmd`. No marimo.
+- Quarto documents open as one page with results under each chunk
+  (Juanjose, 2026-12-04); the plan is `docs/design/quarto-page-plan.md`.
+  His rules for it (⌘↵ in a chunk, the text between chunks) are under
+  "Notebook cells and outputs" in [Editor and kernels](editor-and-kernels.md).
+  `.ipynb` keeps its cells.
 - Standalone files (Juanjose, 2026-11-07): Markdown `.md`/`.markdown`/`.mdown`/
   `.mkd` has source and rendered views; Shell `.sh`/`.bash`/`.zsh` and
   recognised shell shebangs have syntax highlighting, as do JSON, YAML,
@@ -58,7 +63,8 @@ wins.
   offered extraction only. While one runs, the status bar shows its name, a
   progress bar of the input read, the percentage and Cancel, which stops it
   and leaves nothing half made (Juanjose, 2026-11-15). Rendered Markdown (files, notebook and Quarto
-  text cells) shows tables and images: project images through the daemon
+  text cells [Quarto text cells replaced on 2026-12-04: the Quarto page
+  shows the text as typed; `docs/design/quarto-page-plan.md`]) shows tables and images: project images through the daemon
   (none outside the project), `https://` images, notebook attachments.
 - File history (Juanjose, 2026-11-18): Files and the command palette open a
   tab with saved and opened versions on the left and a diff against the

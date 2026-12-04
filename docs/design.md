@@ -471,27 +471,37 @@ batches 1 and 2; built from Positron's documentation and behaviour, not its
 code, which is Elastic License 2.0). Pointing at a cell shows its tools in a
 bar just above its top right corner, clear of the code (2026-11-03): Run
 first, then run the cells above, run it and those below, fold or clear its
-outputs, move it up or down, and delete it. Run uses the same round hover
+outputs, move it up or down, and delete it. [For Quarto replaced on
+2026-12-04 by the Quarto page, `docs/design/quarto-page-plan.md`: the
+run line under each chunk holds Run, Ask AI and ⋯.] Run uses the same round hover
 background as the other icons (2026-11-05). The line under the
 cell says how its run went: waiting while it waits its turn, the time so
 far while it runs (the oldest unfinished run of the kernel is the one
 running), then how long it took, red if it failed. Rows between cells add a code or
-Markdown cell. Long outputs scroll in a box 480 px tall; while the pointer is over such a box, the wheel scrolls only the box, not the notebook. The notebook bar picks the kernel from one list: R kernels, then Python environments (conda and mamba ones included). A data frame
+Markdown cell. [For Quarto replaced on 2026-12-04: in the Quarto page a
+chunk is added by typing its fence, or with Insert Chunk.] Long outputs
+scroll in a box 480 px tall [for Quarto, 2026-12-04: each result scrolls
+in its own box, up to 480, one box per result in the page]; while the pointer is over such a box, the wheel scrolls only the box, not the notebook. The notebook bar picks the kernel from one list: R kernels, then Python environments (conda and mamba ones included). A data frame
 (`<table class="dataframe">` from pandas, polars or IRkernel) shows as a
 grid, with a button that opens it in the Data Explorer when the cell's last
 line names it (`df`, `df.head()`, `head(df)`). Esc leaves a cell's editor
 and picks the cell; then A/B add a cell above/below, D D deletes (Z brings
 it back), M/Y make it Markdown/code, ↑/↓ or K/J move between cells, Enter
-edits, Shift+Enter runs and moves on. Cells are dragged to a new place by
+edits, Shift+Enter runs and moves on. [For Quarto replaced on 2026-12-04:
+the Quarto page has no cell keys (they stay for `.ipynb`), and ⇧↵ runs
+the chunk at the caret and the caret stays, as today's app already does
+for cells.] Cells are dragged to a new place by
 their gutter. Moving and changing cells is for Jupyter notebooks only:
 a Quarto document's cells are found in its text and its unlabelled chunks
 are known by their position. Adding and deleting work in `.qmd`/`.Rmd` too
 (Juanjose, 2026-11-11): add rows and A/B insert a fenced chunk or prose after
 any YAML header; D D deletes a cell and Z restores its exact source bytes.
+[For Quarto replaced on 2026-12-04: in the Quarto page chunks are added
+and deleted as text, and ⌘Z brings them back.]
 Other source, YAML and chunk options remain byte-for-byte unchanged.
 The editor's action row switches each Quarto document between Notebook
 and whole-file Source views, retaining unsaved text and cell outputs for
-the session. Saved `.ipynb` files no
+the session. [Replaced on 2026-12-04: the Quarto page is the source.] Saved `.ipynb` files no
 longer keep run counts (`execution_count` is null), so running a notebook
 doesn't change the file. Clearing outputs also clears them in the daemon
 (`clear_cell_outputs`), so they stay cleared when the notebook is opened

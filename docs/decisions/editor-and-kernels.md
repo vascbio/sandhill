@@ -36,7 +36,9 @@ by sentence); where an older plan differs, this wins.
   never changes the pointer; the editor shows a thin progress bar instead
   (Juanjose, 2026-11-11). A Wrap toggle in the editor's bar wraps long
   lines, remembered per file type on this Mac; Markdown and plain text wrap
-  by default, code does not (Juanjose, 2026-11-13).
+  by default, code does not (Juanjose, 2026-11-13). [2026-12-04: Quarto
+  pages (`.qmd`, `.Rmd`) wrap by default too, as Markdown does;
+  `docs/design/quarto-page-plan.md`.]
 - Brackets
   and quotes close themselves, brackets are coloured by depth.
 - In R, ⌥- types `<-` and ⇧⌘M types a pipe, with a space before it after
@@ -50,8 +52,24 @@ by sentence); where an older plan differs, this wins.
   Chinese input (Juanjose, 2026-11-24).
 
 ## Notebook cells and outputs
+- Quarto documents open as one page with results under each chunk
+  (Juanjose, 2026-12-04); the plan is `docs/design/quarto-page-plan.md`.
+  One editor holds the whole `.qmd` or `.Rmd` as it is on disk (YAML
+  header, text and chunks, with line numbers); each chunk sits on the
+  chunk colour, and under its closing fence come its run line and its
+  results, which follow it as you type. `.ipynb` keeps its cells. It is
+  built in phases; until phase 4 removes them, today's Quarto cells stay
+  under ⋯ "Show as Cells". His answers (2026-12-04):
+  - ⌘↵ on a line inside a chunk (Q600 A): its result shows under the
+    chunk, in place of the chunk's last result, as in RStudio, and the
+    run line names the lines it ran (phase 2).
+  - The text between chunks (Q601 B): shown as typed, in the Markdown
+    colours, with headings drawn larger and pictures (`![](…)`) shown
+    under their Markdown line (phase 5).
 - Clicking notebook code or output strengthens both frame borders without
-  changing width or showing a left selection stripe. Text outputs use I-beam
+  changing width or showing a left selection stripe. [Replaced for Quarto
+  on 2026-12-04: the Quarto page has no cells to select, and the caret
+  shows where you are; kept for `.ipynb`.] Text outputs use I-beam
   and retain selection/copy. The AI input remains transparent with a
   slightly stronger neutral inactive border and brand accent when focused.
   The Console has no input box: code is typed at a prompt after the last
@@ -72,6 +90,8 @@ by sentence); where an older plan differs, this wins.
   line's full height).
   The line between a code cell and its outputs reads `#3  Output [5]
   0.2s` (no "Cell" word; Juanjose, 2026-11-14); the gutter holds no number.
+  [2026-12-04: kept; in a Quarto page it stands under the chunk, after
+  its Run button, `#` counting chunks.]
   In notebooks and Quarto documents, the wheel over an output scrolls that
   output while it can move, then scrolls the document. Outputs that fit
   pass the wheel through right away, including embedded pages
