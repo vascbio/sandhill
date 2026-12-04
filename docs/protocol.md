@@ -454,8 +454,8 @@ is busy. Each data call writes its payload to a temporary file shared by
 the session and daemon and returns a `transfer: {id, size}`, where `size`
 is in decoded bytes. Read it on the same connection with `cellmap_read`,
 passing the transfer's `id` as `transfer` and starting at byte offset 0.
-Advance by the number of decoded bytes. Each response carries up to
-4 MiB of base64-encoded data. Stop at `size`; zero-sized transfers need
+Advance by the number of decoded bytes. Each response carries base64
+for at most 4 MiB of decoded bytes. Stop at `size`; zero-sized transfers need
 no reads. The daemon releases the file on the last read, on
 `cellmap_release`, or when the connection closes.
 

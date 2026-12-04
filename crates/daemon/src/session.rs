@@ -13,9 +13,9 @@ use jupyter_protocol::{
     JupyterMessage, JupyterMessageContent, KernelInfoRequest, ReplyStatus, ShutdownRequest,
 };
 use sandhill_proto::{
-    CellRef, CompletionReply, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED,
-    EVENT_RUN_STARTED, EVENT_SESSION_ENDED, EVENT_VIEW, Event, InspectReply, IsCompleteReply,
-    RunFinished, RunStarted, SessionStatus,
+    CELLMAP_BUSY, CellRef, CompletionReply, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST,
+    EVENT_RUN_FINISHED, EVENT_RUN_STARTED, EVENT_SESSION_ENDED, EVENT_VIEW, Event, InspectReply,
+    IsCompleteReply, RunFinished, RunStarted, SessionStatus,
 };
 use serde_json::json;
 use tokio::process::Child;
@@ -54,6 +54,7 @@ enum Command {
         code: String,
         cell: Option<CellRef>,
         quiet: bool,
+        only_when_idle: bool,
         by: Option<String>,
         reply: oneshot::Sender<Result<RunStarted>>,
     },
@@ -386,7 +387,24 @@ impl SessionHandle {
             code,
             cell,
             quiet,
+            only_when_idle: false,
             by,
+            reply,
+        })
+        .await?;
+        rx.await.map_err(|_| ended())?
+    }
+
+    /// A quiet read that must never queue behind the user's code. The
+    /// session actor checks this when it takes the command off its queue.
+    pub(crate) async fn execute_quiet_read(&self, code: String) -> Result<RunStarted> {
+        let (reply, rx) = oneshot::channel();
+        self.send(Command::Execute {
+            code,
+            cell: None,
+            quiet: true,
+            only_when_idle: true,
+            by: None,
             reply,
         })
         .await?;
@@ -660,9 +678,22 @@ impl Actor {
                 code,
                 cell,
                 quiet,
+                only_when_idle,
                 by,
                 reply,
             } => {
+                if only_when_idle
+                    && (self.runs.values().any(|run| !run.quiet)
+                        || self
+                            .busy
+                            .as_ref()
+                            .is_some_and(|id| !self.runs.contains_key(id))
+                        || self.probe_id.is_some()
+                        || self.prelude.is_some())
+                {
+                    let _ = reply.send(Err(anyhow!(CELLMAP_BUSY)));
+                    return;
+                }
                 let _ = reply.send(self.execute(code, cell, quiet, by).await);
             }
             Command::Complete {

@@ -10,9 +10,10 @@
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use sandhill_proto::{EVENT_RUN_FINISHED, Variable};
+use sandhill_proto::{CellMapTarget, EVENT_RUN_FINISHED, Variable};
 use tokio::sync::broadcast::error::RecvError;
 
+use crate::cellmap;
 use crate::journal::Journal;
 use crate::session::SessionHandle;
 
@@ -140,23 +141,54 @@ const R: &str = r#"local({
     is.list(x) && length(x) > 0
   }
 __WALK__
-  .emit <- function(name, x, code, path = character(0)) {
+__MAP_OBJECT__
+  .hex <- function(s) paste(sprintf("%02x", as.integer(charToRaw(enc2utf8(s)))), collapse = "")
+  .emit <- function(name, x, code, path = character(0), target = NULL, embedding = NULL) {
     .size <- tryCatch(as.numeric(utils::object.size(x)), error = function(e) -1)
     .d <- tryCatch(.describe(x), error = function(e) "")
     .h <- isTRUE(tryCatch(.has(x), error = function(e) FALSE))
     .tb <- isTRUE(tryCatch(.is_table(x), error = function(e) FALSE))
     cat("SANDHILL_VAR", .clean(name), .kind(x), .clean(class(x)[1]), format(.size, scientific = FALSE),
       if (.h) 1 else 0, if (.tb) 1 else 0, .clean(.d), .clean(code), sep = "\t")
-    if (length(path)) for (p in path) cat("\t", paste(sprintf("%02x", as.integer(charToRaw(enc2utf8(p)))), collapse = ""), sep = "")
+    if (length(path)) cat("", vapply(path, .hex, ""), sep = "\t")
+    if (length(target)) cat("", "@cellmap", if (is.null(embedding)) "-" else .hex(embedding),
+      vapply(target, .hex, ""), sep = "\t")
     cat("\n")
   }
+  .map_target <- function(x, path) tryCatch({
+    kind <- .map_kind(x)
+    if (is.null(kind)) return(NULL)
+    for (name in .map_embeddings(x, kind)) {
+      if (.map_matrix(.map_embedding(x, kind, name))) return(path)
+    }
+    NULL
+  }, error = function(e) NULL)
   if (!length(.path)) {
-    for (.v in ls(envir = globalenv())) .emit(.v, get(.v, envir = globalenv()), .code_name(.v))
+    for (.v in ls(envir = globalenv())) {
+      .x <- get(.v, envir = globalenv())
+      .emit(.v, .x, .code_name(.v), target = .map_target(.x, .v))
+    }
   } else {
     .found <- .find(.path)
     .x <- .found$x
     .kk <- .kids(.x)
-    for (.i in seq_len(min(length(.kk), 200))) .emit(names(.kk)[[.i]], .kk[[.i]], .code_part(.x, .found$code, names(.kk)[[.i]]))
+    .owner <- NULL
+    .part <- tail(.path, 1L)
+    if (length(.path) > 1L && .part %in% c("reductions", "reducedDims")) {
+      .parent <- .path[-length(.path)]
+      .parent_kind <- .map_kind(.find(.parent)$x)
+      if (identical(.parent_kind, if (.part == "reductions") "seurat" else "single_cell_experiment")) .owner <- .parent
+    }
+    for (.i in seq_len(min(length(.kk), 200))) {
+      .k <- names(.kk)[[.i]]
+      .child <- .kk[[.i]]
+      .matrix <- if (!is.null(.owner) && .part == "reductions" && inherits(.child, "DimReduc"))
+        SeuratObject::Embeddings(.child) else .child
+      .embedding <- !is.null(.owner) && .map_matrix(.matrix)
+      .target <- if (.embedding) .owner else .map_target(.child, c(.path, .k))
+      .emit(.k, .child, .code_part(.x, .found$code, .k), target = .target,
+        embedding = if (.embedding) .k else NULL)
+    }
     if (length(.kk) > 200) cat("SANDHILL_MORE", length(.kk) - 200, "\n", sep = "\t")
   }
   invisible(NULL)
@@ -170,13 +202,17 @@ __WALK__
 pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "layers")
     from collections.abc import Mapping
 
+    def is_anndata(v):
+        return any(cls.__name__ == "AnnData" and cls.__module__.startswith("anndata.")
+                   for cls in type(v).__mro__)
+
     def keys(mapping):
         # anndata 0.13 lists X in layers.keys() as None.
         return [k for k in mapping.keys() if k is not None]
 
     def part(v, key):
         name = type(v).__name__
-        if name in ("AnnData", "Raw"):
+        if name == "Raw" or is_anndata(v):
             return getattr(v, key)
         if name == "DataFrame" and hasattr(v, "columns"):
             return v.iloc[:, [str(c) for c in v.columns].index(key)]
@@ -190,7 +226,7 @@ pub const PYTHON_WALK: &str = r#"    maps = ("obsm", "varm", "obsp", "varp", "la
 
     def code_part(v, code, key):
         name = type(v).__name__
-        if name in ("AnnData", "Raw"):
+        if name == "Raw" or is_anndata(v):
             return f"{code}.{key}"
         if name == "DataFrame" and hasattr(v, "columns"):
             column = next(c for c in v.columns if str(c) == key)
@@ -293,10 +329,11 @@ const PYTHON: &str = r#"def _sandhill_variables(path):
         return isinstance(v, (Mapping, list, tuple)) and len(v) > 0
 
 __WALK__
+__MAP_OBJECT__
     def parts(v):
         """The first `limit` parts as (name, value), and how many there are."""
         name = type(v).__name__
-        if name == "AnnData":
+        if is_anndata(v):
             shown = ["X", "obs", "var"] + [k for k in maps if getattr(v, k, None) is not None and keys(getattr(v, k))]
             shown += ["uns"] if len(v.uns) else []
             shown += ["raw"] if v.raw is not None else []
@@ -317,7 +354,7 @@ __WALK__
             return [(f"[{i}]", x) for i, x in enumerate(v[:limit])], len(v)
         return [], 0
 
-    def emit(key, value, code, path=()):
+    def emit(key, value, code, path=(), target=(), embedding=None):
         try:
             text = " ".join(describe(value).split())
         except Exception:
@@ -335,7 +372,19 @@ __WALK__
         except Exception:
             table = 0
         clean = " ".join(str(key).split())
-        print("SANDHILL_VAR", clean, kind(value), type(value).__name__, nbytes, more, table, text, code, *[str(p).encode("utf-8").hex() for p in path], sep="\t")
+        def hex_text(p):
+            return str(p).encode("utf-8").hex()
+        fields = [hex_text(p) for p in path]
+        if target:
+            fields.extend(("@cellmap", "-" if embedding is None else hex_text(embedding)))
+            fields.extend(map(hex_text, target))
+        print("SANDHILL_VAR", clean, kind(value), type(value).__name__, nbytes, more, table, text, code, *fields, sep="\t")
+
+    def map_target(value, path):
+        try:
+            return path if is_anndata(value) and map_embeddings(value) else ()
+        except Exception:
+            return ()
 
     if not path:
         for key, value in list(ns.items()):
@@ -343,12 +392,16 @@ __WALK__
                 continue
             if isinstance(value, (types.ModuleType, type)):
                 continue
-            emit(key, value, key)
+            emit(key, value, key, target=map_target(value, [key]))
         return
     v, code = walk(path)
     listed, total = parts(v)
+    owner = path[:-1] if len(path) > 1 and path[-1] == "obsm" and is_anndata(walk(path[:-1])[0]) else ()
     for key, value in listed:
-        emit(key, value, code_part(v, code, key))
+        if owner and map_matrix(value):
+            emit(key, value, code_part(v, code, key), target=owner, embedding=key)
+        else:
+            emit(key, value, code_part(v, code, key), target=map_target(value, path + [key]))
     if total > len(listed):
         print("SANDHILL_MORE", total - len(listed), sep="\t")
 
@@ -396,11 +449,13 @@ pub fn list_code(language: &str, path: &[String]) -> Option<String> {
     match normalize(language).as_str() {
         "r" => Some(
             R.replace("__WALK__", R_WALK)
+                .replace("__MAP_OBJECT__", cellmap::R_OBJECT)
                 .replace("__PATH__", &r_strings(path)),
         ),
         "python" => Some(
             PYTHON
                 .replace("__WALK__", PYTHON_WALK)
+                .replace("__MAP_OBJECT__", cellmap::PYTHON_OBJECT)
                 .replace("__PATH__", &python_strings(path)),
         ),
         _ => None,
@@ -426,11 +481,11 @@ fn normalize(language: &str) -> String {
 
 /// A JSON string is also an R string literal and a Python one: both read
 /// `\"`, `\\`, `\n` and `\u00XX`.
-fn literal(s: &str) -> String {
+pub(crate) fn literal(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
 }
 
-fn r_strings(items: &[String]) -> String {
+pub(crate) fn r_strings(items: &[String]) -> String {
     if items.is_empty() {
         return "character(0)".into();
     }
@@ -438,7 +493,7 @@ fn r_strings(items: &[String]) -> String {
     format!("c({})", items.join(", "))
 }
 
-fn python_strings(items: &[String]) -> String {
+pub(crate) fn python_strings(items: &[String]) -> String {
     let items: Vec<String> = items.iter().map(|s| literal(s)).collect();
     format!("[{}]", items.join(", "))
 }
@@ -468,6 +523,11 @@ pub fn parse(stdout: &str) -> (Vec<Variable>, u64) {
             let table = fields.next()?.trim() == "1";
             let summary = fields.next().unwrap_or("").trim().to_string();
             let accessor = fields.next().filter(|s| !s.is_empty()).map(str::to_string);
+            let cellmap = if fields.next() == Some("@cellmap") {
+                parse_map_target(fields)
+            } else {
+                None
+            };
             Some(Variable {
                 name,
                 kind,
@@ -475,12 +535,33 @@ pub fn parse(stdout: &str) -> (Vec<Variable>, u64) {
                 size,
                 children,
                 table,
+                cellmap,
                 summary,
                 accessor,
             })
         })
         .collect();
     (variables, more)
+}
+
+fn parse_map_target(mut fields: std::str::Split<'_, char>) -> Option<CellMapTarget> {
+    let decode = |hex: &str| -> Option<String> {
+        if !hex.is_ascii() || !hex.len().is_multiple_of(2) {
+            return None;
+        }
+        let bytes = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16))
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        String::from_utf8(bytes).ok()
+    };
+    let embedding = match fields.next()? {
+        "-" => None,
+        hex => Some(decode(hex)?),
+    };
+    let path = fields.map(decode).collect::<Option<Vec<_>>>()?;
+    (!path.is_empty()).then_some(CellMapTarget { path, embedding })
 }
 
 /// What a quiet run printed.
@@ -498,9 +579,32 @@ pub async fn run_quietly(
     code: String,
     timeout: Duration,
 ) -> Result<Printed> {
+    quiet_output(
+        handle,
+        journal,
+        timeout,
+        handle.execute(code, None, true, None),
+    )
+    .await
+}
+
+pub(crate) async fn read_map_quietly(
+    handle: &SessionHandle,
+    journal: &Journal,
+    code: String,
+) -> Result<Printed> {
+    quiet_output(handle, journal, TIMEOUT, handle.execute_quiet_read(code)).await
+}
+
+async fn quiet_output(
+    handle: &SessionHandle,
+    journal: &Journal,
+    timeout: Duration,
+    execute: impl Future<Output = Result<sandhill_proto::RunStarted>>,
+) -> Result<Printed> {
     // Subscribe first, so the end of a quick run isn't missed.
     let mut events = handle.subscribe();
-    let run = handle.execute(code, None, true, None).await?.run;
+    let run = execute.await?.run;
     let finished = async {
         loop {
             match events.recv().await {
@@ -561,6 +665,7 @@ mod tests {
                     size: Some(312_000_000),
                     children: true,
                     table: false,
+                    cellmap: None,
                     summary: "2,638 cells × 13,714 features".into(),
                     accessor: None,
                 },
@@ -571,6 +676,7 @@ mod tests {
                     size: Some(28),
                     children: false,
                     table: false,
+                    cellmap: None,
                     summary: "3".into(),
                     accessor: None,
                 },
@@ -581,6 +687,7 @@ mod tests {
                     size: Some(1200),
                     children: true,
                     table: true,
+                    cellmap: None,
                     summary: "3 × 2".into(),
                     accessor: None,
                 },
