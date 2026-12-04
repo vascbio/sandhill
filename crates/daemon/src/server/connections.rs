@@ -17,6 +17,7 @@ impl Daemon {
         ));
         let subscriptions: Subscriptions = Default::default();
         let tunnels = Tunnels::new(out.clone());
+        let map_transfers = Arc::new(cellmap_calls::MapTransfers::open());
         let connection = self.next_connection.fetch_add(1, Ordering::Relaxed);
         let mut lines = BufReader::new(reader).lines();
         while let Ok(Some(line)) = lines.next_line().await {
@@ -50,6 +51,7 @@ impl Daemon {
                             out.clone(),
                             subscriptions.clone(),
                             stop_reply.clone(),
+                            map_transfers.clone(),
                         )
                         .await;
                     continue;
@@ -78,9 +80,17 @@ impl Daemon {
             let out = out.clone();
             let subscriptions = subscriptions.clone();
             let stop_reply = stop_reply.clone();
+            let map_transfers = map_transfers.clone();
             tokio::spawn(async move {
                 daemon
-                    .handle(request, connection, out, subscriptions, stop_reply)
+                    .handle(
+                        request,
+                        connection,
+                        out,
+                        subscriptions,
+                        stop_reply,
+                        map_transfers,
+                    )
                     .await;
                 if large {
                     memory::release_free_memory();
@@ -91,6 +101,7 @@ impl Daemon {
             task.abort();
         }
         drop(tunnels);
+        map_transfers.disconnect();
         self.windows.disconnected(connection);
         self.language_servers.disconnected(connection).await;
         drop(out);
@@ -104,6 +115,7 @@ impl Daemon {
         out: mpsc::UnboundedSender<ServerMessage>,
         subscriptions: Subscriptions,
         stop_reply: Arc<Mutex<Option<u64>>>,
+        map_transfers: Arc<cellmap_calls::MapTransfers>,
     ) {
         let id = request.id;
         let shutdown_request = matches!(
@@ -242,7 +254,7 @@ impl Daemon {
                 Ok(Value::Null)
             }
             Call::GitRun { path, action } => self.git_run(path, action, &out).await,
-            call => self.call(call, request.project).await,
+            call => self.call(call, request.project, map_transfers).await,
         };
         let stopping = shutdown_request && result.is_ok() && self.stopping.load(Ordering::Acquire);
         if stopping {

@@ -35,6 +35,7 @@ use crate::{
     tables, variables, windows,
 };
 
+mod cellmap_calls;
 mod compare_calls;
 mod connections;
 mod document_calls;
@@ -296,7 +297,12 @@ impl Daemon {
         }
     }
 
-    async fn call(self: &Arc<Self>, call: Call, project: Option<String>) -> Result<Value> {
+    async fn call(
+        self: &Arc<Self>,
+        call: Call,
+        project: Option<String>,
+        map_transfers: Arc<cellmap_calls::MapTransfers>,
+    ) -> Result<Value> {
         Ok(match call {
             Call::ResourceInventory => self.resource_inventory()?,
             Call::StopResources { force } => self.stop_resources(force).await?,
@@ -838,6 +844,61 @@ impl Daemon {
                 serde_json::to_value(
                     blocking(move || Ok(outputs::session_runs(&journal, &session, limit)?)).await?,
                 )?
+            }
+            Call::CellmapDescribe { session, path } => {
+                self.cellmap(
+                    &map_transfers,
+                    &session,
+                    &path,
+                    crate::cellmap::Read::Describe,
+                )
+                .await?
+            }
+            Call::CellmapPoints {
+                session,
+                path,
+                embedding,
+                components,
+            } => {
+                self.cellmap(
+                    &map_transfers,
+                    &session,
+                    &path,
+                    crate::cellmap::Read::Points {
+                        embedding: &embedding,
+                        components,
+                    },
+                )
+                .await?
+            }
+            Call::CellmapValues {
+                session,
+                path,
+                source: sandhill_proto::CellMapSource::Column { name },
+            } => {
+                self.cellmap(
+                    &map_transfers,
+                    &session,
+                    &path,
+                    crate::cellmap::Read::Column(&name),
+                )
+                .await?
+            }
+            Call::CellmapNames { session, path } => {
+                self.cellmap(&map_transfers, &session, &path, crate::cellmap::Read::Names)
+                    .await?
+            }
+            Call::CellmapRead { transfer, offset } => {
+                blocking(move || {
+                    Ok(serde_json::to_value(
+                        map_transfers.read(&transfer, offset)?,
+                    )?)
+                })
+                .await?
+            }
+            Call::CellmapRelease { transfer } => {
+                map_transfers.release(&transfer);
+                Value::Null
             }
             Call::ListVariables { session, path } => self.list_variables(session, path).await?,
             Call::FindVariables {
