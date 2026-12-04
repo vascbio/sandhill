@@ -200,6 +200,58 @@ impl EditorCompletionKind {
     }
 }
 
+/// Sandhill: a key of a snippet's walk, which an app that takes them
+/// ([`EditorSnippetKeys`]) hears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorSnippetKey {
+    /// Tab: the next blank.
+    Next,
+    /// Shift+Tab: the blank before.
+    Previous,
+    /// Escape.
+    Escape,
+}
+
+/// Sandhill: the keys of a snippet's walk (Tab, Shift+Tab, Escape), taken
+/// by the app: given to the editors below with `provide_context`. While a
+/// walk lasts, the editor binds them over every other binding of those
+/// keys (`OverFocused::Always`: the completion list's, the editor's own
+/// Escape, the app's) and hands each to the app with the editor's methods,
+/// so the app decides at the press, from [`super::EditorApi::snippet_walk`]
+/// and whether the list shows, and the order keys were bound in does not
+/// matter. Without it the editor walks as before.
+#[derive(Clone)]
+pub struct EditorSnippetKeys(pub(crate) Rc<dyn Fn(EditorSnippetKey, &super::EditorApi)>);
+
+impl EditorSnippetKeys {
+    /// Wraps the app's handler.
+    pub fn new(handler: impl Fn(EditorSnippetKey, &super::EditorApi) + 'static) -> Self {
+        Self(Rc::new(handler))
+    }
+}
+
+/// Sandhill: the blanks of the snippets being walked
+/// ([`super::EditorApi::snippet_walk`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EditorSnippetWalk {
+    /// The blanks in the order Tab takes them: the innermost snippet's,
+    /// then those of the snippet around it (a snippet accepted in a blank
+    /// is walked first). A snippet's final stop (`$0`, else its end) is a
+    /// place for the caret, not a blank, and is left out.
+    pub blanks: Vec<EditorSnippetBlank>,
+}
+
+/// Sandhill: one blank of a walk.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct EditorSnippetBlank {
+    /// Its places (a linked stop has several).
+    pub ranges: Vec<EditorRange>,
+    /// An edit landed in it: typed into, deleted, a suggestion accepted.
+    pub typed: bool,
+    /// Tab is on it (it is selected unless the caret moved within).
+    pub current: bool,
+}
+
 /// How an app draws two parts of the completion list beyond their styles
 /// (Sandhill's patch, `app/vendor/nsh-base/SANDHILL.md`): given to the
 /// editors below with `provide_context`. Without it the list is as before.
@@ -506,45 +558,6 @@ struct Session {
     menu: Option<Menu>,
 }
 
-/// A snippet the accepted item inserted, and the placeholders Tab walks.
-#[derive(Debug)]
-struct SnippetSession {
-    /// The placeholders by tab stop: each stop has the ranges of every
-    /// placeholder with its number, selected together.
-    stops: Vec<Vec<Range<usize>>>,
-    /// Which stop the selections are on.
-    at: usize,
-    /// The last stop is the text's end, put there without a `$0`: it is a
-    /// place to put the caret, not a placeholder an edit may land in.
-    implicit_final: bool,
-}
-
-impl SnippetSession {
-    /// Whether every change is inside a placeholder (an insertion at its
-    /// edge included): the walk goes on. An edit outside them ends it.
-    fn contains(&self, changes: &[Change]) -> bool {
-        let stops = match self.implicit_final {
-            true => &self.stops[..self.stops.len().saturating_sub(1)],
-            false => &self.stops[..],
-        };
-        changes.iter().all(|change| {
-            stops
-                .iter()
-                .flatten()
-                .any(|range| change.range.start >= range.start && change.range.end <= range.end)
-        })
-    }
-
-    /// The placeholders moved with `changes`.
-    fn update(&mut self, changes: &[Change]) {
-        for range in self.stops.iter_mut().flatten() {
-            let start = map_offset(changes, range.start, Bias::Right);
-            let end = map_offset(changes, range.end, Bias::Left);
-            *range = start.min(end)..start.max(end);
-        }
-    }
-}
-
 /// The coordinates in a late answer still describe the text we asked about.
 #[derive(Debug)]
 struct Pending {
@@ -576,7 +589,8 @@ struct Inner {
     last_id: u32,
     last_inline_id: u32,
     session: Option<Session>,
-    snippet: Option<SnippetSession>,
+    /// Sandhill: the snippets being walked (`snippet::Walk`).
+    snippet: snippet::Walk,
     inline: Option<Inline>,
     /// When the pause before an inline request ends.
     inline_due: Option<Instant>,
@@ -600,6 +614,8 @@ pub(crate) struct Completion {
     ghost: Signal<bool>,
     /// A snippet's placeholders are being walked.
     snippet: Signal<bool>,
+    /// Sandhill: the walk changed (started, stepped, typed into, ended).
+    snippet_rev: Signal<u64>,
     /// The list's scroll offset.
     list_y: Signal<Points>,
     /// What the list is placed against: the query's start on the caret's
@@ -616,6 +632,7 @@ impl Completion {
             open: signal(false),
             ghost: signal(false),
             snippet: signal(false),
+            snippet_rev: signal(0),
             list_y: signal(px(0.0)),
             anchor: element_ref(),
             list: element_ref(),
@@ -672,12 +689,38 @@ impl Ed {
                 Rc::new(move |e| e.move_completion(page, false)),
             );
             bind("enter", false, Rc::new(|e| e.accept_completion(None)));
-            bind("tab", false, Rc::new(|e| e.accept_completion(None)));
+            // Sandhill: while a walk's keys are the app's, the list leaves
+            // Tab to it (the app's walk keys win anyway, see below).
+            if ed.snippet_keys.is_none() || !ed.completion.snippet.get() {
+                bind("tab", false, Rc::new(|e| e.accept_completion(None)));
+            }
             bind("escape", false, Rc::new(|e| e.hide_completions()));
         });
         let ed = self.clone();
         effect(move || {
             if !ed.completion.snippet.get() {
+                return;
+            }
+            // Sandhill: an app that takes a walk's keys
+            // (`EditorSnippetKeys`) hears them, bound over every other
+            // binding of theirs (the list's, the editor's Escape that
+            // collapses a selection, the app's own) for as long as the walk
+            // lasts, so which was bound last does not matter.
+            if let Some(keys) = ed.snippet_keys.clone() {
+                for (stroke, key) in [
+                    ("tab", EditorSnippetKey::Next),
+                    ("shift+tab", EditorSnippetKey::Previous),
+                    ("escape", EditorSnippetKey::Escape),
+                ] {
+                    let (e, keys) = (ed.clone(), keys.clone());
+                    let options = KeyOptions {
+                        over_focused: nsh_core::keymap::OverFocused::Always,
+                        ..always()
+                    };
+                    on_key_with(stroke, options, move |_| {
+                        (keys.0)(key, &super::EditorApi { ed: e.clone() })
+                    });
+                }
                 return;
             }
             let e = ed.clone();
@@ -886,30 +929,35 @@ impl Ed {
     }
 
     /// The text changed under a snippet: its placeholders move with the
-    /// edits, and an edit outside them ends the walk.
+    /// edits, and an edit outside them ends the walk. Sandhill: an accepted
+    /// suggestion's edit counts too, so one accepted inside a blank keeps
+    /// the walk (`accept_completion` ends it first otherwise).
     pub(crate) fn snippet_edited(&self, changes: &[Change]) {
-        if changes.is_empty() {
+        if changes.is_empty() || !self.completion.inner.borrow().snippet.is_on() {
             return;
         }
-        let ended = {
-            let mut inner = self.completion.inner.borrow_mut();
-            if inner.inserting {
-                return;
-            }
-            let Some(snippet) = inner.snippet.as_mut() else {
-                return;
-            };
-            if snippet.contains(changes) {
-                snippet.update(changes);
-                None
-            } else {
-                inner.snippet = None;
-                Some(())
-            }
-        };
-        if ended.is_some() {
-            self.completion.snippet.set(false);
+        self.completion.inner.borrow_mut().snippet.edited(changes);
+        self.snippet_changed();
+    }
+
+    /// Sandhill: the carets moved without an edit: a walk whose text the
+    /// primary caret left ends.
+    pub(crate) fn snippet_moved(&self) {
+        if !self.completion.inner.borrow().snippet.is_on() {
+            return;
         }
+        let head = self.st.borrow().primary_head();
+        self.completion.inner.borrow_mut().snippet.moved(head);
+        self.snippet_changed();
+    }
+
+    /// Sandhill: the walk changed: its signals follow.
+    fn snippet_changed(&self) {
+        let on = self.completion.inner.borrow().snippet.is_on();
+        if self.completion.snippet.get_untracked() != on {
+            self.completion.snippet.set(on);
+        }
+        self.completion.snippet_rev.update(|r| *r += 1);
     }
 
     /// The editor lost the focus.
@@ -1172,15 +1220,20 @@ impl Ed {
                 Some(parsed) => vec![(range.clone(), parsed.text.clone())],
                 None => completion_edits(&st, range.clone(), text.as_ref()),
             };
-            Some((item, range.start, edits, snippet))
+            // Sandhill: accepted inside the blank being walked, it keeps
+            // the walk (a snippet is walked first, then the one around it).
+            let within = inner.snippet.inside_current(&range);
+            Some((item, range.start, edits, snippet, within))
         };
         self.completion.open.set(false);
         self.completion.rev.update(|r| *r += 1);
-        let Some((item, at, edits, snippet)) = found else {
+        let Some((item, at, edits, snippet, within)) = found else {
             return;
         };
         // A new acceptance replaces whatever the last one left selected.
-        self.end_snippet();
+        if !within {
+            self.end_snippet();
+        }
         self.insert_completion(edits);
         if let Some(parsed) = snippet {
             self.start_snippet(at, &parsed);
@@ -1192,54 +1245,105 @@ impl Ed {
     }
 
     /// Starts walking the placeholders of `parsed`, inserted at `at`: the
-    /// first stop is selected.
+    /// first stop is selected. Sandhill: inside a walk, it is walked first;
+    /// with only a final stop, the caret goes there and nothing is walked.
     fn start_snippet(&self, at: usize, parsed: &snippet::Parsed) {
-        let stops: Vec<Vec<Range<usize>>> = parsed
-            .stops()
-            .into_iter()
-            .map(|stop| {
-                stop.into_iter()
-                    .map(|range| at + range.start..at + range.end)
-                    .collect()
-            })
-            .collect();
-        let Some(first) = stops.first().cloned() else {
+        let Some(session) = snippet::Session::new(at, parsed) else {
             return;
         };
-        let implicit_final = !parsed.has_final();
-        self.completion.inner.borrow_mut().snippet = Some(SnippetSession {
-            stops,
-            at: 0,
-            implicit_final,
-        });
-        self.completion.snippet.set(true);
+        let first = self.completion.inner.borrow_mut().snippet.start(session);
+        self.snippet_changed();
         self.select_snippet(first);
     }
 
     /// Tab in a snippet: the next placeholder, or with `back` the one
-    /// before. Tab after the last stop ends the walk.
-    fn snippet_tab(&self, back: bool) {
+    /// before. Sandhill: the walk ends as Tab reaches its final stop (`$0`,
+    /// else the text's end), so the next Tab is an ordinary one.
+    pub(crate) fn snippet_tab(&self, back: bool) {
+        let ranges = self.completion.inner.borrow_mut().snippet.step(back);
+        self.snippet_changed();
+        if let Some(ranges) = ranges {
+            self.select_snippet(ranges);
+        }
+    }
+
+    /// Sandhill: makes blank `index` of [`Self::snippet_walk`] the one Tab
+    /// is on, and selects it.
+    pub(crate) fn snippet_go_to(&self, index: usize) {
         let ranges = {
             let mut inner = self.completion.inner.borrow_mut();
-            let Some(snippet) = inner.snippet.as_mut() else {
-                return;
-            };
-            if back {
-                if snippet.at == 0 {
-                    return;
-                }
-                snippet.at -= 1;
-            } else {
-                if snippet.at + 1 >= snippet.stops.len() {
-                    drop(inner);
-                    self.end_snippet();
-                    return;
-                }
-                snippet.at += 1;
-            }
-            snippet.stops[snippet.at].clone()
+            let blank = inner.snippet.blanks().into_iter().nth(index);
+            blank.and_then(|blank| inner.snippet.go_to(&blank))
         };
-        self.select_snippet(ranges);
+        self.snippet_changed();
+        if let Some(ranges) = ranges {
+            self.select_snippet(ranges);
+        }
+    }
+
+    /// Sandhill: the blanks being walked, in the text's positions
+    /// (`None`: no walk).
+    pub(crate) fn snippet_walk(&self) -> Option<super::EditorSnippetWalk> {
+        let blanks = {
+            let inner = self.completion.inner.borrow();
+            if !inner.snippet.is_on() {
+                return None;
+            }
+            inner.snippet.blanks()
+        };
+        let st = self.st.borrow();
+        Some(super::EditorSnippetWalk {
+            blanks: blanks
+                .into_iter()
+                .map(|blank| super::EditorSnippetBlank {
+                    ranges: blank
+                        .ranges
+                        .iter()
+                        .map(|r| EditorRange::new(st.position(r.start), st.position(r.end)))
+                        .collect(),
+                    typed: blank.typed,
+                    current: blank.current,
+                })
+                .collect(),
+        })
+    }
+
+    /// Sandhill: [`Self::snippet_walk`], read so a reactive closure runs
+    /// again whenever the walk changes.
+    pub(crate) fn snippet_walk_tracked(&self) -> Option<super::EditorSnippetWalk> {
+        self.completion.snippet_rev.get();
+        self.snippet_walk()
+    }
+
+    /// Sandhill: `snippet` (LSP snippet syntax) replaces `range` as one
+    /// undo step, and its blanks are walked (inside the current walk when
+    /// `range` lies in the blank Tab is on).
+    pub(crate) fn insert_snippet(&self, range: EditorRange, snippet: &str) {
+        let parsed = snippet::Parsed::parse(snippet);
+        let (range, within) = {
+            let st = self.st.borrow();
+            let (a, b) = (st.offset_of(range.start), st.offset_of(range.end));
+            let range = a.min(b)..a.max(b);
+            let within = self
+                .completion
+                .inner
+                .borrow()
+                .snippet
+                .inside_current(&range);
+            (range, within)
+        };
+        self.hide_completions();
+        if !within {
+            self.end_snippet();
+        }
+        let at = range.start;
+        self.insert_completion(vec![(range, parsed.text.clone())]);
+        self.start_snippet(at, &parsed);
+    }
+
+    /// Sandhill: accepts the list's selected item, as its Return does.
+    pub(crate) fn accept_selected_completion(&self) {
+        self.accept_completion(None);
     }
 
     /// The placeholders of `ranges` selected, so typing replaces every one
@@ -1261,9 +1365,10 @@ impl Ed {
 
     /// Escape: the snippet's placeholders are no longer walked.
     pub(crate) fn end_snippet(&self) {
-        let had = self.completion.inner.borrow_mut().snippet.take().is_some();
+        let had = self.completion.inner.borrow().snippet.is_on();
         if had {
-            self.completion.snippet.set(false);
+            self.completion.inner.borrow_mut().snippet.end();
+            self.snippet_changed();
         }
     }
 

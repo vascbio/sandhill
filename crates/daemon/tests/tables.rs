@@ -637,6 +637,38 @@ async fn r_tables_are_read_filtered_sorted_and_exported() {
 }
 
 #[tokio::test]
+async fn r_table_rows_preserve_small_p_values() {
+    let kernel = if have_kernel("ark").await {
+        "ark"
+    } else if have_kernel("ir").await {
+        "ir"
+    } else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client.start_session(kernel, None).await.unwrap().id;
+    run(
+        &mut client,
+        &session,
+        "result <- data.frame(gene = c('TP53', 'BRCA1'), p_value = c(1.27e-24, 0.05))",
+        None,
+        None,
+    )
+    .await;
+    let page = rows(&client, &session, &["result"], 0, &[], &[]).await;
+    client.shutdown(&session).await.unwrap();
+    assert_eq!(
+        page.values,
+        [
+            [json!("TP53"), json!(1.27e-24)],
+            [json!("BRCA1"), json!(0.05)],
+        ]
+    );
+}
+
+#[tokio::test]
 async fn python_tables_are_read_filtered_sorted_and_exported() {
     if !have_kernel("python3").await {
         return;
@@ -687,6 +719,19 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
         ["category", "Int64", "float64"],
     )
     .await;
+    run(
+        &mut client,
+        &session,
+        "result = pd.DataFrame({'gene': ['TP53'], 'score': [0.1 + 0.2], 'count': [5560]})",
+        None,
+        None,
+    )
+    .await;
+    let page = rows(&client, &session, &["result"], 0, &[], &[]).await;
+    assert_eq!(
+        page.values,
+        [[json!("TP53"), json!(0.30000000000000004), json!(5560)]]
+    );
     run(
         &mut client,
         &session,

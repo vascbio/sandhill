@@ -44,6 +44,7 @@ mod view;
 pub use completion::{
     EditorCompletionAcceptEvent, EditorCompletionItem, EditorCompletionKind, EditorCompletionLook,
     EditorCompletionRequest, EditorCompletionTrigger, EditorInlineCompletionRequest,
+    EditorSnippetBlank, EditorSnippetKey, EditorSnippetKeys, EditorSnippetWalk,
 };
 pub use controller::EditorReadOnlyTyping;
 pub use data::{
@@ -551,6 +552,57 @@ impl EditorApi {
             log::warn!("Editor.{method}: line {line} out of range (the text has {count})");
         }
         has
+    }
+}
+
+/// Sandhill: the walk through a snippet's blanks, driven by the app
+/// (`app/vendor/nsh-base/SANDHILL.md`). Rust only: not part of the methods
+/// JS sees.
+impl EditorApi {
+    /// The blanks being walked; `None` while no snippet is.
+    pub fn snippet_walk(&self) -> Option<EditorSnippetWalk> {
+        self.ed.snippet_walk()
+    }
+
+    /// [`Self::snippet_walk`], read so a reactive closure runs again
+    /// whenever the walk changes (started, stepped, typed into, ended).
+    pub fn snippet_walk_tracked(&self) -> Option<EditorSnippetWalk> {
+        self.ed.snippet_walk_tracked()
+    }
+
+    /// Tab (`back`: Shift+Tab) in the walk: the next blank (the one
+    /// before) is selected. Reaching the snippet's final stop (`$0`, else
+    /// its end) puts the caret there and ends its walk.
+    pub fn snippet_step(&self, back: bool) {
+        self.ed.snippet_tab(back);
+    }
+
+    /// Selects blank `index` of [`Self::snippet_walk`] and makes it the
+    /// one Tab goes on from.
+    pub fn snippet_select(&self, index: usize) {
+        self.ed.snippet_go_to(index);
+    }
+
+    /// Ends the walk; the blanks stay as written.
+    pub fn end_snippet(&self) {
+        self.ed.end_snippet();
+    }
+
+    /// Replaces `range` with `snippet` (LSP snippet syntax) as one undo
+    /// step and walks its blanks, the first selected (inside the current
+    /// walk when `range` lies in the blank Tab is on).
+    pub fn insert_snippet(&self, range: EditorRange, snippet: &str) {
+        self.ed.insert_snippet(range, snippet);
+    }
+
+    /// Accepts the completion list's selected item, as its Return does.
+    pub fn accept_completion(&self) {
+        self.ed.accept_selected_completion();
+    }
+
+    /// Whether the completion list shows, untracked.
+    pub fn completion_open(&self) -> bool {
+        untracked(|| self.ed.completion_shown())
     }
 }
 

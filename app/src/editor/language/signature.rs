@@ -502,7 +502,7 @@ pub fn follow(
         return;
     };
     let r = source.language == "r";
-    let Some(sel) = at.last().copied() else {
+    let Some(mut sel) = at.last().copied() else {
         return;
     };
     let mine = hint
@@ -510,6 +510,14 @@ pub fn follow(
         .borrow()
         .as_ref()
         .is_some_and(|a| a.0 == source.path && a.1 == source.cell);
+    // The blank a walk has selected keeps the hint, asked at its start
+    // (2026-12-04); any other selection hides it.
+    if let Some(start) = api
+        .api::<EditorApi>()
+        .and_then(|api| selected_blank(&api, sel))
+    {
+        sel = EditorSelection::caret(start);
+    }
     if sel.anchor != sel.head {
         if mine {
             hint.hide();
@@ -612,6 +620,20 @@ pub fn follow(
             None => hint.shown.set(None),
         }
     });
+}
+
+/// Where the walk's current blank starts, when `sel` is exactly it.
+fn selected_blank(api: &EditorApi, sel: EditorSelection) -> Option<nsh_base::EditorPosition> {
+    let walk = api.snippet_walk()?;
+    let blank = walk.blanks.iter().find(|blank| blank.current)?;
+    blank
+        .ranges
+        .iter()
+        .find(|range| {
+            (range.start, range.end) == (sel.anchor, sel.head)
+                || (range.start, range.end) == (sel.head, sel.anchor)
+        })
+        .map(|range| range.start)
 }
 
 /// The call's signature: from the language server, else from the

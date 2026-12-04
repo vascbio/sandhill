@@ -790,6 +790,10 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
     // documentation panel for this project's editors.
     crate::editor::keys::bind(&wb);
     provide_context(crate::editor::popups::completion_look(&wb));
+    // A template's blanks: Tab, Shift+Tab and Escape while they are walked.
+    provide_context(crate::editor::language::blanks::walk_keys(
+        wb.language.signature.clone(),
+    ));
     // Reopened at start on a server whose Connect automatically is off: it
     // waits, not connected (question 435).
     match entry.folder.clone() {

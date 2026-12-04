@@ -170,6 +170,8 @@ pub(crate) struct Ed {
     pub(crate) definition: super::definition::Definition,
     /// Sandhill: the app's [`EditorReadOnlyTyping`], read when made.
     read_only_typing: Option<EditorReadOnlyTyping>,
+    /// Sandhill: the app's [`super::EditorSnippetKeys`], read when made.
+    pub(crate) snippet_keys: Option<super::EditorSnippetKeys>,
 }
 
 impl Ed {
@@ -237,6 +239,7 @@ impl Ed {
             completion: super::completion::Completion::new(),
             definition: super::definition::Definition::new(),
             read_only_typing: use_context::<EditorReadOnlyTyping>(),
+            snippet_keys: use_context::<super::EditorSnippetKeys>(),
         };
         ed.follow_props();
         ed.follow_composition();
@@ -598,6 +601,7 @@ impl Ed {
                 self.report_folds();
                 self.show_caret();
                 self.completion_moved();
+                self.snippet_moved();
             }
             Outcome::Edited(changes) => {
                 {
@@ -831,6 +835,7 @@ impl Ed {
             self.report_selections();
             self.show_caret();
             self.restart_blink();
+            self.snippet_moved();
             return;
         }
         if let Outcome::Edited(changes) = outcome {
@@ -1377,6 +1382,8 @@ impl Ed {
             changes
         };
         if !changes.is_empty() {
+            // Sandhill: the app's new text ends a walk, as `value` does.
+            self.end_snippet();
             self.bump_text();
             self.bump_selection();
             self.report_text();

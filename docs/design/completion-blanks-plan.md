@@ -1,7 +1,32 @@
 # Plan: completion blanks (templates and required arguments you Tab through)
 
-Status: written on 2026-12-04, waiting for Juanjose's approval (questions
-Q602 to Q604 on the plan page). Nothing is built yet.
+Status: written on 2026-12-04 and approved by Juanjose the same day
+(Q602), with Q603 A (only what R really needs) and Q604 A (Tab goes to
+the next blank). The decision is in `docs/decisions/editor-and-kernels.md`.
+Phase 1 (templates) was built on 2026-12-04. Where it differs from what
+follows:
+- nsh 0.8.1 had one more gap than section 2 lists: text typed at a
+  blank's end fell outside the blank, so a third letter ended the walk.
+  The blank Tab is on now grows with what is typed at either edge.
+- Section 10's "editor setting" for the walk's keys is a context the app
+  gives the editors (`EditorSnippetKeys`). While a walk lasts, the editor
+  binds Tab, Shift+Tab and Escape over every other binding of those keys
+  and hands them to Sandhill (`app/src/editor/language/blanks.rs`).
+- Return in scripts, cells and chunks needed no change: the list's
+  Return accepts and the walk goes on, and a new line typed in a blank
+  stays in it. Only the Console's Return, ⌘↵ and ⇧↵ check for untouched
+  blanks.
+- A template's documentation is made in `items.rs`, not `popups.rs`.
+- Section 5's order was not enough. Ark 0.1.252 sorts every package
+  (`3-1-forcats`) and function (`4-1-format`) ahead of its keywords and
+  templates (`4-for`), so with real packages installed `for` came last of
+  about a hundred names. A template named exactly what was typed now
+  goes to the top, its keyword next; anything typed shorter keeps Ark's
+  order, the template still before its keyword.
+- The walk's Escape takes over the editor's own, which turns a
+  selection into a caret. On screen, Escape on `condition` left it
+  selected and ⌘↵ then ran just `condition`. The walk's Escape now does
+  that too: the selected blank becomes a caret at its end.
 
 On 2026-12-04 Juanjose asked for code completion that fills in templates
 and a function's required arguments as **blanks**. A blank is a word
