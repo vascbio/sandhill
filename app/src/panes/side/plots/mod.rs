@@ -468,6 +468,39 @@ impl Plots {
         self.zoomed.set(None);
     }
 
+    /// The size menu's As drawn or Fit to pane, as picking it does.
+    pub(crate) fn check_sizing(&self, wb: &Workbench, value: &str) -> Result<(), String> {
+        let sizing = match value {
+            "drawn" => fit::Sizing::Drawn,
+            "fit" => fit::Sizing::Fit,
+            _ => return Err("Expected drawn or fit.".into()),
+        };
+        self.fit.set(wb, sizing);
+        Ok(())
+    }
+
+    pub(crate) fn check_size_menu(&self, wb: &Workbench) {
+        ui::size_menu(wb);
+    }
+
+    /// The size picked, how many redraws the newest plot was asked for,
+    /// and whether it shows one or the picture as drawn.
+    pub(crate) fn check_state(&self) -> String {
+        let newest = self.current(false).map(|item| item.key());
+        let redrawn = self.fit.displayed.with_untracked(|shown| {
+            shown
+                .as_ref()
+                .is_some_and(|(key, _)| Some(key) == newest.as_ref())
+        });
+        let (w, h) = self.fit.room.get_untracked();
+        format!(
+            "sizing {}; redraws asked {}; newest shows {}; room {w}×{h}",
+            self.fit.sizing.get_untracked().label(),
+            self.fit.redraws.get_untracked(),
+            if redrawn { "a redraw" } else { "as drawn" },
+        )
+    }
+
     /// A saved figure (a guided step's PNG) in the zoom window, as today's
     /// `open_saved_plot_png`: no session behind it, so it is saved as drawn.
     pub fn open_saved_png(

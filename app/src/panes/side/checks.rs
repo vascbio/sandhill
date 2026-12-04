@@ -18,6 +18,12 @@ pub(crate) fn run(
             "plot-write" => side.plots.check_save(wb),
             "plot-step" => side.plots.check_step(wb, value == "next"),
             "plot-close" => side.plots.check_close(),
+            // The size menu: `plot-sizing drawn|fit` picks in it,
+            // `plot-size-menu` opens it at the pointer, and `plot-state`
+            // logs the size and whether the newest plot was drawn again.
+            "plot-sizing" => side.plots.check_sizing(wb, value)?,
+            "plot-size-menu" => side.plots.check_size_menu(wb),
+            "plot-state" => return Ok(Some(side.plots.check_state())),
             "data-open" => {
                 let (session, language) = wb.bottom.console.kernel().ok_or("No active kernel.")?;
                 super::data::open_from_code(wb, &session, &language, value);
