@@ -149,6 +149,35 @@ pub fn colour_of(levels: &[String], value: &str) -> Option<AdaptiveColor> {
         .and_then(value_colour)
 }
 
+/// What is selected in the table takes the accent (Juanjose, 2026-11-14;
+/// the accent stays for selection and focus): a cell or a block of cells
+/// at 15% in light and 25% in dark, a whole row a little lighter, a whole
+/// column lighter still. Shares of the accent, light and dark.
+pub const SELECTED: (f32, f32) = (0.15, 0.25);
+pub const ROW_SELECTED: (f32, f32) = (0.12, 0.20);
+pub const COLUMN_SELECTED: (f32, f32) = (0.08, 0.15);
+
+/// A block's outline, in points, in the accent (2026-12-04,
+/// `docs/design/explorer-copy-plan.md`).
+pub const OUTLINE: f32 = 1.0;
+
+/// The table's classes for a fill of the accent at `share` (light, dark).
+pub fn accent_fill(share: (f32, f32)) -> String {
+    let (light, dark) = super::ACCENT;
+    let alpha = |s: f32| (s * 255.0).round() as u8;
+    format!(
+        "bg-[#{light:06x}{:02x}] dark:bg-[#{dark:06x}{:02x}]",
+        alpha(share.0),
+        alpha(share.1)
+    )
+}
+
+/// The table's classes for a block's outline.
+pub fn accent_outline() -> String {
+    let (light, dark) = super::ACCENT;
+    format!("border-[{OUTLINE}px] border-[#{light:06x}] dark:border-[#{dark:06x}]")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +270,25 @@ mod tests {
         assert_eq!(colour_of(&many, "0"), None);
         assert_eq!(value_colour(0).unwrap().light, hex(0x1F77B4));
         assert_eq!(value_colour(0).unwrap().dark, hex(0x59AAEB));
+    }
+
+    /// The selection's tints are 2026-11-14's (`#14284426` and `#8dacd540`
+    /// for a cell), and the outline is a point of the accent.
+    #[test]
+    fn selection_tints_keep_their_values() {
+        assert_eq!(accent_fill(SELECTED), "bg-[#14284426] dark:bg-[#8dacd540]");
+        assert_eq!(
+            accent_fill(ROW_SELECTED),
+            "bg-[#1428441f] dark:bg-[#8dacd533]"
+        );
+        assert_eq!(
+            accent_fill(COLUMN_SELECTED),
+            "bg-[#14284414] dark:bg-[#8dacd526]"
+        );
+        assert_eq!(
+            accent_outline(),
+            "border-[1px] border-[#142844] dark:border-[#8dacd5]"
+        );
     }
 
     /// Only categories, text and yes or no take value colours; each type's

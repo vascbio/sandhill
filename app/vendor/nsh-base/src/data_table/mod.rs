@@ -629,6 +629,13 @@ pub enum DataTableEvent {
     /// `hasMore` and not `loading`: load more (once for each number of
     /// rows).
     LoadMore,
+    /// The table took the keyboard (`true`: a press, a drag, Tab, `focus`)
+    /// or gave it up (`false`: another view took it, Escape with nothing
+    /// selected, `blur`). Its keys act while it has the keyboard; an app
+    /// binds its own keys for the table (a copy of its own) over the
+    /// table's for as long. Sandhill's change, to be offered to nsh.
+    #[args(focused)]
+    FocusChange(bool),
 }
 
 /// The methods of a [`DataTable`]'s ref.

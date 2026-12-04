@@ -1023,6 +1023,8 @@ impl Dt {
     pub(crate) fn set_focus(&self, focused: bool) {
         if self.focused.get_untracked() != focused {
             self.focused.set(focused);
+            // Sandhill: the app hears of it (`onFocusChange`).
+            self.cx.emit(DataTableEvent::FocusChange(focused));
         }
     }
 
