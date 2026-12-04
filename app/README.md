@@ -67,6 +67,13 @@ and system R kernels. Python bytecode writes are disabled. The optional
 Python Guide checks that need OmicVerse use `SANDHILL_TEST_OMICVERSE_ENV`
 to select a dedicated `sandhill-omicverse` test environment.
 
+From a worktree, point both test suites at the main checkout's test Python
+before running them.
+
+```sh
+export SANDHILL_TEST_PYTHON="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/tests/.venv/bin/python"
+```
+
 To drive a packaged app with the check helper, launch its executable
 directly with `SANDHILL_CHECKS` set to the folder with the helper's
 `commands` file. Give the run a test home, state folder and daemon socket.
