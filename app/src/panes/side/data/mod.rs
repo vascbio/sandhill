@@ -1,11 +1,16 @@
 //! Data Explorer. The kernel sorts and filters; nsh draws only the visible
 //! rows and columns. Requests fetch a bounded rectangle around the viewport.
 
+mod copy;
 mod path;
 mod ui;
 mod view_state;
 
-use std::{cell::RefCell, ops::Range, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    ops::Range,
+    rc::Rc,
+};
 
 use nsh_base::{DataTableColumn, DataTableRange, DataTableRows};
 use nsh_core::prelude::*;
@@ -73,6 +78,19 @@ struct State {
     expanded: Signal<Option<u32>>,
     editing: Signal<Option<FilterEdit>>,
     selected: Signal<Option<nsh_base::DataTableSelection>>,
+    /// The table has the keyboard: Sandhill's own keys for it are bound
+    /// (⌘C, ⌘A, the Shift-arrows; nsh's `onFocusChange`).
+    keys: Signal<bool>,
+    /// The column a title's press without Shift picked last, as its index
+    /// among the grid's columns: a Shift-press on another selects every
+    /// column between.
+    column_anchor: Cell<Option<u32>>,
+    /// How many cells the last copy put on the clipboard, for a few seconds.
+    copied: Signal<Option<u64>>,
+    copies: Cell<u64>,
+    /// Why the last copy copied nothing, until the selection changes or
+    /// the next copy.
+    copy_note: Signal<Option<String>>,
     grid: ComponentRef<nsh_base::DataTable>,
     detached: Signal<bool>,
     window: RefCell<Option<nsh_core::element::desktop::WindowRef>>,
@@ -157,6 +175,11 @@ impl Explorer {
                 expanded: signal(None),
                 editing: signal(None),
                 selected: signal(None),
+                keys: signal(false),
+                column_anchor: Cell::new(None),
+                copied: signal(None),
+                copies: Cell::new(0),
+                copy_note: signal(None),
                 grid: component_ref(),
                 detached: signal(false),
                 window: RefCell::default(),
@@ -215,6 +238,37 @@ impl Explorer {
                 })
             })
             .ok_or_else(|| "No summary yet.".to_string())
+    }
+
+    /// The active table's cells from row R0, column C0 to row R1, column
+    /// C1 selected, as a drag selects them (`value` is "R0 C0 R1 C1": rows
+    /// as shown, columns as the grid's, 0 the `#` column).
+    pub(crate) fn check_select(&self, value: &str) -> Result<(), String> {
+        let table = self.active_table().ok_or("No active table.")?;
+        let numbers = value
+            .split_whitespace()
+            .map(str::parse::<u32>)
+            .collect::<Result<Vec<_>, _>>();
+        let Ok(&[r0, c0, r1, c1]) = numbers.as_deref() else {
+            return Err("Expected four numbers: R0 C0 R1 C1.".into());
+        };
+        table.set_selection(Some(copy::range((r0, c0), (r1, c1))));
+        Ok(())
+    }
+
+    /// The active table's block copied, as ⌘C does (`names`: as
+    /// right-click ▸ Copy with Names does); what went on the clipboard, or
+    /// why nothing did.
+    pub(crate) fn check_copy(&self, names: bool) -> Result<String, String> {
+        let table = self.active_table().ok_or("No active table.")?;
+        match table.copy(names) {
+            Some(text) => Ok(format!("copied: {text:?}")),
+            None => Err(table
+                .0
+                .copy_note
+                .get_untracked()
+                .unwrap_or_else(|| "Nothing selected.".into())),
+        }
     }
 
     pub(crate) fn check_pop_out(&self, wb: &Workbench) -> Result<(), String> {
@@ -326,6 +380,180 @@ impl Table {
         }
     }
 
+    /// How many rows are shown (they pass the filters and the search).
+    fn row_count(&self, tracked: bool) -> u32 {
+        let shape = if tracked {
+            self.0.shape.get()
+        } else {
+            self.0.shape.get_untracked()
+        };
+        shape.0.min(u64::from(u32::MAX)) as u32
+    }
+
+    /// The grid's columns: the `#` column and those shown.
+    fn grid_columns(&self) -> u32 {
+        self.shown_columns(false).len() as u32 + 1
+    }
+
+    /// Sets what is selected, as the table's presses and Sandhill's keys
+    /// and menus do: the last copy's result and its note go.
+    fn set_selection(&self, selection: Option<nsh_base::DataTableSelection>) {
+        let s = &self.0;
+        batch(|| {
+            s.selected.set(selection);
+            s.copied.set(None);
+            s.copy_note.set(None);
+        });
+    }
+
+    /// Nothing selected. The grid keeps its own selection when Sandhill
+    /// gives it none, so it is given an empty one.
+    fn clear_selection(&self) {
+        self.set_selection(Some(nsh_base::DataTableSelection::default()));
+    }
+
+    /// The block selected now.
+    fn block(&self, tracked: bool) -> Option<copy::Block> {
+        let selection = if tracked {
+            self.0.selected.get()
+        } else {
+            self.0.selected.get_untracked()
+        };
+        copy::block(
+            selection,
+            &self.shown_columns(tracked),
+            self.row_count(tracked),
+        )
+    }
+
+    /// The selection's corners: where it began and its far corner.
+    fn corners(&self) -> Option<(copy::At, copy::At)> {
+        copy::corners(
+            self.0.selected.get_untracked(),
+            self.grid_columns(),
+            self.row_count(false),
+        )
+    }
+
+    /// ⌘A: every cell shown, the row names too.
+    fn select_all(&self) {
+        let Some(last) = self.row_count(false).checked_sub(1) else {
+            return;
+        };
+        let columns = self.grid_columns();
+        self.set_selection(Some(copy::range((0, 0), (last, columns.saturating_sub(1)))));
+    }
+
+    /// Right-click ▸ Select Whole Rows (`rows`) or Select Whole Columns:
+    /// the block's rows across every column, or its columns down every row.
+    fn select_whole(&self, rows: bool) {
+        let Some(corners) = self.corners() else {
+            return;
+        };
+        let (across, down) = copy::spans(corners);
+        // `corners` is `None` for a table without rows: never below zero.
+        let (last_row, last_column) = (
+            self.row_count(false).saturating_sub(1),
+            self.grid_columns().saturating_sub(1),
+        );
+        self.set_selection(Some(if rows {
+            copy::range((*across.start(), 0), (*across.end(), last_column))
+        } else {
+            copy::range((0, *down.start()), (last_row, *down.end()))
+        }));
+    }
+
+    /// A Shift-arrow: the block's far corner moves, from the cell where it
+    /// began, and stays in view.
+    fn extend(&self, step: copy::Step) {
+        let s = &self.0;
+        let Some((start, end)) = self.corners() else {
+            return;
+        };
+        let (first, last) = s.rows.get_untracked();
+        let page = last.saturating_sub(first).saturating_sub(1);
+        let to = copy::stepped(end, step, self.grid_columns(), self.row_count(false), page);
+        if to == end {
+            return;
+        }
+        let next = copy::range(start, to);
+        // The grid's own reveal brings the corner into view, as little as
+        // it needs (a scroll to a row puts it at the top): the block with
+        // the corner as its active cell first, then as it is.
+        if let Some(api) = s.grid.api::<nsh_base::DataTableApi>()
+            && let Some(mut reveal) = next.range
+        {
+            reveal.active = Some(nsh_base::DataTableCellPosition::new(to.0, to.1));
+            let mut shown = nsh_base::DataTableSelection::default();
+            shown.range = Some(reveal);
+            api.select(Some(shown));
+        }
+        self.set_selection(Some(next));
+    }
+
+    /// A title pressed: with Shift, every column between it and the one
+    /// picked before, down every row.
+    fn column_pressed(&self, press: &nsh_base::DataTableColumnPress) {
+        let anchor = &self.0.column_anchor;
+        match anchor.get() {
+            Some(from) if press.shift => {
+                if let Some(last) = self.row_count(false).checked_sub(1) {
+                    self.set_selection(Some(copy::range((0, from), (last, press.column))));
+                }
+            }
+            _ => anchor.set(Some(press.column)),
+        }
+    }
+
+    /// Copies the block selected from the rows the explorer holds (Copy
+    /// with Names: with the titles and row names), as ⌘C and the right-click
+    /// menu do; the text copied. A block that needs rows not read yet
+    /// copies nothing and says so.
+    fn copy(&self, names: bool) -> Option<String> {
+        let s = &self.0;
+        let block = self.block(false)?;
+        let text = s.page.with_untracked(|page| {
+            let page = page.as_ref()?;
+            let names = names.then(|| copy::Names {
+                titles: s.columns.with_untracked(|all| {
+                    block
+                        .columns
+                        .iter()
+                        .map(|&c| {
+                            all.get(c as usize)
+                                .map(|col| col.name.clone())
+                                .unwrap_or_default()
+                        })
+                        .collect()
+                }),
+                named_rows: copy::named_rows(&page.labels),
+            });
+            copy::from_page(page, &block, names.as_ref())
+        });
+        let Some(text) = text else {
+            batch(|| {
+                s.copied.set(None);
+                s.copy_note.set(Some(copy::NOT_LOADED.into()));
+            });
+            return None;
+        };
+        drop(set_clipboard(text.clone()));
+        // "Copied 18 cells" in the footer for five seconds.
+        let copy = s.copies.get() + 1;
+        s.copies.set(copy);
+        batch(|| {
+            s.copy_note.set(None);
+            s.copied.set(Some(block.cells()));
+        });
+        let table = self.clone();
+        set_timeout(std::time::Duration::from_secs(5), move || {
+            if table.0.copies.get() == copy {
+                table.0.copied.set(None);
+            }
+        });
+        Some(text)
+    }
+
     fn refresh(&self, wb: &Workbench, reset_scroll: bool, headers: bool) {
         let s = &self.0;
         s.request.update(|n| *n += 1);
@@ -335,7 +563,8 @@ impl Table {
             s.summaries.update(|all| all.clear());
             if reset_scroll {
                 s.rows.set((0, 1));
-                s.selected.set(None);
+                // A sort, filters or the search show other rows.
+                self.clear_selection();
                 if let Some(api) = s.grid.api::<nsh_base::DataTableApi>() {
                     api.scroll_to_row(0, Some(false));
                 }
@@ -480,7 +709,14 @@ impl Table {
     }
 
     fn change(&self, wb: &Workbench, reread: bool, f: impl FnOnce(&mut ViewState)) {
+        let placed = |v: &ViewState| (v.pinned.clone(), v.hidden.clone());
+        let before = self.0.view.with_untracked(placed);
         self.0.view.update(f);
+        // Pinning, hiding or showing a column moves the columns under a
+        // block: it goes.
+        if self.0.view.with_untracked(placed) != before {
+            self.clear_selection();
+        }
         self.persist();
         if reread {
             self.refresh(wb, true, false);
@@ -568,7 +804,8 @@ impl Table {
         // Room for a million-row index and the padding used in each cell.
         index.width = Some(px(7.0 * look::label() * 0.66 + 2.0 * look::GAP_8));
         index.resizable = Some(false);
-        index.selectable = Some(false);
+        // Row names can be part of a block (Q607, 2026-12-04).
+        index.selectable = Some(true);
         index.fixed = true.into();
         index.align = DataTableAlign::End;
         let mut result = vec![index];

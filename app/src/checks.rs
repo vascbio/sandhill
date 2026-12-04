@@ -73,6 +73,11 @@
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
+//! - `data-select R0 C0 R1 C1`: select the active table's cells from row R0,
+//!   column C0 to row R1, column C1, as a drag does (rows as shown, columns
+//!   counted from the `#` column, 0); `data-copy`: copy the block, as ⌘C
+//!   does, and log what was copied or why nothing was (`data-copy names`:
+//!   as right-click ▸ Copy with Names);
 //! - `data-fold N`: unfold column N's statistics in the active table's
 //!   column list; `data-summary N`: log what the list has of column N (its
 //!   distinct and missing counts and the values it colours);

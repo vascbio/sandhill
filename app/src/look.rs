@@ -678,6 +678,10 @@ mod text_role_tests {
 
 // ---- Colours -----------------------------------------------------------
 
+/// The accent, light and dark (navy, and its light blue in dark): for
+/// selection and focus only (`docs/decisions/look.md`).
+pub const ACCENT: (u32, u32) = (0x142844, 0x8DACD5);
+
 fn hex(c: u32) -> Hsla {
     rgb(c).to_hsla()
 }
@@ -824,7 +828,7 @@ impl Palette {
             text: both(0x0A0A0A, 0xFAFAFA),
             muted: both(0x737373, 0xA3A3A3),
             faint: both_a(0xA3A3A3, 0.9, 0x525252, 0.9),
-            accent: both(0x142844, 0x8DACD5),
+            accent: both(ACCENT.0, ACCENT.1),
             chunk: both(0xF5F5F5, 0x262626),
             busy: both(0x06B6D4, 0x22D3EE),
             ok: both(0x22C55E, 0x4ADE80),

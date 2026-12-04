@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use nsh_base::{
-    DataTableApi, DataTableClasses, DataTableContextMenu, DataTableHeaderCell, DataTableRange,
-    DataTableSelection, data_table,
+    DataTableApi, DataTableClasses, DataTableColumnPress, DataTableContextMenu,
+    DataTableHeaderCell, DataTableRange, DataTableSelection, data_table,
 };
 use nsh_core::element::desktop::{self, MenuItem, popup_menu, popup_menu_at};
 
@@ -121,8 +121,12 @@ fn pane(wb: &Workbench, table: &Table) -> View {
     let page = s.page;
     let menu = (wb.clone(), table.clone());
     let selection = s.selected;
-    let search_table = table.clone();
+    let picked = table.clone();
+    let titles = table.clone();
+    let keys = s.keys;
+    let copy_note = s.copy_note;
     let side = (wb.clone(), table.clone());
+    bind_keys(table);
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -134,6 +138,15 @@ fn pane(wb: &Workbench, table: &Table) -> View {
         .child(dynamic(move || {
             failure.get().map(|e| {
                 note(format!("Could not read the table: {e}"), p.err).mx(px(look::PANE_PAD_X))
+            })
+        }))
+        // Why the last copy copied nothing, where the explorer says it
+        // couldn't read the table, until the selection changes.
+        .child(dynamic(move || {
+            copy_note.get().map(|why| {
+                note(why, p.err)
+                    .mx(px(look::PANE_PAD_X))
+                    .test_id("data-copy-note")
             })
         }))
         .child(
@@ -175,10 +188,19 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                                 .font_family(|| Some(SharedString::from(look::UI_FONT)))
                                 .font_size(move || px(look::label()))
                                 .cell_selectable(true)
+                                // A drag, or a press and a Shift-press,
+                                // selects a block (2026-12-04).
+                                .cell_range_selectable(true)
                                 .selection(move || selection.get())
                                 .on_selection_change(move |current: &Option<DataTableSelection>| {
-                                    selection.set(*current)
+                                    picked.set_selection(*current)
                                 })
+                                .on_column_press(move |press: &DataTableColumnPress| {
+                                    titles.column_pressed(press)
+                                })
+                                // Sandhill's keys for the table while it has
+                                // the keyboard (nsh-base's `onFocusChange`).
+                                .on_focus_change(move |focused: &bool| keys.set(*focused))
                                 .row_header(Some(false))
                                 .stripe(true)
                                 .classes(grid_classes())
@@ -261,43 +283,19 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                                     });
                                 })
                                 .on_context_menu(move |event: &DataTableContextMenu| {
-                                    let Some(display) = event.column.and_then(|i| i.checked_sub(1))
-                                    else {
-                                        return;
-                                    };
-                                    let Some(&col) =
-                                        menu.1.shown_columns(false).get(display as usize)
-                                    else {
-                                        return;
-                                    };
+                                    let Some(column) = event.column else { return };
+                                    let at = point(event.x, event.y);
                                     if let Some(row) = event.row {
-                                        let t = menu.1.clone();
-                                        drop(popup_menu_at(
-                                            vec![MenuItem::new("Copy").on_select(move || {
-                                                if let Some(value) = t.0.page.with_untracked(|p| {
-                                                    let page = p.as_ref()?;
-                                                    let pos = page
-                                                        .columns
-                                                        .iter()
-                                                        .position(|&i| i == col)?;
-                                                    let row = usize::try_from(
-                                                        row.checked_sub(page.offset)?,
-                                                    )
-                                                    .ok()?;
-                                                    page.values.get(row)?.get(pos).map(cell_text)
-                                                }) {
-                                                    drop(set_clipboard(value));
-                                                }
-                                            })],
-                                            point(event.x, event.y),
-                                        ));
-                                    } else {
-                                        column_menu(
-                                            &menu.0,
-                                            &menu.1,
-                                            col,
-                                            Some(point(event.x, event.y)),
-                                        );
+                                        cell_menu(&menu.1, row, column, at);
+                                    } else if let Some(col) =
+                                        column.checked_sub(1).and_then(|display| {
+                                            menu.1
+                                                .shown_columns(false)
+                                                .get(display as usize)
+                                                .copied()
+                                        })
+                                    {
+                                        column_menu(&menu.0, &menu.1, col, Some(at));
                                     }
                                 })
                                 .accessibility_label(Some(SharedString::from(tab.name()))),
@@ -306,14 +304,126 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                         .child(nothing_matches(wb, table)),
                 ),
         )
+        .child(footer(table))
+}
+
+/// The footer: at the left the block's size, or for a few seconds what a
+/// copy took; at the right the rows shown of all and the columns. Small,
+/// muted, digits of one width.
+fn footer(table: &Table) -> View {
+    let p = look::palette();
+    let s = &table.0;
+    let (shape, columns, copied) = (s.shape, s.columns, s.copied);
+    let block = table.clone();
+    let grouped = crate::images::mix::grouped;
+    tool_row()
+        .min_h(px(0.0))
+        .px(px(look::PANE_PAD_X))
+        .my(px(look::GAP_4))
+        .child(dynamic(move || {
+            let words = match copied.get() {
+                Some(cells) => Some(format!(
+                    "Copied {} {}",
+                    grouped(cells),
+                    if cells == 1 { "cell" } else { "cells" }
+                )),
+                None => block.block(true).map(|b| b.size()),
+            }?;
+            Some(note(words, p.muted).tabular_nums().test_id("data-block"))
+        }))
+        .child(view().flex_1())
         .child(dynamic(move || {
             let (shown, total) = shape.get();
-            let cols = search_table.0.columns.with(Vec::len);
-            note(format!("{shown} of {total} rows · {cols} columns"), p.muted)
-                .mx(px(look::PANE_PAD_X))
-                .my(px(look::GAP_4))
-                .test_id("data-shape")
+            let cols = columns.with(Vec::len) as u64;
+            note(
+                format!(
+                    "{} of {} rows · {} columns",
+                    grouped(shown),
+                    grouped(total),
+                    grouped(cols)
+                ),
+                p.muted,
+            )
+            .tabular_nums()
+            .test_id("data-shape")
         }))
+}
+
+/// Sandhill's keys for the table, bound while it has the keyboard: ⌘C
+/// copies the block (over nsh's own ⌘C, which copies one cell of it), ⌘A
+/// selects every cell shown, and the Shift-arrows move the block's far
+/// corner (nsh binds neither).
+fn bind_keys(table: &Table) {
+    use copy::Step;
+    use nsh_core::keymap::{OverFocused, When};
+    let keys = table.0.keys;
+    // A pane made again (another tab, its own window) starts without the
+    // keyboard, as its table does.
+    keys.set(false);
+    cleanup(move || keys.set(false));
+    let table = table.clone();
+    effect(move || {
+        if !keys.get() {
+            return;
+        }
+        let once = KeyOptions {
+            when: When::NotEditing,
+            repeat: false,
+            over_focused: OverFocused::Always,
+            ..Default::default()
+        };
+        let copies = table.clone();
+        on_key_with("mod+c", once, move |_| drop(copies.copy(false)));
+        let all = table.clone();
+        on_key_with("mod+a", once, move |_| all.select_all());
+        let moves = KeyOptions {
+            repeat: true,
+            ..once
+        };
+        for (key, step) in [
+            ("shift+up", Step::Up),
+            ("shift+down", Step::Down),
+            ("shift+left", Step::Left),
+            ("shift+right", Step::Right),
+            ("shift+pageup", Step::PageUp),
+            ("shift+pagedown", Step::PageDown),
+            ("shift+mod+up", Step::Top),
+            ("shift+mod+down", Step::Bottom),
+            ("shift+mod+left", Step::First),
+            ("shift+mod+right", Step::Last),
+        ] {
+            let table = table.clone();
+            on_key_with(key, moves, move |_| table.extend(step));
+        }
+    });
+}
+
+/// A cell's right-click menu. A right-click outside the block selects that
+/// cell first.
+fn cell_menu(table: &Table, row: u32, column: u32, at: Point<Points>) {
+    let inside = table.corners().is_some_and(|corners| {
+        let (rows, columns) = copy::spans(corners);
+        rows.contains(&row) && columns.contains(&column)
+    });
+    if !inside {
+        let mut cell = DataTableSelection::default();
+        cell.row = Some(row);
+        cell.column = Some(column);
+        table.set_selection(Some(cell));
+    }
+    let (values, named, rows, columns) =
+        (table.clone(), table.clone(), table.clone(), table.clone());
+    drop(popup_menu_at(
+        vec![
+            MenuItem::new("Copy").on_select(move || drop(values.copy(false))),
+            // The column titles and the row names too (Q606).
+            MenuItem::new("Copy with Names").on_select(move || drop(named.copy(true))),
+            MenuItem::separator(),
+            MenuItem::new("Select Whole Rows").on_select(move || rows.select_whole(true)),
+            MenuItem::new("Select Whole Columns").on_select(move || columns.select_whole(false)),
+        ],
+        at,
+    ));
 }
 
 /// A table filtered to nothing says so, over the grid, and offers Clear
@@ -359,9 +469,13 @@ fn grid_classes() -> DataTableClasses {
     style.cell = Some(format!("px-[{}px] tabular-nums", look::GAP_6).into());
     // Selected cells and rows in the accent; a whole column's in a lighter
     // tint of it (Juanjose, 2026-11-14; today's `sel` and `accent_soft`).
-    style.cell_selected = Some("bg-[#14284426] dark:bg-[#8dacd540]".into());
-    style.row_selected = Some("bg-[#1428441f] dark:bg-[#8dacd533]".into());
-    style.cell_column_selected = Some("bg-[#14284414] dark:bg-[#8dacd526]".into());
+    // A block takes the cell's tint, outside the cell where it began, and
+    // a point of the accent around it (2026-12-04).
+    style.cell_selected = Some(data::accent_fill(data::SELECTED).into());
+    style.row_selected = Some(data::accent_fill(data::ROW_SELECTED).into());
+    style.cell_column_selected = Some(data::accent_fill(data::COLUMN_SELECTED).into());
+    style.selection_fill = Some(data::accent_fill(data::SELECTED).into());
+    style.selection_outline = Some(data::accent_outline().into());
     style
 }
 
@@ -597,7 +711,8 @@ fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>
             };
             let mut selection = DataTableSelection::default();
             selection.column = Some(index as u32 + 1);
-            select.0.selected.set(Some(selection));
+            select.0.column_anchor.set(selection.column);
+            select.set_selection(Some(selection));
         }),
         MenuItem::new(if pin { "Unpin" } else { "Pin" }).on_select(move || {
             pins.1.change(&pins.0, false, |view| {

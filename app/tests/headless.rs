@@ -624,7 +624,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.press("id:tab-variables").unwrap();
         app.wait_for_within("id:view-df", long).unwrap();
         app.press("id:view-df").unwrap();
-        app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
+        app.wait_for_within("text:1,000,000 of 1,000,000 rows · 2 columns", long)
             .unwrap();
         // Each type its colour, a category's values the plot's D3 colours
         // (look refresh step 31): `number` is whole numbers, its badge on a
@@ -703,7 +703,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.choose_menu_item("Add Filter").unwrap();
         app.type_text("id:data-filter-value", "700000").unwrap();
         app.press("id:data-apply-filter").unwrap();
-        app.wait_for_within("text:1 of 1000000 rows · 2 columns", long)
+        app.wait_for_within("text:1 of 1,000,000 rows · 2 columns", long)
             .unwrap();
         app.wait_for_within("text:700000", long).unwrap();
         // Cells in the interface font at the label size (14 at this
@@ -739,11 +739,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         )
         .unwrap();
         app.press("id:data-clear-all").unwrap();
-        app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
+        app.wait_for_within("text:1,000,000 of 1,000,000 rows · 2 columns", long)
             .unwrap();
         app.wait_for_gone("id:data-nothing-matches", long).unwrap();
         app.press("text:Clear all").unwrap();
-        app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
+        app.wait_for_within("text:1,000,000 of 1,000,000 rows · 2 columns", long)
             .unwrap();
         // The tables' tab row is the middle's first row while tables are
         // open, in line with the side columns' icon tabs (Juanjose's design
