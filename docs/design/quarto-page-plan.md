@@ -1,0 +1,497 @@
+# Quarto as one page: plan
+
+*Written 2026-12-04 for Juanjose's approval. A plan only: nothing is built
+yet. Drawings: [`ui/quarto-page/quarto-page.html`](ui/quarto-page/quarto-page.html),
+in Light and Dark.*
+
+## What Juanjose chose (2026-12-04)
+
+- From the nsh 0.8 page: **results under the code**, using nsh's new
+  *editor blocks* ([nsh #3715](https://github.com/longbridge/nsh/pull/3715)).
+  The editor can leave room between two lines, Sandhill draws anything in
+  it, and the room moves with its line as you type.
+- Where to start: **C, Quarto as one page**. One editor holds the whole
+  `.qmd` as it is on disk, with each chunk's results under it. Today's
+  Quarto cells go. He chose this over the recommended "scripts first",
+  knowing it replaces the cell look he had settled for Quarto.
+- Results under lines in plain R and Python scripts can come later. This
+  plan says how it leads there (see "Other files") but does not plan it.
+
+## What he will see
+
+### One page
+
+A `.qmd` or `.Rmd` opens in **one editor**, exactly as the file is on disk:
+the YAML header, the Markdown text and the chunks, top to bottom.
+
+- **Line numbers** show, as in scripts and in today's Quarto Source view
+  (`look.md` already says scripts and the Source view keep them).
+- **Colours** are today's for that view, which already colours the YAML
+  header as YAML, the text as Markdown, and each chunk in its own language
+  (`{r}` as R, `{python}` as Python) (`app/src/editor/colour.rs`).
+- **Long lines wrap** by default, as Markdown does. The Wrap button in the
+  editor's bar remembers the choice for Quarto files on this Mac, as for
+  every file type.
+- **Saving** writes the text as it is. There are no cells to put back
+  together, so what you see is exactly the file.
+
+### A chunk
+
+A chunk's lines, from its opening fence (```` ```{r} ````) to its closing
+fence, sit on the **chunk colour** (`look` `chunk`: #F5F5F5 in Light,
+#262626 in Dark), across the width of the text. So a chunk stands out from
+the text around it, as today's code box does. The fences and the chunk
+options (`#| label: top-genes`) show as typed, in their quiet Markdown and
+comment colours.
+
+### Under each chunk: its run line and its results
+
+Directly under the closing fence comes the chunk's **output box**, drawn as
+today's settled one: inset 8 points from each side, a 1-point border on
+its sides and bottom, rounded bottom corners, no top border. Its border is
+the line colour, the busy colour while the chunk runs and red when it
+failed, as today.
+
+- **The run line** comes first in the box: a **Run** button, then the
+  settled words `#2  Output [5]  0.4s` in the code font, small and faint.
+  `#2` is the chunk's number in the document. While it waits for its turn
+  it says `waiting`; while it runs, `running 12s` in the busy colour, and
+  its Run button becomes **Stop**, which interrupts the kernel (new:
+  today's cells have no Stop); a failed run says `failed after 0.4s` in
+  red. When the chunk's code has changed since
+  the run that made the results, it adds `edited since run` in the warning
+  colour; a click shows the removed and added lines, as today.
+  At its right: **Ask AI** (the sparkle) and **⋯**: Run Chunks Above, Run
+  This Chunk and Below, Fold Result, Clear Result.
+- A chunk that has **never run** shows only its run line: `Run  #3`.
+- **The results** follow the run line, as today's notebooks show them.
+
+### How results look, kind by kind
+
+All of these are today's drawings (`render_output`, `output_table` in
+`app/src/cells.rs`), moved into the page.
+
+- **Text** (printed output): the code font at the code size, in the text
+  colour; messages and warnings (what the kernel writes to stderr) in the
+  warning colour. Text can be selected and copied.
+- **Errors**: in red, without the kernel's colour codes, with **Install**
+  (when it says a package is missing), **Fix** and **Explain** under it,
+  as today.
+- **Plots**: the picture at its own display size, at most 720 points wide
+  and scaled down to fit, on white also in Dark (plots stay white), as
+  today's notebook plots.
+- **Tables (data frames)**: today's grid, in the code font at the small
+  size, its header on the chunk colour, every other row faintly shaded,
+  the row names muted, scrolling sideways when wide, the kernel's note
+  ("A data.frame: 5 × 6") under it, and **Open top in the Data Explorer**
+  when the chunk's last line names the table (`top`, `head(top)`).
+- **Web pages and HTML widgets** (DT, plotly, leaflet): a page 420 points
+  tall with rounded corners, as today, from phase 4. Until then such a
+  result shows one line, "datatables page", with **Open in the Viewer**.
+
+### How tall results get
+
+- Each result is **at most 480 points** tall. Today that cap holds a
+  cell's results together; in the page each result is its own block (see
+  "Speed"), so each gets it. A taller one scrolls inside its own box; at its edge the wheel moves on to the page
+  (today's settled rule, "the wheel over an output scrolls that output
+  while it can move, then scrolls the document").
+- Web pages are 420 points. Pictures are their own height (scaled with
+  their width).
+- **Fold Result** (in ⋯) shrinks a chunk's results to its run line. Folding
+  the chunk's lines with the fold arrow hides its results too.
+
+### Running
+
+- **⇧↵ (Shift+Return)** in a chunk runs that chunk, as Shift+Return runs a
+  notebook cell today. The caret stays.
+- **⌘↵ (Command+Return)** in a chunk: **question Q600**. Recommended:
+  it runs the statement at the caret (or the selection), as in scripts,
+  and its result shows under the chunk in place of the chunk's last
+  result, the run line naming the lines it ran (`Lines 4–5`); the caret
+  moves to the next statement. This is how RStudio does it. The other
+  answer sends it to the Console, as in scripts.
+  In the text between chunks both keys type as usual.
+- **Run** in a chunk's run line; **Run All** in the editor's bar runs the
+  chunks top to bottom; ⋯ has Run Chunks Above and Run This Chunk and
+  Below.
+- **The kernel picker** stays in the editor's bar. A document has one
+  kernel, as today.
+- **Insert Chunk** (⌥⌘I, RStudio's key, also under ⋯) puts an empty chunk
+  in the document's language at the caret. Typing a fence works too.
+
+### The editor's bar
+
+As today for a notebook: Run All, the kernel picker, Save, the file's
+length ("32 ln"), file history, the outline and Wrap, and ⋯. Under ⋯: Clear
+All Results, Insert Chunk, Explain this document and Improve this
+document. Until phase 4 also **Show as Cells**, to go back to today's view.
+
+## What happens to everything tied to Quarto cells today
+
+What today's app does was read from its code (`app/src/cells.rs`,
+`app/src/editor/jump.rs`, `app/src/agents/`), not from older plans.
+
+| Today, in Quarto cells | In the page | |
+|---|---|---|
+| Code in a box; text in rendered cells (headings, tables, pictures) | Chunks on the chunk colour; text shown as typed, in Markdown colours | Replaced. Reading it rendered stays with Quarto Preview, in the Viewer. Q601 can bring back larger headings and pictures. |
+| Notebook / Source switch | The page is the source | Gone. (Today's app no longer shows that switch anyway.) |
+| A cell's toolbar on hover: Ask AI, Run | The run line under the chunk: Run, Ask AI, ⋯ | Moved |
+| Run line `#3  Output [5]  0.2s` | Same words, after Run, `#` counting chunks | Kept |
+| "edited since run" | Same, in the run line | Kept |
+| Output box (inset 8, border on sides and bottom) | Same | Kept |
+| Wheel over an output scrolls it, then the document | Same | Kept |
+| A clicked cell's frames turn stronger | The caret shows where you are | Lost |
+| Shift+Return runs the cell | Runs the chunk at the caret | Kept |
+| Run All, kernel picker | In the editor's bar | Kept |
+| Clear outputs | Clear Result (chunk ⋯), Clear All Results (bar ⋯), cleared in the daemon too | Back: the daemon has it (`ClearCellOutputs`) but today's app shows no button |
+| Esc, A/B, D D, Z, M/Y keys; rows that add a cell | Type a fence or use Insert Chunk; delete as text; ⌘Z brings it back | Lost for Quarto (they stay for `.ipynb`) |
+| Outline: headings and labelled chunks | Same, from the whole text | Kept |
+| Find and replace across cells | Find and replace in one editor: YAML, text and code | Kept, simpler. Results are not searched (they are not today either). |
+| Completion, hover, signature hint, F1 help, problems in cells | Same in chunks; none in the YAML or the text | Kept (phase 2) |
+| Fix, Explain, Install under an error | Same, in the result | Kept |
+| Open … in the Data Explorer under a table | Same | Kept |
+| Missing packages bar at the top | Same | Kept |
+| The AI: `#` picks a cell by number | Picks a chunk by number | Kept (phase 3) |
+| The AI adds or changes a cell (`add_cell`, `edit_cell`) while the window is open | One edit in the page, undone with one ⌘Z; then it runs | Kept (phase 3) |
+| Keep / Undo under a cell the AI changed | The same diff, as a block under the chunk | Kept (phase 3) |
+| Where the user is (`set_focus`): the cell | The chunk at the caret, and its line | Kept (phase 3) |
+| The brief highlight on a cell the AI added | The chunk's lines light up for 1.6 s | Kept (phase 3) |
+| Explain / Improve this notebook | Explain / Improve this document | Kept (phase 3) |
+| Suggest the next cell | `.ipynb` only, as today | Unchanged |
+| Line numbers hidden in cells | Shown | Changed (as the Source view) |
+| Wrap per cell language | One Wrap for the page | Changed |
+
+Copying: blocks are not text. Select All and Copy give exactly the `.qmd`
+as on disk, never a result. Find searches the document only.
+
+## Results: where they are kept, and what happens when chunks change
+
+### Where they are kept: nothing changes
+
+A `.qmd` has no place for results, so the daemon already keeps them beside
+it (`crates/daemon/src/sidecar.rs`):
+
+```
+analysis.qmd
+.analysis.qmd.out/
+  index.json      chunk id -> its code, kernel, status, times and results
+  blobs/<sha256>  plots and other large values the results point to
+```
+
+- Every run's messages are also in the daemon's journal. When a chunk's run
+  finishes, the daemon writes its results into that folder, even with no
+  Mac connected, so the folder is always current.
+- A chunk's **id** is its label (`#| label: top-genes`, or
+  `{r top-genes}` in R Markdown), else `chunk-<n>`, its place among the
+  chunks (`crates/daemon/src/qmd.rs`).
+- **On open**, the app asks the daemon for the document's results
+  (`FileOutputs`): each chunk's latest run from the journal, else from the
+  folder. So results come back after closing the app, restarting the Mac,
+  or on another Mac (the folder travels with the project).
+- Results made in **today's cell view show in the page** as they are: same
+  folder, same ids. The page needs no conversion.
+
+### Tying results to chunks
+
+- **On open**: by label; else by id when the saved code still matches;
+  else by identical code (an unlabelled chunk that moved); else by id,
+  marked "edited since run". Today's unused Source-to-cells switch
+  matches much the same way (`as_quarto_notebook`: label or identical
+  code, then place).
+- **While typing**: the editor carries each block with its line. A moment
+  after typing stops, the app reads the chunks again and ties results by
+  label, then identical code, then order. Until then results stay where
+  they are, so typing a new fence (which turns the text below it into a
+  chunk until it is closed) does not make them jump.
+
+### When a chunk is edited (stale)
+
+The result stays under its chunk and the run line adds "edited since run"
+in the warning colour, as today: trailing spaces and blank lines at the end
+don't count, undoing the edit removes it, a click shows the changes.
+Nothing runs again by itself.
+
+### When a chunk moves
+
+- A labelled chunk keeps its id, so its result goes with it everywhere.
+- An unlabelled chunk's result goes with it in the page. Its id changes
+  with its place (`chunk-3` becomes `chunk-4`), so **on save** the app tells
+  the daemon which ids moved, and the daemon moves the results in the
+  journal and the folder (a new small call). Reopening then finds them
+  under the right chunk. A server whose daemon is older than this has no
+  such call: reopening there ties them by identical code instead.
+
+### When a chunk is deleted
+
+Its result goes with it, and ⌘Z brings back both. The folder keeps the
+result until the document is closed, so ⌘Z still works after a save; on
+close, results of chunks no longer in the file are let go from the folder
+(the journal keeps the runs as history, as Clear does).
+
+### Clearing
+
+Clear Result and Clear All Results clear in the daemon too, so cleared
+results stay cleared after a reopen (as `design.md` already says for notebooks).
+Clearing is not undone by ⌘Z, as today.
+
+## Speed with long documents and many results
+
+- **One editor**, like a script, instead of one editor per cell: today's
+  view makes an editor for every cell when the document opens.
+- **Only what is in view is drawn.** nsh draws a block's content when it
+  comes into view and lets it go when it leaves. Placing the blocks costs
+  nsh one pass over them, which is fine for a few hundred chunks (checked
+  in phase 4). The page decodes a plot when it first comes into view and
+  keeps it in a small cache while it is near.
+- **Heights are known before drawing**, so the page does not jump as
+  results arrive. nsh never measures a block: Sandhill gives every height
+  (see "How it is built"). Text and errors: their rows times the code
+  line height (20 at the default size), counting where lines wrap, which
+  the code font makes exact. Tables: the header and rows at the dense row
+  height. Plots: their size, which the daemon will note when it keeps a
+  picture, so the height is known before the picture arrives. Pages:
+  420. Each is checked once against what was drawn and corrected if it
+  differs.
+- **One block per result.** In nsh any change to a block, its height
+  included, draws its content again. So each result is its own block,
+  stacked under the chunk, and the run line is one more. Text streaming
+  into one result redraws only that block, never a plot or page beside it.
+- **Reading the chunks again** after a pause in typing is one pass over
+  the text; it is not done on every key.
+- **Checked in phase 4** on a long human report (a single-cell analysis of
+  human cells, a few hundred chunks with plots), scrolling fast and typing
+  near the end.
+
+## Other files
+
+- **`.Rmd` follows**, in the same phase. It is already the same kind of
+  document in the app (`Format::Quarto`), with the same chunk finder (which
+  reads `{r name, echo=FALSE}` labels) and the same results folder.
+- **`.ipynb` keeps its cells.** Its results live inside the file; its cells
+  have ids, metadata and attachments, can be moved and change kind; and
+  Jupyter, VS Code and GitHub show it as cells. One page would mean turning
+  its JSON into text and back (as Jupytext does), with risk to files other
+  tools share. Nothing in this plan changes `.ipynb`.
+- **Scripts, later.** Results under lines in `.R` and `.py` files reuse this
+  plan's pieces: result blocks and their heights, the run line, results
+  following their lines through edits, and one block per result. A
+  result would stand under a statement's last line instead of a chunk's
+  closing fence. What differs is keeping them: a script has no results
+  folder, so how long results stay is that plan's question.
+
+## How it is built
+
+For whoever builds it; Juanjose can skip this section.
+
+- **A new kind of document view**, `app/src/quarto_page/` (view, blocks,
+  ties between results and chunks, keys). It is not today's Source view:
+  that view counts as a text document, which cannot run
+  (`Notebook::is_text_document`, `can_run`), and its switch has no callers
+  in today's app. The page keeps `Format::Quarto` and the notebook's
+  kernel, session and run code (`Workbench::run_cell`, `execute`), with the
+  chunk ids from `qmd::parse_chunks`.
+- **nsh's blocks**: the editor's `blocks` (`EditorBlock`: id, line, above
+  or below, height in points) and `render_block`, a Rust closure (no `js`
+  feature needed; checked in `nsh-core` 0.8.1 `element/renderer.rs`).
+  Sandhill's patched `nsh-base` copy (0.8.1) has them. Block
+  ids: `<chunk key>/<run>/<n>` and `<chunk key>/run-line`, so a block keeps
+  its content while it only moves. All block code sits in one module, so a
+  change in nsh's API touches one place.
+- **Chunk colour**: one editor decoration per chunk with a `line_class`
+  background (the chunk colour), set again when the chunks are read again.
+  The AI's brief highlight is the same decoration in the accent at a light
+  tint.
+- **Results** are drawn by today's `render_output` and `output_table`,
+  moved out of `cells.rs` into a module both views share until the cell
+  view goes; the run line reuses `edited_label` (`editor/diff.rs`).
+- **Heights**: computed per kind as in "Speed"; each block's content
+  reports its drawn height once (`on_layout`) and the block is corrected if
+  they differ. Web pages keep a fixed height, so a page is never drawn
+  again because a height changed.
+- **Keys**: ⇧↵ and ⌘↵ bound while the page's editor has the keyboard, as
+  scripts bind theirs (`editor/run.rs`); the chunk at the caret comes from
+  the chunk list read after typing pauses.
+- **Language features** (phase 2): today's `language::cell_source` gives
+  a cell's server the document's other cells of its language; the page
+  gives it the chunks of the caret's language the same way, and maps
+  positions and problems between the page and the chunk.
+- **Daemon changes**, small:
+  1. A call that moves results to new chunk ids (journal and folder), used
+     on save.
+  2. Letting go of results of chunks no longer in the file, on close
+     (today's clearing, without marking them cleared in the journal).
+  3. A picture's size in pixels in the reference the daemon keeps for a
+     large output (`{"sandhill_blob": …, "size": …}` gains `"pixels": [w,
+     h]`), so its height is known before the bytes arrive. Small pictures
+     come inline and their size is read from their first bytes.
+  4. If Q600 is A: a ⌘↵ run is kept under its chunk with the lines it ran
+     and the chunk's whole code at that moment, so "edited since run"
+     compares against the chunk, not the lines.
+  `docs/protocol.md` gets the new calls. The app copes with an older
+  daemon that lacks them (see Risks).
+
+## Risks
+
+1. **Editor blocks are new.** nsh merged them on 2026-11-30 and released
+   them in 0.8 this week; they may change in 0.9. To soften it: the old
+   cell view stays behind ⋯ "Show as Cells" until phase 4; all block code
+   is in one module; Sandhill's own tests pin what the page needs; problems
+   go to nsh as reports. The plan avoids patching nsh's editor further.
+2. **Heights are Sandhill's job.** A wrong height cuts off a result or
+   leaves a gap. Heights are computed, then checked once against what was
+   drawn.
+3. **A changed block is drawn again.** Hence one block per result and
+   fixed heights for web pages.
+4. **Pages are rebuilt when they scroll back into view.** A DT table's page
+   or a plotly zoom starts over, and a heavy page loads again. Today's
+   view keeps every page alive (and pays for it in memory). This is a
+   known loss; nsh would need a way to keep a block alive to avoid it.
+5. **Scrolling inside a result.** Sandhill's copy of nsh's Mac layer hands
+   the wheel from an output's box (and from a web page) to the document at
+   the box's edge. It was made for today's notebook scroll; inside the
+   editor's scrolling it is unchecked. Checked first in phase 1 (text) and
+   phase 4 (pages).
+6. **A result growing above what you read** (an earlier chunk run again)
+   may move the text you are looking at. Checked in phase 1; if it does,
+   the page keeps the line at the top of the view where it is.
+7. **Lost for Quarto**: rendered text cells (partly back with Q601), the
+   cell keys (Esc, A/B, D D, Z, M/Y), the add rows, the clicked-cell frames.
+8. **Screen readers** reach a block's content before the text around it
+   (a limit nsh's pull request names). **Very fast scrolls** can show an
+   empty text area for a moment (also named there).
+9. **Older server daemons** lack the new calls: results of moved
+   unlabelled chunks are then tied by identical code on reopen, and plot
+   heights correct once when the picture arrives.
+
+## Phases
+
+Each ends with Juanjose trying it on human data before the next starts.
+
+1. **Read and run** (the first to try). `.qmd` and `.Rmd` open as one page:
+   line numbers, colours, chunk colour, wrap. Results under each chunk
+   from the folder and new runs: text, errors (Install, Fix, Explain),
+   plots and tables (Open in the Data Explorer); pages as a one-line
+   "Open in the Viewer". The run line: Run and Stop, number, count, time,
+   waiting, running, failed, edited since run. ⇧↵, Run All, the kernel
+   picker, Save, Clear Result and Clear All Results. Results follow their
+   chunks while typing. Today's cell view stays under ⋯ "Show as Cells".
+2. **Editing.** Completion, hover, the signature hint, F1 help and
+   problems inside chunks; ⌘↵ as Q600 says; Insert Chunk (⌥⌘I); the chunk's
+   ⋯ (Run Chunks Above, Run This Chunk and Below, Fold Result); the
+   outline; ids moved on save; results of deleted chunks let go on close.
+3. **The AI in the page.** The AI's added and changed chunks as edits in
+   the page (one ⌘Z), Keep and Undo under the chunk, `#` picking chunks,
+   where the caret is, the brief highlight, Explain and Improve.
+4. **Pages, long documents, and the end of Quarto cells.** Web pages and
+   HTML widgets under their chunks; picture sizes from the daemon; the
+   long-report check; then today's Quarto cell view, its Source switch and
+   Show as Cells are removed, and the decisions are written as built.
+5. **Text that reads like a document**, if Q601 asks for it: headings drawn
+   larger, pictures under their Markdown line.
+
+## Tests
+
+Nothing was built or run for this plan. When it is built:
+
+- **Daemon tests with a real kernel** (CLAUDE.md: Python from
+  `SANDHILL_TEST_PYTHON` or `tests/.venv`, skipped with a message when
+  missing, folders from `common::tempdir()`, no bytecode written):
+  - A chunk run from a `.qmd` and from an `.Rmd` is saved in the folder and
+    comes back through `FileOutputs` after the daemon restarts.
+  - Moving ids: two unlabelled chunks run, their ids moved as a save does;
+    `FileOutputs` and the folder both have them under the new ids.
+  - Letting go on close: a deleted chunk's result leaves the folder; the
+    journal keeps the run.
+  - Clearing: Clear Result stays cleared after the daemon restarts.
+  - Picture sizes: the kernel shows a PNG made in the test, large enough to
+    be kept as a blob; its reference and the folder carry its pixel size.
+  - If Q600 is A: a ⌘↵ run is kept under its chunk with its lines and the
+    chunk's code, and "edited since run" compares against the chunk.
+- **Shared cases**: `tests/fixtures/chunks.json` gets the chunk shapes the
+  page relies on (an unclosed last chunk, Windows line ends, a fenced
+  example inside text, R Markdown labels); `tests/fixtures/outputs.json`
+  gets a case for any change to how results are built.
+- **App screen tests** (nsh's headless driver, `cargo test` in `app/`):
+  results under the right chunk; a result following its chunk through
+  typing above it, a labelled chunk moved, a chunk deleted and brought back
+  with ⌘Z; each kind's height; text streaming into a result does not draw
+  the plot below it again (counting draws, as nsh's own block test does);
+  ⇧↵ runs the chunk at the caret; Select All and Copy give the file
+  exactly; folding a chunk hides its results.
+- **Juanjose's checks** use human data only: a DESeq2 report on the
+  human `airway` data (airway smooth muscle cells, Himes et al. 2014), and
+  for phase 4 a long single-cell report on human cells.
+
+## Questions for Juanjose
+
+- **Q599. Approve this plan?** Approve, or change it (with a note).
+- **Q600. ⌘↵ on a line inside a chunk: where does its result go?**
+  A (recommended): under the chunk, in place of the chunk's last result,
+  as in RStudio. B: in the Console, as in scripts; the chunk keeps the
+  result of its last whole run.
+- **Q601. The text between chunks: how should it look?**
+  A: as typed, in the code font and Markdown colours, as the editor shows
+  a Markdown file; no extra work. B (recommended): also headings drawn larger and
+  pictures (`![](figures/volcano.png)`) shown under their line; phase 5,
+  small. C: B, and the text in the interface font, like a document; more
+  work, and Markdown tables and lists no longer line up.
+
+## Decision to record once approved
+
+Not written into `docs/decisions/` yet (the coordinator's instruction,
+2026-12-04): once Juanjose approves, these go in.
+
+**`docs/decisions/editor-and-kernels.md`**, under "Notebook cells and
+outputs", and **`docs/decisions/files.md`**, after "Notebook formats":
+
+> Quarto documents open as one page with results under each chunk; the
+> plan is `docs/design/quarto-page-plan.md`, waiting for approval
+> (Juanjose, 2026-12-04).
+
+(Once approved, "waiting for approval" becomes "approved on <date>", with
+his answers to Q600 and Q601.)
+
+**Lines to mark as replaced for Quarto, not deleted:**
+
+- `docs/decisions/editor-and-kernels.md` line 46, "Clicking notebook code or
+  output strengthens both frame borders…": replaced for Quarto (no cells to
+  select in the page); kept for `.ipynb`.
+- `docs/decisions/editor-and-kernels.md` line 66, "The line between a code
+  cell and its outputs reads `#3  Output [5] 0.2s`": kept, and for Quarto it
+  stands under the chunk after Run, `#` counting chunks.
+- `docs/decisions/editor-and-kernels.md` lines 37–38, the Wrap toggle "Markdown
+  and plain text wrap by default, code does not": add that Quarto pages
+  wrap by default.
+- `docs/decisions/files.md` lines 60–61, "Rendered Markdown (files,
+  notebook and Quarto text cells)": "Quarto text cells" replaced; the page
+  shows the text as typed.
+- `docs/decisions/look.md` line 53, "scripts and Quarto Source view keep
+  them": "Quarto Source view" replaced by the Quarto page, which keeps
+  them.
+- `docs/decisions/look.md` line 392, "Notebook text cells take the same
+  width but keep to the left": replaced for Quarto (no text cells).
+- `docs/design.md` lines 469–494 (Positron-style cells): for Quarto,
+  "Pointing at a cell shows its tools" (line 471), "Rows between cells add
+  a code or Markdown cell" (line 478), "Esc leaves a cell's editor…" (line
+  482) and "Adding and deleting work in `.qmd`/`.Rmd` too… D D deletes a
+  cell and Z restores its exact source bytes" (lines 488–490) are replaced
+  by the page; "The editor's action row switches each Quarto document
+  between Notebook and whole-file Source views" (line 492) is replaced (the
+  page is the source).
+
+Kept as they are, now also for the page: "edited since run"
+(`editor-and-kernels.md` line 72), the wheel over an output (line 68), the
+one caret (line 61), and the results folder (`design.md` §4).
+
+## Not checked for this plan
+
+Read in the code, not seen on screen, because nothing was built or run:
+
+- Whether the wheel passes from a result's scroll box, or from a web page,
+  inside a block out to the editor's scrolling.
+- How web pages clip at the edges of the editor's scrolling.
+- Whether the text you read stays put when a block above it grows.
+- What a screen reader reads in the page.
+- Whether a `{python}` chunk in an R document runs as it does today: the
+  page keeps today's run code, which was not traced for mixed documents.
