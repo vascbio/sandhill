@@ -17,8 +17,11 @@ goes back, and Escape stops. He picked:
   `DESeqDataSetFromMatrix(countData, colData, design)`, with each name a
   blank. Sandhill reads the arguments from the function itself.
 
-This replaces part of the completion decision of 2026-11-13 (see
-"Decision to record once approved" at the end).
+This replaces part of the completion decision of 2026-11-13. It also adds
+exceptions, while blanks are being filled, to three settled rules: Tab
+opening the list (2026-11-13), Escape doing nothing else once it closes
+the hint (2026-11-26), and Enter running finished code in the Console
+(2026-12-03). See "Decision to record once approved" at the end.
 
 Words used here:
 - A **walk** is the time during which Tab moves between the blanks of one
@@ -279,12 +282,14 @@ An argument becomes a blank when all of these hold:
 | `c`, `paste`, `sum` | `c()` and so on, as today |
 
 **The strict rule.** Q603's other answer uses rules 1 and 2 only:
-- `results(object, contrast, name, cooksCutoff = cooksCutoff,
-  filter = filter, theta = theta, filterFun = filterFun)`
+- `results()`, with no blanks: seven of its arguments have no default,
+  more than the cap of six (section 8), so none are written and the hint
+  lists them.
 - `DESeq(object, betaPrior = betaPrior, reduced = reduced,
   modelMatrixType = modelMatrixType)`
 - `plot(x, y)`
-- `lm(formula, data, subset, weights, na.action, offset = offset)`
+- `lm(formula, data, subset, weights, na.action, offset = offset)`, at the
+  cap.
 
 ### When R can't answer
 
@@ -385,8 +390,9 @@ calls from section 10.
   Sandhill.
 - Its list leaves Tab to the walk while one is on (if Q604 keeps the
   recommended answer).
-- `keys.rs`, `console.rs`, `run.rs`, `cells.rs` and `signature.rs` gain
-  the checks below.
+- `app/src/editor/keys.rs`, `app/src/panes/bottom/console.rs`,
+  `app/src/editor/run.rs`, `app/src/cells.rs` and
+  `app/src/editor/language/signature.rs` gain the checks below.
 
 | Key | During a walk | Outside a walk (unchanged) |
 | --- | --- | --- |
@@ -519,27 +525,24 @@ Markdown chunks (the cell view), and the Console. All of them share
 - It belongs in `docs/protocol.md` beside `help_page`.
 
 **Where the code goes:**
-- `crates/daemon/src/arguments.rs`: the R and Python snippets, as
+- `crates/daemon/src/arguments.rs` (new): the R and Python snippets, as
   `help.rs` holds help's.
 - `crates/daemon/src/server/help_calls.rs`: serves the call through
   `quietly`.
 - `crates/proto`: the call and its reply.
 
 **The app:**
-- `app/src/editor/language/blanks.rs` (new):
-  - the snippet from the arguments (names, `name = `, the pipe, the cap);
-  - the remembered answers;
-  - filling the blanks after a function is accepted;
-  - the key checks.
-- `items.rs`:
-  - the template's indent;
-  - roxygen kinds;
-  - `$0`-only items stay plain;
-  - template documentation.
-- `completion.rs`: accept, then fill.
-- `signature.rs`: the hint over a selected blank, and Escape.
-- `keys.rs`, `run.rs`, `cells.rs`, `console.rs`: section 9.
-- `popups.rs`: the documentation of templates.
+- In `app/src/editor/language/`:
+  - `blanks.rs` (new): the snippet from the arguments (names, `name = `,
+    the pipe, the cap), the remembered answers, filling the blanks after
+    a function is accepted, and the key checks;
+  - `items.rs`: the template's indent, roxygen kinds, `$0`-only items
+    staying plain, and template documentation;
+  - `completion.rs`: accept, then fill;
+  - `signature.rs`: the hint over a selected blank, and Escape.
+- `app/src/editor/keys.rs`, `app/src/editor/run.rs`, `app/src/cells.rs`
+  and `app/src/panes/bottom/console.rs`: section 9.
+- `app/src/editor/popups.rs`: the documentation of templates.
 
 ## 15. Tests
 
@@ -649,6 +652,24 @@ They become:
 > become plain text) [replaced on 2026-12-04: templates and required
 > arguments become blanks, see below]
 
+**Three settled rules gain an exception, written in place and dated:**
+- In the same 2026-11-13 line, "(Tab opens it at once)" becomes:
+
+  > (Tab opens it at once; while blanks are being filled, Tab moves
+  > between them instead [2026-12-04])
+
+- In the hint's rule of 2026-11-26, after "and Escape does nothing
+  else":
+
+  > [2026-12-04: while blanks are being filled, the same Escape also
+  > stops them]
+
+- In the Console's rule of 2026-12-03, after "Enter runs finished code
+  and adds a `+` line (`...` in Python) to unfinished code":
+
+  > [2026-12-04: while a blank is untouched, Enter selects it and runs
+  > nothing]
+
 **Once Q602 to Q604 are answered**, the decision adds the rules they settle:
 - which R arguments count;
 - Tab with the list open;
@@ -662,7 +683,9 @@ They become:
   - **A. Only what R really needs** (recommended): rules 1 to 5, giving
     `results(object)`.
   - **B. Every argument without a default:** rules 1 and 2, giving
-    `results(object, contrast, name, cooksCutoff = …)`.
+    `DESeq(object, betaPrior = betaPrior, …)` and `plot(x, y)`.
+    `results` has seven, over the cap of six, so it gets `()` with no
+    blanks.
   - Python has no such choice: an argument with no default is always
     required there.
 - **Q604.** Tab while the list is open over a blank.
