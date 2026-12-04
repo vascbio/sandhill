@@ -73,6 +73,14 @@ file is the release's, unchanged, except the files below.
   to send on Enter, move through mentions and recall earlier prompts.
 - `src/rich_editor/view/controller.rs`: the editor reads that context and
   asks it first about each key.
+- `src/data_table/mod.rs` and `src/data_table/controller.rs`: a
+  `DataTable` event, `FocusChange(bool)` (`onFocusChange`), when the table
+  takes the keyboard or gives it up (2026-12-04,
+  `docs/design/explorer-copy-plan.md`). Its keys act only while it has
+  the keyboard, and nsh tells an app nothing of it, so Sandhill binds its
+  own ⌘C (a block of cells, where nsh copies one cell), ⌘A and Shift-arrows
+  for the table only for as long. nsh 0.8.1 has no such event (checked
+  2026-12-04).
 
 nsh 0.7.0 has none of these changes (checked 2026-11-24), nor has 0.7.1
 (checked 2026-11-25), nor 0.8.1 (checked 2026-12-04: its completion list
