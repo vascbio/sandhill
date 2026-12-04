@@ -108,11 +108,14 @@ New beside what the GPUI app did:
   - Reading the table again after a run keeps the selection on the same
     rows and columns as shown.
 - **⌘-click is not offered.**
-  - nsh keeps one rectangle, and a clipboard holds one.
-  - Excel itself refuses to copy separate blocks.
-  - To bring columns together, hide the ones between them in the column
-    list. Or pin the ones you want: ⋮ ▸ Pin moves a column to the left,
-    after the row names.
+  - nsh keeps one rectangle, so separate blocks would need Sandhill to draw
+    and track a selection of its own.
+  - To bring columns together, pin the ones you want: ⋮ ▸ Pin moves a
+    column to the left, after the row names. Or hide the ones between in
+    the column list.
+  - Juanjose's example needs this step. In `results(dds)`, baseMean sits
+    between the gene names and log2FoldChange, and padj comes last.
+    Pinning log2FoldChange and padj puts the three side by side.
 - **How this fits today's copies.** One copy does everything:
   - ⌘C.
   - The right-click menu: Copy, Copy with Names, Select Whole Rows and
@@ -134,10 +137,13 @@ New beside what the GPUI app did:
     names.
   - The top-left corner stays empty, as in R's `write.csv`.
 - **Row names** come along when the block covers the `#` column (Q607, a).
-- **Numbers are copied as shown, which is full precision.**
-  - The explorer does not round. R's numbers come with 15 significant
-    digits, and Python's in their shortest exact form.
-  - So a padj of 3.1e-131 stays 3.1e-131. Excel, Prism and Sheets all read
+- **Numbers are copied as shown,** so the copy matches the screen.
+  - R's numbers come with 15 significant digits, so 0.1 + 0.2 shows and
+    copies as 0.3. Python's come in their shortest exact form,
+    0.30000000000000004.
+  - The copy doesn't ask R for more digits than the screen shows: 15 is far
+    more than any p-value or fold change needs.
+  - A padj of 3.1e-131 stays 3.1e-131. Excel, Prism and Sheets all read
     that form.
 - **Missing values become empty cells.** This covers R's `NA` and `NaN`, and
   Python's `None`, `NaN`, `pd.NA` and `NaT`.
@@ -355,7 +361,9 @@ menu's Copy, if it can reach it.
     - `NA`, `NaN`, `None` and `pd.NA`;
     - a factor and a category;
     - `TRUE` and `FALSE`;
-    - numbers such as `3.1e-131`, `1e+05`, `0.1 + 0.2` and `Inf`;
+    - numbers such as `3.1e-131` and `Inf`; `1e+05`, which shows and copies
+      as `100000`; and `0.1 + 0.2`, which copies as `0.3` from R and as
+      `0.30000000000000004` from Python;
     - dates;
     - human gene symbols as row names, and a table without row names.
   - **The ways they copy it:**
@@ -426,6 +434,23 @@ says so, and the Mac app isn't built unless Juanjose asks.
   selectable (Q607). The tints of 2026-11-14 stay; the outline is new.
 - `docs/decisions/look.md`: the accent stays for focus and selection.
 
+## Questions for Juanjose
+
+- **Q605:** approve the plan, or change it (say what in a note).
+- **Q606, ⌘C and column titles:**
+  - A (recommended): ⌘C copies values only, keeping the 2026-11-11 choice.
+    Right-click ▸ Copy with Names adds the titles and row names.
+  - B: values only, with no Copy with Names.
+  - C: ⌘C always adds the column titles. This changes the 2026-11-11
+    choice.
+- **Q607, row names (the `#` column):**
+  - a (recommended): the `#` column becomes selectable, and names come
+    along when the block covers them. Whole rows come from right-click ▸
+    Select Whole Rows.
+  - b: row names always come first, when the table has them.
+  - c: names come only with Copy with Names, and a press on a name selects
+    its row. This needs Q606 A: with B, names could not be copied at all.
+
 ## Decision to record once approved
 
 This goes into the Data explorer section of
@@ -450,7 +475,7 @@ This goes into the Data explorer section of
 >   - **Copying.** ⌘C, the right-click Copy and ⋮ ▸ Copy Column all go
 >     through Sandhill's one copy. It gives:
 >     - tab-separated text without a header row (2026-11-11);
->     - numbers as shown (unrounded);
+>     - numbers as shown (15 significant digits from R, exact from Python);
 >     - missing values as empty cells;
 >     - factors and categories as their labels;
 >     - text with tabs, line breaks or quotes in double quotes, and text in
@@ -484,7 +509,8 @@ This goes into the Data explorer section of
 ## Not in this plan
 
 - Pasting or editing cells (copy only, as chosen on 2026-11-11).
-- Separate blocks picked with ⌘-click.
+- Separate blocks picked with ⌘-click (nsh keeps one rectangle; pinning or
+  hiding columns brings them together).
 - An HTML copy that keeps gene symbols as text in Excel.
 - Notebook output tables.
 - Copying plots.
