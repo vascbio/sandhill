@@ -38,6 +38,9 @@ pub struct Explorer {
     /// What those two items can do there, read by the menu bar: it is
     /// made again only when this changes, not at each step of a drag.
     edit: Memo<Option<EditMenu>>,
+    /// The cell maps, whose tabs sit after the tables' and share their
+    /// numbering and the one shown (`cellmap`).
+    pub maps: crate::panes::side::cellmap::Maps,
 }
 
 /// What the Edit menu's Copy and Select All can do in the grid that has
@@ -68,10 +71,12 @@ pub fn follow_window_focus(root: ElementRef) {
 impl Default for Explorer {
     fn default() -> Self {
         let menu = signal(None::<(u64, Table)>);
+        let (active, next) = (signal(None), signal(0));
         Self {
             tabs: signal(Default::default()),
-            active: signal(Default::default()),
-            next: signal(Default::default()),
+            active,
+            next,
+            maps: crate::panes::side::cellmap::Maps::new(active, next),
             owner: Default::default(),
             menu,
             edit: computed(move || {
@@ -165,9 +170,11 @@ struct Buffered {
 
 impl Explorer {
     pub fn new() -> Self {
+        let explorer = Self::default();
         Self {
             owner: Some(Owner::current()),
-            ..Self::default()
+            maps: explorer.maps.clone().owned_by(Owner::current()),
+            ..explorer
         }
     }
 
@@ -345,6 +352,9 @@ impl Explorer {
     }
 
     fn close(&self, id: u64) {
+        if self.maps.close(id) {
+            return;
+        }
         batch(|| {
             self.tabs.update(|tabs| {
                 if let Some(index) = tabs.iter().position(|t| t.0.id == id) {
@@ -363,6 +373,7 @@ impl Explorer {
     }
 
     pub fn close_all(&self) {
+        self.maps.close_all();
         for t in self.tabs.get_untracked() {
             t.cancel_copy();
             t.0.request.update(|request| *request += 1);
@@ -429,6 +440,7 @@ impl Explorer {
     }
 
     pub fn finished(&self, wb: &Workbench, session: &str) {
+        self.maps.finished(wb, session);
         for tab in self
             .tabs
             .get_untracked()
@@ -440,6 +452,7 @@ impl Explorer {
     }
 
     pub fn ended(&self, session: &str) {
+        self.maps.ended(session);
         for tab in self
             .tabs
             .get_untracked()

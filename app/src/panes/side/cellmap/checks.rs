@@ -1,0 +1,245 @@
+//! The cell map's commands for the check aid (`cellmap COMMAND` in
+//! `src/checks.rs`), acting on the map tab shown:
+//!
+//! - `made-up N`: a map of N made-up human blood cells (PBMC-like), read
+//!   through the same code as a session's;
+//! - `open PATH [EMBEDDING]`: the map of PATH (its parts joined by dots)
+//!   in the Console's session, as Variables' map button opens it;
+//! - `state`: what the map shows, its zoom, the cell under the pointer,
+//!   the frames drawn and the wheel turns and pinches it heard;
+//! - `fit`, `zoom FACTOR [X Y]`, `pan DX DY`: as Fit, a pinch about X Y
+//!   (the middle by default) and a drag;
+//! - `colour NAME`, `embedding NAME [A B]`: the panel's column, the menu's
+//!   embedding and components;
+//! - `hide LABEL`, `point LABEL|none`: a legend value pressed, pointed at;
+//! - `hover X Y`: the pointer at X Y in the map: logs its tooltip;
+//! - `panel`: the panel shown or hidden; `pop-out`: Open in a New Window;
+//! - `sweep SECONDS`: zooms in and out over the middle for SECONDS, as a
+//!   pinch does, and logs the frames a second the graphics card drew.
+
+use std::time::{Duration, Instant};
+
+use nsh_core::prelude::*;
+
+use super::{Map, Source, Status, cells::MapView};
+use crate::workbench::Workbench;
+
+pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
+    let mut words = arg.split_whitespace();
+    let command = words.next().unwrap_or_default();
+    let rest: Vec<&str> = words.collect();
+    let maps = &wb.side.data.maps;
+    let number = |i: usize| -> Result<f64, String> {
+        rest.get(i)
+            .and_then(|v| v.parse::<f64>().ok())
+            .ok_or_else(|| format!("{command}: expected a number"))
+    };
+    match command {
+        "made-up" => {
+            let n = number(0)? as usize;
+            maps.open(wb, Source::MadeUp(n.max(1)), vec!["cells".into()], None);
+            return Ok(String::new());
+        }
+        "open" => {
+            let (session, _) = wb.bottom.console.kernel().ok_or("No active kernel.")?;
+            let path = rest
+                .first()
+                .ok_or("open: expected a path")?
+                .split('.')
+                .map(str::to_string)
+                .collect();
+            maps.open(
+                wb,
+                Source::Session(session),
+                path,
+                rest.get(1).map(|e| e.to_string()),
+            );
+            return Ok(String::new());
+        }
+        _ => {}
+    }
+    let map = maps.active_map().ok_or("No map tab is shown.")?;
+    let s = &map.0;
+    match command {
+        "state" => Ok(state(&map)),
+        "fit" => {
+            map.fit();
+            Ok(String::new())
+        }
+        "zoom" => {
+            let (w, h) = s.canvas.get_untracked();
+            let at = match (number(1), number(2)) {
+                (Ok(x), Ok(y)) => (x, y),
+                _ => (w / 2.0, h / 2.0),
+            };
+            map.zoom(number(0)?, at);
+            Ok(String::new())
+        }
+        "pan" => {
+            map.pan(number(0)?, number(1)?);
+            Ok(String::new())
+        }
+        "colour" => {
+            map.set_colour(wb, rest.first().ok_or("colour: expected a column")?);
+            Ok(String::new())
+        }
+        "embedding" => {
+            let name = rest
+                .first()
+                .ok_or("embedding: expected a name")?
+                .to_string();
+            let pair = match (number(1), number(2)) {
+                (Ok(a), Ok(b)) => [a as u32, b as u32],
+                _ => [1, 2],
+            };
+            map.set_embedding(wb, name, pair);
+            Ok(String::new())
+        }
+        "hide" => {
+            let label = rest.join(" ");
+            s.hidden.update(|h| {
+                if !h.remove(&label) {
+                    h.insert(label.clone());
+                }
+            });
+            Ok(String::new())
+        }
+        "point" => {
+            let label = rest.join(" ");
+            let at = s.values.with_untracked(|v| match v.as_deref() {
+                Some(super::cells::Values::Category(c)) => {
+                    c.labels.iter().position(|l| *l == label)
+                }
+                _ => None,
+            });
+            s.pointed.set(at.map(|i| i as u32));
+            Ok(String::new())
+        }
+        "hover" => {
+            map.point_at((number(0)?, number(1)?));
+            Ok(match s.hover.get_untracked() {
+                Some((cell, _)) => {
+                    let (name, value) = map.said(cell);
+                    format!(
+                        " → cell {cell}: {name}{}",
+                        value.map(|v| format!(" · {v}")).unwrap_or_default()
+                    )
+                }
+                None => " → no cell there".into(),
+            })
+        }
+        "panel" => {
+            s.panel.update(|p| *p = !*p);
+            Ok(String::new())
+        }
+        "pop-out" => {
+            super::ui::pop_out(wb, &map);
+            Ok(String::new())
+        }
+        "sweep" => sweep(&map, Duration::from_secs_f64(number(0)?.clamp(0.5, 60.0))).await,
+        other => Err(format!("cellmap: no command {other:?}")),
+    }
+}
+
+/// One line of what the map shows.
+fn state(map: &Map) -> String {
+    let s = &map.0;
+    let (cells, drawn, missing) = s
+        .points
+        .with_untracked(|p| p.as_ref().map(|p| (p.len(), p.drawn(), p.missing)))
+        .unwrap_or_default();
+    let zoom = map
+        .fitted(false)
+        .map(|(fit, view)| format!("{:.2}", view.scale / fit.scale))
+        .unwrap_or_else(|| "-".into());
+    let hover = s.hover.get_untracked().map(|(cell, _)| {
+        let (name, value) = map.said(cell);
+        format!(
+            "{name}{}",
+            value.map(|v| format!(" · {v}")).unwrap_or_default()
+        )
+    });
+    let values = s.values.with_untracked(|v| match v.as_deref() {
+        Some(super::cells::Values::Category(c)) => format!("{} values", c.labels.len()),
+        Some(super::cells::Values::Number(n)) => format!(
+            "numbers {}..{}",
+            super::cells::number_said(n.low),
+            super::cells::number_said(n.high)
+        ),
+        None => "none".into(),
+    });
+    let status = match s.status.get_untracked() {
+        Status::Shown => "shown".to_string(),
+        other => format!("{other:?}"),
+    };
+    format!(
+        " → {status}; title {:?}; {cells} cells, {drawn} drawn, {missing} without a position; \
+         embedding {:?} {:?}; colour {:?} ({values}); hidden {:?}; names {}; zoom {zoom}; \
+         canvas {:?}; hover {hover:?}; note {:?}; graphics card {}; frames {}; wheels {}; pinches {}; \
+         keyboard {}; window {}",
+        map.title(),
+        s.embedding.get_untracked(),
+        s.components.get_untracked(),
+        s.colour.get_untracked(),
+        s.hidden.get_untracked(),
+        if s.names.with_untracked(Option::is_some) {
+            "read"
+        } else {
+            "not yet"
+        },
+        s.canvas.get_untracked(),
+        s.note.get_untracked(),
+        if s.scene.answered() {
+            "answered"
+        } else {
+            "silent"
+        },
+        s.scene.frames(),
+        s.wheels.get(),
+        s.pinches.get(),
+        s.keys.get_untracked(),
+        s.detached.get_untracked(),
+    )
+}
+
+/// Zooms in to 30 times and out again over the middle, a new view every
+/// few milliseconds as a pinch sends them, and says how often the
+/// graphics card drew.
+async fn sweep(map: &Map, length: Duration) -> Result<String, String> {
+    let s = &map.0;
+    let (fit, _) = map.fitted(false).ok_or("The map isn't shown.")?;
+    let started = Instant::now();
+    while started.elapsed() < length {
+        let t = started.elapsed().as_secs_f64();
+        let wave = (1.0 - (std::f64::consts::TAU * t / 3.0).cos()) / 2.0;
+        s.view.set(Some(MapView {
+            scale: fit.scale * (30.0_f64.ln() * wave).exp(),
+            ..fit
+        }));
+        timer(Duration::from_millis(4)).await;
+    }
+    let frames = s.scene.drawn_since(started);
+    if frames.len() < 2 {
+        return Err(format!("only {} frames drawn", frames.len()));
+    }
+    let span = (frames[frames.len() - 1] - frames[0]).as_secs_f64();
+    let mut gaps: Vec<f64> = frames
+        .windows(2)
+        .map(|w| (w[1] - w[0]).as_secs_f64() * 1000.0)
+        .collect();
+    gaps.sort_by(f64::total_cmp);
+    let at = |q: f64| gaps[((gaps.len() - 1) as f64 * q).round() as usize];
+    let cells = s
+        .points
+        .with_untracked(|p| p.as_ref().map_or(0, |p| p.drawn()));
+    Ok(format!(
+        " → {cells} cells: {} frames in {span:.2} s, {:.1} frames a second; gaps median {:.1} ms, \
+         95th {:.1} ms, longest {:.1} ms, {} over 25 ms",
+        frames.len(),
+        (frames.len() - 1) as f64 / span.max(1e-9),
+        at(0.5),
+        at(0.95),
+        gaps[gaps.len() - 1],
+        gaps.iter().filter(|g| **g > 25.0).count(),
+    ))
+}

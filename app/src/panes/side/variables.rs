@@ -395,6 +395,24 @@ fn row(
                 .min_w(px(0.0))
                 .child(note(variable.summary.clone(), p.muted).number_of_lines(1)),
         );
+    // The cell map's button: an object with an embedding, and the
+    // embedding's own row (its path is the object's, with the embedding to
+    // open on).
+    let map_button = variable.cellmap.clone().map(|target| {
+        let wb = wb.clone();
+        let session = session.to_string();
+        let name = path.join(".");
+        icon_action("cellmap", "Open Cell Map")
+            .test_id(&format!("map-{name}"))
+            .on_press(move || {
+                wb.side.data.maps.open(
+                    &wb,
+                    super::cellmap::Source::Session(session.clone()),
+                    target.path.clone(),
+                    target.embedding.clone(),
+                )
+            })
+    });
     if variable.table {
         let wb = wb.clone();
         let session = session.to_string();
@@ -404,6 +422,9 @@ fn row(
                 .test_id(&format!("view-{name}"))
                 .on_press(move || wb.side.data.open(&wb, session.clone(), path.clone())),
         );
+    }
+    if let Some(button) = map_button {
+        row = row.child(button);
     }
     if let Some(code) = variable.accessor.clone().filter(|s| !s.is_empty()) {
         row = row.child(icon_action("edit.copy", "Copy as code").on_press(move || {

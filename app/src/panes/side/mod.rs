@@ -1,5 +1,6 @@
 //! Variables, Help, Plots and the live Data Explorer for one project window.
 
+pub mod cellmap;
 pub(crate) mod checks;
 pub mod data;
 pub mod help;

@@ -19,15 +19,18 @@ pub fn editor(wb: &Workbench, document: View) -> View {
     let active = explorer.active;
     let file = wb.open_file;
     let bar = explorer.clone();
+    let maps = explorer.maps.clone();
+    let any_maps = maps.clone();
     let layout = wb.layout;
     let wb = wb.clone();
     view()
         .flex_1()
         .min_h(px(0.0))
         .child(when(
-            move || tabs.with(|tabs| !tabs.is_empty()),
+            move || tabs.with(|tabs| !tabs.is_empty()) || !any_maps.is_empty(),
             move || {
                 let explorer = bar.clone();
+                let map_row = crate::panes::side::cellmap::map_tabs(&explorer.maps);
                 let p = look::palette();
                 // The middle's first row while tables are open: as high as
                 // the side columns' icon tabs, a line under it, so the
@@ -65,6 +68,8 @@ pub fn editor(wb: &Workbench, document: View) -> View {
                                 )
                         },
                     ))
+                    // The cell maps' tabs, after the tables'.
+                    .child(map_row)
                     .style_when(
                         move || file.with(Option::is_none) && active.with(Option::is_none),
                         |s| s.bg(p.panel),
@@ -74,7 +79,11 @@ pub fn editor(wb: &Workbench, document: View) -> View {
         .child(document.style_when(move || active.with(Option::is_some), |s| s.hidden()))
         .child(dynamic(move || {
             let id = active.get()?;
-            let table = tabs.with(|all| all.iter().find(|t| t.0.id == id).cloned())?;
+            let Some(table) = tabs.with(|all| all.iter().find(|t| t.0.id == id).cloned()) else {
+                // A cell map's tab.
+                let map = maps.find(id)?;
+                return Some(crate::panes::side::cellmap::map_pane(&wb, &map));
+            };
             let detached = table.0.detached;
             let show = wb.clone();
             let detached_table = table.clone();
