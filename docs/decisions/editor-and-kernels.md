@@ -66,6 +66,11 @@ by sentence); where an older plan differs, this wins.
   - The text between chunks (Q601 B): shown as typed, in the Markdown
     colours, with headings drawn larger and pictures (`![](…)`) shown
     under their Markdown line (phase 5).
+  - After the AI adds, changes or deletes a chunk on a Quarto page
+    (`add_cell`, `edit_cell`, `delete_cell`), the file stays unsaved, as
+    in today's Source view, so he can look and undo before saving
+    (Juanjose, 2026-12-04, Q622). This replaces the plan's "make the
+    change, save" for the cell tools before phase 3.
 - Clicking notebook code or output strengthens both frame borders without
   changing width or showing a left selection stripe. [Replaced for Quarto
   on 2026-12-04: the Quarto page has no cells to select, and the caret
