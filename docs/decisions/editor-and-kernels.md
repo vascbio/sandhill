@@ -118,7 +118,8 @@ by sentence); where an older plan differs, this wins.
   dots' for white (`look::Palette::prompt`). A run's first line ends with
   where it came from in small grey text (a script's or notebook's name,
   or the agent), with no `[n]` count. Enter runs finished code and adds a
-  `+` line (`...` in Python) to unfinished code, as the kernel says
+  `+` line (`...` in Python) to unfinished code [2026-12-04: while a
+  blank is untouched, Enter selects it and runs nothing], as the kernel says
   through Jupyter's is-complete request; right after a run, while the
   kernel still reads the Variables list, Enter waits up to a second for
   it before asking (2026-12-03). Shift+Enter always adds a line.
@@ -284,9 +285,11 @@ by sentence); where an older plan differs, this wins.
 ## Completion, documentation and Help
 - Code completion (Juanjose,
   2026-11-13): a plain word's first two letters open the list after a
-  3-second pause (Tab opens it at once), the third letter and letters after
+  3-second pause (Tab opens it at once; while blanks are being filled, Tab
+  moves between them instead [2026-12-04]), the third letter and letters after
   `. $ @ :: ( , [` at once; accepted functions get `()` with the cursor
-  inside (Ark's snippets become plain text); the signature hint sits above
+  inside (Ark's snippets become plain text) [replaced on 2026-12-04:
+  templates and required arguments become blanks, see below]; the signature hint sits above
   the caret line, in the Console as in scripts (2026-12-03), never under the
   title bar or over an open menu. The hint and the completion list never
   cover each other (Juanjose, 2026-11-26, as the old app had it): the list
@@ -299,7 +302,8 @@ by sentence); where an older plan differs, this wins.
   or file switched, a pane closed), when the text before its call changes
   however it changed, on Escape (an open completion list takes the
   first; the hint stays closed for that call while the caret is in it,
-  and Escape does nothing else), and in the Console when the line runs,
+  and Escape does nothing else [2026-12-04: while blanks are being
+  filled, the same Escape also stops them]), and in the Console when the line runs,
   the input empties, the kernel or session changes, the kernel stops or
   restarts, or the Console is cleared; the completion list closes on
   those Console changes too (Juanjose, 2026-11-26).
@@ -334,6 +338,22 @@ by sentence); where an older plan differs, this wins.
   first argument, or one step in when the bracket ends its line (R 2,
   Python 4 spaces); after the call closes, the next line goes back to its
   statement's indent.
+- Completion fills templates and a function's required arguments as
+  blanks you Tab through (Juanjose, 2026-12-04); the plan is
+  `docs/design/completion-blanks-plan.md`. A blank is a name written for
+  you and selected, so typing replaces it; Tab goes to the next blank,
+  Shift+Tab back. The rules his answers settle (2026-12-04):
+  - R arguments count only when R really needs them (Q603 A): no
+    default, not `...`, never tested with `missing()` in the function's
+    code, only the first argument of a generic (an S3 generic adds what
+    its default method needs) and of a function that reads its own call
+    with `match.call()`. So `results` gives `results(object)`.
+  - Tab with the list open goes to the next blank and keeps what was
+    typed; Return takes the suggestion (Q604 A).
+  - One Escape stops the blanks and closes the hint.
+  - Untouched blanks never run: Return in the Console, ⌘↵ and ⇧↵ select
+    the first untouched blank instead. Escape first keeps the names as
+    written.
 
 ## Data explorer
 - The data explorer's column edges drag to resize (Juanjose, 2026-11-14): no

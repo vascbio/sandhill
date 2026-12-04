@@ -1,7 +1,9 @@
 # Plan: completion blanks (templates and required arguments you Tab through)
 
-Status: written on 2026-12-04, waiting for Juanjose's approval (questions
-Q602 to Q604 on the plan page). Nothing is built yet.
+Status: written on 2026-12-04 and approved by Juanjose the same day
+(Q602), with Q603 A (only what R really needs) and Q604 A (Tab goes to
+the next blank). The decision is in `docs/decisions/editor-and-kernels.md`.
+Phase 1 (templates) is being built.
 
 On 2026-12-04 Juanjose asked for code completion that fills in templates
 and a function's required arguments as **blanks**. A blank is a word
