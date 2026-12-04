@@ -149,12 +149,20 @@ impl Fit {
     pub fn set(&self, wb: &Workbench, sizing: Sizing) {
         if sizing == Sizing::Drawn {
             self.revision.update(|n| *n += 1);
-            self.displayed.set(None);
+            self.show_as_drawn();
         }
         self.sizing.set(sizing);
         self.changing.set(false);
         self.error.set(None);
         sizing.write(wb);
+    }
+
+    /// The picture as its session drew it, not one drawn again; left alone
+    /// when it already shows, so a resize doesn't rebuild it.
+    fn show_as_drawn(&self) {
+        if self.displayed.with_untracked(Option::is_some) {
+            self.displayed.set(None);
+        }
     }
 
     pub fn preview(&self, wb: &Workbench, item: Item, room: (f32, f32), sizing: Sizing) {
@@ -165,8 +173,7 @@ impl Fit {
         let key = item.key();
         let Some(inches) = sizing.redraw_inches(room) else {
             if sizing == Sizing::Drawn {
-                // The picture as its session drew it, not one drawn again.
-                self.displayed.set(None);
+                self.show_as_drawn();
             }
             return;
         };
