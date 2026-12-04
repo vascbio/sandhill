@@ -48,6 +48,23 @@ pub struct EditMenu {
     pub select_all: bool,
 }
 
+/// Whether the keyboard focus is in the window as nsh knows it: in one of
+/// its text inputs, or on a view Tab or the app moved it to. A press on a
+/// grid's cell gives the grid the keyboard without moving it there (it
+/// leaves it on the window), so a press in an input afterwards tells the
+/// grid nothing; the Edit menu's items look here (`ui::follow_edit_menu`).
+#[derive(Clone, Copy)]
+pub(crate) struct WindowFocus(Signal<bool>);
+
+/// Follows the keyboard focus in the window whose root view carries `root`,
+/// for the data explorer panes in it.
+pub fn follow_window_focus(root: ElementRef) {
+    let within = signal(false);
+    root.on_focus_in(move || within.set(true));
+    root.on_focus_out(move || within.set(false));
+    provide_context(WindowFocus(within));
+}
+
 impl Default for Explorer {
     fn default() -> Self {
         let menu = signal(None::<(u64, Table)>);

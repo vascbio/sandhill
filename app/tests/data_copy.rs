@@ -190,6 +190,13 @@ fn explorers(bar: &MenuBar, label: &str, enabled: bool) -> bool {
     item.id != 0 && item.role.is_none() && item.enabled == enabled
 }
 
+/// Edit ▸ `label` is macOS's `role` item, for the text that has the
+/// keyboard.
+fn macos(bar: &MenuBar, label: &str, role: MenuRole) -> bool {
+    let item = edit_item(bar, label);
+    (item.id, item.role) == (0, Some(role))
+}
+
 /// Chooses Edit ▸ `label` from the menu bar, as a click on it does: the
 /// app hears the item's id.
 fn choose_edit_item(app: &mut Headless, bar: &MenuBar, label: &str) {
@@ -458,6 +465,15 @@ fn select_and_copy_a_block_of_cells() {
     app.press_key("mod+c").unwrap();
     assert_eq!(app.screen().clipboard(), Some("typed_in_the_console"));
     assert!(app.screen().matches("text:1 row × 1 column").unwrap());
+    // So are Edit ▸ Copy and Select All: macOS's, for the input's text,
+    // though the table kept its block and the keyboard as it knows it.
+    app.wait_until("macOS's Edit items in the Console", wait, {
+        let bar = bar.clone();
+        move |_| {
+            macos(&bar, "Copy", MenuRole::Copy) && macos(&bar, "Select All", MenuRole::SelectAll)
+        }
+    })
+    .unwrap();
     click(&mut app, "SELL");
     app.press_key("escape").unwrap();
     app.wait_for_gone("id:data-block", wait).unwrap();
@@ -473,10 +489,8 @@ fn select_and_copy_a_block_of_cells() {
     assert_eq!(app.screen().clipboard(), Some("before"));
     // The table gave the keyboard up: macOS's items again, for the text
     // that has it.
-    let copy = edit_item(&bar, "Copy");
-    assert_eq!((copy.id, copy.role), (0, Some(MenuRole::Copy)));
-    let all = edit_item(&bar, "Select All");
-    assert_eq!((all.id, all.role), (0, Some(MenuRole::SelectAll)));
+    assert!(macos(&bar, "Copy", MenuRole::Copy));
+    assert!(macos(&bar, "Select All", MenuRole::SelectAll));
 
     // A block past those rows copies what the kernel reads in view order.
     app.wait_for_within("id:view-obs", wait).unwrap();

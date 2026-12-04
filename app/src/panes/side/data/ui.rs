@@ -127,7 +127,13 @@ fn pane(wb: &Workbench, table: &Table) -> View {
     let copy_note = s.copy_note;
     let save = (wb.clone(), table.clone());
     let side = (wb.clone(), table.clone());
-    bind_keys(wb, table);
+    // Whether the keyboard focus is in the grid as nsh knows it (a drag or
+    // Tab moves it there; a press on a cell does not).
+    let grid_box = element_ref();
+    let in_grid = signal(false);
+    grid_box.on_focus_in(move || in_grid.set(true));
+    grid_box.on_focus_out(move || in_grid.set(false));
+    bind_keys(wb, table, in_grid);
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -185,6 +191,7 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                 ))
                 .child(
                     view()
+                        .element_ref(&grid_box)
                         .flex_1()
                         .min_w(px(0.0))
                         .min_h(px(0.0))
@@ -400,7 +407,7 @@ fn footer(table: &Table) -> View {
 /// copies the block (over nsh's own ⌘C, which copies one cell of it), ⌘A
 /// selects every cell shown, and the Shift-arrows move the block's far
 /// corner (nsh binds neither).
-fn bind_keys(wb: &Workbench, table: &Table) {
+fn bind_keys(wb: &Workbench, table: &Table, in_grid: Signal<bool>) {
     use copy::Step;
     use nsh_core::keymap::{OverFocused, When};
     let keys = table.0.keys;
@@ -408,7 +415,7 @@ fn bind_keys(wb: &Workbench, table: &Table) {
     // keyboard, as its table does.
     keys.set(false);
     cleanup(move || keys.set(false));
-    follow_edit_menu(&wb.side.data, table);
+    follow_edit_menu(&wb.side.data, table, in_grid);
     let table = table.clone();
     let wb = wb.clone();
     effect(move || {
@@ -449,20 +456,28 @@ fn bind_keys(wb: &Workbench, table: &Table) {
     });
 }
 
-/// The Edit menu's Copy and Select All act on this pane's grid while it has
-/// the keyboard and its window is in front (`menus.rs`): the macOS items
-/// send their actions to the view that has the keyboard, which knows only
-/// selected text, so the grid's keys never heard them. Another pane of the
-/// table (in its own window) has its own number.
-fn follow_edit_menu(explorer: &Explorer, table: &Table) {
+/// The Edit menu's Copy and Select All act on this pane's grid while its
+/// ⌘C and ⌘A would (`menus.rs`): it has the keyboard, no input outside it
+/// edits (an input keeps those keys) and its window is in front. The macOS
+/// items send their actions to the view that has the keyboard, which knows
+/// only selected text, so the grid's keys never heard them. `in_grid`: the
+/// focus is in the grid as nsh knows it. Another pane of the table (in its
+/// own window) has its own number.
+fn follow_edit_menu(explorer: &Explorer, table: &Table, in_grid: Signal<bool>) {
     static PANES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let pane = PANES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let window = desktop::current_window();
+    let focus = use_context::<WindowFocus>();
     let keys = table.0.keys;
     let (follows, table) = (explorer.clone(), table.clone());
     effect(move || {
+        // A press on a cell leaves the focus on the window, so the grid
+        // hears nothing when an input takes it: an input (or a view Tab
+        // reached) outside the grid has it while the focus is in the
+        // window but not in the grid.
+        let elsewhere = focus.is_some_and(|WindowFocus(within)| within.get()) && !in_grid.get();
         // A window not reported yet is taken to be in front.
-        let front = keys.get() && window.state().is_none_or(|state| state.focused);
+        let front = keys.get() && !elsewhere && window.state().is_none_or(|state| state.focused);
         let table = front.then(|| table.clone());
         untracked(|| follows.set_menu_table(pane, table));
     });
@@ -719,7 +734,10 @@ pub(super) fn pop_out(wb: &Workbench, table: &Table) {
         })
         .content(move || {
             crate::screens::follow(&desktop::current_window());
+            let root = element_ref();
+            super::follow_window_focus(root);
             view()
+                .element_ref(&root)
                 .size_full()
                 .bg(p.bg)
                 .text_color(p.text)
