@@ -357,10 +357,16 @@ by sentence); where an older plan differs, this wins.
     with `match.call()`. So `results` gives `results(object)`.
   - Tab with the list open goes to the next blank and keeps what was
     typed; Return takes the suggestion (Q604 A).
-  - One Escape stops the blanks and closes the hint.
+  - One Escape stops the blanks and closes the hint. The blank selected
+    becomes a caret at its end, not the word selected (Juanjose approved
+    this change, made while building phase 1, on 2026-12-04).
   - Untouched blanks never run: Return in the Console, ⌘↵ and ⇧↵ select
     the first untouched blank instead. Escape first keeps the names as
     written.
+  - A template whose name is exactly what was typed goes to the top of
+    the list, its plain keyword next (`for` typed: the `for` template,
+    then the keyword `for`) (Juanjose approved this change, made while
+    building phase 1, on 2026-12-04).
 
 ## Data explorer
 - The data explorer's column edges drag to resize (Juanjose, 2026-11-14): no
