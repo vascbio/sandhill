@@ -119,7 +119,9 @@ by sentence); where an older plan differs, this wins.
   where it came from in small grey text (a script's or notebook's name,
   or the agent), with no `[n]` count. Enter runs finished code and adds a
   `+` line (`...` in Python) to unfinished code, as the kernel says
-  through Jupyter's is-complete request; Shift+Enter always adds a line.
+  through Jupyter's is-complete request; right after a run, while the
+  kernel still reads the Variables list, Enter waits up to a second for
+  it before asking (2026-12-03). Shift+Enter always adds a line.
   While code runs, the busy dot stands in the prompt's place; typing
   ahead still works, and Enter queues. Minimized, the panel shows its tab
   bar and the prompt line. The completion list opens as in scripts, under

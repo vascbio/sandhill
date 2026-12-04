@@ -174,11 +174,20 @@ fn the_console_prompt_continues_unfinished_r() {
     assert!((mark - 2.0 * letter).abs() < 1.0, "{mark} {letter}");
 
     // Unfinished code gets a `+` line at Enter, as R's console does, and
-    // nothing runs; once finished, Enter runs all of it.
-    // The daemon answers "unknown" (and Enter runs) while the kernel is
-    // busy, its Variables read after each run included: a person types
-    // slower than this test.
-    app.wait(Duration::from_secs(2)).unwrap();
+    // nothing runs; once finished, Enter runs all of it. Typed at once
+    // after a run, while the kernel still reads the Variables list (the
+    // daemon answers "unknown" then): Enter waits for the read. A binding
+    // that takes 0.6 seconds to read makes that read last.
+    app.type_text(
+        "id:console-input",
+        "makeActiveBinding(\"slow\", function() Sys.sleep(0.6), globalenv()); \"bound\"",
+    )
+    .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-runs >> text:[1] \"bound\"", slow)
+        .unwrap();
+    app.wait_for_within("id:console-input-box >> id:console-prompt-mark", wait)
+        .unwrap();
     app.type_text("id:console-input", "total <- 1 +").unwrap();
     app.press_key("enter").unwrap();
     app.wait_for_within("id:console-input-box >> text:/^\\+/", wait)

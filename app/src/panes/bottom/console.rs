@@ -1,9 +1,10 @@
 //! The Console's kernel choice, per-session drafts and journaled runs.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use nsh_base::{
@@ -26,6 +27,18 @@ use crate::{
 };
 
 const RUNS: usize = 100;
+/// How long Enter waits, at most, for the kernel to finish the app's own
+/// work after a run before asking whether code is finished: the daemon's
+/// limit for that answer. Then the code runs.
+const SETTLE: Duration = Duration::from_secs(1);
+/// How often that wait looks again.
+const SETTLE_STEP: Duration = Duration::from_millis(50);
+/// Just after a run ends, the app's own reads (the Variables list) may not
+/// have started yet.
+const AFTER_RUN: Duration = Duration::from_millis(300);
+/// A quiet run older than this no longer holds Enter back (its end was
+/// lost; the wait is capped by [`SETTLE`] anyway).
+const QUIET_LONGEST: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug, PartialEq)]
 struct Question {
@@ -62,6 +75,11 @@ struct Transcript {
     question: Signal<Option<Question>>,
     cleared: Signal<Vec<String>>,
     events: Rc<RefCell<RunEvents>>,
+    /// The kernel's quiet runs, which the Console doesn't show (the
+    /// Variables list read after each run), by when each started.
+    quiet: Rc<RefCell<HashMap<String, Instant>>>,
+    /// When a run, quiet or not, last ended.
+    ended: Rc<Cell<Option<Instant>>>,
 }
 
 #[derive(Default)]
@@ -81,10 +99,35 @@ impl Transcript {
                 loading: true,
                 ..RunEvents::default()
             })),
+            quiet: Rc::default(),
+            ended: Rc::default(),
         }
     }
 
+    /// Whether the kernel is finishing the app's own work after a run (a
+    /// quiet run, or a run that ended a moment ago): the daemon says
+    /// "unknown" to the is-complete question meanwhile.
+    fn settling(&self) -> bool {
+        self.quiet
+            .borrow()
+            .values()
+            .any(|at| at.elapsed() < QUIET_LONGEST)
+            || self.ended.get().is_some_and(|at| at.elapsed() < AFTER_RUN)
+    }
+
     fn event(&self, wb: &Workbench, event: &Event) {
+        if let Some(id) = &event.run {
+            match event.msg_type.as_str() {
+                EVENT_RUN_STARTED if event.content["quiet"].as_bool() == Some(true) => {
+                    self.quiet.borrow_mut().insert(id.clone(), Instant::now());
+                }
+                EVENT_RUN_FINISHED => {
+                    self.quiet.borrow_mut().remove(id);
+                    self.ended.set(Some(Instant::now()));
+                }
+                _ => {}
+            }
+        }
         let mut state = self.events.borrow_mut();
         if state.loading {
             state.waiting.insert(event.seq, event.clone());
@@ -216,6 +259,8 @@ pub struct Console {
     /// own keys for one, so the Console's keys are bound after them.
     focuses: Signal<u64>,
     walk: Rc<RefCell<Option<(usize, String)>>>,
+    /// Counts Enter presses: only the last one acts on its answer.
+    enters: Rc<Cell<u64>>,
 }
 
 impl Console {
@@ -237,6 +282,7 @@ impl Console {
             focused: signal(false),
             focuses: signal(0),
             walk: Rc::default(),
+            enters: Rc::default(),
         }
     }
 
@@ -725,7 +771,10 @@ impl Console {
         let session = self
             .active_id()
             .filter(|_| !code.trim().is_empty() && !untracked(|| self.busy()));
-        let mut asked = Box::pin(ask_complete(wb.daemon(), session, code.clone()));
+        let kernel = untracked(|| self.active());
+        let mut asked = Box::pin(ask_complete(wb.daemon(), session, code.clone(), kernel));
+        let turn = self.enters.get() + 1;
+        self.enters.set(turn);
         let waker = std::task::Waker::noop();
         let mut now = std::task::Context::from_waker(waker);
         if let std::task::Poll::Ready(finished) = asked.as_mut().poll(&mut now) {
@@ -735,9 +784,9 @@ impl Console {
         let (wb, console) = (wb.clone(), self.clone());
         in_window(wb.bottom.owner, async move {
             let finished = asked.await;
-            // Typed on while the kernel was asked: its answer was for
-            // other code.
-            if untracked(|| console.draft()) == code {
+            // Enter again, or typed on, while the kernel was asked: the
+            // later Enter acts, and this answer was for other code.
+            if console.enters.get() == turn && untracked(|| console.draft()) == code {
                 console.after_enter(&wb, code, finished);
             }
         });
@@ -914,18 +963,45 @@ async fn read_pending_prefix(
 /// is-complete request, through the daemon, which answers "unknown" when
 /// the kernel is busy or takes longer than a second. With no session or
 /// daemon to ask, or no answer, it is finished and Enter runs it.
+///
+/// Right after a run the kernel is busy a moment longer with the app's own
+/// work (the Variables list's read): the question waits for that, and is
+/// asked again after an "unknown" while it lasts, up to [`SETTLE`] after
+/// Enter. Unfinished code typed at once would otherwise run, and R would
+/// show an error.
 async fn ask_complete(
     daemon: Option<Rc<crate::daemon::Daemon>>,
     session: Option<String>,
     code: String,
+    kernel: Option<Transcript>,
 ) -> Finished {
     let (Some(daemon), Some(session)) = (daemon, session) else {
         return Finished::Yes;
     };
-    daemon
-        .call::<IsCompleteReply>(Call::IsComplete { session, code })
-        .await
-        .map_or(Finished::Yes, finished)
+    let until = Instant::now() + SETTLE;
+    let settling = || kernel.as_ref().is_some_and(Transcript::settling) && Instant::now() < until;
+    let mut again = true;
+    loop {
+        while settling() {
+            timer(SETTLE_STEP).await;
+        }
+        let reply = daemon
+            .call::<IsCompleteReply>(Call::IsComplete {
+                session: session.clone(),
+                code: code.clone(),
+            })
+            .await;
+        // A read that began just as the question went may not have been
+        // seen yet: one more try.
+        if matches!(reply, Ok(IsCompleteReply::Unknown))
+            && Instant::now() < until
+            && (std::mem::take(&mut again) || settling())
+        {
+            timer(SETTLE_STEP).await;
+            continue;
+        }
+        return reply.map_or(Finished::Yes, finished);
+    }
 }
 
 /// What Enter does with the draft, by the kernel's answer to Jupyter's
