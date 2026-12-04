@@ -93,9 +93,16 @@ impl Reader {
         components: [u32; 2],
         progress: &dyn Fn(u64, u64),
     ) -> Result<Arc<Points>> {
-        let (bytes, cells) = if let Source::MadeUp(n) = self.source {
-            (made_up::points(n, embedding, components), n as u64)
-        } else {
+        // Made-up cells are made off the main thread too, as a session's
+        // bytes are read there.
+        if let Source::MadeUp(n) = self.source {
+            let embedding = embedding.to_string();
+            return off_main(move || {
+                Points::decode(&made_up::points(n, &embedding, components), n as u64).map(Arc::new)
+            })
+            .await;
+        }
+        let (bytes, cells) = {
             let answer: CellMapPoints = self
                 .daemon()?
                 .call(Call::CellmapPoints {
@@ -116,11 +123,16 @@ impl Reader {
 
     /// Column `name`'s value for every cell.
     pub async fn values(&self, name: &str, progress: &dyn Fn(u64, u64)) -> Result<Arc<Values>> {
-        let (bytes, cells, kind) = if let Source::MadeUp(n) = self.source {
-            let (kind, bytes) = made_up::values(n, name)
-                .ok_or_else(|| Failure::Other(format!("no column {name}")))?;
-            (bytes, n as u64, kind)
-        } else {
+        if let Source::MadeUp(n) = self.source {
+            let name = name.to_string();
+            return off_main(move || {
+                let (kind, bytes) =
+                    made_up::values(n, &name).ok_or_else(|| format!("no column {name}"))?;
+                decode_values(&bytes, n as u64, kind)
+            })
+            .await;
+        }
+        let (bytes, cells, kind) = {
             let answer: CellMapValues = self
                 .daemon()?
                 .call(Call::CellmapValues {
@@ -141,8 +153,12 @@ impl Reader {
 
     /// The cells' names (barcodes), `None` for a cell without one.
     pub async fn names(&self) -> Result<Arc<Vec<Option<String>>>> {
-        let bytes = if let Source::MadeUp(n) = self.source {
-            made_up::names(n)
+        let made = match self.source {
+            Source::MadeUp(n) => Some(n),
+            Source::Session(_) => None,
+        };
+        let bytes = if made.is_some() {
+            Vec::new()
         } else {
             let answer: CellMapNames = self
                 .daemon()?
@@ -155,6 +171,7 @@ impl Reader {
             self.transfer(&answer.transfer, &|_, _| {}).await?
         };
         off_main(move || {
+            let bytes = made.map_or(bytes, made_up::names);
             serde_json::from_slice::<Vec<Option<String>>>(&bytes)
                 .map(Arc::new)
                 .map_err(|e| format!("the cells' names didn't read: {e}"))

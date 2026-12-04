@@ -176,7 +176,7 @@ fn state(map: &Map) -> String {
         " → {status}; title {:?}; {cells} cells, {drawn} drawn, {missing} without a position; \
          embedding {:?} {:?}; colour {:?} ({values}); hidden {:?}; names {}; zoom {zoom}; \
          canvas {:?}; hover {hover:?}; note {:?}; graphics card {}; frames {}; wheels {}; pinches {}; \
-         keyboard {}; window {}",
+         keyboard {}; window {}; reads {}",
         map.title(),
         s.embedding.get_untracked(),
         s.components.get_untracked(),
@@ -199,6 +199,7 @@ fn state(map: &Map) -> String {
         s.pinches.get(),
         s.keys.get_untracked(),
         s.detached.get_untracked(),
+        s.request.get(),
     )
 }
 

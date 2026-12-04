@@ -267,11 +267,9 @@ impl Maps {
                 kept: RefCell::new(Vec::new()),
                 scene: Scene::new(),
                 drawn: signal(0),
-                panel: signal(
-                    crate::settings::side_preference("cellMapPanel")
-                        .as_bool()
-                        .unwrap_or(true),
-                ),
+                // Shown when a map opens; its button only folds it (no new
+                // setting: the plan, 5.10).
+                panel: signal(true),
                 query: signal(String::new()),
                 keys: signal(false),
                 no_gpu: signal(false),

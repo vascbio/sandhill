@@ -123,11 +123,7 @@ fn strip(wb: &Workbench, map: &Map) -> View {
         .child(
             icon_action("column.select", "Show or hide the panel")
                 .test_id("cell-map-toggle-panel")
-                .on_press(move || {
-                    let show = !panel.get_untracked();
-                    panel.set(show);
-                    crate::settings::save_side_preference("cellMapPanel", show.into());
-                }),
+                .on_press(move || panel.update(|show| *show = !*show)),
         )
         .child(
             note(map.name(), p.text)
@@ -542,32 +538,44 @@ fn missing_line(count: u64) -> View {
 fn area(wb: &Workbench, map: &Map) -> View {
     let s = &map.0;
     let (status, no_gpu) = (s.status, s.no_gpu);
-    let showing = computed(move || status.get() == Status::Shown && !no_gpu.get());
+    let showing = computed(move || status.get() == Status::Shown);
     let drawn = (wb.clone(), map.clone());
+    let p = look::palette();
     view()
         .flex_1()
         .min_w(px(0.0))
         .min_h(px(0.0))
         .relative()
-        .bg(look::palette().bg)
+        .bg(p.bg)
         .child(when(
             move || showing.get(),
             move || surface(&drawn.0, &drawn.1),
         ))
-        .child(when(
-            move || !showing.get(),
-            move || {
-                let (title, line) = if no_gpu.get_untracked() {
-                    (
-                        "This Mac's graphics card didn't answer".to_string(),
-                        "The map needs it to draw the cells.".to_string(),
-                    )
-                } else {
-                    words(&status.get())
-                };
-                look::empty_state(&title, &line, Vec::new()).test_id("cell-map-state")
-            },
-        ))
+        // The words over it: what the map waits for, or that the
+        // graphics card hasn't answered (the map stays under them, so it
+        // shows as soon as the card does).
+        .child(dynamic(move || {
+            let (title, line) = if showing.get() {
+                if !no_gpu.get() {
+                    return None;
+                }
+                (
+                    "This Mac's graphics card didn't answer".to_string(),
+                    "The map needs it to draw the cells.".to_string(),
+                )
+            } else {
+                words(&status.get())
+            };
+            Some(
+                look::empty_state(&title, &line, Vec::new())
+                    .absolute()
+                    .top(px(0.0))
+                    .left(px(0.0))
+                    .size_full()
+                    .bg(p.bg)
+                    .test_id("cell-map-state"),
+            )
+        }))
 }
 
 /// What the map says while it can't show.
@@ -608,6 +616,32 @@ fn words(status: &Status) -> (String, String) {
     }
 }
 
+/// No frame from the graphics card `after` the map has a size: the map
+/// says so over itself, and looks again each second, so a card that
+/// answers late (a window behind others, a locked screen) clears it.
+fn watch_gpu(
+    scene: std::sync::Arc<gpu::Scene>,
+    no_gpu: Signal<bool>,
+    live: Rc<Cell<bool>>,
+    after: std::time::Duration,
+) {
+    set_timeout(after, move || {
+        if !live.get() {
+            return;
+        }
+        if scene.answered() {
+            if no_gpu.get_untracked() {
+                no_gpu.set(false);
+            }
+            return;
+        }
+        if !no_gpu.get_untracked() {
+            no_gpu.set(true);
+        }
+        watch_gpu(scene, no_gpu, live, std::time::Duration::from_secs(1));
+    });
+}
+
 /// The map itself, drawn by the graphics card, with the ring and tooltip
 /// of the cell under the pointer over it.
 fn surface(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
@@ -621,19 +655,15 @@ fn surface(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
     cleanup(move || keys.set(false));
     bind_keys(map);
     follow_palette(map);
-    // No frame from the graphics card a few seconds after the map first
-    // shows: say so rather than show an empty map.
+    // The graphics card is watched from the map's first size on (a map
+    // with no room draws nothing to answer for).
     let live = Rc::new(Cell::new(true));
+    let watching = Rc::new(Cell::new(false));
     {
         let ends = live.clone();
         cleanup(move || ends.set(false));
-        let scene = s.scene.clone();
-        set_timeout(std::time::Duration::from_secs(4), move || {
-            if live.get() && !scene.answered() {
-                no_gpu.set(true);
-            }
-        });
     }
+    let scene = s.scene.clone();
     let look_map = map.clone();
     let spoken = map.clone();
     let (moves, leaves, wheel, pinch, grant, drag) = (
@@ -666,6 +696,14 @@ fn surface(wb: &Workbench, map: &Map) -> impl IntoElement + use<> {
         let now = canvas.get_untracked();
         if (now.0 - size.0).abs() > 0.5 || (now.1 - size.1).abs() > 0.5 {
             canvas.set(size);
+        }
+        if size.0 >= 1.0 && size.1 >= 1.0 && !watching.replace(true) {
+            watch_gpu(
+                scene.clone(),
+                no_gpu,
+                live.clone(),
+                std::time::Duration::from_secs(4),
+            );
         }
     })
     // A click gives the map the keyboard (the arrows, ⌘0, ⌘+ and ⌘−).
