@@ -4,10 +4,16 @@
 //! screen leave it. Objects are found by the same paths as the Variables
 //! pane's (`seu`, `meta.data`), with the walk shared with `variables`.
 
-use sandhill_proto::{ColumnSummary, TableColumn, TableFilter, TableSort, ValueCount};
+use sandhill_proto::{
+    ColumnSummary, TableColumn, TableCopyLabels, TableFilter, TableSort, ValueCount,
+};
 use serde_json::Value;
 
 use crate::variables::{PYTHON_WALK, R_WALK};
+
+mod copy;
+pub(crate) use copy::read_copy;
+pub use copy::{MAX_COPY_CELLS, copy_cell_text, copy_text};
 
 /// Rows a page has unless asked otherwise, and at most.
 pub const ROWS: u32 = 200;
@@ -22,6 +28,7 @@ pub const MAX_COLUMNS: u32 = 1000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Rows,
+    Copy(TableCopyLabels),
     Summary,
     Export,
 }
@@ -30,8 +37,17 @@ impl Mode {
     fn name(self) -> &'static str {
         match self {
             Mode::Rows => "rows",
+            Mode::Copy(_) => "copy",
             Mode::Summary => "summary",
             Mode::Export => "export",
+        }
+    }
+
+    fn labels(self) -> &'static str {
+        match self {
+            Mode::Copy(TableCopyLabels::Named) => "named",
+            Mode::Copy(TableCopyLabels::Shown) => "shown",
+            _ => "none",
         }
     }
 }
@@ -50,9 +66,9 @@ pub struct Ask<'a> {
     pub column_limit: u32,
     /// Explicit original positions; overrides the contiguous window.
     pub columns: Option<&'a [u32]>,
-    /// Whether [`Mode::Rows`] lists every column, not only cells.
+    /// Whether rows include column metadata, or a copy includes titles.
     pub headers: bool,
-    /// The CSV file to write, for [`Mode::Export`].
+    /// The file to write for copy or CSV export.
     pub file: &'a str,
 }
 
@@ -65,6 +81,7 @@ const R: &str = r#"local({
   .search <- __SEARCH__
   .offset <- __OFFSET__
   .limit <- __LIMIT__
+  .label_mode <- __LABEL_MODE__
   .col_offset <- __COL_OFFSET__
   .col_limit <- __COL_LIMIT__
   .projection <- __COLUMNS__
@@ -74,6 +91,8 @@ __WALK__
   .found <- .find(.path)
   .x <- .found$x
   if (!.is_table(.x)) stop("a ", class(.x)[1], " can't be shown as a table")
+  .rn <- if (is.matrix(.x) || inherits(.x, "DataFrame")) rownames(.x) else
+    if (!inherits(.x, c("tbl_df", "data.table")) && .row_names_info(.x) > 0) rownames(.x) else NULL
   if (inherits(.x, "DataFrame")) .x <- as.data.frame(.x)
   .matrix <- is.matrix(.x)
   .n <- NROW(.x)
@@ -83,7 +102,6 @@ __WALK__
   .col <- function(j) if (.matrix) .x[, j] else .x[[j]]
   # Rows i of column j, without copying a matrix's whole column.
   .part <- function(j, i) if (.matrix) .x[i, j] else .x[[j]][i]
-  .rn <- if (.matrix) rownames(.x) else if (.row_names_info(.x) > 0) rownames(.x) else NULL
   .esc <- function(s) {
     s <- gsub("\\", "\\\\", s, fixed = TRUE)
     s <- gsub("\t", "\\t", s, fixed = TRUE)
@@ -109,12 +127,15 @@ __WALK__
     switch(typeof(v), double = "dbl", integer = "int", character = "chr", logical = "lgl",
       complex = "cplx", list = "list", typeof(v))
   }
-  .cells <- function(v) {
-    out <- if (is.list(v)) vapply(v, function(e) paste(format(e), collapse = ", "), "") else as.character(v)
-    out <- .esc(substr(out, 1, 500))
+  .stringify <- function(v) {
+    if (is.list(v)) vapply(v, function(e) paste(format(e), collapse = ", "), "") else as.character(v)
+  }
+  .cells <- function(v, out) {
+    out <- .esc(out)
     out[is.na(v)] <- "\\N"
     out
   }
+  .labels <- function(i) if (is.null(.rn)) as.character(i) else .rn[i]
   .mask <- rep(TRUE, .n)
   for (.f in .filters) {
     .v <- .col(.f$col)
@@ -161,7 +182,7 @@ __WALK__
     if (.matrix) rep(f(.x[0, 1]), length(js)) else vapply(js, function(j) f(.col(j)), "")
   }
   if (.mode == "rows") {
-    .line("SANDHILL_TABLE", .n, length(.idx), .width, .esc(.found$code), as.integer(.matrix))
+    .line("SANDHILL_TABLE", .n, length(.idx), .width, .esc(.found$code), as.integer(.matrix), as.integer(!is.null(.rn)))
     if (.headers && .width && (is.null(.projection) || length(.projection))) {
       .all <- if (is.null(.projection)) seq_len(.width) else .cols
       writeLines(paste("SANDHILL_COL", .esc(.names[.all]), .each(.kind, .all), .each(.type, .all), sep = "\t"))
@@ -169,10 +190,50 @@ __WALK__
     .line("SANDHILL_KINDS", .each(.kind, .cols))
     .page <- .idx[seq_len(max(0, min(.limit, length(.idx) - .offset))) + .offset]
     if (length(.page)) {
-      .labels <- if (is.null(.rn)) as.character(.page) else .esc(.rn[.page])
-      .out <- lapply(.cols, function(j) .cells(.part(j, .page)))
-      writeLines(do.call(paste, c(list("SANDHILL_ROW", .labels), .out, list(sep = "\t"))))
+      .out <- lapply(.cols, function(j) {
+        v <- .part(j, .page)
+        .cells(v, substr(.stringify(v), 1, 500))
+      })
+      writeLines(do.call(paste, c(list("SANDHILL_ROW", .esc(.labels(.page))), .out, list(sep = "\t"))))
     }
+  }
+  if (.mode == "copy") {
+    .include_labels <- .label_mode == "shown" || (.label_mode == "named" && !is.null(.rn))
+    .wide <- length(.cols) + as.integer(.include_labels)
+    if (.limit * .wide > __MAX_COPY_CELLS__) stop("too many cells to copy")
+    .page <- .idx[seq_len(max(0, min(.limit, length(.idx) - .offset))) + .offset]
+    .copy_file <- function() {
+      .bytes <- 0
+      .check_size <- function(s) {
+        .bytes <<- .bytes + sum(nchar(enc2utf8(s), type = "bytes", keepNA = FALSE))
+        if (.bytes > __MAX_COPY_BYTES__) stop("Copy takes at most 64 MB of text. Select fewer cells, or save the table as CSV.")
+        s
+      }
+      .out_file <- file(.file, "wb")
+      on.exit(close(.out_file), add = TRUE)
+      .write <- function(rows) writeLines(enc2utf8(rows), .out_file, useBytes = TRUE)
+      .kinds <- .each(.kind, .cols)
+      .write(paste(c(if (.include_labels) "text" else character(), .kinds), collapse = "\t"))
+      if (.headers) {
+        .titles <- c(if (.include_labels) "" else character(), .names[.cols])
+        .write(paste(.esc(.check_size(.titles)), collapse = "\t"))
+      }
+      .batch <- max(1L, 65536L %/% .wide)
+      for (.i in seq_len(ceiling(length(.page) / .batch))) {
+        .start <- 1L + (.i - 1L) * .batch
+        .chunk <- .page[.start:min(length(.page), .start + .batch - 1L)]
+        .prefix <- if (.include_labels) list(.esc(.check_size(.labels(.chunk)))) else list()
+        .out <- lapply(seq_along(.cols), function(k) {
+          v <- .part(.cols[k], .chunk)
+          out <- .stringify(v)
+          out[is.na(v)] <- ""
+          .cells(v, if (.kinds[k] == "number") out else .check_size(out))
+        })
+        .write(do.call(paste, c(.prefix, .out, list(sep = "\t"))))
+      }
+    }
+    if (.wide) .copy_file()
+    .line("SANDHILL_COPY", length(.page), .wide)
   }
   if (.mode == "summary") {
     .line("SANDHILL_TABLE", .n, length(.idx), .width)
@@ -228,7 +289,7 @@ __WALK__
 })
 "#;
 
-const PYTHON: &str = r#"def _sandhill_table(path, mode, sort, filters, offset, limit, col_offset, col_limit, headers, file, projection, search):
+const PYTHON: &str = r#"def _sandhill_table(path, mode, sort, filters, offset, limit, col_offset, col_limit, headers, file, projection, search, label_mode):
     ip = globals().get("get_ipython", lambda: None)()
     ns = ip.user_ns if ip is not None else globals()
 __WALK__
@@ -239,6 +300,7 @@ __WALK__
     import pandas as pd
     t = v if type(v).__name__ == "DataFrame" else pd.DataFrame(v)
     n, width = t.shape
+    named_rows = not t.index.equals(pd.RangeIndex(n))
     cols = range(min(col_offset, width), min(width, col_offset + col_limit)) if projection is None else projection
     if any(c < 0 or c >= width for c in cols):
         raise IndexError("projected column is outside the table")
@@ -266,7 +328,7 @@ __WALK__
             return "text"
         return "other"
 
-    def cells(s):
+    def cells(s, check_size=None):
         out = []
         for x, missing in zip(s.tolist(), s.isna().to_numpy()):
             if missing:
@@ -274,7 +336,8 @@ __WALK__
             elif isinstance(x, float):
                 out.append(repr(x))
             else:
-                out.append(esc(str(x)[:500]))
+                text = str(x)
+                out.append(esc(text[:500] if check_size is None else check_size(text)))
         return out
 
     mask = np.ones(n, dtype=bool)
@@ -336,7 +399,7 @@ __WALK__
 
     if mode == "rows":
         dtypes = t.dtypes.tolist() if headers else None
-        line("SANDHILL_TABLE", n, len(idx), width, esc(code), int(t is not v))
+        line("SANDHILL_TABLE", n, len(idx), width, esc(code), int(t is not v), int(named_rows))
         if headers:
             for c in (range(width) if projection is None else cols):
                 line("SANDHILL_COL", esc(str(t.columns[c])), kind_of(dtypes[c]), str(dtypes[c]))
@@ -346,6 +409,35 @@ __WALK__
             labels = [esc(str(x)) for x in t.index[page]]
             columns = [cells(t.iloc[page, c]) for c in cols]
             print("\n".join("\t".join(["SANDHILL_ROW", label] + [col[r] for col in columns]) for r, label in enumerate(labels)))
+    if mode == "copy":
+        include_labels = label_mode == "shown" or (label_mode == "named" and named_rows)
+        wide = len(cols) + include_labels
+        if limit * wide > __MAX_COPY_CELLS__:
+            raise ValueError("too many cells to copy")
+        page = idx[offset:offset + limit]
+        size = 0
+
+        def check_size(text):
+            nonlocal size
+            size += len(text.encode("utf-8"))
+            if size > __MAX_COPY_BYTES__:
+                raise ValueError("Copy takes at most 64 MB of text. Select fewer cells, or save the table as CSV.")
+            return text
+
+        if wide:
+            with open(file, "w", encoding="utf-8", newline="\n") as output:
+                kinds = (["text"] if include_labels else []) + [kind(t.iloc[:, c]) for c in cols]
+                output.write("\t".join(kinds) + "\n")
+                if headers:
+                    titles = ([""] if include_labels else []) + [esc(check_size(str(t.columns[c]))) for c in cols]
+                    output.write("\t".join(titles) + "\n")
+                batch = max(1, 65536 // wide)
+                for start in range(0, len(page), batch):
+                    chunk = page[start:start + batch]
+                    columns = [[esc(check_size(str(x))) for x in t.index[chunk]]] if include_labels else []
+                    columns.extend(cells(t.iloc[chunk, c], check_size) for c in cols)
+                    output.write("\n".join("\t".join(row) for row in zip(*columns)) + "\n")
+        line("SANDHILL_COPY", len(page), wide)
     if mode == "summary":
         line("SANDHILL_TABLE", n, len(idx), width)
         for c in cols:
@@ -395,10 +487,10 @@ __WALK__
     if mode == "export":
         import os
         os.makedirs(os.path.dirname(file) or ".", exist_ok=True)
-        t.iloc[idx].to_csv(file, index=not isinstance(t.index, pd.RangeIndex))
+        t.iloc[idx].to_csv(file, index=named_rows)
         line("SANDHILL_WROTE", len(idx))
 
-_sandhill_table(__PATH__, __MODE__, __SORT__, __FILTERS__, __OFFSET__, __LIMIT__, __COL_OFFSET__, __COL_LIMIT__, __HEADERS__, __FILE__, __COLUMNS__, __SEARCH__)
+_sandhill_table(__PATH__, __MODE__, __SORT__, __FILTERS__, __OFFSET__, __LIMIT__, __COL_OFFSET__, __COL_LIMIT__, __HEADERS__, __FILE__, __COLUMNS__, __SEARCH__, __LABEL_MODE__)
 del _sandhill_table
 "#;
 
@@ -436,6 +528,9 @@ fn r_code(ask: &Ask) -> String {
         })
         .collect();
     R.replace("__WALK__", R_WALK)
+        .replace("__LABEL_MODE__", &literal(ask.mode.labels()))
+        .replace("__MAX_COPY_CELLS__", &MAX_COPY_CELLS.to_string())
+        .replace("__MAX_COPY_BYTES__", &copy::MAX_COPY_BYTES.to_string())
         .replace("__PATH__", &r_strings(ask.path))
         .replace("__MODE__", &literal(ask.mode.name()))
         .replace("__SORT_COL__", &format!("c({})", sort_col.join(", ")))
@@ -491,6 +586,9 @@ fn python_code(ask: &Ask) -> String {
         .collect();
     PYTHON
         .replace("__WALK__", PYTHON_WALK)
+        .replace("__LABEL_MODE__", &literal(ask.mode.labels()))
+        .replace("__MAX_COPY_CELLS__", &MAX_COPY_CELLS.to_string())
+        .replace("__MAX_COPY_BYTES__", &copy::MAX_COPY_BYTES.to_string())
         .replace("__PATH__", &python_strings(ask.path))
         .replace("__MODE__", &literal(ask.mode.name()))
         .replace("__SORT__", &format!("[{}]", sort.join(", ")))
@@ -538,6 +636,7 @@ pub struct Rows {
     /// The kinds of the columns the cells are of.
     pub kinds: Vec<String>,
     pub labels: Vec<String>,
+    pub named_rows: bool,
     pub values: Vec<Vec<Value>>,
 }
 
@@ -560,6 +659,7 @@ pub fn parse_rows(stdout: &str) -> Rows {
                 parsed.width = number(fields.next());
                 parsed.code = unescape(fields.next().unwrap_or(""));
                 parsed.matrix = fields.next() == Some("1");
+                parsed.named_rows = fields.next() == Some("1");
             }
             Some("SANDHILL_COL") => parsed.columns.push(TableColumn {
                 name: unescape(fields.next().unwrap_or("")),
@@ -803,7 +903,7 @@ mod tests {
         assert!(r.contains(".headers <- FALSE"));
         assert!(r.contains(".find <- function(path)"));
         let py = code("python", &ask).unwrap();
-        assert!(py.contains(r#"_sandhill_table(["seu", "meta \"data\""], "rows", [(2, True)], [(0, "<", ["5"]), (4, "missing", [])], 200, 100, 100, 50, False, "", None, "")"#));
+        assert!(py.contains(r#"_sandhill_table(["seu", "meta \"data\""], "rows", [(2, True)], [(0, "<", ["5"]), (4, "missing", [])], 200, 100, 100, 50, False, "", None, "", "none")"#));
         assert!(py.contains("    def walk(path):"));
         assert!(code("julia", &ask).is_none());
     }
@@ -842,7 +942,7 @@ mod tests {
     fn python_search_escapes_literal_keywords_and_precedes_sorting() {
         let ask = search_ask("A\"\\\n[.]__FILE__");
         let code = code("python", &ask).unwrap();
-        assert!(code.contains(r#", None, "A\"\\\n[.]__FILE__")"#));
+        assert!(code.contains(r#", None, "A\"\\\n[.]__FILE__", "none")"#));
         assert!(
             code.contains(
                 "s.notna() & s.astype(str).str.lower().str.contains(keyword, regex=False)"

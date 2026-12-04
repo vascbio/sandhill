@@ -63,6 +63,7 @@ struct State {
     shape: Signal<(u64, u64)>,
     code: Signal<String>,
     page: Signal<Option<Buffered>>,
+    named_rows: Signal<bool>,
     view: Signal<ViewState>,
     search: Signal<String>,
     failure: Signal<Option<String>>,
@@ -87,10 +88,11 @@ struct State {
     column_anchor: Cell<Option<u32>>,
     /// How many cells the last copy put on the clipboard, for a few seconds.
     copied: Signal<Option<u64>>,
+    copying: Signal<Option<u64>>,
     copies: Cell<u64>,
     /// Why the last copy copied nothing, until the selection changes or
     /// the next copy.
-    copy_note: Signal<Option<String>>,
+    copy_note: Signal<Option<copy::Note>>,
     grid: ComponentRef<nsh_base::DataTable>,
     detached: Signal<bool>,
     window: RefCell<Option<nsh_core::element::desktop::WindowRef>>,
@@ -156,6 +158,7 @@ impl Explorer {
                 shape: signal((0, 0)),
                 code: signal(String::new()),
                 page: signal(None),
+                named_rows: signal(false),
                 view: signal(ViewState::default()),
                 search: signal(String::new()),
                 failure: signal(None),
@@ -178,6 +181,7 @@ impl Explorer {
                 keys: signal(false),
                 column_anchor: Cell::new(None),
                 copied: signal(None),
+                copying: signal(None),
                 copies: Cell::new(0),
                 copy_note: signal(None),
                 grid: component_ref(),
@@ -259,15 +263,23 @@ impl Explorer {
     /// The active table's block copied, as ⌘C does (`names`: as
     /// right-click ▸ Copy with Names does); what went on the clipboard, or
     /// why nothing did.
-    pub(crate) fn check_copy(&self, names: bool) -> Result<String, String> {
+    pub(crate) fn check_copy(&self, wb: &Workbench, names: bool) -> Result<String, String> {
         let table = self.active_table().ok_or("No active table.")?;
-        match table.copy(names) {
-            Some(text) => Ok(format!("copied: {text:?}")),
-            None => Err(table
-                .0
-                .copy_note
-                .get_untracked()
-                .unwrap_or_else(|| "Nothing selected.".into())),
+        let style = if names {
+            copy::Style::WithNames
+        } else {
+            copy::Style::Values
+        };
+        if let Some(text) = table.copy(wb, style) {
+            Ok(format!("copied: {text:?}"))
+        } else if let Some(cells) = table.0.copying.get_untracked() {
+            Ok(format!("Copying {cells} cells…"))
+        } else {
+            Err(match table.0.copy_note.get_untracked() {
+                Some(copy::Note::Message(message)) => message,
+                Some(copy::Note::Limit(cells)) => format!("Too many cells to copy: {cells}."),
+                None => "Nothing selected.".into(),
+            })
         }
     }
 
@@ -296,6 +308,7 @@ impl Explorer {
             self.tabs.update(|tabs| {
                 if let Some(index) = tabs.iter().position(|t| t.0.id == id) {
                     let table = tabs.remove(index);
+                    table.cancel_copy();
                     table.0.request.update(|request| *request += 1);
                     table.0.ended.set(true);
                     table.show_here();
@@ -310,6 +323,7 @@ impl Explorer {
 
     pub fn close_all(&self) {
         for t in self.tabs.get_untracked() {
+            t.cancel_copy();
             t.0.request.update(|request| *request += 1);
             t.0.ended.set(true);
             t.show_here();
@@ -344,6 +358,10 @@ impl Explorer {
             .into_iter()
             .filter(|t| t.0.session == session)
         {
+            if tab.0.copying.get_untracked().is_some() {
+                tab.cancel_copy();
+                tab.copy_message(copy::ENDED);
+            }
             tab.0.ended.set(true);
             tab.0.request.update(|n| *n += 1);
             tab.0.loading.set(false);
@@ -505,53 +523,16 @@ impl Table {
         }
     }
 
-    /// Copies the block selected from the rows the explorer holds (Copy
-    /// with Names: with the titles and row names), as ⌘C and the right-click
-    /// menu do; the text copied. A block that needs rows not read yet
-    /// copies nothing and says so.
-    fn copy(&self, names: bool) -> Option<String> {
-        let s = &self.0;
-        let block = self.block(false)?;
-        let text = s.page.with_untracked(|page| {
-            let page = page.as_ref()?;
-            let names = names.then(|| copy::Names {
-                titles: s.columns.with_untracked(|all| {
-                    block
-                        .columns
-                        .iter()
-                        .map(|&c| {
-                            all.get(c as usize)
-                                .map(|col| col.name.clone())
-                                .unwrap_or_default()
-                        })
-                        .collect()
-                }),
-                named_rows: copy::named_rows(&page.labels),
-            });
-            copy::from_page(page, &block, names.as_ref())
-        });
-        let Some(text) = text else {
-            batch(|| {
-                s.copied.set(None);
-                s.copy_note.set(Some(copy::NOT_LOADED.into()));
-            });
-            return None;
-        };
-        drop(set_clipboard(text.clone()));
-        // "Copied 18 cells" in the footer for five seconds.
-        let copy = s.copies.get() + 1;
-        s.copies.set(copy);
+    fn search_changed(&self, query: &str) {
         batch(|| {
-            s.copy_note.set(None);
-            s.copied.set(Some(block.cells()));
+            let s = &self.0;
+            s.search.set(query.to_string());
+            s.request.update(|n| *n += 1);
+            s.in_flight.borrow_mut().take();
+            s.page.set(None);
+            self.clear_selection();
+            self.invalidate_copy();
         });
-        let table = self.clone();
-        set_timeout(std::time::Duration::from_secs(5), move || {
-            if table.0.copies.get() == copy {
-                table.0.copied.set(None);
-            }
-        });
-        Some(text)
     }
 
     fn refresh(&self, wb: &Workbench, reset_scroll: bool, headers: bool) {
@@ -564,11 +545,17 @@ impl Table {
             if reset_scroll {
                 s.rows.set((0, 1));
                 // A sort, filters or the search show other rows.
+                let changed =
+                    s.copy_note.get_untracked() == Some(copy::Note::Message(copy::CHANGED.into()));
                 self.clear_selection();
+                if changed {
+                    self.copy_message(copy::CHANGED);
+                }
                 if let Some(api) = s.grid.api::<nsh_base::DataTableApi>() {
                     api.scroll_to_row(0, Some(false));
                 }
             }
+            self.invalidate_copy();
         });
         self.load(wb, headers);
         if let Some(col) = s.expanded.get_untracked() {
@@ -677,6 +664,7 @@ impl Table {
             batch(|| {
                 s.shape.set((row_count, total));
                 s.code.set(page.code);
+                s.named_rows.set(page.named_rows);
                 s.page
                     .set(Some(buffered(offset, cols, page.labels, page.values)));
             });
@@ -716,6 +704,7 @@ impl Table {
         // block: it goes.
         if self.0.view.with_untracked(placed) != before {
             self.clear_selection();
+            self.invalidate_copy();
         }
         self.persist();
         if reread {
@@ -914,6 +903,27 @@ pub use ui::editor;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn table_numbers_read_from_json_are_shown_and_copied_at_the_same_precision() {
+        let values: Vec<Vec<Value>> =
+            serde_json::from_str("[[1.27e-24, 0.30000000000000004, 5560]]").unwrap();
+        let shown: Vec<_> = values[0].iter().map(cell_text).collect();
+        assert_eq!(shown, ["1.27e-24", "0.30000000000000004", "5560"]);
+
+        let page = buffered(0, vec![0, 1, 2], vec!["1".into()], values);
+        let block = copy::Block {
+            rows: 0..1,
+            labels: false,
+            columns: vec![0, 1, 2],
+        };
+        assert_eq!(
+            copy::from_page(&page, &block, None, false)
+                .unwrap()
+                .unwrap(),
+            "1.27e-24\t0.30000000000000004\t5560"
+        );
+    }
 
     #[test]
     fn a_far_horizontal_view_still_fetches_the_pinned_columns() {

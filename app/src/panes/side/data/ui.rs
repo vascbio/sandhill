@@ -125,8 +125,9 @@ fn pane(wb: &Workbench, table: &Table) -> View {
     let titles = table.clone();
     let keys = s.keys;
     let copy_note = s.copy_note;
+    let save = (wb.clone(), table.clone());
     let side = (wb.clone(), table.clone());
-    bind_keys(table);
+    bind_keys(wb, table);
     view()
         .flex_1()
         .min_h(px(0.0))
@@ -143,11 +144,35 @@ fn pane(wb: &Workbench, table: &Table) -> View {
         // Why the last copy copied nothing, where the explorer says it
         // couldn't read the table, until the selection changes.
         .child(dynamic(move || {
-            copy_note.get().map(|why| {
-                note(why, p.err)
-                    .mx(px(look::PANE_PAD_X))
+            let (why, offer_save) = match copy_note.get()? {
+                copy::Note::Message(why) => (why, false),
+                copy::Note::Limit(cells) => (
+                    format!(
+                        "Too many cells to copy: {}. Copy takes 1,000,000 at most. Select fewer, or save the whole table.",
+                        crate::images::mix::grouped(cells)
+                    ),
+                    true,
+                ),
+            };
+            let save = save.clone();
+            Some(
+                tool_row()
+                    .px(px(look::PANE_PAD_X))
                     .test_id("data-copy-note")
-            })
+                    .child(
+                        note(why.clone(), p.err)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .number_of_lines(1)
+                            .tooltip(look::tip(&why)),
+                    )
+                    .child(offer_save.then(|| {
+                        crate::window::button("Save as CSV…", false)
+                            .flex_none()
+                            .test_id("data-copy-save")
+                            .on_press(move || export_csv(&save.0, &save.1))
+                    })),
+            )
         }))
         .child(
             view()
@@ -286,7 +311,7 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                                     let Some(column) = event.column else { return };
                                     let at = point(event.x, event.y);
                                     if let Some(row) = event.row {
-                                        cell_menu(&menu.1, row, column, at);
+                                        cell_menu(&menu.0, &menu.1, row, column, at);
                                     } else if let Some(col) =
                                         column.checked_sub(1).and_then(|display| {
                                             menu.1
@@ -313,23 +338,45 @@ fn pane(wb: &Workbench, table: &Table) -> View {
 fn footer(table: &Table) -> View {
     let p = look::palette();
     let s = &table.0;
-    let (shape, columns, copied) = (s.shape, s.columns, s.copied);
+    let (shape, columns, copied, copying) = (s.shape, s.columns, s.copied, s.copying);
     let block = table.clone();
+    let cancel = table.clone();
     let grouped = crate::images::mix::grouped;
     tool_row()
         .min_h(px(0.0))
         .px(px(look::PANE_PAD_X))
         .my(px(look::GAP_4))
         .child(dynamic(move || {
-            let words = match copied.get() {
-                Some(cells) => Some(format!(
-                    "Copied {} {}",
+            let progress = copying.get();
+            let words = if let Some(cells) = progress {
+                format!(
+                    "Copying {} {}…",
                     grouped(cells),
                     if cells == 1 { "cell" } else { "cells" }
-                )),
-                None => block.block(true).map(|b| b.size()),
-            }?;
-            Some(note(words, p.muted).tabular_nums().test_id("data-block"))
+                )
+            } else {
+                match copied.get() {
+                    Some(cells) => Some(format!(
+                        "Copied {} {}",
+                        grouped(cells),
+                        if cells == 1 { "cell" } else { "cells" }
+                    )),
+                    None => block.block(true).map(|b| b.size()),
+                }?
+            };
+            let cancel = cancel.clone();
+            Some(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_6))
+                    .child(note(words, p.muted).tabular_nums().test_id("data-block"))
+                    .child(progress.map(|_| {
+                        crate::window::button("Cancel", false)
+                            .test_id("data-copy-cancel")
+                            .on_press(move || cancel.cancel_copy())
+                    })),
+            )
         }))
         .child(view().flex_1())
         .child(dynamic(move || {
@@ -353,7 +400,7 @@ fn footer(table: &Table) -> View {
 /// copies the block (over nsh's own ⌘C, which copies one cell of it), ⌘A
 /// selects every cell shown, and the Shift-arrows move the block's far
 /// corner (nsh binds neither).
-fn bind_keys(table: &Table) {
+fn bind_keys(wb: &Workbench, table: &Table) {
     use copy::Step;
     use nsh_core::keymap::{OverFocused, When};
     let keys = table.0.keys;
@@ -362,6 +409,7 @@ fn bind_keys(table: &Table) {
     keys.set(false);
     cleanup(move || keys.set(false));
     let table = table.clone();
+    let wb = wb.clone();
     effect(move || {
         if !keys.get() {
             return;
@@ -372,8 +420,10 @@ fn bind_keys(table: &Table) {
             over_focused: OverFocused::Always,
             ..Default::default()
         };
-        let copies = table.clone();
-        on_key_with("mod+c", once, move |_| drop(copies.copy(false)));
+        let copies = (wb.clone(), table.clone());
+        on_key_with("mod+c", once, move |_| {
+            drop(copies.1.copy(&copies.0, copy::Style::Values))
+        });
         let all = table.clone();
         on_key_with("mod+a", once, move |_| all.select_all());
         let moves = KeyOptions {
@@ -400,7 +450,7 @@ fn bind_keys(table: &Table) {
 
 /// A cell's right-click menu. A right-click outside the block selects that
 /// cell first.
-fn cell_menu(table: &Table, row: u32, column: u32, at: Point<Points>) {
+fn cell_menu(wb: &Workbench, table: &Table, row: u32, column: u32, at: Point<Points>) {
     let inside = table.corners().is_some_and(|corners| {
         let (rows, columns) = copy::spans(corners);
         rows.contains(&row) && columns.contains(&column)
@@ -411,13 +461,19 @@ fn cell_menu(table: &Table, row: u32, column: u32, at: Point<Points>) {
         cell.column = Some(column);
         table.set_selection(Some(cell));
     }
-    let (values, named, rows, columns) =
-        (table.clone(), table.clone(), table.clone(), table.clone());
+    let (values, named, rows, columns) = (
+        (wb.clone(), table.clone()),
+        (wb.clone(), table.clone()),
+        table.clone(),
+        table.clone(),
+    );
     drop(popup_menu_at(
         vec![
-            MenuItem::new("Copy").on_select(move || drop(values.copy(false))),
+            MenuItem::new("Copy")
+                .on_select(move || drop(values.1.copy(&values.0, copy::Style::Values))),
             // The column titles and the row names too (Q606).
-            MenuItem::new("Copy with Names").on_select(move || drop(named.copy(true))),
+            MenuItem::new("Copy with Names")
+                .on_select(move || drop(named.1.copy(&named.0, copy::Style::WithNames))),
             MenuItem::separator(),
             MenuItem::new("Select Whole Rows").on_select(move || rows.select_whole(true)),
             MenuItem::new("Select Whole Columns").on_select(move || columns.select_whole(false)),
@@ -488,6 +544,7 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
     let s_detached = s.detached;
     let code = s.code;
     let loading = s.loading;
+    let copying = s.copying;
     let ended = s.ended;
     let failure = s.failure;
     let search = s.search;
@@ -517,7 +574,7 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
         .child(dynamic(move || {
             look::dot(if ended.get() || failure.with(Option::is_some) {
                 p.err
-            } else if loading.get() {
+            } else if loading.get() || copying.with(Option::is_some) {
                 p.warn
             } else {
                 p.ok
@@ -531,8 +588,8 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
                 .placeholder("Search")
                 .value(move || search.get())
                 .on_change(move |value: &str| {
-                    search.set(value.to_string());
                     let (wb, table) = for_search.clone();
+                    table.search_changed(value);
                     let value = value.to_string();
                     wb.clone().task(async move {
                         crate::daemon::runtime()
@@ -658,11 +715,10 @@ pub(super) fn pop_out(wb: &Workbench, table: &Table) {
 fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>>) {
     let state = table.0.view.get_untracked();
     let pin = state.pinned.contains(&col);
-    let name = column_name(table, col);
     let select = table.clone();
     let pins = (wb.clone(), table.clone());
     let add = table.clone();
-    let copy_table = table.clone();
+    let copy_table = (wb.clone(), table.clone());
     let clear = (wb.clone(), table.clone());
     // ⇧ held as the item is chosen adds it to the current sort (today's
     // "Hold ⇧ to add it to the current sort"; nsh's menus don't say, so
@@ -685,25 +741,8 @@ fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>
         })
     };
     let menu = vec![
-        // The column's values as loaded, under its name (today's Copy
-        // Column).
         MenuItem::new("Copy Column").on_select(move || {
-            let values = copy_table.0.page.with_untracked(|p| {
-                let page = p.as_ref()?;
-                let pos = page.columns.iter().position(|&i| i == col)?;
-                Some(
-                    page.values
-                        .iter()
-                        .filter_map(|row| row.get(pos).map(cell_text))
-                        .collect::<Vec<_>>(),
-                )
-            });
-            let mut text = name.clone();
-            for value in values.unwrap_or_default() {
-                text.push('\n');
-                text.push_str(&value);
-            }
-            drop(set_clipboard(text));
+            copy_table.1.copy_column(&copy_table.0, col);
         }),
         MenuItem::new("Select").on_select(move || {
             let Some(index) = select.shown_columns(false).iter().position(|i| *i == col) else {

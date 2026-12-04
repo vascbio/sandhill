@@ -882,6 +882,23 @@ impl Daemon {
                 )
                 .await?
             }
+            Call::TableCopy {
+                session,
+                path,
+                sort,
+                filters,
+                search,
+                offset,
+                limit,
+                columns,
+                titles,
+                labels,
+            } => {
+                self.table_copy(
+                    session, path, sort, filters, search, offset, limit, columns, titles, labels,
+                )
+                .await?
+            }
             Call::TableSummary {
                 session,
                 path,

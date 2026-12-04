@@ -1,0 +1,17 @@
+[
+  {
+    "name": "Names, missing values, and quoted tabs, line breaks and quotes",
+    "rows": [["", "log2FoldChange", "note"], ["CD3E", "", "a\tb"], ["MS4A1", "3.1e-131", "line 1\r\nline \"2\""]],
+    "text": "\tlog2FoldChange\tnote\nCD3E\t\t\"a\tb\"\nMS4A1\t3.1e-131\t\"line 1\r\nline \"\"2\"\"\""
+  },
+  {
+    "name": "One cell is copied bare",
+    "rows": [["a\tb\n\"c\""]],
+    "text": "a\tb\n\"c\""
+  },
+  {
+    "name": "Column title, values and a final missing cell",
+    "rows": [["gene"], ["CD3E"], [""]],
+    "text": "gene\nCD3E\n"
+  }
+]

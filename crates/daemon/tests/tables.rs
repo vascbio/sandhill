@@ -12,7 +12,8 @@ use std::time::Duration;
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, CellRef, EVENT_RUN_FINISHED, RunStarted, TableFilter, TableRows, TableSort, TableSummary,
+    Call, CellRef, EVENT_RUN_FINISHED, RunStarted, TableCopy, TableCopyLabels, TableFilter,
+    TableRows, TableSort, TableSummary,
 };
 use serde_json::{Value, json};
 use tokio::net::UnixListener;
@@ -636,6 +637,38 @@ async fn r_tables_are_read_filtered_sorted_and_exported() {
 }
 
 #[tokio::test]
+async fn r_table_rows_preserve_small_p_values() {
+    let kernel = if have_kernel("ark").await {
+        "ark"
+    } else if have_kernel("ir").await {
+        "ir"
+    } else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client.start_session(kernel, None).await.unwrap().id;
+    run(
+        &mut client,
+        &session,
+        "result <- data.frame(gene = c('TP53', 'BRCA1'), p_value = c(1.27e-24, 0.05))",
+        None,
+        None,
+    )
+    .await;
+    let page = rows(&client, &session, &["result"], 0, &[], &[]).await;
+    client.shutdown(&session).await.unwrap();
+    assert_eq!(
+        page.values,
+        [
+            [json!("TP53"), json!(1.27e-24)],
+            [json!("BRCA1"), json!(0.05)],
+        ]
+    );
+}
+
+#[tokio::test]
 async fn python_tables_are_read_filtered_sorted_and_exported() {
     if !have_kernel("python3").await {
         return;
@@ -689,6 +722,19 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
     run(
         &mut client,
         &session,
+        "result = pd.DataFrame({'gene': ['TP53'], 'score': [0.1 + 0.2], 'count': [5560]})",
+        None,
+        None,
+    )
+    .await;
+    let page = rows(&client, &session, &["result"], 0, &[], &[]).await;
+    assert_eq!(
+        page.values,
+        [[json!("TP53"), json!(0.30000000000000004), json!(5560)]]
+    );
+    run(
+        &mut client,
+        &session,
         "lv = pd.DataFrame({'grp': pd.Categorical([None, 'b', 'c'] + ['a', 'b', 'c'] * 9, categories=['b', 'a', 'c', 'unused']), 'txt': [None, 'y', 'x'] + ['z', 'y', 'x'] * 9, 'flag': pd.array([None, False, True] + [True, False, True] * 9, dtype='boolean'), 'many': [f'v{i:02d}' for i in range(1, 26)] + [f'v{i:02d}' for i in range(1, 6)], 'id': [f'id{i:02d}' for i in range(1, 31)], 'n': list(range(1, 31))})",
         None,
         None,
@@ -717,6 +763,478 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
     );
     check_wide(&client, &session, "1199").await;
     check_search(&mut client, &session, "python").await;
+    client.shutdown(&session).await.unwrap();
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn copy_table(
+    client: &Client,
+    session: &str,
+    path: &[&str],
+    offset: u64,
+    limit: u32,
+    columns: &[u32],
+    titles: bool,
+    labels: TableCopyLabels,
+) -> TableCopy {
+    client
+        .call(Call::TableCopy {
+            session: session.into(),
+            path: path.iter().map(|s| s.to_string()).collect(),
+            sort: vec![],
+            filters: vec![],
+            search: String::new(),
+            offset,
+            limit,
+            columns: columns.to_vec(),
+            titles,
+            labels,
+        })
+        .await
+        .unwrap_or_else(|error| panic!("copying {path:?} failed: {error}"))
+}
+
+async fn check_table_copy(client: &mut Client, session: &str, language: &str) {
+    let r = language == "R";
+    let page = rows(client, session, &["copy_data"], 0, &[], &[]).await;
+    assert!(page.named_rows);
+    assert_eq!(page.values[1][1].as_str().unwrap().chars().count(), 500);
+    let selected: TableCopy = client
+        .call(Call::TableCopy {
+            session: session.into(),
+            path: vec!["copy_data".into()],
+            sort: vec![TableSort {
+                column: 0,
+                descending: true,
+            }],
+            filters: vec![filter(0, ">=", &["2"])],
+            search: "t cELl".into(),
+            offset: 1,
+            limit: 2,
+            columns: vec![4, 1, 3, 2],
+            titles: true,
+            labels: TableCopyLabels::Named,
+        })
+        .await
+        .unwrap();
+    assert_eq!((selected.rows, selected.columns), (2, 5));
+    let yes = if r { "TRUE" } else { "True" };
+    let no = if r { "FALSE" } else { "False" };
+    let infinity = if r { "Inf" } else { "inf" };
+    let day = if r {
+        "2026-03-01"
+    } else {
+        "2026-03-01 00:00:00"
+    };
+    assert_eq!(
+        selected.text,
+        format!(
+            "\tday\tnote\tflag\tvalue\nCD3D\t{day}\t{}\t{no}\t\nCD4\t\t\"a\tb\n\"\"q\"\"\"\t{yes}\t{infinity}",
+            "界".repeat(503),
+        ),
+    );
+    let first = copy_table(
+        client,
+        session,
+        &["copy_data"],
+        0,
+        1,
+        &[2],
+        false,
+        TableCopyLabels::None,
+    )
+    .await;
+    assert_eq!(first.text, if r { "0.3" } else { "0.30000000000000004" });
+    let numbers = copy_table(
+        client,
+        session,
+        &["copy_data"],
+        3,
+        2,
+        &[2],
+        false,
+        TableCopyLabels::None,
+    )
+    .await;
+    assert_eq!(numbers.text, "3.1e-131\n100000");
+    let factor = copy_table(
+        client,
+        session,
+        &["copy_data"],
+        0,
+        1,
+        &[5],
+        false,
+        TableCopyLabels::None,
+    )
+    .await;
+    assert_eq!(factor.text, "T cell");
+    let bare = copy_table(
+        client,
+        session,
+        &["copy_data"],
+        2,
+        1,
+        &[1],
+        false,
+        TableCopyLabels::None,
+    )
+    .await;
+    assert_eq!(bare.text, "a\tb\n\"q\"");
+    let blank = copy_table(
+        client,
+        session,
+        &["copy_data"],
+        8,
+        1,
+        &[0],
+        true,
+        TableCopyLabels::Named,
+    )
+    .await;
+    assert_eq!(
+        (blank.rows, blank.columns, blank.text.as_str()),
+        (0, 2, "\tscore")
+    );
+    assert!(
+        !rows(client, session, &["automatic"], 0, &[], &[])
+            .await
+            .named_rows
+    );
+    let named = copy_table(
+        client,
+        session,
+        &["automatic"],
+        0,
+        2,
+        &[0],
+        true,
+        TableCopyLabels::Named,
+    )
+    .await;
+    assert_eq!(named.text, "score\n1\n2");
+    let shown = copy_table(
+        client,
+        session,
+        &["automatic"],
+        1,
+        1,
+        &[],
+        false,
+        TableCopyLabels::Shown,
+    )
+    .await;
+    assert_eq!(shown.text, if r { "2" } else { "1" });
+    assert!(
+        rows(client, session, &["numeric_names"], 0, &[], &[])
+            .await
+            .named_rows
+    );
+    let numeric = copy_table(
+        client,
+        session,
+        &["numeric_names"],
+        1,
+        1,
+        &[],
+        false,
+        TableCopyLabels::Named,
+    )
+    .await;
+    assert_eq!(numeric.text, "102");
+    let missing = copy_table(
+        client,
+        session,
+        &["missing_cells"],
+        0,
+        2,
+        &[0, 1],
+        false,
+        TableCopyLabels::None,
+    )
+    .await;
+    assert_eq!(missing.text, "\t\n\t");
+    let limit = Call::TableCopy {
+        session: "nonexistent".into(),
+        path: vec!["big".into()],
+        sort: vec![],
+        filters: vec![],
+        search: String::new(),
+        offset: 0,
+        limit: 100_000,
+        columns: (0..10).collect(),
+        titles: false,
+        labels: TableCopyLabels::Shown,
+    };
+    assert!(
+        client
+            .call::<TableCopy>(limit)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("too many cells")
+    );
+
+    let started = std::time::Instant::now();
+    let big = copy_table(
+        client,
+        session,
+        &["big"],
+        0,
+        100_000,
+        &(0..10).collect::<Vec<_>>(),
+        false,
+        TableCopyLabels::None,
+    )
+    .await;
+    let elapsed = started.elapsed();
+    assert_eq!((big.rows, big.columns), (100_000, 10));
+    assert_eq!(big.text.lines().count(), 100_000);
+    assert_eq!(
+        big.text.lines().next().unwrap(),
+        "1\t2\t3\t4\t5\t6\t7\t8\t9\t10"
+    );
+    assert_eq!(
+        big.text.lines().last().unwrap(),
+        "999991\t999992\t999993\t999994\t999995\t999996\t999997\t999998\t999999\t1000000"
+    );
+    eprintln!("{language} 1,000,000-cell table_copy: {elapsed:.3?}");
+
+    client.subscribe(session, None).await.unwrap();
+    let pending: RunStarted = client
+        .call(Call::Execute {
+            session: session.into(),
+            code: if r {
+                "Sys.sleep(2)"
+            } else {
+                "import time; time.sleep(2)"
+            }
+            .into(),
+            cell: None,
+            by: None,
+            quiet: false,
+        })
+        .await
+        .unwrap();
+    let copy = client
+        .call::<TableCopy>(Call::TableCopy {
+            session: session.into(),
+            path: vec!["copy_data".into()],
+            sort: vec![],
+            filters: vec![],
+            search: String::new(),
+            offset: 0,
+            limit: 1,
+            columns: vec![0],
+            titles: false,
+            labels: TableCopyLabels::None,
+        })
+        .await
+        .unwrap_err();
+    assert!(copy.to_string().contains("busy"), "{copy}");
+    tokio::time::timeout(TIMEOUT, async {
+        while let Some(event) = client.next_event().await {
+            if event.msg_type == EVENT_RUN_FINISHED && event.run.as_deref() == Some(&pending.run) {
+                return;
+            }
+        }
+        panic!("connection closed before the run finished");
+    })
+    .await
+    .unwrap();
+    client.unsubscribe(session).await.unwrap();
+}
+
+#[tokio::test]
+async fn r_table_copy_and_named_rows() {
+    let kernel = if common::find_kernel("ark", None).await.is_ok() {
+        "ark"
+    } else if have_kernel("ir").await {
+        "ir"
+    } else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client.start_session(kernel, None).await.unwrap().id;
+    run(&mut client, &session, r#"
+copy_data <- data.frame(
+  score = c(6L, 5L, 4L, 3L, 2L), note = c("plain", strrep("界", 503), "a\tb\n\"q\"", NA, ""),
+  value = c(0.1 + 0.2, NA, Inf, 3.1e-131, 1e+05), flag = c(TRUE, FALSE, TRUE, FALSE, NA),
+  day = as.Date(c("2026-03-01", "2026-03-01", NA, NA, NA)),
+  group = factor(c("T cell", "T cell", "T cell", "B cell", "B cell")),
+  row.names = c("CD3E", "CD3D", "CD4", "MS4A1", "LYZ")
+)
+automatic <- data.frame(score = 1:2)
+numeric_names <- data.frame(score = 1:2, row.names = c(101L, 102L))
+missing_cells <- data.frame(missing = c(NA_real_, NaN), note = c(NA_character_, NA_character_))
+m <- matrix(c(1, 2), dimnames = list(c("CD3E", "MS4A1"), NULL))
+big <- as.data.frame(matrix(seq_len(1e6), nrow = 100000, byrow = TRUE))
+names(big) <- c("CD3E", "CD3D", "CD4", "CD8A", "CD8B", "MS4A1", "CD79A", "CD79B", "CD14", "LYZ")
+if (requireNamespace("S4Vectors", quietly = TRUE)) s4 <- S4Vectors::DataFrame(automatic, row.names = c("CD3E", "MS4A1"))
+if (requireNamespace("tibble", quietly = TRUE)) tib <- tibble::tibble(score = 1:2, gene = list(c("CD3E", "CD3D"), "MS4A1"))
+if (requireNamespace("data.table", quietly = TRUE)) dt <- data.table::as.data.table(automatic)
+"#, None, None).await;
+    check_table_copy(&mut client, &session, "R").await;
+    let matrix = copy_table(
+        &client,
+        &session,
+        &["m"],
+        0,
+        2,
+        &[0],
+        true,
+        TableCopyLabels::Named,
+    )
+    .await;
+    assert_eq!(matrix.text, "\t[,1]\nCD3E\t1\nMS4A1\t2");
+    assert!(
+        rows(&client, &session, &["m"], 0, &[], &[])
+            .await
+            .named_rows
+    );
+    let vars = client
+        .list_variables(&session, &[])
+        .await
+        .unwrap()
+        .variables;
+    for (name, package, expected, named_rows, columns) in [
+        (
+            "s4",
+            "S4Vectors",
+            "\tscore\nCD3E\t1\nMS4A1\t2",
+            true,
+            vec![0],
+        ),
+        ("tib", "tibble", "gene\nCD3E, CD3D\nMS4A1", false, vec![1]),
+        ("dt", "data.table", "score\n1\n2", false, vec![0]),
+    ] {
+        if vars.iter().any(|v| v.name == name) {
+            assert_eq!(
+                rows(&client, &session, &[name], 0, &[], &[])
+                    .await
+                    .named_rows,
+                named_rows
+            );
+            let copied = copy_table(
+                &client,
+                &session,
+                &[name],
+                0,
+                2,
+                &columns,
+                true,
+                TableCopyLabels::Named,
+            )
+            .await;
+            assert_eq!(copied.text, expected);
+        } else {
+            eprintln!("skipping {name}: {package} is not installed");
+        }
+    }
+    client.shutdown(&session).await.unwrap();
+}
+
+#[tokio::test]
+async fn python_table_copy_and_named_rows() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let Some(python) = common::python_with_ipykernel() else {
+        eprintln!("skipping: no test Python with ipykernel");
+        return;
+    };
+    if !std::process::Command::new(python)
+        .args(["-B", "-c", "import pandas"])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        eprintln!("skipping: pandas is not installed in the test Python");
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client.start_session("python3", None).await.unwrap().id;
+    run(&mut client, &session, r#"
+import importlib.util
+import pandas as pd
+import numpy as np
+copy_data = pd.DataFrame(dict(
+    score=[6, 5, 4, 3, 2], note=["plain", "界" * 503, "a\tb\n\"q\"", None, ""],
+    value=[0.1 + 0.2, None, np.inf, 3.1e-131, 1e+05],
+    flag=pd.array([True, False, True, False, None], dtype="boolean"),
+    day=pd.to_datetime(["2026-03-01", "2026-03-01", None, None, None]),
+    group=pd.Categorical(["T cell", "T cell", "T cell", "B cell", "B cell"]),
+), index=["CD3E", "CD3D", "CD4", "MS4A1", "LYZ"])
+automatic = pd.DataFrame({"score": [1, 2]})
+numeric_names = automatic.set_axis(pd.RangeIndex(101, 103))
+missing_cells = pd.DataFrame(dict(missing=[None, float("nan")], note=[pd.NA, pd.NaT]))
+big = pd.DataFrame(np.arange(1, 1_000_001).reshape(100_000, 10),
+    columns=["CD3E", "CD3D", "CD4", "CD8A", "CD8B", "MS4A1", "CD79A", "CD79B", "CD14", "LYZ"])
+arr = np.arange(6).reshape(2, 3)
+if importlib.util.find_spec("anndata") is not None:
+    from anndata import AnnData
+    adata = AnnData(X=np.ones((2, 2)),
+        obs=pd.DataFrame({"cluster": pd.Categorical(["CD4 T", "B"])}, index=["AAACATACAACCAC-1", "AAACATACATTGCG-1"]),
+        var=pd.DataFrame({"gene_id": ["ENSG00000198851", "ENSG00000156738"]}, index=["CD3E", "MS4A1"]))
+"#, None, None).await;
+    check_table_copy(&mut client, &session, "Python").await;
+    let array = copy_table(
+        &client,
+        &session,
+        &["arr"],
+        0,
+        2,
+        &[2, 0],
+        true,
+        TableCopyLabels::Named,
+    )
+    .await;
+    assert_eq!(array.text, "2\t0\n2\t0\n5\t3");
+    assert!(
+        !rows(&client, &session, &["arr"], 0, &[], &[])
+            .await
+            .named_rows
+    );
+    let vars = client
+        .list_variables(&session, &[])
+        .await
+        .unwrap()
+        .variables;
+    if vars.iter().any(|v| v.name == "adata") {
+        for (key, expected) in [
+            (
+                "obs",
+                "\tcluster\nAAACATACAACCAC-1\tCD4 T\nAAACATACATTGCG-1\tB",
+            ),
+            (
+                "var",
+                "\tgene_id\nCD3E\tENSG00000198851\nMS4A1\tENSG00000156738",
+            ),
+        ] {
+            assert!(
+                rows(&client, &session, &["adata", key], 0, &[], &[])
+                    .await
+                    .named_rows
+            );
+            let copied = copy_table(
+                &client,
+                &session,
+                &["adata", key],
+                0,
+                2,
+                &[0],
+                true,
+                TableCopyLabels::Named,
+            )
+            .await;
+            assert_eq!(copied.text, expected);
+        }
+    } else {
+        eprintln!("skipping AnnData: anndata is not installed");
+    }
     client.shutdown(&session).await.unwrap();
 }
 

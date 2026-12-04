@@ -481,6 +481,7 @@ mod tests {
             total: 3,
             rows: 3,
             offset: 0,
+            named_rows: false,
             labels: vec!["1".into(), "2".into()],
             values: vec![
                 vec![json!("TP53"), json!(120)],

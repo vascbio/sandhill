@@ -1,20 +1,15 @@
-//! Copying a block of the data explorer's cells
-//! (`docs/design/explorer-copy-plan.md`, step 1): the block a selection
-//! covers, and its text for the clipboard from the rows the explorer holds.
-//! Rows it hasn't read yet come in step 2, with the daemon's `table_copy`
-//! (and this text function moves into the daemon crate, so both copies give
-//! the same text).
+//! The explorer's copy selection and its fast path from the loaded page.
 
 use std::ops::{Range, RangeInclusive};
 
 use nsh_base::DataTableSelection;
+use nsh_core::prelude::{batch, set_clipboard, set_timeout};
+use sandhill_daemon::tables::{MAX_COPY_CELLS, copy_cell_text, copy_text};
+use sandhill_proto::{Call, TableCopy, TableCopyLabels};
 use serde_json::Value;
 
-use super::Buffered;
-
-/// What a block that needs rows the explorer hasn't read says, and copies
-/// nothing (step 1).
-pub(super) const NOT_LOADED: &str = "Copying rows the explorer hasn't read yet comes in step 2.";
+use super::{Buffered, Table};
+use crate::workbench::Workbench;
 
 /// The explorer cuts a text cell at this many characters for showing: a
 /// cell that long may be cut, so it isn't copied from the page.
@@ -31,7 +26,7 @@ pub(super) struct Block {
 }
 
 impl Block {
-    fn height(&self) -> u64 {
+    pub fn height(&self) -> u64 {
         u64::from(self.rows.end.saturating_sub(self.rows.start))
     }
 
@@ -173,26 +168,60 @@ pub(super) fn range(start: At, end: At) -> DataTableSelection {
     selection
 }
 
-/// What Copy with Names adds: the titles of the block's columns, and
-/// whether the table's labels are row names (genes, barcodes) rather than
-/// row numbers.
-pub(super) struct Names {
-    pub titles: Vec<String>,
-    pub named_rows: bool,
+#[derive(Clone, Copy)]
+pub(super) enum Style {
+    Values,
+    WithNames,
+    ColumnTitle,
 }
 
-/// Whether the labels the explorer read are row names. Until the daemon
-/// says so (step 2's `named_rows`), labels that are all whole numbers are
-/// taken for row numbers: R's rows without names and pandas' 0, 1, 2…
-pub(super) fn named_rows(labels: &[String]) -> bool {
-    labels.iter().any(|label| label.parse::<i64>().is_err())
+impl Style {
+    pub fn titles(self) -> bool {
+        !matches!(self, Self::Values)
+    }
+
+    pub fn labels(self, block: &Block) -> TableCopyLabels {
+        if block.labels {
+            TableCopyLabels::Shown
+        } else if matches!(self, Self::WithNames) {
+            TableCopyLabels::Named
+        } else {
+            TableCopyLabels::None
+        }
+    }
 }
 
-/// The text of `block` from the rows the explorer holds, with the titles
-/// and row names when `names` (Copy with Names); `None` when the page
-/// lacks a row or column of it or a text cell may have been cut for
-/// showing.
-pub(super) fn from_page(page: &Buffered, block: &Block, names: Option<&Names>) -> Option<String> {
+#[derive(Clone, PartialEq)]
+pub(super) enum Note {
+    Limit(u64),
+    Message(String),
+}
+
+pub(super) const CHANGED: &str = "The table changed while copying. Copy again.";
+pub(super) const ENDED: &str = "The session has ended, so rows not read yet can't be copied.";
+
+/// The clipboard text from the rows the explorer holds. A missing page
+/// cell or a potentially truncated string requires a read in the session.
+pub(super) fn from_page(
+    page: &Buffered,
+    block: &Block,
+    titles: Option<&[String]>,
+    labels: bool,
+) -> Option<anyhow::Result<String>> {
+    let mut table = Vec::with_capacity(block.height() as usize + usize::from(titles.is_some()));
+    if let Some(titles) = titles {
+        // The corner over the row names stays empty, as R's `write.csv`.
+        table.push(
+            labels
+                .then(String::new)
+                .into_iter()
+                .chain(titles.iter().cloned())
+                .collect(),
+        );
+    }
+    if block.height() == 0 {
+        return Some(copy_text(&table));
+    }
     let first = block.rows.start.checked_sub(page.offset)? as usize;
     let end = first + block.height() as usize;
     if end > page.values.len() {
@@ -203,69 +232,183 @@ pub(super) fn from_page(page: &Buffered, block: &Block, names: Option<&Names>) -
         .iter()
         .map(|col| page.columns.iter().position(|c| c == col))
         .collect::<Option<_>>()?;
-    let labels = block.labels || names.is_some_and(|n| n.named_rows);
-    let mut table = Vec::with_capacity(end - first + 1);
-    if let Some(names) = names {
-        // The corner over the row names stays empty, as R's `write.csv`.
-        let corner = labels.then(String::new);
-        table.push(corner.into_iter().chain(names.titles.clone()).collect());
-    }
     for row in first..end {
         let cells = page.values.get(row)?;
-        let mut line = Vec::with_capacity(at.len() + 1);
+        let mut line = Vec::with_capacity(at.len() + usize::from(labels));
         if labels {
-            line.push(page.labels.get(row).cloned().unwrap_or_default());
+            line.push(page.labels.get(row)?.clone());
         }
         for &i in &at {
-            line.push(value_text(cells.get(i)?)?);
+            let value = cells.get(i)?;
+            if let Value::String(text) = value
+                && text.chars().count() >= SHOWN_CHARACTERS
+            {
+                return None;
+            }
+            line.push(copy_cell_text(value.clone()));
         }
         table.push(line);
     }
     Some(copy_text(&table))
 }
 
-/// A cell as copied: as shown, but a missing value is an empty cell (the
-/// screen's `NA` would paste as a word); `None` for text that may have
-/// been cut for showing.
-fn value_text(value: &Value) -> Option<String> {
-    Some(match value {
-        Value::Null => String::new(),
-        Value::String(s) if s.chars().count() >= SHOWN_CHARACTERS => return None,
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    })
-}
+impl Table {
+    pub(super) fn copy(&self, wb: &Workbench, style: Style) -> Option<String> {
+        self.copy_block(wb, self.block(false)?, style)
+    }
 
-/// Rows of cells as the clipboard's text: a tab between cells and a line
-/// break between rows, as Excel, Numbers, Prism and Google Sheets paste
-/// them. A cell with a tab, a line break or a double quote is put in
-/// double quotes with its quotes doubled (the GPUI app's `encode_tsv`); a
-/// single cell is its bare text.
-pub(super) fn copy_text(rows: &[Vec<String>]) -> String {
-    if let [row] = rows
-        && let [cell] = &row[..]
-    {
-        return cell.clone();
+    pub(super) fn copy_column(&self, wb: &Workbench, column: u32) {
+        let block = Block {
+            rows: 0..self.row_count(false),
+            columns: vec![column],
+            labels: false,
+        };
+        self.copy_block(wb, block, Style::ColumnTitle);
     }
-    let mut text = String::new();
-    for (r, row) in rows.iter().enumerate() {
-        if r > 0 {
-            text.push('\n');
+
+    /// An immediate copy returns the text for the app's scripted checks.
+    /// A kernel copy publishes only if this request still owns the footer.
+    fn copy_block(&self, wb: &Workbench, block: Block, style: Style) -> Option<String> {
+        let s = &self.0;
+        batch(|| {
+            self.cancel_copy();
+            s.copied.set(None);
+            s.copy_note.set(None);
+        });
+        let copy = s.copies.get();
+        let labels = style.labels(&block);
+        let show_labels = match labels {
+            TableCopyLabels::None => false,
+            TableCopyLabels::Shown => true,
+            TableCopyLabels::Named => s.named_rows.get_untracked(),
+        };
+        let width = block.columns.len() as u32 + u32::from(show_labels);
+        let cells = block.cells() + block.height() * u64::from(show_labels && !block.labels);
+        if cells > MAX_COPY_CELLS {
+            s.copy_note.set(Some(Note::Limit(cells)));
+            return None;
         }
-        for (c, cell) in row.iter().enumerate() {
-            if c > 0 {
-                text.push('\t');
+        let text = s.page.with_untracked(|page| {
+            let page = page.as_ref()?;
+            let titles = style.titles().then(|| {
+                s.columns.with_untracked(|all| {
+                    block
+                        .columns
+                        .iter()
+                        .map(|&c| {
+                            all.get(c as usize)
+                                .map(|col| col.name.clone())
+                                .unwrap_or_default()
+                        })
+                        .collect::<Vec<_>>()
+                })
+            });
+            from_page(page, &block, titles.as_deref(), show_labels)
+        });
+        if let Some(text) = text {
+            return match text {
+                Ok(text) => {
+                    self.finish_copy(copy, cells, text.clone());
+                    Some(text)
+                }
+                Err(error) => {
+                    self.copy_message(error.to_string());
+                    None
+                }
+            };
+        }
+
+        if s.ended.get_untracked() {
+            self.copy_message(ENDED);
+            return None;
+        }
+        if s.page.with_untracked(Option::is_none) {
+            self.copy_message(CHANGED);
+            return None;
+        }
+        let Some(daemon) = wb.daemon() else {
+            self.copy_message("The connection to the session is unavailable.");
+            return None;
+        };
+        let language = match wb.bottom.console.language_of(&s.session).as_deref() {
+            Some("r" | "R") => "R",
+            _ => "Python",
+        };
+        let view = s.view.get_untracked();
+        let limit = block.height() as u32;
+        let reply = daemon.call::<TableCopy>(Call::TableCopy {
+            session: s.session.clone(),
+            path: s.path.clone(),
+            sort: view.sort,
+            filters: view.filters,
+            search: s.search.get_untracked(),
+            offset: block.rows.start.into(),
+            limit,
+            columns: block.columns,
+            titles: style.titles(),
+            labels,
+        });
+        s.copying.set(Some(cells));
+        let table = self.clone();
+        wb.task(async move {
+            let answer = reply.await;
+            if table.0.copies.get() != copy {
+                return;
             }
-            if cell.contains(['\t', '\n', '\r', '"']) {
-                text.push('"');
-                text.push_str(&cell.replace('"', "\"\""));
-                text.push('"');
-            } else {
-                text.push_str(cell);
-            }
+            batch(|| {
+                table.0.copying.set(None);
+                match answer {
+                    Ok(answer) if answer.rows == limit && answer.columns == width => {
+                        table.finish_copy(copy, cells, answer.text);
+                    }
+                    Ok(_) => table.copy_message(CHANGED),
+                    Err(error) => {
+                        let detail = error.to_string();
+                        let message = if detail.contains("the session is busy")
+                            || detail.contains("the session may be busy")
+                        {
+                            format!("{language} is running code, so rows not read yet can't be copied now. Copy again when it finishes.")
+                        } else if detail.contains("the session has ended") || detail.contains("no running session") {
+                            ENDED.into()
+                        } else if detail.contains("unknown variant") && detail.contains("table_copy") {
+                            "Update Sandhill on that computer to copy rows not loaded yet.".into()
+                        } else {
+                            format!("Could not copy the table: {detail}")
+                        };
+                        table.copy_message(message);
+                    }
+                }
+            });
+        });
+        None
+    }
+
+    pub(super) fn cancel_copy(&self) {
+        self.0.copies.set(self.0.copies.get() + 1);
+        self.0.copying.set(None);
+    }
+
+    pub(super) fn invalidate_copy(&self) {
+        if self.0.copying.get_untracked().is_some() {
+            self.cancel_copy();
+            self.copy_message(CHANGED);
         }
     }
-    text
+
+    pub(super) fn copy_message(&self, text: impl Into<String>) {
+        self.0.copy_note.set(Some(Note::Message(text.into())));
+    }
+
+    fn finish_copy(&self, copy: u64, cells: u64, text: String) {
+        drop(set_clipboard(text));
+        self.0.copied.set(Some(cells));
+        let table = self.clone();
+        set_timeout(std::time::Duration::from_secs(5), move || {
+            if table.0.copies.get() == copy {
+                table.0.copied.set(None);
+            }
+        });
+    }
 }
 
 #[cfg(test)]
@@ -322,23 +465,6 @@ mod tests {
                 vec![json!(0.3), json!("Inf"), json!(0.04), json!("tab\there")],
             ],
         )
-    }
-
-    #[test]
-    fn quoting_and_a_single_cell() {
-        assert_eq!(
-            copy_text(&[
-                vec!["plain".into(), "with\ttab".into(), "with\nline".into()],
-                vec!["with\rcarriage".into(), "say \"hi\"".into(), String::new()],
-            ]),
-            "plain\t\"with\ttab\"\t\"with\nline\"\n\"with\rcarriage\"\t\"say \"\"hi\"\"\"\t"
-        );
-        // One cell is copied as its bare text, quotes and all.
-        assert_eq!(
-            copy_text(&[vec!["say \"hi\"\tnow".into()]]),
-            "say \"hi\"\tnow"
-        );
-        assert_eq!(copy_text(&[]), "");
     }
 
     #[test]
@@ -402,7 +528,7 @@ mod tests {
             columns: vec![1, 2, 5],
         };
         assert_eq!(
-            from_page(&page, &block, None).unwrap(),
+            from_page(&page, &block, None, false).unwrap().unwrap(),
             "2.31\t3.1e-131\tT cell\n-1.07\t\t\"say \"\"B\"\"\"\nInf\t0.04\t\"tab\there\""
         );
         // The `#` column in the block brings the row names.
@@ -412,32 +538,29 @@ mod tests {
             columns: vec![0],
         };
         assert_eq!(
-            from_page(&page, &block, None).unwrap(),
+            from_page(&page, &block, None, true).unwrap().unwrap(),
             "MS4A1\t812\nLYZ\t0.3"
         );
         // With Names: the titles, and the row names in the first column
         // under an empty corner, whether or not the block had them.
-        let names = Names {
-            titles: vec!["baseMean".into()],
-            named_rows: true,
-        };
+        let titles = vec!["baseMean".into()];
         let without = Block {
             labels: false,
             ..block.clone()
         };
         for block in [&block, &without] {
             assert_eq!(
-                from_page(&page, block, Some(&names)).unwrap(),
+                from_page(&page, block, Some(&titles), true)
+                    .unwrap()
+                    .unwrap(),
                 "\tbaseMean\nMS4A1\t812\nLYZ\t0.3"
             );
         }
         // Row numbers aren't names: only the titles come.
-        let numbers = Names {
-            named_rows: false,
-            ..names
-        };
         assert_eq!(
-            from_page(&page, &without, Some(&numbers)).unwrap(),
+            from_page(&page, &without, Some(&titles), false)
+                .unwrap()
+                .unwrap(),
             "baseMean\n812\n0.3"
         );
     }
@@ -454,6 +577,7 @@ mod tests {
                     columns,
                 },
                 None,
+                false,
             )
             .is_some()
         };
@@ -473,16 +597,6 @@ mod tests {
             labels: false,
             columns: vec![0],
         };
-        assert_eq!(from_page(&long, &block, None), None);
-    }
-
-    #[test]
-    fn whole_numbers_are_row_numbers() {
-        let labels = |all: &[&str]| all.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(!named_rows(&labels(&["1", "2", "3"])));
-        assert!(!named_rows(&labels(&["0", "1"])));
-        assert!(named_rows(&labels(&["CD3E", "MS4A1"])));
-        assert!(named_rows(&labels(&["AAACATACAACCAC-1"])));
-        assert!(!named_rows(&[]));
+        assert!(from_page(&long, &block, None, false).is_none());
     }
 }

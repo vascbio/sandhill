@@ -308,6 +308,16 @@ by sentence); where an older plan differs, this wins.
   and resizes by any edge or corner, with resize cursors only at the
   border and no corner grip. The popup stays inside the window (Juanjose,
   2026-11-23).
+- The Plots pane shows each plot as it was drawn by default, without
+  drawing it again (Juanjose, 2026-12-04). The size menu's first choice,
+  As drawn, is the default for anyone who hasn't picked a size: the
+  picture its R or Python session drew, never larger than drawn and never
+  out of shape, made smaller only when it doesn't fit, as plots that
+  can't be drawn again always showed. Fit to pane and the fixed sizes
+  stay as choices and still have the newest plot drawn again 0.4 s after
+  the pane settles. A size already picked for a project stays picked. The
+  zoom card and Save/Export still draw the plot again at the size picked
+  there.
 
 ## Completion, documentation and Help
 - Code completion (Juanjose,
