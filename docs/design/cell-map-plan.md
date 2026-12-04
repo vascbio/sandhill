@@ -4,7 +4,10 @@ Juanjose, 2026-12-04. Status: **approved** by Juanjose on 2026-12-04
 (Q618 approve; Q619 A, a tab beside the documents, opened from Variables
 like a table; Q620 A, R or Python draws a saved figure and it lands in
 Plots, and the map itself is not saved as a picture). Step 0, the trial,
-is built first.
+is built first. Step 0 ran on 2026-12-04: zooming 2 million points gave
+about 40 frames a second, under the limit of 60, so `shader` is off
+again and the next step waits for Juanjose (numbers under "To confirm
+while building").
 Juanjose picked it on 2026-12-04 from the features nsh 0.8 makes possible
 (item 5, "Interactive cell maps drawn by the graphics card"). That page
 advised waiting, so this plan says plainly whether it is worth doing.
@@ -784,9 +787,11 @@ web page, positions kept on the Mac, figures left to the sessions.
 
 ## To confirm while building
 
-- Step 0's numbers, against the limits in section 5.9.
+- Step 0's numbers, against the limits in section 5.9. [Measured on
+  2026-12-04, below: one limit crossed, the frames a second.]
 - Whether the check machines on GitHub give the renderer test a graphics
-  card. If they don't, it skips there and runs on this Mac.
+  card. If they don't, it skips there and runs on this Mac. [2026-12-04:
+  not settled by reading, below.]
 - How long one gene takes for 100,000, 1 million and 2 million cells, in
   both sparse layouts, from R and from Python.
 - Seurat v5 objects with split layers or on-disk matrices, and AnnData
@@ -797,11 +802,83 @@ web page, positions kept on the Mac, figures left to the sessions.
 - Where the file of picked names goes in the project.
 - The number scale's exact colours.
 - That Sandhill's scroll patches and the map's zoom don't meet.
+  [2026-12-04: half checked, below.]
+
+### Step 0, measured on 2026-12-04
+
+On this Mac (Apple M1 Ultra; the trial window on the 60 Hz U28H75x
+screen), with `shader` on and the trial's test view (2 million made-up
+points in a window of its own, opened only by the check aid), against
+the same code without it. Nothing else was compiling during the timed
+builds, except twice, briefly, during the test run with `shader` on.
+
+| | Without `shader` | With `shader` | Estimate | Limit | Result |
+| --- | ---: | ---: | --- | --- | --- |
+| Program, `app/target/release/sandhill` | 112.3 MB | 117.4 MB (+5.1 MB) | 3 to 6 MB more | 10 MB more | Passes |
+| Release build from nothing | 227 s and 224 s | 239 s (+12 to 15 s) | 1 to 2 min more | 3 min more | Passes |
+| `cargo clippy --all-targets`, after that build | 162 s | 170 s | | | |
+| `cargo test`, after that | 625 s, 786 passed | 649 s, 789 passed | | | |
+| Memory, the project open | 93 MB | 92 MB | | | |
+| Memory, with the map of 2 million points | | 178 MB (+86 MB) | | | |
+| Frames a second, zooming 2 million points | | about 40 | | 60 at least | **Fails** |
+| Pictures of the main window | | the same | | nothing moves | Passes |
+
+- **Frames a second.** Three runs on the release build: 39.2, 39.8 and
+  39.9, on a screen that shows 60. The gaps between frames go 17 ms,
+  33 ms, 17 ms, 33 ms: two frames shown for every three refreshes.
+- **The graphics card is not the limit.** The same 2 million points drawn
+  off screen at the window's size, each frame waited for, take 3.1 ms
+  (5.5 ms for the slowest 5%): room for over 300 frames a second.
+  Encoding a frame takes about 0.5 ms.
+- **Nor is Sandhill's code.** 20,000 points also give 40 a second, and so
+  does the renderer zooming by itself with nothing in the window
+  changing.
+- **Likely cause, not proven.** nsh hands each frame to the screen in one
+  of three buffers per view (`SLOTS = 3` in nsh-engine 0.8.1's
+  `shader_surfaces.rs`) and skips a frame when none is free; the Mac's
+  window server keeps two of them in use. A copy of nsh-engine with a
+  fourth buffer would show whether that is it. It was not tried: it
+  would be a third patched copy of an nsh crate.
+- **Other numbers.** The 2 million points were made up in 0.12 s and put
+  on the graphics card in 8 ms; the first frame came 79 ms after the
+  window opened. The map's memory counts only positions and groups, not
+  the names and colours the plan's 40 to 120 MB include.
+- **Pictures.** The main window with a project and `analysis.py` open, in
+  light, scrolled down, in dark, and after ten real wheel notches over
+  the editor: pixel for pixel the same before and after.
+
+What turned out different from the plan:
+- `app/Cargo.lock` gains 46 packages, not about 20. Most are for other
+  systems (Vulkan, OpenGL, Windows, Android, the web) and are never
+  compiled on a Mac: a Mac build compiles 15 of them, and naga, until now
+  built only for the tests, is built into the app.
+- A build from nothing takes about 15 s longer, not 1 to 2 minutes.
+- The frame rate: the plan expected the graphics card to set the limit;
+  the hand-off of frames to the screen does.
+
+GitHub's check machines: not settled by reading. They are virtual Macs.
+GitHub's page on its larger runners says Metal Performance Shaders don't
+work there, because of Apple's virtualization; wgpu runs its own graphics
+tests on GitHub's hosted Mac machines. The trial's drawing test skips
+with a message when no graphics card answers, so it can't fail there for
+that reason; the first check run with `shader` on would show which.
+
+Scroll patches: the main window scrolls the same (pictures above). The
+map's own zoom against Sandhill's wheel patches was not checked: the
+trial view is in a window of its own, and the trial's way of posting
+scroll events to it didn't reach the map (0 of 400), so the zooming above
+was driven through the map's own view instead. It belongs to step 1, when
+the map is a tab.
+
+`shader` is off again, as section 5.9 says. The trial's code is kept on a
+local branch, `cell-map-trial-step0` (not pushed), so a later try doesn't
+start over.
 
 ## Not checked for this plan
 
 - **No builds and no runs.** App size, build time, check time, frame
-  rates and memory are estimates.
+  rates and memory are estimates. [2026-12-04: step 0 measured them; see
+  "To confirm while building".]
 - wgpu 29.0.4 was read, not compiled.
 - Whether Seurat's `CellSelector` or `HoverLocator` open in Sandhill's
   Viewer.
