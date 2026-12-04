@@ -1233,6 +1233,30 @@
     "path": "icons/chart-line.svg"
    }
   },
+  "cellmap": {
+   "file": "system/cellmap.svg",
+   "kind": "system",
+   "group": "plots",
+   "label": "Cell map",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/chart-scatter.svg",
+    "note": "A scatter chart: the cell map's button in Variables (Juanjose, 2026-12-04; docs/design/cell-map-plan.md)."
+   }
+  },
+  "fit": {
+   "file": "system/fit.svg",
+   "kind": "system",
+   "group": "plots",
+   "label": "Fit",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/scan.svg",
+    "note": "Four corners: the cell map's Fit, every cell in view again."
+   }
+  },
   "zoom": {
    "file": "system/zoom.svg",
    "kind": "system",

@@ -1,6 +1,6 @@
 # Sandhill icons
 
-Sandhill's 189 shared interface, file, folder, language and integration icons
+Sandhill's 191 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
@@ -29,6 +29,9 @@ crossed-out eye went. The title bar's Console button joins the layout
 buttons' family, drawn for Sandhill: the window in three columns with the
 Console's place under the middle, filled while it shows (`layout.bottom`,
 `layout.bottom.on`).
+The cell map (2026-12-04, `../../cell-map-plan.md`) takes Lucide's scatter
+chart for its button in Variables (`cellmap`) and its four corners for Fit
+(`fit`).
 Sandhill's crane and macOS app icon remain separate in
 [`../brand/`](../brand/README.md). Code is in SF Mono and the interface in
 the system font (2026-11-18).
@@ -37,7 +40,7 @@ Open [`preview.html`](preview.html) for every current icon in light and dark the
 
 | Output folder | Purpose | Count |
 |---|---|---|
-| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 125 |
+| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 127 |
 | `bio/` | File types, including bioinformatics formats | 43 |
 | `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders: one quiet folder, the emblem in its family's colour | 14 |
 | `agents/` | Claude Code, Codex and saved conversation history | 3 |

@@ -743,6 +743,18 @@
       "group": "plots",
       "label": "Plots"
     },
+    "cellmap": {
+      "file": "system/cellmap.svg",
+      "kind": "system",
+      "group": "plots",
+      "label": "Cell map"
+    },
+    "fit": {
+      "file": "system/fit.svg",
+      "kind": "system",
+      "group": "plots",
+      "label": "Fit"
+    },
     "zoom": {
       "file": "system/zoom.svg",
       "kind": "system",
