@@ -1079,6 +1079,11 @@ pub fn menu_row_h() -> f32 {
 /// main button, focus and links).
 pub const MENU_TINT: f32 = 8.0;
 
+/// The faint wash under a completion blank still waiting to be filled: the
+/// text colour at this percent, under the muted name (2026-12-04,
+/// `docs/design/completion-blanks-plan.md`).
+pub const BLANK_WASH: f32 = 8.0;
+
 /// A menu row: `lead` (a 14-point muted icon, or its room), the label,
 /// and the keys that do it, faint, at the right; tinted under the pointer
 /// and while `picked`.

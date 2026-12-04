@@ -266,7 +266,11 @@ pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static)
         .default_value(Some(SharedString::from(text.to_string())))
         .language(Some(SharedString::from(language.to_string())))
         .highlighting(false)
-        .decorations(move || italic_as_chosen(decorations.get()))
+        .decorations(move || {
+            let mut all = italic_as_chosen(decorations.get());
+            all.extend(language::blanks::marks(api));
+            all
+        })
         .font_family(|| Some(look::mono_family()))
         .font_size(move || px(look::code()))
         .line_height(move || px(look::code_line()))

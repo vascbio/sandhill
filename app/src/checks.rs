@@ -63,8 +63,9 @@
 //!   `fullscreen`: the project window in or out of full screen;
 //! - `copy`: the Edit menu's Copy, sent to the view with the keyboard
 //!   (a posted Cmd+C reaches no menu while the screen is locked);
-//! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter
-//!   or `space` with `mod`, `shift`, `alt` or `ctrl`), posted as the system posts
+//! - `press KEYS`: a key pressed in the project window (`mod+z`: a letter,
+//!   `space`, `tab`, `enter`, `escape`, `up` or `down`, alone or with `mod`, `shift`,
+//!   `alt` or `ctrl`), posted as the system posts
 //!   one, so the keymap and the menus see it (the keyboard stays with the
 //!   app that has it);
 //! - `mouse-drag X1 Y1 X2 Y2`: the mouse pressed at (X1, Y1), moved to
@@ -891,9 +892,14 @@ fn press(keys: &str) -> Result<(), String> {
     let (code, letter) = match letter.as_bytes() {
         [c @ b'a'..=b'z'] => (CODES[usize::from(c - b'a')], letter),
         b"space" => (49, " "),
+        b"tab" => (48, "\t"),
+        b"enter" => (36, "\r"),
+        b"escape" => (53, "\u{1b}"),
+        b"up" => (126, "\u{f700}"),
+        b"down" => (125, "\u{f701}"),
         _ => {
             return Err(format!(
-                "press: {letter} is not a letter from a to z or space"
+                "press: {letter} is not a letter from a to z, space, tab, enter, escape, up or down"
             ));
         }
     };
