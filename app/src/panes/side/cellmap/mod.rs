@@ -543,8 +543,16 @@ impl Map {
                 old.embedding == wanted.embedding && old.components == wanted.components
             }) && s.points.with_untracked(|p| p.as_ref().map(|p| p.len()))
                 == Some(points.len());
+            // A view kept while every cell moved out of it would show an
+            // empty map: it fits them again instead.
+            let canvas = s.canvas.get_untracked();
+            let lost = canvas.0 >= 1.0
+                && canvas.1 >= 1.0
+                && s.view
+                    .get_untracked()
+                    .is_some_and(|v| !v.shows(points.bounds, canvas));
             batch(|| {
-                if !same_place && s.points.with_untracked(Option::is_some) {
+                if (!same_place && s.points.with_untracked(Option::is_some)) || lost {
                     s.view.set(None);
                     s.motion.set(None);
                 }

@@ -519,6 +519,15 @@ impl MapView {
         )
     }
 
+    /// Whether any of `bounds` is in a view of `size` points: false once
+    /// the cells have moved away from where the view looks.
+    pub fn shows(self, bounds: [f32; 4], size: (f64, f64)) -> bool {
+        let [x0, y0, x1, y1] = bounds.map(f64::from);
+        let (left, top) = self.to_map((0.0, 0.0), size);
+        let (right, bottom) = self.to_map(size, size);
+        x0 <= right && x1 >= left && y0 <= top && y1 >= bottom
+    }
+
     /// Zoomed by `factor` about `at` (points from the view's top left): the
     /// cell under it stays put. `fit` is the scale that shows every cell.
     pub fn zoom_about(self, factor: f64, at: (f64, f64), size: (f64, f64), fit: f64) -> Self {
@@ -824,6 +833,27 @@ mod tests {
             (half.scale - fit.scale * 4.0).abs() < 1e-6,
             "the zoom moves on a log scale"
         );
+    }
+
+    #[test]
+    fn a_view_knows_when_the_cells_have_moved_away_from_it() {
+        let size = (300.0, 200.0);
+        let bounds = [-10.0, -10.0, 10.0, 10.0];
+        let fit = MapView::fit(bounds, size);
+        let zoomed = fit.zoom_about(3.0, (150.0, 100.0), size, fit.scale);
+        assert!(zoomed.shows(bounds, size));
+        assert!(!zoomed.shows([40.0, 40.0, 60.0, 60.0], size));
+        assert!(
+            zoomed.shows([0.0, 0.0, 60.0, 60.0], size),
+            "cells partly in view still show"
+        );
+        let none = [
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        assert!(!zoomed.shows(none, size), "no placed cells show none");
     }
 
     #[test]
