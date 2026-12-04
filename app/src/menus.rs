@@ -3,6 +3,7 @@
 //! its own.
 //! Labels and keys follow `app/src/shell/main_menu.rs` and `app/src/main.rs`.
 
+use nsh_base::EditorCommand;
 use nsh_core::desktop::MenuRole;
 use nsh_core::element::desktop::{self, MenuItem};
 use nsh_core::prelude::*;
@@ -26,10 +27,12 @@ pub fn bind_main_keys(shell: &crate::shell::Shell) {
         let _ = current.get();
         let _ = front_shell.tick.get();
         let front = untracked(|| front_shell.front());
-        // Edit ▸ Copy and Select All follow the data explorer's grid as it
-        // takes the keyboard and gives it up (`edit_items`).
+        // Edit ▸ Cut, Copy and Select All follow the data explorer's grid
+        // and the code editors as they take the keyboard and give it up,
+        // and as code is selected (`edit_items`).
         if let Some(wb) = &front {
             let _ = wb.side.data.edit_menu();
+            let _ = wb.code_editors.edit_menu();
         }
         untracked(|| {
             if let Some(wb) = front {
@@ -49,7 +52,7 @@ fn set_menus(wb: &Workbench) {
     let close = wb.clone();
     let (guided, full) = (wb.clone(), wb.clone());
     let l = wb.layout;
-    let (copy, select_all) = edit_items(wb);
+    let [cut, copy, select_all] = edit_items(wb);
     desktop::set_application_menu(vec![
         MenuItem::submenu(
             "Sandhill",
@@ -141,7 +144,7 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::role(MenuRole::Undo),
                 MenuItem::role(MenuRole::Redo),
                 MenuItem::separator(),
-                MenuItem::role(MenuRole::Cut),
+                cut,
                 copy,
                 MenuItem::role(MenuRole::Paste),
                 select_all,
@@ -195,26 +198,75 @@ fn set_menus(wb: &Workbench) {
     ]);
 }
 
-/// Edit ▸ Copy and Select All. While a data explorer grid has the keyboard
-/// in the window in front, they are Sandhill's own, acting as ⌘C and ⌘A do
-/// there and greyed out when there is no block to copy or no row to
-/// select: macOS's items send their actions to the view that has the
-/// keyboard, which knows only selected text, so the grid never heard them.
+/// Edit ▸ Cut, Copy and Select All. macOS's items send their actions to
+/// the view that has the keyboard, which knows only selected text, so two
+/// of Sandhill's own panes never heard them.
+///
+/// - While a data explorer grid has the keyboard in the window in front,
+///   Copy and Select All are the explorer's, acting as ⌘C and ⌘A do there
+///   and greyed out when there is no block to copy or no row to select.
+/// - While a code editor has it (a script, a cell, the Quarto page, the
+///   Console's prompt or runs), Select All is the editor's, and so are Cut
+///   and Copy while code is selected in it, as ⌘A, ⌘X and ⌘C
+///   (`editor/edit_menu.rs`).
+///
 /// Otherwise they are macOS's, for the text that has the keyboard (the
-/// editor, the Console, the chat, fields), which also greys them out.
-fn edit_items(wb: &Workbench) -> (MenuItem, MenuItem) {
-    let Some(edit) = wb.side.data.edit_menu() else {
-        return (
-            MenuItem::role(MenuRole::Copy),
-            MenuItem::role(MenuRole::SelectAll),
-        );
-    };
+/// chat, fields, text selected around an editor), which also greys them
+/// out.
+fn edit_items(wb: &Workbench) -> [MenuItem; 3] {
+    if let Some(edit) = wb.side.data.edit_menu() {
+        return explorer_items(wb, edit);
+    }
+    if let Some(edit) = wb.code_editors.edit_menu() {
+        let editors = wb.code_editors;
+        // The editor may have given the keyboard up since the menu was
+        // made (the menu follows a moment later): the item then sends
+        // macOS's action, for the text that has the keyboard now.
+        let item = move |label: &str, key: &str, role: MenuRole, command: EditorCommand| {
+            MenuItem::new(label).shortcut(key).on_select(move || {
+                if !editors.run(command) {
+                    desktop::perform_menu_role(role);
+                }
+            })
+        };
+        // With nothing selected, Cut and Copy stay macOS's: greyed out,
+        // unless text selected around the editor can be copied.
+        return [
+            if edit.cut {
+                item("Cut", "mod+x", MenuRole::Cut, EditorCommand::Cut)
+            } else {
+                MenuItem::role(MenuRole::Cut)
+            },
+            if edit.copy {
+                item("Copy", "mod+c", MenuRole::Copy, EditorCommand::Copy)
+            } else {
+                MenuItem::role(MenuRole::Copy)
+            },
+            item(
+                "Select All",
+                "mod+a",
+                MenuRole::SelectAll,
+                EditorCommand::SelectAll,
+            ),
+        ];
+    }
+    [
+        MenuItem::role(MenuRole::Cut),
+        MenuItem::role(MenuRole::Copy),
+        MenuItem::role(MenuRole::SelectAll),
+    ]
+}
+
+/// The explorer's Copy and Select All, with macOS's Cut
+/// ([`edit_items`]).
+fn explorer_items(wb: &Workbench, edit: crate::panes::side::data::EditMenu) -> [MenuItem; 3] {
     // The grid may have given the keyboard up since the menu was made (the
     // menu follows a moment later): the key or the item then goes to
     // macOS's action, for the text that has the keyboard now.
     let copies = wb.clone();
     let selects = wb.side.data.clone();
-    (
+    [
+        MenuItem::role(MenuRole::Cut),
         MenuItem::new("Copy")
             .shortcut("mod+c")
             .disabled(!edit.copy)
@@ -231,7 +283,7 @@ fn edit_items(wb: &Workbench) -> (MenuItem, MenuItem) {
                     desktop::perform_menu_role(MenuRole::SelectAll);
                 }
             }),
-    )
+    ]
 }
 
 /// Sandhill → Settings… (⌘,): Welcome's General page; there is no

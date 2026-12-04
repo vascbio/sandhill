@@ -415,6 +415,7 @@ pub fn page_view(wb: &Workbench) -> AnyElement {
             });
         })
         .on_blur(move || blur.blurred(0));
+    let code = crate::editor::edit_menu::follow(wb, code, api, false);
     let code = wb.find.attach(code, api, 0);
     bind_keys(wb);
     view()

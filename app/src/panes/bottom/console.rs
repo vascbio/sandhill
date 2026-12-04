@@ -1947,6 +1947,7 @@ fn prompt(wb: &Workbench) -> View {
                         let wb = event.clone();
                         move || completion_source(&wb)
                     });
+                let input = crate::editor::edit_menu::follow(&event, input, api, false);
                 view()
                     .flex_row()
                     .items_start()
@@ -2194,7 +2195,8 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                 .flex_row()
                 .items_start()
                 .child(dynamic(move || marks_column(marks.get(), lines, false)))
-                .child(
+                .child(crate::editor::edit_menu::follow(
+                    wb,
                     editor()
                         .component_ref(&editor_ref)
                         .default_value(Some(SharedString::from(run.code.clone())))
@@ -2242,7 +2244,9 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                             });
                             drop(set_clipboard(selected.unwrap_or_else(|| copy.clone())));
                         }),
-                )
+                    editor_ref,
+                    true,
+                ))
                 .child(dynamic(move || {
                     from.clone().map(|from| {
                         text(from)

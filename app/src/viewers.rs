@@ -146,6 +146,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
         focused.set(false);
         blur.blurred(0);
     });
+    let code = crate::editor::edit_menu::follow(wb, code, api, nb.truncated);
     let code = wb.find.attach(code, api, 0);
     // ⌘↵ and ⇧↵ run the statement at the caret in R and Python scripts.
     // A text file only coloured as R or Python doesn't run.

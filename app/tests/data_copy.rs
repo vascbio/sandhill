@@ -6,7 +6,8 @@
 //! and the size limit keep the clipboard; a pin clears the block; ⌘C goes to
 //! the table only while it has the keyboard. The menu bar's Edit ▸ Copy and
 //! Select All do what ⌘C and ⌘A do while the table has the keyboard, greyed
-//! out when they can't, and are macOS's own again once it gives it up.
+//! out when they can't; once it gives it up they are the Console input's
+//! (`tests/edit_menu.rs`) while it edits, and macOS's own otherwise.
 //!
 //! The tables are human: a DESeq2-like result (made-up numbers, human gene
 //! symbols as its row names) and a PBMC-like `obs` of 3,000 cells.
@@ -183,8 +184,9 @@ fn edit_item(bar: &MenuBar, label: &str) -> MenuAction {
         .unwrap_or_else(|| panic!("the Edit menu has no {label}"))
 }
 
-/// Edit ▸ `label` is the explorer's (`true`, with whether it can be
-/// chosen) or macOS's (`false`).
+/// Edit ▸ `label` is Sandhill's own (`true`, with whether it can be
+/// chosen: the explorer's, or the code editor's that has the keyboard)
+/// or macOS's (`false`).
 fn explorers(bar: &MenuBar, label: &str, enabled: bool) -> bool {
     let item = edit_item(bar, label);
     item.id != 0 && item.role.is_none() && item.enabled == enabled
@@ -465,15 +467,22 @@ fn select_and_copy_a_block_of_cells() {
     app.press_key("mod+c").unwrap();
     assert_eq!(app.screen().clipboard(), Some("typed_in_the_console"));
     assert!(app.screen().matches("text:1 row × 1 column").unwrap());
-    // So are Edit ▸ Copy and Select All: macOS's, for the input's text,
-    // though the table kept its block and the keyboard as it knows it.
-    app.wait_until("macOS's Edit items in the Console", wait, {
+    // So are Edit ▸ Copy and Select All: the Console input's own (its
+    // code editor's, `src/editor/edit_menu.rs`), for its text, though the
+    // table kept its block and the keyboard as it knows it.
+    app.wait_until("the Console's Edit items", wait, {
         let bar = bar.clone();
-        move |_| {
-            macos(&bar, "Copy", MenuRole::Copy) && macos(&bar, "Select All", MenuRole::SelectAll)
-        }
+        move |_| explorers(&bar, "Copy", true) && explorers(&bar, "Select All", true)
     })
     .unwrap();
+    app.set_clipboard(Some("before".into()));
+    choose_edit_item(&mut app, &bar, "Copy");
+    app.wait_until("Edit ▸ Copy in the Console", wait, |s| {
+        s.clipboard() != Some("before")
+    })
+    .unwrap();
+    assert_eq!(app.screen().clipboard(), Some("typed_in_the_console"));
+    assert!(app.screen().matches("text:1 row × 1 column").unwrap());
     click(&mut app, "SELL");
     app.press_key("escape").unwrap();
     app.wait_for_gone("id:data-block", wait).unwrap();

@@ -510,6 +510,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
             blur_wb.focused_cell.set(None);
         }
     });
+    let code = crate::editor::edit_menu::follow(wb, code, api, false);
     let runs = wb.cell_runs;
     let saved = cell.clone();
     let run_for_frame = id.clone();

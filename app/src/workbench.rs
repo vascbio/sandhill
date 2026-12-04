@@ -167,6 +167,9 @@ pub struct Workbench {
     pub bottom: crate::panes::bottom::Bottom,
     pub agents: crate::agents::Agents,
     pub side: crate::panes::side::Side,
+    /// The code editor that has the keyboard, for the Edit menu's Cut,
+    /// Copy and Select All (`editor/edit_menu.rs`).
+    pub code_editors: crate::editor::edit_menu::CodeEditors,
     /// The Files pane's actions, the Viewer, Git and Packages
     /// (`panes/files.rs`, `viewer.rs`, `git.rs`, `packages.rs`).
     pub files: crate::panes::files::Files,
@@ -371,6 +374,7 @@ impl Workbench {
             bottom: crate::panes::bottom::Bottom::new(layout.console_tab),
             agents: crate::agents::Agents::default(),
             side: crate::panes::side::Side::default(),
+            code_editors: Default::default(),
             files: crate::panes::files::Files::new(),
             viewer: crate::panes::viewer::Viewer::new(),
             git: crate::panes::git::Git::new(),

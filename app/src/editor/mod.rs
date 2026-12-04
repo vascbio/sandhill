@@ -8,6 +8,7 @@ pub mod checks;
 pub mod colour;
 pub mod diff;
 pub mod doc_text;
+pub mod edit_menu;
 pub mod find;
 pub mod history;
 pub mod jump;
