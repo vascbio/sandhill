@@ -87,6 +87,10 @@ pub struct Launched {
     pub connection_file: PathBuf,
 }
 
+pub(crate) fn connection_path(kernels_dir: &Path, session_id: &str) -> PathBuf {
+    kernels_dir.join(format!("{session_id}.json"))
+}
+
 /// Starts a kernel in its own process group, so it keeps running if the
 /// daemon exits or restarts. Its stdout/stderr go to `<session>.log`.
 /// `env` (a project's env files) adds to the kernel's environment, but
@@ -162,7 +166,7 @@ pub(crate) async fn launch_scoped(
         kernel_name: Some(spec.kernel_name.clone()),
     };
 
-    let connection_file = kernels_dir.join(format!("{session_id}.json"));
+    let connection_file = connection_path(kernels_dir, session_id);
     write_private(
         &connection_file,
         serde_json::to_string(&connection_info)?.as_bytes(),

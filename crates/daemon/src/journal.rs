@@ -308,9 +308,17 @@ impl Journal {
         Ok(())
     }
 
-    pub fn set_language_version(&self, id: &str, version: &str) -> Result<()> {
+    pub(crate) fn set_session_pid(&self, id: &str, pid: u32) -> Result<()> {
         self.conn.lock().unwrap().execute(
-            "UPDATE sessions SET language_version = ?2 WHERE id = ?1",
+            "UPDATE sessions SET pid = ?2 WHERE id = ?1",
+            params![id, pid],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn mark_session_ready(&self, id: &str, version: Option<&str>) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE sessions SET status = 'running', language_version = ?2 WHERE id = ?1",
             params![id, version],
         )?;
         Ok(())

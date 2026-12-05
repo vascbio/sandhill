@@ -171,16 +171,14 @@ impl SessionHandle {
             .unwrap_or_else(|| "signal".to_string());
         let id = uuid::Uuid::new_v4().simple().to_string();
         let client_session = uuid::Uuid::new_v4().to_string();
-        let launched = kernel::launch(spec, start_in, &start.env, kernels_dir, &id).await?;
-
-        let record = SessionRecord {
+        let mut record = SessionRecord {
             id: id.clone(),
             kernel: kernel.to_string(),
             language,
             cwd: cwd.to_string_lossy().into_owned(),
-            connection_file: launched.connection_file.clone(),
+            connection_file: kernel::connection_path(kernels_dir, &id),
             client_session: client_session.clone(),
-            pid: Some(launched.pid),
+            pid: None,
             interrupt_mode,
             status: SessionStatus::Starting,
             created_ms: now_ms(),
@@ -188,11 +186,23 @@ impl SessionHandle {
             project: start.project,
             language_version: None,
         };
+        // Reserve the journal row before spawning so even a failed write
+        // leaves no kernel outside the resource inventory.
         journal.insert_session(&record)?;
+        let launched = match kernel::launch(spec, start_in, &start.env, kernels_dir, &id).await {
+            Ok(launched) => launched,
+            Err(err) => {
+                end_session(&journal, &id, "kernel failed to launch");
+                let _ = std::fs::remove_file(&record.connection_file);
+                return Err(err);
+            }
+        };
 
+        record.pid = Some(launched.pid);
         let mut child = launched.child;
         let (tx, mut rx) = mpsc::channel(1024);
         let started = async {
+            journal.set_session_pid(&id, launched.pid)?;
             // The kernel binds its ports a moment after it starts, and
             // connecting earlier fails, so retry until it is listening.
             // A kernel that exits stops the wait at once: connecting to
@@ -220,13 +230,28 @@ impl SessionHandle {
                 prelude = Some(msg.header.msg_id.clone());
                 conn.shell.send(msg).await?;
             }
+            let version = version.filter(|v| !v.is_empty());
+            journal.mark_session_ready(&id, version.as_deref())?;
             anyhow::Ok((conn, version, prelude))
         };
         let (conn, version, prelude) = match tokio::time::timeout(STARTUP_TIMEOUT, started).await {
             Ok(Ok(started)) => started,
             failure => {
-                kernel::kill_process_group(launched.pid);
-                journal.set_session_status(&id, SessionStatus::Ended)?;
+                if let Some(pid) = child.id() {
+                    // Only an unreaped child still pins the group; under
+                    // bubblewrap the kernel also has its own group.
+                    if let Some(kernel) = kernel::kernel_pid(pid, record.pid) {
+                        kernel::kill_process_group(kernel);
+                    }
+                    kernel::kill_process_group(pid);
+                }
+                if matches!(
+                    tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await,
+                    Ok(Ok(_))
+                ) {
+                    end_session(&journal, &id, "kernel could not get ready");
+                    let _ = std::fs::remove_file(&record.connection_file);
+                }
                 let log = kernels_dir.join(format!("{id}.log"));
                 let reason = match failure {
                     Ok(Err(err)) => err.to_string(),
@@ -242,13 +267,8 @@ impl SessionHandle {
                 }
             }
         };
-        journal.set_session_status(&id, SessionStatus::Running)?;
-        let mut record = record;
         record.status = SessionStatus::Running;
-        if let Some(version) = version.filter(|v| !v.is_empty()) {
-            journal.set_language_version(&id, &version)?;
-            record.language_version = Some(version);
-        }
+        record.language_version = version;
         let begin = Begin {
             child: Some(child),
             prelude,

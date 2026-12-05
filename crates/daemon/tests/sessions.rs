@@ -519,6 +519,37 @@ async fn images_are_stored_as_blobs() {
 }
 
 #[tokio::test]
+async fn a_rejected_session_row_leaves_no_running_kernel() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let state = daemon.daemon.state();
+    let db = rusqlite::Connection::open(state.db_path()).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER deny_session BEFORE INSERT ON sessions
+         BEGIN SELECT RAISE(ABORT, 'test journal write failed'); END;",
+    )
+    .unwrap();
+
+    let client = daemon.client().await;
+    let result = client.start_session("python3", dir.path().to_str()).await;
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("test journal write failed")
+    );
+    assert!(client.list_sessions().await.unwrap().is_empty());
+    assert_eq!(
+        std::fs::read_dir(state.kernels_dir()).unwrap().count(),
+        0,
+        "kernel launch created files before the journal accepted the session"
+    );
+}
+
+#[tokio::test]
 async fn shutdown_journals_the_python_interrupt() {
     assert_shutdown_output(
         "python3",
