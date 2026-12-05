@@ -1,7 +1,9 @@
 //! File access for clients. The app edits notebooks through the daemon so the
 //! same code works whether the files are on the Mac or on a server.
 
-use std::io::{Read, Write};
+use std::fs::{File, Permissions};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -133,30 +135,35 @@ fn write_atomic_with(
     let dir = path
         .parent()
         .with_context(|| format!("{} has no parent directory", path.display()))?;
-    let name = path
-        .file_name()
-        .with_context(|| format!("{} is not a file path", path.display()))?;
-    let tmp = dir.join(format!(
-        ".{}.sandhill-{}.tmp",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let result = (|| -> Result<()> {
-        let mut file = std::fs::File::create(&tmp)
-            .with_context(|| format!("cannot write in {}", dir.display()))?;
-        write(&mut file)?;
-        file.sync_all()?;
-        // Keep the permissions of the file being replaced.
-        if let Ok(meta) = std::fs::metadata(path) {
-            std::fs::set_permissions(&tmp, meta.permissions())?;
-        }
-        std::fs::rename(&tmp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+    if path.file_name().is_none() {
+        bail!("{} is not a file path", path.display());
     }
-    result
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let mut temp =
+        temporary_file(dir).with_context(|| format!("cannot write in {}", dir.display()))?;
+    let file: &mut File = temp.as_file_mut();
+    write(file)?;
+    // Keep the permissions of the file being replaced.
+    if let Ok(meta) = std::fs::metadata(path) {
+        file.set_permissions(meta.permissions())?;
+    }
+    file.sync_all()?;
+    temp.persist(path)?;
+    Ok(())
+}
+
+/// A short, exclusive name alongside the destination so it can be renamed
+/// into place. New files get the same permissions as a regular file creation.
+pub(crate) fn temporary_file(dir: &Path) -> io::Result<tempfile::NamedTempFile> {
+    tempfile::Builder::new()
+        .prefix(".sandhill-")
+        .suffix(".tmp")
+        .permissions(Permissions::from_mode(0o666))
+        .tempfile_in(dir)
 }
 
 /// Modification times, for noticing changes made outside the app.
@@ -229,6 +236,7 @@ pub(crate) fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quick::test_common as common;
 
     fn path_in(dir: &Path, name: &str) -> String {
         dir.join(name).to_string_lossy().into_owned()
@@ -242,6 +250,32 @@ mod tests {
         let read = read_text(&path).unwrap();
         assert_eq!(read.text, "# hi\n");
         assert_eq!(read.mtime_ms, written.mtime_ms);
+    }
+
+    #[test]
+    fn overlapping_saves_publish_only_complete_versions() {
+        let dir = common::tempdir().unwrap();
+        let path = dir.path().join("TP53.tsv");
+        write_atomic_with(&path, |first| {
+            first.write_all(b"TP53\t")?;
+            write_atomic(&path, b"GAPDH\t2\n")?;
+            first.write_all(b"1\n")?;
+            assert_eq!(std::fs::read(&path)?, b"GAPDH\t2\n");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"TP53\t1\n");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn saves_a_name_at_the_filesystem_limit() {
+        let dir = common::tempdir().unwrap();
+        let path = path_in(dir.path(), &format!("TP53{}.tsv", "a".repeat(247)));
+        // The filesystem accepts the final name itself.
+        std::fs::write(&path, "TP53\t1\n").unwrap();
+        write_text(&path, "TP53\t2\n", None).unwrap();
+        assert_eq!(read_text(&path).unwrap().text, "TP53\t2\n");
     }
 
     #[test]
