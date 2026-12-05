@@ -3,8 +3,7 @@
 use super::*;
 use crate::quick::reads::pipeline::{self, containers, outputs, plan, run, storage};
 use sandhill_proto::{
-    PipelineDeleteKind, PipelineOptions, PipelineRunState, PipelineStorageItem, ReadsToolsState,
-    TerminalInfo,
+    PipelineDeleteKind, PipelineOptions, PipelineRunState, PipelineStorageItem, TerminalInfo,
 };
 
 const PIPELINE_TOOLS_JOB: &str = "Make or repair sandhill-nextflow";
@@ -185,26 +184,13 @@ impl Daemon {
     }
 
     pub(super) fn pipeline_terminal(&self, project: &Path) -> Option<TerminalInfo> {
-        let path = project.to_str()?;
-        self.terminals
-            .list()
-            .into_iter()
-            .filter(|job| pipeline_job(job) && job.project.as_deref() == Some(path))
-            .max_by_key(|job| (job.running, job.started_ms))
+        self.latest_job(project, pipeline_job)
     }
 
     fn delete_job(&self, project: &Path) -> Option<TerminalInfo> {
-        let path = project.to_str()?;
-        self.terminals
-            .list()
-            .into_iter()
-            .filter(|job| {
-                job.kind == TERMINAL_JOB
-                    && job.title == DELETE_JOB
-                    && job.job.is_none()
-                    && job.project.as_deref() == Some(path)
-            })
-            .max_by_key(|job| (job.running, job.started_ms))
+        self.latest_job(project, |job| {
+            job.kind == TERMINAL_JOB && job.title == DELETE_JOB && job.job.is_none()
+        })
     }
 
     pub(super) async fn stop_pipeline(&self, project: String) -> Result<Value> {
@@ -371,44 +357,18 @@ impl Daemon {
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
         let mut state = blocking(move || pipeline::tools_review(&record)).await?;
-        if !state.in_use
-            && self
-                .terminals
-                .list()
-                .iter()
-                .any(|job| job.running && uses_pipeline_tools(job))
-        {
-            state.in_use = true;
-            state.installed = None;
-            if state.plan.state != ReadsToolsState::Ready {
-                state
-                    .problems
-                    .push("A job is using or setting up Nextflow and Java.".into());
-            }
-        }
-        let review = if state.problems.is_empty()
-            && matches!(
-                state.plan.state,
-                ReadsToolsState::NotInstalled | ReadsToolsState::NeedsRepair
-            ) {
-            let review = uuid::Uuid::new_v4().simple().to_string();
-            state.review = Some(review.clone());
-            Some((review, state.plan.clone()))
-        } else {
-            None
-        };
+        let review = self.hold_tools_review(
+            &mut state,
+            uses_pipeline_tools,
+            "A job is using or setting up Nextflow and Java.",
+        );
         *self.pipeline_tools_review.lock().unwrap() = review;
         Ok(serde_json::to_value(state)?)
     }
 
     pub(super) async fn run_pipeline_tools(&self, review: String) -> Result<Value> {
         let _gate = self.reads_gate.lock().await;
-        if self
-            .terminals
-            .list()
-            .iter()
-            .any(|job| job.running && uses_pipeline_tools(job))
-        {
+        if self.any_running(uses_pipeline_tools) {
             bail!("A job is already using or setting up Nextflow and Java.");
         }
         let (_, plan) = self
@@ -432,39 +392,14 @@ impl Daemon {
         .await
     }
 
-    fn pipeline_running(&self) -> bool {
-        self.terminals
-            .list()
-            .iter()
-            .any(|job| job.running && pipeline_job(job))
-    }
-
     pub(super) async fn pipeline_storage(&self) -> Result<Value> {
         let record = self.install_record();
-        let running = self.pipeline_running();
+        let running = self.any_running(pipeline_job);
         let mut list = blocking(move || storage::list(&record, running)).await?;
         let journal = self.journal.clone();
-        let active: std::collections::BTreeSet<PathBuf> = self
-            .terminals
-            .list()
-            .into_iter()
-            .filter(|job| job.running && pipeline_job(job))
-            .filter_map(|job| job.project.map(PathBuf::from))
-            .collect();
+        let active = self.active_projects(pipeline_job);
         list = blocking(move || {
-            let mut projects = active.clone();
-            projects.extend(
-                journal
-                    .recent_projects()?
-                    .into_iter()
-                    .map(|(path, _)| PathBuf::from(path)),
-            );
-            projects.extend(
-                projects::trust::list(&journal)?
-                    .into_iter()
-                    .map(|folder| PathBuf::from(folder.path)),
-            );
-            for path in projects {
+            for path in super::reads_calls::known_projects(&journal, &active)? {
                 let counting = active.contains(&path);
                 storage::note_user(&mut list, &path, counting);
             }
@@ -521,7 +456,7 @@ impl Daemon {
         }
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
-        let running = self.pipeline_running();
+        let running = self.any_running(pipeline_job);
         blocking({
             let record = record.clone();
             move || storage::remove(&record, &item, running)

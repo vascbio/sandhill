@@ -54,12 +54,7 @@ impl Daemon {
     }
 
     fn compare_terminal(&self, project: &Path) -> Option<TerminalInfo> {
-        let path = project.to_str()?;
-        self.terminals
-            .list()
-            .into_iter()
-            .filter(|job| compare_job(job) && job.project.as_deref() == Some(path))
-            .max_by_key(|job| (job.running, job.started_ms))
+        self.latest_job(project, compare_job)
     }
 
     pub(super) async fn reads_comparison(&self, project: String) -> Result<Value> {

@@ -301,11 +301,21 @@ impl Daemon {
     }
 
     pub(super) fn reads_terminal(&self, project: &Path) -> Option<TerminalInfo> {
+        self.latest_job(project, reads_job)
+    }
+
+    /// `project`'s job that `kind` picks: the running one, else the
+    /// latest.
+    pub(super) fn latest_job(
+        &self,
+        project: &Path,
+        kind: impl Fn(&TerminalInfo) -> bool,
+    ) -> Option<TerminalInfo> {
         let path = project.to_str()?;
         self.terminals
             .list()
             .into_iter()
-            .filter(|job| reads_job(job) && job.project.as_deref() == Some(path))
+            .filter(|job| kind(job) && job.project.as_deref() == Some(path))
             .max_by_key(|job| (job.running, job.started_ms))
     }
 
@@ -395,48 +405,58 @@ impl Daemon {
         Ok(serde_json::to_value(notices)?)
     }
 
+    /// Whether a running job is one `uses` picks.
+    pub(super) fn any_running(&self, uses: fn(&TerminalInfo) -> bool) -> bool {
+        self.terminals
+            .list()
+            .iter()
+            .any(|job| job.running && uses(job))
+    }
+
+    /// A tools review as the app shows it: in use while a job sets up or
+    /// uses them (`busy` then joins its problems unless they are ready),
+    /// and, when they need installing or repairing with nothing in the way,
+    /// a review token. Returns the token and plan to keep for running it.
+    pub(super) fn hold_tools_review(
+        &self,
+        state: &mut sandhill_proto::ReadsToolsReview,
+        uses: fn(&TerminalInfo) -> bool,
+        busy: &str,
+    ) -> Option<(String, sandhill_proto::ReadsToolsPlan)> {
+        if !state.in_use && self.any_running(uses) {
+            state.in_use = true;
+            state.installed = None;
+            if state.plan.state != ReadsToolsState::Ready {
+                state.problems.push(busy.into());
+            }
+        }
+        let needed = matches!(
+            state.plan.state,
+            ReadsToolsState::NotInstalled | ReadsToolsState::NeedsRepair
+        );
+        (state.problems.is_empty() && needed).then(|| {
+            let review = uuid::Uuid::new_v4().simple().to_string();
+            state.review = Some(review.clone());
+            (review, state.plan.clone())
+        })
+    }
+
     pub(super) async fn plan_reads_tools(&self, single_cell: bool) -> Result<Value> {
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
         let mut state = blocking(move || reads::tools::review(&record, single_cell)).await?;
-        if !state.in_use
-            && self
-                .terminals
-                .list()
-                .iter()
-                .any(|job| job.running && uses_reads_tools(job))
-        {
-            state.in_use = true;
-            state.installed = None;
-            if state.plan.state != ReadsToolsState::Ready {
-                state
-                    .problems
-                    .push("A job is setting up or using the counting tools.".into());
-            }
-        }
-        let review = if state.problems.is_empty()
-            && matches!(
-                state.plan.state,
-                ReadsToolsState::NotInstalled | ReadsToolsState::NeedsRepair
-            ) {
-            let review = uuid::Uuid::new_v4().simple().to_string();
-            state.review = Some(review.clone());
-            Some((review, state.plan.clone()))
-        } else {
-            None
-        };
+        let review = self.hold_tools_review(
+            &mut state,
+            uses_reads_tools,
+            "A job is setting up or using the counting tools.",
+        );
         self.reads_tools_review.lock().unwrap()[usize::from(single_cell)] = review;
         Ok(serde_json::to_value(state)?)
     }
 
     pub(super) async fn run_reads_tools(&self, review: String) -> Result<Value> {
         let _gate = self.reads_gate.lock().await;
-        if self
-            .terminals
-            .list()
-            .iter()
-            .any(|job| job.running && uses_reads_tools(job))
-        {
+        if self.any_running(uses_reads_tools) {
             bail!("A job is already using or setting up the counting tools.");
         }
         let (_, plan) = self
@@ -571,7 +591,7 @@ impl Daemon {
     ) -> Result<Value> {
         let _gate = self.reads_gate.lock().await;
         let record = self.install_record();
-        let active = self.active_read_projects();
+        let active = self.active_projects(reads_job);
         let list = blocking(move || {
             if active
                 .iter()
@@ -585,11 +605,15 @@ impl Daemon {
         self.with_reads_usage(list).await
     }
 
-    fn active_read_projects(&self) -> std::collections::BTreeSet<PathBuf> {
+    /// The projects of the running jobs `kind` picks.
+    pub(super) fn active_projects(
+        &self,
+        kind: fn(&TerminalInfo) -> bool,
+    ) -> std::collections::BTreeSet<PathBuf> {
         self.terminals
             .list()
             .into_iter()
-            .filter(|job| job.running && reads_job(job))
+            .filter(|job| job.running && kind(job))
             .filter_map(|job| job.project.map(PathBuf::from))
             .collect()
     }
@@ -598,22 +622,10 @@ impl Daemon {
         if list.entries.is_empty() {
             return Ok(serde_json::to_value(list)?);
         }
-        let active = self.active_read_projects();
+        let active = self.active_projects(reads_job);
         let journal = self.journal.clone();
         blocking(move || {
-            let mut projects = active.clone();
-            projects.extend(
-                journal
-                    .recent_projects()?
-                    .into_iter()
-                    .map(|(path, _)| PathBuf::from(path)),
-            );
-            projects.extend(
-                projects::trust::list(&journal)?
-                    .into_iter()
-                    .map(|folder| PathBuf::from(folder.path)),
-            );
-            for path in projects {
+            for path in known_projects(&journal, &active)? {
                 let Ok(analysis) = crate::quick::guided::read(&path) else {
                     continue;
                 };
@@ -658,4 +670,25 @@ fn reads_job(job: &TerminalInfo) -> bool {
 
 fn uses_reads_tools(job: &TerminalInfo) -> bool {
     reads_job(job) || job.kind == TERMINAL_JOB && job.title == READS_TOOLS_JOB
+}
+
+/// Every project this device knows: `active` (the running jobs'), those
+/// opened lately, and the trusted folders.
+pub(super) fn known_projects(
+    journal: &Journal,
+    active: &std::collections::BTreeSet<PathBuf>,
+) -> Result<std::collections::BTreeSet<PathBuf>> {
+    let mut projects = active.clone();
+    projects.extend(
+        journal
+            .recent_projects()?
+            .into_iter()
+            .map(|(path, _)| PathBuf::from(path)),
+    );
+    projects.extend(
+        projects::trust::list(journal)?
+            .into_iter()
+            .map(|folder| PathBuf::from(folder.path)),
+    );
+    Ok(projects)
 }
