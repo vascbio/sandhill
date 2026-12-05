@@ -348,6 +348,68 @@ repeated logic.
   `crates/daemon/tests/common` keeps every check and removes about
   1,000 to 2,000 lines.
 
+**What phase 3's full reading added (2026-12-04).** The parallel flows
+were read side by side, file by file, for logic written twice in a
+different order or under other names. The pairs above hold, with
+these details:
+- **The two quality reviews differ more than their shape.** The
+  measure (share counted, or uniquely aligned), its rounding (one
+  decimal, or whole percents), the wording ("at least" or "above"), and
+  the pipeline's own checks (between genes, and RSeQC's library type)
+  all differ. What is the same is the order of the checks, the depth
+  and library type checks and five small helpers (`median`, `range`,
+  `read_number`, `percent`, `across`).
+- **The two tool planners** differ only in their wording and in reads
+  keeping two reviews (bulk and single-cell) where the pipeline keeps
+  one.
+- **The two FASTQ starts** share their checks but not what they reset
+  once started. No test and no screen reaches them without installing
+  the counting tools and downloading a genome.
+- **The guided image steps.** `controls` is the same layout with other
+  words, test ids and actions. The footers share their middle (the
+  saved lines' sentence, the line being set, Cancel, Next Marker and
+  Save), not their beginnings.
+- **Start an Analysis.** Besides the four functions above,
+  `choose_parent` and `choose_host` are the same in `images.rs` and
+  `reads.rs`, and `place_page` is written three times (also in
+  `start_analysis/mod.rs`). Images' sample sheet doesn't check that the
+  device is still the one chosen when a server answers; reads' does.
+
+New pairs found:
+- **The daemon's reads and pipeline workers** (`quick/reads/run.rs`,
+  `quick/reads/pipeline/`): the stop signal handling, the progress file
+  writer and reader, matching the record to the running job, the lock
+  openers, and turning left-out samples into rows. About 200 lines in
+  all. Each has a small difference that shows (a file's permissions,
+  an apostrophe, a message), so each needs its own test first.
+- **Small helpers written several times.**
+  - In the daemon: `thousands` (three times), the plain R command
+    (`Rscript --vanilla` without the user's settings, four times), the
+    jobs' lookup by project (three times), and the `{:02x}` loops in
+    `pipeline/outputs.rs` and `pipeline/files.rs`, which are
+    `sandhill_proto::hex`.
+  - In the app: thousands grouping (about six times), a capital first
+    letter (about 13 times, several inline), `base_name` and
+    `parent_of` (three times each), colours written as `#rrggbb` (four
+    times), `pct` and `number` in the image steps, `drafts_of` in
+    `areas_run.rs` and `cells_run.rs`, and the "What this step makes"
+    list (three times in the reads steps).
+  - Some look alike but read differently on screen and stay apart:
+    `listed` ("a, b and c") and `list_and` ("a, b, c"); `parent_folder`
+    (two folders up) and `parent_of` (one); the organism and release
+    words of reads and the pipeline.
+- **The device's folder chooser.** About 18 places open the Mac's
+  chooser on this Mac and Sandhill's own on a server. Two half-helpers
+  exist (`reads_pick_on_server`, `images_pick_files`). Some sites check
+  the connection first and some don't, so sharing it needs care.
+
+**Two things that look like mistakes, left as they are** (behaviour
+fixes, not clean-ups):
+- The pipeline's quality review says "above 50%" and "above 70%" where
+  its test is "at least".
+- The pipeline's finished notice (`pipeline/state.rs`) names the
+  RNA-seq release even for an ATAC run.
+
 **Estimate.**
 - Code: 1,600 to 3,100 lines. The detector only sees code written in
   the same order; reading phase 3's files may find more.
@@ -368,10 +430,67 @@ better shared once (section 3.2) than replaced by a new dependency:
   and add a parser.
 - `shell-escape` would replace 3.
 
-**Phase 3 looks again.** A full sweep for hand-written parsers is part
-of phase 3. Any library proposed must be GPL-3.0-compatible
+**What phase 3's full sweep found (2026-12-04).** Every crate and the
+app were read for hand-written code that a library Sandhill already
+depends on provides (the standard library, nsh and the daemon crate
+included). Any library proposed must be GPL-3.0-compatible
 (`docs/decisions/licences.md`) and pure Rust, for the static Linux
 daemon.
+
+Exact swaps, nothing changes:
+- **nsh already has them** (the app):
+  - `AdaptiveColor::rgb(light, dark)` is `look::both`, and what
+    `hex(…)` builds in `welcome/widgets.rs` and `panes/git`;
+  - `nsh_core::text_edit::utf16_to_byte` for two hand-written UTF-16
+    walks in the editor's completion and signature hints;
+  - `nsh_core::platform::clipboard::data_uri` for three `data:` image
+    links (`guide/figures.rs`, `welcome/mod.rs`, ATAC figures);
+  - `clipboard::file_url` for the editor's `file_uri`.
+- **The standard library:** `str::floor_char_boundary` and
+  `ceil_char_boundary` for three hand-written loops; `Path::extension`
+  and `file_stem` in a few places in the daemon.
+- **The daemon crate, from the app:** `journal::now_ms` (three copies)
+  and `mcp::text::strip_ansi`.
+- **`sha2`'s `DynDigest`** for the `Checksum` enum in
+  `quick/reads/reference.rs`.
+
+About 120 lines in all.
+
+Swaps that change something, so not clean-ups:
+- **`calamine` for the hand-written Excel reader** in
+  `quick/geo/counts.rs` (about 110 lines). True and false would read
+  as `true`/`false` rather than 1/0, long numbers would be written
+  differently, and the guard against a huge sheet would need rewriting.
+- **`scraper` for `html_to_text`** in `mcp/text.rs` (about 75 lines).
+  Every HTML entity would be read, and non-breaking spaces kept: better
+  text for R's help, but different.
+- **`tempfile` for six temporary-file-then-rename copies.** Different
+  permissions and names unless each is set by hand; better to use the
+  daemon's `files::write_atomic` where it fits.
+- **`toml_edit` and `serde_yaml_ng` for the hand-written TOML strings,
+  YAML values and Quarto front matter.** Same values, different text,
+  or a different answer for broken YAML.
+- **`similar`'s grouped changes for the diff view's folding.** It
+  differs when nothing changed.
+
+Kept on purpose: the HTML splicing in `inline.rs`, the small web
+server in `pages.rs`, git's quoting in `patch.rs`, Python's
+`splitlines` in `notebook.rs`, the R and conda version comparisons (not
+semver), the cell map's colour maths, the many "… ago" wordings, and
+the file sizes, which differ on purpose.
+
+**New libraries worth a decision** (each is already built into
+Sandhill through another library, so none adds to the build):
+- `percent-encoding` 2.3.2 (MIT or Apache-2.0): about 130 lines of
+  percent encoding and decoding in the daemon and 80 in the app. Each
+  site treats a broken `%` differently today, so a small wrapper per
+  site stays.
+- `csv` (MIT or Unlicense): three CSV readers and five writers, about
+  110 lines. Not for the space-separated tables GEO gives.
+- `chrono` in the daemon (MIT or Apache-2.0): two copies of the UTC date
+  maths, about 25 lines.
+- Not `shlex`: it leaves plain words unquoted, so commands would read
+  differently.
 
 ### 3.4 The copies of nsh
 
