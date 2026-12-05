@@ -5,12 +5,13 @@
 //!   still matches; else by identical code (an unlabelled chunk that
 //!   moved); else by id, so its run line says "edited since run".
 //! - While typing ([`tie`]): a moment after typing stops, the chunks are
-//!   read again and each is the one it was by label, then identical code,
+//!   read again and each is the one it was by label, then identical code
+//!   (using closing fences carried by the editor to distinguish copies),
 //!   then its place between the chunks found around it.
 //!
 //! Pure functions, so the page's own code only applies what they say.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sandhill_daemon::qmd;
 
@@ -67,7 +68,11 @@ pub fn keyed(found: &[qmd::Chunk], keys: &[u64]) -> Vec<Chunk> {
 /// `known` it is, if any: the same label; else identical code; else the
 /// first one left between the chunks tied around it (the chunk being
 /// typed in, whose code changed). Each of `known` is tied at most once.
-pub fn tie(known: &[Chunk], found: &[qmd::Chunk]) -> Vec<Option<usize>> {
+pub fn tie(
+    known: &[Chunk],
+    found: &[qmd::Chunk],
+    carried: &HashMap<u64, u32>,
+) -> Vec<Option<usize>> {
     let mut tied: Vec<Option<usize>> = vec![None; found.len()];
     let mut used = HashSet::new();
     // By label.
@@ -80,14 +85,33 @@ pub fn tie(known: &[Chunk], found: &[qmd::Chunk]) -> Vec<Option<usize>> {
             used.insert(i);
         }
     }
-    // By identical code, nearest place first (two chunks can share code).
-    for (j, chunk) in found.iter().enumerate() {
+    let codes: Vec<_> = found.iter().map(code_of).collect();
+    // A copy and its original can have the same code and language. Match
+    // surviving closing fences before looking for moved chunks by code.
+    for (j, (chunk, code)) in found.iter().zip(&codes).enumerate() {
+        if tied[j].is_some() || chunk.label.is_some() {
+            continue;
+        }
+        let close = chunk.close_line.saturating_sub(1) as u32;
+        if let Some(i) = (0..known.len()).find(|i| {
+            let old = &known[*i];
+            !used.contains(i)
+                && old.label.is_none()
+                && old.language == chunk.language
+                && old.code == *code
+                && carried.get(&old.key) == Some(&close)
+        }) {
+            tied[j] = Some(i);
+            used.insert(i);
+        }
+    }
+    // By identical code, nearest place first for the remaining chunks.
+    for (j, code) in codes.iter().enumerate() {
         if tied[j].is_some() {
             continue;
         }
-        let code = code_of(chunk);
         let mut candidates: Vec<usize> = (0..known.len())
-            .filter(|i| !used.contains(i) && known[*i].code == code)
+            .filter(|i| !used.contains(i) && known[*i].code == *code)
             .collect();
         candidates.sort_by_key(|i| i.abs_diff(j));
         if let Some(&i) = candidates.first() {
@@ -167,6 +191,7 @@ pub fn tie_saved<S: Saved>(found: &[qmd::Chunk], saved: &[S]) -> Vec<Option<usiz
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     fn known(text: &str) -> Vec<Chunk> {
         let found = read(text);
@@ -176,8 +201,12 @@ mod tests {
 
     /// The keys `text`'s chunks get from `before`'s (0: none).
     fn keys_after(before: &str, text: &str) -> Vec<u64> {
+        keys_after_with_fences(before, text, &HashMap::new())
+    }
+
+    fn keys_after_with_fences(before: &str, text: &str, carried: &HashMap<u64, u32>) -> Vec<u64> {
         let known = known(before);
-        tie(&known, &read(text))
+        tie(&known, &read(text), carried)
             .into_iter()
             .map(|t| t.map_or(0, |i| known[i].key))
             .collect()
@@ -210,6 +239,50 @@ mod tests {
         let found = read(&text);
         assert_eq!(found[3].cell_id, "chunk-4");
         assert_eq!(keys_after(DOC, &text), [1, 0, 2, 3]);
+    }
+
+    proptest! {
+        #[test]
+        fn pasting_copies_above_keeps_the_original_key(
+            gene in prop::sample::select(vec!["TP53", "GAPDH", "ACTB"]),
+            copies in 1..5usize,
+            digits in 0..100u32,
+        ) {
+            let chunk = format!("```{{r}}\nsummary({gene}_counts[{digits}])\n```\n");
+            let after = chunk.repeat(copies + 1);
+            let mut expected = vec![0; copies];
+            expected.push(1);
+            let original_close = (copies * 3 + 2) as u32;
+            prop_assert_eq!(
+                keys_after_with_fences(&chunk, &after, &HashMap::from([(1, original_close)])),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn identical_pastes_above_and_below_keep_the_original_where_it_was_carried() {
+        let chunk = "```{r}\nsummary(TP53_counts[0])\n```\n";
+        let after = chunk.repeat(2);
+        // The same text after the paste can come from two different edits.
+        assert_eq!(
+            keys_after_with_fences(chunk, &after, &HashMap::from([(1, 5)])),
+            [0, 1]
+        );
+        assert_eq!(
+            keys_after_with_fences(chunk, &after, &HashMap::from([(1, 2)])),
+            [1, 0]
+        );
+    }
+
+    #[test]
+    fn editing_an_earlier_chunk_to_identical_code_keeps_both_keys() {
+        let chunk = "```{r}\nsummary(TP53_counts)\n```\n";
+        let before = format!("{}{}", chunk.replace("TP53", "GAPDH"), chunk);
+        assert_eq!(
+            keys_after_with_fences(&before, &chunk.repeat(2), &HashMap::from([(1, 2), (2, 5)])),
+            [1, 2]
+        );
     }
 
     #[test]

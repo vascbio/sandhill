@@ -58,6 +58,21 @@ fn parse_id(id: &str) -> Option<(u64, Part)> {
     Some((key, part))
 }
 
+/// The closing lines carried by the editor through the latest text edits.
+pub(super) fn carried_closing_lines(wb: &Workbench) -> HashMap<u64, u32> {
+    let Some((editor, _)) = wb.find.editor(0) else {
+        return HashMap::new();
+    };
+    editor
+        .block_lines()
+        .into_iter()
+        .filter_map(|(id, line)| match parse_id(&id) {
+            Some((key, Part::Run)) => Some((key, line)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The room under the box, before the next line of text.
 const AFTER_BOX: f32 = 6.0;
 

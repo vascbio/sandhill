@@ -142,7 +142,7 @@ impl Page {
         let text = text(wb);
         let found = chunks::read(&text);
         let known = self.chunks.get_untracked();
-        let tied = chunks::tie(&known, &found);
+        let tied = chunks::tie(&known, &found, &results::carried_closing_lines(wb));
         let mut renames: Vec<(String, String)> = Vec::new();
         let mut keys = Vec::with_capacity(found.len());
         let mut graves = self.inner.graves.borrow_mut();
@@ -196,7 +196,7 @@ impl Page {
             return known.iter().map(|c| (c.key, c.close)).collect();
         }
         let found = chunks::read(&untracked(|| text(wb)));
-        let tied = chunks::tie(&known, &found);
+        let tied = chunks::tie(&known, &found, &results::carried_closing_lines(wb));
         known
             .iter()
             .enumerate()

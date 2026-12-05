@@ -66,6 +66,8 @@ const GENES_CODE: &str = r#"text:print(len(genes), "genes")"#;
 const TOP_CODE: &str = r#"print("top gene:", genes[log2fc.index(max(log2fc))])"#;
 const LOW_CODE: &str = r#"text:print("low gene:", genes[log2fc.index(min(log2fc))])"#;
 
+const TP53_CHUNK: &str = "```{python}\nprint('TP53 counts:', [3, 8])\n```\n";
+
 /// One chunk of each other kind. The picture is a PNG made with the
 /// standard library: the test Python has no plotting package.
 const KINDS: &str = r##"---
@@ -228,6 +230,8 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
     let report = project.join("report.qmd");
     std::fs::write(&report, REPORT).unwrap();
     std::fs::write(project.join("kinds.qmd"), KINDS).unwrap();
+    let copies = format!("# Copying a chunk\n\n{TP53_CHUNK}\nEnd of TP53 results.\n");
+    std::fs::write(project.join("copies.qmd"), &copies).unwrap();
     saved_results(&project);
     let mut serve = support::start_daemon(
         support::daemon_command(&exe, &state)
@@ -490,6 +494,24 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
         "id:result-table-0",
         "text:results",
         "text:A page for the Viewer:",
+    );
+
+    app.press("text:copies.qmd").unwrap();
+    app.wait_for_within("text:End of TP53 results.", long)
+        .unwrap();
+    app.press("id:run-line-chunk-1 >> id:chunk-run").unwrap();
+    let tp53_result = "text:TP53 counts: [3, 8]";
+    app.wait_for_within(tp53_result, run).unwrap();
+    caret_to(&mut app, &copies, "```{python}");
+    let paste = format!("{TP53_CHUNK}\nBefore the original.\n\n");
+    app.paste("id:quarto-page", &PasteEvent::new(paste))
+        .unwrap();
+    after_typing(&mut app);
+    under(
+        &app,
+        tp53_result,
+        "text:Before the original.",
+        "text:End of TP53 results.",
     );
 
     drop(app);

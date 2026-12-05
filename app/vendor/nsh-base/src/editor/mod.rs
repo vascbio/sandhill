@@ -559,6 +559,16 @@ impl EditorApi {
 /// (`app/vendor/nsh-base/SANDHILL.md`). Rust only: not part of the methods
 /// JS sees.
 impl EditorApi {
+    /// Each app block's id and current line after the editor carries it
+    /// through edits. Includes blocks outside the viewport.
+    pub fn block_lines(&self) -> Vec<(SharedString, u32)> {
+        let st = self.ed.st.borrow();
+        st.display
+            .block_lines()
+            .map(|(item, line)| (st.block_items[item].id.clone(), line))
+            .collect()
+    }
+
     /// The blanks being walked; `None` while no snippet is.
     pub fn snippet_walk(&self) -> Option<EditorSnippetWalk> {
         self.ed.snippet_walk()

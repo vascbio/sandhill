@@ -465,6 +465,10 @@ impl DisplayMap {
         !self.blocks.is_empty()
     }
 
+    pub(crate) fn block_lines(&self) -> impl Iterator<Item = (usize, u32)> + '_ {
+        self.blocks.iter().map(|block| (block.item, block.line as u32))
+    }
+
     /// Carries the blocks through `changes` (the edit `buffer` just took),
     /// before [`Self::edited`] lays out the lines it touched: each keeps to
     /// its line's text (one above a line moves with what follows its start,

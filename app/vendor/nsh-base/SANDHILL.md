@@ -128,6 +128,10 @@ those left out above.
   for the table only for as long. nsh 0.8.1 has no such event (checked
   2026-12-04).
 
+- `src/editor/mod.rs` and `src/editor/display.rs`: Sandhill can read the
+  current lines of its blocks after an edit. The Quarto page uses its run
+  blocks to keep the results under the original when a chunk is copied.
+
 nsh 0.7.0 has none of these changes (checked 2026-11-24), nor has 0.7.1
 (checked 2026-11-25), nor 0.8.1 (checked 2026-12-04: its completion list
 has no app hook for kinds, documentation or its box, and still reads an

@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6530d762518dd8c813ae2e3da502be199bbbb3bff1c631c95b07fcfee99fd7e2 # shrinks to gene = "TP53", copies = 1, digits = 0
