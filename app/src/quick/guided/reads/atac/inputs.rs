@@ -71,6 +71,14 @@ fn confirmed_line(groups: &BTreeMap<String, Vec<u32>>) -> String {
     }
 }
 
+/// "Two groups of one. …", or "One group of one. …": each sample its own
+/// group, when the names end without a number.
+fn groups_of_one(total: usize) -> String {
+    let n = super::super::pipeline::words::capital(&number_word(total));
+    let kind = if total == 1 { "group" } else { "groups" };
+    format!("{n} {kind} of one. Find changed regions needs two or more replicates per group.")
+}
+
 pub(crate) fn rail(draft: &Draft) -> Option<String> {
     if draft.pending {
         return None;
@@ -199,15 +207,7 @@ pub(crate) fn body(page: &Page, a: &ReadsActions, edited: &Act, confirm: &Act) -
                     .test_id("reads-choose-sheet"),
             );
     } else if no_guess {
-        let total = groups.len();
-        let n = super::super::pipeline::words::capital(&number_word(total));
-        let kind = if total == 1 { "group" } else { "groups" };
-        group_card = group_card.child(line(
-            format!(
-                "{n} {kind} of one. Find changed regions needs two or more replicates per group."
-            ),
-            palette.muted,
-        ));
+        group_card = group_card.child(line(groups_of_one(groups.len()), palette.muted));
     } else {
         for (group, replicates) in &groups {
             let numbers = listed(&replicates.iter().map(u32::to_string).collect::<Vec<_>>());
@@ -484,4 +484,56 @@ fn table(page: &Page, a: &ReadsActions, edited: &Act, editable: bool) -> View {
         + menu_w
         + h * 4.
         + look::GAP_12))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// The number a sentence starts with, as a word or in figures.
+    fn number_in(sentence: &str) -> usize {
+        let first = sentence.split_whitespace().next().unwrap().to_lowercase();
+        match first.as_str() {
+            "one" => 1,
+            "two" => 2,
+            "three" => 3,
+            "four" => 4,
+            n => n.parse().unwrap(),
+        }
+    }
+
+    proptest! {
+        /// For every count, the word agrees with the number (8c8ab0f8:
+        /// "One groups of one").
+        #[test]
+        fn the_group_word_agrees_with_the_number(total in 1..10_000usize) {
+            let sentence = groups_of_one(total);
+            prop_assert_eq!(number_in(&sentence), total);
+            let word = sentence.split_whitespace().nth(1).unwrap();
+            prop_assert_eq!(word, if total == 1 { "group" } else { "groups" }, "{}", sentence);
+        }
+
+        /// And so do the replicates once the groups are confirmed.
+        #[test]
+        fn the_replicate_word_agrees_with_the_number(
+            size in 1..50usize,
+            names in prop::collection::btree_set("[A-Z][a-z0-9]{0,6}", 1..5),
+        ) {
+            let groups: BTreeMap<String, Vec<u32>> = names
+                .into_iter()
+                .map(|name| (name, (1..=size as u32).collect()))
+                .collect();
+            let line = confirmed_line(&groups);
+            if size == 1 {
+                prop_assert!(line.ends_with(", one replicate each."), "{}", line);
+            } else {
+                prop_assert!(
+                    line.ends_with(&format!(", {} replicates each.", number_word(size))),
+                    "{}",
+                    line
+                );
+            }
+        }
+    }
 }
