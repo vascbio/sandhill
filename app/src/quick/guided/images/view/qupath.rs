@@ -16,6 +16,7 @@ use super::super::words;
 use super::corrections::{ask_row, panel};
 use super::{Act, Actions, Mark, Page, cell, dropdown_with, mark_line, muted, number_cell};
 use crate::look;
+use crate::quick::guided::count;
 use crate::quick::guided::reads::view::{scrolling_table, table_box, table_row};
 use crate::quick::guided::view::{bold, column, row, t};
 use crate::quick::view::{gp, line, pill, small_button};
@@ -33,10 +34,6 @@ fn field_label(page: &Page, id: &str) -> String {
         .iter()
         .find(|f| f.id == id)
         .map_or_else(|| id.to_string(), |f| f.name.clone())
-}
-
-fn count(n: u64) -> String {
-    crate::quick::guided::count(n)
 }
 
 fn head(title: &str, lede: &str, close: Act, busy: bool, id: &str) -> View {

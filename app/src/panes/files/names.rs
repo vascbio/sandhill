@@ -58,17 +58,7 @@ impl NewKind {
     }
 }
 
-pub fn base_name(path: &str) -> &str {
-    let path = path.trim_end_matches('/');
-    path.rsplit_once('/').map_or(path, |(_, name)| name)
-}
-
-pub fn parent_of(path: &str) -> String {
-    match path.trim_end_matches('/').rsplit_once('/') {
-        Some(("", _)) | None => "/".into(),
-        Some((dir, _)) => dir.into(),
-    }
-}
+pub use crate::welcome::{base_name, parent_of};
 
 pub fn join_path(dir: &str, name: &str) -> String {
     format!("{}/{name}", dir.trim_end_matches('/'))

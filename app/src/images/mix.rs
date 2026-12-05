@@ -283,17 +283,7 @@ pub fn short(value: f64) -> String {
 }
 
 /// A whole number with thousands separators: "4,095".
-pub fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
-}
+pub use crate::quick::guided::count as grouped;
 
 /// A raw value as the view shows it: whole numbers grouped ("1,836"),
 /// others with three significant decimals ("0.531").

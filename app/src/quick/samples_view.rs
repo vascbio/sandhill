@@ -16,6 +16,7 @@ use super::{
 };
 use crate::icons::icon;
 use crate::look;
+use crate::quick::guided::count;
 use crate::quick::view::{GUIDE_FORM_FIELD, gp, line, small_button};
 use crate::quick::{Edit, Quick, factors, sheet_columns};
 use crate::welcome::widgets::{self, Kind, Size, Tip as _};
@@ -542,19 +543,6 @@ fn sample_table(
         table.flex_1().min_w(px(width.min(look::row() * 11.0)))
     };
     table
-}
-
-/// A whole number with thousands separated.
-fn count(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (ix, c) in digits.chars().enumerate() {
-        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// + Factor: the sample sheet's columns, Combine Factors…, New Factor….

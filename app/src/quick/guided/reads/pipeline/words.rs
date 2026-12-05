@@ -838,12 +838,7 @@ pub fn reference_lines(device: &Device, plan: &PipelinePlan) -> Vec<RefLine> {
 }
 
 /// A folder's parent: the reference folder of a release's folder.
-pub fn parent(folder: &str) -> String {
-    match folder.trim_end_matches('/').rsplit_once('/') {
-        Some(("", _)) | None => "/".into(),
-        Some((up, _)) => up.into(),
-    }
-}
+pub use crate::welcome::parent_of as parent;
 
 /// The work folder's line in the review: where, and its disk's free space.
 pub fn work_folder_free(plan: &PipelinePlan) -> Option<u64> {

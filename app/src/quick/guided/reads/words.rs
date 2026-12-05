@@ -244,12 +244,7 @@ pub fn sheet_summary(samples: &[ReadsSample], sheet: &str) -> String {
     )
 }
 
-pub fn file_name(path: &str) -> &str {
-    path.trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or(path)
-}
+pub use crate::welcome::base_name as file_name;
 
 /// The folder the samples' files share: the reads folder, as found.
 pub fn common_folder(selection: &ReadsSelection) -> Option<String> {

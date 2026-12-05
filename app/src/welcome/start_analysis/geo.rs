@@ -24,6 +24,8 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
+
+use crate::quick::guided::count;
 use sandhill_proto::client::ClientError;
 use sandhill_proto::{
     CANCELLED_ERROR, Call, DirEntry, DiskStats, EntryKind, GeoAuthorChoice, GeoCountSource,
@@ -676,19 +678,6 @@ fn study_name(study: &GeoStudy) -> String {
     } else {
         format!("{} {title}", study.accession)
     }
-}
-
-/// A whole number with thousands separated (`17,301`).
-fn count(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (ix, c) in digits.chars().enumerate() {
-        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 // ---- The page's entry points ---------------------------------------------
