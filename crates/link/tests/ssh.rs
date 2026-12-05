@@ -493,6 +493,51 @@ async fn uses_what_the_server_has_when_the_app_has_no_build() {
     connection.client.ping().await.unwrap();
 }
 
+fn write_daemon_fixture(program: &Path, protocol: u32) {
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(
+        program,
+        format!(
+            "#!/bin/sh\n\
+             [ \"$*\" = 'attach --start --confirm-exit' ] || exit 2\n\
+             read -r request || exit 2\n\
+             [ \"$request\" = '{{\"id\":1,\"method\":\"ping\"}}' ] || exit 2\n\
+             printf '%s\\n' '{{\"type\":\"response\",\"id\":1,\"result\":{{\"protocol_version\":{protocol},\"daemon_version\":\"fixture\",\"build\":\"older\",\"home\":\"/TP53\"}}}}'\n\
+             cat >/dev/null\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requiring an app build would refuse manually installed servers; waits for Juanjose"]
+async fn a_build_is_required_even_with_an_installed_daemon() {
+    let server = Server::new();
+    write_daemon_fixture(&server.installed(), sandhill_proto::PROTOCOL_VERSION);
+    let result = connect(&lab(), &server.options(None), &|_| {}).await;
+    match result {
+        Err(Error::NoBuild { .. }) => {}
+        Err(error) => panic!("expected a missing build error: {error}"),
+        Ok(_) => panic!("connected to the installed older daemon without an app build"),
+    }
+}
+
+#[tokio::test]
+#[ignore = "rejecting a different protocol version may refuse working servers; waits for Juanjose"]
+async fn a_matching_build_must_answer_with_the_expected_protocol_version() {
+    let server = Server::new();
+    let builds = tempfile::tempdir().unwrap();
+    let wrong = sandhill_proto::PROTOCOL_VERSION - 1;
+    write_daemon_fixture(&server.installed(), wrong);
+    std::fs::copy(server.installed(), bundled_daemon(&builds)).unwrap();
+    let result = connect(&lab(), &server.options(Some(builds.path())), &|_| {}).await;
+    match result {
+        Err(error) => assert!(error.to_string().contains("protocol"), "{error}"),
+        Ok(_) => panic!("connected to a daemon that answered with protocol version {wrong}"),
+    }
+}
+
 /// A stand-in for a release page: serves `files` under `<url>/`, and
 /// remembers what was asked for.
 struct Release {
