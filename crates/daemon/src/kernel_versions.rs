@@ -30,7 +30,7 @@ pub fn engine(spec: &JupyterKernelspec) -> Option<&'static str> {
         return None;
     }
     let program = spec.argv.first().map(|p| file_name(p))?;
-    if program == "ark" {
+    if matches!(program.as_str(), "ark" | "ark.exe") {
         Some("Ark")
     } else if spec.argv.iter().any(|arg| arg.contains("IRkernel")) {
         Some("IRkernel")

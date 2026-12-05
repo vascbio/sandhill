@@ -156,7 +156,7 @@ impl SessionHandle {
         let spec =
             kernel::find_scoped(kernel, root.as_deref(), kernel::own_folder(kernels_dir)).await?;
         let language = spec.kernelspec.language.clone();
-        let ark = is_ark_spec(&language, &spec.kernelspec.argv);
+        let ark = crate::kernel_versions::engine(&spec.kernelspec) == Some("Ark");
         // R reads `.Rprofile` and `.Renviron` in the folder it starts in,
         // which is how renv loads a project's library: start it in the
         // project's folder, then move to `cwd`.
@@ -280,30 +280,55 @@ impl SessionHandle {
 
     /// Reconnects to a kernel that kept running while the daemon was down.
     /// Fails (and marks the session ended) if the kernel is gone.
-    pub async fn reattach(journal: Arc<Journal>, record: SessionRecord) -> Result<SessionHandle> {
+    pub async fn reattach(
+        journal: Arc<Journal>,
+        mut record: SessionRecord,
+    ) -> Result<SessionHandle> {
+        let identity = crate::lifecycle::recorded_kernel(&record.connection_file);
+        if identity.is_none() && record.pid.is_some_and(kernel::pid_alive) {
+            // Leave a legacy row visible in resource inventory as
+            // unverified. A live PID alone cannot supply its birth identity.
+            bail!("kernel ownership is unverified");
+        }
         let attempt = async {
-            let pid = record.pid.context("no pid recorded")?;
             // The process recorded at start, by birth as well as PID: a
             // kernel that exited may have its PID reused by any program.
-            let identity = match crate::lifecycle::recorded_kernel(&record.connection_file) {
-                Some(identity) if identity.alive() => identity,
-                Some(_) => bail!("kernel process {pid} is gone"),
-                None => crate::lifecycle::ProcessIdentity::read(pid)
-                    .context(format!("kernel process {pid} is gone"))?,
-            };
-            let info = kernel::read_connection_file(&record.connection_file)?;
+            let identity = identity.context("no kernel ownership record")?;
+            anyhow::ensure!(identity.alive(), "kernel process {} is gone", identity.pid);
+            let saved = kernel::read_saved_connection(&record.connection_file)?;
+            let info = saved.info;
             if !kernel::heartbeat(&info, Duration::from_secs(5)).await {
                 bail!("kernel does not answer its heartbeat");
             }
+            let ark = match saved.sandhill_kernel {
+                Some(details) => details.engine.as_deref() == Some("Ark"),
+                // Older connection files can still have a verified process.
+                None => {
+                    crate::cells::normalize_language(&record.language) == "r"
+                        && identity
+                            .program()
+                            .is_some_and(|path| path.file_stem().is_some_and(|name| name == "ark"))
+                }
+            };
             let (tx, rx) = mpsc::channel(1024);
             let conn = kernel::connect(&info, &record.client_session, tx).await?;
             // Give the IOPub subscription a moment to take effect so output
             // from a cell that is still running is not missed.
             tokio::time::sleep(Duration::from_millis(300)).await;
-            anyhow::Ok((conn, rx, identity))
+            anyhow::Ok((conn, rx, identity, ark))
         };
         match attempt.await {
-            Ok((mut conn, rx, identity)) => {
+            Ok((mut conn, rx, identity, ark)) => {
+                // The ownership file might have been written just before
+                // the previous daemon could save the PID and Ready status.
+                if record.pid != Some(identity.pid) {
+                    journal.set_session_pid(&record.id, identity.pid)?;
+                    record.pid = Some(identity.pid);
+                }
+                if record.status == SessionStatus::Starting {
+                    journal.mark_session_ready(&record.id, record.language_version.as_deref())?;
+                    record.status = SessionStatus::Running;
+                }
                 let mut runs = HashMap::new();
                 let unfinished = journal.unfinished_runs(&record.id)?;
                 for run in &unfinished {
@@ -327,14 +352,7 @@ impl SessionHandle {
                 let begin = Begin {
                     runs,
                     probe_id: Some(probe_id),
-                    ark: kernel::find_kernelspec(
-                        &record.kernel,
-                        record.project.as_deref().map(Path::new),
-                    )
-                    .await
-                    .is_ok_and(|spec| {
-                        is_ark_spec(&spec.kernelspec.language, &spec.kernelspec.argv)
-                    }),
+                    ark,
                     asking,
                     kernel: Some(identity),
                     ..Begin::default()
@@ -556,15 +574,6 @@ impl SessionHandle {
 
 fn ended() -> anyhow::Error {
     anyhow!("the session has ended")
-}
-
-fn is_ark_spec(language: &str, argv: &[String]) -> bool {
-    crate::cells::normalize_language(language) == "r"
-        && argv.first().is_some_and(|program| {
-            Path::new(program)
-                .file_name()
-                .is_some_and(|name| name == "ark" || name == "ark.exe")
-        })
 }
 
 /// What a session's actor starts with besides its connection.
@@ -1230,6 +1239,11 @@ impl Actor {
         }
         if let JupyterMessageContent::Status(status) = &msg.content {
             if status.execution_state == ExecutionState::Busy {
+                // Once the probe reaches the shell, every earlier run has
+                // finished. A slow probe reply can overlap graceful shutdown.
+                if self.probe_id.is_some() && self.probe_id == parent {
+                    self.finish_recovered_runs();
+                }
                 self.busy = parent.clone();
             } else if status.execution_state == ExecutionState::Idle && self.busy == parent {
                 self.busy = None;
@@ -1367,20 +1381,24 @@ impl Actor {
                 if self.probe_id.as_deref() == Some(parent.as_str()) =>
             {
                 self.probe_id = None;
-                let recovered: Vec<String> = self
-                    .runs
-                    .iter()
-                    .filter(|(_, run)| run.recovered)
-                    .map(|(msg_id, _)| msg_id.clone())
-                    .collect();
-                for msg_id in recovered {
-                    if let Some(run) = self.runs.get_mut(&msg_id) {
-                        run.idle = true;
-                    }
-                    self.maybe_finish_run(&msg_id);
-                }
+                self.finish_recovered_runs();
             }
             _ => {}
+        }
+    }
+
+    fn finish_recovered_runs(&mut self) {
+        let recovered: Vec<String> = self
+            .runs
+            .iter()
+            .filter(|(_, run)| run.recovered)
+            .map(|(msg_id, _)| msg_id.clone())
+            .collect();
+        for msg_id in recovered {
+            if let Some(run) = self.runs.get_mut(&msg_id) {
+                run.idle = true;
+                self.maybe_finish_run(&msg_id);
+            }
         }
     }
 

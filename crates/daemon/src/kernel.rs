@@ -15,6 +15,7 @@ use jupyter_zmq_client::{
     peer_identity_for_session,
 };
 use sandhill_proto::KernelspecInfo;
+use serde::{Deserialize, Serialize};
 use tokio::process::Child;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -89,6 +90,19 @@ pub struct Launched {
 
 pub(crate) fn connection_path(kernels_dir: &Path, session_id: &str) -> PathBuf {
     kernels_dir.join(format!("{session_id}.json"))
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SavedConnection {
+    #[serde(flatten)]
+    pub info: ConnectionInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandhill_kernel: Option<KernelDetails>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct KernelDetails {
+    pub engine: Option<String>,
 }
 
 /// Starts a kernel in its own process group, so it keeps running if the
@@ -167,10 +181,14 @@ pub(crate) async fn launch_scoped(
     };
 
     let connection_file = connection_path(kernels_dir, session_id);
-    write_private(
-        &connection_file,
-        serde_json::to_string(&connection_info)?.as_bytes(),
-    )?;
+    let saved = SavedConnection {
+        info: connection_info,
+        sandhill_kernel: Some(KernelDetails {
+            engine: crate::kernel_versions::engine(&spec.kernelspec).map(str::to_owned),
+        }),
+    };
+    write_private(&connection_file, &serde_json::to_vec(&saved)?)?;
+    let connection_info = saved.info;
 
     let log = std::fs::OpenOptions::new()
         .create(true)
@@ -284,6 +302,12 @@ pub fn read_connection_file(path: &Path) -> Result<ConnectionInfo> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("cannot read connection file {}", path.display()))?;
     Ok(serde_json::from_str(&text)?)
+}
+
+pub(crate) fn read_saved_connection(path: &Path) -> Result<SavedConnection> {
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("cannot read connection file {}", path.display()))?;
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
