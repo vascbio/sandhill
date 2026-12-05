@@ -286,11 +286,7 @@ pub fn choose_host(w: &Welcome, host: String) {
             ..ReadsStart::default()
         }
     });
-    batch(|| {
-        s.parent.set(None);
-        s.name.set(String::new());
-        s.problem.set(None);
-    });
+    super::clear_place();
     let _ = w;
 }
 
@@ -523,11 +519,7 @@ pub fn take_folder(w: &Welcome, folder: String) {
         r.looking = true;
         r.found = None;
     });
-    batch(|| {
-        s.parent.set(None);
-        s.name.set(String::new());
-        s.problem.set(None);
-    });
+    super::clear_place();
     let found = daemon.call::<ReadsFound>(Call::FindReads {
         folder,
         single_cell: s.single_cell(),
@@ -689,41 +681,7 @@ pub fn to_place() {
 
 /// Change…: the folder the analysis goes in, on the device that counts.
 pub fn choose_parent(w: &Welcome) {
-    let s = setup();
-    let host = s.reads.with_untracked(|r| r.host.clone());
-    if host == LOCAL {
-        let picked = crate::checks::pick_paths(
-            nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here"),
-        );
-        w.task(async move {
-            if let Ok(Some(paths)) = picked.await
-                && let Some(path) = paths.into_iter().next()
-            {
-                setup()
-                    .parent
-                    .set(Some(path.to_string_lossy().into_owned()));
-            }
-        });
-        return;
-    }
-    let Some(daemon) = w.daemon(&host) else {
-        return;
-    };
-    let chosen = w.clone();
-    let dialog = super::super::folder_dialog::FolderDialog::new(
-        daemon,
-        format!("Put It Here on {}", host_label(&host)),
-        "Choose".into(),
-        s.parent.get_untracked(),
-        Vec::new(),
-        Rc::new(move |picked: Option<String>| {
-            chosen.folder.set(None);
-            if let Some(path) = picked {
-                setup().parent.set(Some(path));
-            }
-        }),
-    );
-    w.folder.set(Some(dialog));
+    super::choose_parent_on(w, setup().reads.with_untracked(|r| r.host.clone()));
 }
 
 /// Create: the analysis folder on the device that counts, opened there.
@@ -811,52 +769,18 @@ pub fn create(w: &Welcome) {
 /// Name and place for an analysis from reads: today's page, on the
 /// device that counts.
 pub fn place_page(w: &Welcome, page: View) -> View {
-    let s = setup();
-    let creating = s.creating.get();
-    let has_parent = s.parent.with(Option::is_some);
-    let host = s.reads.with(|r| r.host.clone());
-    let connected = w.daemon(&host).is_some();
+    let host = setup().reads.with(|r| r.host.clone());
+    let named = host != LOCAL;
     let (parent_w, create_w) = (w.clone(), w.clone());
-    page.child(heading("Name and place"))
-        .child(muted(
-            "Sandhill makes a folder for the analysis, with links to your files in data/ (your files stay where they are and aren't copied), the results in results/ and the report.",
-        ))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_8))
-                .child(text("Name").w(px(110.0)).flex_shrink_0())
-                .child(
-                    widgets::field(s.name, "Treated vs control")
-                        .flex_1()
-                        .test_id("analysis-name"),
-                ),
-        )
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_8))
-                .child(file_line("Goes in", s.parent.get()).flex_1())
-                .child(button(
-                    "Change…",
-                    "analysis-change-parent",
-                    Kind::Plain,
-                    connected,
-                    move || choose_parent(&parent_w),
-                )),
-        )
-        .children((host != LOCAL).then(|| text(format!("Device: {}", host_label(&host)))))
-        .child(
-            row().child(super::back(Stage::Reads)).child(button(
-                if creating { "Creating…" } else { "Create" },
-                "analysis-create",
-                Kind::Primary,
-                !creating && has_parent && connected,
-                move || create(&create_w),
-            )),
-        )
+    super::name_and_place(
+        w,
+        page,
+        "Treated vs control",
+        Some((host, named)),
+        Stage::Reads,
+        move || choose_parent(&parent_w),
+        move || create(&create_w),
+    )
 }
 
 #[cfg(test)]

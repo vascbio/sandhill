@@ -1209,11 +1209,39 @@ fn compare_table() -> View {
     table
 }
 
+/// Name and place for a table's analysis, made on this Mac.
 fn place(w: &Welcome, page: View) -> View {
+    let (parent_w, create_w) = (w.clone(), w.clone());
+    name_and_place(
+        w,
+        page,
+        "Treated vs control",
+        None,
+        Stage::Files,
+        move || parent_w.analysis_choose_parent(),
+        move || create_w.analysis_create(),
+    )
+}
+
+/// Name and place: the analysis's name and the folder it goes in, then
+/// Back (to `back_to`) and Create. On `device` (a host, and whether the
+/// page names it), Change… and Create wait for its connection; a table's
+/// analysis has none, as it is made on this Mac.
+fn name_and_place(
+    w: &Welcome,
+    page: View,
+    placeholder: &str,
+    device: Option<(String, bool)>,
+    back_to: Stage,
+    change: impl Fn() + 'static,
+    create: impl Fn() + 'static,
+) -> View {
     let s = setup();
     let creating = s.creating.get();
     let has_parent = s.parent.with(Option::is_some);
-    let (parent_w, create_w) = (w.clone(), w.clone());
+    let connected = device
+        .as_ref()
+        .is_none_or(|(host, _)| w.daemon(host).is_some());
     page.child(heading("Name and place"))
         .child(muted(
             "Sandhill makes a folder for the analysis, with links to your files in data/ (your files stay where they are and aren't copied), the results in results/ and the report.",
@@ -1225,7 +1253,7 @@ fn place(w: &Welcome, page: View) -> View {
                 .gap(px(look::GAP_8))
                 .child(text("Name").w(px(110.0)).flex_shrink_0())
                 .child(
-                    widgets::field(s.name, "Treated vs control")
+                    widgets::field(s.name, placeholder)
                         .flex_1()
                         .test_id("analysis-name"),
                 ),
@@ -1240,19 +1268,73 @@ fn place(w: &Welcome, page: View) -> View {
                     "Change…",
                     "analysis-change-parent",
                     Kind::Plain,
-                    true,
-                    move || parent_w.analysis_choose_parent(),
+                    connected,
+                    change,
                 )),
         )
+        .children(
+            device
+                .filter(|(_, named)| *named)
+                .map(|(host, _)| text(format!("Device: {}", super::host_label(&host)))),
+        )
         .child(
-            row().child(back(Stage::Files)).child(button(
+            row().child(back(back_to)).child(button(
                 if creating { "Creating…" } else { "Create" },
                 "analysis-create",
                 Kind::Primary,
-                !creating && has_parent,
-                move || create_w.analysis_create(),
+                !creating && has_parent && connected,
+                create,
             )),
         )
+}
+
+/// Change…: the folder the analysis goes in, on `host`: the Mac's own
+/// window on this Mac, Sandhill's chooser on a server.
+fn choose_parent_on(w: &Welcome, host: String) {
+    if host == LOCAL {
+        let picked = crate::checks::pick_paths(
+            nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here"),
+        );
+        w.task(async move {
+            if let Ok(Some(paths)) = picked.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                setup()
+                    .parent
+                    .set(Some(path.to_string_lossy().into_owned()));
+            }
+        });
+        return;
+    }
+    let Some(daemon) = w.daemon(&host) else {
+        return;
+    };
+    let chosen = w.clone();
+    let dialog = super::folder_dialog::FolderDialog::new(
+        daemon,
+        format!("Put It Here on {}", super::host_label(&host)),
+        "Choose".into(),
+        setup().parent.get_untracked(),
+        Vec::new(),
+        std::rc::Rc::new(move |picked: Option<String>| {
+            chosen.folder.set(None);
+            if let Some(path) = picked {
+                setup().parent.set(Some(path));
+            }
+        }),
+    );
+    w.folder.set(Some(dialog));
+}
+
+/// Another device or folder: the name and folder chosen for the analysis,
+/// and the page's problem, cleared.
+fn clear_place() {
+    let s = setup();
+    batch(|| {
+        s.parent.set(None);
+        s.name.set(String::new());
+        s.problem.set(None);
+    });
 }
 
 #[cfg(test)]
