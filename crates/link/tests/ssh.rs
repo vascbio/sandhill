@@ -63,6 +63,10 @@ struct Server {
 
 impl Server {
     fn new() -> Server {
+        Self::with_shell("/bin/sh")
+    }
+
+    fn with_shell(shell: &str) -> Server {
         let home = common::tempdir_in(Path::new("/tmp")).unwrap();
         let ssh = home.path().join("fake-ssh");
         let script = format!(
@@ -73,7 +77,7 @@ impl Server {
              shift 2\n\
              cd '{home}' || exit 1\n\
              PATH='{home}/rbin:{home}/tools'\n\
-             exec env -u XDG_STATE_HOME -u SANDHILL_STATE_DIR -u SANDHILL_SOCKET HOME='{home}' SHELL=/bin/sh sh -c \"$*\"\n",
+             exec env -u XDG_STATE_HOME -u SANDHILL_STATE_DIR -u SANDHILL_SOCKET HOME='{home}' SHELL='{shell}' '{shell}' -c \"$*\"\n",
             home = home.path().display()
         );
         std::fs::write(&ssh, script).unwrap();
@@ -508,6 +512,60 @@ fn write_daemon_fixture(program: &Path, protocol: u32) {
     )
     .unwrap();
     std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+async fn installs_through(shell: &str) {
+    if !Path::new(shell).is_file() {
+        eprintln!("skipping: {shell} is unavailable");
+        return;
+    }
+    let server = Server::with_shell(shell);
+    let builds = tempfile::tempdir().unwrap();
+    let bundled = bundled_daemon(&builds);
+    write_daemon_fixture(&bundled, sandhill_proto::PROTOCOL_VERSION);
+
+    let home = server.home.path();
+    let old = home.join(OLD_DAEMON_PATH);
+    std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+    let old_bytes = b"#!/bin/sh\n# Older daemon\n";
+    std::fs::write(&old, old_bytes).unwrap();
+    let old_install = OLD_DAEMON_LAYOUT
+        .iter()
+        .find(|(_, new)| *new == INSTALL_PATH)
+        .unwrap()
+        .0;
+    let record = home.join(old_install).join("sandhilld.json");
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    let checksum = sandhill_proto::hex(&Sha256::digest(old_bytes));
+    std::fs::write(&record, format!(
+        "{{\"version\":1,\"component\":\"sandhilld\",\"path\":\"{OLD_DAEMON_PATH}\",\"sha256\":\"{checksum}\"}}\n"
+    )).unwrap();
+
+    let _connection = server
+        .connect(&server.options(Some(builds.path())), &|_| {}, shell)
+        .await;
+    assert_eq!(
+        std::fs::read(server.installed()).unwrap(),
+        std::fs::read(bundled).unwrap()
+    );
+    assert!(
+        !old.exists(),
+        "{shell}: the owned older build was left behind"
+    );
+    assert!(
+        !record.exists(),
+        "{shell}: the older ownership record was left behind"
+    );
+}
+
+#[tokio::test]
+async fn installs_the_daemon_through_tcsh() {
+    installs_through("/bin/tcsh").await;
+}
+
+#[tokio::test]
+async fn installs_the_daemon_through_csh() {
+    installs_through("/bin/csh").await;
 }
 
 #[tokio::test]

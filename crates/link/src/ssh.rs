@@ -13,9 +13,9 @@
 //! required flag rejects older bridges that cannot confirm actual daemon
 //! process exit.
 //!
-//! Commands are written for any login shell (sh, bash, zsh, fish, csh): what
-//! ssh hands to it is a single `sh -c "..."` with nothing the outer shell
-//! would expand.
+//! Remote scripts run in `sh` regardless of the login shell. The probe is
+//! sent on stdin. Installation keeps stdin for the binary transfer, so the
+//! script crosses the login shell as a single-line argument.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ use tokio::process::Command;
 
 use sandhill_proto::{
     ARK_PATH, BIN_PATH, DAEMON_PATH, INSTALL_PATH, OLD_DAEMON_LAYOUT, OLD_DAEMON_PATH, RUFF_PATH,
-    SANDHILL_DIR, STATE_PATH, TY_PATH, shell_quote,
+    SANDHILL_DIR, STATE_PATH, TY_PATH,
 };
 
 use crate::downloads::{self, Download, List};
@@ -483,7 +483,7 @@ async fn install(
 ) -> Result<(), Error> {
     let script = install_script(target, &build.sha256)?;
     let mut command = ssh(destination, options);
-    command.arg(format!("sh -c {}", shell_quote(&script)));
+    command.arg(remote_script(&script));
     install_command(command, build, target, &destination.to_string(), progress).await
 }
 
@@ -577,8 +577,6 @@ pub(crate) fn install_script(target: &str, sha256: &str) -> Result<String, Error
     let manifest = install_manifest(component, target, sha256);
     let old_bin = legacy_dir(BIN_PATH);
     let old_install = legacy_dir(INSTALL_PATH);
-    // A single-quoted outer command prevents the login shell from expanding
-    // $HOME, command substitutions or filenames before sh interprets them.
     Ok(format!(
         r#"set -eu
 umask 077
@@ -668,10 +666,7 @@ async fn remove_old_daemon(
     progress: &(dyn Fn(&str) + Send + Sync),
 ) {
     let mut command = ssh(destination, options);
-    command.arg(format!(
-        "sh -c {}",
-        shell_quote(&remove_old_daemon_script())
-    ));
+    command.arg(remote_script(&remove_old_daemon_script()));
     let output = tokio::time::timeout(PROBE_TIMEOUT, command.output()).await;
     match output {
         Ok(Ok(output)) if output.status.success() => {}
@@ -735,6 +730,18 @@ for p in {old_install} {old_share} {share} {bin} {local}; do
 done
 "#
     )
+}
+
+/// Run a Sandhill script with stdin available for the install payload. C
+/// shells reject literal newlines in quotes and expand `!` even in single
+/// quotes. Escape those, quotes and backslashes for `sh`'s `printf %b`.
+fn remote_script(script: &str) -> String {
+    let encoded = script
+        .replace('\\', r"\0134")
+        .replace('\n', r"\0012")
+        .replace('\'', r"\0047")
+        .replace('!', r"\0041");
+    format!(r#"sh -c 'eval "$(printf %b "$1")"' sh '{encoded}'"#)
 }
 
 /// The command that attaches to the server's daemon, starting it with the
@@ -1233,6 +1240,5 @@ mod tests {
         assert!(install_script("../sandhilld", &"a".repeat(64)).is_err());
         assert!(install_script(ARK_PATH, &"A".repeat(64)).is_err());
         assert!(install_script(ARK_PATH, "bad").is_err());
-        assert_eq!(shell_quote("a'b $HOME"), "'a'\\''b $HOME'");
     }
 }
