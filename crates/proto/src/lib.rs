@@ -824,8 +824,10 @@ pub enum Call {
     ArchiveProgress {
         task: String,
     },
-    /// Stops a compression or extraction started with this `task`; it
-    /// fails with [`CANCELLED_ERROR`] and leaves nothing half made.
+    /// Requests that a compression or extraction stop. Returns true when
+    /// accepted. A stopped task fails with [`CANCELLED_ERROR`]. Once a
+    /// compression has given the archive its final name, Cancel returns
+    /// false and the compression still succeeds.
     CancelArchive {
         task: String,
     },

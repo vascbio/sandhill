@@ -49,6 +49,7 @@ struct Progress {
     done: AtomicU64,
     total: AtomicU64,
     cancelled: AtomicBool,
+    published: Mutex<bool>,
 }
 
 impl Progress {
@@ -57,6 +58,24 @@ impl Progress {
             return Err(io::Error::other(format!("{CANCELLED_ERROR} stopped")));
         }
         Ok(())
+    }
+
+    fn publish_archive(&self, from: &Path, to: &Path) -> io::Result<()> {
+        // The rename and a Cancel must agree on which happened first.
+        let mut published = self.published.lock().unwrap();
+        self.check()?;
+        rename_exclusive(from, to)?;
+        *published = true;
+        Ok(())
+    }
+
+    fn cancel(&self) -> bool {
+        let published = self.published.lock().unwrap();
+        if *published {
+            return false;
+        }
+        self.cancelled.store(true, Ordering::Relaxed);
+        true
     }
 }
 
@@ -107,15 +126,11 @@ pub fn progress(id: &str) -> Option<ArchiveProgress> {
     })
 }
 
-/// Asks the task `id` to stop. Says whether it was still running.
+/// Asks the task `id` to stop. A compression that has published its archive
+/// is complete even if its reply has yet to reach the app.
 pub fn cancel(id: &str) -> bool {
-    match TASKS.lock().unwrap().get(id) {
-        Some(p) => {
-            p.cancelled.store(true, Ordering::Relaxed);
-            true
-        }
-        None => false,
-    }
+    let task = TASKS.lock().unwrap().get(id).cloned();
+    task.is_some_and(|p| p.cancel())
 }
 
 /// A reader that counts what it reads into the task's progress and fails
@@ -174,11 +189,13 @@ pub fn compress(path: &str, format: ArchiveFormat, task: Option<String>) -> Resu
     };
     task.progress.total.store(total, Ordering::Relaxed);
     let progress = &task.progress;
-    let packed = pack_into(dir, &name, ext, |out| match (format, meta.is_dir()) {
-        (ArchiveFormat::Zip, _) => write_zip(&path, &name, &meta, out, progress),
-        (ArchiveFormat::Gzip, false) => write_gzip(&path, &name, &meta, out, progress),
-        (ArchiveFormat::Gzip, true) => write_tar_gz(&path, &name, out, progress),
-        (ArchiveFormat::Bgzip, _) => write_bgzip(&path, out, progress),
+    let packed = pack_into(dir, &name, ext, progress, |out| {
+        match (format, meta.is_dir()) {
+            (ArchiveFormat::Zip, _) => write_zip(&path, &name, &meta, out, progress),
+            (ArchiveFormat::Gzip, false) => write_gzip(&path, &name, &meta, out, progress),
+            (ArchiveFormat::Gzip, true) => write_tar_gz(&path, &name, out, progress),
+            (ArchiveFormat::Bgzip, _) => write_bgzip(&path, out, progress),
+        }
     });
     let target = task.outcome(packed, &format!("cannot compress {}", path.display()))?;
     written(&target)
@@ -188,6 +205,7 @@ fn pack_into(
     dir: &Path,
     name: &str,
     ext: &str,
+    progress: &Progress,
     pack: impl FnOnce(BufWriter<File>) -> Result<()>,
 ) -> Result<PathBuf> {
     let mut temp =
@@ -196,9 +214,11 @@ fn pack_into(
         BUFFER,
         temp.as_file().try_clone()?,
     ))?;
-    let target = move_free(temp.path(), dir, |n| {
-        format!("{}{ext}", numbered(name, n, true))
-    })?;
+    let (target, ()) = claim_free(
+        dir,
+        |n| format!("{}{ext}", numbered(name, n, true)),
+        |to| progress.publish_archive(temp.path(), to),
+    )?;
     temp.disable_cleanup(true);
     Ok(target)
 }
@@ -658,23 +678,28 @@ mod tests {
     fn only_a_finished_archive_gets_the_final_name() {
         let dir = common::tempdir().unwrap();
         let target = dir.path().join("results.zip");
-        let stopped = pack_into(dir.path(), "results", ".zip", |mut out| {
-            out.write_all(b"PK\x03\x04")?;
-            out.flush()?;
-            assert!(!target.exists());
-            bail!("stopped with only part of the ZIP written");
-        });
+        let stopped = pack_into(
+            dir.path(),
+            "results",
+            ".zip",
+            &Progress::default(),
+            |mut out| {
+                out.write_all(b"PK\x03\x04")?;
+                out.flush()?;
+                assert!(!target.exists());
+                bail!("stopped with only part of the ZIP written");
+            },
+        );
         assert!(stopped.is_err());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]
-    #[ignore = "A late Cancel reports stopped but keeps the ZIP. Whether to keep it waits for Juanjose."]
-    fn late_archive_cancel_agrees_with_whether_the_completed_zip_is_kept() {
+    fn cancel_after_the_last_read_stops_before_publishing_the_zip() {
         let dir = common::tempdir().unwrap();
         let id = "late-TP53-archive-cancel";
         let task = Task::start(Some(id.to_string()));
-        let packed = pack_into(dir.path(), "results", ".zip", |out| {
+        let packed = pack_into(dir.path(), "results", ".zip", &task.progress, |out| {
             let mut zip = ZipWriter::new(out);
             zip.start_file("TP53.tsv", SimpleFileOptions::default())?;
             zip.write_all(b"TP53\t1\n")?;
@@ -683,6 +708,38 @@ mod tests {
             Ok(())
         });
         let reported = task.outcome(packed, "cannot compress results");
-        assert_eq!(reported.is_ok(), dir.path().join("results.zip").exists());
+        assert!(
+            reported
+                .unwrap_err()
+                .to_string()
+                .starts_with(CANCELLED_ERROR)
+        );
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn cancel_after_publication_keeps_the_completed_numbered_archive() {
+        let dir = common::tempdir().unwrap();
+        let existing = dir.path().join("results.zip");
+        fs::write(&existing, b"GAPDH\t2\n").unwrap();
+        let id = "published-TP53-archive-cancel";
+        let task = Task::start(Some(id.to_string()));
+        let packed = pack_into(dir.path(), "results", ".zip", &task.progress, |out| {
+            let mut zip = ZipWriter::new(out);
+            zip.start_file("TP53.tsv", SimpleFileOptions::default())?;
+            zip.write_all(b"TP53\t1\n")?;
+            finish(zip.finish()?)
+        });
+        assert!(!cancel(id));
+        let path = task.outcome(packed, "cannot compress results").unwrap();
+        assert_eq!(path, dir.path().join("results 2.zip"));
+        let mut zip = ZipArchive::new(File::open(path).unwrap()).unwrap();
+        let mut contents = String::new();
+        zip.by_name("TP53.tsv")
+            .unwrap()
+            .read_to_string(&mut contents)
+            .unwrap();
+        assert_eq!(contents, "TP53\t1\n");
+        assert_eq!(fs::read(&existing).unwrap(), b"GAPDH\t2\n");
     }
 }

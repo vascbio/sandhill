@@ -62,7 +62,11 @@ wins.
   outside fail the whole extraction; links stay links; archives are
   offered extraction only. While one runs, the status bar shows its name, a
   progress bar of the input read, the percentage and Cancel, which stops it
-  and leaves nothing half made (Juanjose, 2026-11-15). Rendered Markdown (files, notebook and Quarto
+  and leaves nothing half made (Juanjose, 2026-11-15). For compression,
+  Cancel counts until the archive gets its final name. Before that point,
+  discard the temporary archive and show “Stopped.” After it, keep the
+  archive and show “Completed” (Juanjose, 2026-12-05).
+  Rendered Markdown (files, notebook and Quarto
   text cells [Quarto text cells replaced on 2026-12-04: the Quarto page
   shows the text as typed; `docs/design/quarto-page-plan.md`]) shows tables and images: project images through the daemon
   (none outside the project), `https://` images, notebook attachments.
