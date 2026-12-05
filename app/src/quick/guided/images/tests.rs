@@ -960,6 +960,32 @@ fn fields_in_a_folder_and_its_same_named_subfolder_have_distinct_names() {
     assert_eq!(names[&i.fields[1].id], "s1 · z/z");
 }
 
+/// The shrunk input the property test found: two of three fields named `s2`
+/// share a folder, so the folder alone named them alike.
+#[test]
+fn twins_sharing_a_folder_add_their_file_name() {
+    let mut i = imaging();
+    i.fields.truncate(3);
+    for (field, file) in i
+        .fields
+        .iter_mut()
+        .zip(["data/z/s2.tif", "data/s2.tif", "data/s2.czi"])
+    {
+        field.name = "s2".into();
+        field.sample = "P01_T".into();
+        field.planes[0].file = file.into();
+    }
+    let places: Vec<String> = i
+        .fields
+        .iter()
+        .map(|f| words::field_place(&i, &f.id))
+        .collect();
+    assert_eq!(
+        places,
+        ["s2 · data/z", "s2 · data/s2.tif", "s2 · data/s2.czi"]
+    );
+}
+
 #[test]
 fn names_repeated_between_folders_say_which_folder() {
     let mut i = two_focus_levels();
@@ -1584,6 +1610,63 @@ mod pixel_sizes {
                 let unknown = lines.iter().any(|l| l.contains("pixel size unknown"));
                 prop_assert_eq!(unknown, !real(field.pixel_x_um), "{:?}", lines);
             }
+        }
+    }
+}
+
+mod shown_names {
+    use super::*;
+    use proptest::prelude::*;
+    use std::collections::BTreeSet;
+
+    /// A field's file, as `data/…/stem.ext`, and its sample: few folder
+    /// names and stems, so the same names come up in different folders and
+    /// in one folder with two kinds of file (`s1.tif` beside `s1.czi`). The
+    /// field is named by the file's stem, as the background program names
+    /// it.
+    fn file() -> impl Strategy<Value = (Vec<&'static str>, &'static str, &'static str, &'static str)>
+    {
+        (
+            prop::collection::vec(
+                prop::sample::select(vec!["z", "z_00", "P01", "a", "data"]),
+                0..4,
+            ),
+            prop::sample::select(vec!["s1", "s2", "P01_T_field01"]),
+            prop::sample::select(vec!["tif", "czi", "ome.tif", "nd2"]),
+            prop::sample::select(vec!["P01_T", "P02_T", "P01_N"]),
+        )
+    }
+
+    proptest! {
+        /// Every field in an analysis gets a shown name no other field has
+        /// (acc5e071; phase 1 pinned one nested-folder case): the place
+        /// Image quality and the checks name it by.
+        #[test]
+        fn every_field_gets_a_name_no_other_field_has(
+            files in prop::collection::vec(file(), 2..9),
+        ) {
+            let mut seen = BTreeSet::new();
+            let mut i = imaging();
+            let template = i.fields[0].clone();
+            i.fields.clear();
+            for (n, (dirs, stem, ext, sample)) in files.iter().enumerate() {
+                let folders: String = dirs.iter().map(|d| format!("{d}/")).collect();
+                let path = format!("data/{folders}{stem}.{ext}");
+                // One file per path; a Mac's disk doesn't tell case apart.
+                if !seen.insert(path.to_lowercase()) {
+                    continue;
+                }
+                let mut field = template.clone();
+                field.id = format!("f{n}");
+                field.name = (*stem).into();
+                field.sample = (*sample).into();
+                field.planes[0].file = path;
+                i.fields.push(field);
+            }
+            let shown: Vec<String> = i.fields.iter().map(|f| words::field_place(&i, &f.id)).collect();
+            let unique: BTreeSet<&String> = shown.iter().collect();
+            let files: Vec<&str> = i.fields.iter().map(|f| f.planes[0].file.as_str()).collect();
+            prop_assert_eq!(unique.len(), shown.len(), "{:?} from {:?}", shown, files);
         }
     }
 }

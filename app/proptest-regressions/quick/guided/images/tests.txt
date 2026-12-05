@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a8e0b489391bf6684641868ac199434becc26c4776f6e7fe47afe1ef155439a6 # shrinks to files = [(["z"], "s2", "tif", "P01_T"), ([], "s2", "tif", "P01_T"), ([], "s2", "czi", "P01_T")]
