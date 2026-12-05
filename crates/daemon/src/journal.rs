@@ -646,6 +646,15 @@ impl Journal {
         msg_type: &str,
         mut content: Value,
     ) -> Result<Event> {
+        if matches!(
+            msg_type,
+            "display_data" | "update_display_data" | "execute_result"
+        ) && let Some(bundle) = content.get_mut("data").and_then(Value::as_object_mut)
+        {
+            for value in bundle.values_mut() {
+                sandhill_proto::escape_mime_value(value);
+            }
+        }
         self.blobs.externalize(msg_type, &mut content)?;
         let ts_ms = now_ms();
         let text = serde_json::to_string(&content)?;

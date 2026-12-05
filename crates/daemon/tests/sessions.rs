@@ -1351,6 +1351,62 @@ async fn compressing_reports_progress_and_stops_when_cancelled() {
 }
 
 #[tokio::test]
+async fn json_output_shaped_like_a_blob_reference_survives_notebook_save() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let doc = dir.path().join("genes.ipynb");
+    let daemon = TestDaemon::start(&dir.path().join("state")).await;
+    let mut client = daemon.client().await;
+    let session = client
+        .start_session("python3", dir.path().to_str())
+        .await
+        .unwrap()
+        .id;
+    let output = serde_json::json!({BLOB_KEY: "0".repeat(64), "size": 3});
+    let code = format!(
+        "from IPython.display import display\ndisplay({{'application/json': {output}}}, raw=True)"
+    );
+    let (_, finished) = run_cell(&mut client, &session, &code, cell(&doc, "genes")).await;
+    assert_eq!(finished.status, "ok");
+    let path = doc.to_str().unwrap();
+    let saved = client.file_outputs(path).await.unwrap();
+    let notebook = serde_json::json!({
+        "cells": [{"cell_type": "code", "id": "genes", "metadata": {}, "source": [code],
+                   "execution_count": 1, "outputs": saved.cells[0].outputs}],
+        "metadata": {}, "nbformat": 4, "nbformat_minor": 5
+    });
+    client
+        .write_notebook(path, &notebook.to_string(), None)
+        .await
+        .unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&std::fs::read(&doc).unwrap()).unwrap();
+    assert_eq!(
+        written["cells"][0]["outputs"][0]["data"]["application/json"],
+        output
+    );
+
+    let reopened = client.read_notebook(path).await.unwrap();
+    let inline: serde_json::Value = serde_json::from_str(&reopened.text).unwrap();
+    assert!(
+        inline["cells"][0]["outputs"][0]["data"]["application/json"]
+            .get(BLOB_KEY)
+            .is_none()
+    );
+    client
+        .write_notebook(path, &reopened.text, Some(reopened.mtime_ms))
+        .await
+        .unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&std::fs::read(&doc).unwrap()).unwrap();
+    assert_eq!(
+        written["cells"][0]["outputs"][0]["data"]["application/json"],
+        output
+    );
+    client.shutdown(&session).await.unwrap();
+}
+
+#[tokio::test]
 async fn notebook_plots_stay_in_the_daemon_between_open_and_save() {
     if !have_kernel("python3").await {
         return;
