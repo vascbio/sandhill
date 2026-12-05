@@ -471,6 +471,48 @@ fn enabled(
     })
 }
 
+/// A line page drawn (Positive cells or Positive areas): its texts, and
+/// for each of `ids` whether it is there, takes a click and is picked
+/// (has a background), as "id: on picked", "id: off" or "id: absent".
+fn line_page(
+    analysis: GuidedAnalysis,
+    step: GuidedStepId,
+    edit: fn(&mut ImagesGuide),
+    ids: &[&str],
+) -> (Vec<String>, Vec<String>) {
+    look_on(imaging_quality(), analysis, step, edit, false, |app| {
+        let screen = app.screen();
+        let texts = screen.texts().into_iter().map(str::to_string).collect();
+        let states = ids
+            .iter()
+            .map(|id| {
+                let sel = format!("id:{id}");
+                if !screen.matches(&sel).unwrap() {
+                    return format!("{id}: absent");
+                }
+                let on = if screen.enabled(&sel).unwrap() {
+                    "on"
+                } else {
+                    "off"
+                };
+                let picked = screen
+                    .view_style(&sel)
+                    .unwrap()
+                    .is_some_and(|s| s.background_color.is_some());
+                format!("{id}: {on}{}", if picked { " picked" } else { "" })
+            })
+            .collect();
+        (texts, states)
+    })
+}
+
+/// The imaging record with its quality read.
+fn imaging_quality() -> GuidedImaging {
+    let mut i = imaging();
+    i.quality = Some(quality());
+    i
+}
+
 /// The drawing, read with `look`.
 fn look_on<T>(
     imaging: GuidedImaging,
@@ -1104,6 +1146,318 @@ fn area_lines(g: &mut ImagesGuide) {
         ..AreaLine::default()
     };
     g.areas.lines = Some(Ok(vec![line(1, "CD31"), line(2, "aSMA")]));
+}
+
+/// Image quality checked, CD31 (with its vessels) and αSMA measured as
+/// areas.
+fn areas_ready() -> GuidedAnalysis {
+    let i = imaging_quality();
+    let mut a = analysis(&i, true);
+    for s in a.steps.iter_mut() {
+        if matches!(
+            s.id,
+            GuidedStepId::Images
+                | GuidedStepId::Channels
+                | GuidedStepId::Samples
+                | GuidedStepId::ImageQuality
+        ) {
+            s.status = GuidedStatus::Done;
+        }
+        if s.id == GuidedStepId::Channels {
+            s.facts = serde_json::json!({"area_markers": [{"channel": 1, "vessels": true}, {"channel": 2}]});
+        }
+    }
+    a.imaging = Some(Box::new(i));
+    a
+}
+
+/// Positive areas' marker pills, Set from, the group names switch and
+/// every footer: what each says, and which buttons are there, take a
+/// click and are picked (before the image steps share their controls,
+/// `docs/design/less-code-plan.md`, phase 3).
+#[test]
+fn positive_areas_controls_and_footers_as_drawn() {
+    use super::cells::LineDraft;
+    use sandhill_proto::CellThresholdMethod;
+    let ids = [
+        "areas-marker-0",
+        "areas-marker-1",
+        "areas-from-control",
+        "areas-from-otsu",
+        "areas-by-eye",
+        "areas-hide-groups",
+        "areas-set-lines",
+        "areas-change",
+        "areas-cancel",
+        "areas-next",
+        "areas-save",
+        "guided-continue",
+    ];
+    let unchecked = || {
+        let mut a = areas_ready();
+        for s in a.steps.iter_mut() {
+            if s.id == GuidedStepId::ImageQuality {
+                s.status = GuidedStatus::NotRun;
+            }
+        }
+        a
+    };
+    let no_markers = || {
+        let mut a = areas_ready();
+        for s in a.steps.iter_mut() {
+            if s.id == GuidedStepId::Channels {
+                s.facts = serde_json::json!({"area_markers": []});
+            }
+        }
+        a
+    };
+    let measured = || {
+        let mut a = areas_ready();
+        for s in a.steps.iter_mut() {
+            if s.id == GuidedStepId::PositiveAreas {
+                s.status = GuidedStatus::Done;
+                s.facts = serde_json::json!({
+                    "thresholds": [
+                        {"channel": 1, "value": 200.0, "method": "control", "marker": "CD31"},
+                        {"channel": 2, "value": 150.0, "method": "manual", "marker": "aSMA"},
+                    ],
+                    "areas_table": "results/tables/image-areas-1/areas.csv",
+                });
+            }
+        }
+        a
+    };
+    /// A case: its name, the record, the Guide's state, what the footer
+    /// says, and what each id is.
+    type Case = (
+        &'static str,
+        GuidedAnalysis,
+        fn(&mut ImagesGuide),
+        &'static str,
+        [&'static str; 12],
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "quality not checked",
+            unchecked(),
+            area_lines,
+            "Run Image quality first.",
+            [
+                "areas-marker-0: absent",
+                "areas-marker-1: absent",
+                "areas-from-control: absent",
+                "areas-from-otsu: absent",
+                "areas-by-eye: absent",
+                "areas-hide-groups: absent",
+                "areas-set-lines: absent",
+                "areas-change: absent",
+                "areas-cancel: absent",
+                "areas-next: absent",
+                "areas-save: absent",
+                "guided-continue: off picked",
+            ],
+        ),
+        (
+            "no marker",
+            no_markers(),
+            area_lines,
+            "No marker is measured as an area.",
+            [
+                "areas-marker-0: absent",
+                "areas-marker-1: absent",
+                "areas-from-control: absent",
+                "areas-from-otsu: absent",
+                "areas-by-eye: absent",
+                "areas-hide-groups: absent",
+                "areas-set-lines: absent",
+                "areas-change: absent",
+                "areas-cancel: absent",
+                "areas-next: absent",
+                "areas-save: absent",
+                "guided-continue: on picked",
+            ],
+        ),
+        (
+            "lines not read yet",
+            areas_ready(),
+            |_| {},
+            "One line per marker comes next.",
+            [
+                "areas-marker-0: absent",
+                "areas-marker-1: absent",
+                "areas-from-control: absent",
+                "areas-from-otsu: absent",
+                "areas-by-eye: absent",
+                "areas-hide-groups: absent",
+                "areas-set-lines: on picked",
+                "areas-change: absent",
+                "areas-cancel: absent",
+                "areas-next: absent",
+                "areas-save: absent",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "lines being read",
+            areas_ready(),
+            |g| g.areas.loading = true,
+            "Reading each marker’s tissue pixels",
+            [
+                "areas-marker-0: absent",
+                "areas-marker-1: absent",
+                "areas-from-control: absent",
+                "areas-from-otsu: absent",
+                "areas-by-eye: absent",
+                "areas-hide-groups: absent",
+                "areas-set-lines: absent",
+                "areas-change: absent",
+                "areas-cancel: absent",
+                "areas-next: absent",
+                "areas-save: off picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "the first line, from the control",
+            areas_ready(),
+            area_lines,
+            "CD31: 200, from the control. aSMA is next.",
+            [
+                "areas-marker-0: on picked",
+                "areas-marker-1: on",
+                "areas-from-control: on picked",
+                "areas-from-otsu: on",
+                "areas-by-eye: on",
+                "areas-hide-groups: on picked",
+                "areas-set-lines: absent",
+                "areas-change: absent",
+                "areas-cancel: absent",
+                "areas-next: on picked",
+                "areas-save: on picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "the last line, group names hidden",
+            areas_ready(),
+            |g| {
+                area_lines(g);
+                g.areas.shown = 1;
+                g.areas.groups_hidden = true;
+            },
+            "aSMA: 200, from the control.",
+            [
+                "areas-marker-0: on",
+                "areas-marker-1: on picked",
+                "areas-from-control: on picked",
+                "areas-from-otsu: on",
+                "areas-by-eye: on",
+                "areas-hide-groups: on picked",
+                "areas-set-lines: absent",
+                "areas-change: absent",
+                "areas-cancel: absent",
+                "areas-next: absent",
+                "areas-save: on picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "set by eye, while changing",
+            areas_ready(),
+            |g| {
+                area_lines(g);
+                g.areas.shown = 1;
+                g.areas.editing = true;
+                g.areas.drafts.insert(
+                    2,
+                    LineDraft {
+                        value: 150.0,
+                        method: CellThresholdMethod::Manual,
+                    },
+                );
+            },
+            "aSMA: 150, set by eye.",
+            [
+                "areas-marker-0: on",
+                "areas-marker-1: on picked",
+                "areas-from-control: on",
+                "areas-from-otsu: on",
+                "areas-by-eye: on picked",
+                "areas-hide-groups: on picked",
+                "areas-set-lines: absent",
+                "areas-change: absent",
+                "areas-cancel: on picked",
+                "areas-next: absent",
+                "areas-save: on picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "a line with nothing suggested",
+            areas_ready(),
+            |g| {
+                area_lines(g);
+                if let Some(Ok(lines)) = &mut g.areas.lines {
+                    lines[0].suggestion = None;
+                }
+            },
+            "Set CD31’s line: click the histogram or type a value.",
+            [
+                "areas-marker-0: on picked",
+                "areas-marker-1: on",
+                "areas-from-control: on",
+                "areas-from-otsu: on",
+                "areas-by-eye: on",
+                "areas-hide-groups: on picked",
+                "areas-set-lines: absent",
+                "areas-change: absent",
+                "areas-cancel: absent",
+                "areas-next: on picked",
+                "areas-save: off picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "lines saved",
+            measured(),
+            area_lines,
+            "Both lines saved",
+            [
+                "areas-marker-0: absent",
+                "areas-marker-1: absent",
+                "areas-from-control: absent",
+                "areas-from-otsu: absent",
+                "areas-by-eye: absent",
+                "areas-hide-groups: absent",
+                "areas-set-lines: absent",
+                "areas-change: on picked",
+                "areas-cancel: absent",
+                "areas-next: absent",
+                "areas-save: absent",
+                "guided-continue: on picked",
+            ],
+        ),
+    ];
+    for (case, a, edit, said, want) in cases {
+        let (texts, states) = line_page(a, GuidedStepId::PositiveAreas, edit, &ids);
+        assert!(texts.iter().any(|t| t == said), "{case}: {said}: {texts:?}");
+        assert_eq!(states, want, "{case}");
+    }
+    // The controls' words, and the note beside the switch.
+    let (texts, _) = line_page(areas_ready(), GuidedStepId::PositiveAreas, area_lines, &[]);
+    for want in [
+        "Marker",
+        "Set from",
+        "The control",
+        "Otsu on the tissue",
+        "By eye",
+        "Group names hidden",
+        "Samples show as letters while a line is set.",
+        "Next Marker",
+        "Save the Lines",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
 }
 
 /// The same, while the record is read again after a save.

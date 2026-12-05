@@ -720,6 +720,247 @@ fn a_weak_suggestion_asks_for_the_line_by_eye() {
     }
 }
 
+/// CD31 from the control, then a weak αSMA from all cells.
+fn two_lines(g: &mut ImagesGuide) {
+    g.cells.lines = Some(Ok(vec![
+        marker_line(1, "CD31", "control", false),
+        marker_line(2, "αSMA", "otsu", true),
+    ]));
+}
+
+/// Positive cells' marker pills, Set from, the group names switch and
+/// every footer: what each says, and which buttons are there, take a
+/// click and are picked (before the image steps share their controls,
+/// `docs/design/less-code-plan.md`, phase 3).
+#[test]
+fn positive_cells_controls_and_footers_as_drawn() {
+    use super::super::cells::LineDraft;
+    use sandhill_proto::CellThresholdMethod;
+    let ids = [
+        "positive-marker-0",
+        "positive-marker-1",
+        "positive-from-control",
+        "positive-from-all",
+        "positive-by-eye",
+        "positive-hide-groups",
+        "positive-change",
+        "positive-cancel",
+        "positive-next",
+        "positive-save",
+        "guided-continue",
+    ];
+    let done = || {
+        let mut a = lines_ready();
+        let s = step(&mut a, GuidedStepId::PositiveCells);
+        s.status = GuidedStatus::Done;
+        s.facts = json!({"thresholds": [
+            {"channel": 1, "value": 412.0, "method": "control", "marker": "CD31"},
+            {"channel": 2, "value": 268.0, "method": "manual", "marker": "αSMA"},
+        ]});
+        a
+    };
+    /// A case: its name, the record, the Guide's state, what the footer
+    /// says, and what each id is.
+    type Case = (
+        &'static str,
+        GuidedAnalysis,
+        fn(&mut ImagesGuide),
+        &'static str,
+        [&'static str; 11],
+    );
+    let cases: Vec<Case> = vec![
+        (
+            "cells not checked",
+            checked(),
+            two_lines,
+            "Check the cells first.",
+            [
+                "positive-marker-0: absent",
+                "positive-marker-1: absent",
+                "positive-from-control: absent",
+                "positive-from-all: absent",
+                "positive-by-eye: absent",
+                "positive-hide-groups: absent",
+                "positive-change: absent",
+                "positive-cancel: absent",
+                "positive-next: absent",
+                "positive-save: absent",
+                "guided-continue: off picked",
+            ],
+        ),
+        (
+            "lines being read",
+            lines_ready(),
+            |_| {},
+            "Reading each marker’s cells",
+            [
+                "positive-marker-0: absent",
+                "positive-marker-1: absent",
+                "positive-from-control: absent",
+                "positive-from-all: absent",
+                "positive-by-eye: absent",
+                "positive-hide-groups: absent",
+                "positive-change: absent",
+                "positive-cancel: absent",
+                "positive-next: absent",
+                "positive-save: off picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "no marker",
+            lines_ready(),
+            |g| g.cells.lines = Some(Ok(Vec::new())),
+            "No marker is measured.",
+            [
+                "positive-marker-0: absent",
+                "positive-marker-1: absent",
+                "positive-from-control: absent",
+                "positive-from-all: absent",
+                "positive-by-eye: absent",
+                "positive-hide-groups: absent",
+                "positive-change: absent",
+                "positive-cancel: absent",
+                "positive-next: absent",
+                "positive-save: absent",
+                "guided-continue: on picked",
+            ],
+        ),
+        (
+            "the first line, from the control",
+            lines_ready(),
+            two_lines,
+            "CD31: 412, from the control. αSMA is next.",
+            [
+                "positive-marker-0: on picked",
+                "positive-marker-1: on",
+                "positive-from-control: on picked",
+                "positive-from-all: on",
+                "positive-by-eye: on",
+                "positive-hide-groups: on picked",
+                "positive-change: absent",
+                "positive-cancel: absent",
+                "positive-next: on picked",
+                "positive-save: off picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "the weak line, to set by eye",
+            lines_ready(),
+            |g| {
+                two_lines(g);
+                g.cells.shown = 1;
+                g.cells.groups_hidden = true;
+            },
+            "Set αSMA’s line: drag it on the histogram or type a value.",
+            [
+                "positive-marker-0: on",
+                "positive-marker-1: on picked",
+                "positive-from-control: on",
+                "positive-from-all: on picked",
+                "positive-by-eye: on",
+                "positive-hide-groups: on picked",
+                "positive-change: absent",
+                "positive-cancel: absent",
+                "positive-next: absent",
+                "positive-save: off picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "set by eye",
+            lines_ready(),
+            |g| {
+                two_lines(g);
+                g.cells.shown = 1;
+                g.cells.drafts.insert(
+                    2,
+                    LineDraft {
+                        value: 268.0,
+                        method: CellThresholdMethod::Manual,
+                    },
+                );
+            },
+            "αSMA: 268, set by eye.",
+            [
+                "positive-marker-0: on",
+                "positive-marker-1: on picked",
+                "positive-from-control: on",
+                "positive-from-all: on",
+                "positive-by-eye: on picked",
+                "positive-hide-groups: on picked",
+                "positive-change: absent",
+                "positive-cancel: absent",
+                "positive-next: absent",
+                "positive-save: on picked",
+                "guided-continue: absent",
+            ],
+        ),
+        (
+            "lines saved",
+            done(),
+            two_lines,
+            "Both lines saved",
+            [
+                "positive-marker-0: absent",
+                "positive-marker-1: absent",
+                "positive-from-control: absent",
+                "positive-from-all: absent",
+                "positive-by-eye: absent",
+                "positive-hide-groups: absent",
+                "positive-change: on picked",
+                "positive-cancel: absent",
+                "positive-next: absent",
+                "positive-save: absent",
+                "guided-continue: on picked",
+            ],
+        ),
+        (
+            "saved lines changed",
+            done(),
+            |g| {
+                two_lines(g);
+                g.cells.editing_lines = true;
+            },
+            "CD31: 412, from the control. αSMA is next.",
+            [
+                "positive-marker-0: on picked",
+                "positive-marker-1: on",
+                "positive-from-control: on picked",
+                "positive-from-all: on",
+                "positive-by-eye: on",
+                "positive-hide-groups: on picked",
+                "positive-change: absent",
+                "positive-cancel: on picked",
+                "positive-next: on picked",
+                "positive-save: off picked",
+                "guided-continue: absent",
+            ],
+        ),
+    ];
+    for (case, a, edit, said, want) in cases {
+        let (texts, states) = super::line_page(a, GuidedStepId::PositiveCells, edit, &ids);
+        assert!(texts.iter().any(|t| t == said), "{case}: {said}: {texts:?}");
+        assert_eq!(states, want, "{case}");
+    }
+    // The controls' words, and the note beside the switch.
+    let (texts, _) = super::line_page(lines_ready(), GuidedStepId::PositiveCells, two_lines, &[]);
+    for want in [
+        "Marker",
+        "Set from",
+        "The control",
+        "All cells",
+        "By eye",
+        "Group names hidden",
+        "Samples show as letters while a line is set, so it can’t lean towards the expected answer.",
+        "Next Marker",
+        "Save the Lines",
+    ] {
+        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+    }
+}
+
 #[test]
 fn saved_lines_show_the_shares_and_the_double_positive() {
     let i = imaging();
