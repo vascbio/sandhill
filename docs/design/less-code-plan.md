@@ -478,14 +478,14 @@ server in `pages.rs`, git's quoting in `patch.rs`, Python's
 semver), the cell map's colour maths, the many "… ago" wordings, and
 the file sizes, which differ on purpose.
 
-**New libraries worth a decision** (each is already built into
-Sandhill through another library, so none adds to the build):
+**New libraries worth a decision** (`percent-encoding` and `chrono` are
+already built into Sandhill through other libraries; `csv` would be new):
 - `percent-encoding` 2.3.2 (MIT or Apache-2.0): about 130 lines of
   percent encoding and decoding in the daemon and 80 in the app. Each
   site treats a broken `%` differently today, so a small wrapper per
   site stays.
-- `csv` (MIT or Unlicense): three CSV readers and five writers, about
-  110 lines. Not for the space-separated tables GEO gives.
+- `csv` (MIT or Unlicense), a new dependency: three CSV readers and five
+  writers, about 110 lines. Not for the space-separated tables GEO gives.
 - `chrono` in the daemon (MIT or Apache-2.0): two copies of the UTC date
   maths, about 25 lines.
 - Not `shlex`: it leaves plain words unquoted, so commands would read
