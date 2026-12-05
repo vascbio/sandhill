@@ -255,7 +255,38 @@ fn line_break_length(text: &str, at: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use serde_json::Value;
+
+    proptest! {
+        #[test]
+        #[ignore = "repeated chunk labels share an ID, awaiting Juanjose's decision on chunk IDs"]
+        fn repeated_labels_have_distinct_chunk_ids(
+            label in prop::sample::select(vec!["setup", "TP53", "GAPDH"]),
+        ) {
+            let text = format!(
+                "```{{r {label}}}\nsummary(TP53_counts)\n```\n\n```{{r {label}}}\nsummary(GAPDH_counts)\n```\n"
+            );
+            let chunks = parse_chunks(&text);
+            prop_assert_eq!(chunks.len(), 2);
+            prop_assert_ne!(&chunks[0].cell_id, &chunks[1].cell_id);
+        }
+
+        #[test]
+        #[ignore = "labels can share an ID with unlabelled chunks, awaiting Juanjose's decision on chunk IDs"]
+        fn explicit_label_and_unlabelled_position_have_distinct_chunk_ids(
+            preceding in 0..10usize,
+        ) {
+            let preceding_chunks = "```{r}\nsummary(ACTB_counts)\n```\n\n".repeat(preceding);
+            let position = preceding + 2;
+            let text = format!(
+                "{preceding_chunks}```{{r chunk-{position}}}\nsummary(TP53_counts)\n```\n\n```{{r}}\nsummary(GAPDH_counts)\n```\n"
+            );
+            let chunks = parse_chunks(&text);
+            prop_assert_eq!(chunks.len(), position);
+            prop_assert_ne!(&chunks[preceding].cell_id, &chunks[preceding + 1].cell_id);
+        }
+    }
 
     /// The cases the app's parser is tested against too.
     #[test]
