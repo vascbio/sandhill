@@ -20,6 +20,7 @@ clap.workspace = true
 jupyter-protocol.workspace = true
 jupyter-zmq-client.workspace = true
 libc.workspace = true
+percent-encoding = { version = "=2.3.2", default-features = false, features = ["alloc"] }
 roxmltree = "=0.21.2"
 rusqlite.workspace = true
 scraper = "0.29"

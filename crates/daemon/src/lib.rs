@@ -57,6 +57,7 @@ pub mod terminal;
 #[doc(hidden)]
 pub mod test_runtime;
 pub mod tunnels;
+pub mod url;
 pub mod usage;
 pub mod variable_search;
 pub mod variables;

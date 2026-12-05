@@ -60,22 +60,7 @@ fn local_path(target: &str) -> Option<String> {
     if !path.starts_with('/') {
         return None;
     }
-    let mut decoded = Vec::new();
-    let bytes = path.as_bytes();
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let escaped = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
-            decoded.push(u8::from_str_radix(escaped, 16).ok()?);
-            at += 3;
-        } else {
-            decoded.push(bytes[at]);
-            at += 1;
-        }
-    }
-    String::from_utf8(decoded)
-        .ok()
-        .filter(|path| !path.contains('\0'))
+    sandhill_daemon::url::decode_legacy_strict(path).filter(|path| !path.contains('\0'))
 }
 
 fn split_position(path: &str) -> (&str, Option<u32>, Option<u32>) {
@@ -121,6 +106,19 @@ fn project_file(path: &str, cwd: &str, project: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn percent_encoding_terminal_file_links() {
+        use super::local_path;
+        assert_eq!(
+            local_path("file://localhost/é+%2b%C3%A4%+A").as_deref(),
+            Some("/é++ä\n")
+        );
+        assert_eq!(local_path("./é+%ZZ").as_deref(), Some("./é+%ZZ"));
+        for bad in ["%", "%2", "%ZZ", "%aé", "%FF", "%00"] {
+            assert_eq!(local_path(&format!("file:///{bad}")), None, "{bad}");
+        }
+    }
+
     #[test]
     fn project_links_handle_positions_and_reject_neighbouring_folders() {
         use super::*;

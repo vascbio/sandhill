@@ -13,6 +13,8 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use crate::url::decode_legacy_lossy as decode;
+
 /// The display_data type that names a page: `{path}` for a file on the
 /// daemon's machine, or `{url}` for a web address, with its `title`.
 pub const MIME: &str = "application/vnd.sandhill.page+json";
@@ -222,32 +224,15 @@ fn named(html: &str) -> Option<String> {
     lower.contains("plotly-graph-div").then(|| "plotly".into())
 }
 
-fn decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (bytes[i], hex) {
-            (b'%', Some(byte)) => {
-                out.push(byte);
-                i += 3;
-            }
-            (byte, _) => {
-                out.push(byte);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent_encoding_viewer_links() {
+        let text = "\x1b]sandhill-page;é+%2b%C3%A4%+A%FF%aé%ZZ%2%\x07";
+        assert_eq!(take(text).unwrap().1, ["é++ä\n�%aé%ZZ%2%"]);
+    }
 
     #[test]
     fn pages_are_taken_out_of_the_output() {

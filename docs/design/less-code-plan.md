@@ -480,10 +480,10 @@ the file sizes, which differ on purpose.
 
 **New libraries worth a decision** (`percent-encoding` and `chrono` are
 already built into Sandhill through other libraries; `csv` would be new):
-- `percent-encoding` 2.3.2 (MIT or Apache-2.0): about 130 lines of
-  percent encoding and decoding in the daemon and 80 in the app. Each
-  site treats a broken `%` differently today, so a small wrapper per
-  site stays.
+- **Done 2026-12-05:** `percent-encoding` 2.3.2 (MIT or Apache-2.0)
+  replaces hand-written encoding and decoding in the daemon and app.
+  Small wrappers preserve how each site reads broken escapes, the
+  plus sign and invalid UTF-8.
 - `csv` (MIT or Unlicense), a new dependency: three CSV readers and five
   writers, about 110 lines. Not for the space-separated tables GEO gives.
 - `chrono` in the daemon (MIT or Apache-2.0): two copies of the UTC date

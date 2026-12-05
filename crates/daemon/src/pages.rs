@@ -18,6 +18,8 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::OnceCell;
 
+use crate::url::{decode_legacy_strict as decode, encode_path as encode};
+
 /// Pages of outputs, newest kept.
 const KEEP_HTML: usize = 50;
 /// The most a request's head may hold.
@@ -284,37 +286,6 @@ fn sign(key: &str, folder: &Path) -> String {
     sandhill_proto::hex(&hash.finalize())[..32].to_string()
 }
 
-/// A path as a URL's, each byte other than letters, digits, `/` and
-/// `-._~` percent-encoded.
-fn encode(path: &Path) -> String {
-    let mut out = String::new();
-    for &byte in path.as_os_str().as_encoded_bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~".contains(&byte) {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
-fn decode(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
 pub(crate) fn content_type(path: &Path) -> &'static str {
     let ext = path
         .extension()
@@ -447,11 +418,13 @@ mod tests {
     }
 
     #[test]
-    fn paths_survive_encoding() {
-        let path = Path::new("/data/Juanjose's run #3/ä.html");
-        assert_eq!(
-            decode(&encode(path)).as_deref(),
-            Some("/data/Juanjose's run #3/ä.html")
-        );
+    fn percent_encoding_page_paths() {
+        let path = Path::new("/data/a+b%Z~-._ #/ä.html");
+        assert_eq!(encode(path), "/data/a%2Bb%25Z~-._%20%23/%C3%A4.html");
+        assert_eq!(decode(&encode(path)).as_deref(), path.to_str());
+        assert_eq!(decode("/ä+%2b%+A").as_deref(), Some("/ä++\n"));
+        for bad in ["%", "%2", "%ZX", "%aé", "%FF"] {
+            assert_eq!(decode(bad), None, "{bad}");
+        }
     }
 }

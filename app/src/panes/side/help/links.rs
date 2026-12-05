@@ -1,3 +1,5 @@
+use sandhill_daemon::url::decode_legacy_lossy as decode;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HelpRequest {
     /// The function or topic; empty to list a package's topics.
@@ -156,26 +158,6 @@ pub(crate) enum HelpLink {
     },
 }
 
-fn decode(text: &str) -> String {
-    let mut out = Vec::new();
-    let bytes = text.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
-            && let Ok(b) = u8::from_str_radix(hex, 16)
-        {
-            out.push(b);
-            i += 3;
-            continue;
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 pub(crate) fn help_link(href: &str, from: Option<&str>) -> Option<HelpLink> {
     let lower = href.to_ascii_lowercase();
     if ["http:", "https:", "mailto:", "ftp:"]
@@ -231,5 +213,21 @@ pub(super) fn example_code(topic: &str, package: Option<&str>) -> String {
     match package {
         Some(p) => format!("example({}, package = {})", quote(topic), quote(p)),
         None => format!("example({})", quote(topic)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_encoding_help_topics() {
+        assert_eq!(
+            help_link("../help/é+%2b%C3%A4%+A%FF%aé%ZZ%2%", Some("stats")),
+            Some(HelpLink::Topic {
+                topic: "é++ä\n�%aé%ZZ%2%".into(),
+                package: Some("stats".into()),
+            })
+        );
     }
 }
