@@ -21,6 +21,15 @@ are in `look.md`.
   `LICENSE-APACHE` and `LICENSE-MUXY`, and the colouring queries from
   GPUI Component keep their Apache-2.0 licence. Sandhill colours code with
   tree-sitter.
+- Sandhill's copies of nsh (Juanjose, 2026-12-04, Q636 B and Q637 not now,
+  `docs/design/less-code-plan.md`). The copies in `app/vendor/` keep the
+  release's code with Sandhill's changes, what building Sandhill needs,
+  and every licence file and notice (`LICENSE-APACHE`,
+  `fonts/katex.LICENSE.txt`). The releases' own tests and lock files are
+  left out. Offering the changes to nsh's makers waits (Juanjose,
+  2026-12-04, Q637: not now). The existing
+  [nsh issue #4415](https://github.com/longbridge/nsh/issues/4415) stays as
+  filed. A copy is dropped once nsh's release offers the same behaviour.
 - File and language logos (Juanjose, 2026-11-26, after reading each owner's
   published rules): Sandhill draws its own icons for Jupyter notebooks,
   Word, PowerPoint, Quarto and Snakemake files, using no part of their

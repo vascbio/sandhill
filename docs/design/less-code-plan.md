@@ -1,9 +1,8 @@
 # Less code: what can go without breaking anything
 
-Juanjose, 2026-12-04. Status: **a plan, waiting for Juanjose's approval**
-(Q635, with the choices Q636 and Q637). Nothing is deleted or changed
-until he approves. Juanjose asked to "delete half the codebase without
-breaking anything" and chose to start with a plan.
+Juanjose, 2026-12-04. Status: **approved by Juanjose on 2026-12-04 (Q635 approve, Q636 B, Q637 not now)**.
+Juanjose asked to "delete half the codebase without breaking anything"
+and chose to start with a plan.
 
 ## In short
 
