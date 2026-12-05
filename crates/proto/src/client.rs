@@ -12,9 +12,9 @@ use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, mpsc, oneshot, watch};
 
 use crate::{
-    AgentInfo, AgentOptions, AppRequest, Blob, Call, CellRef, DirEntry, Event, FileOutputs,
-    FileStat, FileText, FileWritten, Focus, GitAction, GitCommitInfo, GitDiff, GitDone, GitLog,
-    GitMessage, GitOwnCommits, GitStatus, HelpPage, HelpSource, HelpTopics, HistoryPage, JobSpec,
+    AgentOptions, AppRequest, Blob, Call, CellRef, DirEntry, Event, FileOutputs, FileText,
+    FileWritten, Focus, GitAction, GitCommitInfo, GitDiff, GitDone, GitLog, GitMessage,
+    GitOwnCommits, GitStatus, HelpPage, HelpSource, HelpTopics, HistoryPage, JobSpec,
     KernelspecInfo, Outcome, PackageUpdates, Packages, PageUrl, PingReply, PreviewInfo,
     ProjectInfo, Request, RunStarted, ServerMessage, SessionInfo, SessionPlots, SessionRuns,
     Subscribed, SystemStats, TableFilter, TableRows, TableSort, TableSummary, TerminalEvent,
@@ -226,10 +226,6 @@ impl Client {
 
     pub fn take_lsp_messages(&mut self) -> Option<mpsc::UnboundedReceiver<crate::LspMessage>> {
         self.lsp_messages.take()
-    }
-
-    pub async fn next_lsp_message(&mut self) -> Option<crate::LspMessage> {
-        self.lsp_messages.as_mut()?.recv().await
     }
 
     pub async fn complete(
@@ -760,14 +756,6 @@ impl Client {
         .await
     }
 
-    pub async fn stat_files(&self, paths: Vec<String>) -> Result<Vec<FileStat>> {
-        self.call(Call::StatFiles { paths }).await
-    }
-
-    pub async fn list_agents(&self) -> Result<Vec<AgentInfo>> {
-        self.call(Call::ListAgents).await
-    }
-
     pub async fn agent_models(&self, kind: &str) -> Result<serde_json::Value> {
         self.call(Call::AgentModels { kind: kind.into() }).await
     }
@@ -839,28 +827,6 @@ impl Client {
             terminal: terminal.into(),
             from,
             chat_from: Some(chat_from),
-        })
-        .await
-    }
-
-    pub async fn answer_terminal(
-        &self,
-        terminal: &str,
-        id: &str,
-        answer: serde_json::Value,
-    ) -> Result<()> {
-        self.call(Call::AnswerTerminal {
-            terminal: terminal.into(),
-            id: id.into(),
-            answer,
-        })
-        .await
-    }
-
-    pub async fn tell_terminal(&self, terminal: &str, command: serde_json::Value) -> Result<()> {
-        self.call(Call::TellTerminal {
-            terminal: terminal.into(),
-            command,
         })
         .await
     }
