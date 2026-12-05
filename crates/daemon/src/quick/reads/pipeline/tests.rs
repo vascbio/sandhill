@@ -452,6 +452,21 @@ fn a_full_run_hands_over_rounded_counts_and_read_quality() {
 }
 
 #[test]
+fn a_starting_run_without_a_start_time_or_job_can_continue() {
+    let fixture = standin("success");
+    let reviewed = state(&fixture.project);
+    assert_eq!(reviewed.stage, PipelineStage::NotStarted);
+    assert!(!reviewed.can_continue);
+
+    events::stage(&fixture.project, PipelineStage::Starting, "").unwrap();
+    let stopped = state(&fixture.project);
+    assert_eq!(stopped.started_at, None);
+    assert_eq!(stopped.terminal, None);
+    assert_eq!(stopped.stage, PipelineStage::Stopped);
+    assert!(stopped.can_continue);
+}
+
+#[test]
 fn a_stopped_run_continues_and_reuses_finished_steps() {
     let mut fixture = standin("slow");
     let stop = Arc::new(AtomicBool::new(false));

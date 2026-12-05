@@ -385,11 +385,13 @@ pub(crate) fn state(
             stage: PipelineStage::Starting,
             ..Progress::default()
         };
-    } else if progress.started_at.is_some()
-        && !running
+    } else if !running
         && !matches!(
             progress.stage,
-            PipelineStage::Done | PipelineStage::Stopped | PipelineStage::Failed
+            PipelineStage::NotStarted
+                | PipelineStage::Done
+                | PipelineStage::Stopped
+                | PipelineStage::Failed
         )
     {
         progress.stage = PipelineStage::Stopped;
