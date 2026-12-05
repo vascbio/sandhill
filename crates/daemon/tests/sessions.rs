@@ -392,8 +392,26 @@ async fn ark_keeps_its_language_service_if_its_definition_is_removed() {
     let spec = spec_dir.join("kernel.json");
     std::fs::write(&spec, serde_json::to_vec(&ark.kernelspec).unwrap()).unwrap();
     let state = dir.path().join("state");
-    let first = TestDaemon::start(&state).await;
-    let client = first.client().await;
+    let home = dir.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let serve = || async {
+        let mut command =
+            common::subprocess::isolated_daemon(env!("CARGO_BIN_EXE_sandhilld"), &state, &home);
+        let child = command
+            .envs(common::daemon_env(dir.path(), false))
+            .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let client = common::subprocess::connect_when_ready(
+            &state.join("sandhilld.sock"),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap();
+        (child, client)
+    };
+    let (mut first, mut client) = serve().await;
     client.open_project(project).await.unwrap();
     client.trust_folder(project).await.unwrap();
     let kernels: Vec<sandhill_proto::KernelspecInfo> = client
@@ -414,12 +432,18 @@ async fn ark_keeps_its_language_service_if_its_definition_is_removed() {
         })
         .await
         .unwrap();
-    first.stop();
+    let (_, finished) = run(&mut client, &session.id, "TP53 <- 1").await;
+    assert_eq!(finished.status, "ok");
+    client.call::<()>(Call::StopDaemon).await.unwrap();
+    let exit = tokio::time::timeout(Duration::from_secs(10), first.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(exit.success());
     std::fs::rename(&spec, spec_dir.join("retired.json")).unwrap();
 
-    let second = TestDaemon::start(&state).await;
-    let mut client = second.client().await;
-    let (_, finished) = run(&mut client, &session.id, "TP53 <- 1").await;
+    let (_second, mut client) = serve().await;
+    let (_, finished) = run(&mut client, &session.id, "stopifnot(TP53 == 1)").await;
     assert_eq!(finished.status, "ok");
     let service = client
         .lsp_start(
