@@ -25,6 +25,8 @@ use sandhill_proto::{
     Call, GpuStatus, KernelspecInfo, LogTail, PingReply, SessionInfo, SessionStatus, SystemStats,
 };
 
+use sandhill_daemon::mcp::text::strip_ansi;
+
 use crate::icons::icon;
 use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
@@ -106,27 +108,6 @@ impl Device {
 }
 
 // ---- Words ----------------------------------------------------------------
-
-/// The text without terminal colour codes.
-pub fn strip_ansi(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                for c in chars.by_ref() {
-                    if c.is_ascii_alphabetic() {
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-        out.push(c);
-    }
-    out
-}
 
 /// The system `kind` the daemon reports, else this Mac's own for this Mac.
 fn system_kind<'a>(host: &str, kind: &'a str) -> &'a str {

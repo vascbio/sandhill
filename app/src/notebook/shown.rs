@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use sandhill_daemon::mcp::text::strip_ansi;
 use sandhill_daemon::outputs::{ImageDisplaySize, PLOTLY_MIME, is_page};
 use sandhill_daemon::viewer::MIME as VIEWER_MIME;
 use sandhill_proto::BLOB_KEY;
@@ -234,28 +235,6 @@ pub fn image_key(value: &Value) -> String {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     multiline(value).hash(&mut hasher);
     format!("inline-{:016x}", hasher.finish())
-}
-
-/// Removes terminal colour codes, which R and IPython put in errors.
-pub fn strip_ansi(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c != '\u{1b}' {
-            out.push(c);
-            continue;
-        }
-        if chars.peek() == Some(&'[') {
-            chars.next();
-            // Parameters and intermediates, then one final byte in @..~.
-            for c in chars.by_ref() {
-                if ('@'..='~').contains(&c) {
-                    break;
-                }
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]
