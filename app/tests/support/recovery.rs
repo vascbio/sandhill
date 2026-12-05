@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use nsh_testing::Headless;
 use sandhill_proto::{
-    Call, GuidedAnalysis, GuidedStatus, GuidedStepId, SessionInfo, SessionStatus, client,
+    Call, GuidedAnalysis, GuidedStatus, GuidedStepId, SessionInfo, SessionRun, SessionRuns,
+    SessionStatus, client,
 };
 
 /// The local PBMC3k 10x matrix, read only.
@@ -107,30 +108,43 @@ pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
     app
 }
 
-/// The project's running session: any, or one running code (`busy`), or
-/// one running nothing (`idle`).
-fn session(socket: &Path, project: &str, pending: impl Fn(u32) -> bool) -> Option<SessionInfo> {
+/// The project's running session, when `accept` matches it.
+fn session(
+    socket: &Path,
+    project: &str,
+    accept: impl Fn(&SessionInfo) -> bool,
+) -> Option<SessionInfo> {
     call::<Vec<SessionInfo>>(socket, Call::ListSessions)
         .into_iter()
         .find(|s| {
-            s.status == SessionStatus::Running
-                && s.project.as_deref() == Some(project)
-                && pending(s.pending_runs)
+            s.status == SessionStatus::Running && s.project.as_deref() == Some(project) && accept(s)
         })
 }
 
-/// Polls (every 50 ms, two minutes at most) for the project's session
-/// that `pending` accepts.
+/// The latest visible kernel run, excluding quiet setup and variable reads.
+fn latest_run(socket: &Path, session: &SessionInfo) -> Option<SessionRun> {
+    call::<SessionRuns>(
+        socket,
+        Call::SessionRuns {
+            session: session.id.clone(),
+            limit: Some(1),
+        },
+    )
+    .runs
+    .pop()
+}
+
+/// Polls every 50 ms, for up to two minutes, for a matching session.
 fn wait_session(
-    app: &Headless,
+    app: &mut Headless,
     socket: &Path,
     project: &str,
     what: &str,
-    pending: impl Fn(u32) -> bool,
+    accept: impl Fn(&SessionInfo) -> bool,
 ) -> SessionInfo {
     let start = Instant::now();
     loop {
-        if let Some(found) = session(socket, project, &pending) {
+        if let Some(found) = session(socket, project, &accept) {
             return found;
         }
         assert!(
@@ -138,7 +152,7 @@ fn wait_session(
             "no session {what} within two minutes\n{:?}",
             app.screen().texts()
         );
-        std::thread::sleep(Duration::from_millis(50));
+        app.next_change(Duration::from_millis(50)).unwrap();
     }
 }
 
@@ -153,14 +167,26 @@ pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, lang
         app.wait_for_within(words, Duration::from_secs(300))
             .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
     }
-    wait_session(app, socket, project, "idle after reading", |n| n == 0);
+    // R also puts the sample table in the session after reading the matrices.
+    // An idle session between those two runs still has work on the way.
+    wait_session(app, socket, project, "idle after reading", |s| {
+        s.pending_runs == 0
+            && (language != "R"
+                || latest_run(socket, s).is_some_and(|run| {
+                    run.finished_ms.is_some() && run.code.starts_with("samples <-")
+                }))
+    });
     app.press("id:guided-continue").unwrap();
     app.wait_for_within("id:guided-run", Duration::from_secs(30))
         .unwrap();
     app.press("id:guided-run").unwrap();
 
-    // Mid-step: the Quality check's code is running in the kernel.
-    let running = wait_session(app, socket, project, "running the step", |n| n > 0);
+    // Wait for the Quality check itself, after its quiet setup.
+    let running = wait_session(app, socket, project, "running the step", |s| {
+        s.pending_runs > 0
+            && latest_run(socket, s)
+                .is_some_and(|run| run.finished_ms.is_none() && run.code.contains("sc_quality"))
+    });
     let pid = running.pid.expect("the kernel's process").to_string();
     let killed = std::process::Command::new("kill")
         .args(["-9", &pid])
@@ -191,8 +217,7 @@ pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, lang
     app.press("id:guided-run").unwrap();
     app.wait_for_within("text:Ready to continue", Duration::from_secs(300))
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
-    let again = wait_session(app, socket, project, "after Run", |_| true);
-    assert_ne!(again.id, running.id);
+    // Read through a separate connection as soon as the Guide says it is ready.
     let analysis: GuidedAnalysis = call(
         socket,
         Call::GuidedRead {
@@ -203,4 +228,6 @@ pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, lang
         let step = analysis.steps.iter().find(|s| s.id == id).unwrap();
         assert_eq!(step.status, GuidedStatus::Done, "{id:?}");
     }
+    let again = wait_session(app, socket, project, "after Run", |_| true);
+    assert_ne!(again.id, running.id);
 }

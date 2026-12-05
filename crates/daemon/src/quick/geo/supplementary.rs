@@ -85,22 +85,12 @@ fn candidate(name: &str) -> Option<Kind> {
 }
 
 fn file_name(segment: &str) -> Option<Cow<'_, str>> {
-    let name = if segment.contains('%') {
-        let mut bytes = segment.bytes();
-        let mut decoded = Vec::with_capacity(segment.len());
-        while let Some(byte) = bytes.next() {
-            decoded.push(if byte == b'%' {
-                let high = char::from(bytes.next()?).to_digit(16)? as u8;
-                let low = char::from(bytes.next()?).to_digit(16)? as u8;
-                high * 16 + low
-            } else {
-                byte
-            });
-        }
-        Cow::Owned(String::from_utf8(decoded).ok()?)
-    } else {
-        Cow::Borrowed(segment)
-    };
+    if !crate::url::valid_escapes(segment) {
+        return None;
+    }
+    let name = percent_encoding::percent_decode_str(segment)
+        .decode_utf8()
+        .ok()?;
     (!name.is_empty()
         && !matches!(name.as_ref(), "." | "..")
         && !name.contains(['/', '\\', ':', '?', '#', '%'])
@@ -109,23 +99,13 @@ fn file_name(segment: &str) -> Option<Cow<'_, str>> {
 }
 
 fn encoded(name: &str) -> Cow<'_, str> {
-    let unreserved =
-        |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~');
-    if name.bytes().all(unreserved) {
-        return Cow::Borrowed(name);
+    let escaped: Cow<'_, str> =
+        percent_encoding::utf8_percent_encode(name, crate::url::URL_COMPONENT).into();
+    if escaped == name {
+        Cow::Borrowed(name)
+    } else {
+        Cow::Owned(escaped.into_owned())
     }
-    let mut result = String::with_capacity(name.len());
-    let hex = b"0123456789ABCDEF";
-    for byte in name.bytes() {
-        if unreserved(byte) {
-            result.push(char::from(byte));
-        } else {
-            result.push('%');
-            result.push(char::from(hex[usize::from(byte >> 4)]));
-            result.push(char::from(hex[usize::from(byte & 15)]));
-        }
-    }
-    Cow::Owned(result)
 }
 
 fn ftp_path<'a>(ftp: &str, url: &'a str) -> Option<&'a str> {
@@ -819,6 +799,17 @@ fn read_tar(gsm: Option<&str>, reader: impl Read, task: &Task) -> Result<counts:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent_encoding_geo_filenames() {
+        assert_eq!(encoded("a+b%Z ä/~_-.:"), "a%2Bb%25Z%20%C3%A4%2F~_-.%3A");
+        assert!(matches!(encoded("a~-_.txt"), Cow::Borrowed(_)));
+        assert_eq!(file_name("é+%2b%C3%A4.txt").as_deref(), Some("é++ä.txt"));
+        assert!(matches!(file_name("ä+.txt"), Some(Cow::Borrowed(_))));
+        for bad in ["%", "%2", "%ZZ", "%+A", "%aé", "%FF", "%25", "%2f"] {
+            assert_eq!(file_name(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn filters_author_count_names_without_selecting_reads() {

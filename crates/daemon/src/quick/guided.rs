@@ -21,6 +21,8 @@ use sandhill_proto::{
 };
 use sha2::{Digest, Sha256};
 
+use crate::files::write_atomic;
+
 use super::cell_ranger::{self, Matrix};
 use super::folder::{self, inside};
 use super::run;
@@ -1071,7 +1073,13 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
                     GuidedOutcome::Warning => "**Warning:** ",
                     GuidedOutcome::Fail => "**Failed:** ",
                 };
-                out.push_str(&format!("- {label}{}\n", check.text));
+                let wording = (step.id == GuidedStepId::ReadQuality)
+                    .then(|| {
+                        super::reads::pipeline::quality::updated_alignment_wording(&check.text)
+                    })
+                    .flatten();
+                let text = wording.as_deref().unwrap_or(&check.text);
+                out.push_str(&format!("- {label}{text}\n"));
             }
             out.push('\n');
         }
@@ -1795,15 +1803,6 @@ pub(super) fn save_record(project: &Path, analysis: &GuidedAnalysis) -> Result<(
         &serde_json::to_vec_pretty(analysis)?,
     )
     .context("cannot save the analysis")
-}
-
-/// Writes `path` whole or not at all, as the card is saved.
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let name = path.file_name().context("no file to write")?;
-    let tmp = path.with_file_name(format!(".{}.tmp", name.to_string_lossy()));
-    fs::write(&tmp, bytes)?;
-    fs::rename(&tmp, path)?;
-    Ok(())
 }
 
 pub(super) fn file_sha256(path: &Path) -> Result<String> {

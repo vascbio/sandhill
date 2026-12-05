@@ -13,6 +13,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use sandhill_proto::{Deleted, EXISTS_ERROR, FileBytes, FileWritten, MAX_READ_BYTES};
 
 use crate::files::{mtime_ms, resolve};
+use crate::url::encode_path as url_path;
 
 /// How many entries a listing with folder sizes looks at, at most, so a
 /// folder of a million files can't stall it. Sizes past that are partial.
@@ -421,19 +422,6 @@ fn numbered(name: &str, n: u32) -> String {
     }
 }
 
-/// A path as the trash spec wants it: percent-encoded, slashes kept.
-fn url_path(path: &Path) -> String {
-    let mut out = String::new();
-    for &b in path.as_os_str().as_encoded_bytes() {
-        if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// The local time, as `YYYY-MM-DDThh:mm:ss`.
 fn local_time_now() -> String {
     let now = unsafe { libc::time(std::ptr::null_mut()) };
@@ -492,10 +480,10 @@ mod tests {
     }
 
     #[test]
-    fn trash_paths_are_percent_encoded() {
+    fn percent_encoding_trash_paths() {
         assert_eq!(
-            url_path(Path::new("/w/my data/ä.csv")),
-            "/w/my%20data/%C3%A4.csv"
+            url_path(Path::new("/w/my data+%Z~-._#:/ä.csv")),
+            "/w/my%20data%2B%25Z~-._%23%3A/%C3%A4.csv"
         );
     }
 

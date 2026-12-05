@@ -4,6 +4,9 @@
 //! session across an await, and no closure given to `update_quick` reaches
 //! the workbench again.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedCheck, GuidedLeftOut, GuidedOutcome, GuidedReportWritten,
     GuidedStatus, GuidedStepId, Known, QuickCardTable, QuickComparison, QuickCutoffs, QuickPlot,
@@ -17,6 +20,13 @@ use crate::quick::pathways::{
 };
 use crate::quick::{add_differential_table, factors};
 use crate::workbench::Workbench;
+
+fn save_request(project: &str, analysis: GuidedAnalysis) -> Call {
+    Call::GuidedSave {
+        project: project.to_owned(),
+        analysis: Box::new(analysis),
+    }
+}
 
 impl Workbench {
     /// The project's guided analysis, untracked.
@@ -137,6 +147,13 @@ impl Workbench {
 
     /// Changes the record, then saves it.
     pub fn guided_update(&self, f: impl FnOnce(&mut GuidedAnalysis)) {
+        if let Some(draft) = self
+            .with_quick_untracked(|q| q.guide_draft.clone())
+            .flatten()
+        {
+            f(&mut draft.borrow_mut());
+            return;
+        }
         if !self
             .with_quick_untracked(|q| q.analysis.is_some())
             .unwrap_or(false)
@@ -152,23 +169,89 @@ impl Workbench {
     }
 
     /// Writes the record through the daemon, in order with the others.
-    pub fn guided_save(&self) {
+    fn guided_save(&self) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
         let Some(analysis) = self.guided_analysis() else {
             return;
         };
-        let saved = daemon.call_in_order::<serde_json::Value>(Call::GuidedSave {
-            project,
-            analysis: Box::new(analysis),
-        });
+        let saved = daemon.call_in_order::<()>(save_request(&project, analysis));
         let wb = self.clone();
         self.task(async move {
-            if let Err(err) = saved.await {
+            if let Err(err) = saved.await
+                && wb.project_path().as_deref() == Some(&project)
+            {
                 wb.update_quick(|q| {
                     q.error = Some(format!("The analysis can't be saved: {err:#}"))
                 });
+            }
+        });
+    }
+
+    /// Publishes a completed step only after the daemon has saved it.
+    pub(in crate::quick) async fn guided_commit(
+        &self,
+        change: impl FnOnce(&mut GuidedAnalysis),
+    ) -> bool {
+        let (Some(daemon), Some(project), Some(mut analysis)) =
+            (self.daemon(), self.project_path(), self.guided_analysis())
+        else {
+            return false;
+        };
+        if self.with_quick_untracked(|q| q.guide_draft.is_some()) != Some(false) {
+            return false;
+        }
+        change(&mut analysis);
+        let draft = Rc::new(RefCell::new(analysis));
+        self.update_quick(|q| q.guide_draft = Some(draft.clone()));
+        loop {
+            let analysis = draft.borrow().clone();
+            let saved = daemon
+                .call_in_order::<()>(save_request(&project, analysis.clone()))
+                .await;
+            if self.project_path().as_deref() != Some(&project) {
+                return false;
+            }
+            let mut published = false;
+            let mut edited = false;
+            self.update_quick(|q| {
+                if !q
+                    .guide_draft
+                    .as_ref()
+                    .is_some_and(|d| Rc::ptr_eq(d, &draft))
+                {
+                    return;
+                }
+                match saved {
+                    Ok(()) if *draft.borrow() != analysis => {
+                        // Include edits that came in while the save was in flight.
+                        edited = true;
+                        return;
+                    }
+                    Ok(()) => {
+                        q.analysis = Some(analysis);
+                        published = true;
+                    }
+                    Err(err) => q.error = Some(format!("The analysis can't be saved: {err:#}")),
+                }
+                q.guide_draft = None;
+                q.busy = None;
+            });
+            if !edited {
+                return published;
+            }
+        }
+    }
+
+    pub(in crate::quick) fn guided_accept_samples(
+        &self,
+        change: impl FnOnce(&mut GuidedAnalysis) + 'static,
+    ) {
+        let wb = self.clone();
+        self.task(async move {
+            if wb.guided_commit(change).await {
+                wb.guided_open_next(GuidedStepId::Samples);
             }
         });
     }
@@ -182,7 +265,7 @@ impl Workbench {
         step_id: Option<GuidedStepId>,
         busy: &str,
         requests: Vec<QuickRequest>,
-        done: impl FnOnce(&Workbench, Vec<QuickRequest>, Vec<QuickResult>) + 'static,
+        done: impl AsyncFnOnce(&Workbench, Vec<QuickRequest>, Vec<QuickResult>) + 'static,
     ) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
@@ -193,7 +276,7 @@ impl Workbench {
         let Some((loaded, running, check_inputs)) = self.with_quick_untracked(|q| {
             (
                 q.loaded_in.clone(),
-                q.busy.is_some(),
+                q.busy.is_some() || q.guide_draft.is_some(),
                 q.analysis
                     .as_ref()
                     .is_some_and(|a| requests.iter().any(|r| reads_input(a, r))),
@@ -201,6 +284,9 @@ impl Workbench {
         }) else {
             return;
         };
+        if running {
+            return;
+        }
         let Some(session) = loaded else {
             // Its R or Python stopped: started again, the run follows
             // (`stopped`).
@@ -215,9 +301,6 @@ impl Workbench {
             });
             return;
         };
-        if running {
-            return;
-        }
         let busy = busy.to_string();
         self.update_quick(|q| {
             q.busy = Some(busy);
@@ -288,9 +371,11 @@ impl Workbench {
                 return;
             }
             wb.update_quick(|q| {
-                q.busy = None;
                 q.progress = None;
                 q.running = None;
+                if blocked || failed.is_some() {
+                    q.busy = None;
+                }
             });
             if let Some(inputs) = inputs {
                 wb.guide.links.update(|l| l.update(inputs));
@@ -309,7 +394,16 @@ impl Workbench {
                     q.problem = stopped;
                 }),
                 None => {
-                    done(&wb, requests, results);
+                    done(&wb, requests, results).await;
+                    if wb.project_path().as_deref() != Some(&project) {
+                        return;
+                    }
+                    wb.update_quick(|q| {
+                        // A completion can already have started drawing its plots.
+                        if q.running.is_none() && q.guide_draft.is_none() {
+                            q.busy = None;
+                        }
+                    });
                     if let Some(id) = step_id
                         && wb
                             .with_quick_untracked(|q| {
@@ -360,7 +454,7 @@ impl Workbench {
             return self.quick_fail("The count table hasn't loaded yet.");
         };
         requests.push(request);
-        self.guided_run(None, "Drawing the plot...", requests, |_, _, _| {});
+        self.guided_run(None, "Drawing the plot...", requests, async |_, _, _| {});
     }
 
     /// Gene symbols added to or taken from the count table: the steps that
@@ -383,7 +477,7 @@ impl Workbench {
             return;
         };
         let warning = checks.iter().any(|c| c.outcome == GuidedOutcome::Warning);
-        self.guided_update(|analysis| {
+        self.guided_accept_samples(move |analysis| {
             let changed = step(analysis, GuidedStepId::Samples)
                 .is_some_and(|s| s.methods.as_deref() != Some(groups.as_str()));
             if let Some(samples) = step_mut(analysis, GuidedStepId::Samples) {
@@ -403,7 +497,6 @@ impl Workbench {
                 outdate_after(analysis, GuidedStepId::Samples);
             }
         });
-        self.guided_open_next(GuidedStepId::Samples);
     }
 
     /// Step 2: library sizes, count distribution, PCA, sample correlation,
@@ -420,7 +513,7 @@ impl Workbench {
             Some(GuidedStepId::Quality),
             "Checking the samples…",
             requests,
-            |wb, requests, mut results| {
+            async |wb, requests, mut results| {
                 let quality = results.pop().unwrap_or_default();
                 let checks: Vec<GuidedCheck> =
                     serde_json::from_value(quality.facts["checks"].clone()).unwrap_or_default();
@@ -429,7 +522,7 @@ impl Workbench {
                     .into_iter()
                     .flat_map(|result| result.figures)
                     .collect();
-                wb.guided_update(|analysis| {
+                wb.guided_commit(|analysis| {
                     if let Some(step) = step_mut(analysis, GuidedStepId::Quality) {
                         step.status = if warning {
                             GuidedStatus::Warning
@@ -444,7 +537,8 @@ impl Workbench {
                         step.facts = quality.facts;
                     }
                     outdate_after(analysis, GuidedStepId::Quality);
-                });
+                })
+                .await;
             },
         );
     }
@@ -520,7 +614,7 @@ impl Workbench {
             Some(GuidedStepId::Changed),
             "Finding changed genes…",
             requests,
-            move |wb, requests, mut results| {
+            async move |wb, requests, mut results| {
                 let result = results.pop().unwrap_or_default();
                 let outputs: Vec<String> = result
                     .differential
@@ -536,28 +630,32 @@ impl Workbench {
                         Some((d.table.name.clone(), comparison_label(c)))
                     })
                     .collect();
-                let differential = result.differential.clone();
+                let methods = result.facts["methods"].as_str().map(str::to_string);
+                let checks = wb.guided_sample_checks();
+                if !wb
+                    .guided_commit(|analysis| {
+                        if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
+                            step.status = GuidedStatus::Done;
+                            step.requests = requests;
+                            step.outputs = outputs;
+                            step.set_figures(Vec::new());
+                            step.sentence = result.sentence;
+                            step.methods = methods;
+                            step.facts = result.facts;
+                            step.checks = checks;
+                        }
+                        outdate_after(analysis, GuidedStepId::Changed);
+                    })
+                    .await
+                {
+                    return;
+                }
                 wb.update_quick(|q| {
-                    for output in differential {
+                    for output in result.differential {
                         add_differential_table(q, output, gene_ids);
                     }
                 });
                 wb.quick_save_card();
-                let methods = result.facts["methods"].as_str().map(str::to_string);
-                let checks = wb.guided_sample_checks();
-                wb.guided_update(|analysis| {
-                    if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
-                        step.status = GuidedStatus::Done;
-                        step.requests = requests;
-                        step.outputs = outputs;
-                        step.set_figures(Vec::new());
-                        step.sentence = result.sentence;
-                        step.methods = methods;
-                        step.facts = result.facts;
-                        step.checks = checks;
-                    }
-                    outdate_after(analysis, GuidedStepId::Changed);
-                });
                 let plots = wb.guided_changed_plots(compared);
                 wb.guided_plots_into(GuidedStepId::Changed, plots, false);
             },
@@ -611,7 +709,7 @@ impl Workbench {
             Some(id),
             "Drawing the plots…",
             requests,
-            move |wb, requests, results| {
+            async move |wb, requests, results| {
                 let mut said = Vec::new();
                 let mut facts = Vec::new();
                 let mut figures = Vec::new();
@@ -631,19 +729,23 @@ impl Workbench {
                 }
                 let said = (!said.is_empty()).then(|| said.join(" "));
                 let shown = said.clone();
-                wb.update_quick(|q| q.sentence = shown);
-                wb.guided_update(|analysis| {
-                    if let Some(step) = step_mut(analysis, id) {
-                        put_plots(step, requests);
-                        step.set_figures(figures);
-                        if id == GuidedStepId::Changed {
-                            step.facts["comparisons"] = serde_json::Value::Array(facts);
+                if wb
+                    .guided_commit(|analysis| {
+                        if let Some(step) = step_mut(analysis, id) {
+                            put_plots(step, requests);
+                            step.set_figures(figures);
+                            if id == GuidedStepId::Changed {
+                                step.facts["comparisons"] = serde_json::Value::Array(facts);
+                            }
+                            if step_sentence && said.is_some() {
+                                step.sentence = said;
+                            }
                         }
-                        if step_sentence && said.is_some() {
-                            step.sentence = said;
-                        }
-                    }
-                });
+                    })
+                    .await
+                {
+                    wb.update_quick(|q| q.sentence = shown);
+                }
             },
         );
     }
@@ -661,14 +763,9 @@ impl Workbench {
             return;
         }
         let mut requests = Vec::new();
-        self.update_quick(|q| {
-            q.card.cutoffs = cutoffs;
-            if let Some(analysis) = q.analysis.as_mut() {
-                requests = recut(analysis, cutoffs);
-            }
-        });
+        self.update_quick(|q| q.card.cutoffs = cutoffs);
         self.quick_save_card();
-        self.guided_save();
+        self.guided_update(|analysis| requests = recut(analysis, cutoffs));
         let plots = requests
             .into_iter()
             .map(|request| {
@@ -766,7 +863,7 @@ impl Workbench {
             Some(GuidedStepId::Pathways),
             "Finding enriched pathways…",
             requests,
-            move |wb, requests, results| {
+            async move |wb, requests, results| {
                 let mut said = Vec::new();
                 let mut outputs = Vec::new();
                 let mut facts = Vec::new();
@@ -808,22 +905,27 @@ impl Workbench {
                     );
                     tables.extend(result.tables);
                 }
+                if !wb
+                    .guided_commit(|analysis| {
+                        if let Some(step) = step_mut(analysis, GuidedStepId::Pathways) {
+                            step.status = GuidedStatus::Done;
+                            step.requests = requests;
+                            step.outputs = outputs;
+                            step.set_figures(Vec::new());
+                            step.sentence = (!said.is_empty()).then(|| said.join(" "));
+                            step.methods = methods;
+                            step.facts = serde_json::json!({"comparisons": facts});
+                        }
+                        outdate_after(analysis, GuidedStepId::Pathways);
+                    })
+                    .await
+                {
+                    return;
+                }
                 if let Some(gmt) = gmt {
                     wb.update_quick(|q| q.card.enrichment.gmt = Some(gmt));
                 }
                 wb.quick_add_tables(tables);
-                wb.guided_update(|analysis| {
-                    if let Some(step) = step_mut(analysis, GuidedStepId::Pathways) {
-                        step.status = GuidedStatus::Done;
-                        step.requests = requests;
-                        step.outputs = outputs;
-                        step.set_figures(Vec::new());
-                        step.sentence = (!said.is_empty()).then(|| said.join(" "));
-                        step.methods = methods;
-                        step.facts = serde_json::json!({"comparisons": facts});
-                    }
-                    outdate_after(analysis, GuidedStepId::Pathways);
-                });
                 wb.guided_plots_into(GuidedStepId::Pathways, plots, false);
             },
         );
@@ -834,9 +936,12 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        let Some((busy, has_analysis)) =
-            self.with_quick_untracked(|q| (q.busy.is_some(), q.analysis.is_some()))
-        else {
+        let Some((busy, has_analysis)) = self.with_quick_untracked(|q| {
+            (
+                q.busy.is_some() || q.guide_draft.is_some(),
+                q.analysis.is_some(),
+            )
+        }) else {
             return;
         };
         if busy || self.guide.links.with_untracked(|l| l.locating.is_some()) {

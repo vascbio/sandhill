@@ -8,6 +8,8 @@ use std::path::Path;
 
 use base64::Engine;
 
+use crate::url::decode_legacy_lossy as decode;
+
 /// Files larger than this stay outside the page.
 const MAX_FILE: u64 = 20 * 1024 * 1024;
 
@@ -134,30 +136,6 @@ fn strip_query(reference: &str) -> &str {
     reference.split(['?', '#']).next().unwrap_or_default()
 }
 
-/// `%20` and the like, as in a file's name in a URL.
-fn decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let hex = bytes
-            .get(i + 1..i + 3)
-            .and_then(|h| std::str::from_utf8(h).ok())
-            .and_then(|h| u8::from_str_radix(h, 16).ok());
-        match (bytes[i], hex) {
-            (b'%', Some(byte)) => {
-                out.push(byte);
-                i += 3;
-            }
-            (byte, _) => {
-                out.push(byte);
-                i += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn tag_name(tag: &str) -> String {
     tag[1..]
         .chars()
@@ -244,6 +222,11 @@ fn find_ci(text: &str, needle: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent_encoding_inline_links() {
+        assert_eq!(decode("é+%2b%C3%A4%+A%FF%aé%ZZ%2%"), "é++ä\n�%aé%ZZ%2%");
+    }
 
     fn write(root: &Path, file: &str, text: &[u8]) {
         let path = root.join(file);

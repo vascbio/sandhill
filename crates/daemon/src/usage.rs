@@ -14,6 +14,8 @@ use sandhill_proto::{UsageDay, UsageRow, UsageStats, UsageTotals};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::dates::{DAY_MS, utc_date};
+
 /// One model request, as recorded.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Record {
@@ -88,7 +90,7 @@ fn dir(root: &Path) -> PathBuf {
 pub fn append(root: &Path, record: &Record) -> Result<()> {
     let dir = dir(root);
     std::fs::create_dir_all(&dir)?;
-    let (year, month, _) = civil(record.ts_ms.div_euclid(DAY_MS));
+    let (year, month, _) = utc_date(record.ts_ms.div_euclid(DAY_MS));
     let mut line = serde_json::to_vec(record)?;
     line.push(b'\n');
     std::fs::OpenOptions::new()
@@ -101,7 +103,7 @@ pub fn append(root: &Path, record: &Record) -> Result<()> {
 
 /// Every record from `since_ms` on, and when the first was made.
 pub fn read(root: &Path, since_ms: i64) -> (Vec<Record>, Option<i64>) {
-    let (since_year, since_month, _) = civil(since_ms.div_euclid(DAY_MS));
+    let (since_year, since_month, _) = utc_date(since_ms.div_euclid(DAY_MS));
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir(root))
         .into_iter()
         .flatten()
@@ -139,22 +141,6 @@ pub fn read(root: &Path, since_ms: i64) -> (Vec<Record>, Option<i64>) {
     (records, first)
 }
 
-const DAY_MS: i64 = 86_400_000;
-
-/// The civil date of `days` since 1970-01-01 (Howard Hinnant's algorithm).
-fn civil(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    (year, month, day)
-}
-
 fn add(totals: &mut UsageTotals, record: &Record) {
     totals.requests += 1;
     totals.input += record.input;
@@ -184,7 +170,7 @@ pub fn summarize(
     let first_day = day_of(since_ms).max(last_day - 400);
     let mut days: Vec<UsageDay> = (first_day..=last_day)
         .map(|d| {
-            let (y, m, dd) = civil(d);
+            let (y, m, dd) = utc_date(d);
             UsageDay {
                 day: format!("{y:04}-{m:02}-{dd:02}"),
                 ..Default::default()
@@ -309,11 +295,50 @@ mod tests {
     }
 
     #[test]
-    fn days_are_civil_dates() {
-        assert_eq!(civil(0), (1970, 1, 1));
-        assert_eq!(civil(20_773), (2026, 11, 16));
-        assert_eq!(civil(-1), (1969, 12, 31));
-        assert_eq!(civil(11_016), (2000, 2, 29));
+    fn utc_dates_for_usage_days() {
+        assert_eq!(utc_date(0), (1970, 1, 1));
+        assert_eq!(utc_date(20_773), (2026, 11, 16));
+        assert_eq!(utc_date(-1), (1969, 12, 31));
+        assert_eq!(utc_date(-25_509), (1900, 2, 28));
+        assert_eq!(utc_date(-25_508), (1900, 3, 1));
+        assert_eq!(utc_date(10_956), (1999, 12, 31));
+        assert_eq!(utc_date(10_957), (2000, 1, 1));
+        assert_eq!(utc_date(11_016), (2000, 2, 29));
+        assert_eq!(utc_date(11_017), (2000, 3, 1));
+        assert_eq!(utc_date(i64::MIN.div_euclid(DAY_MS)), (-292_275_055, 5, 16));
+        assert_eq!(utc_date(i64::MAX.div_euclid(DAY_MS)), (292_278_994, 8, 17));
+    }
+
+    #[test]
+    fn utc_dates_for_usage_files_and_bars() {
+        let dir = tempfile::tempdir().unwrap();
+        let midnight = 946_684_800_000;
+        let before = record(midnight - 1, "codex", "gpt", "/p", None);
+        let after = record(midnight, "codex", "gpt", "/p", None);
+        append(dir.path(), &before).unwrap();
+        append(dir.path(), &after).unwrap();
+        for month in ["1999-12.jsonl", "2000-01.jsonl"] {
+            assert!(super::dir(dir.path()).join(month).is_file());
+        }
+        assert_eq!(
+            read(dir.path(), midnight),
+            (vec![after.clone()], Some(midnight - 1))
+        );
+        let records = [before, after];
+        for (offset, dates) in [
+            (0, &["1999-12-31", "2000-01-01"][..]),
+            (60, &["2000-01-01"][..]),
+        ] {
+            let stats = summarize(&records, midnight - 1, midnight, offset);
+            assert_eq!(
+                stats
+                    .days
+                    .iter()
+                    .map(|day| day.day.as_str())
+                    .collect::<Vec<_>>(),
+                dates
+            );
+        }
     }
 
     #[test]

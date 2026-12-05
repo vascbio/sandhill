@@ -2848,16 +2848,25 @@ pub fn page_key(page: &notebook::Page) -> String {
 /// out, as Jupyter wraps it), the SVG text itself for SVG.
 pub fn data_url(mime: &str, data: &str) -> String {
     if mime == "image/svg+xml" {
-        use std::fmt::Write;
-        let mut uri = String::from("data:image/svg+xml,");
-        for b in data.bytes() {
-            if b.is_ascii_alphanumeric() || b" -._~!$'()*+,;=:@/?".contains(&b) {
-                uri.push(b as char);
-            } else {
-                let _ = write!(uri, "%{b:02X}");
-            }
-        }
-        return uri;
+        const SVG: &percent_encoding::AsciiSet = &sandhill_daemon::url::URL_PATH
+            .remove(b' ')
+            .remove(b'!')
+            .remove(b'$')
+            .remove(b'\'')
+            .remove(b'(')
+            .remove(b')')
+            .remove(b'*')
+            .remove(b'+')
+            .remove(b',')
+            .remove(b';')
+            .remove(b'=')
+            .remove(b':')
+            .remove(b'@')
+            .remove(b'?');
+        return format!(
+            "data:image/svg+xml,{}",
+            percent_encoding::utf8_percent_encode(data, SVG)
+        );
     }
     let compact: String = data.chars().filter(|c| !c.is_whitespace()).collect();
     format!("data:{mime};base64,{compact}")
@@ -2952,6 +2961,15 @@ pub(crate) fn restorable(rel: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent_encoding_svg_data_urls() {
+        assert_eq!(
+            data_url("image/svg+xml", "<ä +%Z&#!$'()*+,;=:@/?-._~\n>"),
+            "data:image/svg+xml,%3C%C3%A4 +%25Z%26%23!$'()*+,;=:@/?-._~%0A%3E"
+        );
+        assert_eq!(data_url("image/png", "a+ \n="), "data:image/png;base64,a+=");
+    }
 
     #[test]
     fn the_tabs_kept_come_back_in_order_with_the_one_shown() {

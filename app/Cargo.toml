@@ -30,6 +30,7 @@ sandhill-link = { path = "../crates/link" }
 sandhill-daemon = { path = "../crates/daemon" }
 anyhow = "1"
 base64 = "0.23"
+percent-encoding = { version = "=2.3.2", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 tokio = { version = "1", features = ["full"] }
