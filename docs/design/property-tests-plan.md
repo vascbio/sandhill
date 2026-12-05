@@ -731,8 +731,8 @@ link's in both workspace jobs, the app's in the Mac app job.
 - **Running:** 256 cases of a pure function take well under a second. About
   95 property tests at 256 cases take under a minute of computer time,
   spread over the test threads.
-- **Tests that touch real files** (atomic writing, archives) use 32 to 64
-  cases, so they stay fast.
+- **Tests that touch real files** (atomic writing, archives) keep each
+  case small so both runs stay practical.
 - **Property tests: under 2 minutes more per push the first time, under
   a minute after.** This is what Q658 decides.
 - **Integration tests** for the runtime rules (phases 1 and 4): about 2
@@ -756,6 +756,10 @@ reported like any other.
 
 ## 5. "Without breaking anything"
 
+- **Case counts.** Every property test inherits proptest's case count.
+  Pushes use its default of 256. Deep checks sets
+  `PROPTEST_CASES=10000` for weekly and manual runs. Leave `cases`
+  at its inherited value when changing other test settings.
 - **Every new test or proof passes on today's code** before it is
   committed, or comes with a fix in the same set of commits. The checks
   stay green after every commit.
