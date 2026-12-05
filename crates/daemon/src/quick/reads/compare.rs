@@ -1121,17 +1121,9 @@ fn paragraph(compared: &ReadsComparison) -> String {
     text
 }
 
-/// 1198 as "1,198".
+/// 1198 as "1,198" (the quick analyses' own).
 pub(crate) fn thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (at, c) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+    crate::quick::run::thousands(n as u64)
 }
 
 #[cfg(test)]
