@@ -1,9 +1,9 @@
 //! One kernel session: an actor that owns the kernel connection, journals
 //! every output, and tracks when each run finishes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -363,6 +363,7 @@ impl SessionHandle {
         let (events, _) = broadcast::channel(1024);
         let id = record.id.clone();
         let actor = Actor {
+            sidecars: SidecarUpdates::start(journal.clone()),
             record,
             journal,
             conn,
@@ -613,7 +614,46 @@ struct PendingLanguage<T> {
     deadline: tokio::time::Instant,
 }
 
+/// Save on one worker per session. Many output messages for the same
+/// finished run can arrive during a write, so keep at most one pending
+/// update per run. Dropping the session lets the worker finish its queue.
+struct SidecarUpdates {
+    pending: Arc<Mutex<HashSet<String>>>,
+    wake: mpsc::Sender<()>,
+}
+
+impl SidecarUpdates {
+    fn start(journal: Arc<Journal>) -> Self {
+        let pending = Arc::new(Mutex::new(HashSet::new()));
+        let (wake, mut changes) = mpsc::channel(1);
+        tokio::spawn({
+            let pending = pending.clone();
+            async move {
+                while changes.recv().await.is_some() {
+                    let runs: HashSet<String> = std::mem::take(&mut *pending.lock().unwrap());
+                    let journal = journal.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        for run in runs {
+                            if let Err(err) = crate::sidecar::record_run(&journal, &run) {
+                                tracing::warn!("cannot save outputs of run {run}: {err:#}");
+                            }
+                        }
+                    })
+                    .await;
+                }
+            }
+        });
+        Self { pending, wake }
+    }
+
+    fn queue(&self, run: &str) {
+        self.pending.lock().unwrap().insert(run.to_owned());
+        let _ = self.wake.try_send(());
+    }
+}
+
 struct Actor {
+    sidecars: SidecarUpdates,
     record: SessionRecord,
     journal: Arc<Journal>,
     conn: KernelConnection,
@@ -1371,12 +1411,7 @@ impl Actor {
             EVENT_RUN_FINISHED,
             serde_json::to_value(content).unwrap_or_default(),
         );
-        let journal = self.journal.clone();
-        tokio::task::spawn_blocking(move || {
-            if let Err(err) = crate::sidecar::record_run(&journal, &run.run_id) {
-                tracing::warn!("cannot save outputs of run {}: {err:#}", run.run_id);
-            }
-        });
+        self.sidecars.queue(&run.run_id);
     }
 
     fn run_id_for(&self, msg_id: &str) -> Option<String> {
@@ -1397,6 +1432,12 @@ impl Actor {
             .append(&self.record.id, run_id, msg_type, content)
         {
             Ok(event) => {
+                if JOURNALED.contains(&msg_type)
+                    && let Some(run) = run_id
+                    && !self.runs.values().any(|active| active.run_id == run)
+                {
+                    self.sidecars.queue(run);
+                }
                 // No receivers is fine: the event is in the journal.
                 let _ = self.events.send(event);
             }
