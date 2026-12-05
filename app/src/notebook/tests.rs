@@ -23,6 +23,16 @@ fn txt_tables_are_found_by_consistent_tabs() {
 }
 
 #[test]
+#[ignore = "Juanjose will decide how fully read .txt files missing a final line break open"]
+fn two_line_tsv_text_file_without_a_final_line_break_opens_as_a_table() {
+    let notebook = parse("/p/counts.txt", "gene\tTPM\nTP53\t12.5").unwrap();
+    assert_eq!(
+        (notebook.format, notebook.language.as_deref()),
+        (Format::Delimited, Some("tsv"))
+    );
+}
+
+#[test]
 fn recolouring_changes_only_text_documents() {
     let text = parse("/p/data.txt", "a,b\n1,2\n")
         .unwrap()
