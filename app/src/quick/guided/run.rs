@@ -28,6 +28,57 @@ fn save_request(project: &str, analysis: GuidedAnalysis) -> Call {
     }
 }
 
+fn edit_record(q: &mut Quick, mut edit: impl FnMut(&mut GuidedAnalysis)) -> bool {
+    let Some(analysis) = q.analysis.as_mut() else {
+        return false;
+    };
+    // Keep the edit on the visible record in case the step's save fails.
+    edit(analysis);
+    if let Some(draft) = &q.guide_draft {
+        edit(&mut draft.borrow_mut());
+        return false;
+    }
+    true
+}
+
+enum DraftSave {
+    Retry,
+    Saved,
+    Failed,
+    Replaced,
+}
+
+fn finish_draft(
+    q: &mut Quick,
+    draft: &Rc<RefCell<GuidedAnalysis>>,
+    analysis: GuidedAnalysis,
+    saved: anyhow::Result<()>,
+    saved_step: bool,
+) -> DraftSave {
+    if !q.guide_draft.as_ref().is_some_and(|d| Rc::ptr_eq(d, draft)) {
+        return DraftSave::Replaced;
+    }
+    let outcome = match saved {
+        Ok(()) if *draft.borrow() != analysis => return DraftSave::Retry,
+        Ok(()) => {
+            q.analysis = Some(analysis);
+            DraftSave::Saved
+        }
+        Err(err) => {
+            // The step's first snapshot may have saved before the write
+            // that included the latest edits failed.
+            if saved_step {
+                q.analysis = Some(draft.borrow().clone());
+            }
+            q.error = Some(format!("The analysis can't be saved: {err:#}"));
+            DraftSave::Failed
+        }
+    };
+    q.guide_draft = None;
+    q.busy = None;
+    outcome
+}
+
 impl Workbench {
     /// The project's guided analysis, untracked.
     pub fn guided_analysis(&self) -> Option<GuidedAnalysis> {
@@ -47,7 +98,7 @@ impl Workbench {
 
     pub fn guided_set_samples_kept(&self, samples: Vec<String>, kept: bool) -> Vec<String> {
         let mut excluded = Vec::new();
-        self.guided_update(|analysis| excluded = set_samples_kept(analysis, samples, kept));
+        self.guided_update(|analysis| excluded = set_samples_kept(analysis, samples.clone(), kept));
         excluded
     }
 
@@ -146,26 +197,12 @@ impl Workbench {
     }
 
     /// Changes the record, then saves it.
-    pub fn guided_update(&self, f: impl FnOnce(&mut GuidedAnalysis)) {
-        if let Some(draft) = self
-            .with_quick_untracked(|q| q.guide_draft.clone())
-            .flatten()
-        {
-            f(&mut draft.borrow_mut());
-            return;
+    pub fn guided_update(&self, f: impl FnMut(&mut GuidedAnalysis)) {
+        let mut save = false;
+        self.update_quick(|q| save = edit_record(q, f));
+        if save {
+            self.guided_save();
         }
-        if !self
-            .with_quick_untracked(|q| q.analysis.is_some())
-            .unwrap_or(false)
-        {
-            return;
-        }
-        self.update_quick(|q| {
-            if let Some(analysis) = q.analysis.as_mut() {
-                f(analysis);
-            }
-        });
-        self.guided_save();
     }
 
     /// Writes the record through the daemon, in order with the others.
@@ -194,7 +231,7 @@ impl Workbench {
         &self,
         change: impl FnOnce(&mut GuidedAnalysis),
     ) -> bool {
-        let (Some(daemon), Some(project), Some(mut analysis)) =
+        let (Some(daemon), Some(project), Some(before_step)) =
             (self.daemon(), self.project_path(), self.guided_analysis())
         else {
             return false;
@@ -202,9 +239,11 @@ impl Workbench {
         if self.with_quick_untracked(|q| q.guide_draft.is_some()) != Some(false) {
             return false;
         }
+        let mut analysis = before_step.clone();
         change(&mut analysis);
         let draft = Rc::new(RefCell::new(analysis));
         self.update_quick(|q| q.guide_draft = Some(draft.clone()));
+        let mut saved_step = false;
         loop {
             let analysis = draft.borrow().clone();
             let saved = daemon
@@ -213,33 +252,20 @@ impl Workbench {
             if self.project_path().as_deref() != Some(&project) {
                 return false;
             }
-            let mut published = false;
-            let mut edited = false;
-            self.update_quick(|q| {
-                if !q
-                    .guide_draft
-                    .as_ref()
-                    .is_some_and(|d| Rc::ptr_eq(d, &draft))
-                {
-                    return;
-                }
-                match saved {
-                    Ok(()) if *draft.borrow() != analysis => {
-                        // Include edits that came in while the save was in flight.
-                        edited = true;
-                        return;
+            let mut outcome = DraftSave::Replaced;
+            self.update_quick(|q| outcome = finish_draft(q, &draft, analysis, saved, saved_step));
+            match outcome {
+                DraftSave::Retry => saved_step = true,
+                DraftSave::Saved => return true,
+                DraftSave::Failed => {
+                    if self.with_quick_untracked(|q| q.analysis.as_ref() != Some(&before_step))
+                        == Some(true)
+                    {
+                        self.guided_save();
                     }
-                    Ok(()) => {
-                        q.analysis = Some(analysis);
-                        published = true;
-                    }
-                    Err(err) => q.error = Some(format!("The analysis can't be saved: {err:#}")),
+                    return false;
                 }
-                q.guide_draft = None;
-                q.busy = None;
-            });
-            if !edited {
-                return published;
+                DraftSave::Replaced => return false,
             }
         }
     }
@@ -560,7 +586,10 @@ impl Workbench {
         self.guided_update(|analysis| {
             if let Some(step) = step_mut(analysis, GuidedStepId::Quality) {
                 step.left_out.retain(|l| l.sample != sample);
-                step.left_out.push(GuidedLeftOut { sample, reason });
+                step.left_out.push(GuidedLeftOut {
+                    sample: sample.clone(),
+                    reason: reason.clone(),
+                });
             }
             outdate_after(analysis, GuidedStepId::Quality);
         });
@@ -1039,4 +1068,56 @@ pub fn results_of(q: &Quick) -> Vec<(QuickCardTable, QuickComparison)> {
             Some((table.clone(), c.clone()))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sandhill_proto::{GuidedKind, GuidedLanguage};
+
+    #[test]
+    fn an_edit_during_a_failed_step_save_is_kept() {
+        let analysis = GuidedAnalysis {
+            version: 1,
+            kind: GuidedKind::BulkRnaseq,
+            language: GuidedLanguage::R,
+            name: "TP53 expression".into(),
+            inputs: Vec::new(),
+            reads: None,
+            imaging: None,
+            geo_symbol_package: None,
+            steps: vec![
+                GuidedStep::new(GuidedStepId::Samples),
+                GuidedStep::new(GuidedStepId::Quality),
+            ],
+            report_file: None,
+            report_sha256: None,
+        };
+        let mut submitted = analysis.clone();
+        submitted.steps[1].status = GuidedStatus::Done;
+        let draft = Rc::new(RefCell::new(submitted.clone()));
+        let mut q = Quick {
+            analysis: Some(analysis),
+            guide_draft: Some(draft.clone()),
+            ..Quick::default()
+        };
+        assert!(!edit_record(&mut q, |record| {
+            record.steps[0].sentence = Some("Checked GAPDH samples.".into());
+        }));
+        finish_draft(
+            &mut q,
+            &draft,
+            submitted,
+            Err(anyhow::anyhow!("disk full")),
+            false,
+        );
+        assert!(q.guide_draft.is_none());
+        assert!(q.error.is_some());
+        let visible = q.analysis.unwrap();
+        assert_eq!(visible.steps[1].status, GuidedStatus::NotRun);
+        assert_eq!(
+            visible.steps[0].sentence.as_deref(),
+            Some("Checked GAPDH samples.")
+        );
+    }
 }

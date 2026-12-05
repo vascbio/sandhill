@@ -440,6 +440,10 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     let mut analysis: GuidedAnalysis = serde_json::from_slice(&bytes)
         .inspect_err(|error| tracing::warn!(file = %path.display(), %error, "Couldn't parse the analysis record"))
         .with_context(|| format!("Couldn't parse the analysis record {}", path.display()))?;
+    // A repeated step in an older record cannot be saved. Keep the first
+    // copy, which is the one the Guide's step lookup already used.
+    let mut seen = HashSet::new();
+    analysis.steps.retain(|step| seen.insert(step.id));
     if analysis.kind == GuidedKind::Immunofluorescence
         && let Some(step) = analysis
             .steps
@@ -2335,6 +2339,25 @@ mod tests {
     }
 
     #[test]
+    fn a_record_with_a_repeated_step_can_be_saved_after_reopening() {
+        let dir = crate::quick::test_common::tempdir().unwrap();
+        let project = made(dir.path());
+        let mut old = read(&project).unwrap();
+        old.steps[0].status = GuidedStatus::Done;
+        old.steps[0].sentence = Some("TP53 samples are ready.".into());
+        let samples = old.steps[0].clone();
+        old.steps.push(GuidedStep::new(samples.id));
+        save_record(&project, &old).unwrap();
+
+        let mut reopened = read(&project).unwrap();
+        assert_eq!(reopened.steps[0], samples);
+        reopened.steps[1].sentence = Some("GAPDH quality checked.".into());
+        save(&project, reopened.clone()).unwrap();
+        assert_eq!(read(&project).unwrap(), reopened);
+        assert_eq!(reopened.steps.len(), reopened.step_order().len());
+    }
+
+    #[test]
     fn an_older_single_cell_analysis_gains_compare_and_pathways_in_order() {
         let dir = tempfile::tempdir().unwrap();
         let project = made(dir.path());
@@ -2353,6 +2376,8 @@ mod tests {
         .collect();
         old.steps[4].status = GuidedStatus::Done;
         old.steps[4].facts = serde_json::json!({"annotation": "keep"});
+        old.steps[5].status = GuidedStatus::Done;
+        old.steps[5].sentence = Some("TP53 report written.".into());
         let mut legacy = serde_json::to_value(&old).unwrap();
         legacy["steps"][1]["requests"] = serde_json::json!([{
             "action": "sc_quality",
@@ -2382,6 +2407,7 @@ mod tests {
         for step in &upgraded.steps[5..7] {
             assert_eq!(step.status, GuidedStatus::NotRun);
         }
+        assert_eq!(upgraded.steps[7], old.steps[5]);
         let report = report_text(&upgraded, "2026-11-22");
         assert!(!report.contains("## Compare conditions"));
         assert!(!report.contains("## Pathways"));
