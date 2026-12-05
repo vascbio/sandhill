@@ -353,7 +353,7 @@ const FULL: summary::Measure = summary::Measure {
     of: |s| s.percent_aligned,
     shown: whole_percent,
     summary: "uniquely aligned",
-    pass: ("Uniquely aligned", "above"),
+    pass: ("Uniquely aligned", "at least"),
     low: "of the kept reads aligned to one place in the genome",
     ribosomal: (
         "its reads",
@@ -364,7 +364,7 @@ const FULL: summary::Measure = summary::Measure {
 };
 
 /// The summary sentence and checks, with the proposed cutoffs: uniquely
-/// aligned usually above 70%, a warning under 50%, the organism asked under
+/// aligned usually at least 70%, a warning under 50%, the organism asked under
 /// 30%; a warning when more than one read in five lands between genes; the
 /// others as the quick count's.
 pub(crate) fn make_quality(
@@ -516,10 +516,27 @@ fn figures(
 pub(crate) fn saved(project: &Path) -> Option<ReadsQuality> {
     let mut quality: ReadsQuality =
         serde_json::from_slice(&fs::read(project.join(QUALITY)).ok()?).ok()?;
+    for check in &mut quality.checks {
+        if check.kind == Kind::Aligned
+            && let Some(text) = updated_alignment_wording(&check.text)
+        {
+            check.text = text;
+        }
+    }
     quality.multiqc_report = quality
         .multiqc_report
         .filter(|file| project.join(file).is_file());
     Some(quality)
+}
+
+/// Updates passing alignment checks saved by older versions.
+pub(in crate::quick) fn updated_alignment_wording(text: &str) -> Option<String> {
+    let (range, cutoff) = text
+        .strip_prefix("Uniquely aligned: ")?
+        .strip_suffix(" in every sample.")?
+        .rsplit_once(", above ")?;
+    matches!(cutoff, "50%" | "70%")
+        .then(|| format!("Uniquely aligned: {range}, at least {cutoff} in every sample."))
 }
 
 /// The report's methods, from the run's record.
@@ -649,7 +666,7 @@ mod tests {
         assert_eq!(
             texts,
             [
-                "Uniquely aligned: 84% to 93%, above 70% in every sample.",
+                "Uniquely aligned: 84% to 93%, at least 70% in every sample.",
                 "Reads per sample: none under a third of the median (30.8 million).",
                 "Library type: paired-end, stranded (reverse), the same in every sample; RSeQC agrees with nf-core's guess.",
                 "Between genes: 4% to 6% of the reads, under one in five in every sample.",
@@ -660,8 +677,48 @@ mod tests {
         let report = make_quality(vec![row("WT_1", 30, 61.4, 4., "ISR")], None);
         assert_eq!(
             report.checks[0].text,
-            "Uniquely aligned: 61%, above 50% in every sample."
+            "Uniquely aligned: 61%, at least 50% in every sample."
         );
+    }
+
+    #[test]
+    fn alignment_at_each_cutoff_passes_with_inclusive_wording() {
+        for cutoff in [50, 70] {
+            let report = make_quality(vec![row("A", 30, f64::from(cutoff), 4., "ISR")], None);
+            let check = report
+                .checks
+                .iter()
+                .find(|check| check.kind == Kind::Aligned)
+                .unwrap();
+            assert_eq!(check.outcome, GuidedOutcome::Pass);
+            assert_eq!(
+                check.text,
+                format!("Uniquely aligned: {cutoff}%, at least {cutoff}% in every sample.")
+            );
+        }
+    }
+
+    #[test]
+    fn saved_alignment_checks_use_inclusive_wording_when_read_or_reported() {
+        let dir = crate::quick::test_common::tempdir().unwrap();
+        let path = dir.path().join(QUALITY);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut quality = make_quality(vec![row("A", 30, 70., 4., "ISR")], None);
+        quality.checks[0].text = "Uniquely aligned: 70%, above 70% in every sample.".into();
+        fs::write(&path, serde_json::to_vec(&quality).unwrap()).unwrap();
+
+        let expected = "Uniquely aligned: 70%, at least 70% in every sample.";
+        assert_eq!(saved(dir.path()).unwrap().checks[0].text, expected);
+
+        let mut analysis = crate::quick::reads::counts::tests::analysis();
+        let step = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == sandhill_proto::GuidedStepId::ReadQuality)
+            .unwrap();
+        summary::record_step(step, &quality).unwrap();
+        let report = crate::quick::guided::report_text(&analysis, "2026-12-05");
+        assert!(report.contains(expected), "{report}");
     }
 
     #[test]

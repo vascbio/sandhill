@@ -6,7 +6,7 @@
           "kind": "aligned",
           "outcome": "pass",
           "sample": null,
-          "text": "Uniquely aligned: 70% to 100%, above 70% in every sample."
+          "text": "Uniquely aligned: 70% to 100%, at least 70% in every sample."
         },
         {
           "kind": "read_depth",
@@ -182,7 +182,7 @@
           "kind": "aligned",
           "outcome": "pass",
           "sample": null,
-          "text": "Uniquely aligned: 55% to 91%, above 50% in every sample."
+          "text": "Uniquely aligned: 55% to 91%, at least 50% in every sample."
         },
         {
           "kind": "read_depth",
@@ -1052,7 +1052,7 @@
           "kind": "aligned",
           "outcome": "pass",
           "sample": null,
-          "text": "Uniquely aligned: 85%, above 70% in every sample."
+          "text": "Uniquely aligned: 85%, at least 70% in every sample."
         },
         {
           "kind": "read_depth",
@@ -1160,7 +1160,7 @@
           "kind": "aligned",
           "outcome": "pass",
           "sample": null,
-          "text": "Uniquely aligned: 80%, above 70% in every sample."
+          "text": "Uniquely aligned: 80%, at least 70% in every sample."
         },
         {
           "kind": "read_depth",
