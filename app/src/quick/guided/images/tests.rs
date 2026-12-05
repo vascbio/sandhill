@@ -944,6 +944,23 @@ fn two_focus_levels() -> GuidedImaging {
 }
 
 #[test]
+fn fields_in_a_folder_and_its_same_named_subfolder_have_distinct_names() {
+    let mut i = imaging();
+    i.fields.truncate(2);
+    for (field, file) in i
+        .fields
+        .iter_mut()
+        .zip(["data/z/s1.tif", "data/z/z/s1.tif"])
+    {
+        field.name = "s1".into();
+        field.planes[0].file = file.into();
+    }
+    let names = words::names_in_folders(&i);
+    assert_eq!(names[&i.fields[0].id], "s1 · z");
+    assert_eq!(names[&i.fields[1].id], "s1 · z/z");
+}
+
+#[test]
 fn names_repeated_between_folders_say_which_folder() {
     let mut i = two_focus_levels();
     assert_eq!(

@@ -1541,10 +1541,9 @@ pub fn names_in_folders(imaging: &GuidedImaging) -> BTreeMap<String, String> {
     named
 }
 
-/// The folders that tell fields of one name apart: each one's folder
-/// after the part they share ("z_00"), or its own last folder when it
-/// sits where the others branch off. `None` when one name is alone or
-/// all are in one folder.
+/// The folders that tell fields of one name apart. Keep the final
+/// folder of the shortest path even if every path starts with it.
+/// `None` when one name is alone or all are in one folder.
 fn folders_apart(twins: &[&ImageField]) -> Option<Vec<String>> {
     if twins.len() < 2 {
         return None;
@@ -1563,17 +1562,18 @@ fn folders_apart(twins: &[&ImageField]) -> Option<Vec<String>> {
     if dirs.iter().all(|d| *d == dirs[0]) {
         return None;
     }
-    let common = (0..)
-        .take_while(|&i| {
-            dirs.iter()
-                .all(|d| d.get(i).is_some() && d.get(i) == dirs[0].get(i))
-        })
+    let shortest = dirs.iter().map(Vec::len).min().unwrap_or(0);
+    let common = (0..shortest.saturating_sub(1))
+        .take_while(|&i| dirs.iter().all(|d| d[i] == dirs[0][i]))
         .count();
     Some(
         dirs.iter()
-            .map(|d| match d.get(common..) {
-                Some(rest) if !rest.is_empty() => rest.join("/"),
-                _ => d.last().copied().unwrap_or_default().to_string(),
+            .map(|d| {
+                if d.is_empty() {
+                    ".".into()
+                } else {
+                    d[common..].join("/")
+                }
             })
             .collect(),
     )
