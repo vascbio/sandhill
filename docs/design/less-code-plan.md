@@ -198,6 +198,35 @@ Counted three ways.
   A test that only tests unused code protects nothing, so such an item
   goes with its test. An item kept on purpose as test support stays.
 
+**Requests to the daemon that no app or tool sends.**
+- **How it was checked.** Each of the 340 kinds of request in
+  `crates/proto/src/lib.rs` (`enum Call`) was searched for a sender in
+  `app/src`, `crates/cli`, `crates/link` and the daemon itself. The
+  daemon's own dispatch was left out.
+- **Nothing sends these:**
+  - `SetFileHistoryLimits`: its handler is in
+    `crates/daemon/src/server/file_history.rs` (added 2026-11-18);
+  - `AgentAccountsQuery`: only the unused client call
+    `agent_accounts_query` would send it.
+- **Only the daemon's tests send these:**
+  - `RemoveOwnEnvironment` (`crates/daemon/tests/own_environment.rs`);
+  - `AgentAccounts` (`tests/codex.rs`);
+  - `DeleteVariables` (`tests/variables.rs`);
+  - `FindVariables` (`tests/variables.rs`; the agents' tools reach the
+    same search inside the daemon).
+- **Each is read before it goes.** A request kept for the agents, for an
+  older app, or for a feature Juanjose decided stays. The rest go with
+  their handler and test, and `docs/protocol.md` loses their rows.
+
+**Commands, files and scripts are all used.**
+- Every `sandhilld` command is started by the app or by the daemon
+  itself (the workers, `terminal-host`, `describe-h5ad`).
+- `crates/cli` is the documented command-line client (`README.md`).
+- Every file under `crates/daemon/assets`, `app/assets`, `tools`,
+  `packaging`, `notices` and every `app/*.sh` is named by code, a
+  script, a workflow or a doc. The icons folder is built in whole
+  (`rust-embed` in `app/src/icons.rs`).
+
 **False alarms, checked and kept.**
 - **macOS calls them by name.** Methods of Sandhill's own AppKit views:
   `media/native.rs`, `glass.rs`, `screens.rs`, and the terminal's
@@ -233,8 +262,9 @@ left.
   of `objc2` itself in the daemon (only `objc2-foundation`).
 - Both are to confirm when building.
 
-**Estimate:** 400 lines found so far. The compiler check (section 5)
-may find more: 400 to 2,000 in all.
+**Estimate:** 400 lines found so far, before the requests above are
+read. The compiler check (section 5) may find more: 400 to 2,000 in
+all.
 
 ### 3.2 Repeated code
 
@@ -656,6 +686,14 @@ All of these are to confirm when building:
 - **The merged helpers.** Whether the four `strip_ansi` versions agree
   on every escape code the app meets; tests decide.
 
+Not checked in depth, for lack of time rather than a build:
+- **Hand-written code a library provides.** A full sweep, beyond the
+  spot check in section 3.3.
+- **Repeats written in a different order.** A full reading of the
+  parallel flows for logic the repeat detector can't see.
+
+Phase 3 does both before it starts.
+
 ## 8. Questions for Juanjose
 
 - **Q635:** approve this plan, or change it (say what in a note).
@@ -669,10 +707,12 @@ All of these are to confirm when building:
 - **Q637, offering the changes to nsh's makers.** Their releases taking
   the changes is the only way the copies (284,801 lines after phase 1)
   leave without changing the build.
-  - a (recommended): yes. One issue per change on nsh's GitHub (15 for
-    `nsh-base` and `nsh-platform-macos`; `nsh-engine`'s is already
-    #4415), written by Claude. Each is shown to Juanjose before anything
-    is posted.
+  - a (recommended): yes. One issue per change on nsh's GitHub, written
+    by Claude. Each is shown to Juanjose before anything is posted.
+    - `nsh-engine`'s change is already #4415.
+    - The `SANDHILL.md` files record no issue for the other 15 (in
+      `nsh-base` and `nsh-platform-macos`). nsh's tracker is searched
+      first, in case some were filed.
   - b: not now.
 
 ## 9. Decision to record once approved
