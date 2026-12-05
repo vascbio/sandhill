@@ -422,6 +422,10 @@ how it gets its data.
   (`docs/decisions/editor-and-kernels.md`, Cell map).]
 - **Remembered.** The project keeps each map's embedding, colouring and
   zoom, as it keeps a table's view.
+  [2026-12-04, Q631 "Fix it now": the zoom is kept with a fingerprint of
+  the positions; a map reopened on other positions, or with a zoom saved
+  without one, fits the whole map (`docs/decisions/editor-and-kernels.md`,
+  Cell map).]
 
 ### 5.2 Getting positions out, through the daemon
 

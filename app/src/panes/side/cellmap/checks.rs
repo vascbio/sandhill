@@ -15,6 +15,9 @@
 //! - `hover X Y`: the pointer at X Y in the map: logs its tooltip;
 //!   `hover-cell N`: the pointer on cell N (from 0);
 //! - `panel`: the panel shown or hidden; `pop-out`: Open in a New Window;
+//! - `keep`: saves what the project keeps of the map at once, into the
+//!   test copy's own home (the check aid saves nothing by itself), so a
+//!   map closed and opened again reads it;
 //! - `sweep SECONDS`: zooms in and out over the middle for SECONDS, as a
 //!   pinch does, and logs the frames a second the graphics card drew.
 
@@ -63,6 +66,7 @@ pub(crate) async fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
     let s = &map.0;
     match command {
         "state" => Ok(state(&map)),
+        "keep" => map.keep_now().map(|()| " → kept".into()),
         "fit" => {
             map.fit();
             Ok(String::new())

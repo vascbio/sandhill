@@ -143,6 +143,9 @@ pub(crate) struct State {
     /// No graphics card answered in time.
     no_gpu: Signal<bool>,
     saves: Cell<u64>,
+    /// The fingerprint of the positions the kept view was saved with,
+    /// until the first positions are read.
+    saved_positions: Cell<Option<u64>>,
     detached: Signal<bool>,
     window: RefCell<Option<nsh_core::element::desktop::WindowRef>>,
     /// Wheel turns and pinches the map heard (the check aid's).
@@ -159,6 +162,9 @@ struct Kept {
     colour: Option<String>,
     hidden: Vec<String>,
     view: Option<[f64; 3]>,
+    /// The fingerprint of the positions the view was saved with, in hex:
+    /// a map reopened on other positions fits them instead (Q631).
+    positions: Option<String>,
 }
 
 impl Maps {
@@ -236,6 +242,7 @@ impl Maps {
             .as_deref()
             .and_then(|p| read_kept(p, &key))
             .unwrap_or_default();
+        let saved_positions = kept.saved_positions();
         let make = || {
             Map(Rc::new(State {
                 id,
@@ -276,6 +283,7 @@ impl Maps {
                 keys: signal(false),
                 no_gpu: signal(false),
                 saves: Cell::new(0),
+                saved_positions: Cell::new(saved_positions),
                 detached: signal(false),
                 window: RefCell::new(None),
                 wheels: Cell::new(0),
@@ -539,9 +547,14 @@ impl Map {
             if !self.current(request) {
                 return Err(Failure::Cancelled);
             }
-            let refit = s
+            // The positions the view was of: those shown, or, for a map just
+            // reopened, those its kept view was saved with.
+            let saved = s.saved_positions.take();
+            let before = s
                 .points
-                .with_untracked(|shown| fits_again(shown.as_deref(), &points));
+                .with_untracked(|shown| shown.as_ref().map(|p| p.fingerprint))
+                .or(saved);
+            let refit = fits_again(before, &points);
             batch(|| {
                 if refit {
                     s.view.set(None);
@@ -847,15 +860,51 @@ impl Map {
             if s.saves.get() != turn || s.closed.get() {
                 return;
             }
-            let kept = Kept {
-                embedding: s.embedding.get_untracked(),
-                components: Some(s.components.get_untracked()),
-                colour: s.colour.get_untracked(),
-                hidden: s.hidden.get_untracked().into_iter().collect(),
-                view: s.view.get_untracked().map(|v| [v.cx, v.cy, v.scale]),
-            };
-            write_kept(&project, &s.key, &kept);
+            write_kept(
+                &project,
+                &s.key,
+                &Kept::of(&s),
+                crate::settings::save_side_preference,
+            );
         });
+    }
+
+    /// Saves what the project keeps of the map at once, even under the
+    /// check aid, which otherwise saves nothing (`cellmap keep`).
+    pub(crate) fn keep_now(&self) -> Result<(), String> {
+        let s = &self.0;
+        let project = s.project.clone().ok_or("no project is open")?;
+        write_kept(
+            &project,
+            &s.key,
+            &Kept::of(s),
+            crate::settings::save_side_preference_for_check,
+        );
+        Ok(())
+    }
+}
+
+impl Kept {
+    /// What the project keeps of the map `s` now.
+    fn of(s: &State) -> Kept {
+        let positions = s
+            .points
+            .with_untracked(|p| p.as_ref().map(|p| p.fingerprint))
+            .or(s.saved_positions.get());
+        Kept {
+            embedding: s.embedding.get_untracked(),
+            components: Some(s.components.get_untracked()),
+            colour: s.colour.get_untracked(),
+            hidden: s.hidden.get_untracked().into_iter().collect(),
+            view: s.view.get_untracked().map(|v| [v.cx, v.cy, v.scale]),
+            positions: positions.map(|f| format!("{f:016x}")),
+        }
+    }
+
+    /// The fingerprint of the positions the view was saved with; none for
+    /// a view saved before it was kept.
+    fn saved_positions(&self) -> Option<u64> {
+        u64::from_str_radix(self.positions.as_deref()?, 16).ok()
     }
 }
 
@@ -866,12 +915,14 @@ fn positions_changed(shown: Option<&Shown>, wanted: &Shown, all: bool) -> bool {
     all || shown != Some(wanted)
 }
 
-/// Whether a map shown with `shown` fits every cell again on getting
-/// `read`: whenever the positions changed in any way, whatever the zoom
-/// was; the same positions read again keep the view, and a map's first
-/// positions keep the view it was opened with (Juanjose, Q630).
-fn fits_again(shown: Option<&Points>, read: &Points) -> bool {
-    shown.is_some_and(|shown| !shown.same_as(read))
+/// Whether a map fits every cell again on getting `read`, `before` being
+/// the fingerprint of the positions its view was of: those it showed, or,
+/// for a map just reopened, those its kept view was saved with. Positions
+/// changed in any way fit, whatever the zoom was; the same positions keep
+/// the view (Juanjose, Q630). A reopened map whose view was saved without
+/// a fingerprint fits too (Juanjose, Q631).
+fn fits_again(before: Option<u64>, read: &Points) -> bool {
+    before != Some(read.fingerprint)
 }
 
 /// Whether the colouring's column is read again after a run: when what
@@ -889,7 +940,7 @@ fn read_kept(project: &str, key: &str) -> Option<Kept> {
     serde_json::from_value(crate::settings::side_preference("cellMaps")[project][key].clone()).ok()
 }
 
-fn write_kept(project: &str, key: &str, kept: &Kept) {
+fn write_kept(project: &str, key: &str, kept: &Kept, save: fn(&str, serde_json::Value)) {
     use serde_json::{Value, json};
     let mut all = crate::settings::side_preference("cellMaps");
     if !all.is_object() {
@@ -904,7 +955,7 @@ fn write_kept(project: &str, key: &str, kept: &Kept) {
             serde_json::to_value(kept).unwrap_or(Value::Null),
         );
     }
-    crate::settings::save_side_preference("cellMaps", all);
+    save("cellMaps", all);
 }
 
 /// The palette the dots' keys point into, for the colouring `values`
@@ -976,8 +1027,10 @@ mod tests {
             colour: Some("leiden".into()),
             hidden: vec!["3".into()],
             view: Some([1.0, -2.0, 30.0]),
+            positions: Some(format!("{:016x}", u64::MAX - 7)),
         };
-        assert_eq!(kept_round_trip(&kept), Some(kept));
+        assert_eq!(kept_round_trip(&kept), Some(kept.clone()));
+        assert_eq!(kept.saved_positions(), Some(u64::MAX - 7));
         // Older or partial entries read with what they have.
         let partial: Kept = serde_json::from_str(r#"{"colour":"cell_type"}"#).unwrap();
         assert_eq!(partial.colour.as_deref(), Some("cell_type"));
@@ -1113,18 +1166,16 @@ mod tests {
         use CellMapColumnKind::{Category, Number};
         // Made-up human cells: two in place, one without a position.
         let umap = |dx: f32| Points::new(vec![[-4.0 + dx, 3.0], [6.0 + dx, -2.0], [f32::NAN; 2]]);
-        let shown = umap(0.0);
+        let shown = Some(umap(0.0).fingerprint);
         // A UMAP run again, under the same name and for as many cells,
         // even one that moved them a little: the whole new layout, whatever
         // the zoom was (Juanjose, Q630).
-        assert!(fits_again(Some(&shown), &umap(0.5)));
-        assert!(fits_again(Some(&shown), &umap(50.0)));
+        assert!(fits_again(shown, &umap(0.5)));
+        assert!(fits_again(shown, &umap(50.0)));
         // Fewer cells after a filter, or another embedding read.
-        assert!(fits_again(Some(&shown), &Points::new(vec![[-4.0, 3.0]])));
+        assert!(fits_again(shown, &Points::new(vec![[-4.0, 3.0]])));
         // Read Again, or a run that left every position as it was.
-        assert!(!fits_again(Some(&shown), &umap(0.0)));
-        // A map's first positions keep the view it was opened with.
-        assert!(!fits_again(None, &umap(0.5)));
+        assert!(!fits_again(shown, &umap(0.0)));
 
         // A new column, or a category's values renamed: the embedding's
         // fingerprint is the same, so its positions are not read again and
@@ -1151,6 +1202,69 @@ mod tests {
             &shown_of(&after),
             false
         ));
+    }
+
+    #[test]
+    fn a_reopened_map_keeps_its_saved_view_only_for_the_same_positions() {
+        // Made-up human cells, as a project kept their map: zoomed in, with
+        // the fingerprint of the positions it was saved with.
+        let umap = |dx: f32| Points::new(vec![[-4.0 + dx, 3.0], [6.0 + dx, -2.0], [f32::NAN; 2]]);
+        let zoomed = Some([1.0, 2.5, 120.0]);
+        let kept = Kept {
+            view: zoomed,
+            positions: Some(format!("{:016x}", umap(0.0).fingerprint)),
+            ..Kept::default()
+        };
+        let reopened = kept_round_trip(&kept).unwrap();
+        assert_eq!(reopened.view, zoomed);
+        let saved = reopened.saved_positions();
+        // The same positions on reopening: the saved view is kept.
+        assert!(!fits_again(saved, &umap(0.0)));
+        // A UMAP run again while the map was closed: every cell fits
+        // (Juanjose, Q631).
+        assert!(fits_again(saved, &umap(0.5)));
+        assert!(fits_again(saved, &Points::new(vec![[-4.0, 3.0]])));
+        // A view saved before fingerprints were kept: it fits.
+        let older: Kept = serde_json::from_str(r#"{"view":[1.0,2.5,120.0]}"#).unwrap();
+        assert_eq!(older.view, zoomed);
+        assert_eq!(older.saved_positions(), None);
+        assert!(fits_again(older.saved_positions(), &umap(0.0)));
+        // A fingerprint that cannot be read counts as none.
+        let garbled = Kept {
+            positions: Some("not hex".into()),
+            ..kept
+        };
+        assert!(fits_again(garbled.saved_positions(), &umap(0.0)));
+    }
+
+    #[test]
+    fn positions_fingerprints_tell_any_move_apart_and_stay_the_same() {
+        let xy = vec![[-4.0, 3.0], [6.0, -2.0], [f32::NAN; 2]];
+        assert_eq!(
+            super::cells::fingerprint(&xy),
+            super::cells::fingerprint(&xy.clone())
+        );
+        // Saved with a view, so the same in every run of Sandhill.
+        assert_eq!(
+            format!("{:016x}", super::cells::fingerprint(&xy)),
+            "19149cfdee808f42"
+        );
+        let mut moved = xy.clone();
+        moved[1][0] += 1e-3;
+        assert_ne!(
+            super::cells::fingerprint(&xy),
+            super::cells::fingerprint(&moved)
+        );
+        let mut swapped = xy.clone();
+        swapped.swap(0, 1);
+        assert_ne!(
+            super::cells::fingerprint(&xy),
+            super::cells::fingerprint(&swapped)
+        );
+        assert_ne!(
+            super::cells::fingerprint(&xy),
+            super::cells::fingerprint(&xy[..2])
+        );
     }
 
     #[test]

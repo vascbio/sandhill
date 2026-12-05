@@ -856,6 +856,13 @@ pub(crate) fn save_side_preference(key: &str, value: Value) {
     }
 }
 
+/// Saves as [`save_side_preference`] does, but under the check aid too,
+/// which otherwise saves nothing: for a check that reopens what was
+/// saved, in the test copy's own home (`cellmap keep`).
+pub(crate) fn save_side_preference_for_check(key: &str, value: Value) {
+    write(key, value);
+}
+
 pub(crate) fn agents_off() -> BTreeSet<String> {
     saved_agents_off(&read()["agentsOff"])
 }

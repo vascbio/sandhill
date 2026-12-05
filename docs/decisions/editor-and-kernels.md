@@ -526,7 +526,11 @@ by sentence); where an older plan differs, this wins.
     any other change), the map fits the whole new layout, whatever the
     zoom was. Recolouring, renaming values, or a run that leaves every
     position exactly as it was does not move the view (Juanjose,
-    2026-12-04, Q630).
+    2026-12-04, Q630). A map's remembered view is saved with a
+    fingerprint of its positions; a map reopened on positions that differ
+    from it fits the whole map, and on the same positions keeps the saved
+    view. A view saved without a fingerprint fits (Juanjose, 2026-12-04,
+    Q631).
   - **Colour.** By a column or a gene. Categories take the object's own
     colours when it has them, else the plot style's D3 colours in the
     data explorer's values; the legend is the column's values in the

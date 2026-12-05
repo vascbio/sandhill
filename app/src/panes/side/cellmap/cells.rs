@@ -22,6 +22,23 @@ pub struct Points {
     pub shuffled: Vec<u32>,
     /// Finds the cell under the pointer.
     pub grid: Grid,
+    /// A fingerprint of every position, kept with a map's saved view:
+    /// see [`fingerprint`].
+    pub fingerprint: u64,
+}
+
+/// A fingerprint of every position in order, the cells without one
+/// included: equal for the same positions, and different, all but
+/// certainly, once any cell moves or the cells change. It is saved with a
+/// map's view, so it stays the same from one run of Sandhill to the next.
+pub fn fingerprint(xy: &[[f32; 2]]) -> u64 {
+    const K: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut h = 0x5A4D_4849_4C4C ^ xy.len() as u64;
+    for &[x, y] in xy {
+        let word = u64::from(x.to_bits()) | (u64::from(y.to_bits()) << 32);
+        h = (h ^ word).wrapping_mul(K).rotate_left(31);
+    }
+    h
 }
 
 /// Positions are told apart by which read they came from, not compared
@@ -69,12 +86,14 @@ impl Points {
             drawn.swap(i, j);
         }
         let grid = Grid::new(&xy, bounds);
+        let fingerprint = fingerprint(&xy);
         Points {
             xy,
             missing,
             bounds,
             shuffled: drawn,
             grid,
+            fingerprint,
         }
     }
 
@@ -113,18 +132,6 @@ impl Points {
     /// How many are drawn.
     pub fn drawn(&self) -> usize {
         self.shuffled.len()
-    }
-
-    /// Whether `other` puts every cell exactly where this does, the cells
-    /// without a position included.
-    pub fn same_as(&self, other: &Points) -> bool {
-        let bits = |[x, y]: [f32; 2]| (x.to_bits(), y.to_bits());
-        self.xy.len() == other.xy.len()
-            && self
-                .xy
-                .iter()
-                .zip(&other.xy)
-                .all(|(&a, &b)| bits(a) == bits(b))
     }
 }
 
