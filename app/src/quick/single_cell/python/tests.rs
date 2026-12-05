@@ -857,3 +857,62 @@ fn the_report_is_written_from_the_record_in_python() {
         "Report written"
     );
 }
+
+mod choice {
+    use super::*;
+    use GuidedOmicverseCompatibility::*;
+    use proptest::prelude::*;
+
+    fn compatibility() -> impl Strategy<Value = GuidedOmicverseCompatibility> {
+        prop::sample::select(vec![Tested, Untested, Unchecked, TooOld, Missing])
+    }
+
+    /// Better first, as the Guide's choice is described: the tested
+    /// OmicVerse, another 2.4, then a wrapper that can't be read before it
+    /// starts.
+    fn preference(c: GuidedOmicverseCompatibility) -> Option<u8> {
+        [Tested, Untested, Unchecked]
+            .iter()
+            .position(|usable| *usable == c)
+            .map(|at| at as u8)
+    }
+
+    proptest! {
+        /// A Python the person refused (an OmicVerse older than 2.4) is
+        /// never started, and a usable own Python is preferred to
+        /// installing one (fa555ff6), whatever order they were asked about
+        /// in.
+        #[test]
+        fn a_refused_python_never_starts_and_a_usable_one_is_chosen(
+            found in prop::collection::vec(compatibility(), 0..7),
+            pin in any::<bool>(),
+        ) {
+            let probed: Vec<_> = found
+                .iter()
+                .enumerate()
+                .map(|(i, c)| own(&format!("python{i}"), Some("2.4.3"), *c))
+                .collect();
+            let pinned = answer(pin.then_some("sandhill-omicverse"), None);
+            let chosen = choose(Some(&pinned), &probed, probed.len());
+            if pin {
+                prop_assert_eq!(chosen.map(|(k, _)| k), Ok("sandhill-omicverse".to_string()));
+                return Ok(());
+            }
+            let best = found.iter().filter_map(|c| preference(*c)).min();
+            match chosen {
+                Ok((kernel, _)) => {
+                    let at = probed.iter().position(|(k, _)| *k == kernel).unwrap();
+                    prop_assert!(!matches!(found[at], TooOld | Missing), "{kernel} started");
+                    // The best one, the first asked about among equals.
+                    prop_assert_eq!(preference(found[at]), best);
+                    prop_assert!(found[..at].iter().all(|c| preference(*c) != best));
+                }
+                Err(why) => {
+                    prop_assert_eq!(best, None, "a usable Python was passed over: {:?}", why);
+                    let refused = found.contains(&TooOld);
+                    prop_assert_eq!(matches!(why, Block::TooOld(_)), refused);
+                }
+            }
+        }
+    }
+}
