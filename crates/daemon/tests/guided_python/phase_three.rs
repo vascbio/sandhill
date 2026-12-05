@@ -13,11 +13,7 @@ use tokio::time::{sleep, timeout};
 fn reference() -> Option<PathBuf> {
     let file = std::env::var_os("SANDHILL_SCSA_DB")
         .map(PathBuf::from)
-        .or_else(|| {
-            let home = PathBuf::from(std::env::var_os("HOME")?);
-            Some(home.join("phase3-scsa/pySCSA_2023_v2_plus.db"))
-        });
-    let file = file.filter(|file| file.is_file());
+        .filter(|file| file.is_file());
     if file.is_none() {
         eprintln!("skipping SCSA scoring: no local SANDHILL_SCSA_DB (pySCSA_2023_v2_plus.db)");
     }

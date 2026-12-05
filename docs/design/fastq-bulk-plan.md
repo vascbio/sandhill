@@ -786,6 +786,9 @@ Each ends with something Juanjose opens on real data.
    and Python and Storage rows, Your samples open during the run.
    *Juanjose opens:* the same study's Read quality, and a copy with one
    file cut short on purpose and one mouse sample among the human ones.
+   The automated check uses paired reads from seeded random DNA with no
+   15-base match on either strand of the small human reference. This replaces
+   the mouse transcript formerly used by the automated check.
 3. **More references and getting them there.** Other organisms from
    Ensembl or the person's own files; Download on This Mac and Send for
    a server without network; the reference folder on another disk.
