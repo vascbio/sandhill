@@ -65,6 +65,9 @@ rust-embed = { version = "8", features = ["include-exclude"] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 libc = "0.2"
 
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std", "bit-set"] }
+
 # nsh (Native Shell): exact versions, only the parts Sandhill uses (no `js`
 # or `updater`, and no `highlight`: Sandhill colours code with tree-sitter,
 # so syntect and its bundled syntaxes stay out; `shader` for the cell map,

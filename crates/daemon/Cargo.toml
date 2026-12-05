@@ -55,4 +55,5 @@ hdf5-pure = "0.48"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [dev-dependencies]
+proptest.workspace = true
 sandhill-link.workspace = true
