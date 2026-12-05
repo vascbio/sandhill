@@ -1160,4 +1160,108 @@ mod tests {
         // Code is as before.
         assert!(trigger("obj", "@"));
     }
+
+    mod exact {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Ark's templates, each with its keyword.
+        const TEMPLATES: [(&str, &str); 4] = [
+            ("for", "for (${1:variable} in ${2:vector}) {\n\t${0}\n}"),
+            ("if", "if (${1:condition}) {\n\t${0}\n}"),
+            ("while", "while (${1:condition}) {\n\t${0}\n}"),
+            ("function", "function(${1:arguments}) {\n\t${0}\n}"),
+        ];
+        /// Other names that start like them.
+        const OTHERS: [&str; 10] = [
+            "forcats",
+            "force",
+            "format",
+            "formula",
+            "ifelse",
+            "if_else",
+            "identity",
+            "whisker",
+            "functional",
+            "fun",
+        ];
+
+        fn item(
+            label: &str,
+            kind: CompletionItemKind,
+            sort: String,
+            insert: &str,
+        ) -> CompletionItem {
+            CompletionItem {
+                label: label.into(),
+                kind: Some(kind),
+                sort_text: Some(sort),
+                insert_text: Some(insert.into()),
+                insert_text_format: insert.contains('$').then_some(InsertTextFormat::SNIPPET),
+                ..Default::default()
+            }
+        }
+
+        /// Ark's way of sorting (`3-1-forcats`, `4-1-format`, `4-for`), or
+        /// any other.
+        fn sort() -> impl Strategy<Value = String> {
+            prop_oneof![
+                prop::sample::select(vec!["3-1-", "4-1-", "4-", "0-"]).prop_map(String::from),
+                "[0-9a-z-]{0,6}",
+            ]
+        }
+
+        fn other() -> impl Strategy<Value = CompletionItem> {
+            (
+                prop::sample::select(OTHERS.to_vec()),
+                prop::sample::select(vec![
+                    CompletionItemKind::MODULE,
+                    CompletionItemKind::FUNCTION,
+                    CompletionItemKind::VARIABLE,
+                ]),
+                sort(),
+            )
+                .prop_map(|(label, kind, sort)| {
+                    let insert = match kind {
+                        CompletionItemKind::MODULE => format!("{label}::"),
+                        CompletionItemKind::FUNCTION => format!("{label}($0)"),
+                        _ => label.to_string(),
+                    };
+                    item(label, kind, format!("{sort}{label}"), &insert)
+                })
+        }
+
+        proptest! {
+            /// The completion item named exactly what was typed comes first:
+            /// the template, then its keyword, whatever the server's order
+            /// and the other names (fe22fc63: `for` came last of about a
+            /// hundred).
+            #[test]
+            fn the_template_named_what_was_typed_comes_first(
+                template in prop::sample::select(TEMPLATES.to_vec()),
+                keyword in any::<bool>(),
+                sorts in (sort(), sort()),
+                others in prop::collection::vec(other(), 0..12),
+                at in (any::<prop::sample::Index>(), any::<prop::sample::Index>()),
+                call in any::<bool>(),
+            ) {
+                let (typed, body) = template;
+                // Anywhere among the others.
+                let mut items = others;
+                let snippet = item(typed, CompletionItemKind::SNIPPET, format!("{}{typed}", sorts.0), body);
+                items.insert(at.0.index(items.len() + 1), snippet);
+                if keyword {
+                    let word = item(typed, CompletionItemKind::KEYWORD, format!("{}{typed}", sorts.1), typed);
+                    items.insert(at.1.index(items.len() + 1), word);
+                }
+                let ranked = rank(items, typed, typed.len(), 0, call, false);
+                let first = &ranked[0];
+                prop_assert_eq!((first.label.as_str(), first.kind), (typed, Some(CompletionItemKind::SNIPPET)));
+                if keyword {
+                    let second = &ranked[1];
+                    prop_assert_eq!((second.label.as_str(), second.kind), (typed, Some(CompletionItemKind::KEYWORD)));
+                }
+            }
+        }
+    }
 }
