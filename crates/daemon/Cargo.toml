@@ -16,6 +16,7 @@ anyhow.workspace = true
 base64 = "0.23"
 # Excel sample sheets in the Python Guide use the daemon's reader (MIT).
 calamine = "0.38"
+chrono = { version = "=0.4.45", default-features = false }
 clap.workspace = true
 jupyter-protocol.workspace = true
 jupyter-zmq-client.workspace = true

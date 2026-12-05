@@ -486,8 +486,9 @@ already built into Sandhill through other libraries; `csv` would be new):
   plus sign and invalid UTF-8.
 - `csv` (MIT or Unlicense), a new dependency: three CSV readers and five
   writers, about 110 lines. Not for the space-separated tables GEO gives.
-- `chrono` in the daemon (MIT or Apache-2.0): two copies of the UTC date
-  maths, about 25 lines.
+- **Done 2026-12-05:** `chrono` 0.4.45 (MIT or Apache-2.0) replaces both
+  copies of the daemon's UTC date maths. The shared helper keeps the
+  full range of millisecond timestamps.
 - Not `shlex`: it leaves plain words unquoted, so commands would read
   differently.
 
