@@ -279,6 +279,34 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Saving replaces the link. Whether to write to the original or ask first waits for Juanjose."]
+    fn saving_a_linked_analysis_input_preserves_the_link() {
+        let dir = common::tempdir().unwrap();
+        let data = dir.path().join("analysis/data");
+        std::fs::create_dir_all(&data).unwrap();
+        let original = dir.path().join("TP53.tsv");
+        std::fs::write(&original, b"TP53\t1\n").unwrap();
+        let linked = data.join("TP53.tsv");
+        std::os::unix::fs::symlink(&original, &linked).unwrap();
+
+        let path = linked.to_str().unwrap();
+        let opened = read_text(path).unwrap();
+        let saved = write_text(path, "TP53\t2\n", Some(opened.mtime_ms));
+
+        let expected = if saved.is_ok() {
+            "TP53\t2\n"
+        } else {
+            "TP53\t1\n"
+        };
+        assert_eq!(
+            std::fs::read_link(&linked).ok().as_ref(),
+            Some(&original),
+            "saving must preserve the analysis input link"
+        );
+        assert_eq!(std::fs::read_to_string(original).unwrap(), expected);
+    }
+
+    #[test]
     fn a_new_file_gets_its_folder() {
         let dir = tempfile::tempdir().unwrap();
         let path = path_in(dir.path(), "figures/umap.png");
