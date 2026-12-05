@@ -1439,11 +1439,6 @@ impl Workbench {
 
     // ---- Adding tables ------------------------------------------------------
 
-    /// Files dropped onto the window join the session.
-    pub fn quick_add(&self, paths: Vec<String>) {
-        self.quick_add_paths(paths, false);
-    }
-
     fn quick_add_paths(&self, paths: Vec<String>, sample_sheet: bool) {
         let Some(daemon) = self.daemon() else { return };
         let Some(waiting) = self.with_quick_untracked(|quick| {

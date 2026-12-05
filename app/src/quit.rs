@@ -55,15 +55,6 @@ impl Phase {
     }
 }
 
-/// Return and Space keep background work; Escape cancels.
-pub fn key_answer(key: &str) -> Option<Answer> {
-    match key {
-        "Enter" | " " => Some(Answer::Keep),
-        "Escape" => Some(Answer::Cancel),
-        _ => None,
-    }
-}
-
 /// "Lab Desk", "Lab Desk and lab", "a, b and c"; `None` for none.
 pub fn device_list(mut names: Vec<String>) -> Option<String> {
     let last = names.pop()?;
@@ -358,7 +349,7 @@ fn card_view(s: &State) -> View {
     let p = palette();
     look::on_escape(|| answer(Answer::Cancel));
     on_key("enter", |_| answer(Answer::Keep));
-    // Space answers Keep too (`key_answer`), as in today's app.
+    // Space answers Keep too.
     on_key("space", |_| answer(Answer::Keep));
     let phase = s.phase;
     let (targets, error, details, show_details) = (s.targets, s.error, s.details, s.show_details);
@@ -483,7 +474,7 @@ fn card_view(s: &State) -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::{Answer, Phase, device_list, every_device, key_answer};
+    use super::{Answer, Phase, device_list, every_device};
 
     #[test]
     fn the_question_finds_every_connected_device_once() {
@@ -509,14 +500,6 @@ mod tests {
             every_device(Vec::new(), vec![("lab".to_string(), 1)]),
             [("lab".to_string(), 1)]
         );
-    }
-
-    #[test]
-    fn default_and_dismiss_keys_never_stop_background_services() {
-        assert_eq!(key_answer("Enter"), Some(Answer::Keep));
-        assert_eq!(key_answer(" "), Some(Answer::Keep));
-        assert_eq!(key_answer("Escape"), Some(Answer::Cancel));
-        assert_eq!(key_answer("s"), None);
     }
 
     #[test]

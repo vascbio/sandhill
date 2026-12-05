@@ -199,19 +199,6 @@ impl Shell {
         }
     }
 
-    /// How many projects (not Start pages) are open on each device, with
-    /// whether one needs attention (the device menu). Tracked.
-    pub fn open_devices(&self) -> Vec<(String, usize)> {
-        let mut out: Vec<(String, usize)> = Vec::new();
-        for e in self.entries.get().iter().filter(|e| !rules::is_start(e)) {
-            match out.iter_mut().find(|(h, _)| *h == e.host) {
-                Some((_, n)) => *n += 1,
-                None => out.push((e.host.clone(), 1)),
-            }
-        }
-        out
-    }
-
     /// The open project `id`, as listed.
     fn entry(&self, id: u64) -> Option<Entry> {
         self.entries

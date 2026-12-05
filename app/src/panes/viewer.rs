@@ -83,13 +83,6 @@ impl Default for Viewer {
     }
 }
 
-/// Whether a file is a document Quarto previews, as
-/// `crates/daemon/src/preview.rs` says.
-pub fn is_previewable(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".qmd") || lower.ends_with(".rmd")
-}
-
 pub fn is_html(path: &str) -> bool {
     let lower = path.to_ascii_lowercase();
     lower.ends_with(".html") || lower.ends_with(".htm")
@@ -712,15 +705,13 @@ pub(crate) fn checks(
 
 #[cfg(test)]
 mod tests {
-    use super::{is_html, is_previewable, is_script};
+    use super::{is_html, is_script};
 
     #[test]
     fn knows_its_kinds_of_files() {
         assert!(is_html("a/report.HTML"));
         assert!(is_html("x.htm"));
         assert!(!is_html("x.qmd"));
-        assert!(is_previewable("r.Rmd"));
-        assert!(is_previewable("r.qmd"));
         assert!(is_script("a.R"));
         assert!(is_script("b.py"));
         assert!(!is_script("c.ipynb"));

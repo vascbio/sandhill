@@ -1186,18 +1186,6 @@ pub fn group() -> View {
         .overflow_hidden()
 }
 
-/// A card on the floating surface: 20 inside, 12 between its parts, its
-/// text at the body size.
-pub fn card() -> View {
-    float_surface().p(px(20.0)).gap(px(GAP_12))
-}
-
-/// The faint dim behind a card that stops the window (quit, save, folder
-/// trust, keep, import, project settings, the folder chooser, sign-in).
-pub fn scrim() -> View {
-    view().absolute().inset_0().bg(palette().scrim)
-}
-
 /// A pill: fully round, `cap_bg`, `px 2`.
 pub fn capsule(h: f32) -> View {
     view()

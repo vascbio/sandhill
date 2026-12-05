@@ -623,17 +623,3 @@ pub trait Tip: Interactive + Sized {
 }
 
 impl<T: Interactive + Sized> Tip for T {}
-
-/// A pop-up's soft shadow: the shadow colour at 35%, 8 down, 24 blur.
-pub fn popup_shadow(dark: bool) -> BoxShadow {
-    let shadow = palette().shadow;
-    let c = if dark { shadow.dark } else { shadow.light };
-    BoxShadow {
-        offset_x: px(0.0),
-        offset_y: px(8.0),
-        blur: px(24.0),
-        spread: px(0.0),
-        color: c.alpha(c.a * 0.35).into(),
-        inset: false,
-    }
-}

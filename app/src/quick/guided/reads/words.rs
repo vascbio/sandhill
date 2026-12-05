@@ -12,9 +12,6 @@ use sandhill_proto::{
 use crate::quick::single_cell::python::download::decimal_size;
 use crate::units::duration;
 
-/// What the purpose of a Guide step is from the background program
-/// (`fastq-bulk-plan.md`, section 11, the rail).
-pub const READS_PURPOSE: &str = "the FASTQ files of each sample";
 pub const COUNT_PURPOSE: &str = "how many reads fall on each gene";
 
 pub const READS_EXPLANATION: &str = "Check that Sandhill found each sample’s files. Pairs, lanes and names come from the file names; a row’s menu fixes a wrong guess. This is for standard RNA-seq: poly-A or ribosomal-RNA-depleted, full-length.";
@@ -123,10 +120,6 @@ pub fn pinned_release(organism: ReadsOrganism) -> &'static str {
         ReadsOrganism::Mouse => "GENCODE M39",
         ReadsOrganism::Other => "Selected reference",
     }
-}
-
-pub fn organism_word(organism: ReadsOrganism) -> &'static str {
-    organism.name()
 }
 
 /// "paired-end", "single-end", or both in a study with each.

@@ -165,33 +165,6 @@ impl Notebook {
         cell.json["label"].as_str()
     }
 
-    /// The cell and line within it for a 0-based line of the file as read.
-    /// Scripts and text documents are one cell; Quarto maps through each
-    /// cell's span (fences belong to the next cell); `.ipynb` has no file
-    /// lines that correspond to cells, so it opens at the top.
-    pub(crate) fn source_location(&self, line: usize) -> Option<(usize, usize)> {
-        if self.single_editor() {
-            return (!self.cells.is_empty()).then_some((0, line));
-        }
-        let Original::Text(text) = &self.original else {
-            return Some((0, 0));
-        };
-        let offset = text
-            .split_inclusive('\n')
-            .take(line)
-            .map(str::len)
-            .sum::<usize>()
-            .min(text.len());
-        let cell = self
-            .cells
-            .iter()
-            .position(|cell| offset < cell.span.end || cell.span.start >= offset)
-            .unwrap_or(self.cells.len().checked_sub(1)?);
-        let span = &self.cells[cell].span;
-        let within = offset.clamp(span.start, span.end);
-        Some((cell, text[span.start..within].matches('\n').count()))
-    }
-
     /// The document with each cell's text replaced by `sources` (one per
     /// cell, in order): nbformat's layout for an `.ipynb`, the same text
     /// around the chunks for Quarto.
@@ -284,12 +257,6 @@ impl Notebook {
             },
         );
         id
-    }
-
-    /// Puts back a cell `remove_cell` took out.
-    pub fn restore_cell(&mut self, at: usize, cell: Cell) {
-        let at = at.min(self.cells.len());
-        self.cells.insert(at, cell);
     }
 
     pub fn remove_cell(&mut self, ix: usize) -> Option<Cell> {
@@ -452,11 +419,6 @@ pub(crate) fn is_binary(path: &str) -> bool {
 /// are `.bed` files, as BED intervals are. Their first bytes decide.
 pub(crate) fn shared_with_binary(path: &str) -> bool {
     extension(path).as_deref() == Some("bed")
-}
-
-/// Unknown files are candidates too: their daemon-read prefix decides.
-pub(crate) fn can_open(path: &str) -> bool {
-    !is_binary(path)
 }
 
 /// Decoration-only languages keep their identity for per-type wrapping.

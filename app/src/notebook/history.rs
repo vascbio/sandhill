@@ -5,24 +5,6 @@ use sandhill_proto::{NotebookHistoryCell, notebook_readable_text};
 use super::*;
 
 impl Notebook {
-    /// Current editor text in the same form the daemon stores.
-    pub(crate) fn history_text(&self, sources: &[String]) -> Result<String> {
-        if self.format != Format::Ipynb {
-            return self.render(sources);
-        }
-        let cells: Vec<_> = self
-            .cells
-            .iter()
-            .zip(sources)
-            .map(|(cell, source)| NotebookHistoryCell {
-                id: Some(cell.id.clone()),
-                cell_type: cell_type(cell).into(),
-                source: source.split_inclusive('\n').map(str::to_owned).collect(),
-            })
-            .collect();
-        Ok(serde_json::to_string_pretty(&cells)?)
-    }
-
     pub(crate) fn history_comparison_text(&self, sources: &[String]) -> Result<String> {
         if self.format == Format::Ipynb {
             Ok(notebook_readable_text(self.cells.iter().zip(sources).map(
