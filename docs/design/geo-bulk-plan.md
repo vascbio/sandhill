@@ -159,5 +159,9 @@ The counts link redirects to `ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/<GSE bucket
   network), with a small human study.
 - A real-R test that the downloaded counts go through Quality check and
   Find changed genes with symbols.
+- **Fixture update, 2026-12-04 (Q644).** Real GEO test fixtures use human
+  data only. This replaces the former mouse study excerpts. A made-up
+  study covers annotation refusal and the installed mouse symbol package
+  with `SANDHILL_GEO_MOUSE=1` for manual runs.
 - Workspace and app checks as in `AGENTS.md`; then on Juanjose's screen with
   GSE159851 or another study he picks.

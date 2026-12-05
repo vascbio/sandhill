@@ -17,10 +17,6 @@ The HTTP test server gzips the records and tables when serving a `.gz` URL.
 | `GSE10143.html` | [GSE10143 download page](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE10143) |
 | `GSE10143.soft` | [GSE10143 quick SOFT](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE10143&targ=self&form=text&view=quick) |
 | `GSE10143.matrix.txt` | [GSE10143 series matrix](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE10nnn/GSE10143/matrix/GSE10143_series_matrix.txt.gz) |
-| `GSE262128.soft` | [GSE262128 quick SOFT](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE262128&targ=self&form=text&view=quick) |
-| `GSE262128.matrix.txt` | [GSE262128 series matrix](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE262nnn/GSE262128/matrix/GSE262128_series_matrix.txt.gz) |
-| `GSE262128.counts.tsv` | [GSE262128 submitter's read counts](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE262nnn/GSE262128/suppl/GSE262128_Reads_per_gene.csv.gz), reshaped to the NCBI-generated count table format |
-| `GSE262128.mock-listing.html` | Simulated download page based on the [GSE262128 listing](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE262128); its NCBI-generated count and annotation links are for the test only |
 
 GSE159851 is a human bulk RNA-seq study with 17 samples in the matrix and
 13 in NCBI's count table. The counts retain the header and first 128 gene
@@ -33,28 +29,21 @@ retain the first four sample columns. The matrices and SOFT omit metadata
 unrelated to the lookup and the matrices omit expression rows. The HTML
 keeps the download section rather than the surrounding site navigation.
 
-GSE262128 is a mouse bulk RNA-seq study with 16 samples. The fixtures
-retain the first eight Series Matrix samples (vehicle and resting platelets).
-The counts retain the first 32 protein-coding gene rows with whole counts
-and at least one read across those samples. Gene IDs and counts are copied
-unchanged; sample headings are replaced with the corresponding GSMs.
+Real fixtures use human data only. The opt-in mouse checks use a made-up
+count table and study in `tests/geo.rs`. They simulate an HTTP 403 at the
+annotation mirror and a reCAPTCHA page at GEO's web endpoint. The symbol
+check uses the installed `org.Mm.eg.db` package, when available.
 
-GEO's [NCBI-generated counts documentation](https://www.ncbi.nlm.nih.gov/geo/info/rnaseqcounts.html)
-describes coverage for historical human runs. The GEO DataSets query
-`rnaseq counts[filter] AND Mus musculus[orgn]` returned 752 results; their
-download pages listed human counts only. Adding `NOT Homo sapiens[orgn]`
-returned no results. The mouse test therefore simulates a generated counts
-listing and uses the submitter's data; it is not a live GEO smoke test. Its
-annotation responses model what the mouse `Mouse.GRCm38.p6.annot.tsv.gz`
-name returned when probed: HTTP 403 on GEO's FTP mirror and an HTTP 200
-reCAPTCHA HTML page on the web download endpoint.
+```sh
+SANDHILL_GEO_MOUSE=1 cargo test --test geo mouse_geo -- --nocapture
+```
 
 ## The authors' own count files
 
-Retrieved from NCBI GEO on 2026-11-23, one request at a time with pauses
-(GEO answered some requests in a burst with HTTP 403, which went away when
-they were repeated later). All of these are real files, trimmed; nothing is
-edited except as written here.
+Retrieved from NCBI GEO on 2026-11-23 (GSE252513 on 2026-12-04), one request
+at a time with pauses. GEO sometimes returned HTTP 403 after bursts. Pausing
+before retrying resolved those errors. The fixtures preserve the source
+values except for the alternate filenames described below.
 
 | Fixture | Source |
 | --- | --- |
@@ -66,8 +55,10 @@ edited except as written here.
 | `GSE196813.{html,soft,matrix.txt}` | The same three pages for [GSE196813](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE196813) |
 | `GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt` | [GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt.gz](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE196nnn/GSE196813/suppl/GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt.gz) |
 | `GSE196813.counts.tsv` | [NCBI-generated counts](https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/GSE196nnn/GSE196813_raw_counts_GRCh38.p13_NCBI.tsv.gz) |
-| `GSE171979.{html,soft,matrix.txt}` | The same three pages for [GSE171979](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE171979) |
-| `GSE171979/GSM52393nn_*.genes.results.txt` | Each sample's file under `https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5239nnn/GSM52393nn/suppl/`, such as [GSM5239329_C2S_1.genes.results.txt.gz](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5239nnn/GSM5239329/suppl/GSM5239329_C2S_1.genes.results.txt.gz) |
+| `GSE252513.html` | [GSE252513 download page](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE252513) |
+| `GSE252513.soft` | [GSE252513 quick SOFT](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE252513&targ=self&form=text&view=quick) |
+| `GSE252513.matrix.txt` | [GSE252513 series matrix](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE252nnn/GSE252513/matrix/GSE252513_series_matrix.txt.gz) |
+| `GSE252513/GSM80024nn_*.genes.results.txt` | [GSM8002418](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002418/suppl/GSM8002418_MN1_UMI_S112.genes.results.txt.gz), [GSM8002419](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002419/suppl/GSM8002419_MN2_UMI_S113.genes.results.txt.gz), [GSM8002420](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002420/suppl/GSM8002420_MN3_UMI_S114.genes.results.txt.gz), [GSM8002421](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002421/suppl/GSM8002421_MN4_UMI_S115.genes.results.txt.gz), [GSM8002422](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002422/suppl/GSM8002422_MN5_UMI_S116.genes.results.txt.gz), [GSM8002423](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002423/suppl/GSM8002423_MN6_UMI_S117.genes.results.txt.gz) |
 | `GSE159334.{html,soft,matrix.txt}` | The same three pages for [GSE159334](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE159334) |
 | `GSE159334/GSM48268nn_*.htcounts.txt` | Each sample's file under `https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM4826nnn/GSM48268nn/suppl/`, such as [GSM4826819_FGG011_CS001_hg19uniqueAligned.genename.htcounts.txt.gz](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM4826nnn/GSM4826819/suppl/GSM4826819_FGG011_CS001_hg19uniqueAligned.genename.htcounts.txt.gz) |
 | `GSE159334.counts.tsv` | [NCBI-generated counts](https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/GSE159nnn/GSE159334_raw_counts_GRCh38.p13_NCBI.tsv.gz) |
@@ -93,13 +84,16 @@ What each study is for, and what is real about it:
   titles are `MSKPCa3_siCtrl_Rep1`, and GEO lists `siYAPTAZ` before `siYAP`
   where the file lists `siYAP` first, so position would pair them wrongly.
   GEO also has its own counts for it.
-- **GSE171979** (mouse): RSEM `genes.results` files, one per sample, with
-  `expected_count` in decimals, and the study's `_RAW.tar`.
+- **GSE252513** (human): RSEM `genes.results` files, one per sample, with
+  fractional `expected_count` values. GEO lists a `_RAW.tar` of 53.8 MB
+  and offers no NCBI-generated counts. The matrix and SOFT keep the first
+  six of 36 samples (control and BHB-treated astrocytes).
 - **GSE159334** (human): HTSeq counts per sample: gene symbols, a count, and
   the counter lines (`__no_feature`, `__ambiguous`, `__too_low_aQual`,
-  `__not_aligned`, `__alignment_not_unique`) below the genes. GEO supplies
-  human and mouse alignment counts for each sample; both show in lookup.
-  The test serves the human-aligned files and builds its archive from them.
+  `__not_aligned`, `__alignment_not_unique`) below the genes. The test serves
+  the human-aligned files and builds its archive from them. The matrix's
+  second supplementary filename for each sample is an invented alternate
+  to exercise ambiguous file selection in lookup.
 - **GSE162734** (human): the test reads only the FPKM files (`gene_name`,
   `gene_id`, then the FPKM under the sample's name, with trailing empty
   cells) and assembles a test tar from them. GEO's sample metadata also
@@ -113,31 +107,33 @@ every column of a kept row is kept unchanged):
 - `GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt`: the header and the 120
   genes with the most reads among those listing at most three exons (the full
   rows of the busiest genes run to many kilobytes).
-- `GSE171979/*`: the header and the 100 genes with the most `expected_count`
-  over the six samples, the same genes in every file.
+- `GSE252513/*`: the header and three shared Ensembl genes in the source
+  order. Estimates for `ENSG00000017260` and `ENSG00000034533` round up and
+  down, respectively, in all six samples. `ENSG00000210082` contributes the
+  most reads across the six samples and brings each total above 100,000.
 - `GSE159334/*`: the 100 genes with the most counts over the six samples and
   the five counter lines, the same in every file.
 - `GSE162734/*`: the header and the 100 genes with the highest FPKM in the
   first sample, the same genes in every file, each file in its own order.
 - `GSE196813.counts.tsv`, `GSE159334.counts.tsv`, `GSE162734.counts.tsv`: the
   header and the 100 genes with the most reads in total.
-- The three pages of each study are trimmed like the earlier ones: the
-  download page keeps its download section, and the series matrix keeps the
-  series lines, and for each sample its title, accession, source name,
-  organism, characteristics, description and supplementary files. It drops
-  contact, protocol, BioSample and SRA lines and the expression rows.
+- The three pages of each study are trimmed like the earlier ones. The
+  download page keeps its download section. The series matrix keeps study
+  and sample metadata used in lookup, including sample titles, accessions,
+  organisms, characteristics and supplementary filenames. The trim drops
+  contact, protocol, BioSample and SRA lines and expression rows.
 
-The test's local web server answers like GEO's FTP mirror, as checked on
-2026-11-23: the `suppl` folder of GSE337220 lists (`GSE337220.suppl.html`);
-the `suppl` folders of the other four author studies answer HTTP 403 (except GSE196813's, see the end). A sample's folder
-lists its files with their sizes; the test builds that listing in the same
+The local server serves the saved GSE337220 `suppl` listing. It answers HTTP
+403 for GSE252513's `suppl` folder to keep testing lookup from the download
+page even when the mirror refuses to list a folder. The other series use
+the mirror's observed HTTP 403 response or a simulated listing for GSE196813
+as described below. The test builds each sample's file listing in the same
 Apache layout as a real one (for example
-[GSM5239329's](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5239nnn/GSM5239329/suppl/)),
+[GSM8002418's](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002418/suppl/)),
 with the sizes of the trimmed, gzipped files it serves. The `_RAW.tar` of a
-study is built by the test from the trimmed per-sample files (as GEO builds
-it, the files inside stay gzipped); the real ones are 1.8 to 7.7 MB. GEO's
-size for a series' file comes from the download page ("542.7 Kb" for
-GSE337220's table), not from the trimmed copy the server sends.
+study is built by the test from the trimmed per-sample files, which stay
+gzipped inside the archive. GEO's size for a series' file comes from the
+download page ("542.7 Kb" for GSE337220's table).
 
 No real submitter table with GSM numbers as column headings was found in
 the searches made. To exercise that layout the test serves

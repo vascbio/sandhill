@@ -1,0 +1,12 @@
+^SERIES = GSE252513
+!Series_title = In vitro cultured-cells from Homo sapiens control and treated with BHB and LPS raw sequence reads
+!Series_geo_accession = GSE252513
+!Series_overall_design = Three brain cell types: astrocytes, microglia and neurons. For each cell type, four treatments: control, BHB, LPS and BHB+LPS. For each treatment: 3 samples. Total samples 36
+!Series_type = Expression profiling by high throughput sequencing
+!Series_sample_id = GSM8002418
+!Series_sample_id = GSM8002419
+!Series_sample_id = GSM8002420
+!Series_sample_id = GSM8002421
+!Series_sample_id = GSM8002422
+!Series_sample_id = GSM8002423
+!Series_platform_id = GPL20301

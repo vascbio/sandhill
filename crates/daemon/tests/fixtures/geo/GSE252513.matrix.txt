@@ -1,0 +1,18 @@
+!Series_title	"In vitro cultured-cells from Homo sapiens control and treated with BHB and LPS raw sequence reads"
+!Series_geo_accession	"GSE252513"
+!Series_overall_design	"Three brain cell types: astrocytes, microglia and neurons. For each cell type, four treatments: control, BHB, LPS and BHB+LPS. For each treatment: 3 samples. Total samples 36"
+!Series_type	"Expression profiling by high throughput sequencing"
+!Series_platform_id	"GPL20301"
+!Sample_title	"astro_control_1"	"astro_control_2"	"astro_control_3"	"astro_bhb_1"	"astro_bhb_2"	"astro_bhb_3"
+!Sample_geo_accession	"GSM8002418"	"GSM8002419"	"GSM8002420"	"GSM8002421"	"GSM8002422"	"GSM8002423"
+!Sample_source_name_ch1	"brain"	"brain"	"brain"	"brain"	"brain"	"brain"
+!Sample_organism_ch1	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"
+!Sample_characteristics_ch1	"tissue: brain"	"tissue: brain"	"tissue: brain"	"tissue: brain"	"tissue: brain"	"tissue: brain"
+!Sample_characteristics_ch1	"cell line: primary"	"cell line: primary"	"cell line: primary"	"cell line: primary"	"cell line: primary"	"cell line: primary"
+!Sample_characteristics_ch1	"cell type: astrocytes"	"cell type: astrocytes"	"cell type: astrocytes"	"cell type: astrocytes"	"cell type: astrocytes"	"cell type: astrocytes"
+!Sample_characteristics_ch1	"treatment: control"	"treatment: control"	"treatment: control"	"treatment: bhb"	"treatment: bhb"	"treatment: bhb"
+!Sample_description	"MN1_UMI_S112"	"MN2_UMI_S113"	"MN3_UMI_S114"	"MN4_UMI_S115"	"MN5_UMI_S116"	"MN6_UMI_S117"
+!Sample_library_strategy	"RNA-Seq"	"RNA-Seq"	"RNA-Seq"	"RNA-Seq"	"RNA-Seq"	"RNA-Seq"
+!Sample_supplementary_file_1	"ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002418/suppl/GSM8002418_MN1_UMI_S112.genes.results.txt.gz"	"ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002419/suppl/GSM8002419_MN2_UMI_S113.genes.results.txt.gz"	"ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002420/suppl/GSM8002420_MN3_UMI_S114.genes.results.txt.gz"	"ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002421/suppl/GSM8002421_MN4_UMI_S115.genes.results.txt.gz"	"ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002422/suppl/GSM8002422_MN5_UMI_S116.genes.results.txt.gz"	"ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM8002nnn/GSM8002423/suppl/GSM8002423_MN6_UMI_S117.genes.results.txt.gz"
+!series_matrix_table_begin
+!series_matrix_table_end
