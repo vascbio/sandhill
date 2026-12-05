@@ -1,0 +1,1310 @@
+{
+  "all over seventy": {
+    "pipeline": {
+      "checks": [
+        {
+          "kind": "aligned",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Uniquely aligned: 70% to 100%, above 70% in every sample."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (1.0 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Library type: paired-end, stranded (reverse), the same in every sample; RSeQC agrees with nf-core's guess."
+        },
+        {
+          "kind": "intergenic",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Between genes: 4% of the reads, under one in five in every sample."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 70.04,
+      "median_reads": 1000000.0,
+      "multiqc_report": null,
+      "route": "pipeline",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 999999,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 70.0,
+          "percent_counted": 70.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 999999,
+          "sample": "s1"
+        },
+        {
+          "counted": null,
+          "kept": 1000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 70.04,
+          "percent_counted": 70.04,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 1000000,
+          "sample": "s2"
+        },
+        {
+          "counted": null,
+          "kept": 1000001,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 99.96,
+          "percent_counted": 99.96,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 1000001,
+          "sample": "s3"
+        }
+      ],
+      "summary": "3 samples; 999999 to 1.0 million read pairs per sample; 70% to 100% uniquely aligned; all paired-end, stranded (reverse).",
+      "table": "results/pipeline/read_quality.tsv",
+      "warning_count": 0
+    },
+    "quick": {
+      "checks": [
+        {
+          "kind": "counted",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Share counted: 70.0% to 100.0%, at least 70% in every sample."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (1.0 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Library type: paired-end, stranded (reverse), the same in every sample."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 70.04,
+      "median_reads": 1000000.0,
+      "multiqc_report": "multiqc.html",
+      "route": "quick",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 999999,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 70.0,
+          "percent_counted": 70.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 999999,
+          "sample": "s1"
+        },
+        {
+          "counted": null,
+          "kept": 1000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 70.04,
+          "percent_counted": 70.04,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 1000000,
+          "sample": "s2"
+        },
+        {
+          "counted": null,
+          "kept": 1000001,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 99.96,
+          "percent_counted": 99.96,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 1000001,
+          "sample": "s3"
+        }
+      ],
+      "summary": "3 samples; 999999 to 1.0 million read pairs per sample; 70.0% to 100.0% counted; all paired-end, stranded (reverse).",
+      "table": "results/reads/read_quality.tsv",
+      "warning_count": 0
+    }
+  },
+  "all pass": {
+    "pipeline": {
+      "checks": [
+        {
+          "kind": "aligned",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Uniquely aligned: 55% to 91%, above 50% in every sample."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (11.0 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Library type: paired-end, stranded (reverse), the same in every sample; RSeQC agrees with nf-core's guess."
+        },
+        {
+          "kind": "intergenic",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Between genes: 4% of the reads, under one in five in every sample."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 80.0,
+      "median_reads": 11000000.0,
+      "multiqc_report": null,
+      "route": "pipeline",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 10000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 55.0,
+          "percent_counted": 55.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 10000000,
+          "sample": "s1"
+        },
+        {
+          "counted": null,
+          "kept": 11000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 80.0,
+          "percent_counted": 80.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 11000000,
+          "sample": "s2"
+        },
+        {
+          "counted": null,
+          "kept": 12500000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 91.4,
+          "percent_counted": 91.4,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 12500000,
+          "sample": "s3"
+        }
+      ],
+      "summary": "3 samples; 10.0 million to 12.5 million read pairs per sample; 55% to 91% uniquely aligned; all paired-end, stranded (reverse).",
+      "table": "results/pipeline/read_quality.tsv",
+      "warning_count": 0
+    },
+    "quick": {
+      "checks": [
+        {
+          "kind": "counted",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Share counted: 55.0% to 91.4%, at least 50% in every sample."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (11.0 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Library type: paired-end, stranded (reverse), the same in every sample."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 80.0,
+      "median_reads": 11000000.0,
+      "multiqc_report": "multiqc.html",
+      "route": "quick",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 10000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 55.0,
+          "percent_counted": 55.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 10000000,
+          "sample": "s1"
+        },
+        {
+          "counted": null,
+          "kept": 11000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 80.0,
+          "percent_counted": 80.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 11000000,
+          "sample": "s2"
+        },
+        {
+          "counted": null,
+          "kept": 12500000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 91.4,
+          "percent_counted": 91.4,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 12500000,
+          "sample": "s3"
+        }
+      ],
+      "summary": "3 samples; 10.0 million to 12.5 million read pairs per sample; 55.0% to 91.4% counted; all paired-end, stranded (reverse).",
+      "table": "results/reads/read_quality.tsv",
+      "warning_count": 0
+    }
+  },
+  "at the cutoffs": {
+    "pipeline": {
+      "checks": [
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (9.0 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Library type: paired-end, unstranded, the same in every sample; RSeQC agrees with nf-core's guess."
+        },
+        {
+          "kind": "ribosomal",
+          "outcome": "warning",
+          "sample": "b",
+          "text": "b: 20.1% of its reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection didn't work well for this sample."
+        },
+        {
+          "kind": "intergenic",
+          "outcome": "warning",
+          "sample": "b",
+          "text": "b: 20.1% of its reads land between genes, more than one in five. It can be a sign of DNA in the RNA."
+        },
+        {
+          "kind": "aligned",
+          "outcome": "warning",
+          "sample": "c",
+          "text": "c: only 30.0% of the kept reads aligned to one place in the genome."
+        },
+        {
+          "kind": "aligned",
+          "outcome": "warning",
+          "sample": "d",
+          "text": "d: only 50.0% of the kept reads aligned to one place in the genome."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 49.995000000000005,
+      "median_reads": 8999999.5,
+      "multiqc_report": null,
+      "route": "pipeline",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 9000000,
+          "library_type": "IU",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, unstranded",
+          "paired": true,
+          "percent_aligned": 50.0,
+          "percent_counted": 50.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 20.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 20.0,
+          "reads": 9000000,
+          "sample": "a"
+        },
+        {
+          "counted": null,
+          "kept": 27000000,
+          "library_type": "IU",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, unstranded",
+          "paired": true,
+          "percent_aligned": 70.0,
+          "percent_counted": 70.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 20.1,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 20.1,
+          "reads": 27000000,
+          "sample": "b"
+        },
+        {
+          "counted": null,
+          "kept": 3000000,
+          "library_type": "IU",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, unstranded",
+          "paired": true,
+          "percent_aligned": 30.0,
+          "percent_counted": 30.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 0.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 0.0,
+          "reads": 3000000,
+          "sample": "c"
+        },
+        {
+          "counted": null,
+          "kept": 8999999,
+          "library_type": "IU",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, unstranded",
+          "paired": true,
+          "percent_aligned": 49.99,
+          "percent_counted": 49.99,
+          "percent_duplicated": null,
+          "percent_intergenic": 1.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 1.0,
+          "reads": 8999999,
+          "sample": "d"
+        }
+      ],
+      "summary": "4 samples; 3.0 million to 27.0 million read pairs per sample; 30% to 70% uniquely aligned; all paired-end, unstranded.",
+      "table": "results/pipeline/read_quality.tsv",
+      "warning_count": 4
+    },
+    "quick": {
+      "checks": [
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (9.0 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Library type: paired-end, unstranded, the same in every sample."
+        },
+        {
+          "kind": "ribosomal",
+          "outcome": "warning",
+          "sample": "b",
+          "text": "b: 20.1% of its counted reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection may not have worked well."
+        },
+        {
+          "kind": "counted",
+          "outcome": "warning",
+          "sample": "c",
+          "text": "c: only 30.0% of the trimmed reads were counted."
+        },
+        {
+          "kind": "counted",
+          "outcome": "warning",
+          "sample": "d",
+          "text": "d: only 50.0% of the trimmed reads were counted."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 49.995000000000005,
+      "median_reads": 8999999.5,
+      "multiqc_report": "multiqc.html",
+      "route": "quick",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 9000000,
+          "library_type": "IU",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, unstranded",
+          "paired": true,
+          "percent_aligned": 50.0,
+          "percent_counted": 50.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 20.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 20.0,
+          "reads": 9000000,
+          "sample": "a"
+        },
+        {
+          "counted": null,
+          "kept": 27000000,
+          "library_type": "IU",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, unstranded",
+          "paired": true,
+          "percent_aligned": 70.0,
+          "percent_counted": 70.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 20.1,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 20.1,
+          "reads": 27000000,
+          "sample": "b"
+        },
+        {
+          "counted": null,
+          "kept": 3000000,
+          "library_type": "IU",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, unstranded",
+          "paired": true,
+          "percent_aligned": 30.0,
+          "percent_counted": 30.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 0.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 0.0,
+          "reads": 3000000,
+          "sample": "c"
+        },
+        {
+          "counted": null,
+          "kept": 8999999,
+          "library_type": "IU",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, unstranded",
+          "paired": true,
+          "percent_aligned": 49.99,
+          "percent_counted": 49.99,
+          "percent_duplicated": null,
+          "percent_intergenic": 1.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 1.0,
+          "reads": 8999999,
+          "sample": "d"
+        }
+      ],
+      "summary": "4 samples; 3.0 million to 27.0 million read pairs per sample; 30.0% to 70.0% counted; all paired-end, unstranded.",
+      "table": "results/reads/read_quality.tsv",
+      "warning_count": 3
+    }
+  },
+  "every warning": {
+    "pipeline": {
+      "checks": [
+        {
+          "kind": "aligned",
+          "outcome": "warning",
+          "sample": "trt_1",
+          "text": "trt_1: only 45.0% of the kept reads aligned to one place in the genome."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "warning",
+          "sample": "trt_1",
+          "text": "trt_1: 6.0 million read pairs, under a third of the median (26.0 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "warning",
+          "sample": "trt_1",
+          "text": "trt_1: RSeQC doesn't agree with nf-core's guess of the library type."
+        },
+        {
+          "kind": "ribosomal",
+          "outcome": "warning",
+          "sample": "trt_1",
+          "text": "trt_1: 25.0% of its reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection didn't work well for this sample."
+        },
+        {
+          "kind": "intergenic",
+          "outcome": "warning",
+          "sample": "trt_1",
+          "text": "trt_1: 22.0% of its reads land between genes, more than one in five. It can be a sign of DNA in the RNA."
+        },
+        {
+          "kind": "aligned",
+          "outcome": "warning",
+          "sample": "trt_2",
+          "text": "trt_2: only 25.0% of the kept reads aligned to one place in the genome. Is this the right organism?"
+        },
+        {
+          "kind": "library_type",
+          "outcome": "warning",
+          "sample": "trt_2",
+          "text": "trt_2: single-end, stranded (reverse), a different library type from other samples."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "warning",
+          "sample": "trt_4",
+          "text": "trt_4: 500000 read pairs, under a third of the median (26.0 million)."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 66.0,
+      "median_reads": 26000000.0,
+      "multiqc_report": null,
+      "route": "pipeline",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 30000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 90.0,
+          "percent_counted": 90.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 5.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 30000000,
+          "sample": "ctrl_1"
+        },
+        {
+          "counted": null,
+          "kept": 25000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": false,
+          "percent_aligned": 72.0,
+          "percent_counted": 72.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 8.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 4.0,
+          "reads": 25000000,
+          "sample": "ctrl_2"
+        },
+        {
+          "counted": null,
+          "kept": 6000000,
+          "library_type": "ISR",
+          "library_type_confirmed": false,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 45.0,
+          "percent_counted": 45.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 22.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 25.0,
+          "reads": 6000000,
+          "sample": "trt_1"
+        },
+        {
+          "counted": null,
+          "kept": 28000000,
+          "library_type": "SR",
+          "library_type_confirmed": true,
+          "library_type_label": "single-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 25.0,
+          "percent_counted": 25.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 3.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 2.0,
+          "reads": 28000000,
+          "sample": "trt_2"
+        },
+        {
+          "counted": null,
+          "kept": 27000000,
+          "library_type": "ISR",
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 88.0,
+          "percent_counted": 88.0,
+          "percent_duplicated": null,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": null,
+          "reads": 27000000,
+          "sample": "trt_3"
+        },
+        {
+          "counted": null,
+          "kept": 500000,
+          "library_type": null,
+          "library_type_label": null,
+          "paired": true,
+          "percent_aligned": 60.0,
+          "percent_counted": 60.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 2.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 1.0,
+          "reads": 500000,
+          "sample": "trt_4"
+        }
+      ],
+      "summary": "6 samples; 500000 to 30.0 million reads or read pairs per sample; 25% to 90% uniquely aligned.",
+      "table": "results/pipeline/read_quality.tsv",
+      "warning_count": 8
+    },
+    "quick": {
+      "checks": [
+        {
+          "kind": "counted",
+          "outcome": "warning",
+          "sample": "trt_1",
+          "text": "trt_1: only 45.0% of the trimmed reads were counted."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "warning",
+          "sample": "trt_1",
+          "text": "trt_1: 6.0 million read pairs, under a third of the median (26.0 million)."
+        },
+        {
+          "kind": "ribosomal",
+          "outcome": "warning",
+          "sample": "trt_1",
+          "text": "trt_1: 25.0% of its counted reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection may not have worked well."
+        },
+        {
+          "kind": "counted",
+          "outcome": "warning",
+          "sample": "trt_2",
+          "text": "trt_2: only 25.0% of the trimmed reads were counted. Is this the right organism?"
+        },
+        {
+          "kind": "library_type",
+          "outcome": "warning",
+          "sample": "trt_2",
+          "text": "trt_2: single-end, stranded (reverse), a different library type from other samples."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "warning",
+          "sample": "trt_4",
+          "text": "trt_4: 500000 read pairs, under a third of the median (26.0 million)."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 66.0,
+      "median_reads": 26000000.0,
+      "multiqc_report": "multiqc.html",
+      "route": "quick",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 30000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 90.0,
+          "percent_counted": 90.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 5.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 30000000,
+          "sample": "ctrl_1"
+        },
+        {
+          "counted": null,
+          "kept": 25000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": false,
+          "percent_aligned": 72.0,
+          "percent_counted": 72.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 8.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 4.0,
+          "reads": 25000000,
+          "sample": "ctrl_2"
+        },
+        {
+          "counted": null,
+          "kept": 6000000,
+          "library_type": "ISR",
+          "library_type_confirmed": false,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 45.0,
+          "percent_counted": 45.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 22.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 25.0,
+          "reads": 6000000,
+          "sample": "trt_1"
+        },
+        {
+          "counted": null,
+          "kept": 28000000,
+          "library_type": "SR",
+          "library_type_confirmed": true,
+          "library_type_label": "single-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 25.0,
+          "percent_counted": 25.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 3.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 2.0,
+          "reads": 28000000,
+          "sample": "trt_2"
+        },
+        {
+          "counted": null,
+          "kept": 27000000,
+          "library_type": "ISR",
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 88.0,
+          "percent_counted": 88.0,
+          "percent_duplicated": null,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": null,
+          "reads": 27000000,
+          "sample": "trt_3"
+        },
+        {
+          "counted": null,
+          "kept": 500000,
+          "library_type": null,
+          "library_type_label": null,
+          "paired": true,
+          "percent_aligned": 60.0,
+          "percent_counted": 60.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 2.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 1.0,
+          "reads": 500000,
+          "sample": "trt_4"
+        }
+      ],
+      "summary": "6 samples; 500000 to 30.0 million reads or read pairs per sample; 25.0% to 90.0% counted.",
+      "table": "results/reads/read_quality.tsv",
+      "warning_count": 6
+    }
+  },
+  "none": {
+    "pipeline": {
+      "checks": [],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": null,
+      "median_reads": null,
+      "multiqc_report": null,
+      "route": "pipeline",
+      "samples": [],
+      "summary": "0 samples.",
+      "table": "results/pipeline/read_quality.tsv",
+      "warning_count": 0
+    },
+    "quick": {
+      "checks": [],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": null,
+      "median_reads": null,
+      "multiqc_report": "multiqc.html",
+      "route": "quick",
+      "samples": [],
+      "summary": "0 samples.",
+      "table": "results/reads/read_quality.tsv",
+      "warning_count": 0
+    }
+  },
+  "numbers missing": {
+    "pipeline": {
+      "checks": [],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 80.5,
+      "median_reads": 5500.0,
+      "multiqc_report": null,
+      "route": "pipeline",
+      "samples": [
+        {
+          "counted": null,
+          "kept": null,
+          "library_type": "ISR",
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 80.0,
+          "percent_counted": 80.0,
+          "percent_duplicated": null,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": null,
+          "reads": null,
+          "sample": "m1"
+        },
+        {
+          "counted": null,
+          "kept": 5000,
+          "library_type": "ISR",
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": false,
+          "percent_counted": null,
+          "percent_duplicated": null,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": null,
+          "reads": 5000,
+          "sample": "m2"
+        },
+        {
+          "counted": null,
+          "kept": 6000,
+          "library_type": null,
+          "library_type_label": null,
+          "paired": true,
+          "percent_aligned": 81.0,
+          "percent_counted": 81.0,
+          "percent_duplicated": null,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": null,
+          "reads": 6000,
+          "sample": "m3"
+        }
+      ],
+      "summary": "3 samples.",
+      "table": "results/pipeline/read_quality.tsv",
+      "warning_count": 0
+    },
+    "quick": {
+      "checks": [],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 80.5,
+      "median_reads": 5500.0,
+      "multiqc_report": "multiqc.html",
+      "route": "quick",
+      "samples": [
+        {
+          "counted": null,
+          "kept": null,
+          "library_type": "ISR",
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 80.0,
+          "percent_counted": 80.0,
+          "percent_duplicated": null,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": null,
+          "reads": null,
+          "sample": "m1"
+        },
+        {
+          "counted": null,
+          "kept": 5000,
+          "library_type": "ISR",
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": false,
+          "percent_counted": null,
+          "percent_duplicated": null,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": null,
+          "reads": 5000,
+          "sample": "m2"
+        },
+        {
+          "counted": null,
+          "kept": 6000,
+          "library_type": null,
+          "library_type_label": null,
+          "paired": true,
+          "percent_aligned": 81.0,
+          "percent_counted": 81.0,
+          "percent_duplicated": null,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": null,
+          "reads": 6000,
+          "sample": "m3"
+        }
+      ],
+      "summary": "3 samples.",
+      "table": "results/reads/read_quality.tsv",
+      "warning_count": 0
+    }
+  },
+  "one sample": {
+    "pipeline": {
+      "checks": [
+        {
+          "kind": "aligned",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Uniquely aligned: 85%, above 70% in every sample."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (21.4 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Library type: paired-end, stranded (reverse), the same in every sample; RSeQC agrees with nf-core's guess."
+        },
+        {
+          "kind": "intergenic",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Between genes: 4% of the reads, under one in five in every sample."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 85.25,
+      "median_reads": 21400000.0,
+      "multiqc_report": null,
+      "route": "pipeline",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 21400000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 85.25,
+          "percent_counted": 85.25,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 21400000,
+          "sample": "A1"
+        }
+      ],
+      "summary": "1 sample; 21.4 million read pairs per sample; 85% uniquely aligned; all paired-end, stranded (reverse).",
+      "table": "results/pipeline/read_quality.tsv",
+      "warning_count": 0
+    },
+    "quick": {
+      "checks": [
+        {
+          "kind": "counted",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Share counted: 85.2%, at least 70% in every sample."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (21.4 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Library type: paired-end, stranded (reverse), the same in every sample."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 85.25,
+      "median_reads": 21400000.0,
+      "multiqc_report": "multiqc.html",
+      "route": "quick",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 21400000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 85.25,
+          "percent_counted": 85.25,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 21400000,
+          "sample": "A1"
+        }
+      ],
+      "summary": "1 sample; 21.4 million read pairs per sample; 85.2% counted; all paired-end, stranded (reverse).",
+      "table": "results/reads/read_quality.tsv",
+      "warning_count": 0
+    }
+  },
+  "two library types, tied": {
+    "pipeline": {
+      "checks": [
+        {
+          "kind": "aligned",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Uniquely aligned: 80%, above 70% in every sample."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (10.0 million)."
+        },
+        {
+          "kind": "intergenic",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Between genes: 4% of the reads, under one in five in every sample."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "warning",
+          "sample": "s1",
+          "text": "s1: paired-end, stranded (reverse), a different library type from other samples."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "warning",
+          "sample": "s2",
+          "text": "s2: single-end, stranded (forward), a different library type from other samples."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 80.0,
+      "median_reads": 10000000.0,
+      "multiqc_report": null,
+      "route": "pipeline",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 10000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 80.0,
+          "percent_counted": 80.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 10000000,
+          "sample": "s1"
+        },
+        {
+          "counted": null,
+          "kept": 10000000,
+          "library_type": "SF",
+          "library_type_confirmed": true,
+          "library_type_label": "single-end, stranded (forward)",
+          "paired": true,
+          "percent_aligned": 80.0,
+          "percent_counted": 80.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 10000000,
+          "sample": "s2"
+        }
+      ],
+      "summary": "2 samples; 10.0 million read pairs per sample; 80% uniquely aligned.",
+      "table": "results/pipeline/read_quality.tsv",
+      "warning_count": 2
+    },
+    "quick": {
+      "checks": [
+        {
+          "kind": "counted",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Share counted: 80.0%, at least 70% in every sample."
+        },
+        {
+          "kind": "read_depth",
+          "outcome": "pass",
+          "sample": null,
+          "text": "Reads per sample: none under a third of the median (10.0 million)."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "warning",
+          "sample": "s1",
+          "text": "s1: paired-end, stranded (reverse), a different library type from other samples."
+        },
+        {
+          "kind": "library_type",
+          "outcome": "warning",
+          "sample": "s2",
+          "text": "s2: single-end, stranded (forward), a different library type from other samples."
+        }
+      ],
+      "figure_notes": [],
+      "figures": [],
+      "median_percent_counted": 80.0,
+      "median_reads": 10000000.0,
+      "multiqc_report": "multiqc.html",
+      "route": "quick",
+      "samples": [
+        {
+          "counted": null,
+          "kept": 10000000,
+          "library_type": "ISR",
+          "library_type_confirmed": true,
+          "library_type_label": "paired-end, stranded (reverse)",
+          "paired": true,
+          "percent_aligned": 80.0,
+          "percent_counted": 80.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 10000000,
+          "sample": "s1"
+        },
+        {
+          "counted": null,
+          "kept": 10000000,
+          "library_type": "SF",
+          "library_type_confirmed": true,
+          "library_type_label": "single-end, stranded (forward)",
+          "paired": true,
+          "percent_aligned": 80.0,
+          "percent_counted": 80.0,
+          "percent_duplicated": null,
+          "percent_intergenic": 4.0,
+          "percent_kept": 97.5,
+          "percent_mitochondrial": null,
+          "percent_ribosomal": 3.0,
+          "reads": 10000000,
+          "sample": "s2"
+        }
+      ],
+      "summary": "2 samples; 10.0 million read pairs per sample; 80.0% counted.",
+      "table": "results/reads/read_quality.tsv",
+      "warning_count": 2
+    }
+  }
+}

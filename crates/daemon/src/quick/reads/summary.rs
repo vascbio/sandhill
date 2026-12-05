@@ -899,4 +899,238 @@ mod tests {
         let (r, m) = Markers::read(&annotation).unwrap().shares(&quant).unwrap();
         assert_eq!((r, m), (Some(18.75), Some(37.5)));
     }
+
+    /// Samples that reach every check of both quality reviews: each
+    /// measure under, at and over its cutoffs, depths around a third of the
+    /// median, one or two library types, RSeQC agreeing or not, reads
+    /// between genes, and missing numbers.
+    fn every_kind_of_sample() -> Vec<(&'static str, Vec<ReadsQualitySample>)> {
+        #[allow(clippy::too_many_arguments)]
+        fn row(
+            sample: &str,
+            paired: bool,
+            reads: Option<u64>,
+            share: Option<f64>,
+            code: Option<&str>,
+            confirmed: Option<bool>,
+            rrna: Option<f64>,
+            between: Option<f64>,
+        ) -> ReadsQualitySample {
+            ReadsQualitySample {
+                sample: sample.into(),
+                paired,
+                reads,
+                kept: reads,
+                percent_kept: Some(97.5),
+                percent_counted: share,
+                percent_aligned: share,
+                library_type: code.map(Into::into),
+                library_type_label: code.map(|c| library_label(c).into()),
+                library_type_confirmed: confirmed,
+                percent_ribosomal: rrna,
+                percent_intergenic: between,
+                ..ReadsQualitySample::default()
+            }
+        }
+        let fine = |name: &str, reads: u64, share: f64| {
+            row(
+                name,
+                true,
+                Some(reads),
+                Some(share),
+                Some("ISR"),
+                Some(true),
+                Some(3.),
+                Some(4.),
+            )
+        };
+        vec![
+            ("none", Vec::new()),
+            ("one sample", vec![fine("A1", 21_400_000, 85.25)]),
+            (
+                "every warning",
+                vec![
+                    row(
+                        "ctrl_1",
+                        true,
+                        Some(30_000_000),
+                        Some(90.),
+                        Some("ISR"),
+                        Some(true),
+                        Some(3.),
+                        Some(5.),
+                    ),
+                    row(
+                        "ctrl_2",
+                        false,
+                        Some(25_000_000),
+                        Some(72.),
+                        Some("ISR"),
+                        Some(true),
+                        Some(4.),
+                        Some(8.),
+                    ),
+                    row(
+                        "trt_1",
+                        true,
+                        Some(6_000_000),
+                        Some(45.),
+                        Some("ISR"),
+                        Some(false),
+                        Some(25.),
+                        Some(22.),
+                    ),
+                    row(
+                        "trt_2",
+                        true,
+                        Some(28_000_000),
+                        Some(25.),
+                        Some("SR"),
+                        Some(true),
+                        Some(2.),
+                        Some(3.),
+                    ),
+                    row(
+                        "trt_3",
+                        true,
+                        Some(27_000_000),
+                        Some(88.),
+                        Some("ISR"),
+                        None,
+                        None,
+                        None,
+                    ),
+                    row(
+                        "trt_4",
+                        true,
+                        Some(500_000),
+                        Some(60.),
+                        None,
+                        None,
+                        Some(1.),
+                        Some(2.),
+                    ),
+                ],
+            ),
+            (
+                "at the cutoffs",
+                vec![
+                    row(
+                        "a",
+                        true,
+                        Some(9_000_000),
+                        Some(50.),
+                        Some("IU"),
+                        Some(true),
+                        Some(20.),
+                        Some(20.),
+                    ),
+                    row(
+                        "b",
+                        true,
+                        Some(27_000_000),
+                        Some(70.),
+                        Some("IU"),
+                        Some(true),
+                        Some(20.1),
+                        Some(20.1),
+                    ),
+                    row(
+                        "c",
+                        true,
+                        Some(3_000_000),
+                        Some(30.),
+                        Some("IU"),
+                        Some(true),
+                        Some(0.),
+                        Some(0.),
+                    ),
+                    row(
+                        "d",
+                        true,
+                        Some(8_999_999),
+                        Some(49.99),
+                        Some("IU"),
+                        Some(true),
+                        Some(1.),
+                        Some(1.),
+                    ),
+                ],
+            ),
+            (
+                "all pass",
+                vec![
+                    fine("s1", 10_000_000, 55.),
+                    fine("s2", 11_000_000, 80.),
+                    fine("s3", 12_500_000, 91.4),
+                ],
+            ),
+            (
+                "all over seventy",
+                vec![
+                    fine("s1", 999_999, 70.),
+                    fine("s2", 1_000_000, 70.04),
+                    fine("s3", 1_000_001, 99.96),
+                ],
+            ),
+            (
+                "two library types, tied",
+                vec![
+                    fine("s1", 10_000_000, 80.),
+                    row(
+                        "s2",
+                        true,
+                        Some(10_000_000),
+                        Some(80.),
+                        Some("SF"),
+                        Some(true),
+                        Some(3.),
+                        Some(4.),
+                    ),
+                ],
+            ),
+            (
+                "numbers missing",
+                vec![
+                    row("m1", true, None, Some(80.), Some("ISR"), None, None, None),
+                    row(
+                        "m2",
+                        false,
+                        Some(5_000),
+                        None,
+                        Some("ISR"),
+                        None,
+                        None,
+                        None,
+                    ),
+                    row("m3", true, Some(6_000), Some(81.), None, None, None, None),
+                ],
+            ),
+        ]
+    }
+
+    /// Both quality reviews, as they read before they shared their checks
+    /// (`docs/design/less-code-plan.md`, phase 3): every summary, check,
+    /// wording and order, kept in `tests/fixtures/reads-quality.json`.
+    #[test]
+    fn both_quality_reviews_read_as_recorded() {
+        let recorded: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../tests/fixtures/reads-quality.json"
+        ))
+        .unwrap();
+        let mut made = serde_json::Map::new();
+        for (case, samples) in every_kind_of_sample() {
+            let quick = make_quality(samples.clone(), Some("multiqc.html".into()));
+            let full = crate::quick::reads::pipeline::quality::make_quality(samples, None);
+            made.insert(
+                case.into(),
+                serde_json::json!({"quick": quick, "pipeline": full}),
+            );
+        }
+        let made = serde_json::Value::Object(made);
+        for (case, want) in recorded.as_object().unwrap() {
+            assert_eq!(&made[case], want, "{case}");
+        }
+        assert_eq!(made, recorded);
+    }
 }
