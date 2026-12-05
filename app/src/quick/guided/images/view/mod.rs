@@ -11,6 +11,7 @@ pub(crate) mod compare;
 pub(crate) mod corrections;
 pub(crate) mod find;
 mod images;
+mod lines;
 mod positive;
 mod quality;
 mod qupath;

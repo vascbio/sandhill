@@ -14,13 +14,14 @@ use sandhill_proto::{CellThresholdMethod, GuidedStatus, GuidedStepId, ImageRole}
 use super::super::Work;
 use super::super::area_facts::{self, AreaFacts, AreaLine, AreaTables, PixelExample};
 use super::super::{facts, run, words};
+use super::lines::{self, Line, colour_of, number, pct};
 use super::positive::{histogram_view, share_above};
-use super::{Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, split, tile, toggle};
+use super::{Actions, Mark, Page, WIDE, bar, makes, mark_line, muted, split, tile};
 use crate::look;
 use crate::quick::guided::count;
 use crate::quick::guided::reads::view::{ok_line, scrolling_table, table_box, table_row, title};
 use crate::quick::guided::view::{column, look_at_note, prose, row, t};
-use crate::quick::view::{field, gp, line, pill, small_button};
+use crate::quick::view::{field, gp, line, small_button};
 use crate::welcome::widgets::Kind;
 
 pub const AREA_PROSE: &str = "The share of each field’s tissue above one line per marker, and the vessels: each separate positive piece is one vessel. Fields are pooled per sample, as for cells.";
@@ -35,17 +36,16 @@ fn line_prose(page: &Page) -> String {
     )
 }
 
-fn pct(v: f64) -> String {
-    format!("{:.1}%", v * 100.0)
-}
-
-fn number(v: f64) -> String {
-    if v.abs() >= 100.0 {
-        count(v.round() as u64)
-    } else {
-        words::number(v, 1)
-    }
-}
+/// Positive areas' lines page, as `lines` draws it.
+const AREAS: lines::Step = lines::Step {
+    id: "areas",
+    otsu: ("Otsu on the tissue", "otsu", "from the tissue"),
+    note: "Samples show as letters while a line is set.",
+    ask: "click the histogram or type a value.",
+    show: |wb, i| wb.images_area_show(i),
+    reset: |wb, channel| wb.images_area_set(channel, None),
+    hide: |wb, on| wb.images_area_hidden(on),
+};
 
 /// Image quality has run: the tissue and the lines are found on checked
 /// fields.
@@ -66,19 +66,6 @@ fn label(page: &Page, channel: u32) -> String {
         .map(|m| m.marker.trim().to_string())
         .filter(|m| !m.is_empty())
         .unwrap_or_else(|| format!("Channel {}", channel + 1))
-}
-
-/// A marker's colour from Channels (never the accent).
-fn colour_of(page: &Page, channel: u32) -> AdaptiveColor {
-    let ix = channel as usize;
-    let chosen = page
-        .imaging
-        .channel_map
-        .get(ix)
-        .and_then(|m| m.colour.clone());
-    let ch = page.imaging.fields.first().and_then(|f| f.channels.get(ix));
-    super::data_colour(&super::channel_colour(ch, chosen.as_deref(), ix))
-        .unwrap_or_else(|| look::both(0x2bff4f, 0x2bff4f))
 }
 
 /// "Measures CD31 and αSMA as areas, and CD31 as vessels covered by αSMA."
@@ -511,68 +498,9 @@ fn value_of(page: &Page, l: &AreaLine) -> Option<(f64, CellThresholdMethod)> {
 
 /// Marker pills, Set from, and the group names switch.
 fn controls(page: &Page, a: &Actions, lines: &[AreaLine], shown: usize) -> View {
-    let p = gp();
     let g = &page.g.areas;
-    let mut pills = row().gap(px(look::GAP_4));
-    for (i, l) in lines.iter().enumerate() {
-        let pick = a.cells.act(move |wb| wb.images_area_show(i));
-        pills = pills.child(
-            pill(&l.label, i == shown, move || pick()).test_id(&format!("areas-marker-{i}")),
-        );
-    }
-    let l = &lines[shown];
-    let by_eye = g.drafts.contains_key(&l.channel);
-    let channel = l.channel;
-    let reset = a.cells.act(move |wb| wb.images_area_set(channel, None));
-    let control = l.method == CellThresholdMethod::Control && l.suggestion.is_some();
-    let otsu = l.method == CellThresholdMethod::Otsu && l.suggestion.is_some();
-    let reset2 = reset.clone();
-    let from = row()
-        .gap(px(look::GAP_4))
-        .child(t("Set from"))
-        .child(
-            pill("The control", control && !by_eye, move || {
-                if control {
-                    reset()
-                }
-            })
-            .test_id("areas-from-control"),
-        )
-        .child(
-            pill("Otsu on the tissue", otsu && !by_eye, move || {
-                if otsu {
-                    reset2()
-                }
-            })
-            .test_id("areas-from-otsu"),
-        )
-        .child(pill("By eye", by_eye, || {}).test_id("areas-by-eye"));
-    let hidden = g.groups_hidden;
-    let flip = a.cells.with(|wb, on: bool| wb.images_area_hidden(on));
-    column()
-        .gap(px(look::GAP_6))
-        .child(
-            row()
-                .child(t("Marker").w(px(110.0)).flex_none())
-                .child(pills)
-                .child(view().w(px(16.0)))
-                .child(from),
-        )
-        .child(
-            row()
-                .child(view().w(px(110.0)).flex_none())
-                .child(toggle(
-                    hidden,
-                    "Group names hidden",
-                    "areas-hide-groups",
-                    move |on| flip(on),
-                ))
-                .child(t("Group names hidden"))
-                .child(line(
-                    "Samples show as letters while a line is set.",
-                    p.muted,
-                )),
-        )
+    let lines: Vec<Line> = lines.iter().map(Line::from).collect();
+    lines::controls(a, &AREAS, &lines, shown, &g.drafts, g.groups_hidden)
 }
 
 /// Positive cells' saved line for the same marker, if any.
@@ -1291,16 +1219,9 @@ pub fn areas_footer(page: &Page, a: &Actions) -> View {
             }
             _ => String::new(),
         };
-        let lines = if n == 1 {
-            "The line is saved".to_string()
-        } else if n == 2 {
-            "Both lines saved".to_string()
-        } else {
-            format!("All {n} lines saved")
-        };
         return bar(
             Mark::Ok,
-            format!("{lines}{vessels}"),
+            format!("{}{vessels}", lines::saved(n)),
             vec![
                 small_button("Change…", Kind::Plain, !busy, move || change())
                     .test_id("areas-change"),
@@ -1335,61 +1256,16 @@ pub fn areas_footer(page: &Page, a: &Actions) -> View {
         }
     };
     let shown = g.shown.min(lines.len() - 1);
-    let l = &lines[shown];
-    let missing: Vec<&str> = lines
-        .iter()
-        .filter(|l| {
-            !g.drafts.contains_key(&l.channel)
-                && (l.suggestion.is_none() || l.weak && l.method == CellThresholdMethod::Otsu)
-        })
-        .map(|l| l.label.as_str())
-        .collect();
-    let message = match value_of(page, l) {
-        Some((v, m)) if !missing.contains(&l.label.as_str()) => {
-            let next = lines
-                .get(shown + 1)
-                .map(|n| format!(" {} is next.", n.label))
-                .unwrap_or_default();
-            let how = match m {
-                CellThresholdMethod::Control => "from the control",
-                CellThresholdMethod::Otsu => "from the tissue",
-                CellThresholdMethod::Manual => "set by eye",
-            };
-            format!("{}: {}, {how}.{next}", l.label, number(v))
-        }
-        _ => format!(
-            "Set {}’s line: click the histogram or type a value.",
-            l.label
-        ),
-    };
-    let mut buttons = Vec::new();
-    if g.editing {
-        let back = a.cells.act(|wb| wb.images_area_edit(false));
-        buttons.push(
-            small_button("Cancel", Kind::Plain, true, move || back()).test_id("areas-cancel"),
-        );
-    }
-    if shown + 1 < lines.len() {
-        let next = a.cells.act(move |wb| wb.images_area_show(shown + 1));
-        buttons.push(
-            small_button("Next Marker", Kind::Plain, true, move || next()).test_id("areas-next"),
-        );
-    }
+    let value = value_of(page, &lines[shown]);
+    let lines: Vec<Line> = lines.iter().map(Line::from).collect();
+    let cancel = g
+        .editing
+        .then(|| a.cells.act(|wb| wb.images_area_edit(false)));
     let save = a.cells.act(|wb| wb.images_area_measure());
-    buttons.push(
-        small_button(
-            if lines.len() == 1 {
-                "Save the Line"
-            } else {
-                "Save the Lines"
-            },
-            Kind::Primary,
-            !busy && missing.is_empty() && !g.loading,
-            move || save(),
-        )
-        .test_id("areas-save"),
-    );
-    super::plain_bar(message, buttons)
+    let may_save = !busy && !g.loading;
+    lines::footer(
+        a, &AREAS, &lines, shown, value, &g.drafts, cancel, save, may_save,
+    )
 }
 
 /// The rail's line for Positive areas: "CD31 5.5% and αSMA 3.0% of

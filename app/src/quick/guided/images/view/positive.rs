@@ -17,7 +17,8 @@ use sandhill_proto::{
 use super::super::cells::LineDraft;
 use super::super::facts::{self, Example, Histogram, MarkerLine, PositiveFacts};
 use super::super::words;
-use super::{Actions, Mark, Page, WIDE, bar, mark_line, muted, split, tile, toggle};
+use super::lines::{self, Line, colour_of, number, pct};
+use super::{Actions, Mark, Page, WIDE, bar, mark_line, muted, split, tile};
 use crate::images::outlines::OutlineSpec;
 use crate::look;
 use crate::quick::guided::count;
@@ -68,39 +69,16 @@ pub fn share_above(h: &Histogram, value: f64) -> Option<f64> {
     Some(above / total as f64)
 }
 
-fn pct(v: f64) -> String {
-    format!("{:.1}%", v * 100.0)
-}
-
-/// A marker's colour from Channels (never the accent).
-fn colour_of(page: &Page, channel: u32) -> AdaptiveColor {
-    let ix = channel as usize;
-    let chosen = page
-        .imaging
-        .channel_map
-        .get(ix)
-        .and_then(|m| m.colour.clone());
-    let ch = page.imaging.fields.first().and_then(|f| f.channels.get(ix));
-    super::data_colour(&super::channel_colour(ch, chosen.as_deref(), ix))
-        .unwrap_or_else(|| look::both(0x2bff4f, 0x2bff4f))
-}
-
-/// "412, from the control" and how it was set.
-fn source_words(method: CellThresholdMethod) -> &'static str {
-    match method {
-        CellThresholdMethod::Control => "from the control",
-        CellThresholdMethod::Otsu => "from all cells",
-        CellThresholdMethod::Manual => "set by eye",
-    }
-}
-
-fn number(v: f64) -> String {
-    if v.abs() >= 100.0 {
-        count(v.round() as u64)
-    } else {
-        words::number(v, 1)
-    }
-}
+/// Positive cells' lines page, as `lines` draws it.
+const CELLS: lines::Step = lines::Step {
+    id: "positive",
+    otsu: ("All cells", "all", "from all cells"),
+    note: "Samples show as letters while a line is set, so it can’t lean towards the expected answer.",
+    ask: "drag it on the histogram or type a value.",
+    show: |wb, i| wb.images_show_line(i),
+    reset: |wb, channel| wb.images_set_line(channel, None),
+    hide: |wb, on| wb.images_groups_hidden(on),
+};
 
 pub fn positive_body(page: &Page, a: &Actions) -> View {
     if super::skipped_step(page, GuidedStepId::PositiveCells) {
@@ -163,65 +141,9 @@ pub fn positive_body(page: &Page, a: &Actions) -> View {
 
 /// Marker pills, Set from, and the group names switch.
 fn controls(page: &Page, a: &Actions, lines: &[MarkerLine], shown: usize) -> View {
-    let p = gp();
     let c = &page.g.cells;
-    let mut markers = row().gap(px(look::GAP_4));
-    for (i, l) in lines.iter().enumerate() {
-        let pick = a.cells.act(move |wb| wb.images_show_line(i));
-        markers = markers.child(
-            pill(&l.label, i == shown, move || pick()).test_id(&format!("positive-marker-{i}")),
-        );
-    }
-    let l = &lines[shown];
-    let by_eye = c.drafts.contains_key(&l.channel);
-    let channel = l.channel;
-    let reset = a.cells.act(move |wb| wb.images_set_line(channel, None));
-    let control = l.method == CellThresholdMethod::Control && l.suggestion.is_some();
-    let otsu = l.method == CellThresholdMethod::Otsu && l.suggestion.is_some();
-    let reset2 = reset.clone();
-    let from = row()
-        .gap(px(look::GAP_4))
-        .child(t("Set from"))
-        .child(
-            pill("The control", control && !by_eye, move || {
-                if control {
-                    reset()
-                }
-            })
-            .test_id("positive-from-control"),
-        )
-        .child(
-            pill("All cells", otsu && !by_eye, move || {
-                if otsu {
-                    reset2()
-                }
-            })
-            .test_id("positive-from-all"),
-        )
-        .child(pill("By eye", by_eye, || {}).test_id("positive-by-eye"));
-    let hidden = c.groups_hidden;
-    let flip = a.cells.with(|wb, on: bool| wb.images_groups_hidden(on));
-    column()
-        .gap(px(look::GAP_6))
-        .child(
-            row()
-                .child(t("Marker").w(px(110.0)).flex_none())
-                .child(markers)
-                .child(view().w(px(16.0)))
-                .child(from),
-        )
-        .child(
-            row()
-                .child(view().w(px(110.0)).flex_none())
-                .child(toggle(hidden, "Group names hidden", "positive-hide-groups", move |on| {
-                    flip(on)
-                }))
-                .child(t("Group names hidden"))
-                .child(line(
-                    "Samples show as letters while a line is set, so it can’t lean towards the expected answer.",
-                    p.muted,
-                )),
-        )
+    let lines: Vec<Line> = lines.iter().map(Line::from).collect();
+    lines::controls(a, &CELLS, &lines, shown, &c.drafts, c.groups_hidden)
 }
 
 /// The histogram, the line's numbers, a field following it, examples.
@@ -1063,13 +985,7 @@ pub fn positive_footer(page: &Page, a: &Actions) -> View {
         let n = saved.thresholds.len();
         return bar(
             Mark::Ok,
-            if n == 1 {
-                "The line is saved".into()
-            } else if n == 2 {
-                "Both lines saved".into()
-            } else {
-                format!("All {n} lines saved")
-            },
+            lines::saved(n),
             vec![
                 small_button("Change…", Kind::Plain, !busy, move || change())
                     .test_id("positive-change"),
@@ -1107,60 +1023,18 @@ pub fn positive_footer(page: &Page, a: &Actions) -> View {
         );
     }
     let shown = c.shown.min(lines.len() - 1);
-    let l = &lines[shown];
-    let missing: Vec<&str> = lines
-        .iter()
-        .filter(|l| {
-            !c.drafts.contains_key(&l.channel)
-                && (l.suggestion.is_none() || l.weak && l.method == CellThresholdMethod::Otsu)
-        })
-        .map(|l| l.label.as_str())
-        .collect();
-    let message = match value_of(page, l) {
-        Some((v, m)) if missing.is_empty() || !missing.contains(&l.label.as_str()) => {
-            let next = lines
-                .get(shown + 1)
-                .map(|n| format!(" {} is next.", n.label))
-                .unwrap_or_default();
-            format!("{}: {}, {}.{next}", l.label, number(v), source_words(m))
-        }
-        _ => format!(
-            "Set {}’s line: drag it on the histogram or type a value.",
-            l.label
-        ),
-    };
-    let mut buttons = Vec::new();
-    if done {
-        let back = a.cells.act(|wb| wb.images_edit_lines(false));
-        buttons.push(
-            small_button("Cancel", Kind::Plain, true, move || back()).test_id("positive-cancel"),
-        );
-    }
-    if shown + 1 < lines.len() {
-        let next = a.cells.act(move |wb| wb.images_show_line(shown + 1));
-        buttons.push(
-            small_button("Next Marker", Kind::Plain, true, move || next()).test_id("positive-next"),
-        );
-    }
+    let value = value_of(page, &lines[shown]);
+    let lines: Vec<Line> = lines.iter().map(Line::from).collect();
+    let cancel = done.then(|| a.cells.act(|wb| wb.images_edit_lines(false)));
     let save = a.cells.act(|wb| {
         if let Err(e) = wb.images_save_lines() {
             wb.guide.images.update(|g| g.error = Some(e));
         }
     });
-    buttons.push(
-        small_button(
-            if lines.len() == 1 {
-                "Save the Line"
-            } else {
-                "Save the Lines"
-            },
-            Kind::Primary,
-            !busy && missing.is_empty() && !c.loading_lines,
-            move || save(),
-        )
-        .test_id("positive-save"),
-    );
-    super::plain_bar(message, buttons)
+    let may_save = !busy && !c.loading_lines;
+    lines::footer(
+        a, &CELLS, &lines, shown, value, &c.drafts, cancel, save, may_save,
+    )
 }
 
 /// The rail's line for Positive cells.

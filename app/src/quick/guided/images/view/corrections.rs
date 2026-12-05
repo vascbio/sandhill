@@ -18,6 +18,7 @@ use sandhill_proto::{
 use super::super::area_facts::{self, Calibration};
 use super::super::areas::Correction;
 use super::super::words;
+use super::lines::pct;
 use super::{Actions, Mark, Page, WIDE, cell, mark_line, muted, number_cell, swatch};
 use crate::look;
 use crate::quick::guided::reads::view::{ok_line, scrolling_table, table_box, table_row};
@@ -237,10 +238,6 @@ fn colour(page: &Page, channel: u32) -> AdaptiveColor {
     let ch = page.imaging.fields.first().and_then(|f| f.channels.get(ix));
     super::data_colour(&super::channel_colour(ch, chosen.as_deref(), ix))
         .unwrap_or_else(|| look::both(0x9a9a9a, 0x9a9a9a))
-}
-
-fn pct(v: f64) -> String {
-    format!("{:.1}%", v * 100.0)
 }
 
 /// A row as it shows once corrected: uneven light and bleed-through say
