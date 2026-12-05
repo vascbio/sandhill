@@ -709,25 +709,30 @@ async fn rejects_an_installed_legacy_bridge_without_exit_confirmation() {
 
 #[tokio::test]
 async fn arm_linux_is_refused_after_the_probe_even_with_an_installed_daemon() {
-    let dir = tempfile::tempdir().unwrap();
-    let ssh = dir.path().join("ssh");
-    let options = Options {
-        ssh: Some(ssh.clone()),
-        ..Options::default()
-    };
+    let server = Server::new();
+    std::fs::create_dir_all(server.installed().parent().unwrap()).unwrap();
+    std::fs::write(server.installed(), "#!/bin/sh\nexit 99\n").unwrap();
+    std::fs::set_permissions(server.installed(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let uname = server.home.path().join("uname");
+    std::fs::write(
+        &server.ssh,
+        "#!/bin/sh\n\
+         case \"$*\" in *' sh -s') ;; *) exit 99;; esac\n\
+         export HOME=\"${0%/*}\" SHELL=/bin/sh\n\
+         export PATH=\"$HOME:$PATH\"\n\
+         printf '\\033]0;TP53\\007'\n\
+         sh -s || exit $?\n\
+         printf 'os=Darwin\\narch=x86_64\\n'\n",
+    )
+    .unwrap();
+    let options = server.options(None);
     for arch in ["aarch64", "arm64"] {
         std::fs::write(
-            &ssh,
-            format!(
-                "#!/bin/sh\n\
-                 case \"$*\" in *' sh -s') ;; *) exit 99;; esac\n\
-                 cat >/dev/null\n\
-                 printf 'os=Linux\\narch={arch}\\ncurrent=yes\\ninstalled={} /test/sandhilld\\n'\n",
-                "0".repeat(64)
-            ),
+            &uname,
+            format!("#!/bin/sh\ncase \"$1\" in -s) echo Linux;; -m) echo {arch};; esac\n"),
         )
         .unwrap();
-        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&uname, std::fs::Permissions::from_mode(0o755)).unwrap();
         let Err(error) = connect(&lab(), &options, &|message| panic!("{message}")).await else {
             panic!("connected to {arch} Linux");
         };

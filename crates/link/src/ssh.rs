@@ -20,6 +20,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -269,17 +270,15 @@ wait_for_uninstall() {
 wait_for_uninstall || exit 1
 "#;
 
-/// Runs on the server with `sh -s`. Prints `key=value` lines. The login
-/// shell's output is cut down to its environment after a marker, because
-/// shell profiles can print anything. `timeout` guards against profiles
-/// that wait for input or start tmux.
+/// Prints `key=value` lines. The login shell prints a fresh line before
+/// the environment marker in case its profiles printed onto that line.
+/// `timeout` guards against profiles that wait for input or start tmux.
 const PROBE: &str = r#"
 echo "os=$(uname -s)"
 echo "arch=$(uname -m)"
-mark=__SANDHILL_ENV__
 t=
 command -v timeout >/dev/null 2>&1 && t="timeout 10"
-p=$($t "${SHELL:-/bin/sh}" -ilc "echo $mark; env" </dev/null 2>/dev/null | sed -n "/^$mark\$/,\$ s/^PATH=//p" | head -n 1)
+p=$($t "${SHELL:-/bin/sh}" -ilc "echo; echo $mark; env" </dev/null 2>/dev/null | sed -n "/^$mark\$/,\$ s/^PATH=//p" | head -n 1)
 [ -n "$p" ] && echo "path=$p"
 [ ! -e "$legacy" ] && [ ! -L "$legacy" ] || echo "legacy=yes"
 if [ -f "$d" ] && [ -x "$d" ] && [ ! -L "$d" ]; then
@@ -309,6 +308,10 @@ done
 "#;
 
 async fn probe(destination: &Destination, options: &Options) -> Result<Server, Error> {
+    // Isolate this reply from banners and diagnostics printed by the shell.
+    static NEXT_PROBE: AtomicU64 = AtomicU64::new(0);
+    let request = NEXT_PROBE.fetch_add(1, Ordering::Relaxed);
+    let marker = format!("__SANDHILL_PROBE_{}_{request}__", std::process::id());
     let mut command = ssh(destination, options);
     command
         .args(["sh", "-s"])
@@ -320,7 +323,7 @@ async fn probe(destination: &Destination, options: &Options) -> Result<Server, E
         .map_err(|err| Error::Failed(format!("cannot run ssh: {err}")))?;
     if let Some(mut stdin) = child.stdin.take() {
         // If ssh fails early, the write fails too; its exit says why.
-        let script = probe_script();
+        let script = probe_script(&marker);
         let _ = stdin.write_all(script.as_bytes()).await;
     }
     let output = tokio::time::timeout(PROBE_TIMEOUT, child.wait_with_output())
@@ -334,19 +337,28 @@ async fn probe(destination: &Destination, options: &Options) -> Result<Server, E
     if !output.status.success() {
         return Err(failure(&output.stderr, "ssh", output.status));
     }
-    Ok(parse_probe(&String::from_utf8_lossy(&output.stdout)))
+    parse_probe(&String::from_utf8_lossy(&output.stdout), &marker).ok_or_else(|| {
+        Error::Failed(format!(
+            "Could not read the system information from {destination}."
+        ))
+    })
 }
 
-fn probe_script() -> String {
+fn probe_script(marker: &str) -> String {
     let old_bin = legacy_dir(BIN_PATH);
     format!(
-        "{WAIT_FOR_UNINSTALL}\nd=\"$HOME/{DAEMON_PATH}\"\nlegacy=\"$HOME/{OLD_DAEMON_PATH}\"\nbin=\"$HOME/{BIN_PATH}\"\nold_bin=\"$HOME/{old_bin}\"\n{PROBE}"
+        "{WAIT_FOR_UNINSTALL}\nd=\"$HOME/{DAEMON_PATH}\"\nlegacy=\"$HOME/{OLD_DAEMON_PATH}\"\nbin=\"$HOME/{BIN_PATH}\"\nold_bin=\"$HOME/{old_bin}\"\nmark={marker}_ENV\nprintf '\\n%s\\n' '{marker}'\n{PROBE}\nprintf '%s\\n' '{marker}'\n"
     )
 }
 
-fn parse_probe(text: &str) -> Server {
+fn parse_probe(text: &str, marker: &str) -> Option<Server> {
+    let mut lines = text.lines().skip_while(|line| *line != marker);
+    lines.next()?;
     let mut server = Server::default();
-    for line in text.lines() {
+    for line in lines {
+        if line == marker {
+            return (!server.os.is_empty() && !server.arch.is_empty()).then_some(server);
+        }
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
@@ -371,7 +383,7 @@ fn parse_probe(text: &str) -> Server {
             _ => {}
         }
     }
-    server
+    None
 }
 
 /// Rust target triples that run on a server, best first.
@@ -769,6 +781,44 @@ fn failure(stderr: &[u8], program: &str, status: std::process::ExitStatus) -> Er
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    const MARKER: &str = "__SANDHILL_PROBE_1_0__";
+    const ARM_REPORT: &str = "os=Linux\narch=aarch64\n";
+
+    fn reply(report: &str) -> String {
+        format!("\n{MARKER}\n{report}{MARKER}\n")
+    }
+
+    proptest! {
+        #[test]
+        fn startup_and_exit_output_do_not_change_the_probe(
+            before in any::<String>(),
+            after in prop_oneof![any::<String>(), Just("os=Darwin\n".to_owned())],
+        ) {
+            let reply = reply(ARM_REPORT);
+            prop_assert_eq!(
+                parse_probe(&format!("{before}{reply}{after}"), MARKER),
+                parse_probe(&reply, MARKER)
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_after_the_report_cannot_replace_the_system() {
+        let text = format!("{}os=Darwin\n", reply(ARM_REPORT));
+        assert_eq!(parse_probe(&text, MARKER).unwrap().os, "Linux");
+    }
+
+    #[test]
+    fn the_probe_requires_a_complete_system_report() {
+        assert_eq!(parse_probe(ARM_REPORT, MARKER), None);
+        assert_eq!(
+            parse_probe(&format!("{MARKER}\n{ARM_REPORT}"), MARKER),
+            None
+        );
+        assert_eq!(parse_probe(&reply("arch=aarch64\n"), MARKER), None);
+    }
 
     #[test]
     fn destinations_are_hosts_not_options() {
@@ -794,7 +844,7 @@ mod tests {
             "os=Linux\narch=x86_64\npath=/opt/conda/bin:/usr/bin\ncurrent=yes\nlegacy=yes\ninstalled={hash} /home/me/{DAEMON_PATH}\nr=yes\nark={hash}\n"
         );
         assert_eq!(
-            parse_probe(&text),
+            parse_probe(&reply(&text), MARKER).unwrap(),
             Server {
                 os: "Linux".into(),
                 arch: "x86_64".into(),
@@ -813,7 +863,7 @@ mod tests {
         );
         // Nothing installed, and a shell that gave no PATH.
         assert_eq!(
-            parse_probe("os=Linux\narch=aarch64\n"),
+            parse_probe(&reply(ARM_REPORT), MARKER).unwrap(),
             Server {
                 os: "Linux".into(),
                 arch: "aarch64".into(),
@@ -824,7 +874,7 @@ mod tests {
 
     #[test]
     fn the_probe_looks_for_ark_where_it_is_installed() {
-        assert!(probe_script().contains(&format!("bin=\"$HOME/{BIN_PATH}\"")));
+        assert!(probe_script(MARKER).contains(&format!("bin=\"$HOME/{BIN_PATH}\"")));
         assert!(PROBE.contains("a=\"$bin/ark\""));
     }
 
