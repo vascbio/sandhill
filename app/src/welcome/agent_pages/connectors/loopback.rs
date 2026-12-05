@@ -194,23 +194,14 @@ fn parse_callback(target: &str) -> anyhow::Result<Option<Callback>> {
 }
 
 fn decode(value: &str) -> anyhow::Result<String> {
-    let mut decoded = Vec::with_capacity(value.len());
-    let mut bytes = value.bytes();
-    while let Some(byte) = bytes.next() {
-        decoded.push(match byte {
-            b'+' => b' ',
-            b'%' => {
-                let high = bytes.next().and_then(|b| (b as char).to_digit(16));
-                let low = bytes.next().and_then(|b| (b as char).to_digit(16));
-                let (Some(high), Some(low)) = (high, low) else {
-                    anyhow::bail!("Invalid callback encoding.");
-                };
-                (high * 16 + low) as u8
-            }
-            byte => byte,
-        });
-    }
-    Ok(String::from_utf8(decoded)?)
+    anyhow::ensure!(
+        sandhill_daemon::url::valid_escapes(value),
+        "Invalid callback encoding."
+    );
+    let value = value.replace('+', " ");
+    Ok(String::from_utf8(
+        percent_encoding::percent_decode_str(&value).collect(),
+    )?)
 }
 
 fn respond(stream: &mut TcpStream, status: &str, message: &str) -> std::io::Result<()> {
@@ -241,6 +232,25 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpStream;
     use std::time::Duration;
+
+    #[test]
+    fn percent_encoding_callback_parameters() {
+        let callback = parse_callback("/callback?state=s&code=é+%2b%C3%A4")
+            .unwrap()
+            .unwrap();
+        assert_eq!(callback.code.as_deref(), Some("é +ä"));
+        for bad in ["%", "%2", "%ZZ", "%+A", "%aé"] {
+            let err = parse_callback(&format!("/callback?state=s&code={bad}"))
+                .err()
+                .unwrap();
+            assert_eq!(err.to_string(), "Invalid callback encoding.", "{bad}");
+        }
+        let err = parse_callback("/callback?state=s&code=%FF").err().unwrap();
+        assert_eq!(
+            err.to_string(),
+            "invalid utf-8 sequence of 1 bytes from index 0"
+        );
+    }
 
     fn request(listener: &Loopback, target: &str) -> String {
         let address = listener

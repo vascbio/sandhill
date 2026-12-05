@@ -274,24 +274,27 @@ fn project_path(url: &str, folder: &str, project: &str) -> Result<String, &'stat
 }
 
 fn percent_decode(text: &str) -> Result<String, ()> {
-    let mut bytes = Vec::with_capacity(text.len());
-    let mut input = text.as_bytes().iter().copied();
-    while let Some(byte) = input.next() {
-        if byte == b'%' {
-            let hi = (input.next().ok_or(())? as char).to_digit(16).ok_or(())?;
-            let lo = (input.next().ok_or(())? as char).to_digit(16).ok_or(())?;
-            bytes.push((hi * 16 + lo) as u8);
-        } else {
-            bytes.push(byte)
-        }
+    if !sandhill_daemon::url::valid_escapes(text) {
+        return Err(());
     }
-    String::from_utf8(bytes).map_err(|_| ())
+    percent_encoding::percent_decode_str(text)
+        .decode_utf8()
+        .map(|text| text.into_owned())
+        .map_err(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{attachment, project_path, rewrite_images};
+    use super::{attachment, percent_decode, project_path, rewrite_images};
     use serde_json::json;
+
+    #[test]
+    fn percent_encoding_markdown_images() {
+        assert_eq!(percent_decode("é+%2b%C3%A4").as_deref(), Ok("é++ä"));
+        for bad in ["%", "%2", "%ZZ", "%+A", "%aé", "%FF"] {
+            assert_eq!(percent_decode(bad), Err(()), "{bad}");
+        }
+    }
 
     #[test]
     fn resolves_project_paths_and_refuses_the_rest() {

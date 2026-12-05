@@ -529,23 +529,10 @@ fn day_of(name: &str, ms: i64) -> PathBuf {
     {
         return PathBuf::from(y).join(m).join(d);
     }
-    let (y, m, d) = civil(ms.div_euclid(86_400_000));
+    let (y, m, d) = crate::dates::utc_date(ms.div_euclid(crate::dates::DAY_MS));
     PathBuf::from(format!("{y:04}"))
         .join(format!("{m:02}"))
         .join(format!("{d:02}"))
-}
-
-/// The date of a day counted from 1970-01-01 (Howard Hinnant's algorithm).
-fn civil(days: i64) -> (i64, u32, u32) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 /// Puts `copy` at `file` unless `file` has at least as much. Whether the
@@ -663,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_files_go_in_the_folder_of_their_day() {
+    fn utc_dates_for_codex_folders() {
         assert_eq!(
             day_of("rollout-2026-10-28T19-25-13-0199.jsonl", 0),
             Path::new("2026/10/28")
@@ -673,8 +660,22 @@ mod tests {
             day_of("thread.jsonl", 1_793_188_800_000),
             Path::new("2026/10/28")
         );
-        assert_eq!(civil(0), (1970, 1, 1));
-        assert_eq!(civil(-1), (1969, 12, 31));
+        for (ms, date) in [
+            (i64::MIN, "-292275055/05/16"),
+            (-62_167_305_600_000, "-001/12/31"),
+            (-2_203_891_200_001, "1900/02/28"),
+            (-2_203_891_200_000, "1900/03/01"),
+            (-1, "1969/12/31"),
+            (0, "1970/01/01"),
+            (946_684_799_999, "1999/12/31"),
+            (946_684_800_000, "2000/01/01"),
+            (951_782_400_000, "2000/02/29"),
+            (951_868_800_000, "2000/03/01"),
+            (253_402_300_800_000, "10000/01/01"),
+            (i64::MAX, "292278994/08/17"),
+        ] {
+            assert_eq!(day_of("thread.jsonl", ms), Path::new(date), "{ms}");
+        }
     }
 
     #[test]

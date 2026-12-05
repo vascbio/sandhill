@@ -1612,22 +1612,18 @@ fn dialogs(w: &Welcome) -> AnyElement {
 pub(crate) fn file_url_path(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-    let bytes = rest.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let Ok(b) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16)
-        {
-            out.push(b);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
+    // The old decoder checked both candidate hex bytes as UTF-8 first.
+    if rest.match_indices('%').any(|(at, _)| {
+        rest.as_bytes()
+            .get(at + 1..at + 3)
+            .is_some_and(|pair| std::str::from_utf8(pair).is_err())
+    }) {
+        return None;
     }
-    let path = String::from_utf8(out).ok()?;
+    let rest = sandhill_daemon::url::legacy_escapes(rest);
+    let path = percent_encoding::percent_decode_str(&rest)
+        .decode_utf8()
+        .ok()?;
     Some(path.trim_end_matches('/').to_string()).filter(|p| !p.is_empty())
 }
 
@@ -1635,6 +1631,18 @@ pub(crate) fn file_url_path(uri: &str) -> Option<String> {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn percent_encoding_welcome_file_urls() {
+        assert_eq!(
+            file_url_path("file://localhost/é+%2b%C3%A4%+A%é%ZZ%2%//").as_deref(),
+            Some("/é++ä\n%é%ZZ%2%")
+        );
+        assert_eq!(file_url_path("file:///%"), Some("/%".into()));
+        for bad in ["%aé", "%€", "%FF"] {
+            assert_eq!(file_url_path(&format!("file:///{bad}")), None, "{bad}");
+        }
+    }
 
     #[test]
     fn a_projects_state_reads_in_a_few_quiet_words() {

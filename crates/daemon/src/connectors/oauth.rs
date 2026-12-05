@@ -277,18 +277,7 @@ fn probe(url: &str) -> Result<Discovery> {
 }
 
 pub(super) fn encode(value: &str) -> String {
-    const HEX: &[u8] = b"0123456789ABCDEF";
-    let mut output = String::new();
-    for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            output.push(byte as char);
-        } else {
-            output.push('%');
-            output.push(HEX[(byte >> 4) as usize] as char);
-            output.push(HEX[(byte & 15) as usize] as char);
-        }
-    }
-    output
+    percent_encoding::utf8_percent_encode(value, crate::url::URL_COMPONENT).to_string()
 }
 
 pub(super) async fn begin(
@@ -465,6 +454,11 @@ impl Tokens {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn percent_encoding_oauth_parameters() {
+        assert_eq!(encode("a+b%Z ä/~_-.:"), "a%2Bb%25Z%20%C3%A4%2F~_-.%3A");
+    }
     use sandhill_proto::ConnectorAdd;
 
     #[test]

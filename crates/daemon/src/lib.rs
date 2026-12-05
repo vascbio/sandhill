@@ -13,6 +13,7 @@ mod cellmap;
 pub mod cells;
 pub mod chats;
 pub mod connectors;
+mod dates;
 pub mod fileops;
 pub mod files;
 pub mod ghost;
@@ -57,6 +58,7 @@ pub mod terminal;
 #[doc(hidden)]
 pub mod test_runtime;
 pub mod tunnels;
+pub mod url;
 pub mod usage;
 pub mod variable_search;
 pub mod variables;

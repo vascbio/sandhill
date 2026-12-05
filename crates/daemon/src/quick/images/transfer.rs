@@ -293,15 +293,17 @@ pub(super) fn unpack(
     Ok(staging)
 }
 
-pub(in crate::quick) fn file_url(path: &Path) -> String {
-    let mut url = String::from("file://");
-    for byte in path.as_os_str().as_encoded_bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {
-            url.push(char::from(*byte));
-        } else {
-            use std::fmt::Write as _;
-            let _ = write!(url, "%{byte:02X}");
-        }
+pub(in crate::quick) use crate::url::file_url;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_encoding_imaging_transfer_urls() {
+        assert_eq!(
+            file_url(Path::new("/a: b+%Z~/ä.tif")),
+            "file:///a%3A%20b%2B%25Z~/%C3%A4.tif"
+        );
     }
-    url
 }

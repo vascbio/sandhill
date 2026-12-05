@@ -169,14 +169,19 @@ pub fn component_position(text: &str, byte: usize) -> Position {
 }
 
 pub fn file_uri(path: &str) -> String {
-    let mut uri = String::from("file://");
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~:".contains(&byte) {
-            uri.push(byte as char);
-        } else {
-            use std::fmt::Write;
-            let _ = write!(uri, "%{byte:02X}");
-        }
+    const FILE_URI: &percent_encoding::AsciiSet = &sandhill_daemon::url::URL_PATH.remove(b':');
+    format!(
+        "file://{}",
+        percent_encoding::utf8_percent_encode(path, FILE_URI)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_encoding_editor_file_uris() {
+        assert_eq!(file_uri("/a: b+%Z~/ä.R"), "file:///a:%20b%2B%25Z~/%C3%A4.R");
     }
-    uri
 }

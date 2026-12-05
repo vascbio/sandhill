@@ -3,6 +3,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
+pub(super) use crate::url::file_url as file_uri;
+
 /// Project-local tools win, followed by the selected kernel's environment,
 /// login PATH, then checksum-owned copies installed by Sandhill.
 pub fn find_binary(project: &Path, interpreter: Option<&Path>, name: &str) -> Option<PathBuf> {
@@ -49,14 +51,15 @@ pub(super) fn command(project: &Path, interpreter: Option<&Path>, name: &str) ->
     Ok(command)
 }
 
-pub(super) fn file_uri(path: &Path) -> String {
-    let mut uri = String::from("file://");
-    for byte in path.as_os_str().as_encoded_bytes() {
-        if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {
-            uri.push(char::from(*byte));
-        } else {
-            uri.push_str(&format!("%{byte:02X}"));
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_encoding_lsp_file_uris() {
+        assert_eq!(
+            file_uri(Path::new("/a: b+%Z~/ä.R")),
+            "file:///a%3A%20b%2B%25Z~/%C3%A4.R"
+        );
     }
-    uri
 }
