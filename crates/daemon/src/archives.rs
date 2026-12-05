@@ -29,7 +29,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::fileops::written;
-use crate::files::resolve;
+use crate::files::{resolve, temporary_file};
 use crate::paths::rename_exclusive;
 
 /// Big buffers: archives of sequencing data run to gigabytes.
@@ -173,20 +173,34 @@ pub fn compress(path: &str, format: ArchiveFormat, task: Option<String>) -> Resu
         meta.len()
     };
     task.progress.total.store(total, Ordering::Relaxed);
-    let (target, file) = create_free(dir, |n| format!("{}{ext}", numbered(&name, n, true)))?;
-    let out = BufWriter::with_capacity(BUFFER, file);
     let progress = &task.progress;
-    let packed = match (format, meta.is_dir()) {
+    let packed = pack_into(dir, &name, ext, |out| match (format, meta.is_dir()) {
         (ArchiveFormat::Zip, _) => write_zip(&path, &name, &meta, out, progress),
         (ArchiveFormat::Gzip, false) => write_gzip(&path, &name, &meta, out, progress),
         (ArchiveFormat::Gzip, true) => write_tar_gz(&path, &name, out, progress),
         (ArchiveFormat::Bgzip, _) => write_bgzip(&path, out, progress),
-    };
-    if packed.is_err() {
-        let _ = fs::remove_file(&target);
-    }
-    task.outcome(packed, &format!("cannot compress {}", path.display()))?;
+    });
+    let target = task.outcome(packed, &format!("cannot compress {}", path.display()))?;
     written(&target)
+}
+
+fn pack_into(
+    dir: &Path,
+    name: &str,
+    ext: &str,
+    pack: impl FnOnce(BufWriter<File>) -> Result<()>,
+) -> Result<PathBuf> {
+    let mut temp =
+        temporary_file(dir).with_context(|| format!("cannot write in {}", dir.display()))?;
+    pack(BufWriter::with_capacity(
+        BUFFER,
+        temp.as_file().try_clone()?,
+    ))?;
+    let target = move_free(temp.path(), dir, |n| {
+        format!("{}{ext}", numbered(name, n, true))
+    })?;
+    temp.disable_cleanup(true);
+    Ok(target)
 }
 
 /// Unpacks an archive beside itself. Returns what came out: the one file
@@ -638,5 +652,37 @@ mod tests {
         let moved = move_free(&staged, dir.path(), |n| numbered("GAPDH.tsv", n, false)).unwrap();
         assert_eq!(moved, dir.path().join("GAPDH 2.tsv"));
         assert_eq!(fs::read(&moved).unwrap(), b"GAPDH\t2\n");
+    }
+
+    #[test]
+    fn only_a_finished_archive_gets_the_final_name() {
+        let dir = common::tempdir().unwrap();
+        let target = dir.path().join("results.zip");
+        let stopped = pack_into(dir.path(), "results", ".zip", |mut out| {
+            out.write_all(b"PK\x03\x04")?;
+            out.flush()?;
+            assert!(!target.exists());
+            bail!("stopped with only part of the ZIP written");
+        });
+        assert!(stopped.is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    #[ignore = "A late Cancel reports stopped but keeps the ZIP. Whether to keep it waits for Juanjose."]
+    fn late_archive_cancel_agrees_with_whether_the_completed_zip_is_kept() {
+        let dir = common::tempdir().unwrap();
+        let id = "late-TP53-archive-cancel";
+        let task = Task::start(Some(id.to_string()));
+        let packed = pack_into(dir.path(), "results", ".zip", |out| {
+            let mut zip = ZipWriter::new(out);
+            zip.start_file("TP53.tsv", SimpleFileOptions::default())?;
+            zip.write_all(b"TP53\t1\n")?;
+            finish(zip.finish()?)?;
+            assert!(cancel(id));
+            Ok(())
+        });
+        let reported = task.outcome(packed, "cannot compress results");
+        assert_eq!(reported.is_ok(), dir.path().join("results.zip").exists());
     }
 }
