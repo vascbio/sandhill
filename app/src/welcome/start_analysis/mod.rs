@@ -644,7 +644,7 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         }
         "analysis-images-on" => images::choose_host(arg.to_string()),
         "analysis-images-folder" => images::take_folder(w, arg.to_string()),
-        "analysis-images-sheet" => images::take_sheet(w, arg.to_string()),
+        "analysis-images-sheet" => images::take_sheet(arg.to_string()),
         "analysis-images-no-sheet" => s.images.update(|r| r.sheet = None),
         "analysis-images-state" => {
             let r = s.images.get_untracked();

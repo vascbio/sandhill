@@ -1071,7 +1071,13 @@ pub fn report_text_with(analysis: &GuidedAnalysis, date: &str, compared: Option<
                     GuidedOutcome::Warning => "**Warning:** ",
                     GuidedOutcome::Fail => "**Failed:** ",
                 };
-                out.push_str(&format!("- {label}{}\n", check.text));
+                let wording = (step.id == GuidedStepId::ReadQuality)
+                    .then(|| {
+                        super::reads::pipeline::quality::updated_alignment_wording(&check.text)
+                    })
+                    .flatten();
+                let text = wording.as_deref().unwrap_or(&check.text);
+                out.push_str(&format!("- {label}{text}\n"));
             }
             out.push('\n');
         }

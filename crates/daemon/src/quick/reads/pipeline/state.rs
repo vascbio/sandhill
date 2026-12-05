@@ -13,7 +13,7 @@ use sandhill_proto::{
 
 use super::events::{Progress, Task, TaskState, now, read_progress};
 use super::{
-    Assay, PIN, StarUse, Work, atac, atac_quality, failure, has_work, names, outputs, quality, work,
+    Assay, StarUse, Work, atac, atac_quality, failure, has_work, names, outputs, quality, work,
 };
 use crate::quick::guided;
 use crate::quick::reads::run::duration;
@@ -758,13 +758,18 @@ pub(crate) fn notice(
         .map(|f| f.message.clone())
         .unwrap_or_else(|| "Finished steps are kept.".into());
     let label = if done == 1 { "sample" } else { "samples" };
+    let assay = if state.atac.is_some() {
+        Assay::Atac
+    } else {
+        Assay::Rna
+    };
     let (kind, title, body) = match state.stage {
         PipelineStage::Done if state.missing_samples.is_empty() => (
             Kind::Ready,
             format!("counts ready, {done} {label}"),
             format!(
                 "The full pipeline ({}) finished in {}.",
-                PIN.label(),
+                assay.pin().label(),
                 duration(state.elapsed_seconds)
             ),
         ),
@@ -799,4 +804,32 @@ pub(crate) fn notice(
         total_samples: total,
         elapsed_seconds: state.elapsed_seconds,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finished_notices_name_the_release_that_ran() {
+        let mut state = PipelineRunState {
+            stage: PipelineStage::Done,
+            elapsed_seconds: 60,
+            completed_samples: 1,
+            ..Default::default()
+        };
+        let project = Path::new("/analysis");
+        let rna = notice(project, "run", "Study", &state).unwrap();
+        assert_eq!(
+            rna.body,
+            "The full pipeline (nf-core/rnaseq 3.28.0) finished in 1m 00s."
+        );
+
+        state.atac = Some(AtacProgress::default());
+        let atac = notice(project, "run", "Study", &state).unwrap();
+        assert_eq!(
+            atac.body,
+            "The full pipeline (nf-core/atacseq 2.2.0dev) finished in 1m 00s."
+        );
+    }
 }
