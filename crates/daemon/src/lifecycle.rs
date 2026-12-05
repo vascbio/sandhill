@@ -298,6 +298,40 @@ pub(crate) fn old_resources_alive(
     Ok(false)
 }
 
+fn kernel_resource_label(session: &crate::journal::SessionRecord) -> String {
+    let details = crate::kernel::read_saved_connection(&session.connection_file)
+        .ok()
+        .and_then(|saved| saved.sandhill_kernel);
+    let (env, engine) = match details {
+        Some(details) => (details.env, details.engine),
+        // Legacy sessions did not store naming details with the connection.
+        None => {
+            let search = crate::kernelspecs::Search::from_env()
+                .in_project(session.project.as_deref().map(Path::new))
+                .in_own(
+                    session
+                        .connection_file
+                        .parent()
+                        .and_then(crate::kernel::own_folder),
+                );
+            crate::kernelspecs::find_named(&search, &session.kernel)
+                .map(|found| {
+                    (
+                        found.env,
+                        crate::kernel_versions::engine(&found.dir.kernelspec).map(str::to_owned),
+                    )
+                })
+                .unwrap_or_default()
+        }
+    };
+    sandhill_proto::kernel_label(
+        &session.language,
+        session.language_version.as_deref(),
+        env.as_deref(),
+        engine.as_deref(),
+    )
+}
+
 struct Resource {
     value: Value,
     owner: Option<Ownership>,
@@ -390,8 +424,9 @@ impl Daemon {
                     )
                 });
             if known_live || unknown_live {
+                let label = kernel_resource_label(&session);
                 resources.push(Resource {
-                    value: json!({"id":format!("kernel:{}",session.id),"kind":"kernel","label":session.kernel,
+                    value: json!({"id":format!("kernel:{}",session.id),"kind":"kernel","label":label,
                         "project":session.project,"state":if owner.as_ref().is_some_and(|r|r.unverified.is_empty()) {"running"} else {"ownership_unverified"}}),
                     owner, terminal: false, raw_id: session.id, host: None,
                 });

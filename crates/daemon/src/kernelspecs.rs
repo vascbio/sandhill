@@ -356,10 +356,13 @@ pub(crate) fn program(spec: &JupyterKernelspec, search: &Search) -> Option<PathB
 const ARK_NAME: &str = "Ark R";
 
 pub fn find(search: &Search, name: &str) -> Option<KernelspecDir> {
+    find_named(search, name).map(|found| found.dir)
+}
+
+pub(crate) fn find_named(search: &Search, name: &str) -> Option<Found> {
     discover(search)
         .into_iter()
         .find(|k| k.dir.kernel_name == name)
-        .map(|k| k.dir)
 }
 
 /// Every kernel, in the order Jupyter would prefer them. Names are unique:

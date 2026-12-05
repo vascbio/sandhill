@@ -119,6 +119,43 @@ pub const OLD_DAEMON_PATH: &str = ".local/bin/sandhilld";
 /// blob store. The value becomes `{"sandhill_blob": "<sha256>", "size": n}`.
 pub const BLOB_KEY: &str = "sandhill_blob";
 
+/// Holds fields escaped from an inline MIME object, including an original
+/// field of this very name if it was present.
+const INLINE_MIME_FIELDS: &str = "sandhill_inline_mime_fields";
+
+/// Protects the reserved blob key at the boundary where a kernel or a
+/// notebook file supplies an inline MIME value. Other fields stay visible,
+/// including the data and layout of a Plotly figure.
+pub fn escape_mime_value(value: &mut Value) {
+    let Some(fields) = value.as_object_mut() else {
+        return;
+    };
+    let escaped: serde_json::Map<String, Value> = [BLOB_KEY, INLINE_MIME_FIELDS]
+        .into_iter()
+        .filter_map(|key| fields.remove(key).map(|value| (key.to_owned(), value)))
+        .collect();
+    if !escaped.is_empty() {
+        fields.insert(INLINE_MIME_FIELDS.to_owned(), Value::Object(escaped));
+    }
+}
+
+/// Restores fields escaped in an inline MIME object for a Jupyter file.
+pub fn unescape_mime_value(value: &Value) -> Option<Value> {
+    let escaped = value.get(INLINE_MIME_FIELDS)?.as_object()?;
+    if value.get(BLOB_KEY).is_some()
+        || escaped.is_empty()
+        || escaped
+            .keys()
+            .any(|key| key != BLOB_KEY && key != INLINE_MIME_FIELDS)
+    {
+        return None;
+    }
+    let mut fields = value.as_object()?.clone();
+    fields.remove(INLINE_MIME_FIELDS);
+    fields.extend(escaped.clone());
+    Some(Value::Object(fields))
+}
+
 /// Decodes base64 as kernels write it: IRkernel breaks it into lines of 72,
 /// and padding may be left off.
 pub fn decode_base64(text: &str) -> Result<Vec<u8>, base64::DecodeError> {

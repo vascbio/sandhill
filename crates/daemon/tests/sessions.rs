@@ -318,8 +318,175 @@ async fn interrupt_reaches_a_kernel_adopted_after_a_restart() {
     client.shutdown(&session).await.unwrap();
 }
 
-/// The app tells busy sessions from idle ones by this count, even for
-/// sessions it never subscribed to.
+#[tokio::test]
+async fn stopping_an_idle_reattached_kernel_does_not_interrupt_it() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let first = TestDaemon::start(dir.path()).await;
+    let mut client = first.client().await;
+    let session = client
+        .start_session("python3", dir.path().to_str())
+        .await
+        .unwrap()
+        .id;
+    let (_, finished) = run(
+        &mut client,
+        &session,
+        r#"import asyncio, signal
+from pathlib import Path
+kernel = get_ipython().kernel
+kernel.pre_handler_hook = lambda: None
+kernel.post_handler_hook = lambda: None
+signal.signal(signal.SIGINT, lambda *_: Path('GAPDH-interrupted').touch())
+info = kernel.shell_handlers['kernel_info_request']
+async def slow_info(*args):
+    await asyncio.sleep(4)
+    await info(*args)
+kernel.shell_handlers['kernel_info_request'] = slow_info
+shutdown = kernel.do_shutdown
+async def slow_shutdown(restart):
+    await asyncio.sleep(2)
+    return shutdown(restart)
+kernel.do_shutdown = slow_shutdown"#,
+    )
+    .await;
+    assert_eq!(finished.status, "ok");
+    let state = first.daemon.state().clone();
+    first.stop();
+
+    // The kernel finished, but a prior daemon could have left the row open.
+    let journal = sandhill_daemon::journal::Journal::open(
+        &state.db_path(),
+        sandhill_daemon::blobs::BlobStore::new(state.blobs_dir()),
+    )
+    .unwrap();
+    journal
+        .insert_run(
+            "unfinished",
+            &session,
+            "old-request",
+            "print('TP53')",
+            Default::default(),
+        )
+        .unwrap();
+    let second = TestDaemon::start(dir.path()).await;
+    second.client().await.shutdown(&session).await.unwrap();
+    assert!(!dir.path().join("GAPDH-interrupted").exists());
+}
+
+#[tokio::test]
+async fn ark_keeps_its_language_service_if_its_definition_is_removed() {
+    let Ok(ark) = common::find_kernel("ark", None).await else {
+        eprintln!("skipping: Ark is not installed");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let project_dir = dir.path().canonicalize().unwrap().join("project");
+    let project = project_dir.to_str().unwrap();
+    let venv = project_dir.join(".venv");
+    let spec_dir = venv.join("share/jupyter/kernels/ark");
+    std::fs::create_dir_all(&spec_dir).unwrap();
+    std::fs::write(venv.join("pyvenv.cfg"), "").unwrap();
+    let spec = spec_dir.join("kernel.json");
+    std::fs::write(&spec, serde_json::to_vec(&ark.kernelspec).unwrap()).unwrap();
+    let state = dir.path().join("state");
+    let home = dir.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let serve = || async {
+        let mut command =
+            common::subprocess::isolated_daemon(env!("CARGO_BIN_EXE_sandhilld"), &state, &home);
+        let child = command
+            .envs(common::daemon_env(dir.path(), false))
+            .env("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let client = common::subprocess::connect_when_ready(
+            &state.join("sandhilld.sock"),
+            Duration::from_millis(20),
+        )
+        .await
+        .unwrap();
+        (child, client)
+    };
+    let (mut first, mut client) = serve().await;
+    client.open_project(project).await.unwrap();
+    client.trust_folder(project).await.unwrap();
+    let kernels: Vec<sandhill_proto::KernelspecInfo> = client
+        .call(Call::ListProjectKernelspecs {
+            path: project.into(),
+        })
+        .await
+        .unwrap();
+    let name = kernels
+        .iter()
+        .find(|spec| spec.name == "project-venv-ark")
+        .unwrap();
+    let session: sandhill_proto::SessionInfo = client
+        .call(Call::StartSession {
+            kernel: name.name.clone(),
+            cwd: Some(project.into()),
+            project: Some(project.into()),
+        })
+        .await
+        .unwrap();
+    let (_, finished) = run(&mut client, &session.id, "TP53 <- 1").await;
+    assert_eq!(finished.status, "ok");
+    client.call::<()>(Call::StopDaemon).await.unwrap();
+    let exit = tokio::time::timeout(Duration::from_secs(10), first.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(exit.success());
+    std::fs::rename(&spec, spec_dir.join("retired.json")).unwrap();
+
+    let (_second, mut client) = serve().await;
+    let (_, finished) = run(&mut client, &session.id, "stopifnot(TP53 == 1)").await;
+    assert_eq!(finished.status, "ok");
+    let service = client
+        .lsp_start(
+            project,
+            "r",
+            Some("script".into()),
+            Some(session.id.clone()),
+        )
+        .await
+        .unwrap();
+    assert!(service.capabilities["capabilities"].is_object());
+    client.lsp_stop(&service.lsp).await.unwrap();
+    client.shutdown(&session.id).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_legacy_session_without_process_identity_is_not_adopted() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let first = TestDaemon::start(dir.path()).await;
+    let session = first
+        .client()
+        .await
+        .start_session("python3", dir.path().to_str())
+        .await
+        .unwrap();
+    let kernels = first.daemon.state().kernels_dir();
+    first.stop();
+    // Simulate an older journal that supplied a PID and connection file,
+    // but had no record of which process was launched with that PID.
+    let owner = kernels.join(format!("{}.owner.json", session.id));
+    std::fs::rename(&owner, kernels.join("saved-owner.json")).unwrap();
+    let second = TestDaemon::start(dir.path()).await;
+    let client = second.client().await;
+    let result = client.execute(&session.id, "print('TP53')", None).await;
+    let inventory: serde_json::Value = client.call(Call::ResourceInventory).await.unwrap();
+    assert_eq!(inventory["resources"][0]["state"], "ownership_unverified");
+    assert!(result.is_err(), "the PID alone was trusted");
+    assert!(sandhill_daemon::kernel::pid_alive(session.pid.unwrap()));
+}
+
 /// Ark says "R version 4.6.1 (2026-06-24)"; a session gives only the number,
 /// as IRkernel and ipykernel do.
 #[tokio::test]
@@ -516,6 +683,120 @@ async fn images_are_stored_as_blobs() {
     assert_eq!(client.get_blob(hash).await.unwrap().data, "iVBORw0KGgo=");
 
     client.shutdown(&session).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_rejected_session_row_leaves_no_running_kernel() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let state = daemon.daemon.state();
+    let db = rusqlite::Connection::open(state.db_path()).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER deny_session BEFORE INSERT ON sessions
+         BEGIN SELECT RAISE(ABORT, 'test journal write failed'); END;",
+    )
+    .unwrap();
+
+    let client = daemon.client().await;
+    let result = client.start_session("python3", dir.path().to_str()).await;
+    assert!(
+        result
+            .unwrap_err()
+            .to_string()
+            .contains("test journal write failed")
+    );
+    assert!(client.list_sessions().await.unwrap().is_empty());
+    assert_eq!(
+        std::fs::read_dir(state.kernels_dir()).unwrap().count(),
+        0,
+        "kernel launch created files before the journal accepted the session"
+    );
+}
+
+#[tokio::test]
+async fn shutdown_journals_the_python_interrupt() {
+    assert_shutdown_output(
+        "python3",
+        "import time\nwhile True:\n    print('GAPDH', flush=True)\n    time.sleep(0.05)",
+        "KeyboardInterrupt",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn shutdown_journals_the_irkernel_interrupt() {
+    let specs = common::list_kernels().await;
+    let Some(spec) = specs
+        .iter()
+        .find(|spec| spec.display_name.ends_with(" · IRkernel"))
+    else {
+        eprintln!("skipping: IRkernel is not installed");
+        return;
+    };
+    assert_shutdown_output(
+        &spec.name,
+        "tryCatch({ file.create('GAPDH'); repeat Sys.sleep(0.05) }, interrupt = function(e) stop('TP53 interrupted'))",
+        "TP53 interrupted",
+    )
+    .await;
+}
+
+async fn assert_shutdown_output(kernel: &str, code: &str, error: &str) {
+    if !have_kernel(kernel).await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client
+        .start_session(kernel, dir.path().to_str())
+        .await
+        .unwrap()
+        .id;
+    client.subscribe(&session, None).await.unwrap();
+    let run = client.execute(&session, code, None).await.unwrap().run;
+    tokio::time::timeout(TIMEOUT, async {
+        if kernel == "python3" {
+            while let Some(event) = client.next_event().await {
+                if event.msg_type == "stream"
+                    && event.run.as_deref() == Some(&run)
+                    && event.content["text"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("GAPDH"))
+                {
+                    return;
+                }
+            }
+            panic!("connection closed before the loop printed GAPDH");
+        }
+        while !dir.path().join("GAPDH").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the loop did not print GAPDH");
+
+    client.shutdown(&session).await.unwrap();
+    let events = client.history(&session, 0, Some(500)).await.unwrap().events;
+    assert_eq!(events.last().unwrap().msg_type, EVENT_SESSION_ENDED);
+    let output = events
+        .iter()
+        .position(|event| {
+            event.msg_type == "error"
+                && event.run.as_deref() == Some(&run)
+                && event.content.to_string().contains(error)
+        })
+        .unwrap_or_else(|| panic!("missing {kernel}'s interrupt output ({error})"));
+    let finished = events
+        .iter()
+        .position(|event| {
+            event.msg_type == EVENT_RUN_FINISHED && event.run.as_deref() == Some(&run)
+        })
+        .unwrap();
+    assert!(output < finished);
 }
 
 #[tokio::test]
@@ -1091,6 +1372,62 @@ async fn compressing_reports_progress_and_stops_when_cancelled() {
         .await
         .unwrap();
     assert_eq!(progress, None);
+}
+
+#[tokio::test]
+async fn json_output_shaped_like_a_blob_reference_survives_notebook_save() {
+    if !have_kernel("python3").await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let doc = dir.path().join("genes.ipynb");
+    let daemon = TestDaemon::start(&dir.path().join("state")).await;
+    let mut client = daemon.client().await;
+    let session = client
+        .start_session("python3", dir.path().to_str())
+        .await
+        .unwrap()
+        .id;
+    let output = serde_json::json!({BLOB_KEY: "0".repeat(64), "size": 3});
+    let code = format!(
+        "from IPython.display import display\ndisplay({{'application/json': {output}}}, raw=True)"
+    );
+    let (_, finished) = run_cell(&mut client, &session, &code, cell(&doc, "genes")).await;
+    assert_eq!(finished.status, "ok");
+    let path = doc.to_str().unwrap();
+    let saved = client.file_outputs(path).await.unwrap();
+    let notebook = serde_json::json!({
+        "cells": [{"cell_type": "code", "id": "genes", "metadata": {}, "source": [code],
+                   "execution_count": 1, "outputs": saved.cells[0].outputs}],
+        "metadata": {}, "nbformat": 4, "nbformat_minor": 5
+    });
+    client
+        .write_notebook(path, &notebook.to_string(), None)
+        .await
+        .unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&std::fs::read(&doc).unwrap()).unwrap();
+    assert_eq!(
+        written["cells"][0]["outputs"][0]["data"]["application/json"],
+        output
+    );
+
+    let reopened = client.read_notebook(path).await.unwrap();
+    let inline: serde_json::Value = serde_json::from_str(&reopened.text).unwrap();
+    assert!(
+        inline["cells"][0]["outputs"][0]["data"]["application/json"]
+            .get(BLOB_KEY)
+            .is_none()
+    );
+    client
+        .write_notebook(path, &reopened.text, Some(reopened.mtime_ms))
+        .await
+        .unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&std::fs::read(&doc).unwrap()).unwrap();
+    assert_eq!(
+        written["cells"][0]["outputs"][0]["data"]["application/json"],
+        output
+    );
+    client.shutdown(&session).await.unwrap();
 }
 
 #[tokio::test]

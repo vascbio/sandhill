@@ -3,10 +3,41 @@
 use super::*;
 use crate::quick::reads::counts::tests::analysis;
 use crate::quick::test_common::{TempDir, tempdir};
+use proptest::prelude::*;
 use sandhill_proto::{
     QuickComparison, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput,
     QuickFactor,
 };
+
+fn count_mean() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        Just(f64::NAN),
+        Just(f64::INFINITY),
+        Just(f64::NEG_INFINITY),
+        any::<f64>(),
+        Just(FLOOR),
+        Just(f64::MAX),
+        0.0..10_000.0,
+    ]
+}
+
+proptest! {
+    #[test]
+    fn every_ranked_gene_survives_json(quick_mean in count_mean(), pipeline_mean in count_mean()) {
+        if ranked_score(quick_mean, pipeline_mean).is_some() {
+            let gene = ReadsCompareGene {
+                gene_id: "TP53".into(),
+                gene_name: "TP53".into(),
+                quick_mean,
+                pipeline_mean,
+                reason: None,
+            };
+            let encoded = serde_json::to_value(&gene).unwrap();
+            let decoded = serde_json::from_value::<ReadsCompareGene>(encoded);
+            prop_assert_eq!(decoded.ok(), Some(gene));
+        }
+    }
+}
 
 #[test]
 fn thousands_are_grouped() {
@@ -61,6 +92,25 @@ fn project_with(quick: &str, pipeline: &str) -> (TempDir, PathBuf) {
     write(&project, READS_COUNTS, quick);
     write(&project, PIPELINE_COUNTS, pipeline);
     (dir, project)
+}
+
+#[test]
+fn a_nan_mean_keeps_the_gene_in_the_table_and_other_genes_in_the_reply() {
+    let (_dir, project) = project_with(
+        "gene_id\tgene_name\tS1\nENSG01\tTP53\t100\nENSG02\tGAPDH\t100\n",
+        "gene_id\tgene_name\tS1\nENSG01\tTP53\tNaN\nENSG02\tGAPDH\t400\n",
+    );
+    let numbers = work_out(&project, "key".into(), None, None).unwrap();
+    let serialized = serde_json::to_value(&numbers).unwrap();
+    let decoded: Numbers = serde_json::from_value(serialized).unwrap();
+    assert_eq!(decoded.genes.both, 2);
+    assert_eq!(decoded.differ.len(), 1);
+    assert_eq!(decoded.differ[0].gene_name, "GAPDH");
+    assert!(
+        fs::read_to_string(project.join(GENES))
+            .unwrap()
+            .contains("TP53\t100.000\tNaN")
+    );
 }
 
 #[test]
