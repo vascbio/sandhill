@@ -717,3 +717,118 @@ fn your_samples_names_the_groups_while_the_reads_are_counted() {
     );
     assert_eq!(words::SAMPLES_WAITING, "Waiting for the counts.");
 }
+
+mod every_mix {
+    use super::super::super::failures;
+    use super::*;
+    use proptest::prelude::*;
+
+    const NAMES: [&str; 6] = [
+        "TP53_KO_1",
+        "TP53_KO_2",
+        "GAPDH_WT_1",
+        "GAPDH_WT_2",
+        "ACTB_1",
+        "ACTB_2",
+    ];
+
+    fn stage() -> impl Strategy<Value = ReadsSampleStage> {
+        prop::sample::select(vec![
+            ReadsSampleStage::Waiting,
+            ReadsSampleStage::Counting,
+            ReadsSampleStage::Done,
+            ReadsSampleStage::Failed,
+        ])
+    }
+
+    fn a_failure() -> impl Strategy<Value = ReadsFailure> {
+        (
+            prop::sample::select(vec![
+                ReadsFailureKind::Disk,
+                ReadsFailureKind::DamagedFastq,
+                ReadsFailureKind::PairMismatch,
+                ReadsFailureKind::Memory,
+                ReadsFailureKind::Network,
+            ]),
+            prop::option::of(prop::sample::select(NAMES.to_vec())),
+        )
+            .prop_map(|(kind, sample)| {
+                failure(
+                    kind,
+                    sample,
+                    "Something went wrong.",
+                    "",
+                    &[ReadsAction::LeaveOut],
+                )
+            })
+    }
+
+    proptest! {
+        /// For every mix of sample states, a sample left out is never shown
+        /// as failed (63c72693), and a full disk or a failure shows on the
+        /// page at once (d0c4f931): a disk or whole-count failure as the
+        /// count's own, a sample's in the footer.
+        #[test]
+        fn a_left_out_sample_never_shows_as_failed_and_a_failure_shows_at_once(
+            stages in prop::collection::vec(stage(), NAMES.len()),
+            failures in prop::collection::vec(a_failure(), 0..5),
+            left_out in prop::collection::vec(any::<bool>(), NAMES.len()),
+            stage in prop::sample::select(vec![ReadsStage::CountingSamples, ReadsStage::Failed]),
+        ) {
+            let mut state = counting(stage);
+            state.samples = NAMES.iter().zip(&stages).map(|(n, s)| progress(n, *s)).collect();
+            state.failures = failures.clone();
+            let left: Vec<&str> = NAMES
+                .iter()
+                .zip(&left_out)
+                .filter(|(_, l)| **l)
+                .map(|(n, _)| *n)
+                .collect();
+            state.left_out = left
+                .iter()
+                .map(|n| sandhill_proto::GuidedLeftOut {
+                    sample: (*n).into(),
+                    reason: "Damaged file.".into(),
+                })
+                .collect();
+            let named = failures::failed_names(&state);
+            let footer = failures::running_footer(&state, "Counting the reads".into());
+
+            for name in &left {
+                prop_assert!(!named.iter().any(|n| n == name), "{name} named as failed");
+            }
+            let mut unique = named.clone();
+            unique.sort();
+            unique.dedup();
+            prop_assert_eq!(unique.len(), named.len(), "{:?}", named);
+
+            let done = |name: &str| {
+                NAMES.iter().zip(&stages).any(|(n, s)| *n == name && *s == ReadsSampleStage::Done)
+            };
+            // A sample's failure shows at once, unless it was left out or
+            // has counted since.
+            let mut shown = false;
+            for f in &failures {
+                match f.sample.as_deref() {
+                    Some(name) if f.kind != ReadsFailureKind::Disk => {
+                        if !left.contains(&name) && !done(name) {
+                            prop_assert!(named.iter().any(|n| n == name), "{name} hidden");
+                            prop_assert!(footer.contains(name), "{name} not in {footer:?}");
+                            shown = true;
+                        }
+                    }
+                    // A full disk, or a failure of the whole count, is the
+                    // count's own.
+                    _ => prop_assert!(failures::of_run(&state).is_some()),
+                }
+            }
+            // So does a row marked failed before its reason comes.
+            for (name, s) in NAMES.iter().zip(&stages) {
+                if *s == ReadsSampleStage::Failed && !left.contains(name) {
+                    prop_assert!(named.iter().any(|n| n == name), "{name} hidden");
+                }
+            }
+            prop_assert_eq!(failures::rail_warning(&state).is_some(), shown);
+        }
+    }
+}
