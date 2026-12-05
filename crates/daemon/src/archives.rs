@@ -284,7 +284,7 @@ fn unpack(
         if kind == Kind::Zip {
             ZipArchive::new(input)?.extract(&staging)?;
         } else {
-            tar::Archive::new(MultiGzDecoder::new(input)).unpack(&staging)?;
+            unpack_tar(MultiGzDecoder::new(input), &staging)?;
         }
         progress.check()?;
         if fs::symlink_metadata(staging.join(MAC_EXTRAS)).is_ok() {
@@ -307,6 +307,36 @@ fn unpack(
         let _ = fs::remove_dir_all(&staging);
     }
     unpacked
+}
+
+fn unpack_tar(input: impl Read, staging: &Path) -> Result<()> {
+    let staging = staging.canonicalize()?;
+    let mut archive = tar::Archive::new(input);
+    let mut directories = Vec::new();
+    let unpack_entry = |mut entry: tar::Entry<'_, _>| -> Result<()> {
+        // tar's unpack_in strips absolute roots and returns false for '..'.
+        if entry.path()?.is_absolute() || !entry.unpack_in(&staging)? {
+            bail!(
+                "archive entry {} reaches outside the folder",
+                entry.path()?.display()
+            );
+        }
+        Ok(())
+    };
+    for entry in archive.entries()? {
+        let entry = entry?;
+        if entry.header().entry_type().is_dir() {
+            directories.push(entry);
+        } else {
+            unpack_entry(entry)?;
+        }
+    }
+    // Apply directory permissions after their contents, deepest paths first.
+    directories.sort_by(|a, b| b.path_bytes().cmp(&a.path_bytes()));
+    for entry in directories {
+        unpack_entry(entry)?;
+    }
+    Ok(())
 }
 
 /// ".name.extracting", made new so two extractions never share one.
@@ -533,7 +563,8 @@ fn finish(mut out: BufWriter<File>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, archive_kind};
+    use super::*;
+    use crate::quick::test_common as common;
 
     #[test]
     fn archives_are_known_by_their_whole_extension() {
@@ -553,5 +584,32 @@ mod tests {
         assert_eq!(archive_kind("data.csv.zip"), Some((Kind::Zip, "data.csv")));
         assert_eq!(archive_kind(".gz"), None);
         assert_eq!(archive_kind("notes.txt"), None);
+    }
+
+    #[test]
+    fn a_tar_entry_outside_refuses_the_whole_extraction() {
+        let dir = common::tempdir().unwrap();
+        let archive = dir.path().join("results.tar.gz");
+        let mut tar = tar::Builder::new(
+            GzBuilder::new().write(File::create(&archive).unwrap(), Compression::fast()),
+        );
+        for (name, data) in [
+            ("TP53.tsv", &b"TP53\t1\n"[..]),
+            ("../GAPDH.tsv", &b"GAPDH\t2\n"[..]),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            // Set the raw name as supplied by the archive. The usual
+            // builder rejects a parent-directory component.
+            header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_cksum();
+            tar.append(&header, data).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+
+        let err = extract(archive.to_str().unwrap(), None).unwrap_err();
+        assert!(format!("{err:#}").contains("../GAPDH.tsv"), "{err:#}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
