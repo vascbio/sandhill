@@ -300,12 +300,61 @@ fn types(rows: &[ReadsQualitySample]) -> BTreeMap<&str, usize> {
     types
 }
 
+/// What a quality review measures and how it says it: the quick count's
+/// share counted (`QUICK`), or the full pipeline's share uniquely aligned
+/// (`pipeline::quality`'s). The checks, their cutoffs and their order are
+/// the same.
+pub(super) struct Measure {
+    pub(super) route: ReadsRoute,
+    pub(super) kind: Kind,
+    /// One sample's measure, in percent.
+    pub(super) of: fn(&ReadsQualitySample) -> Option<f64>,
+    /// How a range of it reads: "84.1%" or "84%".
+    pub(super) shown: fn(f64) -> String,
+    /// After the range in the summary: "counted".
+    pub(super) summary: &'static str,
+    /// The check when every sample is at 50% or more, as in "Share
+    /// counted: 84.1% to 93.0%, at least 70% in every sample.".
+    pub(super) pass: (&'static str, &'static str),
+    /// A sample under 50%, after "only 41.0%".
+    pub(super) low: &'static str,
+    /// Over 20% on ribosomal RNA genes: whose reads, then what it means.
+    pub(super) ribosomal: (&'static str, &'static str),
+    /// RSeQC's word on the library type, and the reads between genes.
+    pub(super) pipeline: bool,
+    pub(super) table: &'static str,
+}
+
+const QUICK: Measure = Measure {
+    route: ReadsRoute::Quick,
+    kind: Kind::Counted,
+    of: |s| s.percent_counted,
+    shown: percent,
+    summary: "counted",
+    pass: ("Share counted", "at least"),
+    low: "of the trimmed reads were counted",
+    ribosomal: (
+        "its counted reads",
+        "The depletion or poly-A selection may not have worked well.",
+    ),
+    pipeline: false,
+    table: TABLE,
+};
+
 fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>) -> ReadsQuality {
+    review(samples, multiqc_report, &QUICK)
+}
+
+/// The summary sentence and the checks of a quality review.
+pub(super) fn review(
+    samples: Vec<ReadsQualitySample>,
+    multiqc_report: Option<String>,
+    m: &Measure,
+) -> ReadsQuality {
     let read_depth = || samples.iter().filter_map(|s| s.reads.map(|n| n as f64));
-    let mapped = || samples.iter().filter_map(|s| s.percent_counted);
+    let measure = || samples.iter().filter_map(m.of);
     let median_reads = median(read_depth());
-    let median_percent_counted = median(mapped());
-    let mapped_range = range(mapped());
+    let measured = range(measure()).filter(|_| measure().count() == samples.len());
     let libraries = types(&samples);
     let common = libraries
         .keys()
@@ -329,8 +378,8 @@ fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>
         };
         parts.push(format!("{} {unit} per sample", across(reads, read_number)));
     }
-    if let Some(mapped) = mapped_range.filter(|_| mapped().count() == samples.len()) {
-        parts.push(format!("{} counted", across(mapped, percent)));
+    if let Some(r) = measured {
+        parts.push(format!("{} {}", across(r, m.shown), m.summary));
     }
     if let Some(library) = common.filter(|_| samples.iter().all(|s| s.library_type.is_some())) {
         parts.push(format!("all {}", library_label(library)));
@@ -355,17 +404,16 @@ fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>
         .next()
         .filter(|_| modes.next().is_none())
         .map(|(&code, _)| code);
-    if let Some(r) = mapped_range.filter(|(lo, _)| *lo >= 50. && mapped().count() == samples.len())
-    {
-        let detail = if r.0 >= 70. {
-            "at least 70% in every sample"
-        } else {
-            "at least 50% in every sample"
-        };
+    if let Some(r) = measured.filter(|(lo, _)| *lo >= 50.) {
+        let line = if r.0 >= 70. { 70 } else { 50 };
+        let (label, over) = m.pass;
         add(
-            Kind::Counted,
+            m.kind,
             None,
-            format!("Share counted: {}, {detail}.", across(r, percent)),
+            format!(
+                "{label}: {}, {over} {line}% in every sample.",
+                across(r, m.shown)
+            ),
         );
     }
     if let Some(median) = median_reads.filter(|median| {
@@ -381,31 +429,49 @@ fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>
         );
     }
     if let Some(code) = common.filter(|_| samples.iter().all(|s| s.library_type.is_some())) {
+        let checked = if m.pipeline
+            && samples
+                .iter()
+                .all(|s| s.library_type_confirmed == Some(true))
+        {
+            "; RSeQC agrees with nf-core's guess"
+        } else {
+            ""
+        };
         add(
             Kind::LibraryType,
             None,
             format!(
-                "Library type: {}, the same in every sample.",
+                "Library type: {}, the same in every sample{checked}.",
                 library_label(code)
+            ),
+        );
+    }
+    if let Some(r) = range(samples.iter().filter_map(|s| s.percent_intergenic))
+        .filter(|(_, hi)| m.pipeline && *hi <= 20.)
+        .filter(|_| samples.iter().all(|s| s.percent_intergenic.is_some()))
+    {
+        add(
+            Kind::Intergenic,
+            None,
+            format!(
+                "Between genes: {} of the reads, under one in five in every sample.",
+                across(r, m.shown)
             ),
         );
     }
     for row in &samples {
         let sample = Some(row.sample.as_str());
-        if let Some(pct) = row.percent_counted.filter(|pct| *pct < 50.) {
+        if let Some(pct) = (m.of)(row).filter(|pct| *pct < 50.) {
             let advice = if pct < 30. {
                 " Is this the right organism?"
             } else {
                 ""
             };
             add(
-                Kind::Counted,
+                m.kind,
                 sample,
-                format!(
-                    "{}: only {} of the trimmed reads were counted.{advice}",
-                    row.sample,
-                    percent(pct)
-                ),
+                format!("{}: only {} {}.{advice}", row.sample, percent(pct), m.low),
             );
         }
         if let Some((reads, median)) = row
@@ -439,15 +505,39 @@ fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>
                     library_label(code)
                 ),
             );
+        } else if m.pipeline && row.library_type_confirmed == Some(false) {
+            add(
+                Kind::LibraryType,
+                sample,
+                format!(
+                    "{}: RSeQC doesn't agree with nf-core's guess of the library type.",
+                    row.sample
+                ),
+            );
         }
         if let Some(rrna) = row.percent_ribosomal.filter(|pct| *pct > 20.) {
+            let (whose, meaning) = m.ribosomal;
             add(
                 Kind::Ribosomal,
                 sample,
                 format!(
-                    "{}: {} of its counted reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection may not have worked well.",
+                    "{}: {} of {whose} are on ribosomal RNA genes, above 20%. {meaning}",
                     row.sample,
                     percent(rrna)
+                ),
+            );
+        }
+        if let Some(between) = row
+            .percent_intergenic
+            .filter(|pct| m.pipeline && *pct > 20.)
+        {
+            add(
+                Kind::Intergenic,
+                sample,
+                format!(
+                    "{}: {} of its reads land between genes, more than one in five. It can be a sign of DNA in the RNA.",
+                    row.sample,
+                    percent(between)
                 ),
             );
         }
@@ -457,14 +547,14 @@ fn make_quality(samples: Vec<ReadsQualitySample>, multiqc_report: Option<String>
         .filter(|check| check.outcome == GuidedOutcome::Warning)
         .count();
     ReadsQuality {
-        route: ReadsRoute::Quick,
+        route: m.route,
+        median_percent_counted: median(measure()),
         samples,
         summary,
         median_reads,
-        median_percent_counted,
         checks,
         warning_count,
-        table: TABLE.into(),
+        table: m.table.into(),
         figures: Vec::new(),
         figure_notes: Vec::new(),
         multiqc_report,

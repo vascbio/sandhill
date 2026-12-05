@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use sandhill_proto::{
-    GuidedAnalysis, GuidedOutcome, GuidedStep, PIPELINE_MULTIQC, PIPELINE_RESULTS, ReadsQuality,
-    ReadsQualityCheck, ReadsQualityCheckKind as Kind, ReadsQualitySample, ReadsRoute,
+    GuidedAnalysis, GuidedStep, PIPELINE_MULTIQC, PIPELINE_RESULTS, ReadsQuality,
+    ReadsQualityCheckKind as Kind, ReadsQualitySample, ReadsRoute,
 };
 
 use super::{QUALITY, Work};
@@ -339,44 +339,29 @@ pub(super) fn sample_quality(
     }
 }
 
-fn median(values: impl Iterator<Item = f64>) -> Option<f64> {
-    let mut values: Vec<_> = values.collect();
-    values.sort_by(f64::total_cmp);
-    let n = values.len();
-    (n > 0).then(|| (values[(n - 1) / 2] + values[n / 2]) / 2.)
-}
-
-fn range(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
-    values
-        .map(|n| (n, n))
-        .reduce(|(lo, hi), (n, _)| (lo.min(n), hi.max(n)))
-}
-
-fn read_number(n: f64) -> String {
-    if n >= 1_000_000. {
-        format!("{:.1} million", n / 1_000_000.)
-    } else {
-        format!("{n:.0}")
-    }
-}
-
-fn percent(n: f64) -> String {
-    format!("{n:.1}%")
-}
-
 /// A range's ends, as the drawings show them: "84% to 93%".
 fn whole_percent(n: f64) -> String {
     format!("{n:.0}%")
 }
 
-fn across((lo, hi): (f64, f64), display: impl Fn(f64) -> String) -> String {
-    let (left, right) = (display(lo), display(hi));
-    if left == right {
-        left
-    } else {
-        format!("{left} to {right}")
-    }
-}
+/// The full pipeline's quality review: the share of the kept reads aligned
+/// to one place, in whole percents, with RSeQC's word on the library type
+/// and the reads between genes (`summary::review` writes it).
+const FULL: summary::Measure = summary::Measure {
+    route: ReadsRoute::Pipeline,
+    kind: Kind::Aligned,
+    of: |s| s.percent_aligned,
+    shown: whole_percent,
+    summary: "uniquely aligned",
+    pass: ("Uniquely aligned", "above"),
+    low: "of the kept reads aligned to one place in the genome",
+    ribosomal: (
+        "its reads",
+        "The depletion or poly-A selection didn't work well for this sample.",
+    ),
+    pipeline: true,
+    table: TABLE,
+};
 
 /// The summary sentence and checks, with the proposed cutoffs: uniquely
 /// aligned usually above 70%, a warning under 50%, the organism asked under
@@ -386,213 +371,7 @@ pub(crate) fn make_quality(
     samples: Vec<ReadsQualitySample>,
     report: Option<String>,
 ) -> ReadsQuality {
-    let depth = || samples.iter().filter_map(|s| s.reads.map(|n| n as f64));
-    let aligned = || samples.iter().filter_map(|s| s.percent_aligned);
-    let median_reads = median(depth());
-    let mut types = BTreeMap::new();
-    for row in &samples {
-        if let Some(code) = row.library_type.as_deref() {
-            *types.entry(code).or_insert(0_usize) += 1;
-        }
-    }
-    let common = types.keys().next().filter(|_| types.len() == 1).copied();
-    let mut parts = vec![format!(
-        "{} {}",
-        samples.len(),
-        if samples.len() == 1 {
-            "sample"
-        } else {
-            "samples"
-        }
-    )];
-    if let Some(reads) = range(depth()).filter(|_| depth().count() == samples.len()) {
-        let unit = if samples.iter().all(|s| s.paired) {
-            "read pairs"
-        } else {
-            "reads or read pairs"
-        };
-        parts.push(format!("{} {unit} per sample", across(reads, read_number)));
-    }
-    let aligned_range = range(aligned()).filter(|_| aligned().count() == samples.len());
-    if let Some(r) = aligned_range {
-        parts.push(format!("{} uniquely aligned", across(r, whole_percent)));
-    }
-    if let Some(code) = common.filter(|_| samples.iter().all(|s| s.library_type.is_some())) {
-        parts.push(format!("all {}", library_label(code)));
-    }
-    let summary = format!("{}.", parts.join("; "));
-    let mut checks = Vec::new();
-    let mut add = |kind, sample: Option<&str>, text: String| {
-        checks.push(ReadsQualityCheck {
-            kind,
-            outcome: if sample.is_some() {
-                GuidedOutcome::Warning
-            } else {
-                GuidedOutcome::Pass
-            },
-            sample: sample.map(str::to_owned),
-            text,
-        });
-    };
-    if let Some(r) = aligned_range.filter(|(lo, _)| *lo >= 50.) {
-        let line = if r.0 >= 70. { 70 } else { 50 };
-        add(
-            Kind::Aligned,
-            None,
-            format!(
-                "Uniquely aligned: {}, above {line}% in every sample.",
-                across(r, whole_percent)
-            ),
-        );
-    }
-    if let Some(median) = median_reads
-        .filter(|median| depth().count() == samples.len() && depth().all(|n| n >= median / 3.))
-    {
-        add(
-            Kind::ReadDepth,
-            None,
-            format!(
-                "Reads per sample: none under a third of the median ({}).",
-                read_number(median)
-            ),
-        );
-    }
-    if let Some(code) = common.filter(|_| samples.iter().all(|s| s.library_type.is_some())) {
-        let checked = if samples
-            .iter()
-            .all(|s| s.library_type_confirmed == Some(true))
-        {
-            "; RSeQC agrees with nf-core's guess"
-        } else {
-            ""
-        };
-        add(
-            Kind::LibraryType,
-            None,
-            format!(
-                "Library type: {}, the same in every sample{checked}.",
-                library_label(code)
-            ),
-        );
-    }
-    if let Some(r) = range(samples.iter().filter_map(|s| s.percent_intergenic))
-        .filter(|(_, hi)| *hi <= 20.)
-        .filter(|_| samples.iter().all(|s| s.percent_intergenic.is_some()))
-    {
-        add(
-            Kind::Intergenic,
-            None,
-            format!(
-                "Between genes: {} of the reads, under one in five in every sample.",
-                across(r, whole_percent)
-            ),
-        );
-    }
-    let max = types.values().copied().max().unwrap_or(0);
-    let mut modes = types.iter().filter(|&(_, &n)| n == max);
-    let usual = modes
-        .next()
-        .filter(|_| modes.next().is_none())
-        .map(|(&c, _)| c);
-    for row in &samples {
-        let sample = Some(row.sample.as_str());
-        if let Some(pct) = row.percent_aligned.filter(|pct| *pct < 50.) {
-            let advice = if pct < 30. {
-                " Is this the right organism?"
-            } else {
-                ""
-            };
-            add(
-                Kind::Aligned,
-                sample,
-                format!(
-                    "{}: only {} of the kept reads aligned to one place in the genome.{advice}",
-                    row.sample,
-                    percent(pct)
-                ),
-            );
-        }
-        if let Some((reads, median)) = row
-            .reads
-            .zip(median_reads)
-            .filter(|(reads, median)| (*reads as f64) < median / 3.)
-        {
-            add(
-                Kind::ReadDepth,
-                sample,
-                format!(
-                    "{}: {} {}, under a third of the median ({}).",
-                    row.sample,
-                    read_number(reads as f64),
-                    if row.paired { "read pairs" } else { "reads" },
-                    read_number(median)
-                ),
-            );
-        }
-        if let Some(code) = row
-            .library_type
-            .as_deref()
-            .filter(|code| types.len() > 1 && Some(*code) != usual)
-        {
-            add(
-                Kind::LibraryType,
-                sample,
-                format!(
-                    "{}: {}, a different library type from other samples.",
-                    row.sample,
-                    library_label(code)
-                ),
-            );
-        } else if row.library_type_confirmed == Some(false) {
-            add(
-                Kind::LibraryType,
-                sample,
-                format!(
-                    "{}: RSeQC doesn't agree with nf-core's guess of the library type.",
-                    row.sample
-                ),
-            );
-        }
-        if let Some(rrna) = row.percent_ribosomal.filter(|pct| *pct > 20.) {
-            add(
-                Kind::Ribosomal,
-                sample,
-                format!(
-                    "{}: {} of its reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection didn't work well for this sample.",
-                    row.sample,
-                    percent(rrna)
-                ),
-            );
-        }
-        if let Some(between) = row.percent_intergenic.filter(|pct| *pct > 20.) {
-            add(
-                Kind::Intergenic,
-                sample,
-                format!(
-                    "{}: {} of its reads land between genes, more than one in five. It can be a sign of DNA in the RNA.",
-                    row.sample,
-                    percent(between)
-                ),
-            );
-        }
-    }
-    let warning_count = checks
-        .iter()
-        .filter(|check| check.outcome == GuidedOutcome::Warning)
-        .count();
-    ReadsQuality {
-        route: ReadsRoute::Pipeline,
-        summary,
-        median_reads,
-        median_percent_counted: median(aligned()),
-        warning_count,
-        checks,
-        table: TABLE.into(),
-        figures: Vec::new(),
-        figure_notes: Vec::new(),
-        multiqc_report: report,
-        samples,
-    }
+    summary::review(samples, report, &FULL)
 }
 
 /// Measures every sample in the handed-over table and writes the table file.
@@ -839,6 +618,7 @@ pub(in crate::quick) fn methods(analysis: &GuidedAnalysis, done: &[&GuidedStep])
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sandhill_proto::GuidedOutcome;
 
     fn row(sample: &str, reads: u64, aligned: f64, between: f64, code: &str) -> ReadsQualitySample {
         ReadsQualitySample {
