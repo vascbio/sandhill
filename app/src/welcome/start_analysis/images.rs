@@ -338,12 +338,11 @@ pub fn choose_sheet(w: &Welcome) {
         let picked = crate::checks::pick_paths(
             nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
         );
-        let w2 = w.clone();
         w.task(async move {
             if let Ok(Some(paths)) = picked.await
                 && let Some(path) = paths.into_iter().next()
             {
-                take_sheet(&w2, path.to_string_lossy().into_owned());
+                take_sheet(path.to_string_lossy().into_owned());
             }
         });
         return;
@@ -361,8 +360,10 @@ pub fn choose_sheet(w: &Welcome) {
         Vec::new(),
         Rc::new(move |picked: Option<String>| {
             chosen.folder.set(None);
-            if let Some(path) = picked {
-                take_sheet(&chosen, path);
+            if let Some(path) = picked
+                && chosen.daemon(&host).is_some()
+            {
+                take_server_sheet(&host, path);
             }
         }),
     )
@@ -370,8 +371,14 @@ pub fn choose_sheet(w: &Welcome) {
     w.folder.set(Some(dialog));
 }
 
+fn take_server_sheet(host: &str, path: String) {
+    if setup().images.with_untracked(|r| r.host == host) {
+        take_sheet(path);
+    }
+}
+
 /// The sheet, kept for Your samples (it is read there, where it is).
-pub fn take_sheet(_w: &Welcome, path: String) {
+pub fn take_sheet(path: String) {
     let s = setup();
     if !super::is_table(&path) {
         s.problem.set(Some(
@@ -476,6 +483,28 @@ pub fn place_page(w: &Welcome, page: View) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sample_sheet_answer_is_only_used_for_the_chosen_device() {
+        let runtime = nsh_core::element::reactive::Runtime::default();
+        let _entered = runtime.enter();
+        choose_host("first-server".into());
+        take_server_sheet("first-server", "/data/first.csv".into());
+        assert_eq!(
+            setup().images.get_untracked().sheet.as_deref(),
+            Some("/data/first.csv")
+        );
+
+        choose_host("second-server".into());
+        take_server_sheet("first-server", "/data/stale.csv".into());
+        assert_eq!(setup().images.get_untracked().sheet, None);
+
+        take_server_sheet("second-server", "/data/second.csv".into());
+        assert_eq!(
+            setup().images.get_untracked().sheet.as_deref(),
+            Some("/data/second.csv")
+        );
+    }
 
     fn image(relative: &str, format: &str, bytes: u64) -> ImageCandidate {
         ImageCandidate {
