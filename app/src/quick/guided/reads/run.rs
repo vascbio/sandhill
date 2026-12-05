@@ -1390,9 +1390,21 @@ impl Workbench {
                 }
             });
         };
+        self.pick_device_folder("Keep References Here", "Keep References", chosen);
+    }
+
+    /// A folder on the analysis's device: the Mac's open panel, its
+    /// button `mac`, or on a server Sandhill's own chooser, titled `title`
+    /// "on" the server; `chosen` gets its path.
+    pub(crate) fn pick_device_folder(
+        &self,
+        mac: &str,
+        title: &str,
+        chosen: impl Fn(String) + 'static,
+    ) {
         if self.host == sandhill_link::LOCAL {
             let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::folders().button_label("Keep References Here"),
+                nsh_core::file_dialog::OpenDialog::folders().button_label(mac),
             );
             self.task(async move {
                 if let Ok(Some(paths)) = picked.await
@@ -1408,10 +1420,7 @@ impl Workbench {
             let chooser = self.guide.chooser;
             let dialog = crate::welcome::folder_dialog::FolderDialog::new(
                 daemon,
-                format!(
-                    "Keep References on {}",
-                    crate::welcome::host_label(&self.host)
-                ),
+                format!("{title} on {}", crate::welcome::host_label(&self.host)),
                 "Choose".into(),
                 None,
                 Vec::new(),

@@ -767,41 +767,7 @@ impl Workbench {
                 }
             });
         };
-        if self.host == sandhill_link::LOCAL {
-            let picked = crate::checks::pick_paths(
-                nsh_core::file_dialog::OpenDialog::folders()
-                    .button_label("Put the Work Folder Here"),
-            );
-            self.task(async move {
-                if let Ok(Some(paths)) = picked.await
-                    && let Some(path) = paths.into_iter().next()
-                {
-                    chosen(path.to_string_lossy().into_owned());
-                }
-            });
-        } else {
-            let Some(daemon) = self.daemon() else {
-                return;
-            };
-            let chooser = self.guide.chooser;
-            let dialog = crate::welcome::folder_dialog::FolderDialog::new(
-                daemon,
-                format!(
-                    "Put the Work Folder on {}",
-                    crate::welcome::host_label(&self.host)
-                ),
-                "Choose".into(),
-                None,
-                Vec::new(),
-                std::rc::Rc::new(move |picked: Option<String>| {
-                    chooser.set(None);
-                    if let Some(path) = picked {
-                        chosen(path);
-                    }
-                }),
-            );
-            chooser.set(Some(dialog));
-        }
+        self.pick_device_folder("Put the Work Folder Here", "Put the Work Folder", chosen);
     }
 
     /// Check and Repair: sandhill-nextflow's row in R and Python, on this
