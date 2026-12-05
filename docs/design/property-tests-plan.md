@@ -284,7 +284,7 @@ The protocol (paths under `crates/`):
 | Every message is exactly one line of JSON | `daemon/src/server/connections.rs:408`–`413`; `proto/src/client.rs:186`–`187`, `:922`–`923` | Property |
 | Every line is valid UTF-8; one bad byte closes the whole connection, not just that request | `daemon/src/server/connections.rs:23`; `proto/src/client.rs:923` | Runtime |
 | Numbers read back exactly (ids, positions, times; decimals thanks to serde_json's `float_roundtrip`) | `proto/src/lib.rs:153`, `:2554`, `:2560`; the root `Cargo.toml:22` | Property |
-| Every decimal in a reply is a real number: a NaN or infinity is written as null, which can't be read back, so the whole reply fails | `proto/src/client.rs:201`; such fields in `proto/src/pipeline.rs:718`, `imaging.rs:453`, `guided.rs:688` | Property |
+| Every decimal in a reply is a real number: a NaN or infinity is written as null, which can't be read back, so the whole reply fails | `proto/src/client.rs:201`; such fields in `proto/src/pipeline.rs:718`, `proto/src/imaging.rs:453`, `proto/src/guided.rs:688` | Property |
 | Every request gets exactly one reply with its id (a handler that panics leaves its caller waiting: there is no time limit) | `daemon/src/server/connections.rs:84`–`98`, `:408`–`410`; `proto/src/client.rs:200` | Runtime |
 | A request that can't be read, such as an unknown method from a newer app, gets an error under its own id | `daemon/src/server/connections.rs:27`–`35`; `proto/src/client.rs:98`, `:929`–`931` | Property |
 | The reply's envelope reads in every app version; a line the app can't read is skipped, so a changed envelope would hang the call | `proto/src/lib.rs:2511`–`2547`; `proto/src/client.rs:964` | Property |
@@ -395,7 +395,7 @@ settings (`crates/daemon/src/projects/settings.rs:107`), its
 | Every saved analysis an older build wrote still loads, and saves again | `crates/daemon/src/quick/guided.rs:443`–`478` | Property, with records of every past shape |
 | A save takes only version 1 records of the same kind and language, with steps in the Guide's order | `crates/daemon/src/quick/guided.rs:609`–`640` | Property |
 | Every change to `analysis.json` holds its lock, and writes are atomic | `crates/daemon/src/quick/guided.rs:1782`–`1806` | Runtime |
-| An imaging analysis's skipped cell steps are worked out, never stored, and never the step that opens | `app/src/quick/guided/images/mod.rs:59`–`73`; `images/run.rs:982`–`989` | Property |
+| An imaging analysis's skipped cell steps are worked out, never stored, and never the step that opens | `app/src/quick/guided/images/mod.rs:59`–`73`; `app/src/quick/guided/images/run.rs:982`–`989` | Property |
 
 Five of these (done-ness, outdating, which step opens, cutoffs, the
 checks' outcome) are small enough to prove, but they live in the app,
@@ -436,7 +436,7 @@ The editor, notebooks, tabs and the data explorer (paths under
 | The edit found between two texts, spliced into the old one, gives the new one | `editor/colour.rs:743`–`778` | Property (proof-sized) |
 | Find's matches start and end on character boundaries, whatever lower-case letters expand to | `editor/find.rs:45`–`80` | Property (suspected broken, 3.7) |
 | A notebook's cells are joined by one blank line for the language server, and each server position maps to at most one cell | `editor/language/doc.rs:56`–`117` | Property |
-| Completion ranges reach the editor in the caret cell's own positions | `editor/language/items.rs:150`; `completion.rs:540`–`550`, `:665`–`668` | Property |
+| Completion ranges reach the editor in the caret cell's own positions | `editor/language/items.rs:150`; `editor/language/completion.rs:540`–`550`, `:665`–`668` | Property |
 | The language servers count positions in UTF-16 and lines by `\n` only | `editor/language/doc.rs:1`–`5` | Runtime, against Ark and the Python server (suspected broken, 3.7) |
 | Each closing bracket's colour is its opening bracket's, at the depth still open | `editor/rainbow.rs:94`–`156` | Property (proof-sized) |
 | Strings, comments and R's raw strings are skipped exactly where the language's own reader skips them | `editor/rainbow.rs:27`–`129` | Property, against tree-sitter (suspected broken, 3.7) |
@@ -445,7 +445,7 @@ The editor, notebooks, tabs and the data explorer (paths under
 | Saving a notebook and reading it back keeps each cell's source, kind, id, metadata and unknown keys; run counts are written empty | `notebook/mod.rs:179`–`192`, `:574`–`579`, `:788`–`812` | Property |
 | A `.txt` file opens as a table only when its first lines have the same number of tabs | `notebook/mod.rs:470`–`488` | Property (proof-sized; suspected broken, 3.7) |
 | A file has at most one tab, either shown or put aside, never both | `workbench.rs:1072`–`1216`, `:2937`–`2938` | Property, on a model of opening, showing and closing (suspected broken, 3.7) |
-| The data explorer shows each column once, pinned first, hidden ones left out | `panes/side/data/view_state.rs:101`–`133`; `ui.rs:808`–`810` | Property (proof-sized; suspected broken, 3.7) |
+| The data explorer shows each column once, pinned first, hidden ones left out | `panes/side/data/view_state.rs:101`–`133`; `panes/side/data/ui.rs:808`–`810` | Property (proof-sized; suspected broken, 3.7) |
 | A copy is exactly the selected rectangle | `panes/side/data/copy.rs:67`–`121` | Property (proof-sized) |
 | Copied rows are the rows shown under the current sort, filters and search | `panes/side/data/copy.rs:291`–`349` | Runtime |
 | The 1,000,000-cell limit is checked before anything is read | `panes/side/data/copy.rs:285`–`290`, `:360` | Property (proof-sized) |
@@ -550,7 +550,7 @@ it; whether it shows in daily use is to confirm.
 | # | What breaks | The input that should break it | How sure |
 | ---: | --- | --- | --- |
 | 18 | Stopping a busy kernel loses the output the stop causes | Stop during `while True: print("GAPDH")`: the interrupt's traceback is never read or journaled; the stop loop only waits (`crates/daemon/src/session.rs:1013`–`1029`) | Likely |
-| 19 | Stop All shows a kernel's definition name ("ark", "python3") instead of "R 4.3.3 · Ark" | Any kernel in Settings → Resources and Storage (`crates/daemon/src/lifecycle.rs:394`, shown as is in `app/src/welcome/resources.rs:663`) | Likely (against the 2026-11-15 "one name format everywhere") |
+| 19 | Stop All shows a kernel's definition name ("ark", "python3") instead of "R 4.3.3 · Ark" | Any kernel in Settings → Resources and Storage (`crates/daemon/src/lifecycle.rs:394`, shown as is in `app/src/welcome/resources.rs:663`) | Likely (against the kernel names in `docs/decisions/editor-and-kernels.md`) |
 | 20 | A kernel can run that Stop All never lists | The disk fills just after a kernel starts: it is launched before its journal row is written, and nothing stops it (`session.rs:174`–`191`) | Likely; rare |
 | 21 | Output printed after a run finished misses the results folder | A timer that prints `TP53` a second later: journaled, but after the results were saved (`session.rs:1340`–`1357`) | Possible |
 | 22 | After a daemon restart: a stop can interrupt an idle kernel, the Ark flag can be lost, a session from an older build trusts whoever holds its process number now | (`session.rs:271`–`300`; `kernel.rs:45`–`47`; `kernelspecs.rs:167`–`172`) | Reported |
@@ -561,7 +561,7 @@ it; whether it shows in daily use is to confirm.
 | ---: | --- | --- | --- |
 | 23 | A sample's stage in the full pipeline steps back | QualiMap (Measuring quality) finishes while Salmon (Counting) still runs: the row drops back to Counting (`crates/daemon/src/quick/reads/pipeline/state.rs:206`–`216`) | Likely |
 | 24 | A left-out sample is still named as failed | Its row is Failed, its failure is known and it is left out: the footer says it failed (`app/src/quick/guided/reads/failures.rs:587`–`594`); the test for the fix removed the row by hand | Possible |
-| 25 | No Continue after a very early stop | A run with no start time and no job stays at Starting (`state.rs:393`) | Possible |
+| 25 | No Continue after a very early stop | A run with no start time and no job stays at Starting (`crates/daemon/src/quick/reads/pipeline/state.rs:393`) | Possible |
 | 26 | Two different rules choose the step that opens | A vessels-only analysis with Image quality done: Find the cells, a skipped step, opens (`app/src/quick/guided/mod.rs:229`, `:255` against `images/run.rs:982`) | Possible |
 | 27 | Older records: a step added since sits Not run between done steps; a record with a repeated step loads but can't be saved; an edit made during a failed save is dropped | (`crates/proto/src/guided.rs:94`–`104`; `crates/daemon/src/quick/guided.rs:621`–`640`; `app/src/quick/guided/run.rs:236`–`238`) | Reported |
 
@@ -676,7 +676,7 @@ replays it on later runs (section 5).
 | Licence | MIT OR Apache-2.0 |
 | The checker underneath | CBMC, under the 4-clause BSD licence (it has an advertising clause, so it isn't GPL-compatible) |
 | Install | `cargo install --locked kani-verifier`, then `cargo kani setup`, which downloads Kani's compiler and what it needs into `~/.kani` |
-| Its Rust | Its own pinned nightly Rust, not Sandhill's Rust 1.97 |
+| Its Rust | Its own pinned nightly Rust, not Sandhill's Rust 1.97 (its install guide doesn't say; to confirm when building) |
 | Computers | Linux (x86-64), Intel Macs, Apple-silicon Macs |
 | GitHub | An official action, `model-checking/kani-github-action`, on Ubuntu |
 | What it can't check | Threads and async code; inline assembly; panics that unwind. Floating point works but is slow, and functions like `sin` are approximated. Loops need a bound. |
@@ -794,9 +794,15 @@ green after each one. Times are per push, with Q658 A.
 | **All** | | **about 95 property tests, 18 example tests, about 45 runtime checks, 13 proofs** | **3 to 5 minutes at most** |
 
 - **Phase 1's fixes.** A fix that changes something Juanjose decided
-  (how chunk ids are made, what Cancel keeps, whether a two-line `.txt`
-  opens as a table) waits for his answer, as section 5 says. The others
-  are small fixes he asked for by approving this plan.
+  waits for his answer, as section 5 says: how chunk ids are made
+  (`docs/design/quarto-page-plan.md`), what a late Cancel keeps
+  (`docs/decisions/files.md`), whether a two-line `.txt` opens as a
+  table (`files.md`), and whether saving a linked file in `data/` writes
+  to the person's own file or asks first (`docs/decisions/devices.md`,
+  analysis links). The others make the code do what a settled decision
+  already says (a `.tar.gz` entry reaching outside fails the whole
+  extraction; kernels have one name everywhere), or are small fixes he
+  asks for by approving this plan.
 - **Integration tests** use the real kernels the checks already install
   (Python, IRkernel, Ark), a stand-in `ssh` like the link's tests, and
   human gene names in every example.
