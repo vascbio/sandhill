@@ -112,13 +112,8 @@ fn record(store: &BlobStore, document: &Path, run: &CellRun, outputs: Vec<Value>
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
 
-    // An unlabeled chunk is known by its position, so moving it changes its
-    // id. Drop the entry it left behind at its old position.
-    if is_positional(&run.cell_id) {
-        index
-            .cells
-            .retain(|id, cell| id == &run.cell_id || !is_positional(id) || cell.code != run.code);
-    }
+    // A run replaces the result for its own id. Different chunks can run
+    // identical code and produce different results.
     index.cells.insert(
         run.cell_id.clone(),
         SavedCell {
@@ -193,13 +188,6 @@ pub fn read_index(path: &Path) -> Option<Index> {
             None
         }
     }
-}
-
-/// Ids the app gives unlabeled chunks: `chunk-<position>`.
-fn is_positional(cell_id: &str) -> bool {
-    cell_id
-        .strip_prefix("chunk-")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn blob_refs(outputs: &[Value]) -> Vec<String> {
@@ -291,6 +279,14 @@ mod tests {
         read_index(&dir_for(&s.doc).unwrap().join("index.json")).unwrap()
     }
 
+    fn saved_plot(s: &Setup, cell_id: &str) -> PathBuf {
+        let index = index(s);
+        let hash = index.cells[cell_id].outputs[0]["data"]["image/png"][BLOB_KEY]
+            .as_str()
+            .unwrap();
+        blob_path(&s.doc, hash).unwrap()
+    }
+
     #[test]
     fn outputs_and_their_blobs_are_saved_next_to_the_document() {
         let s = setup();
@@ -318,14 +314,18 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_unlabeled_chunk_leaves_no_stale_copy() {
+    fn identical_unlabelled_chunks_keep_both_saved_results() {
         let s = setup();
-        run(&s, "r1", "chunk-2", "plot(1)", "AAAA");
-        run(&s, "r2", "chunk-9", "summary(x)", "CCCC");
-        // A chunk was inserted above, so the same code is now chunk-3.
-        run(&s, "r3", "chunk-3", "plot(1)", "AAAA");
-        let ids: Vec<_> = index(&s).cells.into_keys().collect();
-        assert_eq!(ids, ["chunk-3", "chunk-9"]);
+        let code = "summary(TP53_counts)";
+        run(&s, "r1", "chunk-1", code, "AAAA");
+        let first_plot = saved_plot(&s, "chunk-1");
+        run(&s, "r2", "chunk-2", code, "BBBB");
+        let index = index(&s);
+        assert_eq!(index.cells.len(), 2);
+        assert_eq!(index.cells["chunk-1"].run, "r1");
+        assert_eq!(index.cells["chunk-2"].run, "r2");
+        assert_eq!(std::fs::read(first_plot).unwrap(), b"AAAA");
+        assert_eq!(std::fs::read(saved_plot(&s, "chunk-2")).unwrap(), b"BBBB");
     }
 
     #[test]
