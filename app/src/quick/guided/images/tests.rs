@@ -1539,3 +1539,51 @@ fn a_run_right_after_a_save_waits_for_the_saved_revision() {
     ));
     assert!(!enabled(i, a, step, area_lines_reading, "areas-save"));
 }
+
+mod pixel_sizes {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// A pixel size as a file can give it: none, 0, below 0, not a number,
+    /// or a real size.
+    fn size() -> impl Strategy<Value = Option<f64>> {
+        prop_oneof![
+            Just(None),
+            Just(Some(0.0)),
+            Just(Some(-0.0)),
+            (-5.0..0.0f64).prop_map(Some),
+            Just(Some(f64::NAN)),
+            (0.01..2.0f64).prop_map(Some),
+        ]
+    }
+
+    fn real(size: Option<f64>) -> bool {
+        size.is_some_and(|um| um > 0.0)
+    }
+
+    proptest! {
+        /// A pixel size of 0 or less reads as unknown, never as a size
+        /// (7806fa4e): Your images asks for one, and no field's words give
+        /// it.
+        #[test]
+        fn a_pixel_size_of_zero_or_less_reads_as_unknown(
+            sizes in prop::collection::vec((size(), size(), any::<bool>()), 9),
+        ) {
+            let mut i = imaging();
+            for (field, (x, y, set_aside)) in i.fields.iter_mut().zip(&sizes) {
+                field.pixel_x_um = *x;
+                field.pixel_y_um = *y;
+                field.exclusion = set_aside.then(|| "Out of focus.".into());
+            }
+            let missing = sizes.iter().any(|(x, y, aside)| !aside && !(real(*x) && real(*y)));
+            prop_assert_eq!(words::needs_pixel(&i), missing);
+            for field in &i.fields {
+                let facts = crate::images::words::facts(field, None, true);
+                prop_assert_eq!(facts.contains("µm per pixel"), real(field.pixel_x_um), "{}", facts);
+                let lines = crate::images::words::this_field(field, "data/P01_T.czi", 0, 1);
+                let unknown = lines.iter().any(|l| l.contains("pixel size unknown"));
+                prop_assert_eq!(unknown, !real(field.pixel_x_um), "{:?}", lines);
+            }
+        }
+    }
+}
