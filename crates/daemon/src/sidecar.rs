@@ -13,6 +13,7 @@
 //! so the outputs on disk are current even if no app was connected.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -68,14 +69,17 @@ pub fn dir_for(document: &Path) -> Option<PathBuf> {
 
 /// Where the sidecar of `document` keeps the blob `hash`, if it is a valid hash.
 pub fn blob_path(document: &Path, hash: &str) -> Option<PathBuf> {
-    let valid = hash.len() == 64
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    if !valid {
+    if !is_blob_hash(hash) {
         return None;
     }
     Some(dir_for(document)?.join("blobs").join(hash))
+}
+
+fn is_blob_hash(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// Writes the outputs of a finished run into its document's sidecar.
@@ -105,7 +109,8 @@ pub fn record_run(journal: &Journal, run_id: &str) -> Result<()> {
 fn record(store: &BlobStore, document: &Path, run: &CellRun, outputs: Vec<Value>) -> Result<()> {
     let dir = dir_for(document).context("document has no directory")?;
     let index_path = dir.join("index.json");
-    let mut index = read_index(&index_path).unwrap_or_default();
+    let mut index = load_index(&index_path)?.unwrap_or_default();
+    let previous_blobs = referenced_blobs(&index);
     index.sandhill_outputs = FORMAT_VERSION;
     index.document = document
         .file_name()
@@ -128,7 +133,7 @@ fn record(store: &BlobStore, document: &Path, run: &CellRun, outputs: Vec<Value>
             outputs,
         },
     );
-    write_index(store, &dir, &index)
+    write_index(store, &dir, &index, &previous_blobs)
 }
 
 /// Clears Quarto and R Markdown outputs in both stores. Hold the sidecar
@@ -141,22 +146,24 @@ pub(crate) fn clear_outputs(journal: &Journal, file: &str, cell_ids: &[String]) 
         && let Some(mut index) = read_index(&dir.join("index.json"))
     {
         let before = index.cells.len();
+        let previous_blobs = referenced_blobs(&index);
         for id in cell_ids {
             index.cells.remove(id);
         }
         if index.cells.len() != before {
-            write_index(journal.blobs(), &dir, &index)?;
+            write_index(journal.blobs(), &dir, &index, &previous_blobs)?;
         }
     }
     Ok(journal.clear_cell_outputs(file, cell_ids)?)
 }
 
-fn write_index(store: &BlobStore, dir: &Path, index: &Index) -> Result<()> {
-    let referenced: BTreeSet<String> = index
-        .cells
-        .values()
-        .flat_map(|c| blob_refs(&c.outputs))
-        .collect();
+fn write_index(
+    store: &BlobStore,
+    dir: &Path,
+    index: &Index,
+    previous_blobs: &BTreeSet<String>,
+) -> Result<()> {
+    let referenced = referenced_blobs(index);
     let blobs_dir = dir.join("blobs");
     std::fs::create_dir_all(&blobs_dir)
         .with_context(|| format!("cannot create {}", blobs_dir.display()))?;
@@ -168,34 +175,54 @@ fn write_index(store: &BlobStore, dir: &Path, index: &Index) -> Result<()> {
             crate::files::write_atomic(&target, &bytes)?;
         }
     }
-    for entry in std::fs::read_dir(&blobs_dir)?.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !referenced.contains(&name) {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
     let mut text = serde_json::to_string_pretty(index)?;
     text.push('\n');
-    crate::files::write_atomic(&dir.join("index.json"), text.as_bytes())
+    crate::files::write_atomic(&dir.join("index.json"), text.as_bytes())?;
+
+    // The old index needed these blobs until the new one was installed.
+    // Leave any file the old index could not account for alone.
+    for hash in previous_blobs.difference(&referenced) {
+        let _ = std::fs::remove_file(blobs_dir.join(hash));
+    }
+    Ok(())
 }
 
 pub fn read_index(path: &Path) -> Option<Index> {
-    let text = std::fs::read_to_string(path).ok()?;
-    match serde_json::from_str(&text) {
-        Ok(index) => Some(index),
+    match load_index(path) {
+        Ok(index) => index,
         Err(err) => {
-            tracing::warn!("ignoring unreadable {}: {err}", path.display());
+            tracing::warn!("{err:#}");
             None
         }
     }
 }
 
-fn blob_refs(outputs: &[Value]) -> Vec<String> {
-    outputs
-        .iter()
+fn load_index(path: &Path) -> Result<Option<Index>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let index: Index =
+        serde_json::from_str(&text).with_context(|| format!("cannot parse {}", path.display()))?;
+    anyhow::ensure!(
+        index.sandhill_outputs == FORMAT_VERSION,
+        "unsupported results format {} in {}",
+        index.sandhill_outputs,
+        path.display()
+    );
+    Ok(Some(index))
+}
+
+fn referenced_blobs(index: &Index) -> BTreeSet<String> {
+    index
+        .cells
+        .values()
+        .flat_map(|cell| &cell.outputs)
         .filter_map(|o| o["data"].as_object())
         .flat_map(|data| data.values())
         .filter_map(|v| v[BLOB_KEY].as_str())
+        .filter(|hash| is_blob_hash(hash))
         .map(str::to_string)
         .collect()
 }
@@ -245,7 +272,7 @@ mod tests {
         }
     }
 
-    fn run(s: &Setup, run_id: &str, cell_id: &str, code: &str, png: &str) {
+    fn finish_run(s: &Setup, run_id: &str, cell_id: &str, code: &str, png: &str) {
         let cell = CellRef {
             file: s.doc.to_string_lossy().into_owned(),
             cell_id: cell_id.into(),
@@ -272,6 +299,10 @@ mod tests {
             )
             .unwrap();
         s.journal.finish_run(run_id, "ok", Some(1)).unwrap();
+    }
+
+    fn run(s: &Setup, run_id: &str, cell_id: &str, code: &str, png: &str) {
+        finish_run(s, run_id, cell_id, code, png);
         record_run(&s.journal, run_id).unwrap();
     }
 
@@ -326,6 +357,66 @@ mod tests {
         assert_eq!(index.cells["chunk-2"].run, "r2");
         assert_eq!(std::fs::read(first_plot).unwrap(), b"AAAA");
         assert_eq!(std::fs::read(saved_plot(&s, "chunk-2")).unwrap(), b"BBBB");
+    }
+
+    #[test]
+    fn a_conflicted_index_and_its_pictures_survive_a_new_run() {
+        let s = setup();
+        run(&s, "r1", "TP53", "plot(TP53_counts)", "AAAA");
+        let first_plot = saved_plot(&s, "TP53");
+        let index_path = dir_for(&s.doc).unwrap().join("index.json");
+        let conflict = "<<<<<<< HEAD\n{\n=======\n}\n>>>>>>> other\n";
+        std::fs::write(&index_path, conflict).unwrap();
+
+        finish_run(&s, "r2", "GAPDH", "plot(GAPDH_counts)", "BBBB");
+        let result = record_run(&s.journal, "r2");
+
+        assert_eq!(std::fs::read(first_plot).unwrap(), b"AAAA");
+        assert_eq!(std::fs::read_to_string(index_path).unwrap(), conflict);
+        assert!(result.is_err());
+        let results = crate::outputs::file_outputs(&s.journal, s.doc.to_str().unwrap()).unwrap();
+        assert!(results.cells.iter().any(|cell| cell.run == "r2"));
+    }
+
+    #[test]
+    fn pictures_missing_from_the_index_are_left_alone() {
+        let s = setup();
+        let dir = dir_for(&s.doc).unwrap();
+        let unknown = dir.join("blobs").join("a".repeat(64));
+        std::fs::create_dir_all(unknown.parent().unwrap()).unwrap();
+        std::fs::write(&unknown, b"AAAA").unwrap();
+        run(&s, "r1", "TP53", "plot(TP53_counts)", "BBBB");
+        run(&s, "r2", "TP53", "plot(TP53_counts + 1)", "CCCC");
+
+        assert_eq!(std::fs::read(unknown).unwrap(), b"AAAA");
+        assert_eq!(std::fs::read(saved_plot(&s, "TP53")).unwrap(), b"CCCC");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_index_write_keeps_the_plot_the_index_still_names() {
+        use std::fs::{self, Permissions};
+        use std::os::unix::fs::PermissionsExt;
+
+        let s = setup();
+        run(&s, "r1", "TP53", "plot(TP53_counts)", "AAAA");
+        let first_plot = saved_plot(&s, "TP53");
+        let dir = dir_for(&s.doc).unwrap();
+        finish_run(&s, "r2", "TP53", "plot(TP53_counts + 1)", "BBBB");
+        // The index directory cannot accept a replacement file, but its
+        // blobs subdirectory can still be written to.
+        fs::set_permissions(&dir, Permissions::from_mode(0o555)).unwrap();
+        if fs::File::create(dir.join("write-probe")).is_ok() {
+            fs::set_permissions(&dir, Permissions::from_mode(0o755)).unwrap();
+            eprintln!("skipping: directory permissions do not prevent writes");
+            return;
+        }
+        let result = record_run(&s.journal, "r2");
+        fs::set_permissions(&dir, Permissions::from_mode(0o755)).unwrap();
+
+        assert!(result.is_err());
+        assert_eq!(index(&s).cells["TP53"].run, "r1");
+        assert_eq!(fs::read(first_plot).unwrap(), b"AAAA");
     }
 
     #[test]
