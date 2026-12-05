@@ -374,7 +374,7 @@ fn install_code(
   message("Registered the kernel ", basename(dir), " (", spec$display_name, ") in ", dirname(dir))
 }})"#,
         append = crate::quick::record::r_append(record),
-        append_kernel = crate::quick::record::r_append_kernel(record, "dir"),
+        append_kernel = crate::quick::record::r_append_kernel("dir"),
         library = r_string(&library.to_string_lossy()),
         check_library = check_library_code(),
         repos = sources.r_options(),

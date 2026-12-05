@@ -29,7 +29,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::fileops::written;
-use crate::files::resolve;
+use crate::files::{resolve, temporary_file};
+use crate::paths::rename_exclusive;
 
 /// Big buffers: archives of sequencing data run to gigabytes.
 const BUFFER: usize = 1 << 20;
@@ -172,20 +173,34 @@ pub fn compress(path: &str, format: ArchiveFormat, task: Option<String>) -> Resu
         meta.len()
     };
     task.progress.total.store(total, Ordering::Relaxed);
-    let (target, file) = create_free(dir, |n| format!("{}{ext}", numbered(&name, n, true)))?;
-    let out = BufWriter::with_capacity(BUFFER, file);
     let progress = &task.progress;
-    let packed = match (format, meta.is_dir()) {
+    let packed = pack_into(dir, &name, ext, |out| match (format, meta.is_dir()) {
         (ArchiveFormat::Zip, _) => write_zip(&path, &name, &meta, out, progress),
         (ArchiveFormat::Gzip, false) => write_gzip(&path, &name, &meta, out, progress),
         (ArchiveFormat::Gzip, true) => write_tar_gz(&path, &name, out, progress),
         (ArchiveFormat::Bgzip, _) => write_bgzip(&path, out, progress),
-    };
-    if packed.is_err() {
-        let _ = fs::remove_file(&target);
-    }
-    task.outcome(packed, &format!("cannot compress {}", path.display()))?;
+    });
+    let target = task.outcome(packed, &format!("cannot compress {}", path.display()))?;
     written(&target)
+}
+
+fn pack_into(
+    dir: &Path,
+    name: &str,
+    ext: &str,
+    pack: impl FnOnce(BufWriter<File>) -> Result<()>,
+) -> Result<PathBuf> {
+    let mut temp =
+        temporary_file(dir).with_context(|| format!("cannot write in {}", dir.display()))?;
+    pack(BufWriter::with_capacity(
+        BUFFER,
+        temp.as_file().try_clone()?,
+    ))?;
+    let target = move_free(temp.path(), dir, |n| {
+        format!("{}{ext}", numbered(name, n, true))
+    })?;
+    temp.disable_cleanup(true);
+    Ok(target)
 }
 
 /// Unpacks an archive beside itself. Returns what came out: the one file
@@ -284,7 +299,7 @@ fn unpack(
         if kind == Kind::Zip {
             ZipArchive::new(input)?.extract(&staging)?;
         } else {
-            tar::Archive::new(MultiGzDecoder::new(input)).unpack(&staging)?;
+            unpack_tar(MultiGzDecoder::new(input), &staging)?;
         }
         progress.check()?;
         if fs::symlink_metadata(staging.join(MAC_EXTRAS)).is_ok() {
@@ -293,20 +308,50 @@ fn unpack(
         let items: Vec<_> = fs::read_dir(&staging)?.collect::<io::Result<_>>()?;
         if let [item] = &items[..] {
             let is_dir = item.file_type()?.is_dir();
-            let to = free_path(dir, &item.file_name().to_string_lossy(), is_dir)?;
-            fs::rename(item.path(), &to)?;
+            let name = item.file_name();
+            let to = move_free(&item.path(), dir, |n| {
+                numbered(&name.to_string_lossy(), n, is_dir)
+            })?;
             fs::remove_dir(&staging)?;
             Ok(to)
         } else {
-            let to = free_path(dir, stem, true)?;
-            fs::rename(&staging, &to)?;
-            Ok(to)
+            move_free(&staging, dir, |n| numbered(stem, n, true))
         }
     })();
     if unpacked.is_err() {
         let _ = fs::remove_dir_all(&staging);
     }
     unpacked
+}
+
+fn unpack_tar(input: impl Read, staging: &Path) -> Result<()> {
+    let staging = staging.canonicalize()?;
+    let mut archive = tar::Archive::new(input);
+    let mut directories = Vec::new();
+    let unpack_entry = |mut entry: tar::Entry<'_, _>| -> Result<()> {
+        // tar's unpack_in strips absolute roots and returns false for '..'.
+        if entry.path()?.is_absolute() || !entry.unpack_in(&staging)? {
+            bail!(
+                "archive entry {} reaches outside the folder",
+                entry.path()?.display()
+            );
+        }
+        Ok(())
+    };
+    for entry in archive.entries()? {
+        let entry = entry?;
+        if entry.header().entry_type().is_dir() {
+            directories.push(entry);
+        } else {
+            unpack_entry(entry)?;
+        }
+    }
+    // Apply directory permissions after their contents, deepest paths first.
+    directories.sort_by(|a, b| b.path_bytes().cmp(&a.path_bytes()));
+    for entry in directories {
+        unpack_entry(entry)?;
+    }
+    Ok(())
 }
 
 /// ".name.extracting", made new so two extractions never share one.
@@ -322,11 +367,6 @@ fn make_staging(dir: &Path, name: &str) -> Result<PathBuf> {
         }
     }
     bail!("no free folder to extract {name} into")
-}
-
-/// The first of `name`, "name 2" and so on that nothing is at.
-pub(crate) fn free_path(dir: &Path, name: &str, is_dir: bool) -> Result<PathBuf> {
-    free_path_in(dir, None, name, is_dir)
 }
 
 /// The first name free in both a scratch session and its kept copy.
@@ -356,10 +396,23 @@ pub(crate) fn create_new(path: &Path) -> io::Result<File> {
 /// A new file at the first free name `name_for(1)`, `name_for(2)`…, made
 /// only if nothing is there, so two at once never write into one file.
 fn create_free(dir: &Path, name_for: impl Fn(u32) -> String) -> Result<(PathBuf, File)> {
+    claim_free(dir, name_for, create_new)
+}
+
+/// Move a finished item to the first name still free at the moment of the move.
+fn move_free(from: &Path, dir: &Path, name_for: impl Fn(u32) -> String) -> Result<PathBuf> {
+    claim_free(dir, name_for, |to| rename_exclusive(from, to)).map(|(path, ())| path)
+}
+
+fn claim_free<T>(
+    dir: &Path,
+    name_for: impl Fn(u32) -> String,
+    claim: impl Fn(&Path) -> io::Result<T>,
+) -> Result<(PathBuf, T)> {
     for n in 1..NAMES {
         let candidate = dir.join(name_for(n));
-        match create_new(&candidate) {
-            Ok(file) => return Ok((candidate, file)),
+        match claim(&candidate) {
+            Ok(item) => return Ok((candidate, item)),
             Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
             Err(err) => {
                 return Err(err).with_context(|| format!("cannot write {}", candidate.display()));
@@ -533,7 +586,8 @@ fn finish(mut out: BufWriter<File>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kind, archive_kind};
+    use super::*;
+    use crate::quick::test_common as common;
 
     #[test]
     fn archives_are_known_by_their_whole_extension() {
@@ -553,5 +607,82 @@ mod tests {
         assert_eq!(archive_kind("data.csv.zip"), Some((Kind::Zip, "data.csv")));
         assert_eq!(archive_kind(".gz"), None);
         assert_eq!(archive_kind("notes.txt"), None);
+    }
+
+    #[test]
+    fn a_tar_entry_outside_refuses_the_whole_extraction() {
+        let dir = common::tempdir().unwrap();
+        let archive = dir.path().join("results.tar.gz");
+        let mut tar = tar::Builder::new(
+            GzBuilder::new().write(File::create(&archive).unwrap(), Compression::fast()),
+        );
+        for (name, data) in [
+            ("TP53.tsv", &b"TP53\t1\n"[..]),
+            ("../GAPDH.tsv", &b"GAPDH\t2\n"[..]),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            // Set the raw name as supplied by the archive. The usual
+            // builder rejects a parent-directory component.
+            header.as_mut_bytes()[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_cksum();
+            tar.append(&header, data).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+
+        let err = extract(archive.to_str().unwrap(), None).unwrap_err();
+        assert!(format!("{err:#}").contains("../GAPDH.tsv"), "{err:#}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn another_extraction_can_claim_the_name_before_the_move() {
+        let dir = common::tempdir().unwrap();
+        let staged = dir.path().join("staged-GAPDH.tsv");
+        fs::write(&staged, b"GAPDH\t2\n").unwrap();
+        let picked = free_path_in(dir.path(), None, "GAPDH.tsv", false).unwrap();
+        // The other extraction finishes between picking the name and moving.
+        fs::write(&picked, b"GAPDH\t1\n").unwrap();
+
+        let moved = rename_exclusive(&staged, &picked);
+        assert_eq!(fs::read(&picked).unwrap(), b"GAPDH\t1\n");
+        assert_eq!(moved.unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&staged).unwrap(), b"GAPDH\t2\n");
+        let moved = move_free(&staged, dir.path(), |n| numbered("GAPDH.tsv", n, false)).unwrap();
+        assert_eq!(moved, dir.path().join("GAPDH 2.tsv"));
+        assert_eq!(fs::read(&moved).unwrap(), b"GAPDH\t2\n");
+    }
+
+    #[test]
+    fn only_a_finished_archive_gets_the_final_name() {
+        let dir = common::tempdir().unwrap();
+        let target = dir.path().join("results.zip");
+        let stopped = pack_into(dir.path(), "results", ".zip", |mut out| {
+            out.write_all(b"PK\x03\x04")?;
+            out.flush()?;
+            assert!(!target.exists());
+            bail!("stopped with only part of the ZIP written");
+        });
+        assert!(stopped.is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    #[ignore = "A late Cancel reports stopped but keeps the ZIP. Whether to keep it waits for Juanjose."]
+    fn late_archive_cancel_agrees_with_whether_the_completed_zip_is_kept() {
+        let dir = common::tempdir().unwrap();
+        let id = "late-TP53-archive-cancel";
+        let task = Task::start(Some(id.to_string()));
+        let packed = pack_into(dir.path(), "results", ".zip", |out| {
+            let mut zip = ZipWriter::new(out);
+            zip.start_file("TP53.tsv", SimpleFileOptions::default())?;
+            zip.write_all(b"TP53\t1\n")?;
+            finish(zip.finish()?)?;
+            assert!(cancel(id));
+            Ok(())
+        });
+        let reported = task.outcome(packed, "cannot compress results");
+        assert_eq!(reported.is_ok(), dir.path().join("results.zip").exists());
     }
 }

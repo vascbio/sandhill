@@ -7,9 +7,9 @@
 //! file is kept only when its checksum matches the list, which is inside
 //! the signed app (Juanjose, 2026-11-21; `docs/design/server-files-plan.md`).
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Read, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -226,25 +226,20 @@ fn fetch_one(
         .mode(0o700)
         .create(dir)
         .map_err(|err| format!("cannot make {}: {err}", dir.display()))?;
-    let name = path.file_name().expect("a download has a name");
-    let temp = dir.join(format!(
-        ".{}.part-{}",
-        name.to_string_lossy(),
-        std::process::id()
-    ));
-    let result = write_checked(agent, download, &temp, sha256, seen).and_then(|()| {
-        fs::rename(&temp, path).map_err(|err| format!("cannot keep {}: {err}", path.display()))
-    });
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
+    let mut temp = tempfile::Builder::new()
+        .prefix(".sandhill.part-")
+        .tempfile_in(dir)
+        .map_err(|err| format!("cannot write in {}: {err}", dir.display()))?;
+    write_checked(agent, download, temp.as_file_mut(), sha256, seen)?;
+    temp.persist(path)
+        .map_err(|err| format!("cannot keep {}: {err}", path.display()))?;
+    Ok(())
 }
 
 fn write_checked(
     agent: &ureq::Agent,
     download: &Download,
-    temp: &Path,
+    file: &mut File,
     sha256: &str,
     seen: impl FnMut(u64),
 ) -> Result<(), String> {
@@ -262,12 +257,6 @@ fn write_checked(
         bytes: 0,
         seen,
     });
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(temp)
-        .map_err(|err| format!("cannot write {}: {err}", temp.display()))?;
     let mut hasher = Sha256::new();
     let mut bytes = 0u64;
     let mut buffer = vec![0u8; 64 * 1024];
@@ -282,13 +271,13 @@ fn write_checked(
         }
         hasher.update(&buffer[..count]);
         file.write_all(&buffer[..count])
-            .map_err(|err| format!("cannot write {}: {err}", temp.display()))?;
+            .map_err(|err| format!("cannot write the download: {err}"))?;
     }
-    file.sync_all()
-        .map_err(|err| format!("cannot write {}: {err}", temp.display()))?;
     if bytes != download.bytes || sandhill_proto::hex(&hasher.finalize()) != sha256 {
         return Err(DAMAGED.into());
     }
+    file.sync_all()
+        .map_err(|err| format!("cannot write the download: {err}"))?;
     Ok(())
 }
 
@@ -402,12 +391,73 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_downloads_keep_a_checked_file() {
+        use std::io::{BufRead as _, BufReader};
+        use std::net::TcpListener;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sandhilld");
+        let occupied = dir
+            .path()
+            .join(format!(".sandhilld.part-{}", std::process::id()));
+        fs::write(&occupied, b"other download").unwrap();
+
+        let bytes = b"TP53\t1\n";
+        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        gzip.write_all(bytes).unwrap();
+        let packed = gzip.finish().unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let download = Download {
+            url: format!("http://{}/sandhilld.gz", listener.local_addr().unwrap()),
+            bytes: bytes.len() as u64,
+            packed_bytes: packed.len() as u64,
+        };
+        let sha256 = sandhill_proto::hex(&Sha256::digest(bytes));
+        let run = || fetch_one(&agent(None), &download, &path, &sha256, |_| {});
+        std::thread::scope(|threads| {
+            let server = threads.spawn(|| {
+                // Reply once both downloads are in flight.
+                let clients = [listener.accept().unwrap().0, listener.accept().unwrap().0];
+                for mut client in clients {
+                    client
+                        .set_read_timeout(Some(Duration::from_secs(5)))
+                        .unwrap();
+                    let mut request = BufReader::new(&mut client);
+                    loop {
+                        let mut line = String::new();
+                        assert_ne!(request.read_line(&mut line).unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                    }
+                    write!(
+                        client,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        packed.len()
+                    )
+                    .unwrap();
+                    client.write_all(&packed).unwrap();
+                }
+            });
+            let first = threads.spawn(run);
+            let second = threads.spawn(run);
+            server.join().unwrap();
+            assert!(first.join().unwrap().is_ok());
+            assert!(second.join().unwrap().is_ok());
+        });
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(fs::read(&occupied).unwrap(), b"other download");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
     fn tidying_keeps_only_this_release_and_finished_files() {
         let downloads = tempfile::tempdir().unwrap();
         let at = |path: &str| downloads.path().join(path);
         for path in [
             "v1/sandhilld-x",
             "v1/.sandhilld-x.part-12",
+            "v1/.sandhill.part-abcdef",
             "v0/sandhilld-x",
             "stray",
         ] {
@@ -417,6 +467,7 @@ mod tests {
         tidy(downloads.path(), Some("v1"));
         assert!(at("v1/sandhilld-x").is_file());
         assert!(!at("v1/.sandhilld-x.part-12").exists());
+        assert!(!at("v1/.sandhill.part-abcdef").exists());
         assert!(!at("v0").exists());
         assert!(!at("stray").exists());
 
