@@ -24,7 +24,9 @@ use nsh_core::geometry::{px, size};
 use nsh_core::platform::Os;
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
-use sandhill_proto::{Call, GuidedKind, GuidedLanguage, client};
+use sandhill_proto::{
+    Call, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, GuidedStepId, client,
+};
 use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -628,6 +630,20 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
     guide(&mut app, "run");
     app.wait_for_within("text:Wrote report-2.qmd.", wait)
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    let saved: GuidedAnalysis = call(
+        &socket,
+        Call::GuidedRead {
+            project: project.clone(),
+        },
+    );
+    assert_eq!(saved.report_file.as_deref(), Some("report-2.qmd"));
+    let report_step = saved
+        .steps
+        .iter()
+        .find(|s| s.id == GuidedStepId::Report)
+        .unwrap();
+    assert_eq!(report_step.status, GuidedStatus::Done);
+    assert_eq!(report_step.outputs, ["report-2.qmd"]);
     assert_eq!(std::fs::read_to_string(&report).unwrap(), changed);
     assert!(Path::new(&project).join("report-2.qmd").is_file());
 

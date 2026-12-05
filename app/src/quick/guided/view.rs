@@ -62,6 +62,7 @@ impl Shown {
     /// isn't busy: Run starts it again (`guided::stopped`).
     pub fn busy(&self) -> bool {
         self.q.busy.is_some()
+            || self.q.guide_draft.is_some()
             || self.q.loaded_in.is_none() && self.q.stopped.is_none()
             || self.links.locating.is_some()
     }

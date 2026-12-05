@@ -122,7 +122,9 @@ impl Workbench {
         self.update_quick(|q| {
             q.loaded_in = None;
             q.running = None;
-            q.busy = None;
+            if q.guide_draft.is_none() {
+                q.busy = None;
+            }
             q.progress = None;
             q.rerun = None;
             if step.is_some() {

@@ -200,7 +200,7 @@ impl Workbench {
                 input: SC_PYTHON_CLUSTERED.into(),
                 species: None,
             }],
-            |wb, _, mut results| {
+            async |wb, _, mut results| {
                 let Some(result) = results.pop() else {
                     return;
                 };

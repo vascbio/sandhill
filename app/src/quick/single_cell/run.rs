@@ -123,23 +123,27 @@ impl Workbench {
             python.then_some(GuidedStepId::Samples),
             "Reading the Cell Ranger matrices…",
             vec![QuickRequest::ScRead { samples }],
-            move |wb, requests, mut results| {
+            async move |wb, requests, mut results| {
                 let result = results.remove(0);
                 let [QuickRequest::ScRead { samples }] = requests.as_slice() else {
                     return;
                 };
                 let checks = read_checks(&result.facts, samples, python);
-                wb.guide.links.update(|l| l.reread_matrices = false);
-                wb.guided_update(|a| {
-                    if let Some(s) = step_mut(a, GuidedStepId::Samples) {
-                        s.requests = requests;
-                        s.facts = result.facts;
-                        s.checks = checks;
-                        s.sentence = result.sentence;
-                    }
-                });
-                // The samples just read, with their cells and genes, in R.
-                wb.guided_sync_samples(false);
+                if wb
+                    .guided_commit(|a| {
+                        if let Some(s) = step_mut(a, GuidedStepId::Samples) {
+                            s.requests = requests;
+                            s.facts = result.facts;
+                            s.checks = checks;
+                            s.sentence = result.sentence;
+                        }
+                    })
+                    .await
+                {
+                    wb.guide.links.update(|l| l.reread_matrices = false);
+                    // The samples just read, with their cells and genes, in R.
+                    wb.guided_sync_samples(false);
+                }
             },
         );
     }
@@ -194,7 +198,7 @@ impl Workbench {
             return;
         };
         let request = QuickRequest::ScRead { samples };
-        self.guided_update(|a| {
+        self.guided_accept_samples(move |a| {
             if let Some(s) = step_mut(a, GuidedStepId::Samples) {
                 let changed = s.requests.last() != Some(&request)
                     || s.methods != methods
@@ -209,7 +213,6 @@ impl Workbench {
                 }
             }
         });
-        self.guided_open_next(GuidedStepId::Samples);
     }
 
     /// Change… on the quality check: its cutoffs as fields.
@@ -479,7 +482,7 @@ impl Workbench {
             Some(id),
             busy,
             vec![request],
-            move |wb, requests, mut results| {
+            async move |wb, requests, mut results| {
                 let QuickResult {
                     sentence,
                     facts,
@@ -524,19 +527,24 @@ impl Workbench {
                 } else {
                     Vec::new()
                 };
-                wb.guided_update(|a| {
-                    if let Some(s) = step_mut(a, id) {
-                        s.status = status;
-                        s.requests = requests;
-                        s.outputs = outputs;
-                        s.set_figures(figures);
-                        s.checks = checks;
-                        s.sentence = sentence;
-                        s.methods = facts["methods"].as_str().map(str::to_owned);
-                        s.facts = facts;
-                    }
-                    outdate_after(a, id);
-                });
+                if !wb
+                    .guided_commit(|a| {
+                        if let Some(s) = step_mut(a, id) {
+                            s.status = status;
+                            s.requests = requests;
+                            s.outputs = outputs;
+                            s.set_figures(figures);
+                            s.checks = checks;
+                            s.sentence = sentence;
+                            s.methods = facts["methods"].as_str().map(str::to_owned);
+                            s.facts = facts;
+                        }
+                        outdate_after(a, id);
+                    })
+                    .await
+                {
+                    return;
+                }
                 if id == GuidedStepId::Markers {
                     wb.sc_fill_names();
                 }
@@ -643,7 +651,7 @@ impl Workbench {
             None,
             "Opening the table…",
             vec![request],
-            |wb, _, mut results| {
+            async |wb, _, mut results| {
                 let Some(table) = results.pop().and_then(|result| result.table) else {
                     return wb.quick_fail("The table couldn't be read.");
                 };

@@ -263,6 +263,8 @@ pub struct Quick {
     pub pending_counts: Option<QuickArchiveCounts>,
     /// The project's guided analysis (`quick::guided`), when it has one.
     pub analysis: Option<sandhill_proto::GuidedAnalysis>,
+    /// A completed step and any edits waiting for the daemon to save them.
+    pub(super) guide_draft: Option<std::rc::Rc<std::cell::RefCell<sandhill_proto::GuidedAnalysis>>>,
     /// The step open in the Guide; else the first not done.
     pub step_open: Option<sandhill_proto::GuidedStepId>,
     /// The step whose additional choices are expanded in the Guide.

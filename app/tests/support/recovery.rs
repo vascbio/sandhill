@@ -233,28 +233,17 @@ pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, lang
     app.press("id:guided-run").unwrap();
     app.wait_for_within("text:Ready to continue", Duration::from_secs(300))
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
+    // Read through a separate connection as soon as the Guide says it is ready.
+    let analysis: GuidedAnalysis = call(
+        socket,
+        Call::GuidedRead {
+            project: project.into(),
+        },
+    );
+    for id in [GuidedStepId::Samples, GuidedStepId::Quality] {
+        let step = analysis.steps.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(step.status, GuidedStatus::Done, "{id:?}");
+    }
     let again = wait_session(app, socket, project, "after Run", |_| true);
     assert_ne!(again.id, running.id);
-    // The screen updates before the queued save finishes. Wait for that save
-    // to be visible on this separate connection before checking the record.
-    let started = Instant::now();
-    loop {
-        let analysis: GuidedAnalysis = call(
-            socket,
-            Call::GuidedRead {
-                project: project.into(),
-            },
-        );
-        let [samples, quality] = [GuidedStepId::Samples, GuidedStepId::Quality]
-            .map(|id| analysis.steps.iter().find(|s| s.id == id).unwrap().status);
-        if [samples, quality] == [GuidedStatus::Done; 2] {
-            break;
-        }
-        assert!(
-            started.elapsed() < Duration::from_secs(30),
-            "The record did not save both completed steps: Samples {samples:?}, Quality {quality:?}\n{}",
-            texts(app)
-        );
-        app.next_change(Duration::from_millis(50)).unwrap();
-    }
 }
