@@ -1,7 +1,12 @@
 # Property tests and invariants: what can be checked, and how
 
-Juanjose, 2026-12-05. Status: **plan, waiting for Juanjose's approval
-(Q656, with Q657 and Q658)**.
+Juanjose, 2026-12-05. Status: **approved on 2026-12-05**.
+
+- **Q656:** Approve the plan.
+- **Q657 B:** Run Kani as a weekly trial, with a manual run available.
+  Never run it on pushes.
+- **Q658 A:** Run 256 property test cases on pushes and 10,000 in the
+  weekly run.
 
 On 2026-12-04 Juanjose asked for two things. On 2026-12-05 he chose to
 start both as one plan:

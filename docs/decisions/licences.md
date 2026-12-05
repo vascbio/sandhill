@@ -30,6 +30,14 @@ are in `look.md`.
   2026-12-04, Q637: not now). The existing
   [nsh issue #4415](https://github.com/longbridge/nsh/issues/4415) stays as
   filed. A copy is dropped once nsh's release offers the same behaviour.
+- Tools used only in checks (Juanjose, 2026-12-05,
+  `docs/design/property-tests-plan.md`): proptest (MIT OR Apache-2.0)
+  is a test-only dependency; `notices/about.toml` leaves test-only
+  dependencies out, since none ships. Kani (MIT OR Apache-2.0) runs
+  only in GitHub's weekly checks, with CBMC, whose 4-clause BSD
+  licence (it has an advertising clause) isn't GPL-compatible. Neither
+  ships, links into Sandhill or leaves code in it, so the rule for code
+  taken from elsewhere doesn't reach them.
 - File and language logos (Juanjose, 2026-11-26, after reading each owner's
   published rules): Sandhill draws its own icons for Jupyter notebooks,
   Word, PowerPoint, Quarto and Snakemake files, using no part of their

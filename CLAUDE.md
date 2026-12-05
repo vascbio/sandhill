@@ -47,6 +47,9 @@ like PR and CI.
   trial. Drawings in `docs/design/ui/cell-map/`.
 - `docs/design/less-code-plan.md`: the plan to remove code and files that
   Sandhill does not use, approved by Juanjose on 2026-12-04.
+- `docs/design/property-tests-plan.md`: property tests for past bugs
+  and the rules the code relies on, approved by Juanjose on
+  2026-12-05; built in phases.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
@@ -134,6 +137,17 @@ its date.
   which kills the kernels and test daemons started from a folder before
   deleting it: kernels outlive their daemon by design, and plain
   `tempfile` folders left 183 of them running (Juanjose, 2026-11-14).
+- Property tests (Juanjose, 2026-12-05,
+  `docs/design/property-tests-plan.md`): a fix to a function with a
+  wide range of inputs (a parser, a format, a list of states) gets a
+  property test of the rule it broke, written with proptest, a
+  test-only dependency that never ships. Each passes on the code it is
+  committed with, or comes with a fix. A counterexample is told to
+  Juanjose, fixed with its own example test holding the shrunk input,
+  and proptest's `proptest-regressions/` files are committed. Pushes
+  run 256 cases; the weekly Deep checks workflow runs 10,000 and
+  Kani's proofs. Fixes on screen, with a real kernel or about timing
+  keep their screen and real-kernel tests instead.
 - Output building (`crates/daemon/src/outputs.rs`) and finding Quarto chunks
   and their ids (`crates/daemon/src/qmd.rs`) live in the daemon crate, and
   the app uses them from there. A change gets a case in
