@@ -2127,7 +2127,9 @@ fn discard(project: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-fn duration(seconds: u64) -> String {
+/// How long counting took: "41s", "1m 56s", "2h 03m" (also the full
+/// pipeline's notice).
+pub(super) fn duration(seconds: u64) -> String {
     match (seconds / 3600, seconds % 3600 / 60, seconds % 60) {
         (0, 0, s) => format!("{s}s"),
         (0, m, s) => format!("{m}m {s:02}s"),

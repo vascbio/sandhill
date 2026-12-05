@@ -16,6 +16,7 @@ use super::{
     Assay, PIN, StarUse, Work, atac, atac_quality, failure, has_work, names, outputs, quality, work,
 };
 use crate::quick::guided;
+use crate::quick::reads::run::duration;
 
 /// What a step of nf-core's default route does, for the rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -798,12 +799,4 @@ pub(crate) fn notice(
         total_samples: total,
         elapsed_seconds: state.elapsed_seconds,
     })
-}
-
-fn duration(seconds: u64) -> String {
-    match (seconds / 3600, seconds % 3600 / 60, seconds % 60) {
-        (0, 0, s) => format!("{s}s"),
-        (0, m, s) => format!("{m}m {s:02}s"),
-        (h, m, _) => format!("{h}h {m:02}m"),
-    }
 }
