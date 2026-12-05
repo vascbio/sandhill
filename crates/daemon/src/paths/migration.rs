@@ -17,7 +17,7 @@ use serde_json::Value;
 use super::{StateDir, legacy_path};
 use crate::journal::Journal;
 
-pub(super) fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
     let from = CString::new(from.as_os_str().as_bytes())?;
     let to = CString::new(to.as_os_str().as_bytes())?;
     #[cfg(target_os = "macos")]

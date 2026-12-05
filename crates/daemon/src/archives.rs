@@ -30,6 +30,7 @@ use zip::{CompressionMethod, DateTime, ZipArchive, ZipWriter};
 
 use crate::fileops::written;
 use crate::files::resolve;
+use crate::paths::rename_exclusive;
 
 /// Big buffers: archives of sequencing data run to gigabytes.
 const BUFFER: usize = 1 << 20;
@@ -293,14 +294,14 @@ fn unpack(
         let items: Vec<_> = fs::read_dir(&staging)?.collect::<io::Result<_>>()?;
         if let [item] = &items[..] {
             let is_dir = item.file_type()?.is_dir();
-            let to = free_path(dir, &item.file_name().to_string_lossy(), is_dir)?;
-            fs::rename(item.path(), &to)?;
+            let name = item.file_name();
+            let to = move_free(&item.path(), dir, |n| {
+                numbered(&name.to_string_lossy(), n, is_dir)
+            })?;
             fs::remove_dir(&staging)?;
             Ok(to)
         } else {
-            let to = free_path(dir, stem, true)?;
-            fs::rename(&staging, &to)?;
-            Ok(to)
+            move_free(&staging, dir, |n| numbered(stem, n, true))
         }
     })();
     if unpacked.is_err() {
@@ -354,11 +355,6 @@ fn make_staging(dir: &Path, name: &str) -> Result<PathBuf> {
     bail!("no free folder to extract {name} into")
 }
 
-/// The first of `name`, "name 2" and so on that nothing is at.
-pub(crate) fn free_path(dir: &Path, name: &str, is_dir: bool) -> Result<PathBuf> {
-    free_path_in(dir, None, name, is_dir)
-}
-
 /// The first name free in both a scratch session and its kept copy.
 pub(crate) fn free_path_in(
     dir: &Path,
@@ -386,10 +382,23 @@ pub(crate) fn create_new(path: &Path) -> io::Result<File> {
 /// A new file at the first free name `name_for(1)`, `name_for(2)`…, made
 /// only if nothing is there, so two at once never write into one file.
 fn create_free(dir: &Path, name_for: impl Fn(u32) -> String) -> Result<(PathBuf, File)> {
+    claim_free(dir, name_for, create_new)
+}
+
+/// Move a finished item to the first name still free at the moment of the move.
+fn move_free(from: &Path, dir: &Path, name_for: impl Fn(u32) -> String) -> Result<PathBuf> {
+    claim_free(dir, name_for, |to| rename_exclusive(from, to)).map(|(path, ())| path)
+}
+
+fn claim_free<T>(
+    dir: &Path,
+    name_for: impl Fn(u32) -> String,
+    claim: impl Fn(&Path) -> io::Result<T>,
+) -> Result<(PathBuf, T)> {
     for n in 1..NAMES {
         let candidate = dir.join(name_for(n));
-        match create_new(&candidate) {
-            Ok(file) => return Ok((candidate, file)),
+        match claim(&candidate) {
+            Ok(item) => return Ok((candidate, item)),
             Err(err) if err.kind() == ErrorKind::AlreadyExists => continue,
             Err(err) => {
                 return Err(err).with_context(|| format!("cannot write {}", candidate.display()));
@@ -611,5 +620,23 @@ mod tests {
         let err = extract(archive.to_str().unwrap(), None).unwrap_err();
         assert!(format!("{err:#}").contains("../GAPDH.tsv"), "{err:#}");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn another_extraction_can_claim_the_name_before_the_move() {
+        let dir = common::tempdir().unwrap();
+        let staged = dir.path().join("staged-GAPDH.tsv");
+        fs::write(&staged, b"GAPDH\t2\n").unwrap();
+        let picked = free_path_in(dir.path(), None, "GAPDH.tsv", false).unwrap();
+        // The other extraction finishes between picking the name and moving.
+        fs::write(&picked, b"GAPDH\t1\n").unwrap();
+
+        let moved = rename_exclusive(&staged, &picked);
+        assert_eq!(fs::read(&picked).unwrap(), b"GAPDH\t1\n");
+        assert_eq!(moved.unwrap_err().kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&staged).unwrap(), b"GAPDH\t2\n");
+        let moved = move_free(&staged, dir.path(), |n| numbered("GAPDH.tsv", n, false)).unwrap();
+        assert_eq!(moved, dir.path().join("GAPDH 2.tsv"));
+        assert_eq!(fs::read(&moved).unwrap(), b"GAPDH\t2\n");
     }
 }
