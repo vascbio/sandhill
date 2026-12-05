@@ -108,6 +108,7 @@ impl Saved {
                 .map(|i| i as u32)
         };
         let column = |n: &Named<Column>| at(&n.name, n.key.column);
+        let mut pinned = BTreeSet::new();
         ViewState {
             sort: self
                 .sort
@@ -130,7 +131,12 @@ impl Saved {
                 })
                 .collect(),
             hidden: self.hidden.iter().filter_map(column).collect(),
-            pinned: self.pinned.iter().filter_map(column).collect(),
+            pinned: self
+                .pinned
+                .iter()
+                .filter_map(column)
+                .filter(|index| pinned.insert(*index))
+                .collect(),
             widths: self
                 .widths
                 .iter()
@@ -165,4 +171,49 @@ pub(super) fn write(project: &str, key: &str, view: Saved) {
         }
     }
     crate::settings::save_side_preference("tableViews", all);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn column(name: &str) -> TableColumn {
+        TableColumn {
+            name: name.into(),
+            kind: "number".into(),
+            kind_detail: "int".into(),
+        }
+    }
+
+    #[test]
+    fn removing_one_of_two_pinned_columns_with_the_same_name_keeps_one_pin() {
+        let original = [column("GAPDH"), column("GAPDH")];
+        let view = ViewState {
+            pinned: vec![0, 1],
+            ..ViewState::default()
+        };
+        let restored = Saved::from_live(&view, &original).to_live(&original[..1]);
+        assert_eq!(restored.pinned, vec![0]);
+        assert_eq!(restored.order(1), vec![0]);
+    }
+
+    proptest! {
+        #[test]
+        fn restoring_pins_keeps_each_column_at_most_once(
+            headings in proptest::collection::vec(prop::sample::select(vec!["TP53", "GAPDH", "ACTB"]), 1..20),
+            retained in proptest::collection::vec(any::<bool>(), 1..20),
+        ) {
+            let original: Vec<_> = headings.iter().map(|name| column(name)).collect();
+            let view = ViewState { pinned: (0..original.len() as u32).collect(), ..ViewState::default() };
+            let remaining: Vec<_> = original.iter().zip(retained.iter().cycle())
+                .filter(|&(_, keep)| *keep)
+                .map(|(col, _)| col.clone())
+                .collect();
+            let restored = Saved::from_live(&view, &original).to_live(&remaining);
+            let order = restored.order(remaining.len());
+            let unique: BTreeSet<_> = order.iter().collect();
+            prop_assert_eq!(order.len(), unique.len(), "original {:?}, keep {:?}", headings, retained);
+        }
+    }
 }
