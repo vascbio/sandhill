@@ -26,7 +26,7 @@ use sandhill_proto::{Call, GitAction, GitCommitInfo, GitDone, GitFile, GitMessag
 
 use crate::icons::icon;
 use crate::layout::{LeftTab, Panel};
-use crate::look::{self, palette};
+use crate::look::{self, hex, palette};
 use crate::welcome::widgets::{Kind, Size, button, enabled};
 use crate::workbench::Workbench;
 use logic::{BIG_FILE, commit_message, split_message, staged_files, unstaged_files};
@@ -624,10 +624,6 @@ pub fn credential(wb: &Workbench, id: u64, params: &serde_json::Value) {
 }
 
 // ---- Drawing helpers ---------------------------------------------------
-
-fn hex(c: u32) -> Hsla {
-    rgb(c).to_hsla()
-}
 
 /// Kit's chart colours (the same in light and dark).
 pub(crate) fn chart(i: usize) -> AdaptiveColor {

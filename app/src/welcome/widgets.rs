@@ -6,7 +6,7 @@ use nsh_core::prelude::*;
 
 use crate::icons::icon;
 use crate::look::motion::Moves as _;
-use crate::look::{self, Floats as _, Palette, palette};
+use crate::look::{self, Floats as _, Palette, hex, palette};
 
 /// Welcome's palette: secondary text sits on translucent panes and the
 /// glass wall, so `faint` is `muted`, and in the dark both are the text
@@ -21,10 +21,6 @@ pub fn wp() -> Palette {
 
 fn clear() -> AdaptiveColor {
     AdaptiveColor::new(transparent_black(), transparent_black())
-}
-
-fn hex(c: u32) -> Hsla {
-    rgb(c).to_hsla()
 }
 
 /// Buttons on Welcome.

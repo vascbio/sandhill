@@ -682,7 +682,8 @@ mod text_role_tests {
 /// selection and focus only (`docs/decisions/look.md`).
 pub const ACCENT: (u32, u32) = (0x142844, 0x8DACD5);
 
-fn hex(c: u32) -> Hsla {
+/// `0xRRGGBB`, opaque.
+pub(crate) fn hex(c: u32) -> Hsla {
     rgb(c).to_hsla()
 }
 
