@@ -496,13 +496,6 @@ impl Spec {
         })
     }
 
-    pub(in crate::quick) fn _installed(&self, environment: &Path) -> bool {
-        self.pins().is_some_and(|pins| {
-            let prefix = self.prefix(environment);
-            self.owned_directory(environment) && self.check(&prefix, pins)
-        })
-    }
-
     fn pins(&self) -> Option<&'static Pins> {
         let manifest: &'static Manifest = self.manifest;
         manifest.platforms.get(platform())

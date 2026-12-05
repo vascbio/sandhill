@@ -82,14 +82,6 @@ impl List {
         &self.release
     }
 
-    /// The SHA-256 of each listed sandhilld.
-    pub(crate) fn daemons(&self) -> impl Iterator<Item = &str> {
-        self.files
-            .iter()
-            .filter(|file| file.name.starts_with("sandhilld-"))
-            .map(|file| file.sha256.as_str())
-    }
-
     /// `program`'s listed build for `os` and `arch`: ready when it is in
     /// `downloads` already, else still to download.
     pub(crate) fn find(
