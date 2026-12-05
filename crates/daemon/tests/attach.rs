@@ -610,7 +610,13 @@ fn lifecycle_wire_fixture() {
                         });
                         if mode == "unconfirmed" { ping["lifecycle"] = "ready".into(); }
                         if mode == "refusing" { ping["lifecycle"] = "stopped".into(); }
+                        if mode == "legacy-ready" {
+                            ping["protocol_version"] = sandhill_proto::PROTOCOL_VERSION.into();
+                        }
                         sandhill_proto::Outcome::Result(ping)
+                    }
+                    Call::ListRecentProjects if mode == "legacy-ready" => {
+                        sandhill_proto::Outcome::Result(serde_json::json!([]))
                     }
                     Call::ListRecentProjects => sandhill_proto::Outcome::Error(
                         "resources are stopped for maintenance; reconnect after an explicit daemon restart".into(),
@@ -696,6 +702,43 @@ fn wire_fixture(root: &Path, mode: &str) -> tokio::process::Child {
         .kill_on_drop(true)
         .spawn()
         .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "refusing an unknown build may break working connections; waits for Juanjose"]
+async fn an_unreadable_attach_executable_cannot_verify_an_older_daemon() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let state = common::tempdir().unwrap();
+    let attach = state.path().join("sandhilld-attach");
+    std::fs::copy(DAEMON, &attach).unwrap();
+    // An execute-only copy can run, but build_id cannot hash its bytes.
+    std::fs::set_permissions(&attach, std::fs::Permissions::from_mode(0o111)).unwrap();
+    match std::fs::File::open(&attach) {
+        Ok(_) => {
+            eprintln!("skipping: this user can read an execute-only file");
+            return;
+        }
+        Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied),
+    }
+    let _legacy = wire_fixture(state.path(), "legacy-ready");
+    wait_for_socket(&state.path().join("sandhilld.sock")).await;
+    let mut command = Command::new(&attach);
+    command
+        .envs(common::daemon_env(state.path(), false))
+        .arg("--state-dir")
+        .arg(state.path())
+        .args(["attach", "--start", "--confirm-exit"]);
+    let (client, _bridge) = Client::connect_command(command).await.unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(30), client.ping())
+        .await
+        .expect("attach did not finish checking the older daemon");
+    if let Ok(reply) = reply {
+        assert_ne!(
+            reply.build, "legacy-fixture",
+            "reused a daemon of unknown build"
+        );
+    }
 }
 
 #[tokio::test]

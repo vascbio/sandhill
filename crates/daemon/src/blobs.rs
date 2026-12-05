@@ -49,10 +49,7 @@ impl BlobStore {
         let path = self.path_for(&hash).expect("sha256 hex is a valid hash");
         if !path.exists() {
             std::fs::create_dir_all(path.parent().unwrap())?;
-            // Write to a temp name first so a crash never leaves a truncated blob.
-            let tmp = path.with_extension("tmp");
-            std::fs::write(&tmp, bytes)?;
-            std::fs::rename(&tmp, &path)?;
+            crate::files::write_atomic(&path, bytes).map_err(std::io::Error::other)?;
         }
         Ok(hash)
     }
@@ -86,6 +83,7 @@ pub fn is_binary_mime(mime: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quick::test_common as common;
 
     #[test]
     fn images_are_moved_out_and_text_stays() {
@@ -101,6 +99,26 @@ mod tests {
         assert_eq!(png["size"], 12);
         assert_eq!(content["data"]["text/plain"], "<Figure>");
         assert_eq!(store.get(hash).unwrap(), b"iVBORw0KGgo=");
+    }
+
+    #[test]
+    fn two_sessions_can_store_the_same_picture() {
+        let dir = common::tempdir().unwrap();
+        let store = BlobStore::new(dir.path());
+        let bytes = b"iVBORw0KGgo=";
+        let hash = sandhill_proto::hex(&Sha256::digest(bytes));
+        let path = store.path_for(&hash).unwrap();
+        // Occupy the old shared name to exercise the collision on every run.
+        let occupied = path.with_extension("tmp");
+        std::fs::create_dir_all(&occupied).unwrap();
+        std::thread::scope(|threads| {
+            let first = threads.spawn(|| store.put(bytes));
+            let second = threads.spawn(|| store.put(bytes));
+            assert_eq!(first.join().unwrap().unwrap(), hash);
+            assert_eq!(second.join().unwrap().unwrap(), hash);
+        });
+        assert_eq!(store.get(&hash).unwrap(), bytes);
+        assert!(occupied.is_dir());
     }
 
     #[test]

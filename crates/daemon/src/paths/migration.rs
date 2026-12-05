@@ -17,7 +17,7 @@ use serde_json::Value;
 use super::{StateDir, legacy_path};
 use crate::journal::Journal;
 
-pub(super) fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_exclusive(from: &Path, to: &Path) -> io::Result<()> {
     let from = CString::new(from.as_os_str().as_bytes())?;
     let to = CString::new(to.as_os_str().as_bytes())?;
     #[cfg(target_os = "macos")]
@@ -784,28 +784,13 @@ fn rewrite_manifest(path: &Path, name: &str, edits: &mut Vec<Edit>) -> Result<()
 }
 
 fn rewrite_state(state: &StateDir, rebase: &Rebase, edits: &mut Vec<Edit>) -> Result<()> {
-    let record = state.root().join(crate::quick::record::FILE);
+    use crate::quick::record;
+
+    let record = state.root().join(record::FILE);
     if metadata(&record)?.is_some() {
         let before = read_regular(&record)?;
         let text = std::str::from_utf8(&before)?;
-        let mut after = String::with_capacity(before.len());
-        for line in text.split_inclusive('\n') {
-            let mut fields = line.splitn(5, '\t');
-            if let [
-                Some(kind),
-                Some(name),
-                Some(version),
-                Some(place),
-                Some(rest),
-            ] = std::array::from_fn(|_| fields.next())
-                && let Some(new) = rebase.text(place)
-            {
-                use std::fmt::Write as _;
-                let _ = write!(after, "{kind}\t{name}\t{version}\t{new}\t{rest}");
-            } else {
-                after.push_str(line);
-            }
-        }
+        let after = record::rewrite_places(text, |place| rebase.text(place));
         if text != after {
             Edit::apply(&record, before, after.as_bytes(), edits)?;
         }
