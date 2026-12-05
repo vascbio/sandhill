@@ -63,14 +63,6 @@ pub fn keyed(found: &[qmd::Chunk], keys: &[u64]) -> Vec<Chunk> {
         .collect()
 }
 
-/// The chunk whose lines (its fences included) hold `line`, from 0.
-pub fn at_line(found: &[qmd::Chunk], line: u32) -> Option<&qmd::Chunk> {
-    let line = line as usize + 1;
-    found
-        .iter()
-        .find(|c| c.open_line <= line && line <= c.close_line)
-}
-
 /// For each chunk of `found` (read again from the text), the chunk of
 /// `known` it is, if any: the same label; else identical code; else the
 /// first one left between the chunks tied around it (the chunk being
@@ -202,20 +194,6 @@ mod tests {
         assert_eq!((chunks[1].open, chunks[1].close), (10, 13));
         assert_eq!(chunks[1].code, "#| label: top-genes\nhead(top)");
         assert_eq!(chunks[2].language, "python");
-        let found = read(DOC);
-        assert_eq!(
-            at_line(&found, 4).map(|c| c.cell_id.as_str()),
-            Some("chunk-1")
-        );
-        assert_eq!(
-            at_line(&found, 6).map(|c| c.cell_id.as_str()),
-            Some("chunk-1")
-        );
-        assert!(at_line(&found, 8).is_none());
-        assert_eq!(
-            at_line(&found, 12).map(|c| c.cell_id.as_str()),
-            Some("top-genes")
-        );
     }
 
     #[test]

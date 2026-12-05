@@ -729,18 +729,6 @@ impl Images {
             }
         });
     }
-
-    /// Keeps `project`'s record as a tab read it (tests fill it too).
-    pub fn remember_record(&self, project: &str, record: Rc<GuidedImaging>) {
-        let mut records = self.records.borrow_mut();
-        let entry = records
-            .entry(project.trim_end_matches('/').to_string())
-            .or_default();
-        entry.record = Some(record);
-        entry.stale = false;
-        drop(records);
-        self.opened.update(|n| *n += 1);
-    }
 }
 
 /// The analysis at `project` changed (the Guide saved Your images,

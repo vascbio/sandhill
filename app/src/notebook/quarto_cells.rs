@@ -228,15 +228,6 @@ impl Notebook {
         Ok((notebook, matched))
     }
 
-    pub(crate) fn cell_source_line(&self, ix: usize) -> usize {
-        let Original::Text(text) = &self.original else {
-            return 0;
-        };
-        self.cells
-            .get(ix)
-            .map_or(0, |cell| text[..cell.span.start].matches('\n').count())
-    }
-
     /// Inserts into Quarto's original text, keeping every surrounding byte.
     /// Existing editor values are rebased first, without replacing their editors.
     /// Adding above YAML splits that prose cell after its header; returns the

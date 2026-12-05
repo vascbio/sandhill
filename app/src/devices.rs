@@ -216,10 +216,6 @@ impl Devices {
         crate::welcome::ordered_hosts(&self.servers.get())
     }
 
-    pub fn hosts_untracked(&self) -> Vec<String> {
-        crate::welcome::ordered_hosts(&self.servers.get_untracked())
-    }
-
     /// Only live device connections.
     pub fn connected_daemons(&self) -> Vec<(String, Rc<Daemon>)> {
         let ready: Vec<String> = self.machines.with_untracked(|m| {

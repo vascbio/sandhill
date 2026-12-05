@@ -355,11 +355,6 @@ fn word_at(wb: &Workbench, doc: &Doc, (x, y): (f64, f64), nucleus: bool) -> Opti
     t.word_at(px_ - at.x, py_ - at.y)
 }
 
-/// The cell under the pointer in the outlines shown (tracked).
-pub fn cell_under(wb: &Workbench, doc: &Doc) -> Option<u32> {
-    under(wb, doc).map(|w| w >> 4)
-}
-
 /// The outline word under the pointer in the outlines shown (tracked).
 fn under(wb: &Workbench, doc: &Doc) -> Option<u32> {
     if !doc.cells.on.get() {

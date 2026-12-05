@@ -6,8 +6,11 @@ Source: crates.io release `nsh-engine` 0.8.1
 Apache-2.0 (its `Cargo.toml`). The release ships no licence file; the
 licence text, `LICENSE-APACHE` beside this file, is the one in Sandhill's
 copy of nsh-base. Used through `[patch.crates-io]` in `app/Cargo.toml`.
-Every file is the release's, unchanged (`.cargo-ok` left out), except
-the one below.
+Every file is the release's, unchanged, except the one below. This copy
+leaves out `.cargo-ok`, the `tests/` folder and `Cargo.lock`, with the
+`[[test]]` entry of `Cargo.toml` that points into `tests/` (Juanjose,
+2026-12-04, `docs/design/less-code-plan.md`). Leave them out again when
+the copy is made from a newer release.
 
 Kept for the cell map (`docs/design/cell-map-plan.md`) until nsh makes
 the same change (Juanjose, 2026-12-04, Q629). Reported to nsh's makers:

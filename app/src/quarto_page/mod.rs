@@ -229,12 +229,6 @@ pub fn text(wb: &Workbench) -> String {
     })
 }
 
-/// Whether the open document shows as a Quarto page.
-pub fn is_open(wb: &Workbench) -> bool {
-    wb.notebook
-        .with_untracked(|n| n.as_ref().is_some_and(Notebook::quarto_source))
-}
-
 /// The document as a page: a Quarto document read as cells (with its
 /// cells' text now), else as it is.
 pub fn as_page(nb: &Notebook, sources: &[String]) -> Notebook {

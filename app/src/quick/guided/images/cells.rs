@@ -245,10 +245,6 @@ impl CellsGuide {
         matches!(self.review_for(finder), Some(Ok(r))
                 if r.imaging.tools.plan.state == sandhill_proto::ReadsToolsState::Ready)
     }
-
-    pub fn find_running(&self) -> bool {
-        self.progress.as_ref().is_some_and(CellProgress::running)
-    }
 }
 
 impl FindDraft {

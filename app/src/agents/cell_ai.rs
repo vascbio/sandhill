@@ -16,7 +16,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use nsh_core::element::desktop::{MenuItem, popup_menu};
 use nsh_core::prelude::*;
 use sandhill_proto::{AgentOptions, Call, CellSuggestion};
 use serde_json::{Value, json};
@@ -677,54 +676,6 @@ pub fn ghost_after(wb: &Workbench, id: &str) -> AnyElement {
     .into_element()
 }
 
-/// The notebook bar's Suggest switch: next-cell suggestions on or off (the
-/// same choice as General's, kept beside what it changes).
-pub fn suggest_button(wb: &Workbench) -> View {
-    let ghost = wb.agents.cell_ai.ghost;
-    // General's "Suggest the next cell after each run", live: a change
-    // there (or in another project's switch) shows here at once, and
-    // turning it off takes a shown suggestion away, as today's choices.rs.
-    let on = move || {
-        let _ = crate::settings::changed();
-        crate::settings::general().ghost_cells
-    };
-    effect(move || {
-        if !on() {
-            ghost.set(None);
-        }
-    });
-    let p = palette();
-    view()
-        .flex_row()
-        .items_center()
-        .h(move || px(look::control_row()))
-        .px(px(look::TAB_PAD))
-        .gap(px(look::GAP_4))
-        .rounded(px(look::CONTROL_RADIUS))
-        .bg(move || {
-            if on() {
-                p.ink(look::BUTTON_HOVER)
-            } else {
-                p.ink(0.0)
-            }
-        })
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .role(AccessibilityRole::Button)
-        .label("Suggest the next cell after each run")
-        .tooltip(look::tip("Suggest the next cell after each run"))
-        .test_id("ghost-toggle")
-        .child(icon("sparkle.ai", look::icon, p.muted))
-        .child(
-            text("Suggest")
-                .text_size(move || px(look::label()))
-                .text_color(move || if on() { p.text } else { p.muted }),
-        )
-        .on_press(move || {
-            let now = !untracked(on);
-            crate::settings::save_flag("ghostCells", now);
-        })
-}
-
 /// The two ways to ask about the whole notebook, each a new conversation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotebookAction {
@@ -759,23 +710,6 @@ impl NotebookAction {
         .map(str::to_string);
         options
     }
-}
-
-/// The notebook bar's "Ask AI about this notebook": Explain or Improve.
-pub fn notebook_button(wb: &Workbench) -> View {
-    let wb = wb.clone();
-    look::icon_button("sparkle.ai", false, || false)
-        .test_id("notebook-ai")
-        .tooltip(look::tip("Ask AI about this notebook"))
-        .on_press(move || {
-            let (explain, improve) = (wb.clone(), wb.clone());
-            drop(popup_menu(vec![
-                MenuItem::new("Explain this notebook")
-                    .on_select(move || ask_about_notebook(&explain, NotebookAction::Explain)),
-                MenuItem::new("Improve this notebook")
-                    .on_select(move || ask_about_notebook(&improve, NotebookAction::Improve)),
-            ]));
-        })
 }
 
 pub fn ask_about_notebook(wb: &Workbench, action: NotebookAction) {

@@ -288,10 +288,6 @@ impl ImagesGuide {
     pub fn read_landed(&mut self) {
         self.reading = self.reading.saturating_sub(1);
     }
-
-    pub fn ready_tools(&self) -> bool {
-        matches!(&self.review, Some(Ok(r)) if r.tools.plan.state == sandhill_proto::ReadsToolsState::Ready)
-    }
 }
 
 /// The fields that count: read, not set aside, not left out.

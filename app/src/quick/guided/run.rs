@@ -30,11 +30,6 @@ impl Workbench {
             .flatten()
     }
 
-    /// Samples the user left out, with their reasons in the record.
-    pub fn guided_left_out(&self) -> Vec<String> {
-        self.with_quick_untracked(left_out).unwrap_or_default()
-    }
-
     pub fn guided_sample_checks(&self) -> Vec<GuidedCheck> {
         self.with_quick_untracked(quick_sample_checks)
             .unwrap_or_default()

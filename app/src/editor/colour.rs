@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 use streaming_iterator::StreamingIterator;
 use tree_sitter::{InputEdit, Language, Node, Parser, Point, Query, QueryCursor, Tree};
@@ -776,9 +776,6 @@ fn edit_between(old: &str, new: &str) -> Option<InputEdit> {
         new_end_position: point(new, new_end),
     })
 }
-
-/// A colourer shared with a worker thread.
-pub type Shared = Arc<Mutex<Colourer>>;
 
 #[cfg(test)]
 mod tests {

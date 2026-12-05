@@ -5,6 +5,11 @@ Source: crates.io release `nsh-platform-macos` 0.8.1
 Used through `[patch.crates-io]` in `app/Cargo.toml`. Copied again from
 0.8.1 and every change below re-applied on 2026-12-04 (before: 0.7.1).
 
+The release's `tests/` folder and `Cargo.lock` are left out, with the
+`[[test]]` entries of `Cargo.toml` that point into `tests/`
+(Juanjose, 2026-12-04, `docs/design/less-code-plan.md`). Leave them out
+again when the copy is made from a newer release.
+
 - `src/input.rs` and `src/scroll.rs`: a nested scroll view configured
   with `bounces(false)` can pass subsequent turns to a scrollable ancestor
   at its edge. Mouse wheels, trackpad gestures and momentum keep their

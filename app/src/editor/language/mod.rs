@@ -95,10 +95,3 @@ pub fn edited(wb: &Workbench, id: &str) {
         wb.language.diagnostics.edited(wb, source, false);
     }
 }
-
-/// Whether the open document is R or Python code (where Tab completes).
-pub fn open_is_code(wb: &Workbench) -> bool {
-    wb.notebook
-        .with_untracked(|n| n.as_ref().and_then(|n| n.language.clone()))
-        .is_some_and(|l| code_language(&l).is_some())
-}

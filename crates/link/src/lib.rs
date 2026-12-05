@@ -63,44 +63,6 @@ pub struct Options {
 }
 
 impl Options {
-    /// Compare the daemon's executable fingerprint with this app's payloads.
-    /// Ping has no platform field; an exact hash match identifies both the
-    /// build and its platform without comparing Mac and Linux executables.
-    /// `None` means there is no readable bundled daemon to compare.
-    pub fn matches_daemon_build(&self, build: &str) -> Option<bool> {
-        if build.is_empty() {
-            return None;
-        }
-        let builds = self.builds.as_ref()?;
-        let mut found = false;
-        for entry in std::fs::read_dir(builds).ok()?.flatten() {
-            if !entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("sandhilld-")
-                || !entry.file_type().is_ok_and(|kind| kind.is_file())
-            {
-                continue;
-            }
-            if let Ok(hash) = ssh::sha256_file(&entry.path()) {
-                found = true;
-                if hash.get(..16) == Some(build) {
-                    return Some(true);
-                }
-            }
-        }
-        for hash in downloads::List::read(builds)
-            .iter()
-            .flat_map(|list| list.daemons())
-        {
-            found = true;
-            if hash.get(..16) == Some(build) {
-                return Some(true);
-            }
-        }
-        found.then_some(false)
-    }
-
     /// Deletes downloaded builds of other app versions, and downloads cut
     /// short. For when the app starts.
     pub fn tidy_downloads(&self) {
@@ -194,48 +156,4 @@ async fn attach(
 fn worth_reporting(line: &str) -> bool {
     let line = line.trim();
     !line.is_empty() && !line.starts_with("Warning: Permanently added")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Options, ssh};
-
-    #[test]
-    fn bundled_daemon_build_matches_fingerprint_not_version_or_app_binary() {
-        let dir = tempfile::tempdir().unwrap();
-        let options = Options {
-            builds: Some(dir.path().into()),
-            ..Options::default()
-        };
-        assert_eq!(options.matches_daemon_build("0123456789abcdef"), None);
-        // Unrelated tools must not establish that a daemon bundle exists.
-        std::fs::write(dir.path().join("ark-x86_64-unknown-linux-gnu"), b"ark").unwrap();
-        assert_eq!(options.matches_daemon_build("0123456789abcdef"), None);
-        let path = dir.path().join("sandhilld-x86_64-unknown-linux-gnu");
-        std::fs::write(&path, b"current Linux daemon").unwrap();
-        let hash = ssh::sha256_file(&path).unwrap();
-        assert_eq!(options.matches_daemon_build(&hash[..16]), Some(true));
-        assert_eq!(
-            options.matches_daemon_build("0123456789abcdef"),
-            Some(false)
-        );
-        assert_eq!(options.matches_daemon_build(""), None);
-        assert_eq!(Options::default().matches_daemon_build(&hash[..16]), None);
-
-        // A daemon the app leaves out is known by its listed checksum.
-        std::fs::remove_file(&path).unwrap();
-        let listed = "fedcba9876543210".repeat(4);
-        std::fs::write(
-            dir.path().join("downloads.json"),
-            serde_json::json!({
-                "version": 1, "release": "v1", "url": "", "page": "",
-                "files": [{"name": "sandhilld-x86_64-unknown-linux-musl",
-                           "sha256": listed, "bytes": 1, "packed_bytes": 1}],
-            })
-            .to_string(),
-        )
-        .unwrap();
-        assert_eq!(options.matches_daemon_build(&listed[..16]), Some(true));
-        assert_eq!(options.matches_daemon_build(&hash[..16]), Some(false));
-    }
 }

@@ -1001,18 +1001,6 @@ fn stage_word(stage: PipelineSampleStage) -> &'static str {
     }
 }
 
-/// Whether a sample is at work now.
-pub fn at_work(sample: &PipelineSampleProgress) -> bool {
-    matches!(
-        sample.stage,
-        PipelineSampleStage::Checking
-            | PipelineSampleStage::Trimming
-            | PipelineSampleStage::Aligning
-            | PipelineSampleStage::Counting
-            | PipelineSampleStage::MeasuringQuality
-    )
-}
-
 /// The stage most samples are at, and how many: "3 aligning". A sample
 /// tried again with more memory isn't counted in it.
 pub fn busiest(state: &PipelineRunState) -> Option<(usize, PipelineSampleStage)> {

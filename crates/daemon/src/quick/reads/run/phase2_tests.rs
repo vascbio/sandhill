@@ -7,15 +7,18 @@ use sandhill_proto::{
 };
 use std::os::unix::fs::symlink;
 
-fn mouse_sample(folder: &Path) -> ReadsSample {
+const UNMAPPED_SAMPLE: &str = "unmapped_fixture";
+
+fn unmapped_sample(folder: &Path) -> ReadsSample {
+    // Synthetic DNA with no 15-base match on either strand of the human fixture.
     let sequence: Vec<_> =
-        include_str!("../../../../../../tests/fixtures/reads/mouse-transcript.fa")
+        include_str!("../../../../../../tests/fixtures/reads/unmapped-transcript.fa")
             .lines()
             .skip(1)
             .flat_map(str::bytes)
             .collect();
     let make_mate = |mate: usize| {
-        let path = folder.join(format!("mouse_R{mate}.fastq"));
+        let path = folder.join(format!("{UNMAPPED_SAMPLE}_R{mate}.fastq"));
         let mut file = File::create(&path).unwrap();
         for n in 0..250 {
             let start = (n * 17) % 490;
@@ -36,7 +39,7 @@ fn mouse_sample(folder: &Path) -> ReadsSample {
             };
             writeln!(
                 file,
-                "@mouse:{n}/{mate}\n{}\n+\n{}",
+                "@{UNMAPPED_SAMPLE}:{n}/{mate}\n{}\n+\n{}",
                 String::from_utf8(read).unwrap(),
                 "I".repeat(85)
             )
@@ -51,7 +54,7 @@ fn mouse_sample(folder: &Path) -> ReadsSample {
         sample_name: None,
         kit: None,
         expected_cells: None,
-        name: "mouse".into(),
+        name: UNMAPPED_SAMPLE.into(),
         included: true,
         lanes: vec![ReadsLane {
             run: None,
@@ -121,7 +124,7 @@ pub(super) fn fixture_work(project: &Path, reference: ReadsReferencePlan, bin: &
 }
 
 #[test]
-fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
+fn real_quick_check_pauses_on_low_mapping_and_finishes_the_undamaged_samples() {
     let Some((salmon, fastp, multiqc, rscript)) = tool("salmon")
         .zip(tool("fastp"))
         .zip(tool("multiqc").zip(tool("Rscript")))
@@ -160,9 +163,9 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
     let unpaired = root.join("interrupted.fastq");
     fs::write(&unpaired, "@single:1\nACGT\n+\n").unwrap();
     found.last_mut().unwrap().lanes[0].read1.path = unpaired.to_string_lossy().into_owned();
-    let mouse = mouse_sample(&root);
+    let unmapped = unmapped_sample(&root);
     let mut checksum = File::create(root.join("MD5.txt")).unwrap();
-    for file in mouse.lanes[0].files() {
+    for file in unmapped.lanes[0].files() {
         use md5::{Digest, Md5};
         let bytes = fs::read(&file.path).unwrap();
         let name = Path::new(&file.path).file_name().unwrap().to_string_lossy();
@@ -173,7 +176,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
         )
         .unwrap();
     }
-    found.push(mouse);
+    found.push(unmapped);
     let project = super::super::create(
         root.to_str().unwrap(),
         "Read quality fixture",
@@ -211,7 +214,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
     assert_eq!(paused.quick_check.problems.len(), 1, "{paused:?}");
     let problem = &paused.quick_check.problems[0];
     assert_eq!(problem.kind, ReadsFailureKind::LowMapping, "{problem:?}");
-    assert_eq!(problem.sample.as_deref(), Some("mouse"));
+    assert_eq!(problem.sample.as_deref(), Some(UNMAPPED_SAMPLE));
     assert!(problem.message.contains("human reference"));
     assert_eq!(paused.quick_check.checksums[0].matched_files, 2);
     assert!(
@@ -294,7 +297,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
             .await
             .unwrap();
 
-        assert!(resolve_check(&project, "mouse", ReadsCheckDecision::LeaveOut).unwrap());
+        assert!(resolve_check(&project, UNMAPPED_SAMPLE, ReadsCheckDecision::LeaveOut).unwrap());
         let resumed = work(&project).unwrap();
         event(&project, "begin", "", "").unwrap();
         let failed =
@@ -307,7 +310,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
             .await
             .unwrap();
         assert_eq!(after.quick_check.stage, ReadsCheckStage::Checked);
-        assert_eq!(after.left_out[0].sample, "mouse");
+        assert_eq!(after.left_out[0].sample, UNMAPPED_SAMPLE);
         assert!(after.partial);
         assert_eq!(after.message.as_deref(), Some("4 of 6 samples counted."));
         assert_eq!(after.completed_samples, 4);
@@ -377,7 +380,7 @@ fn real_quick_check_pauses_for_mouse_and_finishes_the_undamaged_samples() {
             "rounded to whole numbers",
             "read-pairs-per-sample.png",
             "ribosomal-rna.png",
-            "mouse",
+            UNMAPPED_SAMPLE,
             "cut-short_R2.fastq.gz",
             "10.1093/bioinformatics/bty560",
             "10.1038/nmeth.4197",

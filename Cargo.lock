@@ -1510,7 +1510,6 @@ dependencies = [
  "libc",
  "md-5",
  "noodles-bgzf",
- "objc2",
  "objc2-foundation",
  "roxmltree",
  "rusqlite",

@@ -248,6 +248,20 @@ background program and its tools. The app has its own checks in `app/`
 on macOS. Tests that need a kernel skip when it is missing.
 [Mac app checks](app/README.md#checks)
 
+Automated checks use human data or synthetic fixtures. The mouse reference
+and annotation checks are for manual runs.
+
+- Set `SANDHILL_GEO_MOUSE=1` to run the
+  [two mouse GEO checks](crates/daemon/tests/fixtures/geo/README.md#geo-bulk-rna-seq-fixtures).
+- Set `SANDHILL_SCSA_DB` to a local `pySCSA_2023_v2_plus.db` to run the
+  scoring checks that use the human and mouse marker database.
+- Set `SANDHILL_PATHWAY_REFERENCE_DIR` to a local folder with
+  `GO_Biological_Process_2021.txt` and `WikiPathways_2019_Mouse.txt`
+  to run the offline mouse Pathways check.
+
+The SCSA and Pathways checks also require `SANDHILL_TEST_OMICVERSE_ENV` to
+point to a dedicated test environment.
+
 ## License
 
 Sandhill is a non-commercial project and free, open-source software. You

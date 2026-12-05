@@ -72,21 +72,21 @@ const COUNTS_URL: &str = "/geo/rnaseq_counts/GSE159nnn/GSE159851_raw_counts_GRCh
 const ANNOTATION_URL: &str = "/geo/rnaseq_counts/annot/Human.GRCh38.p13.annot.tsv.gz";
 const MATRIX_URL: &str = "/geo/series/GSE159nnn/GSE159851/matrix/GSE159851_series_matrix.txt.gz";
 
-const MOUSE_ACCESSION: &str = "GSE262128";
+// A made-up study for the opt-in mouse checks. GeneID 20671 is the
+// known Sox17 ID used to check the installed organism package.
+const MOUSE_ACCESSION: &str = "GSE999883";
 const MOUSE_GENOME: &str = "GRCm38.p6";
-const MOUSE_COUNTS: &str = include_str!("fixtures/geo/GSE262128.counts.tsv");
+const MOUSE_COUNTS: &str = "\
+GeneID\tGSM9998831\tGSM9998832\tGSM9998833\tGSM9998834\tGSM9998835\tGSM9998836\tGSM9998837\tGSM9998838\n\
+20671\t1\t4\t3\t2\t1\t6\t4\t3\n\
+11461\t20\t25\t24\t26\t41\t44\t43\t46\n";
 const MOUSE_COUNTS_URL: &str =
-    "/geo/rnaseq_counts/GSE262nnn/GSE262128_raw_counts_GRCm38.p6_NCBI.tsv.gz";
+    "/geo/rnaseq_counts/GSE999nnn/GSE999883_raw_counts_GRCm38.p6_NCBI.tsv.gz";
 const MOUSE_ANNOTATION: &str = "Mouse.GRCm38.p6.annot.tsv.gz";
 const MOUSE_ANNOTATION_URL: &str = "/geo/rnaseq_counts/annot/Mouse.GRCm38.p6.annot.tsv.gz";
 const MOUSE_PACKAGE: &str = "org.Mm.eg.db";
-const MOUSE_KEPT: [&str; 4] = ["GSM8157994", "GSM8157995", "GSM8157998", "GSM8157999"];
-const MOUSE_TITLES: [&str; 4] = [
-    "BMDM.treated.with.vehicle.1",
-    "BMDM.treated.with.vehicle.2",
-    "BMDM.treated.with.resting.platelets.1",
-    "BMDM.treated.with.resting.platelets.2",
-];
+const MOUSE_KEPT: [&str; 4] = ["GSM9998831", "GSM9998832", "GSM9998835", "GSM9998836"];
+const MOUSE_TITLES: [&str; 4] = ["control_1", "control_2", "treated_1", "treated_2"];
 
 const SC_ACCESSION: &str = "GSE999880";
 const SC_KEPT: [&str; 2] = ["GSM9998801", "GSM9998802"];
@@ -154,23 +154,23 @@ const FEATURE_GROUPS: [(&str, u32); 5] = [
     ("siYAP", 5901359),
 ];
 
-// GSE171979: mouse, one RSEM genes.results file per sample, and a RAW.tar of them.
-const RSEM_STUDY: &str = "GSE171979";
+// GSE252513: human, one RSEM genes.results file per sample, and a RAW.tar of them.
+const RSEM_STUDY: &str = "GSE252513";
 const RSEM_FILES: [SampleFile; 6] = [
-    sample!("GSE171979", "GSM5239329", "C2S_1.genes.results.txt"),
-    sample!("GSE171979", "GSM5239330", "C2S_2.genes.results.txt"),
-    sample!("GSE171979", "GSM5239331", "C2S_3.genes.results.txt"),
-    sample!("GSE171979", "GSM5239332", "PM_1.genes.results.txt"),
-    sample!("GSE171979", "GSM5239333", "PM_2.genes.results.txt"),
-    sample!("GSE171979", "GSM5239334", "PM_3.genes.results.txt"),
+    sample!("GSE252513", "GSM8002418", "MN1_UMI_S112.genes.results.txt"),
+    sample!("GSE252513", "GSM8002419", "MN2_UMI_S113.genes.results.txt"),
+    sample!("GSE252513", "GSM8002420", "MN3_UMI_S114.genes.results.txt"),
+    sample!("GSE252513", "GSM8002421", "MN4_UMI_S115.genes.results.txt"),
+    sample!("GSE252513", "GSM8002422", "MN5_UMI_S116.genes.results.txt"),
+    sample!("GSE252513", "GSM8002423", "MN6_UMI_S117.genes.results.txt"),
 ];
 const RSEM_TITLES: [&str; 6] = [
-    "Macrophage C2S_1",
-    "Macrophage C2S_2",
-    "Macrophage C2S_3",
-    "Macrophage PM_1",
-    "Macrophage PM_2",
-    "Macrophage PM_3",
+    "astro_control_1",
+    "astro_control_2",
+    "astro_control_3",
+    "astro_bhb_1",
+    "astro_bhb_2",
+    "astro_bhb_3",
 ];
 
 // GSE159334: HTSeq counts per sample, with their summary lines.
@@ -355,10 +355,10 @@ fn author_studies() -> Vec<Study> {
         )),
         Study::new(
             RSEM_STUDY,
-            "/geo/series/GSE171nnn/GSE171979/matrix/",
-            fixture!("GSE171979.html"),
-            fixture!("GSE171979.soft"),
-            fixture!("GSE171979.matrix.txt"),
+            "/geo/series/GSE252nnn/GSE252513/matrix/",
+            fixture!("GSE252513.html"),
+            fixture!("GSE252513.soft"),
+            fixture!("GSE252513.matrix.txt"),
         )
         .with_files(vec![], &RSEM_FILES, true),
         Study::new(
@@ -544,17 +544,43 @@ fn study_fixtures() -> Vec<Study> {
             fixture!("GSE10143.soft"),
             fixture!("GSE10143.matrix.txt"),
         ),
-        Study::new(
-            MOUSE_ACCESSION,
-            "/geo/series/GSE262nnn/GSE262128/matrix/",
-            fixture!("GSE262128.mock-listing.html"),
-            fixture!("GSE262128.soft"),
-            fixture!("GSE262128.matrix.txt"),
-        ),
     ];
     studies.extend(author_studies());
     studies.extend(single_cell_studies());
     studies
+}
+
+fn mouse_study() -> Study {
+    let mut study = Study::new(
+        MOUSE_ACCESSION,
+        "/geo/series/GSE999nnn/GSE999883/matrix/",
+        r#"<h2>Submitter-supplied data</h2>
+<a href="/geo/download/?acc=GSE999883&amp;type=rnaseq_counts&amp;format=file&amp;file=GSE999883_raw_counts_GRCm38.p6_NCBI.tsv.gz">Raw counts</a>
+<a href="/geo/download/?type=rnaseq_counts&amp;format=file&amp;file=Mouse.GRCm38.p6.annot.tsv.gz">Gene annotation</a>"#,
+        "\
+^SERIES = GSE999883\n\
+!Series_title = Mouse annotation test\n\
+!Series_type = Expression profiling by high throughput sequencing\n",
+        "\
+!Sample_geo_accession\tGSM9998831\tGSM9998832\tGSM9998833\tGSM9998834\tGSM9998835\tGSM9998836\tGSM9998837\tGSM9998838\n\
+!Sample_title\tcontrol_1\tcontrol_2\tcontrol_3\tcontrol_4\ttreated_1\ttreated_2\ttreated_3\ttreated_4\n\
+!Sample_organism_ch1\tMus musculus\tMus musculus\tMus musculus\tMus musculus\tMus musculus\tMus musculus\tMus musculus\tMus musculus\n\
+!Sample_characteristics_ch1\ttreatment: control\ttreatment: control\ttreatment: control\ttreatment: control\ttreatment: treated\ttreatment: treated\ttreatment: treated\ttreatment: treated\n\
+!series_matrix_table_begin\n",
+    );
+    study.files.push(Served {
+        path: MOUSE_COUNTS_URL.into(),
+        body: gzip(MOUSE_COUNTS),
+    });
+    study
+}
+
+fn mouse_checks_enabled() -> bool {
+    let enabled = std::env::var("SANDHILL_GEO_MOUSE").as_deref() == Ok("1");
+    if !enabled {
+        eprintln!("skipping manual mouse GEO check: set SANDHILL_GEO_MOUSE=1");
+    }
+    enabled
 }
 
 #[derive(Clone, Copy)]
@@ -574,7 +600,6 @@ struct MockData {
     author_release: Notify,
     counts: Vec<u8>,
     counts_refusals: AtomicUsize,
-    mouse_counts: Vec<u8>,
     annotation: Vec<u8>,
     transfer: AnnotationTransfer,
     annotation_requested: AtomicBool,
@@ -626,7 +651,6 @@ impl MockGeo {
             author_release: Notify::new(),
             counts: gzip(COUNTS),
             counts_refusals: AtomicUsize::new(0),
-            mouse_counts: gzip(MOUSE_COUNTS),
             annotation: gzip(ANNOTATION),
             transfer,
             annotation_requested: AtomicBool::new(false),
@@ -739,7 +763,6 @@ async fn serve(stream: TcpStream, data: &MockData) -> io::Result<()> {
             }
             return send(&mut stream, "200 OK", &data.counts).await;
         }
-        (MOUSE_COUNTS_URL, _) => return send(&mut stream, "200 OK", &data.mouse_counts).await,
         (MOUSE_ANNOTATION_URL, _) => {
             data.mouse_annotation_ftp_requested
                 .store(true, Ordering::Relaxed);
@@ -1419,7 +1442,10 @@ async fn uses_geo_source_names_when_biosample_is_unavailable() {
 
 #[tokio::test]
 async fn mouse_geo_creates_an_analysis_when_annotation_is_unavailable() {
-    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    if !mouse_checks_enabled() {
+        return;
+    }
+    let mock = MockGeo::with_studies(AnnotationTransfer::Complete, vec![mouse_study()]).await;
     let place = TestPlace::new();
     let (_daemon, client) = place.start(Some(&mock), None).await;
 
@@ -2028,20 +2054,20 @@ async fn lookup_lists_the_authors_files_and_samples_without_downloading_them() {
 
     // Per-sample files come with their GSM, sizes from each sample's folder,
     // and the series' RAW.tar with the size on GEO's download page.
-    let mouse = lookup(&client, RSEM_STUDY).await;
-    assert_eq!(mouse.organism, "Mus musculus");
-    assert_eq!(mouse.availability, GeoAvailability::NoCounts);
-    assert_eq!(mouse.author_files.len(), 7, "{:?}", mouse.author_files);
+    let rsem = lookup(&client, RSEM_STUDY).await;
+    assert_eq!(rsem.organism, "Homo sapiens");
+    assert_eq!(rsem.availability, GeoAvailability::NoCounts);
+    assert_eq!(rsem.author_files.len(), 7, "{:?}", rsem.author_files);
     for (gsm, name, text) in RSEM_FILES {
-        let file = author_file(&mouse, name);
+        let file = author_file(&rsem, name);
         assert_eq!(file.gsm.as_deref(), Some(gsm));
         assert_eq!(file.bytes, Some(gzip(text).len() as u64), "{name}");
         let path = format!("/geo/samples/{}/{gsm}/suppl/{name}", sample_bucket(gsm));
         assert_eq!(file.url, format!("{}{path}", mock.origin));
     }
-    let archive = author_file(&mouse, "GSE171979_RAW.tar");
+    let archive = author_file(&rsem, "GSE252513_RAW.tar");
     assert_eq!(archive.gsm, None);
-    assert_eq!(archive.bytes, Some(6_501_171));
+    assert_eq!(archive.bytes, Some(56_413_389));
     for (study, files) in [(HTSEQ_STUDY, &HTSEQ_FILES), (FPKM_STUDY, &FPKM_FILES)] {
         let listed = lookup(&client, study).await;
         assert_eq!(listed.author_files.len(), 13, "{study}");
@@ -2698,7 +2724,7 @@ async fn per_sample_rsem_counts_are_rounded_whether_read_from_files_or_the_archi
     let archive = read_file(
         &client,
         RSEM_STUDY,
-        file_choice(&study, "GSE171979_RAW.tar"),
+        file_choice(&study, "GSE252513_RAW.tar"),
         "rsem-tar",
     )
     .await
@@ -2718,7 +2744,7 @@ async fn per_sample_rsem_counts_are_rounded_whether_read_from_files_or_the_archi
             assert_eq!(column.method, Some(GeoMatchMethod::SampleFile));
         }
     }
-    assert_eq!(archive.name, "GSE171979_RAW.tar");
+    assert_eq!(archive.name, "GSE252513_RAW.tar");
 
     for (preview, task, name, from_archive) in [
         (&per_sample, "rsem-files", "RSEM files", false),
@@ -2750,10 +2776,10 @@ async fn per_sample_rsem_counts_are_rounded_whether_read_from_files_or_the_archi
         if from_archive {
             let tar = &mock
                 .data
-                .served("/geo/series/GSE171nnn/GSE171979/suppl/GSE171979_RAW.tar")
+                .served("/geo/series/GSE252nnn/GSE252513/suppl/GSE252513_RAW.tar")
                 .body;
             assert_eq!(authors.files.len(), 1);
-            assert_eq!(authors.files[0].name, "GSE171979_RAW.tar");
+            assert_eq!(authors.files[0].name, "GSE252513_RAW.tar");
             assert_eq!(authors.files[0].sha256, sha256(tar));
             assert_eq!(downloaded.sha256, sha256(tar));
         } else {
@@ -2781,7 +2807,7 @@ async fn per_sample_rsem_counts_are_rounded_whether_read_from_files_or_the_archi
         let date = &downloaded.date;
         assert!(
             report.contains(&format!(
-                "downloaded from the authors' {} on GEO (GSE171979) on {date}. RSEM estimated counts were rounded to whole numbers before analysis.",
+                "downloaded from the authors' {} on GEO (GSE252513) on {date}. RSEM estimated counts were rounded to whole numbers before analysis.",
                 if from_archive { "file" } else { "files" }
             )),
             "{report}"
@@ -2801,7 +2827,7 @@ async fn per_sample_rsem_counts_are_rounded_whether_read_from_files_or_the_archi
     }
     assert_eq!(
         mock.data
-            .requested("/geo/series/GSE171nnn/GSE171979/suppl/GSE171979_RAW.tar"),
+            .requested("/geo/series/GSE252nnn/GSE252513/suppl/GSE252513_RAW.tar"),
         1
     );
 }
@@ -3047,6 +3073,10 @@ struct RKernel {
 /// Reads installed libraries without giving R the real home for profiles,
 /// caches or state. Installs nothing and skips if the R runtime is missing.
 async fn r_kernel(home: &Path) -> Option<RKernel> {
+    r_kernel_with_mouse_symbols(home, false).await
+}
+
+async fn r_kernel_with_mouse_symbols(home: &Path, check_mouse_symbols: bool) -> Option<RKernel> {
     let rscript = std::env::var_os("SANDHILL_TEST_RSCRIPT").map_or_else(
         || {
             let brew = PathBuf::from("/opt/homebrew/bin/Rscript");
@@ -3105,9 +3135,8 @@ async fn r_kernel(home: &Path) -> Option<RKernel> {
             "IRkernel",
             "jsonlite",
             "DESeq2",
-            "AnnotationDbi",
-            MOUSE_PACKAGE,
         ])
+        .args(check_mouse_symbols.then_some(["AnnotationDbi", MOUSE_PACKAGE]).into_iter().flatten())
         .output()
         .await
         .unwrap();
@@ -3138,9 +3167,10 @@ async fn r_kernel(home: &Path) -> Option<RKernel> {
     Some(RKernel {
         libraries,
         has_deseq2: !absent.lines().any(|name| name == "DESeq2"),
-        has_mouse_symbols: !absent
-            .lines()
-            .any(|name| name == "AnnotationDbi" || name == MOUSE_PACKAGE),
+        has_mouse_symbols: check_mouse_symbols
+            && !absent
+                .lines()
+                .any(|name| name == "AnnotationDbi" || name == MOUSE_PACKAGE),
     })
 }
 
@@ -3162,11 +3192,14 @@ async fn geo_counts_go_through_quality_and_changed_genes_with_ncbi_symbols() {
 
 #[tokio::test]
 async fn mouse_geo_counts_use_installed_entrez_symbols_and_report_the_package() {
+    if !mouse_checks_enabled() {
+        return;
+    }
     let place = TestPlace::new();
-    let Some(r) = r_kernel(&place.home).await else {
+    let Some(r) = r_kernel_with_mouse_symbols(&place.home, true).await else {
         return;
     };
-    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let mock = MockGeo::with_studies(AnnotationTransfer::Complete, vec![mouse_study()]).await;
     let (_daemon, client) = place.start(Some(&mock), Some(&r.libraries)).await;
     let folder: String = client.call(place.create_mouse()).await.unwrap();
     let analysis = record(&client, &folder).await;

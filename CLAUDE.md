@@ -45,6 +45,8 @@ like PR and CI.
   session drawn by the Mac's graphics card, in a tab beside the documents,
   approved by Juanjose on 2026-12-04; built in steps, step 0 a measured
   trial. Drawings in `docs/design/ui/cell-map/`.
+- `docs/design/less-code-plan.md`: the plan to remove code and files that
+  Sandhill does not use, approved by Juanjose on 2026-12-04.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
@@ -112,7 +114,11 @@ its date.
   builds (Juanjose, 2026-11-24).
   The patched copies under `app/vendor/nsh-base`,
   `app/vendor/nsh-platform-macos` and `app/vendor/nsh-engine` describe
-  their changes in their `SANDHILL.md` files. Drop them when nsh offers the same behaviour.
+  their changes in their `SANDHILL.md` files. They hold the release's
+  files without its own `tests/` folder and `Cargo.lock`, which Sandhill
+  never runs. Every licence file stays (Juanjose, 2026-12-04,
+  `docs/design/less-code-plan.md`). Drop them when nsh offers the same
+  behaviour.
   tree-sitter and its grammars are Sandhill's own dependencies (the
   editor's colouring); move them together.
 - Rust workspace at the repo root; crates live in `crates/`. The app is not

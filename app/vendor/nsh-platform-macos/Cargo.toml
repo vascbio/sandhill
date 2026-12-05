@@ -86,36 +86,6 @@ zlib = [
 name = "nsh_platform_macos"
 path = "src/lib.rs"
 
-[[test]]
-name = "accessibility"
-path = "tests/accessibility.rs"
-harness = false
-
-[[test]]
-name = "background"
-path = "tests/background.rs"
-harness = false
-
-[[test]]
-name = "draw_on_show"
-path = "tests/draw_on_show.rs"
-harness = false
-
-[[test]]
-name = "layout_marks"
-path = "tests/layout_marks.rs"
-harness = false
-
-[[test]]
-name = "live_resize_text"
-path = "tests/live_resize_text.rs"
-harness = false
-
-[[test]]
-name = "native"
-path = "tests/native/main.rs"
-harness = false
-
 [dependencies.log]
 version = "0.4"
 

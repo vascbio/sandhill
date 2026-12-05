@@ -180,22 +180,3 @@ pub fn file_uri(path: &str) -> String {
     }
     uri
 }
-
-pub fn uri_path(uri: &str) -> Option<String> {
-    let raw = uri.strip_prefix("file://")?;
-    if !raw.starts_with('/') {
-        return None;
-    }
-    let mut bytes = Vec::with_capacity(raw.len());
-    let mut i = 0;
-    while i < raw.len() {
-        if raw.as_bytes()[i] == b'%' {
-            bytes.push(u8::from_str_radix(raw.get(i + 1..i + 3)?, 16).ok()?);
-            i += 3;
-        } else {
-            bytes.push(raw.as_bytes()[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8(bytes).ok()
-}
