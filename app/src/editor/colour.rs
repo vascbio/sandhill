@@ -588,11 +588,12 @@ fn with_brackets(
     spans: Vec<(Range<usize>, Look)>,
     text: &str,
     lang: rainbow::Lang,
+    tree: &Tree,
 ) -> Vec<(Range<usize>, Look)> {
     if text.len() > rainbow::LIMIT {
         return spans;
     }
-    let marks = rainbow::brackets(text, lang);
+    let marks = rainbow::brackets(text, lang, tree);
     if marks.is_empty() {
         return spans;
     }
@@ -624,7 +625,7 @@ pub fn highlight(language: &str, text: &str) -> Vec<(Range<usize>, Look)> {
     let layers = layers(grammar, &tree, text);
     let found = spans(grammar, &tree, &layers, text);
     match grammar.rainbow {
-        Some(lang) => with_brackets(found, text, lang),
+        Some(lang) => with_brackets(found, text, lang, &tree),
         None => found,
     }
 }
@@ -732,7 +733,7 @@ impl Colourer {
         let layers = layers(self.grammar, tree, text);
         let mut found = spans(self.grammar, tree, &layers, text);
         if let Some(lang) = self.grammar.rainbow {
-            found = with_brackets(found, text, lang);
+            found = with_brackets(found, text, lang, tree);
         }
         pieces(text, &found)
     }
