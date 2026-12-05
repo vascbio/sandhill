@@ -7,8 +7,15 @@ Source: the crates.io release `nsh-base` 0.8.1 (<https://github.com/longbridge/n
 `docs/design/done/nsh-rewrite-plan.md`, which allows a patched copy of an nsh crate
 when Sandhill needs a change nsh does not have yet; copied again from 0.7.0
 and the changes re-applied on 2026-11-24; moved to 0.7.1 on 2026-11-25;
-copied again from 0.8.1 and every change re-applied on 2026-12-04). Every
-file is the release's, unchanged, except the files below.
+copied again from 0.8.1 and every change re-applied on 2026-12-04).
+
+The release's `tests/` folder and `Cargo.lock` are left out, with the
+`[[test]]` entries of `Cargo.toml` that point into `tests/`
+(Juanjose, 2026-12-04, `docs/design/less-code-plan.md`). Leave them out
+again when the copy is made from a newer release.
+
+Every file is the release's, unchanged, except the files below and
+those left out above.
 
 ## Sandhill changes
 
@@ -130,6 +137,6 @@ suggestion is accepted inside a blank and lingers after its last stop;
 its editors drop typing
 while read-only; its RichEditor offers Rust no key hook and no clipboard
 commands; its TextView has
-no body size, code font, spacing or heading sizes). All are to be offered
-to nsh. Return to the crates.io release, and remove the patch, once nsh
-offers the same.
+no body size, code font, spacing or heading sizes). Offering these
+changes to nsh waits (Juanjose, 2026-12-04, Q637: not now). Return to the
+crates.io release and remove the patch once nsh offers the same.

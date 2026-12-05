@@ -61,15 +61,6 @@ web-gates = []
 name = "nsh_base"
 path = "src/lib.rs"
 
-[[test]]
-name = "base"
-path = "tests/base/main.rs"
-required-features = [
-    "editor",
-    "plot",
-    "rich-editor",
-]
-
 [dependencies.chrono]
 version = "0.4.45"
 features = ["std"]
