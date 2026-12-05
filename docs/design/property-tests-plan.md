@@ -822,6 +822,23 @@ green after each one. Times are per push, with Q658 A.
 - **Pushes.** Each phase is committed on its own branch and pushed only
   when Juanjose asks.
 
+### Phase 0 local timings (2026-12-05)
+
+Wall-clock seconds on Apple silicon with Rust 1.100.0. Each clean run
+started with an empty Cargo build directory. The warm run reused that
+directory. The app tests used the workspace's debug test daemon.
+
+| Command | Before, clean | Before, warm | After, clean | After, warm |
+| --- | ---: | ---: | ---: | ---: |
+| `cargo test --workspace` | 467.93 | 305.73 | 473.54 | 310.38 |
+| `cargo test` in `app/` | 555.17 | 237.58 | 552.83 | 237.91 |
+
+All eight runs used the dedicated test Python and excluded local
+dataset, mouse, and R package install or restore checks. The workspace
+reported 851 passed, 2 ignored and 15 filtered per run. The app reported
+820 passed and 3 filtered per run. These timings cover phase 0 setup
+with zero property tests. GitHub timings come from the next push.
+
 ## 7. What couldn't be checked without running anything
 
 All of these are to confirm when building:
