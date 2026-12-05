@@ -13,6 +13,8 @@ use sandhill_proto::{ChatHistory, DocumentsRunIn, ProjectSettings};
 use serde::Deserialize;
 use toml_edit::{Array, DocumentMut, Item, Table, value};
 
+use crate::files::write_atomic;
+
 /// What a kernel setting says to use the environment the project's files
 /// point to.
 pub const DETECT: &str = "detect";
@@ -79,7 +81,7 @@ pub fn write(root: &Path, settings: &ProjectSettings) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot make {}", dir.display()))?;
     let ignore = dir.join(".gitignore");
     if !ignore.exists() {
-        std::fs::write(&ignore, GITIGNORE)?;
+        write_atomic(&ignore, GITIGNORE.as_bytes())?;
     }
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -104,7 +106,7 @@ pub fn write(root: &Path, settings: &ProjectSettings) -> Result<()> {
         ChatHistory::Machine => "machine",
     };
     set(&mut doc, "agents", "history", value(history));
-    std::fs::write(&path, doc.to_string())
+    write_atomic(&path, doc.to_string().as_bytes())
         .with_context(|| format!("cannot write {}", path.display()))
 }
 
@@ -125,7 +127,7 @@ pub fn ignore(root: &Path, line: &str) -> Result<()> {
     }
     text.push_str(line);
     text.push('\n');
-    std::fs::write(&path, text).with_context(|| format!("cannot write {}", path.display()))
+    write_atomic(&path, text.as_bytes()).with_context(|| format!("cannot write {}", path.display()))
 }
 
 /// Sets `[section] key`, keeping the comments around it.
@@ -193,6 +195,7 @@ struct Agents {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quick::test_common as common;
 
     fn settings() -> ProjectSettings {
         ProjectSettings {
@@ -209,6 +212,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()).unwrap(), None);
         assert!(!dir.path().join(".sandhill").exists());
+    }
+
+    #[test]
+    fn saving_settings_leaves_existing_readers_a_complete_snapshot() {
+        use std::io::Read as _;
+
+        let dir = common::tempdir().unwrap();
+        let path = file(dir.path());
+        std::fs::create_dir(path.parent().unwrap()).unwrap();
+        let before = "# TP53 analysis\n[run]\ndocuments = \"document\"\n";
+        std::fs::write(&path, before).unwrap();
+        let mut opened = std::fs::File::open(&path).unwrap();
+
+        write(dir.path(), &settings()).unwrap();
+
+        let mut snapshot = String::new();
+        opened.read_to_string(&mut snapshot).unwrap();
+        assert_eq!(snapshot, before);
+        assert_eq!(read(dir.path()).unwrap(), Some(settings()));
     }
 
     #[test]

@@ -6,6 +6,8 @@ use sandhill_proto::{OLD_DAEMON_LAYOUT, SANDHILL_DIR, STATE_PATH};
 
 mod migration;
 
+pub(crate) use migration::rename_exclusive;
+
 pub(crate) fn legacy_path(current: &str) -> &str {
     OLD_DAEMON_LAYOUT
         .iter()
