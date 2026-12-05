@@ -52,6 +52,14 @@ pub(crate) async fn find_scoped(
     project: Option<&Path>,
     own: Option<PathBuf>,
 ) -> Result<KernelspecDir> {
+    Ok(find_named(name, project, own).await?.dir)
+}
+
+pub(crate) async fn find_named(
+    name: &str,
+    project: Option<&Path>,
+    own: Option<PathBuf>,
+) -> Result<kernelspecs::Found> {
     let note = if own.is_some() {
         crate::own_env::SWITCH_HINT
     } else {
@@ -60,7 +68,7 @@ pub(crate) async fn find_scoped(
     let wanted = name.to_string();
     let project = project.map(Path::to_path_buf);
     tokio::task::spawn_blocking(move || {
-        kernelspecs::find(
+        kernelspecs::find_named(
             &Search::from_env()
                 .in_project(project.as_deref())
                 .in_own(own),
@@ -103,6 +111,8 @@ pub(crate) struct SavedConnection {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct KernelDetails {
     pub engine: Option<String>,
+    #[serde(default)]
+    pub env: Option<String>,
 }
 
 /// Starts a kernel in its own process group, so it keeps running if the
@@ -111,7 +121,7 @@ pub(crate) struct KernelDetails {
 /// doesn't change what the kernelspec sets, such as the `PATH` that
 /// activates its environment.
 pub async fn launch(
-    spec: KernelspecDir,
+    found: kernelspecs::Found,
     cwd: &Path,
     env: &[(String, String)],
     kernels_dir: &Path,
@@ -119,7 +129,7 @@ pub async fn launch(
 ) -> Result<Launched> {
     let own = own_folder(kernels_dir);
     launch_scoped(
-        spec,
+        found,
         cwd,
         env,
         kernels_dir,
@@ -131,7 +141,7 @@ pub async fn launch(
 }
 
 pub(crate) async fn launch_scoped(
-    mut spec: KernelspecDir,
+    found: kernelspecs::Found,
     cwd: &Path,
     env: &[(String, String)],
     kernels_dir: &Path,
@@ -139,6 +149,7 @@ pub(crate) async fn launch_scoped(
     own: Option<&Path>,
     persistent: bool,
 ) -> Result<Launched> {
+    let mut spec = found.dir;
     if !env.is_empty() {
         let vars = spec.kernelspec.env.get_or_insert_with(Default::default);
         for (key, value) in env {
@@ -185,6 +196,7 @@ pub(crate) async fn launch_scoped(
         info: connection_info,
         sandhill_kernel: Some(KernelDetails {
             engine: crate::kernel_versions::engine(&spec.kernelspec).map(str::to_owned),
+            env: found.env,
         }),
     };
     write_private(&connection_file, &serde_json::to_vec(&saved)?)?;

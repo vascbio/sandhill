@@ -84,6 +84,45 @@ impl Drop for Fixture {
 }
 
 #[tokio::test]
+async fn kernel_resources_use_the_same_labels_as_the_kernel_picker() {
+    let fixture = Fixture::new().await;
+    let specs = fixture.client.list_kernelspecs().await.unwrap();
+    for (language, engine) in [
+        ("Python", None),
+        ("R", Some("Ark")),
+        ("R", Some("IRkernel")),
+    ] {
+        let Some(spec) = specs.iter().find(|spec| {
+            spec.language.eq_ignore_ascii_case(language) && spec.engine.as_deref() == engine
+        }) else {
+            eprintln!("skipping: {language} {engine:?} kernel is not installed");
+            continue;
+        };
+        let session = fixture
+            .client
+            .start_session(&spec.name, fixture.root.to_str())
+            .await
+            .unwrap();
+        let inventory = fixture.call(Call::ResourceInventory).await;
+        let id = format!("kernel:{}", session.id);
+        let shown = inventory["resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|resource| resource["id"] == id)
+            .unwrap();
+        let expected = sandhill_proto::kernel_label(
+            &spec.language,
+            session.language_version.as_deref(),
+            spec.env.as_deref(),
+            engine,
+        );
+        assert_eq!(shown["label"], expected);
+        fixture.client.shutdown(&session.id).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn all_terminal_kinds_are_inventoried_and_graceful_stop_checks_hosts() {
     let fixture = Fixture::new().await;
     for kind in ["shell", "job", "preview", "claude", "codex", "login"] {

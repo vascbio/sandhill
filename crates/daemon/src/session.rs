@@ -153,10 +153,11 @@ impl SessionHandle {
             .as_deref()
             .map(PathBuf::from)
             .filter(|p| p.is_dir());
-        let spec =
-            kernel::find_scoped(kernel, root.as_deref(), kernel::own_folder(kernels_dir)).await?;
-        let language = spec.kernelspec.language.clone();
-        let ark = crate::kernel_versions::engine(&spec.kernelspec) == Some("Ark");
+        let found =
+            kernel::find_named(kernel, root.as_deref(), kernel::own_folder(kernels_dir)).await?;
+        let spec = &found.dir.kernelspec;
+        let language = spec.language.clone();
+        let ark = crate::kernel_versions::engine(spec) == Some("Ark");
         // R reads `.Rprofile` and `.Renviron` in the folder it starts in,
         // which is how renv loads a project's library: start it in the
         // project's folder, then move to `cwd`.
@@ -165,7 +166,6 @@ impl SessionHandle {
             _ => cwd,
         };
         let interrupt_mode = spec
-            .kernelspec
             .interrupt_mode
             .clone()
             .unwrap_or_else(|| "signal".to_string());
@@ -189,7 +189,7 @@ impl SessionHandle {
         // Reserve the journal row before spawning so even a failed write
         // leaves no kernel outside the resource inventory.
         journal.insert_session(&record)?;
-        let launched = match kernel::launch(spec, start_in, &start.env, kernels_dir, &id).await {
+        let launched = match kernel::launch(found, start_in, &start.env, kernels_dir, &id).await {
             Ok(launched) => launched,
             Err(err) => {
                 end_session(&journal, &id, "kernel failed to launch");
