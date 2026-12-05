@@ -519,6 +519,89 @@ async fn images_are_stored_as_blobs() {
 }
 
 #[tokio::test]
+async fn shutdown_journals_the_python_interrupt() {
+    assert_shutdown_output(
+        "python3",
+        "import time\nwhile True:\n    print('GAPDH', flush=True)\n    time.sleep(0.05)",
+        "KeyboardInterrupt",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn shutdown_journals_the_irkernel_interrupt() {
+    let specs = common::list_kernels().await;
+    let Some(spec) = specs
+        .iter()
+        .find(|spec| spec.display_name.ends_with(" · IRkernel"))
+    else {
+        eprintln!("skipping: IRkernel is not installed");
+        return;
+    };
+    assert_shutdown_output(
+        &spec.name,
+        "tryCatch({ file.create('GAPDH'); repeat Sys.sleep(0.05) }, interrupt = function(e) stop('TP53 interrupted'))",
+        "TP53 interrupted",
+    )
+    .await;
+}
+
+async fn assert_shutdown_output(kernel: &str, code: &str, error: &str) {
+    if !have_kernel(kernel).await {
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let daemon = TestDaemon::start(dir.path()).await;
+    let mut client = daemon.client().await;
+    let session = client
+        .start_session(kernel, dir.path().to_str())
+        .await
+        .unwrap()
+        .id;
+    client.subscribe(&session, None).await.unwrap();
+    let run = client.execute(&session, code, None).await.unwrap().run;
+    tokio::time::timeout(TIMEOUT, async {
+        if kernel == "python3" {
+            while let Some(event) = client.next_event().await {
+                if event.msg_type == "stream"
+                    && event.run.as_deref() == Some(&run)
+                    && event.content["text"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("GAPDH"))
+                {
+                    return;
+                }
+            }
+            panic!("connection closed before the loop printed GAPDH");
+        }
+        while !dir.path().join("GAPDH").exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the loop did not print GAPDH");
+
+    client.shutdown(&session).await.unwrap();
+    let events = client.history(&session, 0, Some(500)).await.unwrap().events;
+    assert_eq!(events.last().unwrap().msg_type, EVENT_SESSION_ENDED);
+    let output = events
+        .iter()
+        .position(|event| {
+            event.msg_type == "error"
+                && event.run.as_deref() == Some(&run)
+                && event.content.to_string().contains(error)
+        })
+        .unwrap_or_else(|| panic!("missing {kernel}'s interrupt output ({error})"));
+    let finished = events
+        .iter()
+        .position(|event| {
+            event.msg_type == EVENT_RUN_FINISHED && event.run.as_deref() == Some(&run)
+        })
+        .unwrap();
+    assert!(output < finished);
+}
+
+#[tokio::test]
 async fn shutdown_ends_the_session() {
     if !have_kernel("python3").await {
         return;

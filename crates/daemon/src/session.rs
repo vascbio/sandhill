@@ -1021,11 +1021,14 @@ impl Actor {
             if now >= deadline {
                 break;
             }
-            if !interrupted && now >= interrupt_at {
+            if !interrupted && now >= interrupt_at && !self.runs.is_empty() {
                 interrupted = true;
                 let _ = tokio::time::timeout_at(deadline, self.interrupt()).await;
             }
-            tokio::time::sleep_until(deadline.min(now + Duration::from_millis(100))).await;
+            tokio::select! {
+                Some(msg) = self.kernel_rx.recv() => self.on_kernel_message(msg).await,
+                _ = tokio::time::sleep_until(deadline.min(now + Duration::from_millis(100))) => {}
+            }
         }
         if self.kernel_alive() {
             let response = if acknowledged { "acknowledged" } else { sent };
@@ -1040,6 +1043,17 @@ impl Actor {
                 started.elapsed().as_secs_f32(),
             );
         }
+        // The process may exit immediately after sending its last output.
+        // Give the socket readers time to hand off those messages before
+        // closing out runs and recording the end of the session.
+        let drained = async {
+            while let Ok(Some(msg)) =
+                tokio::time::timeout(Duration::from_millis(100), self.kernel_rx.recv()).await
+            {
+                self.on_kernel_message(msg).await;
+            }
+        };
+        let _ = tokio::time::timeout(SHUTDOWN_GRACE, drained).await;
         self.finish("shut down");
         Ok(())
     }
