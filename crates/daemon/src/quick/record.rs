@@ -1,7 +1,10 @@
 //! What Sandhill installed, one tab-separated line per item:
-//! kind, name, version, place, date, tool, reason. Older five-column lines
-//! still count. The record is not permission to remove something changed.
+//! kind, name, version, place, date, tool, reason. A row prefixed with
+//! "escaped" percent-encodes its place to keep tabs and line breaks intact.
+//! Older five-column lines still count. The record is not permission to
+//! remove something changed.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io;
@@ -49,6 +52,7 @@ const KINDS: &[&str] = &[
     OWN_ENVIRONMENT,
     RENV_LIBRARY,
 ];
+const ESCAPED_ROW: &str = "escaped\t";
 
 pub(super) type Versions = BTreeMap<String, String>;
 
@@ -70,21 +74,22 @@ fn parse(text: &str) -> Vec<QuickInstalled> {
         .lines()
         .rev()
         .filter_map(|line| {
+            let (line, escaped) = record_row(line);
             let mut fields = line.splitn(7, '\t');
             let [kind, name, version, place, date] =
                 std::array::from_fn(|_| fields.next().unwrap_or(""));
-            if !KINDS.contains(&kind)
-                || name.is_empty()
-                || place.is_empty()
-                || !seen.insert((kind, name, place))
-            {
+            if !KINDS.contains(&kind) || name.is_empty() {
+                return None;
+            }
+            let place = read_place(place, escaped)?;
+            if place.is_empty() || !seen.insert((kind, name, place.clone())) {
                 return None;
             }
             Some(QuickInstalled {
                 kind: kind.into(),
                 name: name.into(),
                 version: version.into(),
-                place: place.into(),
+                place: place.into_owned(),
                 date: date.into(),
                 tool: fields.next().unwrap_or_default().into(),
                 reason: fields.next().unwrap_or_default().into(),
@@ -96,15 +101,77 @@ fn parse(text: &str) -> Vec<QuickInstalled> {
     items
 }
 
+fn record_row(line: &str) -> (&str, bool) {
+    match line.strip_prefix(ESCAPED_ROW) {
+        Some(line) => (line, true),
+        None => (line, false),
+    }
+}
+
+fn read_place(place: &str, escaped: bool) -> Option<Cow<'_, str>> {
+    if escaped {
+        if !crate::url::valid_escapes(place) {
+            return None;
+        }
+        percent_encoding::percent_decode_str(place)
+            .decode_utf8()
+            .ok()
+    } else {
+        Some(Cow::Borrowed(place))
+    }
+}
+
+fn place_field(place: &str) -> (&'static str, Cow<'_, str>) {
+    if place.contains(['\t', '\r', '\n']) {
+        (
+            ESCAPED_ROW,
+            percent_encoding::utf8_percent_encode(place, crate::url::URL_COMPONENT).into(),
+        )
+    } else {
+        ("", Cow::Borrowed(place))
+    }
+}
+
+/// Rebase the place during a state-folder move, keeping every other field
+/// and any unrecognized rows as they were.
+pub(crate) fn rewrite_places(text: &str, rewrite: impl Fn(&str) -> Option<String>) -> String {
+    use std::fmt::Write as _;
+    let mut after = String::with_capacity(text.len());
+    for original in text.split_inclusive('\n') {
+        let (line, escaped) = record_row(original);
+        let mut fields = line.splitn(5, '\t');
+        if let [
+            Some(kind),
+            Some(name),
+            Some(version),
+            Some(place),
+            Some(rest),
+        ] = std::array::from_fn(|_| fields.next())
+            && let Some(place) = read_place(place, escaped)
+            && let Some(new) = rewrite(&place)
+        {
+            let (prefix, new) = place_field(&new);
+            let _ = write!(after, "{prefix}{kind}\t{name}\t{version}\t{new}\t{rest}");
+        } else {
+            after.push_str(original);
+        }
+    }
+    after
+}
+
 pub(super) fn save(record: &Path, items: &[QuickInstalled]) -> Result<()> {
+    crate::files::write_atomic(record, format_record(items)?.as_bytes())
+}
+
+fn format_record(items: &[QuickInstalled]) -> Result<String> {
     use std::fmt::Write as _;
     let mut tsv = String::new();
     for item in items {
-        let [kind, name, version, place, date, tool, reason] = [
+        let (prefix, place) = place_field(&item.place);
+        let [kind, name, version, date, tool, reason] = [
             &item.kind,
             &item.name,
             &item.version,
-            &item.place,
             &item.date,
             &item.tool,
             &item.reason,
@@ -112,10 +179,10 @@ pub(super) fn save(record: &Path, items: &[QuickInstalled]) -> Result<()> {
         .map(|s| s.replace(['\t', '\r', '\n'], " "));
         writeln!(
             tsv,
-            "{kind}\t{name}\t{version}\t{place}\t{date}\t{tool}\t{reason}"
+            "{prefix}{kind}\t{name}\t{version}\t{place}\t{date}\t{tool}\t{reason}"
         )?;
     }
-    crate::files::write_atomic(record, tsv.as_bytes())
+    Ok(tsv)
 }
 
 pub(super) fn add(record: &Path, entries: impl IntoIterator<Item = QuickInstalled>) -> Result<()> {
@@ -685,19 +752,27 @@ pub(super) fn digest(data: &[u8]) -> String {
 /// IRkernel also writes an R package and its dependencies from R itself.
 pub fn r_append(record: &Path) -> String {
     format!(
-        r#"sandhill_record <- function(lib, before) {{
+        r#"sandhill_append_record <- function(kind, name, version, place, reason) {{
+    prefix <- ""
+    if (grepl("[\t\r\n]", place)) {{
+      prefix <- {escaped}
+      place <- utils::URLencode(enc2utf8(place), reserved = TRUE, repeated = TRUE)
+    }}
+    cat(paste0(prefix, paste(kind, name, version, place, format(Sys.Date()), "r", reason, sep = "\t"), "\n"), sep = "", file = {record}, append = TRUE)
+  }}
+  sandhill_record <- function(lib, before) {{
     now <- utils::installed.packages(lib.loc = lib)[, c("Package", "Version"), drop = FALSE]
     new <- now[!(now[, "Package"] %in% before), , drop = FALSE]
-    if (nrow(new)) cat(paste0(paste("{R_PACKAGE}", new[, "Package"], new[, "Version"], lib, format(Sys.Date()), "r", ifelse(new[, "Package"] == "IRkernel", "R needs it to run in Sandhill", ""), sep = "\t"), "\n"), sep = "", file = {record}, append = TRUE)
+    if (nrow(new)) sandhill_append_record("{R_PACKAGE}", new[, "Package"], new[, "Version"], lib, ifelse(new[, "Package"] == "IRkernel", "R needs it to run in Sandhill", ""))
   }}"#,
-        record = super::package_plan::r_string(&record.to_string_lossy())
+        record = super::package_plan::r_string(&record.to_string_lossy()),
+        escaped = super::package_plan::r_string(ESCAPED_ROW),
     )
 }
 
-pub fn r_append_kernel(record: &Path, dir: &str) -> String {
+pub fn r_append_kernel(dir: &str) -> String {
     format!(
-        r#"cat(paste0(paste("{KERNEL}", basename({dir}), "", {dir}, format(Sys.Date()), "r", "R needs it to run in Sandhill", sep = "\t"), "\n"), sep = "", file = {record}, append = TRUE)"#,
-        record = super::package_plan::r_string(&record.to_string_lossy())
+        r#"sandhill_append_record("{KERNEL}", basename({dir}), "", {dir}, "R needs it to run in Sandhill")"#
     )
 }
 
@@ -1037,6 +1112,97 @@ pub(super) fn remove(record: &Path, keys: &[InstalledKey]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    fn recorded_kernel(place: String) -> QuickInstalled {
+        QuickInstalled {
+            kind: KERNEL.into(),
+            name: "TP53".into(),
+            version: "1".into(),
+            place,
+            date: "2026-12-05".into(),
+            tool: "r".into(),
+            reason: String::new(),
+            ours: false,
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn installed_places_round_trip(
+            separator in proptest::sample::select(vec!['\t', '\n', '\r']),
+            before in "[A-Za-z0-9_% .]{0,8}",
+            after in "[A-Za-z0-9_% .]{0,8}",
+        ) {
+            let item = recorded_kernel(format!("/TP53/{before}{separator}{after}"));
+            let text = format_record(std::slice::from_ref(&item)).unwrap();
+            let parsed = parse(&text);
+            prop_assert_eq!(parsed.len(), 1);
+            prop_assert_eq!(parsed[0].place.as_str(), item.place.as_str());
+        }
+    }
+
+    #[test]
+    fn installed_place_with_a_tab_survives_saving() {
+        let item = recorded_kernel("/TP53/\t".into());
+        let text = format_record(std::slice::from_ref(&item)).unwrap();
+        assert_eq!(parse(&text)[0].place, item.place);
+    }
+
+    #[test]
+    fn rewriting_keeps_escaped_places_and_literal_percent_signs() {
+        let item = recorded_kernel("/TP53/GAPDH\nACTB%09".into());
+        let text = format_record(std::slice::from_ref(&item)).unwrap();
+        let legacy = "kernel\tGAPDH\t1\t/TP53/%09\t2026-12-05\n";
+        let text = rewrite_places(&format!("{text}{legacy}"), |place| {
+            place
+                .strip_prefix("/TP53")
+                .map(|suffix| format!("/results{suffix}"))
+        });
+        let items = parse(&text);
+        assert_eq!(items[0].place, "/results/GAPDH\nACTB%09");
+        assert_eq!(items[1].place, "/results/%09");
+    }
+
+    #[test]
+    fn an_r_kernel_record_keeps_its_place() {
+        let Some(rscript) = [
+            "/usr/bin/Rscript",
+            "/usr/local/bin/Rscript",
+            "/opt/homebrew/bin/Rscript",
+        ]
+        .map(Path::new)
+        .into_iter()
+        .find(|path| path.is_file()) else {
+            eprintln!("skipping: no system Rscript");
+            return;
+        };
+        let tmp = crate::quick::test_common::tempdir().unwrap();
+        let record = tmp.path().join(FILE);
+        let place = tmp.path().join("GAPDH\t%0A\nACTB/TP53");
+        let code = format!(
+            "{}\ndir <- {}\n{}",
+            r_append(&record),
+            super::super::package_plan::r_string(place.to_str().unwrap()),
+            r_append_kernel("dir"),
+        );
+        let output = std::process::Command::new(rscript)
+            .args(["--vanilla", "-e", &code])
+            .env("HOME", tmp.path())
+            .env("R_LIBS", "")
+            .env("R_LIBS_USER", tmp.path())
+            .env("R_LIBS_SITE", tmp.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let rows = load(&record).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(Path::new(&rows[0].place), place);
+    }
 
     #[test]
     fn reads_old_and_new_fields_and_replaces_a_previous_line() {
