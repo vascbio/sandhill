@@ -308,9 +308,17 @@ impl Journal {
         Ok(())
     }
 
-    pub fn set_language_version(&self, id: &str, version: &str) -> Result<()> {
+    pub(crate) fn set_session_pid(&self, id: &str, pid: u32) -> Result<()> {
         self.conn.lock().unwrap().execute(
-            "UPDATE sessions SET language_version = ?2 WHERE id = ?1",
+            "UPDATE sessions SET pid = ?2 WHERE id = ?1",
+            params![id, pid],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn mark_session_ready(&self, id: &str, version: Option<&str>) -> Result<()> {
+        self.conn.lock().unwrap().execute(
+            "UPDATE sessions SET status = 'running', language_version = ?2 WHERE id = ?1",
             params![id, version],
         )?;
         Ok(())
@@ -638,6 +646,15 @@ impl Journal {
         msg_type: &str,
         mut content: Value,
     ) -> Result<Event> {
+        if matches!(
+            msg_type,
+            "display_data" | "update_display_data" | "execute_result"
+        ) && let Some(bundle) = content.get_mut("data").and_then(Value::as_object_mut)
+        {
+            for value in bundle.values_mut() {
+                sandhill_proto::escape_mime_value(value);
+            }
+        }
         self.blobs.externalize(msg_type, &mut content)?;
         let ts_ms = now_ms();
         let text = serde_json::to_string(&content)?;

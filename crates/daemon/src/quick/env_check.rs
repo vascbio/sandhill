@@ -463,13 +463,13 @@ async fn check_kernel(record_path: &Path, env: &Environment) -> Result<()> {
         .as_deref()
         .context("No kernel is installed.")?;
     let search = crate::kernelspecs::Search::from_env().in_own(env.own.clone());
-    let spec =
-        crate::kernelspecs::find(&search, name).context("The kernel could no longer be found.")?;
+    let found = crate::kernelspecs::find_named(&search, name)
+        .context("The kernel could no longer be found.")?;
     let scratch = tempfile::Builder::new()
         .prefix("kernel-check-")
         .tempdir_in(record_path.parent().context("No Sandhill state folder.")?)?;
     let mut launch = crate::kernel::launch_scoped(
-        spec,
+        found,
         scratch.path(),
         &[],
         scratch.path(),

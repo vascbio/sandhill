@@ -40,7 +40,7 @@ const FLOOR: f64 = 100.;
 /// How many genes that differ most are kept; the page shows the first.
 const DIFFER: usize = 20;
 /// Bumped when the numbers are worked out differently, so old caches go.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 const GENES: &str = "results/compare/genes.tsv";
 const SAMPLES: &str = "results/compare/samples.tsv";
@@ -100,7 +100,9 @@ pub(crate) fn pearson(pairs: &[(f64, f64)]) -> Option<f64> {
         sxx += (x - mx) * (x - mx);
         syy += (y - my) * (y - my);
     }
-    (sxx > 0. && syy > 0.).then(|| sxy / (sxx * syy).sqrt())
+    (sxx > 0. && syy > 0.)
+        .then(|| sxy / (sxx * syy).sqrt())
+        .filter(|r| r.is_finite())
 }
 
 /// Each gene's sequence and symbol, from the annotation's transcript or
@@ -167,6 +169,14 @@ fn key(project: &Path) -> Result<String> {
 /// A chromosome's plain name: `chr6` is 6.
 fn chromosome(sequence: &str) -> String {
     sequence.strip_prefix("chr").unwrap_or(sequence).to_owned()
+}
+
+fn ranked_score(quick_mean: f64, pipeline_mean: f64) -> Option<f64> {
+    // An undefined mean cannot be ranked. Keep the gene in the table,
+    // and keep the rest of the comparison usable.
+    (quick_mean.is_finite() && pipeline_mean.is_finite() && quick_mean.max(pipeline_mean) >= FLOOR)
+        .then(|| ((pipeline_mean + 1.) / (quick_mean + 1.)).log2().abs())
+        .filter(|score| score.is_finite())
 }
 
 /// The numbers from the two tables, the annotation and R's figure.
@@ -284,17 +294,17 @@ fn work_out(
         .collect();
     let mut scored: Vec<(f64, ReadsCompareGene)> = pairs
         .iter()
-        .map(|(q, p)| {
+        .filter_map(|(q, p)| {
             let (id, name, values) = &quick.genes[*q];
             let quick_mean = mean(values, &qi);
             let pipeline_mean = mean(&full.genes[*p].2, &pi);
-            let score = ((pipeline_mean + 1.) / (quick_mean + 1.)).log2().abs();
+            let score = ranked_score(quick_mean, pipeline_mean)?;
             let reason = (copies.contains(name.as_str())).then(|| {
                 place(id).map(|(sequence, _)| ReadsDifferReason::Copies {
                     chromosome: chromosome(sequence),
                 })
             });
-            (
+            Some((
                 score,
                 ReadsCompareGene {
                     gene_id: id.clone(),
@@ -303,9 +313,8 @@ fn work_out(
                     pipeline_mean,
                     reason: reason.flatten(),
                 },
-            )
+            ))
         })
-        .filter(|(_, gene)| gene.quick_mean.max(gene.pipeline_mean) >= FLOOR)
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0));
     let differ: Vec<ReadsCompareGene> = scored

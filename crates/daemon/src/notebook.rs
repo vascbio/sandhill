@@ -216,7 +216,10 @@ fn externalize_value(store: &BlobStore, binary: bool, value: Value) -> std::io::
         {
             lines.iter().filter_map(Value::as_str).collect()
         }
-        other => return Ok(other),
+        mut other => {
+            sandhill_proto::escape_mime_value(&mut other);
+            return Ok(other);
+        }
     };
     let hash = store.put(text.as_bytes())?;
     Ok(json!({ BLOB_KEY: hash, "size": text.len() }))
@@ -236,6 +239,9 @@ impl Serialize for WithBlobs<'_> {
         match (self.place, self.value) {
             (Place::Other, value) => value.serialize(serializer),
             (Place::MimeValue { split, .. }, Value::Object(map)) => {
+                if let Some(inline) = sandhill_proto::unescape_mime_value(self.value) {
+                    return inline.serialize(serializer);
+                }
                 let Some(hash) = map.get(BLOB_KEY).and_then(Value::as_str) else {
                     return self.value.serialize(serializer);
                 };

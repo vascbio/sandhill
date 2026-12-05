@@ -15,6 +15,7 @@ use jupyter_zmq_client::{
     peer_identity_for_session,
 };
 use sandhill_proto::KernelspecInfo;
+use serde::{Deserialize, Serialize};
 use tokio::process::Child;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -51,6 +52,14 @@ pub(crate) async fn find_scoped(
     project: Option<&Path>,
     own: Option<PathBuf>,
 ) -> Result<KernelspecDir> {
+    Ok(find_named(name, project, own).await?.dir)
+}
+
+pub(crate) async fn find_named(
+    name: &str,
+    project: Option<&Path>,
+    own: Option<PathBuf>,
+) -> Result<kernelspecs::Found> {
     let note = if own.is_some() {
         crate::own_env::SWITCH_HINT
     } else {
@@ -59,7 +68,7 @@ pub(crate) async fn find_scoped(
     let wanted = name.to_string();
     let project = project.map(Path::to_path_buf);
     tokio::task::spawn_blocking(move || {
-        kernelspecs::find(
+        kernelspecs::find_named(
             &Search::from_env()
                 .in_project(project.as_deref())
                 .in_own(own),
@@ -87,13 +96,32 @@ pub struct Launched {
     pub connection_file: PathBuf,
 }
 
+pub(crate) fn connection_path(kernels_dir: &Path, session_id: &str) -> PathBuf {
+    kernels_dir.join(format!("{session_id}.json"))
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SavedConnection {
+    #[serde(flatten)]
+    pub info: ConnectionInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandhill_kernel: Option<KernelDetails>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct KernelDetails {
+    pub engine: Option<String>,
+    #[serde(default)]
+    pub env: Option<String>,
+}
+
 /// Starts a kernel in its own process group, so it keeps running if the
 /// daemon exits or restarts. Its stdout/stderr go to `<session>.log`.
 /// `env` (a project's env files) adds to the kernel's environment, but
 /// doesn't change what the kernelspec sets, such as the `PATH` that
 /// activates its environment.
 pub async fn launch(
-    spec: KernelspecDir,
+    found: kernelspecs::Found,
     cwd: &Path,
     env: &[(String, String)],
     kernels_dir: &Path,
@@ -101,7 +129,7 @@ pub async fn launch(
 ) -> Result<Launched> {
     let own = own_folder(kernels_dir);
     launch_scoped(
-        spec,
+        found,
         cwd,
         env,
         kernels_dir,
@@ -113,7 +141,7 @@ pub async fn launch(
 }
 
 pub(crate) async fn launch_scoped(
-    mut spec: KernelspecDir,
+    found: kernelspecs::Found,
     cwd: &Path,
     env: &[(String, String)],
     kernels_dir: &Path,
@@ -121,6 +149,7 @@ pub(crate) async fn launch_scoped(
     own: Option<&Path>,
     persistent: bool,
 ) -> Result<Launched> {
+    let mut spec = found.dir;
     if !env.is_empty() {
         let vars = spec.kernelspec.env.get_or_insert_with(Default::default);
         for (key, value) in env {
@@ -162,11 +191,16 @@ pub(crate) async fn launch_scoped(
         kernel_name: Some(spec.kernel_name.clone()),
     };
 
-    let connection_file = kernels_dir.join(format!("{session_id}.json"));
-    write_private(
-        &connection_file,
-        serde_json::to_string(&connection_info)?.as_bytes(),
-    )?;
+    let connection_file = connection_path(kernels_dir, session_id);
+    let saved = SavedConnection {
+        info: connection_info,
+        sandhill_kernel: Some(KernelDetails {
+            engine: crate::kernel_versions::engine(&spec.kernelspec).map(str::to_owned),
+            env: found.env,
+        }),
+    };
+    write_private(&connection_file, &serde_json::to_vec(&saved)?)?;
+    let connection_info = saved.info;
 
     let log = std::fs::OpenOptions::new()
         .create(true)
@@ -280,6 +314,12 @@ pub fn read_connection_file(path: &Path) -> Result<ConnectionInfo> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("cannot read connection file {}", path.display()))?;
     Ok(serde_json::from_str(&text)?)
+}
+
+pub(crate) fn read_saved_connection(path: &Path) -> Result<SavedConnection> {
+    let bytes = std::fs::read(path)
+        .with_context(|| format!("cannot read connection file {}", path.display()))?;
+    Ok(serde_json::from_slice(&bytes)?)
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

@@ -1,9 +1,9 @@
 //! One kernel session: an actor that owns the kernel connection, journals
 //! every output, and tracks when each run finishes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -153,10 +153,11 @@ impl SessionHandle {
             .as_deref()
             .map(PathBuf::from)
             .filter(|p| p.is_dir());
-        let spec =
-            kernel::find_scoped(kernel, root.as_deref(), kernel::own_folder(kernels_dir)).await?;
-        let language = spec.kernelspec.language.clone();
-        let ark = is_ark_spec(&language, &spec.kernelspec.argv);
+        let found =
+            kernel::find_named(kernel, root.as_deref(), kernel::own_folder(kernels_dir)).await?;
+        let spec = &found.dir.kernelspec;
+        let language = spec.language.clone();
+        let ark = crate::kernel_versions::engine(spec) == Some("Ark");
         // R reads `.Rprofile` and `.Renviron` in the folder it starts in,
         // which is how renv loads a project's library: start it in the
         // project's folder, then move to `cwd`.
@@ -165,22 +166,19 @@ impl SessionHandle {
             _ => cwd,
         };
         let interrupt_mode = spec
-            .kernelspec
             .interrupt_mode
             .clone()
             .unwrap_or_else(|| "signal".to_string());
         let id = uuid::Uuid::new_v4().simple().to_string();
         let client_session = uuid::Uuid::new_v4().to_string();
-        let launched = kernel::launch(spec, start_in, &start.env, kernels_dir, &id).await?;
-
-        let record = SessionRecord {
+        let mut record = SessionRecord {
             id: id.clone(),
             kernel: kernel.to_string(),
             language,
             cwd: cwd.to_string_lossy().into_owned(),
-            connection_file: launched.connection_file.clone(),
+            connection_file: kernel::connection_path(kernels_dir, &id),
             client_session: client_session.clone(),
-            pid: Some(launched.pid),
+            pid: None,
             interrupt_mode,
             status: SessionStatus::Starting,
             created_ms: now_ms(),
@@ -188,11 +186,23 @@ impl SessionHandle {
             project: start.project,
             language_version: None,
         };
+        // Reserve the journal row before spawning so even a failed write
+        // leaves no kernel outside the resource inventory.
         journal.insert_session(&record)?;
+        let launched = match kernel::launch(found, start_in, &start.env, kernels_dir, &id).await {
+            Ok(launched) => launched,
+            Err(err) => {
+                end_session(&journal, &id, "kernel failed to launch");
+                let _ = std::fs::remove_file(&record.connection_file);
+                return Err(err);
+            }
+        };
 
+        record.pid = Some(launched.pid);
         let mut child = launched.child;
         let (tx, mut rx) = mpsc::channel(1024);
         let started = async {
+            journal.set_session_pid(&id, launched.pid)?;
             // The kernel binds its ports a moment after it starts, and
             // connecting earlier fails, so retry until it is listening.
             // A kernel that exits stops the wait at once: connecting to
@@ -220,13 +230,28 @@ impl SessionHandle {
                 prelude = Some(msg.header.msg_id.clone());
                 conn.shell.send(msg).await?;
             }
+            let version = version.filter(|v| !v.is_empty());
+            journal.mark_session_ready(&id, version.as_deref())?;
             anyhow::Ok((conn, version, prelude))
         };
         let (conn, version, prelude) = match tokio::time::timeout(STARTUP_TIMEOUT, started).await {
             Ok(Ok(started)) => started,
             failure => {
-                kernel::kill_process_group(launched.pid);
-                journal.set_session_status(&id, SessionStatus::Ended)?;
+                if let Some(pid) = child.id() {
+                    // Only an unreaped child still pins the group; under
+                    // bubblewrap the kernel also has its own group.
+                    if let Some(kernel) = kernel::kernel_pid(pid, record.pid) {
+                        kernel::kill_process_group(kernel);
+                    }
+                    kernel::kill_process_group(pid);
+                }
+                if matches!(
+                    tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await,
+                    Ok(Ok(_))
+                ) {
+                    end_session(&journal, &id, "kernel could not get ready");
+                    let _ = std::fs::remove_file(&record.connection_file);
+                }
                 let log = kernels_dir.join(format!("{id}.log"));
                 let reason = match failure {
                     Ok(Err(err)) => err.to_string(),
@@ -242,13 +267,8 @@ impl SessionHandle {
                 }
             }
         };
-        journal.set_session_status(&id, SessionStatus::Running)?;
-        let mut record = record;
         record.status = SessionStatus::Running;
-        if let Some(version) = version.filter(|v| !v.is_empty()) {
-            journal.set_language_version(&id, &version)?;
-            record.language_version = Some(version);
-        }
+        record.language_version = version;
         let begin = Begin {
             child: Some(child),
             prelude,
@@ -260,30 +280,55 @@ impl SessionHandle {
 
     /// Reconnects to a kernel that kept running while the daemon was down.
     /// Fails (and marks the session ended) if the kernel is gone.
-    pub async fn reattach(journal: Arc<Journal>, record: SessionRecord) -> Result<SessionHandle> {
+    pub async fn reattach(
+        journal: Arc<Journal>,
+        mut record: SessionRecord,
+    ) -> Result<SessionHandle> {
+        let identity = crate::lifecycle::recorded_kernel(&record.connection_file);
+        if identity.is_none() && record.pid.is_some_and(kernel::pid_alive) {
+            // Leave a legacy row visible in resource inventory as
+            // unverified. A live PID alone cannot supply its birth identity.
+            bail!("kernel ownership is unverified");
+        }
         let attempt = async {
-            let pid = record.pid.context("no pid recorded")?;
             // The process recorded at start, by birth as well as PID: a
             // kernel that exited may have its PID reused by any program.
-            let identity = match crate::lifecycle::recorded_kernel(&record.connection_file) {
-                Some(identity) if identity.alive() => identity,
-                Some(_) => bail!("kernel process {pid} is gone"),
-                None => crate::lifecycle::ProcessIdentity::read(pid)
-                    .context(format!("kernel process {pid} is gone"))?,
-            };
-            let info = kernel::read_connection_file(&record.connection_file)?;
+            let identity = identity.context("no kernel ownership record")?;
+            anyhow::ensure!(identity.alive(), "kernel process {} is gone", identity.pid);
+            let saved = kernel::read_saved_connection(&record.connection_file)?;
+            let info = saved.info;
             if !kernel::heartbeat(&info, Duration::from_secs(5)).await {
                 bail!("kernel does not answer its heartbeat");
             }
+            let ark = match saved.sandhill_kernel {
+                Some(details) => details.engine.as_deref() == Some("Ark"),
+                // Older connection files can still have a verified process.
+                None => {
+                    crate::cells::normalize_language(&record.language) == "r"
+                        && identity
+                            .program()
+                            .is_some_and(|path| path.file_stem().is_some_and(|name| name == "ark"))
+                }
+            };
             let (tx, rx) = mpsc::channel(1024);
             let conn = kernel::connect(&info, &record.client_session, tx).await?;
             // Give the IOPub subscription a moment to take effect so output
             // from a cell that is still running is not missed.
             tokio::time::sleep(Duration::from_millis(300)).await;
-            anyhow::Ok((conn, rx, identity))
+            anyhow::Ok((conn, rx, identity, ark))
         };
         match attempt.await {
-            Ok((mut conn, rx, identity)) => {
+            Ok((mut conn, rx, identity, ark)) => {
+                // The ownership file might have been written just before
+                // the previous daemon could save the PID and Ready status.
+                if record.pid != Some(identity.pid) {
+                    journal.set_session_pid(&record.id, identity.pid)?;
+                    record.pid = Some(identity.pid);
+                }
+                if record.status == SessionStatus::Starting {
+                    journal.mark_session_ready(&record.id, record.language_version.as_deref())?;
+                    record.status = SessionStatus::Running;
+                }
                 let mut runs = HashMap::new();
                 let unfinished = journal.unfinished_runs(&record.id)?;
                 for run in &unfinished {
@@ -307,14 +352,7 @@ impl SessionHandle {
                 let begin = Begin {
                     runs,
                     probe_id: Some(probe_id),
-                    ark: kernel::find_kernelspec(
-                        &record.kernel,
-                        record.project.as_deref().map(Path::new),
-                    )
-                    .await
-                    .is_ok_and(|spec| {
-                        is_ark_spec(&spec.kernelspec.language, &spec.kernelspec.argv)
-                    }),
+                    ark,
                     asking,
                     kernel: Some(identity),
                     ..Begin::default()
@@ -343,6 +381,7 @@ impl SessionHandle {
         let (events, _) = broadcast::channel(1024);
         let id = record.id.clone();
         let actor = Actor {
+            sidecars: SidecarUpdates::start(journal.clone()),
             record,
             journal,
             conn,
@@ -537,15 +576,6 @@ fn ended() -> anyhow::Error {
     anyhow!("the session has ended")
 }
 
-fn is_ark_spec(language: &str, argv: &[String]) -> bool {
-    crate::cells::normalize_language(language) == "r"
-        && argv.first().is_some_and(|program| {
-            Path::new(program)
-                .file_name()
-                .is_some_and(|name| name == "ark" || name == "ark.exe")
-        })
-}
-
 /// What a session's actor starts with besides its connection.
 #[derive(Default)]
 struct Begin {
@@ -593,7 +623,46 @@ struct PendingLanguage<T> {
     deadline: tokio::time::Instant,
 }
 
+/// Save on one worker per session. Many output messages for the same
+/// finished run can arrive during a write, so keep at most one pending
+/// update per run. Dropping the session lets the worker finish its queue.
+struct SidecarUpdates {
+    pending: Arc<Mutex<HashSet<String>>>,
+    wake: mpsc::Sender<()>,
+}
+
+impl SidecarUpdates {
+    fn start(journal: Arc<Journal>) -> Self {
+        let pending = Arc::new(Mutex::new(HashSet::new()));
+        let (wake, mut changes) = mpsc::channel(1);
+        tokio::spawn({
+            let pending = pending.clone();
+            async move {
+                while changes.recv().await.is_some() {
+                    let runs: HashSet<String> = std::mem::take(&mut *pending.lock().unwrap());
+                    let journal = journal.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        for run in runs {
+                            if let Err(err) = crate::sidecar::record_run(&journal, &run) {
+                                tracing::warn!("cannot save outputs of run {run}: {err:#}");
+                            }
+                        }
+                    })
+                    .await;
+                }
+            }
+        });
+        Self { pending, wake }
+    }
+
+    fn queue(&self, run: &str) {
+        self.pending.lock().unwrap().insert(run.to_owned());
+        let _ = self.wake.try_send(());
+    }
+}
+
 struct Actor {
+    sidecars: SidecarUpdates,
     record: SessionRecord,
     journal: Arc<Journal>,
     conn: KernelConnection,
@@ -1021,11 +1090,14 @@ impl Actor {
             if now >= deadline {
                 break;
             }
-            if !interrupted && now >= interrupt_at {
+            if !interrupted && now >= interrupt_at && !self.runs.is_empty() {
                 interrupted = true;
                 let _ = tokio::time::timeout_at(deadline, self.interrupt()).await;
             }
-            tokio::time::sleep_until(deadline.min(now + Duration::from_millis(100))).await;
+            tokio::select! {
+                Some(msg) = self.kernel_rx.recv() => self.on_kernel_message(msg).await,
+                _ = tokio::time::sleep_until(deadline.min(now + Duration::from_millis(100))) => {}
+            }
         }
         if self.kernel_alive() {
             let response = if acknowledged { "acknowledged" } else { sent };
@@ -1040,6 +1112,17 @@ impl Actor {
                 started.elapsed().as_secs_f32(),
             );
         }
+        // The process may exit immediately after sending its last output.
+        // Give the socket readers time to hand off those messages before
+        // closing out runs and recording the end of the session.
+        let drained = async {
+            while let Ok(Some(msg)) =
+                tokio::time::timeout(Duration::from_millis(100), self.kernel_rx.recv()).await
+            {
+                self.on_kernel_message(msg).await;
+            }
+        };
+        let _ = tokio::time::timeout(SHUTDOWN_GRACE, drained).await;
         self.finish("shut down");
         Ok(())
     }
@@ -1156,6 +1239,11 @@ impl Actor {
         }
         if let JupyterMessageContent::Status(status) = &msg.content {
             if status.execution_state == ExecutionState::Busy {
+                // Once the probe reaches the shell, every earlier run has
+                // finished. A slow probe reply can overlap graceful shutdown.
+                if self.probe_id.is_some() && self.probe_id == parent {
+                    self.finish_recovered_runs();
+                }
                 self.busy = parent.clone();
             } else if status.execution_state == ExecutionState::Idle && self.busy == parent {
                 self.busy = None;
@@ -1293,20 +1381,24 @@ impl Actor {
                 if self.probe_id.as_deref() == Some(parent.as_str()) =>
             {
                 self.probe_id = None;
-                let recovered: Vec<String> = self
-                    .runs
-                    .iter()
-                    .filter(|(_, run)| run.recovered)
-                    .map(|(msg_id, _)| msg_id.clone())
-                    .collect();
-                for msg_id in recovered {
-                    if let Some(run) = self.runs.get_mut(&msg_id) {
-                        run.idle = true;
-                    }
-                    self.maybe_finish_run(&msg_id);
-                }
+                self.finish_recovered_runs();
             }
             _ => {}
+        }
+    }
+
+    fn finish_recovered_runs(&mut self) {
+        let recovered: Vec<String> = self
+            .runs
+            .iter()
+            .filter(|(_, run)| run.recovered)
+            .map(|(msg_id, _)| msg_id.clone())
+            .collect();
+        for msg_id in recovered {
+            if let Some(run) = self.runs.get_mut(&msg_id) {
+                run.idle = true;
+                self.maybe_finish_run(&msg_id);
+            }
         }
     }
 
@@ -1337,12 +1429,7 @@ impl Actor {
             EVENT_RUN_FINISHED,
             serde_json::to_value(content).unwrap_or_default(),
         );
-        let journal = self.journal.clone();
-        tokio::task::spawn_blocking(move || {
-            if let Err(err) = crate::sidecar::record_run(&journal, &run.run_id) {
-                tracing::warn!("cannot save outputs of run {}: {err:#}", run.run_id);
-            }
-        });
+        self.sidecars.queue(&run.run_id);
     }
 
     fn run_id_for(&self, msg_id: &str) -> Option<String> {
@@ -1363,6 +1450,12 @@ impl Actor {
             .append(&self.record.id, run_id, msg_type, content)
         {
             Ok(event) => {
+                if JOURNALED.contains(&msg_type)
+                    && let Some(run) = run_id
+                    && !self.runs.values().any(|active| active.run_id == run)
+                {
+                    self.sidecars.queue(run);
+                }
                 // No receivers is fine: the event is in the journal.
                 let _ = self.events.send(event);
             }
