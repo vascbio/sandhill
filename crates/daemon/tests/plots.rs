@@ -4,53 +4,17 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use common::daemon::{TestDaemon, have_kernel};
+
+use std::path::Path;
 use std::time::Duration;
 
-use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     BLOB_KEY, Call, CellRef, EVENT_RUN_FINISHED, FileWritten, PlotRedraw, RunStarted,
 };
-use tokio::net::UnixListener;
 
 const TIMEOUT: Duration = Duration::from_secs(90);
-
-struct TestDaemon {
-    _daemon: Arc<Daemon>,
-    socket: PathBuf,
-}
-
-impl TestDaemon {
-    async fn start(state: &Path) -> TestDaemon {
-        let daemon = Daemon::open(StateDir::new(state)).await.unwrap();
-        let socket = state.join("test.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        tokio::spawn({
-            let daemon = daemon.clone();
-            async move {
-                let _ = daemon.serve(listener).await;
-            }
-        });
-        TestDaemon {
-            _daemon: daemon,
-            socket,
-        }
-    }
-
-    async fn client(&self) -> Client {
-        Client::connect_unix(&self.socket).await.unwrap()
-    }
-}
-
-async fn have_kernel(name: &str) -> bool {
-    let found = common::find_kernel(name, None).await.is_ok();
-    if !found {
-        eprintln!("skipping: Jupyter kernel {name:?} is not installed");
-    }
-    found
-}
 
 /// Runs code, marked as `by`'s if given, and waits for it to finish.
 async fn run(

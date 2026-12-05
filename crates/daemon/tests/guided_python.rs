@@ -73,11 +73,7 @@ impl TestDaemon {
         let state = root.join("state");
         fs::create_dir(&state).unwrap();
         let log = fs::File::create(root.join("daemon.log")).unwrap();
-        let child = Command::new(DAEMON)
-            .args(["--state-dir", state.to_str().unwrap(), "serve"])
-            .env_clear()
-            .env("HOME", &home)
-            .env("PATH", "/usr/bin:/bin")
+        let child = common::subprocess::isolated_daemon(DAEMON, &state, &home)
             .env("JUPYTER_DATA_DIR", home.join("jupyter"))
             .env("IPYTHONDIR", home.join("ipython"))
             .env("MPLCONFIGDIR", home.join("matplotlib"))
@@ -90,16 +86,9 @@ impl TestDaemon {
             .spawn()
             .unwrap();
         let socket = state.join("sandhilld.sock");
-        let client = timeout(Duration::from_secs(10), async {
-            loop {
-                if let Ok(client) = Client::connect_unix(&socket).await {
-                    break client;
-                }
-                sleep(Duration::from_millis(50)).await;
-            }
-        })
-        .await
-        .expect("test daemon didn't start");
+        let client = common::subprocess::connect_when_ready(&socket, Duration::from_millis(50))
+            .await
+            .expect("test daemon didn't start");
         Self {
             client,
             home,

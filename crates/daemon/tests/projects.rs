@@ -5,48 +5,20 @@
 
 mod common;
 
+use common::daemon::{TestDaemon, have_kernel};
+
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use sandhill_daemon::mcp::Tools;
-use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, DocumentsRunIn, EVENT_RUN_FINISHED, KernelspecInfo, ProjectSettings, ProjectSetup,
     SessionInfo,
 };
 use serde_json::{Value, json};
-use tokio::net::UnixListener;
 
 const TIMEOUT: Duration = Duration::from_secs(90);
-
-struct TestDaemon {
-    _daemon: Arc<Daemon>,
-    socket: PathBuf,
-}
-
-impl TestDaemon {
-    async fn start(state: &Path) -> TestDaemon {
-        let daemon = Daemon::open(StateDir::new(state)).await.unwrap();
-        let socket = state.join("test.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        tokio::spawn({
-            let daemon = daemon.clone();
-            async move {
-                let _ = daemon.serve(listener).await;
-            }
-        });
-        TestDaemon {
-            _daemon: daemon,
-            socket,
-        }
-    }
-
-    async fn client(&self) -> Client {
-        Client::connect_unix(&self.socket).await.unwrap()
-    }
-}
 
 #[tokio::test]
 async fn document_kernel_history_does_not_launch_sessions() {
@@ -78,14 +50,6 @@ async fn document_kernel_history_does_not_launch_sessions() {
     let restored = reconnected.open_project(&path).await.unwrap();
     assert_eq!(restored.state, state);
     assert!(reconnected.list_sessions().await.unwrap().is_empty());
-}
-
-async fn have_kernel(name: &str) -> bool {
-    let found = common::find_kernel(name, None).await.is_ok();
-    if !found {
-        eprintln!("skipping: Jupyter kernel {name:?} is not installed");
-    }
-    found
 }
 
 /// Makes `<prefix>` a venv that inherits the system's ipykernel, without
@@ -331,7 +295,7 @@ async fn a_project_runs_python_in_its_own_venv_with_its_env_file() {
     )
     .unwrap();
     let tools = Tools::new(
-        daemon.socket.clone(),
+        daemon.socket().to_path_buf(),
         Some(project.to_string_lossy().into()),
     );
     let ran = tool(

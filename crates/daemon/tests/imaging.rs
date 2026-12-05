@@ -10,19 +10,16 @@ use sandhill_proto::client::Client;
 use sandhill_proto::*;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::{Child, Command};
+use tokio::process::Child;
 use tokio::time::{sleep, timeout};
 
 async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
     let home = root.join("home");
     fs::create_dir(&home).unwrap();
     let state = root.join("state");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_sandhilld"));
+    let mut command =
+        common::subprocess::isolated_daemon(env!("CARGO_BIN_EXE_sandhilld"), &state, &home);
     command
-        .args(["--state-dir", state.to_str().unwrap(), "serve"])
-        .env_clear()
-        .env("HOME", &home)
-        .env("PATH", "/usr/bin:/bin")
         .env("SHELL", "/bin/bash")
         .envs(common::daemon_env(root, with_python))
         .stdin(Stdio::null())
@@ -45,14 +42,10 @@ async fn daemon(root: &Path, with_python: bool) -> (Client, Child) {
         }
     }
     let child = command.spawn().unwrap();
-    let client = timeout(Duration::from_secs(10), async {
-        loop {
-            if let Ok(client) = Client::connect_unix(&state.join("sandhilld.sock")).await {
-                break client;
-            }
-            sleep(Duration::from_millis(25)).await;
-        }
-    })
+    let client = common::subprocess::connect_when_ready(
+        &state.join("sandhilld.sock"),
+        Duration::from_millis(25),
+    )
     .await
     .unwrap();
     (client, child)

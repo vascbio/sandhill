@@ -2,45 +2,16 @@
 //! against real R/Python kernels. No source-string/echo substitutes for imports.
 mod common;
 
-use sandhill_daemon::{Daemon, StateDir};
+use common::daemon::TestDaemon;
+
 use sandhill_proto::client::Client;
 use sandhill_proto::{Call, EVENT_RUN_FINISHED, FileBytes, RunStarted, SessionInfo};
 use serde_json::json;
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
-use tokio::net::UnixListener;
+use std::time::Duration;
 
 #[allow(dead_code)]
 #[path = "../../../app/src/panes/side/variables/import_code.rs"]
 mod imports;
-
-struct TestDaemon {
-    _daemon: Arc<Daemon>,
-    socket: PathBuf,
-}
-impl TestDaemon {
-    async fn start(path: &Path) -> Self {
-        let daemon = Daemon::open(StateDir::new(path)).await.unwrap();
-        let socket = path.join("test.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        tokio::spawn({
-            let daemon = daemon.clone();
-            async move {
-                let _ = daemon.serve(listener).await;
-            }
-        });
-        Self {
-            _daemon: daemon,
-            socket,
-        }
-    }
-    async fn client(&self) -> Client {
-        Client::connect_unix(&self.socket).await.unwrap()
-    }
-}
 
 async fn run(client: &mut Client, session: &str, code: String) -> String {
     client.subscribe(session, None).await.unwrap();

@@ -1,0 +1,84 @@
+//! Starting an isolated daemon and running a test kernel.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use sandhill_daemon::{Daemon, StateDir};
+use sandhill_proto::client::Client;
+use sandhill_proto::{Call, CellRef, EVENT_RUN_FINISHED, RunStarted};
+use tokio::net::UnixListener;
+
+const RUN_TIMEOUT: Duration = Duration::from_secs(90);
+
+pub struct TestDaemon {
+    _daemon: Arc<Daemon>,
+    socket: PathBuf,
+}
+
+impl TestDaemon {
+    pub async fn start(state: &Path) -> Self {
+        let daemon = Daemon::open(StateDir::new(state)).await.unwrap();
+        let socket = state.join("test.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        tokio::spawn({
+            let daemon = daemon.clone();
+            async move {
+                let _ = daemon.serve(listener).await;
+            }
+        });
+        Self {
+            _daemon: daemon,
+            socket,
+        }
+    }
+
+    pub async fn client(&self) -> Client {
+        Client::connect_unix(&self.socket).await.unwrap()
+    }
+
+    pub fn socket(&self) -> &Path {
+        &self.socket
+    }
+}
+
+pub async fn have_kernel(name: &str) -> bool {
+    let found = super::find_kernel(name, None).await.is_ok();
+    if !found {
+        eprintln!("skipping: Jupyter kernel {name:?} is not installed");
+    }
+    found
+}
+
+/// Runs code, marked as `by`'s if given, and waits for it to finish.
+pub async fn run(
+    client: &mut Client,
+    session: &str,
+    code: &str,
+    cell: Option<CellRef>,
+    by: Option<&str>,
+) {
+    client.subscribe(session, None).await.unwrap();
+    let started: RunStarted = client
+        .call(Call::Execute {
+            session: session.into(),
+            code: code.into(),
+            cell,
+            quiet: false,
+            by: by.map(Into::into),
+        })
+        .await
+        .unwrap();
+    loop {
+        let event = tokio::time::timeout(RUN_TIMEOUT, client.next_event())
+            .await
+            .expect("timed out waiting for the run")
+            .expect("connection closed");
+        if event.run.as_deref() == Some(started.run.as_str())
+            && event.msg_type == EVENT_RUN_FINISHED
+        {
+            break;
+        }
+    }
+    client.unsubscribe(session).await.unwrap();
+}

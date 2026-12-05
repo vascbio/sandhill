@@ -3,6 +3,8 @@
 
 mod common;
 
+use common::daemon::have_kernel;
+
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -55,14 +57,6 @@ impl TestDaemon {
     async fn client(&self) -> Client {
         Client::connect_unix(&self.socket).await.unwrap()
     }
-}
-
-async fn have_kernel(name: &str) -> bool {
-    let found = common::find_kernel(name, None).await.is_ok();
-    if !found {
-        eprintln!("skipping: Jupyter kernel {name:?} is not installed");
-    }
-    found
 }
 
 /// The text of a tool's reply, or its error.

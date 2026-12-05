@@ -1,7 +1,9 @@
 //! Shared setup for tests that can start the daemon or its kernels.
 #![allow(dead_code)]
 
+pub mod daemon;
 mod processes;
+pub mod subprocess;
 
 use std::io;
 use std::path::Path;

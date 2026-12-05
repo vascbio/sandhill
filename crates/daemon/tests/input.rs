@@ -4,6 +4,8 @@
 
 mod common;
 
+use common::daemon::have_kernel;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,14 +54,6 @@ impl TestDaemon {
         self.server.abort();
         self.daemon.detach_all();
     }
-}
-
-async fn have_kernel(name: &str) -> bool {
-    let found = common::find_kernel(name, None).await.is_ok();
-    if !found {
-        eprintln!("skipping: Jupyter kernel {name:?} is not installed");
-    }
-    found
 }
 
 /// The run's events until it asks a question (returned last) or finishes.

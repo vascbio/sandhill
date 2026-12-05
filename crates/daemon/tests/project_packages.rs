@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use sandhill_proto::client::Client;
 use sandhill_proto::{
     Call, ProjectFilePlan, ProjectPackageFile, ProjectSetupPlan, QuickInstalling, TerminalInfo,
 };
@@ -96,14 +95,10 @@ async fn project_renv_lock_is_readable_by_real_renv() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    let client = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if let Ok(c) = Client::connect_unix(&state.join("sandhilld.sock")).await {
-                break c;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
-    })
+    let client = common::subprocess::connect_when_ready(
+        &state.join("sandhilld.sock"),
+        Duration::from_millis(25),
+    )
     .await
     .unwrap();
     let project = project.to_string_lossy().into_owned();

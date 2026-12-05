@@ -116,16 +116,9 @@ async fn own_python_never_installs_into_home_and_is_removed_with_its_kernel() {
         .spawn()
         .unwrap();
     let socket = state.join("sandhilld.sock");
-    let client = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            if let Ok(client) = Client::connect_unix(&socket).await {
-                break client;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    let client = common::subprocess::connect_when_ready(&socket, Duration::from_millis(50))
+        .await
+        .unwrap();
     let folder = home.join(sandhill_proto::OWN_FOLDER);
     let setup = OwnSetup {
         folder: folder.to_string_lossy().into_owned(),

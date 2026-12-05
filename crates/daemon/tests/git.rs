@@ -5,40 +5,11 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use common::daemon::TestDaemon;
 
-use sandhill_daemon::{Daemon, StateDir};
-use sandhill_proto::client::Client;
+use std::path::Path;
+
 use sandhill_proto::{GitAction, GitStatus};
-use tokio::net::UnixListener;
-
-struct TestDaemon {
-    _daemon: Arc<Daemon>,
-    socket: PathBuf,
-}
-
-impl TestDaemon {
-    async fn start(state: &Path) -> TestDaemon {
-        let daemon = Daemon::open(StateDir::new(state)).await.unwrap();
-        let socket = state.join("test.sock");
-        let listener = UnixListener::bind(&socket).unwrap();
-        tokio::spawn({
-            let daemon = daemon.clone();
-            async move {
-                let _ = daemon.serve(listener).await;
-            }
-        });
-        TestDaemon {
-            _daemon: daemon,
-            socket,
-        }
-    }
-
-    async fn client(&self) -> Client {
-        Client::connect_unix(&self.socket).await.unwrap()
-    }
-}
 
 /// Runs git directly, as the user would in a terminal.
 fn git(dir: &Path, args: &[&str]) -> String {
