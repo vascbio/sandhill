@@ -51,8 +51,7 @@ impl Workbench {
         }
         self.images_take(analysis, false);
         if self.with_quick_untracked(|q| q.step_open.is_none()) == Some(true) {
-            let open = first_open_step(analysis);
-            self.update_quick(|q| q.step_open = Some(open));
+            self.update_quick(|q| q.step_open = super::super::open_step(analysis, None));
         }
         if fresh {
             self.images_plan(true);
@@ -976,16 +975,6 @@ impl Workbench {
             }
         });
     }
-}
-
-/// Where a new or reopened analysis opens: the first step not done.
-fn first_open_step(analysis: &GuidedAnalysis) -> GuidedStepId {
-    analysis
-        .steps
-        .iter()
-        .filter(|s| super::skipped(analysis, s.id).is_none())
-        .find(|s| !super::super::finished(s.status))
-        .map_or(GuidedStepId::ImageQuality, |s| s.id)
 }
 
 /// The last `n` lines of a log.
