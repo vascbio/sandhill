@@ -12,21 +12,12 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use sandhill_link::{Error, Options, Target, connect};
+use sandhill_link::{Connection, Error, Options, Target, connect};
 use sandhill_proto::{
-    ARK_PATH, DAEMON_PATH, INSTALL_PATH, OLD_DAEMON_LAYOUT, OLD_DAEMON_PATH, RUFF_PATH, TY_PATH,
+    ARK_PATH, DAEMON_PATH, INSTALL_PATH, OLD_DAEMON_LAYOUT, OLD_DAEMON_PATH, RUFF_PATH, STATE_PATH,
+    TY_PATH,
 };
 use sha2::{Digest, Sha256};
-
-/// The sandhilld that `cargo test --workspace` builds next to this test.
-fn daemon_binary() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()?
-        .ancestors()
-        .skip(1)
-        .map(|dir| dir.join("sandhilld"))
-        .find(|path| path.is_file())
-}
 
 fn this_triple() -> &'static str {
     match (std::env::consts::OS, std::env::consts::ARCH) {
@@ -129,18 +120,53 @@ impl Server {
             ..Options::default()
         }
     }
+
+    async fn connect(
+        &self,
+        options: &Options,
+        progress: &(dyn Fn(&str) + Send + Sync),
+        action: &str,
+    ) -> Connection {
+        connect(&lab(), options, progress)
+            .await
+            .unwrap_or_else(|error| {
+                let path = self.home.path().join(STATE_PATH).join("sandhilld.log");
+                let log = match std::fs::read(&path) {
+                    Ok(bytes) if bytes.is_empty() => "(empty)".to_owned(),
+                    Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+                    Err(err) => format!("(could not read the log: {err})"),
+                };
+                panic!("{action}: {error}\n{}:\n{log}", path.display());
+            })
+    }
 }
 
-/// A directory of builds holding this machine's sandhilld, named for the
-/// "server", which is this machine.
-fn builds(daemon: &Path) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::copy(
-        daemon,
-        dir.path().join(format!("sandhilld-{}", this_triple())),
-    )
-    .unwrap();
-    dir
+/// Strip debug and local symbols from the test copy so the fake server has
+/// less data to copy, hash at startup, and compress.
+fn daemon_builds() -> Option<tempfile::TempDir> {
+    let daemon = std::env::current_exe()
+        .ok()?
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("sandhilld"))
+        .find(|path| path.is_file())?;
+    let builds = tempfile::tempdir().unwrap();
+    let stripped = std::process::Command::new("strip")
+        .args(["-S", "-x", "-o"])
+        .arg(bundled_daemon(&builds))
+        .arg(daemon)
+        .output()
+        .expect("run strip on the test daemon");
+    assert!(
+        stripped.status.success(),
+        "strip failed on the test daemon: {}",
+        String::from_utf8_lossy(&stripped.stderr)
+    );
+    Some(builds)
+}
+
+fn bundled_daemon(builds: &tempfile::TempDir) -> PathBuf {
+    builds.path().join(format!("sandhilld-{}", this_triple()))
 }
 
 fn lab() -> Target {
@@ -149,45 +175,39 @@ fn lab() -> Target {
 
 #[tokio::test]
 async fn installs_the_daemon_on_a_new_server_then_reuses_it() {
-    let Some(daemon) = daemon_binary() else {
+    let Some(builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
     };
     let server = Server::new();
-    let builds = builds(&daemon);
     let options = server.options(Some(builds.path()));
     let said = Mutex::new(Vec::<String>::new());
     let progress = |note: &str| said.lock().unwrap().push(note.to_string());
 
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects");
+    let connection = server.connect(&options, &progress, "connects").await;
     let ping = connection.client.ping().await.unwrap();
     assert_eq!(ping.home, server.home.path().display().to_string());
     assert_eq!(
         std::fs::read(server.installed()).unwrap(),
-        std::fs::read(&daemon).unwrap()
+        std::fs::read(bundled_daemon(&builds)).unwrap()
     );
     assert_eq!(*said.lock().unwrap(), ["Installing sandhilld on me@lab…"]);
     drop(connection);
 
     // The second time, the server has this build already.
     said.lock().unwrap().clear();
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects again");
+    let connection = server.connect(&options, &progress, "connects again").await;
     connection.client.ping().await.unwrap();
     assert!(said.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn installs_ark_on_a_server_with_r() {
-    let Some(daemon) = daemon_binary() else {
+    let Some(builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
     };
     let server = Server::new();
-    let builds = builds(&daemon);
     let ark = "#!/bin/sh\n# a stand-in for Ark\n";
     std::fs::write(builds.path().join(format!("ark-{}", ark_triple())), ark).unwrap();
     let options = server.options(Some(builds.path()));
@@ -195,18 +215,14 @@ async fn installs_ark_on_a_server_with_r() {
     let progress = |note: &str| said.lock().unwrap().push(note.to_string());
 
     // Without R there is no use for Ark.
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects");
+    let connection = server.connect(&options, &progress, "connects").await;
     drop(connection);
     assert!(!server.ark().exists());
     assert_eq!(*said.lock().unwrap(), ["Installing sandhilld on me@lab…"]);
 
     server.add_r();
     said.lock().unwrap().clear();
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects");
+    let connection = server.connect(&options, &progress, "connects").await;
     drop(connection);
     assert_eq!(std::fs::read_to_string(server.ark()).unwrap(), ark);
     assert_eq!(
@@ -216,21 +232,18 @@ async fn installs_ark_on_a_server_with_r() {
 
     // The second time, the server has this Ark already.
     said.lock().unwrap().clear();
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects");
+    let connection = server.connect(&options, &progress, "connects").await;
     connection.client.ping().await.unwrap();
     assert!(said.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn installs_python_language_servers_without_r_and_reuses_matching_payloads() {
-    let Some(daemon) = daemon_binary() else {
+    let Some(builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
     };
     let server = Server::new();
-    let builds = builds(&daemon);
     let bytes = b"#!/bin/sh\n# bundled language server\n";
     for name in ["ty", "ruff"] {
         std::fs::write(
@@ -242,9 +255,7 @@ async fn installs_python_language_servers_without_r_and_reuses_matching_payloads
     let options = server.options(Some(builds.path()));
     let said = Mutex::new(Vec::<String>::new());
     let progress = |note: &str| said.lock().unwrap().push(note.to_string());
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects");
+    let connection = server.connect(&options, &progress, "connects").await;
     connection.client.ping().await.unwrap();
     drop(connection);
     for (name, target) in [("ty", TY_PATH), ("ruff", RUFF_PATH)] {
@@ -277,16 +288,14 @@ async fn installs_python_language_servers_without_r_and_reuses_matching_payloads
         ]
     );
     said.lock().unwrap().clear();
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("reconnects");
+    let connection = server.connect(&options, &progress, "reconnects").await;
     connection.client.ping().await.unwrap();
     assert!(said.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn replaces_another_build() {
-    let Some(daemon) = daemon_binary() else {
+    let Some(builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
     };
@@ -311,24 +320,26 @@ async fn replaces_another_build() {
     )
     .unwrap();
 
-    let builds = builds(&daemon);
-    let connection = connect(&lab(), &server.options(Some(builds.path())), &|_| {})
-        .await
-        .expect("connects");
+    let connection = server
+        .connect(
+            &server.options(Some(builds.path())),
+            &|_| {},
+            "connects after replacing another build",
+        )
+        .await;
     connection.client.ping().await.unwrap();
     assert_eq!(
         std::fs::read(server.installed()).unwrap(),
-        std::fs::read(&daemon).unwrap()
+        std::fs::read(bundled_daemon(&builds)).unwrap()
     );
 }
 
 #[tokio::test]
 async fn removes_only_the_earlier_daemon_with_a_matching_record_after_the_new_one_answers() {
-    let Some(daemon) = daemon_binary() else {
+    let Some(builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
     };
-    let builds = builds(&daemon);
     for mode in ["owned", "modified", "no-record"] {
         let server = Server::new();
         let home = server.home.path();
@@ -354,11 +365,10 @@ async fn removes_only_the_earlier_daemon_with_a_matching_record_after_the_new_on
             std::fs::write(&old, b"user replacement").unwrap();
         }
         let notes = Mutex::new(Vec::new());
-        let connection = connect(&lab(), &server.options(Some(builds.path())), &|note| {
-            notes.lock().unwrap().push(note.to_owned());
-        })
-        .await
-        .unwrap();
+        let progress = |note: &str| notes.lock().unwrap().push(note.to_owned());
+        let connection = server
+            .connect(&server.options(Some(builds.path())), &progress, "connects")
+            .await;
         connection.client.ping().await.unwrap();
         assert!(server.installed().exists());
         assert!(home.join(INSTALL_PATH).join("sandhilld.json").exists());
@@ -377,7 +387,7 @@ async fn removes_only_the_earlier_daemon_with_a_matching_record_after_the_new_on
 
 #[tokio::test]
 async fn upgrades_pre_manifest_daemon_and_ark_and_reports_preserved_originals() {
-    let Some(daemon) = daemon_binary() else {
+    let Some(builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
     };
@@ -390,16 +400,19 @@ async fn upgrades_pre_manifest_daemon_and_ark_and_reports_preserved_originals() 
     std::fs::write(server.installed(), legacy_daemon).unwrap();
     std::fs::write(server.ark(), legacy_ark).unwrap();
     std::fs::set_permissions(server.installed(), std::fs::Permissions::from_mode(0o755)).unwrap();
-    let builds = builds(&daemon);
     let ark = b"#!/bin/sh\n# current R kernel\n";
     std::fs::write(builds.path().join(format!("ark-{}", ark_triple())), ark).unwrap();
     let options = server.options(Some(builds.path()));
     let said = Mutex::new(Vec::<String>::new());
     let progress = |note: &str| said.lock().unwrap().push(note.to_string());
 
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects after preserving pre-manifest installs");
+    let connection = server
+        .connect(
+            &options,
+            &progress,
+            "connects after preserving pre-manifest installs",
+        )
+        .await;
     connection.client.ping().await.unwrap();
     let daemon_backup = server.home.path().join(format!(
         "{DAEMON_PATH}.legacy-sha256-{}",
@@ -411,7 +424,7 @@ async fn upgrades_pre_manifest_daemon_and_ark_and_reports_preserved_originals() 
     ));
     assert_eq!(std::fs::read(&daemon_backup).unwrap(), legacy_daemon);
     assert_eq!(std::fs::read(&ark_backup).unwrap(), legacy_ark);
-    let current_daemon = std::fs::read(&daemon).unwrap();
+    let current_daemon = std::fs::read(bundled_daemon(&builds)).unwrap();
     assert_eq!(std::fs::read(server.installed()).unwrap(), current_daemon);
     assert_eq!(std::fs::read(server.ark()).unwrap(), ark);
     assert_eq!(
@@ -452,9 +465,9 @@ async fn upgrades_pre_manifest_daemon_and_ark_and_reports_preserved_originals() 
     drop(connection);
 
     said.lock().unwrap().clear();
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("reuses the newly owned builds");
+    let connection = server
+        .connect(&options, &progress, "reuses the newly owned builds")
+        .await;
     connection.client.ping().await.unwrap();
     assert!(said.lock().unwrap().is_empty());
     assert_eq!(std::fs::read(daemon_backup).unwrap(), legacy_daemon);
@@ -463,7 +476,7 @@ async fn upgrades_pre_manifest_daemon_and_ark_and_reports_preserved_originals() 
 
 #[tokio::test]
 async fn uses_what_the_server_has_when_the_app_has_no_build() {
-    let Some(daemon) = daemon_binary() else {
+    let Some(builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
     };
@@ -475,8 +488,8 @@ async fn uses_what_the_server_has_when_the_app_has_no_build() {
     assert_eq!(host, "me@lab");
 
     std::fs::create_dir_all(server.installed().parent().unwrap()).unwrap();
-    std::fs::copy(&daemon, server.installed()).unwrap();
-    let connection = connect(&lab(), &options, &|_| {}).await.expect("connects");
+    std::fs::copy(bundled_daemon(&builds), server.installed()).unwrap();
+    let connection = server.connect(&options, &|_| {}, "connects").await;
     connection.client.ping().await.unwrap();
 }
 
@@ -536,31 +549,32 @@ fn gzip(bytes: &[u8]) -> Vec<u8> {
 /// the list reaches a server or stays on this computer.
 #[tokio::test]
 async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
-    let Some(daemon) = daemon_binary() else {
+    let Some(source_builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
     };
     let files = [
         (
             format!("sandhilld-{}", this_triple()),
-            std::fs::read(&daemon).unwrap(),
+            std::fs::read(bundled_daemon(&source_builds)).unwrap(),
         ),
         (
             format!("ty-{}", this_triple()),
             b"#!/bin/sh\n# a stand-in for ty\n".to_vec(),
         ),
     ];
-    let web = release(
-        files
-            .iter()
-            .map(|(name, bytes)| (format!("{name}.gz"), gzip(bytes)))
-            .collect(),
-    );
+    let packed: Vec<_> = files
+        .iter()
+        .map(|(name, bytes)| (format!("{name}.gz"), gzip(bytes)))
+        .collect();
+    let packed_sizes: Vec<_> = packed.iter().map(|(_, bytes)| bytes.len()).collect();
+    let web = release(packed);
     let builds = tempfile::tempdir().unwrap();
     let list = |damaged: bool| {
         let listed: Vec<_> = files
             .iter()
-            .map(|(name, bytes)| {
+            .zip(&packed_sizes)
+            .map(|((name, bytes), packed_size)| {
                 let sha256 = if damaged {
                     "0".repeat(64)
                 } else {
@@ -568,7 +582,7 @@ async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
                 };
                 serde_json::json!({
                     "name": name, "sha256": sha256, "bytes": bytes.len(),
-                    "packed_bytes": gzip(bytes).len(),
+                    "packed_bytes": packed_size,
                 })
             })
             .collect();
@@ -589,9 +603,7 @@ async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
     let said = Mutex::new(Vec::<String>::new());
     let progress = |note: &str| said.lock().unwrap().push(note.to_string());
 
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects");
+    let connection = server.connect(&options, &progress, "connects").await;
     connection.client.ping().await.unwrap();
     drop(connection);
     {
@@ -625,9 +637,7 @@ async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
     // The server has them now: nothing is downloaded or installed.
     said.lock().unwrap().clear();
     web.asked.lock().unwrap().clear();
-    let connection = connect(&lab(), &options, &progress)
-        .await
-        .expect("connects again");
+    let connection = server.connect(&options, &progress, "connects again").await;
     connection.client.ping().await.unwrap();
     assert!(said.lock().unwrap().is_empty());
     assert!(web.asked.lock().unwrap().is_empty());
