@@ -28,7 +28,7 @@ use tokio::process::Command;
 
 use sandhill_proto::{
     ARK_PATH, BIN_PATH, DAEMON_PATH, INSTALL_PATH, OLD_DAEMON_LAYOUT, OLD_DAEMON_PATH, RUFF_PATH,
-    SANDHILL_DIR, STATE_PATH, TY_PATH,
+    SANDHILL_DIR, STATE_PATH, TY_PATH, shell_quote,
 };
 
 use crate::downloads::{self, Download, List};
@@ -544,10 +544,6 @@ fn install_manifest(component: &str, target: &str, sha256: &str) -> String {
     format!(
         "{{\"version\":1,\"component\":\"{component}\",\"path\":\"{target}\",\"sha256\":\"{sha256}\"}}"
     )
-}
-
-fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 pub(crate) fn install_script(target: &str, sha256: &str) -> Result<String, Error> {

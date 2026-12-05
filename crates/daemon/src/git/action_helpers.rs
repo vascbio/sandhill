@@ -1,4 +1,5 @@
 use super::*;
+use sandhill_proto::shell_quote;
 
 /// Applies the changes of `file` on the `lines` of `diff` (and no others),
 /// `how` saying where to, as `git add -p` would.
@@ -168,9 +169,4 @@ pub(super) async fn rewrite(
         let _ = std::fs::remove_dir_all(&work);
     }
     Ok(said)
-}
-
-/// `text` as one word to a POSIX shell.
-fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
 }

@@ -720,9 +720,7 @@ async fn run(program: &Path, arg: &str) -> Option<String> {
 }
 
 /// Quotes a word for `sh`, which runs hook commands and jobs.
-pub fn shell_quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
-}
+pub use sandhill_proto::shell_quote;
 
 fn toml_string(text: &str) -> String {
     let mut out = String::from("\"");

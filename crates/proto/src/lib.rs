@@ -144,6 +144,12 @@ pub fn hex(bytes: &[u8]) -> String {
     text
 }
 
+/// `word` as one word to a POSIX shell (`sh`): quoted whole, its own
+/// quotes written as `'\''`.
+pub fn shell_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Request {
     pub id: u64,
