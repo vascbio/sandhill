@@ -657,6 +657,28 @@ fn a_sample_left_out_after_failing_is_no_longer_a_failure() {
 }
 
 #[test]
+fn counting_footer_leaves_out_a_failed_sample_even_when_its_row_remains() {
+    let mut state = counting(ReadsStage::CountingSamples);
+    state.samples[7] = progress("TP53", ReadsSampleStage::Failed);
+    state.samples[8] = progress("GAPDH", ReadsSampleStage::Failed);
+    state.failures = vec![failure(
+        ReadsFailureKind::DamagedFastq,
+        Some("TP53"),
+        "The file ends in the middle of a read.",
+        "",
+        &[ReadsAction::LeaveOut],
+    )];
+    state.left_out = vec![sandhill_proto::GuidedLeftOut {
+        sample: "TP53".into(),
+        reason: "Damaged file.".into(),
+    }];
+    assert_eq!(
+        super::super::failures::running_footer(&state, "Counting the reads".into()),
+        "Counting the reads. GAPDH failed."
+    );
+}
+
+#[test]
 fn a_failed_sample_is_the_count_steps_warning_in_the_rail() {
     let mut eleven = failed_state(ReadsStage::Failed, 12, cut_file());
     eleven.samples[7] = progress("KO_2", ReadsSampleStage::Failed);
