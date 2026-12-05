@@ -965,4 +965,85 @@ mod tests {
             None
         );
     }
+
+    /// The four copies of `strip_ansi` (this one, the notebook's, the
+    /// device menu's and the daemon's) agree on every escape code the app
+    /// meets: the colours, styles, erases, cursor moves and private modes R,
+    /// IPython and the daemon's log write. They differ only on codes no
+    /// caller is known to meet, listed at the end with what each makes of
+    /// them (`docs/design/less-code-plan.md`, phase 3).
+    #[test]
+    fn the_strip_ansi_copies_agree_on_the_codes_the_app_meets() {
+        type Strip = fn(&str) -> String;
+        let copies: [(&str, Strip); 4] = [
+            ("signature", super::strip_ansi),
+            ("notebook", crate::notebook::strip_ansi),
+            ("device menu", crate::device_menu::strip_ansi),
+            ("daemon", sandhill_daemon::mcp::text::strip_ansi),
+        ];
+        let met = [
+            // IPython's tracebacks and prompts.
+            ("\u{1b}[0;31mNameError\u{1b}[0m: x", "NameError: x"),
+            ("\u{1b}[1;32mIn [1]:\u{1b}[0m", "In [1]:"),
+            ("\u{1b}[0;31mSignature:\u{1b}[0m f(a)", "Signature: f(a)"),
+            // 256 colours and true colour (rlang, cli, IPython themes).
+            ("\u{1b}[38;5;208mwarn\u{1b}[39m", "warn"),
+            ("\u{1b}[48;2;255;0;0mred\u{1b}[m", "red"),
+            // The daemon's log: dim times, italic field names.
+            ("\u{1b}[2mtime\u{1b}[0m ok", "time ok"),
+            ("\u{1b}[3mfield\u{1b}[0m\u{1b}[2m=\u{1b}[0m1", "field=1"),
+            ("\u{1b}[1m\u{1b}[4mbold\u{1b}[22m\u{1b}[24m", "bold"),
+            // Progress written in place: erases and cursor moves.
+            ("50%\u{1b}[K\r100%\u{1b}[2K", "50%\r100%"),
+            ("\u{1b}[1A\u{1b}[1Gline", "line"),
+            ("\u{1b}[H\u{1b}[2Jclear", "clear"),
+            ("\u{1b}[?25lworking\u{1b}[?25h", "working"),
+            // No codes at all.
+            ("Café → ünïcode [1] 2", "Café → ünïcode [1] 2"),
+        ];
+        for (input, want) in met {
+            for (name, strip) in copies {
+                assert_eq!(strip(input), want, "{name}: {input:?}");
+            }
+        }
+        // Where they differ: hyperlinks (OSC 8, ended by ESC \ or BEL), a
+        // character set choice, CSI codes ending in `~` or `@`, and an
+        // escape left at the end. The answers are the signature's, the
+        // notebook's, the device menu's and the daemon's.
+        let differ = [
+            (
+                "\u{1b}]8;;https://x.org\u{1b}\\link\u{1b}]8;;\u{1b}\\",
+                [
+                    "\u{1b}]8;;https://x.org\u{1b}\\link\u{1b}]8;;\u{1b}\\",
+                    "]8;;https://x.org\\link]8;;\\",
+                    "]8;;https://x.org\\link]8;;\\",
+                    "link",
+                ],
+            ),
+            (
+                "\u{1b}]8;;https://x.org\u{7}link\u{1b}]8;;\u{7}",
+                [
+                    "\u{1b}]8;;https://x.org\u{7}link\u{1b}]8;;\u{7}",
+                    "]8;;https://x.org\u{7}link]8;;\u{7}",
+                    "]8;;https://x.org\u{7}link]8;;\u{7}",
+                    "link",
+                ],
+            ),
+            (
+                "\u{1b}(Btext",
+                ["\u{1b}(Btext", "(Btext", "(Btext", "Btext"],
+            ),
+            (
+                "\u{1b}[200~paste\u{1b}[201~",
+                ["paste", "paste", "aste", "paste"],
+            ),
+            ("\u{1b}[2@ab", ["ab", "ab", "b", "ab"]),
+            ("a\u{1b}", ["a\u{1b}", "a", "a", "a"]),
+        ];
+        for (input, wants) in differ {
+            for ((name, strip), want) in copies.into_iter().zip(wants) {
+                assert_eq!(strip(input), want, "{name}: {input:?}");
+            }
+        }
+    }
 }
