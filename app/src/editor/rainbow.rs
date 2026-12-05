@@ -54,6 +54,42 @@ fn skip_triple(b: &[u8], start: usize, quote: u8) -> usize {
     b.len()
 }
 
+/// Past a Python string, using the editor's grammar for f-strings. Quotes
+/// inside an interpolation can have the same delimiter as the string.
+fn skip_python_string(bytes: &[u8], quote_at: usize, tree: &tree_sitter::Tree) -> usize {
+    let start = bytes[..quote_at]
+        .iter()
+        .rposition(|&c| !matches!(c, b'f' | b'F' | b'r' | b'R'))
+        .map_or(0, |before| before + 1);
+    let prefix = &bytes[start..quote_at];
+    let formatted = matches!(
+        prefix,
+        [b'f' | b'F'] | [b'f' | b'F', b'r' | b'R'] | [b'r' | b'R', b'f' | b'F']
+    ) && !start.checked_sub(1).is_some_and(|before| {
+        let c = bytes[before];
+        c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80
+    });
+    if formatted
+        && let Some(mut node) = tree
+            .root_node()
+            .descendant_for_byte_range(start, quote_at + 1)
+    {
+        while node.start_byte() == start {
+            if node.kind() == "string" && !node.has_error() {
+                return node.end_byte();
+            }
+            let Some(parent) = node.parent() else { break };
+            node = parent;
+        }
+    }
+    let quote = bytes[quote_at];
+    if bytes[quote_at..].starts_with(&[quote; 3]) {
+        skip_triple(bytes, quote_at, quote)
+    } else {
+        skip_quoted(bytes, quote_at, quote, true)
+    }
+}
+
 fn r_name_byte(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'.' || c == b'_' || c >= 0x80
 }
@@ -91,7 +127,7 @@ fn skip_r_raw(b: &[u8], quote_at: usize) -> Option<usize> {
 /// Every bracket outside strings and comments, with its depth. A closer
 /// takes the depth of the opener it closes; one that does not match the
 /// innermost open bracket closes nothing and leaves it open.
-pub fn brackets(text: &str, lang: Lang) -> Vec<Bracket> {
+pub fn brackets(text: &str, lang: Lang, tree: &tree_sitter::Tree) -> Vec<Bracket> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut open: Vec<u8> = Vec::new();
@@ -109,8 +145,7 @@ pub fn brackets(text: &str, lang: Lang) -> Vec<Bracket> {
             b'"' | b'\'' => {
                 i = match lang {
                     Lang::R => skip_r_raw(b, i).unwrap_or_else(|| skip_quoted(b, i, c, false)),
-                    Lang::Python if b[i..].starts_with(&[c; 3]) => skip_triple(b, i, c),
-                    Lang::Python => skip_quoted(b, i, c, true),
+                    Lang::Python => skip_python_string(b, i, tree),
                 };
                 continue;
             }
@@ -157,7 +192,17 @@ pub fn brackets(text: &str, lang: Lang) -> Vec<Bracket> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bracket, Lang, brackets};
+    use super::{Bracket, Lang};
+
+    fn brackets(text: &str, lang: Lang) -> Vec<Bracket> {
+        let mut parser = tree_sitter::Parser::new();
+        let language = match lang {
+            Lang::R => tree_sitter_r::LANGUAGE,
+            Lang::Python => tree_sitter_python::LANGUAGE,
+        };
+        parser.set_language(&language.into()).unwrap();
+        super::brackets(text, lang, &parser.parse(text, None).unwrap())
+    }
 
     /// The depths of the brackets, in order, as text: digits for depths,
     /// `x` for a closer that closes nothing.
@@ -207,5 +252,17 @@ mod tests {
         assert_eq!(depths("'''a ' ( '''(1)", Lang::Python), "00");
         // An unclosed single-quoted string ends at its line.
         assert_eq!(depths("s = '(\nf(1)", Lang::Python), "00");
+    }
+
+    #[test]
+    fn python_f_string_quotes_do_not_change_following_bracket_depths() {
+        let text = "label = f\"{TP53}{\"(\" if paired else \"\"}\"\nprint(GAPDH[0])";
+        let after_string = text.find("print").unwrap();
+        assert!(
+            brackets(text, Lang::Python)
+                .iter()
+                .all(|mark| mark.at >= after_string)
+        );
+        assert_eq!(depths(text, Lang::Python), "0110");
     }
 }

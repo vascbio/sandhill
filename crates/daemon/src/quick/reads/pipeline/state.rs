@@ -188,9 +188,6 @@ fn sample_view_for(
             }
         })
     };
-    let busy = tasks
-        .iter()
-        .filter(|task| task.state == TaskState::Running && running);
     view.retrying = running
         && tasks
             .iter()
@@ -198,7 +195,7 @@ fn sample_view_for(
         && !tasks
             .iter()
             .any(|task| task.state == TaskState::Completed && task.attempt > 1);
-    let any_busy = busy.clone().next().is_some();
+    let any_busy = running && tasks.iter().any(|task| task.state == TaskState::Running);
     let ends = match assay {
         Assay::Rna => SAMPLE_ENDS,
         Assay::Atac => &[
@@ -212,16 +209,13 @@ fn sample_view_for(
         view.stage = Stage::Done;
         return view;
     }
-    view.stage = busy
+    // While running, show the furthest stage this sample has reached.
+    // Earlier tasks can still be running, or a later one can be retrying.
+    view.stage = tasks
+        .iter()
+        .filter(|task| running || finished(task))
         .filter_map(|task| sample_step(assay, &task.process))
         .max_by_key(|stage| rank(*stage))
-        .or_else(|| {
-            tasks
-                .iter()
-                .filter(|task| finished(task))
-                .filter_map(|task| sample_step(assay, &task.process))
-                .max_by_key(|stage| rank(*stage))
-        })
         .unwrap_or(Stage::Waiting);
     view
 }
@@ -391,11 +385,13 @@ pub(crate) fn state(
             stage: PipelineStage::Starting,
             ..Progress::default()
         };
-    } else if progress.started_at.is_some()
-        && !running
+    } else if !running
         && !matches!(
             progress.stage,
-            PipelineStage::Done | PipelineStage::Stopped | PipelineStage::Failed
+            PipelineStage::NotStarted
+                | PipelineStage::Done
+                | PipelineStage::Stopped
+                | PipelineStage::Failed
         )
     {
         progress.stage = PipelineStage::Stopped;
@@ -808,7 +804,72 @@ pub(crate) fn notice(
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+
+    fn sample_task(process: &str) -> Task {
+        Task {
+            process: process.into(),
+            tag: Some("TP53".into()),
+            state: TaskState::Running,
+            exit: None,
+            attempt: 1,
+            workdir: None,
+            retried: false,
+            submitted_at: 0,
+            ended_at: None,
+            realtime_ms: None,
+        }
+    }
+
+    fn active_stage(progress: &Progress) -> Stage {
+        sample_view_for(Assay::Rna, progress, true, |tag| tag == "TP53").stage
+    }
+
+    proptest! {
+        #[test]
+        fn sample_stage_never_goes_back_as_tasks_finish(
+            order in Just(vec![
+                "SALMON_QUANT", "PICARD_MARKDUPLICATES", "QUALIMAP_RNASEQ",
+                "RSEQC_READDISTRIBUTION",
+            ]).prop_shuffle(),
+            cached in any::<bool>(),
+        ) {
+            let mut progress = Progress::default();
+            for name in &order {
+                progress.tasks.insert((*name).into(), sample_task(name));
+            }
+            for name in order {
+                let before = active_stage(&progress);
+                progress.tasks.get_mut(name).unwrap().state = if cached {
+                    TaskState::Cached
+                } else {
+                    TaskState::Completed
+                };
+                let after = active_stage(&progress);
+                prop_assert!(rank(after) >= rank(before), "{name}: {before:?} to {after:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn quality_stays_visible_until_counting_also_finishes() {
+        let mut progress = Progress::default();
+        for name in ["RSEQC_READDISTRIBUTION", "PICARD_MARKDUPLICATES"] {
+            let mut task = sample_task(name);
+            task.state = TaskState::Completed;
+            progress.tasks.insert(name.into(), task);
+        }
+        for name in ["QUALIMAP_RNASEQ", "SALMON_QUANT"] {
+            progress.tasks.insert(name.into(), sample_task(name));
+        }
+        assert_eq!(active_stage(&progress), Stage::MeasuringQuality);
+        progress.tasks.get_mut("QUALIMAP_RNASEQ").unwrap().state = TaskState::Completed;
+        assert_eq!(active_stage(&progress), Stage::MeasuringQuality);
+        progress.tasks.get_mut("SALMON_QUANT").unwrap().state = TaskState::Completed;
+        assert_eq!(active_stage(&progress), Stage::Done);
+    }
 
     #[test]
     fn finished_notices_name_the_release_that_ran() {

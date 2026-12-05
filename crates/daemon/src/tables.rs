@@ -765,14 +765,24 @@ fn cell(text: &str, kind: &str) -> Value {
         return Value::Null;
     }
     let text = unescape(text);
-    if kind == "number"
-        && let Ok(n) = text.trim().parse::<f64>()
-        && n.is_finite()
-    {
-        if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
-            return Value::from(n as i64);
+    if kind == "number" {
+        let number = text.trim();
+        // R and pandas can send integer cells as decimal text. Keep all
+        // their digits before trying the floating-point representation.
+        if let Ok(n) = number.parse::<i64>() {
+            return Value::from(n);
         }
-        return Value::from(n);
+        if let Ok(n) = number.parse::<u64>() {
+            return Value::from(n);
+        }
+        if let Ok(n) = number.parse::<f64>()
+            && n.is_finite()
+        {
+            if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
+                return Value::from(n as i64);
+            }
+            return Value::from(n);
+        }
     }
     Value::String(text)
 }
@@ -803,7 +813,35 @@ pub(crate) fn unescape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use serde_json::json;
+
+    proptest! {
+        #[test]
+        fn numeric_table_cells_keep_whole_numbers_exact(signed in any::<i64>(), unsigned in any::<u64>()) {
+            for text in [signed.to_string(), unsigned.to_string()] {
+                prop_assert_eq!(cell(&text, "number").to_string(), text);
+            }
+        }
+    }
+
+    #[test]
+    fn table_rows_keep_large_integers_at_and_above_the_float_boundary() {
+        let stdout = concat!(
+            "SANDHILL_COL\tTP53\tnumber\tint64\n",
+            "SANDHILL_KINDS\tnumber\n",
+            "SANDHILL_ROW\tGAPDH\t9007199254740992\n",
+            "SANDHILL_ROW\tACTB\t9007199254740993\n",
+        );
+        let parsed = parse_rows(stdout);
+        assert_eq!(
+            parsed.values,
+            [
+                vec![json!(9_007_199_254_740_992_u64)],
+                vec![json!(9_007_199_254_740_993_u64)],
+            ]
+        );
+    }
 
     #[test]
     fn parses_rows_with_numbers_text_and_missing_cells() {

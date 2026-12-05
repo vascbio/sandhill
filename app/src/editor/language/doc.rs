@@ -58,8 +58,15 @@ impl Document {
                 line += 2;
             }
             let start_line = line;
-            line += source.bytes().filter(|b| *b == b'\n').count() as u32;
-            text.push_str(&source);
+            // The server receives LF, matching the editor's visible
+            // lines. Keep the original bytes for range conversions.
+            for (index, (row, _)) in rows(&source).enumerate() {
+                if index != 0 {
+                    text.push('\n');
+                    line += 1;
+                }
+                text.push_str(row);
+            }
             cells.push(CellSource {
                 cell,
                 text: source,
@@ -130,28 +137,43 @@ impl Document {
     }
 }
 
+/// The content and start byte of every line, including a final empty line.
+fn rows(text: &str) -> impl Iterator<Item = (&str, usize)> {
+    let mut next = Some(0);
+    std::iter::from_fn(move || {
+        let start = next?;
+        let rest = &text[start..];
+        let Some(end) = rest.find(['\r', '\n']) else {
+            next = None;
+            return Some((rest, start));
+        };
+        let ending = if rest[end..].starts_with("\r\n") {
+            2
+        } else {
+            1
+        };
+        next = Some(start + end + ending);
+        Some((&rest[..end], start))
+    })
+}
+
 pub fn byte_position(text: &str, byte: usize) -> Position {
     let byte = text.floor_char_boundary(byte.min(text.len()));
-    let prefix = &text[..byte];
-    let line = prefix.bytes().filter(|b| *b == b'\n').count() as u32;
+    let (line, (row, start)) = rows(text)
+        .enumerate()
+        .take_while(|&(_, (_, start))| start <= byte)
+        .last()
+        .unwrap_or_default();
     Position::new(
-        line,
-        prefix
-            .rsplit('\n')
-            .next()
-            .unwrap_or("")
-            .encode_utf16()
-            .count() as u32,
+        line as u32,
+        row[..(byte - start).min(row.len())].encode_utf16().count() as u32,
     )
 }
 
 pub fn position_byte(text: &str, position: Position) -> usize {
-    let start = text
-        .split_inclusive('\n')
-        .take(position.line as usize)
-        .map(str::len)
-        .sum::<usize>();
-    let row = text[start..].split('\n').next().unwrap_or("");
+    let Some((row, start)) = rows(text).nth(position.line as usize) else {
+        return text.len();
+    };
     let mut units = 0;
     for (byte, ch) in row.char_indices() {
         if units + ch.len_utf16() > position.character as usize {
@@ -179,6 +201,41 @@ pub fn file_uri(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn server_positions_count_all_editor_line_endings(
+            endings in prop::collection::vec(prop::sample::select(vec!["\n", "\r\n", "\r"]), 1..10),
+        ) {
+            let mut text = String::new();
+            for ending in &endings {
+                text.push_str("TP53 <- \"😀\"");
+                text.push_str(ending);
+            }
+            let at = text.len();
+            text.push_str("GAPDH <- mean(");
+            let doc = Document::new("/data/genes.ipynb", "r", false, None,
+                [(0, text), (1, "ACTB <- 1".into())]);
+            let line = endings.len() as u32;
+            let pos = Position::new(line, 0);
+            prop_assert_eq!(doc.position(0, at), Some(pos));
+            prop_assert_eq!(doc.local(pos), Some((0, at)));
+            prop_assert_eq!(doc.position(1, 0), Some(Position::new(line + 2, 0)));
+            prop_assert_eq!(doc.component_range(0, Range::new(pos, Position::new(line, 5))),
+                Some(Range::new(pos, Position::new(line, 5))));
+        }
+    }
+
+    #[test]
+    fn a_lone_carriage_return_before_gapdh_starts_a_new_server_line() {
+        let text = "TP53 <- \"😀\"\rGAPDH <- mean(";
+        let at = text.find("GAPDH").unwrap();
+        let doc = Document::new("/data/genes.R", "r", true, None, [(0, text.into())]);
+        assert_eq!(doc.position(0, at), Some(Position::new(1, 0)));
+        assert_eq!(doc.local(Position::new(1, 0)), Some((0, at)));
+        assert_eq!(doc.text, text.replace('\r', "\n"));
+    }
 
     #[test]
     fn percent_encoding_editor_file_uris() {

@@ -617,9 +617,18 @@ impl Workbench {
             wb.inner.tabs_restored.set(true);
             // Before any opened while they were looked for.
             wb.tabs.update(|open| {
-                let mut all = present.clone();
+                let local = (wb.host == sandhill_link::LOCAL).then(|| std::path::Path::new(&root));
+                let mut all = Vec::with_capacity(present.len() + open.len());
+                for saved in &present {
+                    // Keep the name of a tab already open under another
+                    // spelling, since its editor state uses that key.
+                    let tab = tab_for_path(open, saved, local).unwrap_or(saved);
+                    if tab_for_path(&all, tab, local).is_none() {
+                        all.push(tab.clone());
+                    }
+                }
                 for t in open.drain(..) {
-                    if !all.contains(&t) {
+                    if tab_for_path(&all, &t, local).is_none() {
                         all.push(t);
                     }
                 }
@@ -1069,8 +1078,14 @@ impl Workbench {
         {
             return;
         }
-        if self.tabs.with_untracked(|t| t.contains(&rel)) {
-            self.show_tab(rel);
+        let local = (self.host == sandhill_link::LOCAL)
+            .then(|| self.project_path())
+            .flatten();
+        let tab = self.tabs.with_untracked(|t| {
+            tab_for_path(t, &rel, local.as_deref().map(std::path::Path::new)).cloned()
+        });
+        if let Some(tab) = tab {
+            self.show_tab(tab);
             return;
         }
         self.open_file_now(rel);
@@ -2958,9 +2973,53 @@ pub(crate) fn restorable(rel: &str) -> bool {
         && (crate::media::is_media(rel) || !notebook::is_binary(rel))
 }
 
+fn tab_for_path<'a>(
+    tabs: &'a [String],
+    rel: &str,
+    local_root: Option<&std::path::Path>,
+) -> Option<&'a String> {
+    use std::os::unix::fs::MetadataExt;
+    if let Some(tab) = tabs.iter().find(|tab| tab.as_str() == rel) {
+        return Some(tab);
+    }
+    let root = local_root?;
+    let folded = rel.to_lowercase();
+    let mut candidates = tabs.iter().filter(|tab| tab.to_lowercase() == folded);
+    let mut requested = None;
+    candidates.find(|tab| {
+        // A Mac volume can distinguish case. Compare file identities before
+        // reusing a tab, and keep independently named links independent.
+        let original =
+            requested.get_or_insert_with(|| std::fs::symlink_metadata(root.join(rel)).ok());
+        original.as_ref().is_some_and(|original| {
+            std::fs::symlink_metadata(root.join(tab)).is_ok_and(|existing| {
+                (existing.dev(), existing.ino()) == (original.dev(), original.ino())
+            })
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn different_letter_case_reopens_the_same_file_tab() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = "Results/TP53.ipynb";
+        let alternate = "results/tp53.ipynb";
+        std::fs::create_dir(dir.path().join("Results")).unwrap();
+        std::fs::write(dir.path().join(original), "{}").unwrap();
+        let tabs = vec![original.to_owned()];
+        let expected = dir.path().join(alternate).is_file().then(|| &tabs[0]);
+        assert_eq!(tab_for_path(&tabs, alternate, Some(dir.path())), expected);
+        assert_eq!(tab_for_path(&tabs, alternate, None), None);
+        if expected.is_none() {
+            std::fs::create_dir(dir.path().join("results")).unwrap();
+            std::fs::write(dir.path().join(alternate), "{}").unwrap();
+            assert_eq!(tab_for_path(&tabs, alternate, Some(dir.path())), None);
+        }
+    }
 
     #[test]
     fn percent_encoding_svg_data_urls() {

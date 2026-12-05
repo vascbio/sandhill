@@ -590,6 +590,7 @@ pub fn unexplained(state: &ReadsRunState) -> Vec<&sandhill_proto::ReadsSamplePro
         .samples
         .iter()
         .filter(|row| row.stage == ReadsSampleStage::Failed)
+        .filter(|row| !state.left_out.iter().any(|left| left.sample == row.name))
         .filter(|row| !known.iter().any(|f| f.sample.as_deref() == Some(&row.name)))
         .collect()
 }

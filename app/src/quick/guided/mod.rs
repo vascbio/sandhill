@@ -225,15 +225,22 @@ pub fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -
         .to_string()
 }
 
-/// The step the Guide opens: the one asked for, else the first not done.
+/// The step the Guide opens: the one asked for, else the first applicable
+/// step that has not finished.
 pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Option<GuidedStepId> {
+    let applies = |id| images::skipped(analysis, id).is_none();
     asked
-        .filter(|id| analysis.steps.iter().any(|s| s.id == *id))
+        .filter(|id| applies(*id) && step(analysis, *id).is_some())
         .or_else(|| {
             analysis
                 .steps
                 .iter()
-                .find(|s| !finished(s.status))
+                .find(|s| applies(s.id) && !finished(s.status))
+                .map(|s| s.id)
+        })
+        .or_else(|| {
+            step(analysis, GuidedStepId::ImageQuality)
+                .filter(|_| images::is_images(analysis))
                 .map(|s| s.id)
         })
         .or_else(|| analysis.steps.last().map(|step| step.id))
@@ -251,10 +258,13 @@ pub fn outdate_after(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
     }
 }
 
-/// The step that comes after `id`.
+/// The first applicable step that comes after `id`.
 fn next_step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<GuidedStepId> {
     let at = analysis.steps.iter().position(|s| s.id == id)?;
-    analysis.steps.get(at + 1).map(|s| s.id)
+    analysis.steps[at + 1..]
+        .iter()
+        .find(|s| images::skipped(analysis, s.id).is_none())
+        .map(|s| s.id)
 }
 
 pub fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {

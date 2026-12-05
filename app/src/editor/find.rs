@@ -17,6 +17,7 @@ use std::rc::Rc;
 
 use nsh_base::{EditorApi, EditorPosition, EditorSearch, EditorSelection};
 use nsh_core::prelude::*;
+use regex::RegexBuilder;
 
 use crate::look::{self, palette};
 
@@ -33,43 +34,28 @@ fn word(ch: char) -> bool {
 }
 
 /// Every match of `query` in `sources`, in order, not overlapping.
-/// Case conversion keeps a map back to the original UTF-8 offsets; a
-/// lowercase expansion never matches half a character.
+/// Use the editor's Unicode case folding. Matches keep their original
+/// UTF-8 byte positions.
 pub fn matches(sources: &[String], query: &str, case: bool, whole: bool) -> Vec<Match> {
     if query.is_empty() {
         return Vec::new();
     }
-    let needle = if case {
-        query.to_string()
-    } else {
-        query.to_lowercase()
+    let Ok(needle) = RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(!case)
+        .build()
+    else {
+        return Vec::new();
     };
     let mut result = Vec::new();
     for (cell, source) in sources.iter().enumerate() {
-        let mut normalized = String::new();
-        let mut boundaries = vec![None];
-        for (offset, ch) in source.char_indices() {
-            boundaries[normalized.len()] = Some(offset);
-            if case {
-                normalized.push(ch);
-            } else {
-                normalized.extend(ch.to_lowercase());
-            }
-            boundaries.resize(normalized.len() + 1, None);
-            boundaries[normalized.len()] = Some(offset + ch.len_utf8());
-        }
-        let mut from = 0;
-        while let Some(found) = normalized[from..].find(&needle) {
-            let start = from + found;
-            let end = start + needle.len();
-            if let (Some(a), Some(b)) = (boundaries[start], boundaries[end])
-                && (!whole
-                    || (!source[..a].chars().next_back().is_some_and(word)
-                        && !source[b..].chars().next().is_some_and(word)))
+        for found in needle.find_iter(source) {
+            let range = found.range();
+            if !whole
+                || (!source[..range.start].chars().next_back().is_some_and(word)
+                    && !source[range.end..].chars().next().is_some_and(word))
             {
-                result.push(Match { cell, range: a..b });
+                result.push(Match { cell, range });
             }
-            from = end;
         }
     }
     result
@@ -629,6 +615,46 @@ pub fn find_bar(find: &Find) -> AnyElement {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn case_insensitive_find_matches_all_forms_of_sigma(
+            prefix in "[a-zA-Z]{1,8}",
+            source_sigma in prop::sample::select(vec!['Σ', 'σ', 'ς']),
+            query_sigma in prop::sample::select(vec!['Σ', 'σ', 'ς']),
+        ) {
+            let source = format!("{prefix}{source_sigma}");
+            let query = format!("{}{query_sigma}", prefix.to_ascii_uppercase());
+            let end = source.len();
+            prop_assert_eq!(matches(&[source], &query, false, true), vec![Match { cell: 0, range: 0..end }]);
+        }
+    }
+
+    #[test]
+    fn find_in_any_case_matches_final_sigma_without_changing_byte_offsets() {
+        let source = vec!["aΣ ΑΣ ας".into()];
+        assert_eq!(
+            matches(&source, "AΣ", false, true),
+            vec![Match {
+                cell: 0,
+                range: 0..3
+            }]
+        );
+        assert_eq!(
+            matches(&source, "ΑΣ", false, true),
+            vec![
+                Match {
+                    cell: 0,
+                    range: 4..8
+                },
+                Match {
+                    cell: 0,
+                    range: 9..13
+                }
+            ]
+        );
+    }
 
     #[test]
     fn whole_word_unicode_and_case() {

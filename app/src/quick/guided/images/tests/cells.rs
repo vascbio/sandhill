@@ -1467,6 +1467,25 @@ fn the_rail_says_cell_finding_is_being_added() {
 }
 
 #[test]
+fn vessels_only_opens_the_next_step_that_can_run_after_quality() {
+    let mut a = analysis(&imaging(), true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::Channels).facts = json!({
+        "positive_cells": [],
+        "area_markers": [{"channel": 1, "positive_area": true, "vessels": true}],
+    });
+    step(&mut a, GuidedStepId::ImageQuality).status = GuidedStatus::Done;
+    assert_eq!(
+        crate::quick::guided::open_step(&a, None),
+        Some(GuidedStepId::PositiveAreas)
+    );
+    assert_eq!(
+        crate::quick::guided::next_step(&a, GuidedStepId::ImageQuality),
+        Some(GuidedStepId::PositiveAreas)
+    );
+}
+
+#[test]
 fn a_vessels_only_analysis_shows_the_cell_steps_skipped() {
     use super::super::{area_facts, skipped, words};
     let i = imaging();
