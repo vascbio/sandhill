@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 7e73dbb27857791e38676bde8b1b155bafdf003782c8bbd46957c46d90d37a6f # shrinks to (line, package, _) = ("library(\"", "DESeq2", "\"")
