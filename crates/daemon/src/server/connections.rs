@@ -38,8 +38,13 @@ impl Daemon {
             // A tunnel's bytes are handled here, not in a task of their own,
             // so they keep their order.
             let request = match request.call {
-                call @ (Call::LspStart { .. } | Call::LspSend { .. } | Call::LspStop { .. }) => {
-                    // Preserve document synchronization order on the wire.
+                call @ (Call::LspStart { .. }
+                | Call::LspSend { .. }
+                | Call::LspStop { .. }
+                | Call::Subscribe { .. }
+                | Call::Unsubscribe { .. }) => {
+                    // Preserve document synchronization and subscription
+                    // changes in wire order, including at disconnect.
                     self.clone()
                         .handle(
                             Request {
@@ -206,15 +211,16 @@ impl Daemon {
             Call::Subscribe { session, since_seq } => {
                 // Answers and starts streaming itself, so the response always
                 // precedes the replayed events.
-                if let Err(err) = self.subscribe(id, session, since_seq, &out, &subscriptions) {
+                if let Err(err) = self
+                    .subscribe(id, session, since_seq, &out, &subscriptions)
+                    .await
+                {
                     let _ = out.send(response(id, Err(err)));
                 }
                 return;
             }
             Call::Unsubscribe { session } => {
-                if let Some(task) = subscriptions.lock().unwrap().remove(&session) {
-                    task.abort();
-                }
+                cancel_subscription(&subscriptions, &session).await;
                 Ok(Value::Null)
             }
             Call::SubscribeTerminal {
@@ -265,7 +271,7 @@ impl Daemon {
             self.stop.notify_one();
         }
     }
-    fn subscribe(
+    async fn subscribe(
         &self,
         id: u64,
         session: String,
@@ -277,6 +283,7 @@ impl Daemon {
         if !known {
             anyhow::bail!("no session {session}");
         }
+        cancel_subscription(subscriptions, &session).await;
         // Subscribe to live events before reading the journal so nothing
         // published in between is missed; duplicates are filtered by seq.
         let live = self
@@ -304,9 +311,7 @@ impl Daemon {
             live,
             out.clone(),
         ));
-        if let Some(old) = subscriptions.lock().unwrap().insert(session, task) {
-            old.abort();
-        }
+        subscriptions.lock().unwrap().insert(session, task);
         Ok(())
     }
 
@@ -340,6 +345,15 @@ fn terminal_key(terminal: &str) -> String {
     format!("terminal:{terminal}")
 }
 
+async fn cancel_subscription(subscriptions: &Subscriptions, session: &str) {
+    let task = subscriptions.lock().unwrap().remove(session);
+    if let Some(task) = task {
+        task.abort();
+        // Finish the current poll before acknowledging the unsubscribe.
+        let _ = task.await;
+    }
+}
+
 /// Replays journaled events after `from_seq`, then forwards live ones.
 async fn forward_events(
     journal: Arc<Journal>,
@@ -348,28 +362,7 @@ async fn forward_events(
     live: Option<broadcast::Receiver<Event>>,
     out: mpsc::UnboundedSender<ServerMessage>,
 ) {
-    let replay = |last_seq: &mut i64| -> bool {
-        loop {
-            let page = match journal.events_since(&session, *last_seq, REPLAY_PAGE) {
-                Ok(page) => page,
-                Err(err) => {
-                    tracing::error!("replay of {session} failed: {err}");
-                    return false;
-                }
-            };
-            let done = page.len() < REPLAY_PAGE as usize;
-            for event in page {
-                *last_seq = event.seq;
-                if out.send(ServerMessage::Event { event }).is_err() {
-                    return false;
-                }
-            }
-            if done {
-                return true;
-            }
-        }
-    };
-    if !replay(&mut last_seq) {
+    if !replay_events(&journal, &session, &mut last_seq, &out).await {
         return;
     }
     let Some(mut live) = live else { return };
@@ -384,15 +377,43 @@ async fn forward_events(
             Ok(_) => {}
             // A slow client fell behind: catch up from the journal.
             Err(broadcast::error::RecvError::Lagged(_)) => {
-                if !replay(&mut last_seq) {
+                if !replay_events(&journal, &session, &mut last_seq, &out).await {
                     return;
                 }
             }
             Err(broadcast::error::RecvError::Closed) => {
-                replay(&mut last_seq);
+                replay_events(&journal, &session, &mut last_seq, &out).await;
                 return;
             }
         }
+    }
+}
+
+async fn replay_events(
+    journal: &Journal,
+    session: &str,
+    last_seq: &mut i64,
+    out: &mpsc::UnboundedSender<ServerMessage>,
+) -> bool {
+    loop {
+        let page = match journal.events_since(session, *last_seq, REPLAY_PAGE) {
+            Ok(page) => page,
+            Err(err) => {
+                tracing::error!("replay of {session} failed: {err}");
+                return false;
+            }
+        };
+        let done = page.len() < REPLAY_PAGE as usize;
+        for event in page {
+            *last_seq = event.seq;
+            if out.send(ServerMessage::Event { event }).is_err() {
+                return false;
+            }
+        }
+        if done {
+            return true;
+        }
+        tokio::task::yield_now().await;
     }
 }
 
@@ -438,6 +459,47 @@ mod lifecycle_tests {
         tokio::spawn(daemon.serve_connection(reader, writer));
         let (reader, writer) = tokio::io::split(client);
         Client::new(reader, writer)
+    }
+
+    #[tokio::test]
+    async fn cancelling_replay_after_the_first_page_prevents_later_pages() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = StateDir::new(temp.path().join("state"));
+        let daemon = Daemon::open(state.clone()).await.unwrap();
+        let db = rusqlite::Connection::open(state.db_path()).unwrap();
+        db.execute_batch(
+            "INSERT INTO sessions (id, kernel, language, cwd, connection_file, client_session,
+                                   interrupt_mode, status, created_ms)
+             VALUES ('s', 'python3', 'python', '/', '/kernel.json', 'c', 'signal', 'ended', 0);
+             WITH RECURSIVE numbers(n) AS (
+                 SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 5001
+             )
+             INSERT INTO events (session_id, msg_type, ts_ms, content)
+             SELECT 's', 'stream', 0, '{\"text\":\"TP53\"}' FROM numbers;",
+        )
+        .unwrap();
+        let (out, mut messages) = mpsc::unbounded_channel();
+        let replay = tokio::spawn(forward_events(
+            daemon.journal.clone(),
+            "s".into(),
+            0,
+            None,
+            out,
+        ));
+        assert!(matches!(
+            messages.recv().await,
+            Some(ServerMessage::Event { .. })
+        ));
+        replay.abort();
+        let _ = replay.await;
+        let mut sent = 1;
+        while messages.recv().await.is_some() {
+            sent += 1;
+        }
+        assert!(
+            sent <= REPLAY_PAGE as usize,
+            "the cancelled replay sent {sent} events"
+        );
     }
 
     #[tokio::test]
