@@ -19,37 +19,20 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{process::Stdio, time::Duration};
 
-use nsh_core::{
-    element::Root,
-    geometry::{point, px, size},
-    platform::{Idiom, Os},
-};
-use nsh_engine::EngineConfig;
-use nsh_testing::{Headless, Screen};
+use nsh_core::platform::Idiom;
+use nsh_testing::Headless;
 use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
 
+use support::data_grid::click_cell;
 use support::menu_bar::{
     ALL_MACOS, Item, NONE_SELECTED, SELECTED, choose, choose_and_copy, wait_items, watch_menu_bar,
 };
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 const SCRIPT: &str = "genes <- c(\"CD3E\", \"MS4A1\", \"CD14\")\nlength(genes)\n";
 const CELL_ONE: &str = "markers = ['CD3E', 'CD4']";
@@ -65,62 +48,9 @@ const GENES: [&str; 40] = [
     "FOXP3", "IL2RA", "CTLA4", "MKI67", "TOP2A", "ACTB", "GAPDH",
 ];
 
-/// The view that takes the table's presses (nsh's hit layer): the tallest
-/// view in the grid with nothing in it.
-fn hit_layer(screen: &Screen) -> String {
-    let grid = screen.id("id:data-grid").unwrap();
-    let nodes = screen.layout_nodes();
-    let inside = |mut at: nsh_core::NodeId| {
-        while let Some(node) = nodes.iter().find(|n| n.id == at) {
-            if node.parent == grid {
-                return true;
-            }
-            at = node.parent;
-        }
-        false
-    };
-    let leaf = |id| !nodes.iter().any(|n| n.parent == id);
-    let hit = nodes
-        .iter()
-        .filter(|n| inside(n.id) && leaf(n.id) && n.text.is_none())
-        .max_by(|a, b| a.bounds.size.height.0.total_cmp(&b.bounds.size.height.0))
-        .unwrap();
-    format!("view:{}", hit.id)
-}
-
-/// A click on the table's cell showing `text`, where a pointer lands.
-fn click_cell(app: &mut Headless, text: &str) {
-    let hit = hit_layer(app.screen());
-    let at = {
-        let s = app.screen();
-        let bounds = |selector: &str| s.layout(selector).unwrap().unwrap().bounds;
-        let (layer, cell) = (
-            bounds(&hit),
-            bounds(&format!("id:data-grid >> text:{text}")),
-        );
-        point(
-            cell.center().x - layer.origin.x,
-            cell.center().y - layer.origin.y,
-        )
-    };
-    app.press_at(&hit, at).unwrap();
-}
-
-fn kernelspec(jupyter: &Path, name: &str, python: &Path) {
-    let dir = jupyter.join("kernels").join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("kernel.json"),
-        json!({"argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
-               "display_name": "Edit Menu Test Python", "language": "python"})
-        .to_string(),
-    )
-    .unwrap();
-}
-
 #[test]
 fn edit_menu_in_the_editors_and_the_console() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -139,7 +69,12 @@ fn edit_menu_in_the_editors_and_the_console() {
         std::fs::create_dir_all(folder).unwrap();
     }
     let pandas = support::python_has_pandas(&python, &home);
-    kernelspec(&jupyter, "edit-test-python", &python);
+    support::write_kernelspec(
+        &jupyter,
+        "edit-test-python",
+        json!({"argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+               "display_name": "Edit Menu Test Python", "language": "python"}),
+    );
     std::fs::create_dir_all(project.join(".sandhill")).unwrap();
     std::fs::write(
         project.join(".sandhill/project.toml"),
@@ -164,35 +99,28 @@ fn edit_menu_in_the_editors_and_the_console() {
     .unwrap();
     std::fs::write(project.join("report.qmd"), PAGE).unwrap();
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
-    let mut serve = Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("JUPYTER_PATH", &jupyter)
-        .envs(common::daemon_env(temp.path(), false))
-        .stdin(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("JUPYTER_PATH", &jupyter)
+            .envs(common::daemon_env(temp.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&temp, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&temp, &exe, &state, false);
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
+    let mut config = support::app_config(1650.0, 962.0);
     // A desktop: a click outside a text field ends its editing.
     config.environment.idiom = Idiom::Desktop;
-    config.viewport = size(px(1650.0), px(962.0));
     let mut app = Headless::start(config).unwrap();
     let bar = watch_menu_bar(&mut app);
     let wait = Duration::from_secs(60);

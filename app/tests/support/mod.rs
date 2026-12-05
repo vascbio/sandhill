@@ -2,24 +2,90 @@
 //! test uses what it needs.
 #![allow(dead_code)]
 
+pub mod data_grid;
 pub mod menu_bar;
 pub mod recovery;
 
 use std::ffi::OsStr;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-/// Gives the app's attach helper the same kernel scope as the test daemon.
-/// Called in the single-test setup blocks that set the other app variables.
-pub unsafe fn set_daemon(dir: &crate::common::TempDir, executable: &Path, default_kernel: bool) {
+/// Finds the test daemon. Cargo normally supplies its path through `app/.cargo/config.toml`.
+pub fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+/// Points the app at the isolated daemon and gives its attach helper the
+/// same kernel scope. Call from a test that owns its process environment.
+pub unsafe fn set_daemon(
+    dir: &crate::common::TempDir,
+    executable: &Path,
+    state: &Path,
+    default_kernel: bool,
+) {
     unsafe {
         std::env::set_var("SANDHILL_DAEMON", dir.app_daemon(executable).unwrap());
         for (name, value) in crate::common::daemon_env(dir.path(), default_kernel) {
             std::env::set_var(name, value);
         }
+        std::env::set_var("SANDHILL_SOCKET", state.join("sandhilld.sock"));
+        std::env::set_var("SANDHILL_STATE_DIR", state);
     }
+}
+
+/// The command for a daemon serving a test's state directory.
+/// The caller chooses the child's environment and output.
+pub fn daemon_command(executable: &Path, state: &Path) -> Command {
+    let mut command = Command::new(executable);
+    command.arg("--state-dir").arg(state).arg("serve");
+    command
+}
+
+/// Starts the daemon and waits until the app can attach to it.
+pub fn start_daemon(command: &mut Command, socket: &Path) -> Child {
+    let mut child = command.spawn().unwrap();
+    wait_for_daemon(socket, &mut child);
+    child
+}
+
+/// The main window on the headless Mac, at the size the test exercises.
+pub fn app_config(width: f32, height: f32) -> nsh_engine::EngineConfig {
+    use nsh_core::{
+        element::Root,
+        geometry::{px, size},
+        platform::Os,
+    };
+
+    let mut config = nsh_engine::EngineConfig::new(Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(width), px(height));
+    config
+}
+
+/// Ark, when R is installed too.
+pub fn ark() -> Option<PathBuf> {
+    let r = Command::new("R")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let found = Command::new("which").arg("ark").output().ok()?;
+    (r && found.status.success())
+        .then(|| PathBuf::from(String::from_utf8_lossy(&found.stdout).trim()))
+}
+
+/// Registers a test kernel under its own name.
+pub fn write_kernelspec(jupyter: &Path, name: &str, spec: serde_json::Value) {
+    let dir = jupyter.join("kernels").join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("kernel.json"), spec.to_string()).unwrap();
 }
 
 /// Runs an interpreter probe with the same home as the test daemon.
@@ -88,7 +154,7 @@ pub fn fake_codex(executable: &Path, python: &Path) {
 /// slow first start of a freshly built daemon race the app's: two daemons
 /// on one state folder, the app's with the test's process HOME, and left
 /// running after the test (2026-11-25).
-pub fn wait_for_daemon(socket: &Path, serve: &mut Child) {
+fn wait_for_daemon(socket: &Path, serve: &mut Child) {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(60) {
         if UnixStream::connect(socket).is_ok() {
@@ -103,6 +169,19 @@ pub fn wait_for_daemon(socket: &Path, serve: &mut Child) {
         "the test daemon didn't listen on {} within a minute",
         socket.display()
     );
+}
+
+/// Opens a project from Start using the folder picker and the app shortcut.
+pub fn open_project(app: &mut nsh_testing::Headless, project: &Path, wait: Duration) {
+    app.wait_for_within("id:start-page", wait).unwrap();
+    app.on_pick_paths(vec![project.to_path_buf()]).unwrap();
+    app.press_key("mod+o").unwrap();
+}
+
+pub fn trust_project(app: &mut nsh_testing::Headless, wait: Duration) {
+    app.wait_for_within("id:trust-folder", wait).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", wait).unwrap();
 }
 
 /// Records in the test's `home` that "Which R and Python should … use?"
@@ -154,4 +233,29 @@ pub fn code_span(screen: &nsh_testing::Screen, selector: &str, size: f32) {
         Some(nsh_core::FontFamily::new("Menlo")),
         "{selector}"
     );
+}
+
+/// A text query that matches `s` exactly, slashes and dots included.
+pub fn literal(s: &str) -> String {
+    let mut out = String::from("/^");
+    for c in s.chars() {
+        if "\\.^$|?*+()[]{}/".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push_str("$/");
+    out
+}
+
+/// Reads the analysis record after Create finishes writing it.
+pub fn analysis_record(project: &Path) -> serde_json::Value {
+    let record = project.join(".sandhill/analysis.json");
+    for _ in 0..400 {
+        if record.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    serde_json::from_str(&std::fs::read_to_string(record).unwrap()).unwrap()
 }

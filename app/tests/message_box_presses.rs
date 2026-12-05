@@ -8,11 +8,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{
-    path::PathBuf,
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{process::Stdio, time::Duration};
 
 use nsh_core::{
     element::Root,
@@ -26,15 +22,6 @@ use nsh_testing::Headless;
 mod common;
 mod support;
 
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
-
 fn config<C: nsh_core::element::Component>() -> EngineConfig
 where
     C::Props: Default,
@@ -47,7 +34,7 @@ where
 
 #[test]
 fn presses_land_while_reports_stream_in() {
-    let (Some(exe), Some(python)) = (sandhilld(), common::python()) else {
+    let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
         eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
@@ -73,28 +60,23 @@ fn presses_land_while_reports_stream_in() {
     )
     .unwrap();
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
-    let mut serve = Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("PATH", search)
-        .env("CODEX_HOME", home.join("codex"))
-        .env("CLAUDE_CONFIG_DIR", home.join("claude"))
-        .env_remove("OPENAI_API_KEY")
-        .env_remove("ANTHROPIC_API_KEY")
-        .envs(common::daemon_env(temp.path(), false))
-        .stdin(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("PATH", search)
+            .env("CODEX_HOME", home.join("codex"))
+            .env("CLAUDE_CONFIG_DIR", home.join("claude"))
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("ANTHROPIC_API_KEY")
+            .envs(common::daemon_env(temp.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&temp, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&temp, &exe, &state, false);
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }

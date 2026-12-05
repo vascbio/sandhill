@@ -14,28 +14,16 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use serde_json::{Value, json};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 fn read_json(path: &Path) -> Value {
     std::fs::read_to_string(path)
@@ -57,7 +45,7 @@ fn wait_settings(home: &Path, ok: impl Fn(&Value) -> bool) {
 
 #[test]
 fn a_first_start_shows_the_start_page_and_its_set_up_row() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -72,32 +60,25 @@ fn a_first_start_shows_the_start_page_and_its_set_up_row() {
     // from, and Set up later not chosen.
     let windows = app_dir.join("gpui-windows.json");
     std::fs::write(&windows, json!({"windows": []}).to_string()).unwrap();
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1650.0), px(962.0));
+    let config = support::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 

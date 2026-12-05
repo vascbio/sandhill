@@ -7,33 +7,17 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{
-    path::PathBuf,
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{process::Stdio, time::Duration};
 
 use nsh_core::{
     NodeId, PasteEvent,
-    element::Root,
-    geometry::{Bounds, Points, point, px, size},
-    platform::Os,
+    geometry::{Bounds, Points, point, px},
 };
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
     app.screen()
@@ -82,7 +66,7 @@ fn painted_inside(
 
 #[test]
 fn the_boxes_are_compact_and_their_edges_draw_nothing() {
-    let (Some(exe), Some(python)) = (sandhilld(), common::python()) else {
+    let (Some(exe), Some(python)) = (support::sandhilld(), common::python()) else {
         eprintln!("skipping: build sandhilld and install Python first");
         return;
     };
@@ -125,26 +109,21 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     )
     .unwrap();
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
-    let mut serve = Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("PATH", search)
-        .env("CODEX_HOME", home.join("codex"))
-        .env_remove("OPENAI_API_KEY")
-        .envs(common::daemon_env(temp.path(), false))
-        .stdin(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("PATH", search)
+            .env("CODEX_HOME", home.join("codex"))
+            .env_remove("OPENAI_API_KEY")
+            .envs(common::daemon_env(temp.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&temp, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&temp, &exe, &state, false);
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "dark");
     }
@@ -158,10 +137,8 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
+    let config = support::app_config(1650.0, 1200.0);
     // Tall enough for the panes' least heights at Interface size 18.
-    config.viewport = size(px(1650.0), px(1200.0));
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(45);
     app.wait_for_within("id:start-page", wait).unwrap();

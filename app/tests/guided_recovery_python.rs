@@ -25,7 +25,7 @@ const PIN: &str = "sandhill-omicverse";
 
 #[test]
 fn the_guide_starts_python_again_after_it_stops_mid_step() {
-    let Some(exe) = recovery::sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };

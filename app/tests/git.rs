@@ -9,27 +9,15 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 /// What git says about the throwaway repository, run by the test itself.
 fn git(repo: &Path, args: &[&str]) -> String {
@@ -44,7 +32,7 @@ fn git(repo: &Path, args: &[&str]) -> String {
 
 #[test]
 fn start_a_repository_stage_commit_and_see_the_history() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -75,30 +63,23 @@ fn start_a_repository_stage_commit_and_see_the_history() {
         std::env::remove_var("GIT_COMMITTER_EMAIL");
         std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
     }
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     // SAFETY: as above.
     unsafe {
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1400.0), px(900.0));
+    let config = support::app_config(1400.0, 900.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 

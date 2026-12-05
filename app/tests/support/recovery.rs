@@ -10,22 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, GuidedAnalysis, GuidedStatus, GuidedStepId, SessionInfo, SessionStatus, client,
 };
-
-pub fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 /// The local PBMC3k 10x matrix, read only.
 pub fn pbmc3k() -> Option<PathBuf> {
@@ -62,11 +50,8 @@ pub fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
 /// kernels keep their caches there and write no bytecode.
 pub fn serve(exe: &Path, home: &Path, state: &Path, python: Option<&Path>) -> Child {
     let log = std::fs::File::create(state.with_extension("log")).unwrap();
-    let mut command = std::process::Command::new(exe);
+    let mut command = super::daemon_command(exe, state);
     command
-        .arg("--state-dir")
-        .arg(state)
-        .arg("serve")
         .env_clear()
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin")
@@ -79,9 +64,10 @@ pub fn serve(exe: &Path, home: &Path, state: &Path, python: Option<&Path>) -> Ch
     if let Some(python) = python {
         command.envs([crate::common::pin_env(python)]);
     }
-    let mut serve = command.stdin(Stdio::null()).stderr(log).spawn().unwrap();
-    super::wait_for_daemon(&state.join("sandhilld.sock"), &mut serve);
-    serve
+    super::start_daemon(
+        command.stdin(Stdio::null()).stderr(log),
+        &state.join("sandhilld.sock"),
+    )
 }
 
 /// The app on the headless driver with the test's home and daemon, and
@@ -112,9 +98,7 @@ pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
     }
     super::settings_already_asked(home, Path::new(project));
     sandhill::init().unwrap();
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1650.0), px(962.0));
+    let config = super::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     app.wait_for_within("id:start-page", Duration::from_secs(120))
         .unwrap();

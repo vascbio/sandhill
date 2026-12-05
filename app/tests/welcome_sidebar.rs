@@ -23,7 +23,6 @@
 #![cfg(target_os = "macos")]
 
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -53,15 +52,6 @@ const ROWS: [&str; 8] = [
     "device-lab-gpu",
     "connect-server",
 ];
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 /// A link into Welcome, as the button it stands for calls it.
 fn link(id: &str, words: &str, go: fn()) -> View {
@@ -179,7 +169,7 @@ fn checked(app: &Headless, selector: &str) -> bool {
 
 #[test]
 fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -219,23 +209,18 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
     )
     .unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::set_var("SANDHILL_SSH", &ssh);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::remove_var("SANDHILL_APPEARANCE");

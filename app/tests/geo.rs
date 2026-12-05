@@ -17,9 +17,6 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -37,15 +34,6 @@ const COUNTS_URL: &str = "/geo/rnaseq_counts/GSE159nnn/GSE159851_raw_counts_GRCh
 const ANNOTATION_URL: &str = "/geo/rnaseq_counts/annot/Human.GRCh38.p13.annot.tsv.gz";
 const MATRIX_DIR: &str = "/geo/series/GSE159nnn/GSE159851/matrix/";
 const MATRIX: &str = "GSE159851_series_matrix.txt.gz";
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 fn gzip(text: &str) -> Vec<u8> {
     let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -125,7 +113,7 @@ fn serve(mut stream: TcpStream, counts: &[u8], annotation: &[u8], matrix: &[u8])
 
 #[test]
 fn a_geo_study_becomes_a_guided_analysis() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -175,35 +163,28 @@ fn a_geo_study_becomes_a_guided_analysis() {
         )
         .unwrap();
     }
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("JUPYTER_PATH", home.join("jupyter"))
-        .env("SANDHILL_GEO_WEB", &origin)
-        .env("SANDHILL_GEO_FTP", &origin)
-        .env("SANDHILL_GEO_EUTILS", &origin)
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("JUPYTER_PATH", home.join("jupyter"))
+            .env("SANDHILL_GEO_WEB", &origin)
+            .env("SANDHILL_GEO_FTP", &origin)
+            .env("SANDHILL_GEO_EUTILS", &origin)
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::remove_var("SANDHILL_APPEARANCE");
     }
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1400.0), px(1000.0));
+    let config = support::app_config(1400.0, 1000.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 

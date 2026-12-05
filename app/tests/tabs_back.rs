@@ -16,24 +16,12 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedKind, GuidedLanguage, client};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 /// One call to the test's daemon, on a connection of its own.
 fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
@@ -93,7 +81,7 @@ fn restricted_if_asked(app: &mut Headless, name: &str) {
 
 #[test]
 fn a_project_comes_back_with_its_tabs() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -117,17 +105,14 @@ fn a_project_comes_back_with_its_tabs() {
     std::fs::write(project.join("README.md"), "# gbm\n").unwrap();
     std::fs::write(project.join("counts.csv"), "gene,a\nTP53,1\n").unwrap();
     support::settings_already_asked(&home, &project);
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     // A guided bulk RNA-seq analysis, made by the daemon beside a count
     // table.
     let lab = root.join("lab");
@@ -154,18 +139,14 @@ fn a_project_comes_back_with_its_tabs() {
     unsafe {
         std::env::set_var("HOME", &home);
         std::env::set_var("SANDHILL_CHECKS", &checks);
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1650.0), px(962.0));
+    let config = support::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
     let mut sent = String::new();

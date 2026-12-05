@@ -21,24 +21,12 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{Call, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStatus, client};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 /// One call to the test's daemon, on a connection of its own.
 fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
@@ -60,7 +48,7 @@ fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
 
 #[test]
 fn an_r_analysis_starts_again_in_python_beside_itself() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -97,24 +85,21 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
 
     // The daemon sees only the test's home: no R, no shell's Python.
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env_clear()
-        .env("HOME", &home)
-        .env("PATH", "/usr/bin:/bin")
-        .env("JUPYTER_DATA_DIR", home.join("jupyter"))
-        .env("IPYTHONDIR", home.join("ipython"))
-        .env("MPLCONFIGDIR", home.join("matplotlib"))
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .env("PYTHONNOUSERSITE", "1")
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env_clear()
+            .env("HOME", &home)
+            .env("PATH", "/usr/bin:/bin")
+            .env("JUPYTER_DATA_DIR", home.join("jupyter"))
+            .env("IPYTHONDIR", home.join("ipython"))
+            .env("MPLCONFIGDIR", home.join("matplotlib"))
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("PYTHONNOUSERSITE", "1")
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
 
     let project: String = call(
         &socket,
@@ -143,9 +128,7 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     unsafe {
         std::env::set_var("HOME", &home);
         std::env::set_var("SANDHILL_CHECKS", &checks);
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
@@ -166,9 +149,7 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     support::settings_already_asked(&home, Path::new(&bulk));
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1650.0), px(962.0));
+    let config = support::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
     app.wait_for_within("id:start-page", wait).unwrap();

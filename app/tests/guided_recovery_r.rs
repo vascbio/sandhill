@@ -50,7 +50,7 @@ fn r_with_packages(home: &std::path::Path) -> Option<PathBuf> {
 
 #[test]
 fn the_guide_starts_r_again_after_it_stops_mid_step() {
-    let Some(exe) = recovery::sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };

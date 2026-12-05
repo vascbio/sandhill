@@ -17,28 +17,16 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{FileOutputs, SessionInfo, client};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 fn daemon_probe<T>(
     socket: &Path,
@@ -91,7 +79,7 @@ fn notebook_state(
 
 #[test]
 fn the_device_menu_measures_and_lists_the_device() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -122,18 +110,15 @@ fn the_device_menu_measures_and_lists_the_device() {
         .to_string(),
     )
     .unwrap();
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("JUPYTER_PATH", home.join("jupyter"))
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("JUPYTER_PATH", home.join("jupyter"))
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     let old_daemon = daemon_probe(&socket, async |client| client.ping().await).unwrap();
     // SAFETY: this test is the only one in its process that reads them.
     let checks = dir.path().join("checks");
@@ -142,9 +127,7 @@ fn the_device_menu_measures_and_lists_the_device() {
         std::env::set_var("SANDHILL_CHECKS", &checks);
         std::env::set_var("HOME", &home);
         std::env::set_var("JUPYTER_PATH", home.join("jupyter"));
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
@@ -152,9 +135,7 @@ fn the_device_menu_measures_and_lists_the_device() {
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1400.0), px(900.0));
+    let config = support::app_config(1400.0, 900.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 

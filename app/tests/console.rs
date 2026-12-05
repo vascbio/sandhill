@@ -10,32 +10,18 @@
 #![cfg(target_os = "macos")]
 
 use std::{
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::{Command, Stdio},
     time::Duration,
 };
 
-use nsh_core::{
-    element::Root,
-    geometry::{px, size},
-    platform::Os,
-};
-use nsh_engine::EngineConfig;
+use nsh_core::geometry::{px, size};
 use nsh_testing::Headless;
 use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 /// R's path, when IRkernel is installed for it.
 fn irkernel() -> Option<PathBuf> {
@@ -49,24 +35,6 @@ fn irkernel() -> Option<PathBuf> {
     let text = String::from_utf8_lossy(&found.stdout).to_string();
     let r = text.split_whitespace().next()?;
     (found.status.success() && text.split_whitespace().count() == 2).then(|| PathBuf::from(r))
-}
-
-/// Ark, when R is installed too.
-fn ark() -> Option<PathBuf> {
-    let r = Command::new("R")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    let found = Command::new("which").arg("ark").output().ok()?;
-    (r && found.status.success())
-        .then(|| PathBuf::from(String::from_utf8_lossy(&found.stdout).trim()))
-}
-
-fn kernelspec(jupyter: &Path, name: &str, spec: serde_json::Value) {
-    let dir = jupyter.join("kernels").join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("kernel.json"), spec.to_string()).unwrap();
 }
 
 /// Starts kernel `name` in the Console from its picker and waits until it
@@ -147,11 +115,11 @@ fn apart(app: &Headless) {
 
 #[test]
 fn console_completes_with_python_and_ark() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    let (python, ark, irkernel) = (common::python_with_ipykernel(), ark(), irkernel());
+    let (python, ark, irkernel) = (common::python_with_ipykernel(), support::ark(), irkernel());
     if python.is_none() && ark.is_none() && irkernel.is_none() {
         eprintln!("skipping: no Python with ipykernel, R with Ark or R with IRkernel");
         return;
@@ -169,7 +137,7 @@ fn console_completes_with_python_and_ark() {
     // Kernels of the test's own, named so no other kernel on this Mac
     // shares their names.
     if let Some(python) = &python {
-        kernelspec(
+        support::write_kernelspec(
             &jupyter,
             "console-test-python",
             json!({"argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
@@ -177,7 +145,7 @@ fn console_completes_with_python_and_ark() {
         );
     }
     if let Some(ark) = &ark {
-        kernelspec(
+        support::write_kernelspec(
             &jupyter,
             "console-test-ark",
             json!({"argv": [ark, "--connection_file", "{connection_file}", "--session-mode", "notebook"],
@@ -185,7 +153,7 @@ fn console_completes_with_python_and_ark() {
         );
     }
     if let Some(r) = &irkernel {
-        kernelspec(
+        support::write_kernelspec(
             &jupyter,
             "console-test-ir",
             json!({"argv": [r, "--slave", "-e", "IRkernel::main()", "--args", "{connection_file}"],
@@ -203,41 +171,30 @@ fn console_completes_with_python_and_ark() {
         .unwrap();
     }
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
-    let mut serve = Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("JUPYTER_PATH", &jupyter)
-        .envs(common::daemon_env(temp.path(), false))
-        .stdin(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("JUPYTER_PATH", &jupyter)
+            .envs(common::daemon_env(temp.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&temp, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&temp, &exe, &state, false);
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1650.0), px(962.0));
+    let config = support::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
-    app.wait_for_within("id:start-page", wait).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
-    app.press_key("mod+o").unwrap();
-    app.wait_for_within("id:trust-folder", wait).unwrap();
-    app.press("id:trust-folder").unwrap();
-    app.wait_for_gone("id:trust-folder", wait).unwrap();
+    support::open_project(&mut app, &project, wait);
+    support::trust_project(&mut app, wait);
     app.press("id:tab-console").unwrap();
     // With no kernel, the editor, Variables and the Console say what is
     // missing and offer the next step (Juanjose, 2026-11-26).

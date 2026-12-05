@@ -18,8 +18,7 @@
 #![cfg(target_os = "macos")]
 
 use std::{
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -27,26 +26,17 @@ use std::{
 use nsh_core::{
     EventKind, EventPayload, MountItem, PayloadValue, ROOT_ID,
     desktop::{DesktopCommand, MenuAction, MenuItem, MenuRole},
-    element::Root,
-    geometry::{point, px, size},
-    platform::{Idiom, Os},
+    geometry::{point, px},
+    platform::Idiom,
 };
-use nsh_engine::EngineConfig;
-use nsh_testing::{DragOptions, Headless, Screen};
+use nsh_testing::{DragOptions, Headless};
 use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
 
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
+use support::data_grid::{click_cell, hit_layer};
 
 /// 61 human genes: an odd count, so the table's middle is a row's middle.
 const GENES: [&str; 61] = [
@@ -90,49 +80,6 @@ fn tables_code() -> String {
 fn block(app: &mut Headless, words: &str, wait: Duration) {
     app.wait_for_within(&format!("text:{words}"), wait)
         .unwrap_or_else(|e| panic!("{words}: {e}"));
-}
-
-/// The view that takes the table's presses and drags (nsh's hit layer):
-/// the tallest view in the grid with nothing in it, as tall as its rows.
-fn hit_layer(screen: &Screen) -> String {
-    let grid = screen.id("id:data-grid").unwrap();
-    let nodes = screen.layout_nodes();
-    let inside = |mut at: nsh_core::NodeId| {
-        while let Some(node) = nodes.iter().find(|n| n.id == at) {
-            if node.parent == grid {
-                return true;
-            }
-            at = node.parent;
-        }
-        false
-    };
-    let leaf = |id| !nodes.iter().any(|n| n.parent == id);
-    let hit = nodes
-        .iter()
-        .filter(|n| inside(n.id) && leaf(n.id) && n.text.is_none())
-        .max_by(|a, b| a.bounds.size.height.0.total_cmp(&b.bounds.size.height.0))
-        .unwrap();
-    format!("view:{}", hit.id)
-}
-
-/// A click on the cell showing `text`, where a pointer lands: on nsh's hit
-/// layer over the cells, which takes the keyboard (a press of the text
-/// itself goes to its row, as an assistive technology's does).
-fn click(app: &mut Headless, text: &str) {
-    let hit = hit_layer(app.screen());
-    let at = {
-        let s = app.screen();
-        let bounds = |selector: &str| s.layout(selector).unwrap().unwrap().bounds;
-        let (layer, cell) = (
-            bounds(&hit),
-            bounds(&format!("id:data-grid >> text:{text}")),
-        );
-        point(
-            cell.center().x - layer.origin.x,
-            cell.center().y - layer.origin.y,
-        )
-    };
-    app.press_at(&hit, at).unwrap();
 }
 
 /// The menu bar the app put up last (its latest `SetMenu`).
@@ -215,21 +162,9 @@ fn choose_edit_item(app: &mut Headless, bar: &MenuBar, label: &str) {
     );
 }
 
-fn kernelspec(jupyter: &Path, name: &str, python: &Path) {
-    let dir = jupyter.join("kernels").join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("kernel.json"),
-        json!({"argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
-               "display_name": "Copy Test Python", "language": "python"})
-        .to_string(),
-    )
-    .unwrap();
-}
-
 #[test]
 fn select_and_copy_a_block_of_cells() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -251,7 +186,12 @@ fn select_and_copy_a_block_of_cells() {
         eprintln!("skipping: the test's Python cannot import pandas");
         return;
     }
-    kernelspec(&jupyter, "copy-test-python", &python);
+    support::write_kernelspec(
+        &jupyter,
+        "copy-test-python",
+        json!({"argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+               "display_name": "Copy Test Python", "language": "python"}),
+    );
     std::fs::create_dir_all(project.join(".sandhill")).unwrap();
     std::fs::write(
         project.join(".sandhill/project.toml"),
@@ -259,35 +199,28 @@ fn select_and_copy_a_block_of_cells() {
     )
     .unwrap();
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
-    let mut serve = Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("JUPYTER_PATH", &jupyter)
-        .envs(common::daemon_env(temp.path(), false))
-        .stdin(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("JUPYTER_PATH", &jupyter)
+            .envs(common::daemon_env(temp.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&temp, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&temp, &exe, &state, false);
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
+    let mut config = support::app_config(1650.0, 962.0);
     // A desktop: a click outside a text field ends its editing.
     config.environment.idiom = Idiom::Desktop;
-    config.viewport = size(px(1650.0), px(962.0));
     let mut app = Headless::start(config).unwrap();
     let bar = watch_menu_bar(&mut app);
     let wait = Duration::from_secs(60);
@@ -335,10 +268,10 @@ fn select_and_copy_a_block_of_cells() {
     );
 
     // A press, then a Shift-press: a block, the row names in it.
-    click(&mut app, "CD3E");
+    click_cell(&mut app, "CD3E");
     block(&mut app, "1 row × 1 column", wait);
     app.hold_keys("shift", true).unwrap();
-    click(&mut app, "n2");
+    click_cell(&mut app, "n2");
     app.hold_keys("shift", false).unwrap();
     block(&mut app, "3 rows × 5 columns", wait);
 
@@ -393,9 +326,9 @@ fn select_and_copy_a_block_of_cells() {
         .unwrap();
     app.wait_for_within("id:data-grid >> text:137.5", wait)
         .unwrap();
-    click(&mut app, "137.5");
+    click_cell(&mut app, "137.5");
     app.hold_keys("shift", true).unwrap();
-    click(&mut app, "0.002");
+    click_cell(&mut app, "0.002");
     app.hold_keys("shift", false).unwrap();
     block(&mut app, "1 row × 3 columns", wait);
     app.right_click("id:data-grid >> text:-1.22 >> nth=0")
@@ -450,7 +383,7 @@ fn select_and_copy_a_block_of_cells() {
     block(&mut app, "3 rows × 1 column", wait);
 
     // A pin moves the columns: the block goes.
-    click(&mut app, "SELL");
+    click_cell(&mut app, "SELL");
     block(&mut app, "1 row × 1 column", wait);
     app.press("id:data-column-2").unwrap();
     app.choose_menu_item("Pin").unwrap();
@@ -459,7 +392,7 @@ fn select_and_copy_a_block_of_cells() {
     // ⌘C reaches the table only while it has the keyboard: not while the
     // Console's input edits (⌘A and ⌘C are its own there), nor after
     // Escape cleared the block and then gave the keyboard up.
-    click(&mut app, "SELL");
+    click_cell(&mut app, "SELL");
     block(&mut app, "1 row × 1 column", wait);
     app.type_text("id:console-input", "typed_in_the_console")
         .unwrap();
@@ -483,7 +416,7 @@ fn select_and_copy_a_block_of_cells() {
     .unwrap();
     assert_eq!(app.screen().clipboard(), Some("typed_in_the_console"));
     assert!(app.screen().matches("text:1 row × 1 column").unwrap());
-    click(&mut app, "SELL");
+    click_cell(&mut app, "SELL");
     app.press_key("escape").unwrap();
     app.wait_for_gone("id:data-block", wait).unwrap();
     // Nothing selected: Edit ▸ Copy is greyed out, Select All is not.
@@ -511,7 +444,7 @@ fn select_and_copy_a_block_of_cells() {
     // Its other columns come in a moment after the first.
     app.wait_for_within("id:data-grid >> text:CD4 T >> nth=0", wait)
         .unwrap();
-    click(&mut app, "AAAC000000-1");
+    click_cell(&mut app, "AAAC000000-1");
     app.press_key("mod+a").unwrap();
     block(&mut app, "3,000 rows × 4 columns", wait);
     app.set_clipboard(Some("before".into()));
@@ -548,7 +481,7 @@ fn select_and_copy_a_block_of_cells() {
         .unwrap();
     app.wait_for_within("id:data-grid >> text:AAAC000001-1", wait)
         .unwrap();
-    click(&mut app, "AAAC000001-1");
+    click_cell(&mut app, "AAAC000001-1");
     // A category copies as its label.
     app.press_key("shift+mod+right").unwrap();
     block(&mut app, "1 row × 4 columns", wait);
@@ -560,7 +493,7 @@ fn select_and_copy_a_block_of_cells() {
     app.wait_for_within("text:250,001 of 250,001 rows · 3 columns", wait)
         .unwrap();
     app.wait_for_within("id:data-grid >> text:0", wait).unwrap();
-    click(&mut app, "0");
+    click_cell(&mut app, "0");
     app.press_key("mod+a").unwrap();
     app.set_clipboard(Some("before".into()));
     app.press_key("mod+c").unwrap();
@@ -571,7 +504,7 @@ fn select_and_copy_a_block_of_cells() {
     );
     assert!(app.screen().matches("id:data-copy-save").unwrap());
     assert_eq!(app.screen().clipboard(), Some("before"));
-    click(&mut app, "0");
+    click_cell(&mut app, "0");
     app.wait_for_gone("id:data-copy-note", wait).unwrap();
 
     drop(app);

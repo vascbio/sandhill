@@ -4,13 +4,9 @@
 #![cfg(target_os = "macos")]
 
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use nsh_core::element::Root;
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -44,32 +40,25 @@ fn quit_from_the_card_with_clean_and_edited_tabs() {
         std::fs::write(project.join(file), text).unwrap();
     }
     support::settings_already_asked(&home, &project);
-    let mut serve = Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("SANDHILL_SOCKET", &socket)
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("SANDHILL_SOCKET", &socket)
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     // SAFETY: This is the only test in this process.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
     }
     sandhill::init().unwrap();
     let wait = Duration::from_secs(10);
     for edited in [false, true] {
-        let mut config = EngineConfig::new(Root::of::<sandhill::App>());
-        config.environment.os = Os::MacOs;
-        config.viewport = size(px(1400.0), px(900.0));
+        let config = support::app_config(1400.0, 900.0);
         let mut app = Headless::start(config).unwrap();
         app.on_pick_paths(vec![project.clone()]).unwrap();
         app.press_key("mod+o").unwrap();

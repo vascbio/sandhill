@@ -14,28 +14,15 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_core::geometry::{Bounds, Points, point, px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-/// The workspace's own build of sandhilld (`cargo build -p sandhill-daemon`).
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
 
 fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
     app.screen()
@@ -175,7 +162,7 @@ fn lefts(app: &Headless, ids: &[&str]) -> Vec<f32> {
 
 #[test]
 fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -211,28 +198,23 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
     .unwrap();
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("PATH", search)
-        .env("CODEX_HOME", home.join("codex"))
-        .env("CLAUDE_CONFIG_DIR", home.join("claude"))
-        .env_remove("OPENAI_API_KEY")
-        .env_remove("ANTHROPIC_API_KEY")
-        .envs(common::daemon_env(dir.path(), false))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("PATH", search)
+            .env("CODEX_HOME", home.join("codex"))
+            .env("CLAUDE_CONFIG_DIR", home.join("claude"))
+            .env_remove("OPENAI_API_KEY")
+            .env_remove("ANTHROPIC_API_KEY")
+            .envs(common::daemon_env(dir.path(), false))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&dir, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, false);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
@@ -240,9 +222,7 @@ fn a_project_window_opens_in_flat_columns_2_5_3_with_icon_tabs() {
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1008.0), px(655.0));
+    let config = support::app_config(1008.0, 655.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 

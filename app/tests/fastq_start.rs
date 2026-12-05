@@ -15,9 +15,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
-use nsh_core::platform::Os;
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{Call, ReadsOptions, ReadsPlan, client::Client};
 
@@ -25,30 +22,10 @@ use sandhill_proto::{Call, ReadsOptions, ReadsPlan, client::Client};
 mod common;
 mod support;
 
+use support::literal;
+
 /// A saved server that isn't connected: its automatic connection is off.
 const SERVER: &str = "lab-gpu";
-
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
-
-/// A text query that matches `s` exactly, slashes and dots included.
-fn literal(s: &str) -> String {
-    let mut out = String::from("/^");
-    for c in s.chars() {
-        if "\\.^$|?*+()[]{}/".contains(c) {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out.push_str("$/");
-    out
-}
 
 fn count_plan(socket: &Path, project: &Path) -> ReadsPlan {
     tokio::runtime::Builder::new_current_thread()
@@ -107,7 +84,7 @@ fn expected_refusal(plan: &ReadsPlan) -> Option<String> {
 
 #[test]
 fn start_from_fastq_files_and_review_the_count() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
@@ -156,23 +133,18 @@ fn start_from_fastq_files_and_review_the_count() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let mut serve = std::process::Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .envs(common::daemon_env(dir.path(), true))
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .envs(common::daemon_env(dir.path(), true))
+            .stdin(Stdio::null())
+            .stderr(Stdio::null()),
+        &socket,
+    );
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&dir, &exe, true);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&dir, &exe, &state, true);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::remove_var("SANDHILL_APPEARANCE");
         std::env::set_var("SANDHILL_GLASS", "1");
@@ -180,9 +152,7 @@ fn start_from_fastq_files_and_review_the_count() {
     }
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1400.0), px(1000.0));
+    let config = support::app_config(1400.0, 1000.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
@@ -246,16 +216,7 @@ fn start_from_fastq_files_and_review_the_count() {
         .unwrap();
     app.press("id:analysis-create").unwrap();
     let made = lab.join("fastq analysis");
-    for _ in 0..400 {
-        if made.join(".sandhill/analysis.json").exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    let record: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(made.join(".sandhill/analysis.json")).unwrap(),
-    )
-    .unwrap();
+    let record = support::analysis_record(&made);
     assert_eq!(
         record["reads"]["selection"]["samples"]
             .as_array()

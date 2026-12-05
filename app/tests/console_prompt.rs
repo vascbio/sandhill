@@ -10,52 +10,14 @@
 
 #![cfg(target_os = "macos")]
 
-use std::{
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{process::Stdio, time::Duration};
 
-use nsh_core::{
-    element::Root,
-    geometry::{px, size},
-    platform::Os,
-};
-use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use serde_json::json;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
 mod support;
-
-/// The workspace's own build of sandhilld (`cargo build -p sandhill-daemon`).
-fn sandhilld() -> Option<PathBuf> {
-    let path = std::env::var_os("SANDHILL_DAEMON")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
-        });
-    path.exists().then_some(path)
-}
-
-/// Ark, when R is installed too.
-fn ark() -> Option<PathBuf> {
-    let r = Command::new("R")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    let found = Command::new("which").arg("ark").output().ok()?;
-    (r && found.status.success())
-        .then(|| PathBuf::from(String::from_utf8_lossy(&found.stdout).trim()))
-}
-
-fn kernelspec(jupyter: &Path, name: &str, spec: serde_json::Value) {
-    let dir = jupyter.join("kernels").join(name);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("kernel.json"), spec.to_string()).unwrap();
-}
 
 /// How many lines the draft shows: the editor's height in code lines (20
 /// points at the default code size).
@@ -78,11 +40,11 @@ fn draft(screen: &nsh_testing::Screen) -> String {
 
 #[test]
 fn the_console_prompt_continues_unfinished_r() {
-    let Some(exe) = sandhilld() else {
+    let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    let Some(ark) = ark() else {
+    let Some(ark) = support::ark() else {
         eprintln!("skipping: no R with Ark");
         return;
     };
@@ -96,49 +58,38 @@ fn the_console_prompt_continues_unfinished_r() {
     for folder in [&home, &project, &jupyter] {
         std::fs::create_dir_all(folder).unwrap();
     }
-    kernelspec(
+    support::write_kernelspec(
         &jupyter,
         "console-prompt-ark",
         json!({"argv": [ark, "--connection_file", "{connection_file}", "--session-mode", "notebook"],
                "display_name": "Console Prompt Ark", "language": "R", "env": {"RUST_LOG": "error"}}),
     );
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
-    let mut serve = Command::new(&exe)
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("JUPYTER_PATH", &jupyter)
-        .envs(common::daemon_env(temp.path(), false))
-        .stdin(Stdio::null())
-        .stderr(log)
-        .spawn()
-        .unwrap();
-    support::wait_for_daemon(&socket, &mut serve);
+    let mut serve = support::start_daemon(
+        support::daemon_command(&exe, &state)
+            .env("HOME", &home)
+            .env("JUPYTER_PATH", &jupyter)
+            .envs(common::daemon_env(temp.path(), false))
+            .stdin(Stdio::null())
+            .stderr(log),
+        &socket,
+    );
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
-        support::set_daemon(&temp, &exe, false);
-        std::env::set_var("SANDHILL_SOCKET", &socket);
-        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        support::set_daemon(&temp, &exe, &state, false);
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let mut config = EngineConfig::new(Root::of::<sandhill::App>());
-    config.environment.os = Os::MacOs;
-    config.viewport = size(px(1650.0), px(962.0));
+    let config = support::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
     let slow = Duration::from_secs(120);
-    app.wait_for_within("id:start-page", wait).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
-    app.press_key("mod+o").unwrap();
-    app.wait_for_within("id:trust-folder", wait).unwrap();
-    app.press("id:trust-folder").unwrap();
-    app.wait_for_gone("id:trust-folder", wait).unwrap();
+    support::open_project(&mut app, &project, wait);
+    support::trust_project(&mut app, wait);
     app.press("id:tab-console").unwrap();
     app.wait_for_within("id:console-empty >> text:No kernel running", wait)
         .unwrap();
