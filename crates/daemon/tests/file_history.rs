@@ -149,6 +149,10 @@ async fn saves_keep_distinct_text_and_opening_catches_external_changes() {
 
 #[tokio::test]
 async fn tidy_prunes_age_size_count_and_total_without_losing_shared_text() {
+    // Each tidy below is checked against every limit while it runs
+    // (`sandhill_proto::rules`, property tests plan phase 4).
+    const WITHIN_LIMITS: &str = "file history stays within its limits once tidied: its days, versions a file, size a version and size in all";
+    let tidied = sandhill_proto::rules::checked(WITHIN_LIMITS);
     let tmp = common::tempdir().unwrap();
     let daemon = TestDaemon::start(tmp.path(), "history.sock").await;
     let path = tmp.path().join("qc.py").to_string_lossy().into_owned();
@@ -241,6 +245,7 @@ async fn tidy_prunes_age_size_count_and_total_without_losing_shared_text() {
     let daemon = TestDaemon::start(tmp.path(), "history-cleaned.sock").await;
     assert!(daemon.versions(&other).await.is_empty());
     daemon.stop().await;
+    assert!(sandhill_proto::rules::checked(WITHIN_LIMITS) >= tidied + 4);
 }
 
 #[tokio::test]

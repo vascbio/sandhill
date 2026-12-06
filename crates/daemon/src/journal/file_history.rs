@@ -157,13 +157,10 @@ impl Journal {
         let mut conn = self.conn.lock().unwrap();
         self.check_history_storage()?;
         let tx = conn.transaction()?;
+        let oldest = now_ms().saturating_sub(i64::from(limits.days) * DAY_MS);
         let mut removed = tx.execute(
             "DELETE FROM file_versions WHERE time_ms < ?1 OR size > ?2 OR ?3 = 0",
-            params![
-                now_ms().saturating_sub(i64::from(limits.days) * DAY_MS),
-                file_bytes(limits) as i64,
-                limits.days
-            ],
+            params![oldest, file_bytes(limits) as i64, limits.days],
         )?;
         removed += tx.execute(
             "DELETE FROM file_versions WHERE id IN (
@@ -182,6 +179,11 @@ impl Journal {
              ) OR ?1 = 0",
             [i64::from(limits.total_mb) * MB as i64],
         )?;
+        sandhill_proto::rule!(
+            "file history stays within its limits once tidied: its days, versions a file, size a version and size in all",
+            within_limits(&tx, limits, oldest).unwrap_or(true),
+            "{limits:?}"
+        );
         tx.commit()?;
         if removed > 0 || sweep {
             let mut query = conn.prepare("SELECT DISTINCT sha256 FROM file_versions")?;
@@ -192,6 +194,29 @@ impl Journal {
         }
         Ok(())
     }
+}
+
+/// Whether the versions left hold every limit: none older than `oldest`
+/// or larger than a version may be, no file with more versions than it
+/// may keep, and all the distinct texts together within the total.
+fn within_limits(
+    conn: &Connection,
+    limits: FileHistoryLimits,
+    oldest: i64,
+) -> rusqlite::Result<bool> {
+    let (outside, most, bytes): (i64, i64, i64) = conn.query_row(
+        "SELECT
+            (SELECT COUNT(*) FROM file_versions WHERE time_ms < ?1 OR size > ?2),
+            (SELECT COALESCE(MAX(n), 0) FROM
+                (SELECT COUNT(*) AS n FROM file_versions GROUP BY project, path)),
+            (SELECT COALESCE(SUM(size), 0) FROM
+                (SELECT MAX(size) AS size FROM file_versions GROUP BY sha256))",
+        params![oldest, file_bytes(limits) as i64],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    Ok(outside == 0
+        && most <= i64::from(limits.per_file)
+        && bytes <= i64::from(limits.total_mb) * MB as i64)
 }
 
 fn sweep_version_blobs(dir: &Path, live: &HashSet<String>) -> std::io::Result<()> {
