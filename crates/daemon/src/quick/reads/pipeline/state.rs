@@ -853,6 +853,79 @@ mod tests {
         }
     }
 
+    proptest! {
+        /// A sample's row shows Failed if any of its tasks failed for good,
+        /// Done only when every last step finished and none of its tasks
+        /// runs, and otherwise the furthest stage it reached
+        /// (`docs/design/property-tests-plan.md`, section 3.4; phase 1's
+        /// test above covers "never goes back"). Another sample's tasks
+        /// change nothing.
+        #[test]
+        fn a_sample_row_is_failed_done_or_its_furthest_stage(
+            tasks in prop::collection::vec(
+                (
+                    prop::sample::select(vec![
+                        "NFCORE_RNASEQ:RNASEQ:FQ_LINT",
+                        "NFCORE_RNASEQ:RNASEQ:FASTQ_SUBSAMPLE_FQ_SALMON:SALMON_QUANT",
+                        "NFCORE_RNASEQ:RNASEQ:TRIMGALORE",
+                        "NFCORE_RNASEQ:RNASEQ:ALIGN_STAR:STAR_ALIGN",
+                        "NFCORE_RNASEQ:RNASEQ:SALMON_QUANT",
+                        "NFCORE_RNASEQ:RNASEQ:PICARD_MARKDUPLICATES",
+                        "NFCORE_RNASEQ:RNASEQ:QUALIMAP_RNASEQ",
+                        "NFCORE_RNASEQ:RNASEQ:RSEQC_READDISTRIBUTION",
+                        "NFCORE_RNASEQ:RNASEQ:MULTIQC",
+                    ]),
+                    prop::sample::select(vec![
+                        TaskState::Running,
+                        TaskState::Completed,
+                        TaskState::Cached,
+                        TaskState::Failed,
+                        TaskState::Aborted,
+                    ]),
+                    any::<bool>(),
+                    prop::sample::select(vec!["TP53", "GAPDH"]),
+                ),
+                0..14,
+            ),
+            running in any::<bool>(),
+        ) {
+            let mut progress = Progress::default();
+            for (i, (process, state, retried, sample)) in tasks.iter().enumerate() {
+                let mut task = sample_task(process);
+                task.state = *state;
+                task.retried = *retried;
+                task.tag = Some((*sample).into());
+                progress.tasks.insert(format!("{i:02}"), task);
+            }
+            let view = sample_view_for(Assay::Rna, &progress, running, |tag| tag == "TP53");
+            let mine: Vec<&Task> = progress.tasks.values().filter(|t| t.tag.as_deref() == Some("TP53")).collect();
+            let lost: Vec<&str> = mine.iter().filter(|t| failed_for_good(t)).map(|t| last(&t.process)).collect();
+            if !lost.is_empty() {
+                prop_assert_eq!(view.stage, Stage::Failed);
+                prop_assert!(view.failed.as_deref().is_some_and(|f| lost.contains(&f)));
+                return Ok(());
+            }
+            let ended = |name: &str| mine.iter().any(|t| {
+                finished(t) && last(&t.process) == name && sample_step(Assay::Rna, &t.process).is_some()
+                    && (name != "SALMON_QUANT" || !t.process.contains("FASTQ_SUBSAMPLE_FQ_SALMON"))
+            });
+            let busy = running && mine.iter().any(|t| t.state == TaskState::Running);
+            let done = SAMPLE_ENDS.iter().all(|name| ended(name)) && !busy;
+            prop_assert_eq!(view.stage == Stage::Done, done);
+            if !done {
+                let furthest = mine
+                    .iter()
+                    .filter(|t| running || finished(t))
+                    .filter_map(|t| sample_step(Assay::Rna, &t.process))
+                    .map(rank)
+                    .max()
+                    .unwrap_or(0);
+                prop_assert_eq!(rank(view.stage), furthest);
+                prop_assert!(view.stage != Stage::Failed);
+            }
+        }
+    }
+
     #[test]
     fn quality_stays_visible_until_counting_also_finishes() {
         let mut progress = Progress::default();
