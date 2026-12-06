@@ -89,6 +89,12 @@ pub(super) fn corners(
     (inside(start) && inside(end)).then_some((start, end))
 }
 
+/// The cells a copy of `block` holds, the row names counted when they are
+/// copied: what the limit checks before anything is read.
+fn copied_cells(block: &Block, labels: bool) -> u64 {
+    block.cells() + block.height() * u64::from(labels && !block.labels)
+}
+
 /// The rows and the grid's columns between two corners.
 pub(super) fn spans((start, end): (At, At)) -> (RangeInclusive<u32>, RangeInclusive<u32>) {
     (span(start.0, end.0), span(start.1, end.1))
@@ -283,7 +289,7 @@ impl Table {
             TableCopyLabels::Named => s.named_rows.get_untracked(),
         };
         let width = block.columns.len() as u32 + u32::from(show_labels);
-        let cells = block.cells() + block.height() * u64::from(show_labels && !block.labels);
+        let cells = copied_cells(&block, show_labels);
         if cells > MAX_COPY_CELLS {
             s.copy_note.set(Some(Note::Limit(cells)));
             return None;
@@ -598,5 +604,114 @@ mod tests {
             columns: vec![0],
         };
         assert!(from_page(&long, &block, None, false).is_none());
+    }
+
+    mod rectangles {
+        //! A copy is exactly the selected rectangle, and the cell limit
+        //! counts exactly the cells copied
+        //! (`docs/design/property-tests-plan.md`, section 3.6).
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Tab-separated text read back as a spreadsheet reads it: quoted
+        /// cells may hold tabs, line ends and doubled quotes.
+        fn read_back(text: &str) -> Vec<Vec<String>> {
+            let (mut rows, mut row, mut cell) = (Vec::new(), Vec::new(), String::new());
+            let mut chars = text.chars().peekable();
+            let mut quoted = false;
+            while let Some(c) = chars.next() {
+                match c {
+                    '"' if quoted && chars.peek() == Some(&'"') => {
+                        chars.next();
+                        cell.push('"');
+                    }
+                    '"' if quoted => quoted = false,
+                    '"' if cell.is_empty() => quoted = true,
+                    '\t' if !quoted => row.push(std::mem::take(&mut cell)),
+                    '\n' if !quoted => {
+                        row.push(std::mem::take(&mut cell));
+                        rows.push(std::mem::take(&mut row));
+                    }
+                    c => cell.push(c),
+                }
+            }
+            row.push(cell);
+            rows.push(row);
+            rows
+        }
+
+        fn value() -> impl Strategy<Value = Value> {
+            prop_oneof![
+                Just(Value::Null),
+                any::<i32>().prop_map(Value::from),
+                (-1e6..1e6f64).prop_map(Value::from),
+                "(TP53|GAPDH|\t|\n|\r|\"|é| ){0,5}".prop_map(Value::from),
+            ]
+        }
+
+        proptest! {
+            #[test]
+            fn a_copy_is_exactly_the_selected_rectangle(
+                offset in 0..4u32,
+                held in Just((0..7u32).collect::<Vec<_>>()).prop_shuffle(),
+                held_count in 1..7usize,
+                shown_count in 1..7usize,
+                height in 1..6usize,
+                values in prop::collection::vec(prop::collection::vec(value(), 7), 6),
+                corner in (any::<prop::sample::Index>(), any::<prop::sample::Index>(),
+                           any::<prop::sample::Index>(), any::<prop::sample::Index>()),
+                names in any::<bool>(),
+                titles in any::<bool>(),
+            ) {
+                // The page holds some table columns; the grid shows some of them.
+                let held: Vec<u32> = held[..held_count].to_vec();
+                let shown: Vec<u32> = held[..shown_count.min(held.len())].to_vec();
+                let labels: Vec<String> = (0..height).map(|r| format!("GENE{r}\t\"x\"")).collect();
+                let rows: Vec<Vec<Value>> = values[..height].iter().map(|r| r[..held.len()].to_vec()).collect();
+                let page = super::super::super::buffered(offset, held.clone(), labels.clone(), rows.clone());
+                let total = offset + height as u32;
+                let grid = shown.len() as u32 + 1;
+                let pick = |i: prop::sample::Index, n: u32| i.index(n as usize) as u32;
+                let start = (offset + pick(corner.0, height as u32), pick(corner.1, grid));
+                let end = (offset + pick(corner.2, height as u32), pick(corner.3, grid));
+                let block = block(Some(range(start, end)), &shown, total).unwrap();
+                let (r0, r1) = (start.0.min(end.0), start.0.max(end.0));
+                let (c0, c1) = (start.1.min(end.1), start.1.max(end.1));
+                prop_assert_eq!(block.rows.clone(), r0..r1 + 1);
+                prop_assert_eq!(block.labels, c0 == 0);
+                let columns: Vec<u32> = (c0.max(1)..=c1).map(|c| shown[c as usize - 1]).collect();
+                prop_assert_eq!(&block.columns, &columns);
+
+                let show_labels = names || block.labels;
+                let names_of: Vec<String> = block.columns.iter().map(|c| format!("col {c}")).collect();
+                let text = from_page(&page, &block, titles.then_some(names_of.as_slice()), show_labels)
+                    .unwrap()
+                    .unwrap();
+                let mut expected: Vec<Vec<String>> = Vec::new();
+                if titles {
+                    expected.push(show_labels.then(String::new).into_iter().chain(names_of.clone()).collect());
+                }
+                for row in block.rows.clone() {
+                    let i = (row - offset) as usize;
+                    let mut line = Vec::new();
+                    if show_labels {
+                        line.push(labels[i].clone());
+                    }
+                    for c in &block.columns {
+                        let at = held.iter().position(|h| h == c).unwrap();
+                        line.push(copy_cell_text(rows[i][at].clone()));
+                    }
+                    expected.push(line);
+                }
+                let width = block.columns.len() + usize::from(show_labels);
+                // A single cell is its bare text; a block reads back cell by cell.
+                if expected.len() == 1 && width == 1 {
+                    prop_assert_eq!(&text, &expected[0][0]);
+                } else {
+                    prop_assert_eq!(read_back(&text), expected);
+                }
+                prop_assert_eq!(copied_cells(&block, show_labels), block.height() * width as u64);
+            }
+        }
     }
 }
