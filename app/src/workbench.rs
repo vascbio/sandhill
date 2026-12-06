@@ -1727,15 +1727,14 @@ impl Workbench {
             if !current() {
                 return;
             }
-            let nb = text.and_then(|t| notebook::parse(&path, &t.text));
-            let mut nb = match nb {
+            let nb = text.and_then(|t| notebook::parse_loaded(&path, &t.text, truncated));
+            let nb = match nb {
                 Ok(nb) => nb,
                 Err(err) => {
                     wb.doc_error.set(Some(format!("{err:#}")));
                     return;
                 }
             };
-            nb.truncated = truncated;
             // A colouring chosen for this file on this Mac wins over its
             // type's (today's `show_notebook`).
             let nb = match crate::settings::text_colouring(&wb.host, &nb.path) {
