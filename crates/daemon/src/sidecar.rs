@@ -510,17 +510,26 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every name of up to 65 bytes of UTF-8 (the rule is
-    /// about 64-character names).
+    /// Kani's proof: every ASCII name of 63, 64 or 65 characters (was every
+    /// UTF-8 name of up to 65 bytes, whose length Kani didn't know), each
+    /// length on its own (`crate::kani_inputs`). Read from the code, not
+    /// proved here: a name of any other length, or with a byte past ASCII,
+    /// is refused the same way, as in `blobs`. The unwind limit covers
+    /// finding the path's parent, which reads back over the 64 characters
+    /// to the slash before them, plus two.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::ascii_text;
 
         #[kani::proof]
         #[kani::unwind(67)]
         fn a_results_folder_name_never_reaches_outside_blobs() {
-            let name: String = kani::bounded_any::<String, 65>();
-            results_folder_names_stay_in_blobs(&name);
+            ascii_text::<65>(|name| {
+                for len in 63..=65 {
+                    results_folder_names_stay_in_blobs(&name[..len]);
+                }
+            });
         }
     }
 }

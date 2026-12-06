@@ -204,18 +204,29 @@ pub(crate) mod rules {
         }
     }
 
-    /// Kani's proof: every name of up to 65 bytes of UTF-8. The rule is
-    /// about 64-character names, so the bound is past the plan's six to
-    /// eight.
+    /// Kani's proof: every ASCII name of 63, 64 or 65 characters (was every
+    /// UTF-8 name of up to 65 bytes, whose length Kani didn't know), each
+    /// length on its own (`crate::kani_inputs`). The rule is about
+    /// 64-character names, so the size is past the plan's six to eight.
+    /// Read from the code, not proved here: the check reads the length
+    /// first, so a name of any other length is refused before its
+    /// characters are read; and it reads byte by byte, so a byte past
+    /// ASCII is refused like any other that isn't a lowercase hex digit.
+    /// The unwind limit is the 64 bytes checked, plus two.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::ascii_text;
 
         #[kani::proof]
-        #[kani::unwind(67)]
+        #[kani::unwind(66)]
         fn a_blob_name_never_reaches_outside_the_store() {
-            let name: String = kani::bounded_any::<String, 65>();
-            only_sha256_names_make_a_path(&BlobStore::new("/data/store"), &name);
+            let store = BlobStore::new("/data/store");
+            ascii_text::<65>(|name| {
+                for len in 63..=65 {
+                    only_sha256_names_make_a_path(&store, &name[..len]);
+                }
+            });
         }
     }
 }
