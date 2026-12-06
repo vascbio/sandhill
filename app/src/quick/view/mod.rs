@@ -379,7 +379,7 @@ pub fn cards(wb: &Workbench) -> AnyElement {
         let asking = wb.with_quick(|q| (q.keeping.is_some(), q.archive_picker.is_some()));
         match asking {
             Some((true, _)) => keep_card(&wb),
-            Some((false, true)) => over_window(archive_card(&wb).w(px(440.0))),
+            Some((false, true)) => over_window(archive_card(&wb).w(px(look::CARD_FORM_WIDTH))),
             _ => view().into_element(),
         }
     })
@@ -438,7 +438,7 @@ fn keep_card(wb: &Workbench) -> AnyElement {
     let escape = wb.clone();
     on_key("escape", move |_| escape.quick_cancel_keep());
     let mut card = view()
-        .w(px(440.0))
+        .w(px(look::CARD_FORM_WIDTH))
         .child(card_title(title))
         .child(line(detail, p.muted))
         .child(

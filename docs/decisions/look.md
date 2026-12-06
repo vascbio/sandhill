@@ -193,6 +193,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   and one tooltip (6-point corners) wherever a tooltip shows.
   Clicking the same dropdown trigger again closes it; outside clicks and
   Escape dismiss it.
+- Card widths (Juanjose, 2026-12-06): question cards are 380 wide
+  (`look::CARD_WIDTH`), forms 520 to 560 (`look::CARD_FORM_WIDTH`), the
+  folder chooser 720; the daemon log card keeps its own style.
 
 ## Icons, crane and fonts
 - Icons (Juanjose, 2026-11-06): use Gruvbox Material Icons for files/folders,

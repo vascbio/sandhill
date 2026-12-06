@@ -919,7 +919,7 @@ fn import_card(wb: &Workbench) -> View {
     let card = wb.imports.card;
     let wb = wb.clone();
     view()
-        .w(px(560.0))
+        .w(px(look::CARD_FORM_WIDTH))
         .max_w(relative(0.9))
         .max_h(relative(0.9))
         .p(px(look::CARD_PAD))

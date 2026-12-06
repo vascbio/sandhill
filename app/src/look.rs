@@ -480,9 +480,15 @@ pub const INPUT_PAD_Y: f32 = 7.0;
 pub const PANE_PAD_X: f32 = 12.0;
 pub const PANE_PAD_Y: f32 = 8.0;
 /// The width of a card that asks a question and stops the window (closing
-/// a file, trusting a folder, quitting, saving a linked file). Forms and
-/// the folder chooser are wider (`docs/design/look-refresh-plan.md`).
+/// a file, trusting a folder, quitting, saving a linked file, starting an
+/// analysis again). Forms and the folder chooser are wider
+/// (`docs/decisions/look.md`, card widths).
 pub const CARD_WIDTH: f32 = 380.0;
+/// The width of a card that is a form: one with fields, choices or a list
+/// to fill in (project settings, import, keeping a session, an archive's
+/// tables, Git's squash and reorder, the Settings window's dialogs). The
+/// shortest forms are 520; the folder chooser is 720.
+pub const CARD_FORM_WIDTH: f32 = 560.0;
 /// The room inside the edge of every card over a window, questions and
 /// forms alike; only the daemon log's card has less.
 pub const CARD_PAD: f32 = 20.0;
