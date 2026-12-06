@@ -979,6 +979,11 @@ async fn files_can_be_listed_read_and_saved() {
         .await
         .unwrap_err();
     assert!(err.to_string().contains(CONFLICT_ERROR), "{err}");
+    // The change made outside Sandhill is kept (property tests plan, 3.2).
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "# Changed elsewhere\n"
+    );
 
     let ping = client.ping().await.unwrap();
     assert!(!ping.home.is_empty());

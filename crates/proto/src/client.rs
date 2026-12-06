@@ -54,8 +54,9 @@ pub struct Tunnel {
 struct Lines {
     stream: Box<dyn AsyncWrite + Send + Unpin>,
     /// A line was started and not finished: the next one would be glued
-    /// to its first half. Set again only once a write failed.
+    /// to its first half.
     open: bool,
+    /// A write failed: the stream is broken, and nothing more reaches it.
     failed: bool,
 }
 
