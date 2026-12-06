@@ -368,6 +368,10 @@ async fn cancel_subscription(subscriptions: &Subscriptions, session: &str) {
     }
 }
 
+/// The runtime check on a subscription: what follows a snapshot taken at a
+/// position comes after it, each event once and in order.
+const AFTER_THE_SNAPSHOT: &str = "a snapshot taken at position N, plus the events after N, gives every output exactly once, in order";
+
 /// Replays journaled events after `from_seq`, then forwards live ones.
 async fn forward_events(
     journal: Arc<Journal>,
@@ -379,6 +383,9 @@ async fn forward_events(
     if !replay_events(&journal, &session, &mut last_seq, &out).await {
         return;
     }
+    // How far the journal was replayed: a live event skipped as already
+    // sent must be one of those, or it is lost.
+    let mut replayed = last_seq;
     let Some(mut live) = live else { return };
     loop {
         match live.recv().await {
@@ -388,12 +395,20 @@ async fn forward_events(
                     return;
                 }
             }
-            Ok(_) => {}
+            Ok(event) => {
+                sandhill_proto::rule!(
+                    AFTER_THE_SNAPSHOT,
+                    event.seq <= replayed,
+                    "live event {} skipped after {last_seq}, but replayed only to {replayed}",
+                    event.seq
+                );
+            }
             // A slow client fell behind: catch up from the journal.
             Err(broadcast::error::RecvError::Lagged(_)) => {
                 if !replay_events(&journal, &session, &mut last_seq, &out).await {
                     return;
                 }
+                replayed = last_seq;
             }
             Err(broadcast::error::RecvError::Closed) => {
                 replay_events(&journal, &session, &mut last_seq, &out).await;
@@ -419,6 +434,13 @@ async fn replay_events(
         };
         let done = page.len() < REPLAY_PAGE as usize;
         for event in page {
+            sandhill_proto::rule!(
+                AFTER_THE_SNAPSHOT,
+                event.seq > *last_seq && event.session == session,
+                "{} replayed after {}",
+                event.seq,
+                *last_seq
+            );
             *last_seq = event.seq;
             if out.send(ServerMessage::Event { event }).is_err() {
                 return false;

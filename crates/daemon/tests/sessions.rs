@@ -1622,6 +1622,10 @@ async fn reopening_mid_run_shows_output_so_far_then_the_rest() {
     let mut text = cell.outputs[0]["text"].as_str().unwrap().to_string();
     assert!(text.starts_with("step 0\n"), "{text:?}");
 
+    // A step printed between the snapshot and the subscription comes from
+    // the journal, the rest live: each once, by the runtime check.
+    let after_snapshot = checked(AFTER_THE_SNAPSHOT);
+    tokio::time::sleep(Duration::from_millis(600)).await;
     client
         .subscribe(&session, Some(snapshot.seq))
         .await
@@ -1641,6 +1645,7 @@ async fn reopening_mid_run_shows_output_so_far_then_the_rest() {
         }
     }
     assert_eq!(text, "step 0\nstep 1\nstep 2\nstep 3\n");
+    assert!(checked(AFTER_THE_SNAPSHOT) > after_snapshot);
 
     client.shutdown(&session).await.unwrap();
 }
@@ -1950,6 +1955,7 @@ const KILLED_AS_CHILD: &str =
     "on macOS a kernel is killed only as the daemon's own unreaped child, never by a saved number";
 const ONE_LAUNCH: &str = "a session id names one kernel launch for its whole life";
 const BLOB_NAMED_BY_HASH: &str = "a saved output's bytes always hash to its name";
+const AFTER_THE_SNAPSHOT: &str = "a snapshot taken at position N, plus the events after N, gives every output exactly once, in order";
 
 /// The runtime checks on a session's replies and events, driven by each
 /// kernel: runs queued behind a slow one, a quiet one and a failing one are
