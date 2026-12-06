@@ -11,7 +11,8 @@
 //! `kinds.qmd` has a table (Open in the Data Explorer), a web page (Open
 //! in the Viewer), a picture followed by an error, and a missing
 //! package's error with Install under it, each under its chunk at its
-//! height.
+//! height. `rerun.qmd` asks for a rerun beside each chunk whose older
+//! result has no clear owner.
 //!
 //! nsh draws an editor's blocks beside the rows in view only (and keeps
 //! the line views it moved out of view), so the longer document is read
@@ -74,6 +75,25 @@ const COLLIDING_LABELS: &str = concat!(
     "```{python}\n#| label: setup\nprint('GAPDH counts:', [5, 2])\n```\n\n",
     "End of counts.\n",
 );
+
+const RERUN_PAGE: &str = "```{python tp53}
+TP53_counts = [3, 8]
+print('TP53 counts:', TP53_counts)
+```
+
+```{python tp53}
+TP53_counts = [3, 8]
+print('TP53 counts:', TP53_counts)
+```
+
+```{python gapdh}
+print('GAPDH counts:', [5, 2])
+```
+
+```{python brca1}
+print('BRCA1 counts:', [7, 4])
+```
+";
 
 /// One chunk of each other kind. The picture is a PNG made with the
 /// standard library: the test Python has no plotting package.
@@ -143,28 +163,30 @@ import sandhillnotapkg
 End of the report.
 "##;
 
-/// The results folder as an earlier run left it: `top`'s result.
-fn saved_results(project: &Path) {
-    let dir = project.join(".report.qmd.out");
+/// The results folder as an earlier run left it.
+fn saved_results(project: &Path, file: &str, cells: serde_json::Value) {
+    let dir = project.join(format!(".{file}.out"));
     std::fs::create_dir_all(&dir).unwrap();
     let index = serde_json::json!({
         "sandhill_outputs": 1,
-        "document": "report.qmd",
-        "cells": {
-            "top": {
-                "code": format!("#| label: top\n{TOP_CODE}"),
-                "language": "python",
-                "kernel": "python3",
-                "run": "earlier-run",
-                "started_ms": 1_764_800_000_000_i64,
-                "finished_ms": 1_764_800_000_400_i64,
-                "status": "ok",
-                "execution_count": 3,
-                "outputs": [{"output_type": "stream", "name": "stdout", "text": "top gene: EGFR (saved)\n"}]
-            }
-        }
+        "document": file,
+        "cells": cells,
     });
     std::fs::write(dir.join("index.json"), index.to_string()).unwrap();
+}
+
+fn saved_cell(id: &str, code: &str, output: &str) -> serde_json::Value {
+    serde_json::json!({
+        "code": code,
+        "language": "python",
+        "kernel": "python3",
+        "run": format!("earlier-{id}"),
+        "started_ms": 1_764_800_000_000_i64,
+        "finished_ms": 1_764_800_000_400_i64,
+        "status": "ok",
+        "execution_count": 3,
+        "outputs": [{"output_type": "stream", "name": "stdout", "text": output}]
+    })
 }
 
 fn top(app: &Headless, selector: &str) -> f32 {
@@ -241,7 +263,26 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
     std::fs::write(project.join("copies.qmd"), &copies).unwrap();
     let collisions = project.join("collisions.qmd");
     std::fs::write(&collisions, COLLIDING_LABELS).unwrap();
-    saved_results(&project);
+    std::fs::write(project.join("rerun.qmd"), RERUN_PAGE).unwrap();
+    saved_results(
+        &project,
+        "report.qmd",
+        serde_json::json!({
+            "top": saved_cell("top", &format!("#| label: top\n{TOP_CODE}"), "top gene: EGFR (saved)\n")
+        }),
+    );
+    saved_results(
+        &project,
+        "rerun.qmd",
+        serde_json::json!({
+            "tp53": saved_cell(
+                "tp53",
+                "TP53_counts = [3, 8]\nprint('TP53 counts:', TP53_counts)",
+                "TP53 counts (old)\n",
+            ),
+            "gapdh": saved_cell("gapdh", "print('GAPDH counts:', [5, 2])", "GAPDH counts (saved)\n")
+        }),
+    );
     let mut serve = support::start_daemon(
         support::daemon_command(&exe, &state)
             .env("HOME", &home)
@@ -545,6 +586,48 @@ fn a_quarto_document_reads_and_runs_as_one_page() {
         std::fs::read_to_string(collisions).unwrap(),
         COLLIDING_LABELS
     );
+
+    app.press("text:rerun.qmd").unwrap();
+    let first_run = "id:run-line-quarto-id-1-tp53 >> id:chunk-run";
+    let first_hint = "id:run-line-quarto-id-1-tp53 >> text:Run this chunk again to get a result";
+    let second_hint = "id:run-line-quarto-id-2-tp53 >> text:Run this chunk again to get a result";
+    let clear_hint = "id:run-line-gapdh >> text:Run this chunk again to get a result";
+    let fresh_hint = "id:run-line-brca1 >> text:Run this chunk again to get a result";
+    app.wait_for_within(first_hint, long).unwrap();
+    app.wait_for_within(second_hint, long).unwrap();
+    let (run_top, run_bottom) = bounds(&app, first_run);
+    let (hint_top, hint_bottom) = bounds(&app, first_hint);
+    assert!(run_top <= hint_top && hint_bottom <= run_bottom);
+    app.wait_for_within("text:GAPDH counts (saved)", long)
+        .unwrap();
+    app.wait_for_within("id:run-line-brca1 >> id:chunk-run", long)
+        .unwrap();
+    assert!(!app.screen().matches(clear_hint).unwrap());
+    assert!(!app.screen().matches(fresh_hint).unwrap());
+    assert!(!app.screen().matches("text:TP53 counts (old)").unwrap());
+
+    app.press(first_run).unwrap();
+    app.wait_for_within(
+        "id:result-quarto-id-1-tp53-0 >> text:TP53 counts: [3, 8]",
+        run,
+    )
+    .unwrap();
+    app.wait_for_within(first_run, run).unwrap();
+    assert!(!app.screen().matches(first_hint).unwrap());
+    assert!(app.screen().matches(second_hint).unwrap());
+
+    app.press("id:close-rerun.qmd").unwrap();
+    app.wait_for_within("text:Close rerun.qmd?", long).unwrap();
+    app.press("id:close-card >> id:save-save").unwrap();
+    app.wait_for_gone("id:file-tab-rerun.qmd", long).unwrap();
+    app.press("text:rerun.qmd").unwrap();
+    app.wait_for_within(
+        "id:result-quarto-id-1-tp53-0 >> text:TP53 counts: [3, 8]",
+        long,
+    )
+    .unwrap();
+    assert!(!app.screen().matches(first_hint).unwrap());
+    assert!(app.screen().matches(second_hint).unwrap());
 
     drop(app);
     let _ = serve.kill();

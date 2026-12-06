@@ -6,7 +6,8 @@
 //!
 //! - `<key>/run`: the run line, Run (Stop while it runs), then
 //!   `#2  Output [5]  0.4s` in the code font, small and faint, and
-//!   "edited since run"; ⋯ at its right holds Clear Result.
+//!   "edited since run"; a rerun hint beside Run if an older result has
+//!   no clear owner. ⋯ at its right holds Clear Result.
 //! - `<key>/out/<n>`: each result, a block of its own (the plan's "one block
 //!   per result"), so text streaming into one never draws a plot beside it
 //!   again. Text and tables scroll in their own box past 480 points.
@@ -220,7 +221,7 @@ fn sides(wb: &Workbench, page: &Page, key: u64) -> View {
 }
 
 /// The run line: Run or Stop, the chunk's number, its run count, how its
-/// run went, "edited since run", and ⋯.
+/// run went, "edited since run", the rerun hint, and ⋯.
 fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
     let p = palette();
     let run = run_of(wb, page, key);
@@ -286,6 +287,7 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
     });
     let (ran, busy) = (run.clone(), run.clone());
     let clear = (wb.clone(), id.clone());
+    let restored = wb.restored_quarto;
     sides(wb, page, key).child(
         view()
             .flex_row()
@@ -305,14 +307,30 @@ fn run_line(wb: &Workbench, page: &Page, key: u64) -> View {
                     )
                     .test_id("chunk-stop")
                     .on_press(move || super::stop(&wb))
+                    .into_element()
                 } else {
-                    crate::window::button_with(
+                    let run = crate::window::button_with(
                         Some(crate::icons::icon("run", look::icon_small, p.text).into_element()),
                         "Run",
                         false,
                     )
                     .test_id("chunk-run")
-                    .on_press(move || super::run_keys(&wb, &[key]))
+                    .on_press(move || super::run_keys(&wb, &[key]));
+                    let needs_rerun =
+                        id().is_some_and(|id| restored.with(|r| r.rerun.contains(&id)));
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_8))
+                        .min_w(px(0.0))
+                        .child(run)
+                        .child(needs_rerun.then(|| {
+                            text("Run this chunk again to get a result")
+                                .text_size(move || px(look::small()))
+                                .text_color(p.muted)
+                                .number_of_lines(1)
+                        }))
+                        .into_element()
                 }
             }))
             .child(caption(Box::new(number)))
