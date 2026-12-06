@@ -259,8 +259,8 @@ fn configure_account(command: &mut tokio::process::Command, home: Option<&Path>)
     }
 }
 
-/// How long asking a Codex with no conversation for its models may take.
-const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Time for a fresh Codex app-server to start and answer a metadata request.
+pub(crate) const LIST_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The models Codex offers, before any conversation: `codex app-server`
 /// started only to ask (`model/list`), for a new conversation's model menu.
