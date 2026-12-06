@@ -547,18 +547,24 @@ pub(crate) async fn install_command(
             "cannot copy {name} to {location}: {err}"
         )));
     }
-    if stdout
-        .lines()
-        .filter(|line| !line.starts_with("backup="))
-        .flat_map(str::split_whitespace)
-        .next()
-        != Some(build.sha256.as_str())
-    {
+    if !installed(&stdout, &build.sha256) {
         return Err(Error::Failed(format!(
             "the copy of {name} on {location} does not match this app's"
         )));
     }
     Ok(())
+}
+
+/// Whether the installer's answer says it installed `sha256`: the script
+/// prints the checksum last. A server's startup files can print before the
+/// script does, even text without a line break, so the last line is read,
+/// and only its end.
+fn installed(stdout: &str, sha256: &str) -> bool {
+    stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .is_some_and(|line| line.trim_end().ends_with(sha256))
 }
 
 /// Manifest paths and fields are shared with the daemon's lifecycle module.
@@ -820,6 +826,61 @@ mod tests {
                 parse_probe(&reply, MARKER)
             );
         }
+    }
+
+    /// What a server's startup files can print before a script's own
+    /// output: greetings, module messages, a title escape without a line
+    /// break.
+    fn startup_output() -> impl Strategy<Value = String> {
+        prop::collection::vec(
+            prop_oneof![
+                Just("Welcome to the TP53 cluster\n".to_string()),
+                Just("\u{1b}]0;lab\u{7}".to_string()),
+                Just("Loading module R/4.4\n".to_string()),
+                Just(format!("{}\n", "a".repeat(64))),
+                "[ -~]{0,20}\n?",
+            ],
+            0..3,
+        )
+        .prop_map(|parts| parts.concat())
+    }
+
+    proptest! {
+        /// The installer's answer starts with the script's own output
+        /// (`installed`; `docs/design/property-tests-plan.md`, section
+        /// 3.5): whatever a server's startup files print before it, the
+        /// checksum the script prints last is found, after a line naming a
+        /// preserved copy or not; and another checksum is never taken for
+        /// it.
+        #[test]
+        fn the_installers_answer_is_read_past_startup_output(
+            startup in startup_output(),
+            backup in any::<bool>(),
+            sha256 in "[0-9a-f]{64}",
+            other in "[0-9a-f]{64}",
+        ) {
+            let mut stdout = startup;
+            if backup {
+                stdout.push_str(&format!("backup=/home/lab/.sandhill/bin/ark.legacy-sha256-{other}\n"));
+            }
+            let answer = format!("{stdout}{sha256}\n");
+            prop_assert!(installed(&answer, &sha256), "{answer:?}");
+            if other != sha256 {
+                let wrong = format!("{stdout}{other}\n");
+                prop_assert!(!installed(&wrong, &sha256), "{wrong:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_greeting_before_the_installers_answer_is_skipped() {
+        // The input proptest shrank to, with a fixed checksum.
+        let sha256 = "a0".repeat(32);
+        let answer = format!("Welcome to the TP53 cluster\n{sha256}\n");
+        assert!(installed(&answer, &sha256));
+        assert!(installed(&format!("\u{1b}]0;lab\u{7}{sha256}\n"), &sha256));
+        assert!(!installed(&format!("{sha256}\nGAPDH\n"), &sha256));
+        assert!(!installed("", &sha256));
     }
 
     #[test]

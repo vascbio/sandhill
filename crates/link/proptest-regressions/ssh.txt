@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 18aa0bd97dce9ab32fae0089198155b9d7416bf26dbe864ffce8947df3e7a185 # shrinks to before = "", after = "os=Darwin\n"
+cc 22bcac9e5c783972e61710ee525b057504317b78d3754a5d59f8524518679a3b # shrinks to startup = "Welcome to the TP53 cluster\n", backup = false, sha256 = "a0a0aa0a0000aa0a0aaaa0aa00aaaa0aaa0aaa0a00aaaa0aa00000aaaa00aaaa", other = "a00a00aaa000a00a0aa0a000a0aaa0000aa0a00a00000a0a0000a0a0aa00aa0a"
