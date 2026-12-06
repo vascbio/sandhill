@@ -891,4 +891,132 @@ mod tests {
         assert_eq!(number_said(0.25), "0.25");
         assert_eq!(number_said(1.0e-7), "1.000e-7");
     }
+
+    mod map_rules {
+        //! The cell map's rules (`docs/design/property-tests-plan.md`,
+        //! section 3.6) not already tried by the fit's tests in `mod.rs`.
+        use super::*;
+        use proptest::prelude::*;
+
+        fn view() -> impl Strategy<Value = MapView> {
+            (-1e4..1e4f64, -1e4..1e4f64, 1e-3..1e4f64).prop_map(|(cx, cy, scale)| MapView {
+                cx,
+                cy,
+                scale,
+            })
+        }
+
+        fn size() -> impl Strategy<Value = (f64, f64)> {
+            (1.0..4000.0f64, 1.0..4000.0f64)
+        }
+
+        /// Positions, some cells without one, often several on one spot.
+        fn positions() -> impl Strategy<Value = Vec<[f32; 2]>> {
+            prop::collection::vec(
+                prop_oneof![
+                    6 => (-50.0..50.0f32, -50.0..50.0f32).prop_map(|(x, y)| [x, y]),
+                    2 => (-3i8..3, -3i8..3).prop_map(|(x, y)| [f32::from(x), f32::from(y)]),
+                    1 => Just([f32::NAN, f32::NAN]),
+                ],
+                0..60,
+            )
+        }
+
+        fn close(a: (f64, f64), b: (f64, f64), size: f64) -> bool {
+            let tolerance = 1e-9 * (1.0 + a.0.abs().max(a.1.abs()) + size);
+            (a.0 - b.0).abs() <= tolerance && (a.1 - b.1).abs() <= tolerance
+        }
+
+        proptest! {
+            /// Turning a screen point into a map point and back gives the
+            /// same point.
+            #[test]
+            fn screen_and_map_points_turn_into_each_other(
+                view in view(),
+                size in size(),
+                at in (-5000.0..5000.0f64, -5000.0..5000.0f64),
+            ) {
+                let back = view.to_screen(view.to_map(at, size), size);
+                prop_assert!(close(back, at, size.0.max(size.1)), "{at:?} came back as {back:?}");
+            }
+
+            /// Zooming keeps the cell under the pointer in place, within the
+            /// zoom's limits.
+            #[test]
+            fn zooming_keeps_the_cell_under_the_pointer(
+                view in view(),
+                size in size(),
+                factor in prop_oneof![0.01..1.0f64, 1.0..100.0f64],
+                pointer in (0.0..1.0f64, 0.0..1.0f64),
+            ) {
+                let at = (pointer.0 * size.0, pointer.1 * size.1);
+                let fit = view.scale;
+                let zoomed = view.zoom_about(factor, at, size, fit);
+                let under = view.to_map(at, size);
+                let span = size.0.max(size.1) / view.scale.min(zoomed.scale);
+                prop_assert!(close(zoomed.to_map(at, size), under, span));
+                prop_assert!(zoomed.scale >= fit * ZOOM_OUT && zoomed.scale <= fit * ZOOM_IN);
+            }
+
+            /// The nearest-cell search finds what checking every cell finds:
+            /// the closest shown cell within reach, the later one on a tie.
+            #[test]
+            fn the_nearest_cell_is_the_one_checking_every_cell_finds(
+                xy in positions(),
+                at in (-60.0..60.0f64, -60.0..60.0f64),
+                radius in prop_oneof![0.0..5.0f64, 5.0..200.0f64],
+                hidden in any::<u8>(),
+            ) {
+                let points = Points::new(xy.clone());
+                let shown = |cell: u32| (cell % 7) as u8 != hidden % 7;
+                let found = points.grid.nearest(&points.xy, at, radius, shown);
+                let mut best: Option<(f64, u32)> = None;
+                for (cell, &[x, y]) in xy.iter().enumerate() {
+                    let cell = cell as u32;
+                    if !(x.is_finite() && y.is_finite()) || !shown(cell) {
+                        continue;
+                    }
+                    let d = (f64::from(x) - at.0).powi(2) + (f64::from(y) - at.1).powi(2);
+                    if radius > 0.0 && d <= radius * radius && best.is_none_or(|(bd, bc)| d < bd || (d == bd && cell > bc)) {
+                        best = Some((d, cell));
+                    }
+                }
+                prop_assert_eq!(found, best.map(|(_, cell)| cell));
+            }
+
+            /// The drawing order holds every cell with a position once, and
+            /// none without; with numbers, the cells with more come last and
+            /// missing values first.
+            #[test]
+            fn the_drawing_order_holds_every_placed_cell_once(
+                xy in positions(),
+                numbers in prop::option::of(prop::collection::vec(
+                    prop_oneof![4 => -10.0..10.0f64, 1 => Just(f64::NAN)],
+                    60,
+                )),
+            ) {
+                let points = Points::new(xy.clone());
+                let values = numbers.map(|n| Values::Number(Numbers::new(n[..xy.len()].to_vec())));
+                let order = draw_order(&points, values.as_ref());
+                let mut sorted = order.clone();
+                sorted.sort_unstable();
+                let placed: Vec<u32> = xy
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p[0].is_finite() && p[1].is_finite())
+                    .map(|(i, _)| i as u32)
+                    .collect();
+                prop_assert_eq!(sorted, placed);
+                if let Some(Values::Number(n)) = &values {
+                    let shown: Vec<f64> = order.iter().map(|&i| n.values[i as usize]).collect();
+                    let missing = shown.iter().take_while(|v| v.is_nan()).count();
+                    prop_assert!(shown[missing..].iter().all(|v| !v.is_nan()));
+                    prop_assert!(shown[missing..].windows(2).all(|w| w[0] <= w[1]));
+                }
+                let (drawn_xy, keys) = drawn(&points, values.as_ref());
+                prop_assert_eq!(drawn_xy.len(), order.len());
+                prop_assert_eq!(keys.len(), order.len());
+            }
+        }
+    }
 }
