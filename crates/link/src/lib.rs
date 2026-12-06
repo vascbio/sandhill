@@ -19,6 +19,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sandhill_proto::PROTOCOL_VERSION;
 use sandhill_proto::client::Client;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
@@ -109,8 +110,8 @@ pub async fn connect(
 }
 
 /// Runs `command`, which bridges its stdin and stdout to a daemon, and waits
-/// for the daemon to answer. If it doesn't, the error is the last thing the
-/// command printed (ssh's or sandhilld's own explanation) when there is one.
+/// for the daemon to answer with the protocol this client uses. If it
+/// doesn't answer, prefer ssh's or sandhilld's explanation when there is one.
 async fn attach(
     mut command: Command,
     program: &str,
@@ -135,7 +136,20 @@ async fn attach(
     });
 
     let error = match tokio::time::timeout(timeout, client.ping()).await {
-        Ok(Ok(_)) => return Ok(Connection { client, child }),
+        Ok(Ok(ping)) if ping.protocol_version == PROTOCOL_VERSION => {
+            return Ok(Connection { client, child });
+        }
+        Ok(Ok(ping)) => {
+            let update = if ping.protocol_version < PROTOCOL_VERSION {
+                "Update Sandhill on the device you are connecting to."
+            } else {
+                "Update this Sandhill app."
+            };
+            return Err(Error::Failed(format!(
+                "Sandhill protocol versions differ (app uses {PROTOCOL_VERSION}, daemon uses {}). {update}",
+                ping.protocol_version
+            )));
+        }
         Ok(Err(err)) => err.to_string(),
         Err(_) => format!("sandhilld did not answer within {timeout:?}"),
     };

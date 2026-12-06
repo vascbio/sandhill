@@ -453,22 +453,33 @@ fn text_language(path: &str) -> &'static str {
 }
 
 pub fn parse(path: &str, text: &str) -> Result<Notebook> {
+    parse_loaded(path, text, false)
+}
+
+/// Opens the text returned by the file read, which may be a bounded preview.
+pub(crate) fn parse_loaded(path: &str, text: &str, truncated: bool) -> Result<Notebook> {
     anyhow::ensure!(!is_binary(path), "binary files open with the default app");
     let mut format = format_of(path).unwrap_or(Format::Text);
     if format == Format::Text
         && extension(path).as_deref() == Some("txt")
-        && looks_tab_separated(text)
+        && looks_tab_separated(text, truncated)
     {
         format = Format::Delimited;
     }
-    parse_as(path, text, format)
+    let mut notebook = parse_as(path, text, format)?;
+    notebook.truncated = truncated;
+    Ok(notebook)
 }
 
 /// A table saved as `.txt` (Juanjose, 2026-11-14): its first lines, at least
 /// two and at most 20 non-empty ones, all have the same number of tabs,
 /// at least one. A last line cut off by a 5 MB preview is not counted.
-pub(crate) fn looks_tab_separated(text: &str) -> bool {
-    let complete = text.rfind('\n').map_or("", |end| &text[..end]);
+fn looks_tab_separated(text: &str, truncated: bool) -> bool {
+    let complete = if truncated {
+        text.rfind('\n').map_or("", |end| &text[..=end])
+    } else {
+        text
+    };
     let mut tabs = complete
         .lines()
         .filter(|line| !line.trim().is_empty())

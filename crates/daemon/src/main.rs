@@ -387,6 +387,10 @@ async fn attach(
     start: bool,
     confirm_exit: bool,
 ) -> Result<()> {
+    let build = build_id();
+    if build.is_empty() {
+        bail!("Cannot read sandhilld. Check its file permissions and try again.");
+    }
     let account_home = std::env::var_os("HOME").map(PathBuf::from);
     if start && let Some(home) = &account_home {
         sandhill_daemon::lifecycle::wait_for_removal(home).await?;
@@ -405,7 +409,7 @@ async fn attach(
         }
         let mut connected = None;
         for _ in 0..3 {
-            if prepare_daemon(&socket).await? {
+            if prepare_daemon(&socket, build).await? {
                 connected = UnixStream::connect(&socket).await.ok();
                 if connected.is_some() {
                     break;
@@ -467,7 +471,7 @@ async fn attach(
 /// A successful connection is not necessarily usable: StopResources latches
 /// maintenance. Ask under the daemon's lifecycle gate before reusing/replacing
 /// it, then wait for the exact old process to exit before starting another.
-async fn prepare_daemon(socket: &Path) -> Result<bool> {
+async fn prepare_daemon(socket: &Path, build: &str) -> Result<bool> {
     let stream = match UnixStream::connect(socket).await {
         Ok(stream) => stream,
         // Reset: a daemon closing its socket as it exits, seen on Linux.
@@ -486,7 +490,7 @@ async fn prepare_daemon(socket: &Path) -> Result<bool> {
     let peer = peer_identity(&stream)?;
     let (read, write) = stream.into_split();
     let client = Client::new(read, write);
-    match ask_daemon(&client, &peer).await {
+    match ask_daemon(&client, &peer, build).await {
         // The daemon went away while being asked: an older one finishing its
         // own exit. Like one found stopping, wait for that exact process to
         // be gone; the caller then reuses or starts one under its lock.
@@ -512,7 +516,7 @@ fn went_away(error: &anyhow::Error) -> bool {
     })
 }
 
-async fn ask_daemon(client: &Client, peer: &ProcessIdentity) -> Result<bool> {
+async fn ask_daemon(client: &Client, peer: &ProcessIdentity, build: &str) -> Result<bool> {
     let running = tokio::time::timeout(Duration::from_secs(10), client.ping())
         .await
         .context("the running sandhilld did not answer")??;
@@ -520,7 +524,6 @@ async fn ask_daemon(client: &Client, peer: &ProcessIdentity) -> Result<bool> {
         wait_for_exit(peer).await?;
         return Ok(false);
     }
-    let ours = build_id();
     if running.lifecycle.is_empty() {
         // A legacy StopDaemon takes its lifecycle read guard, so it waits for
         // already-running destructive maintenance. Restart only the daemon:
@@ -542,7 +545,7 @@ async fn ask_daemon(client: &Client, peer: &ProcessIdentity) -> Result<bool> {
             }
             Err(error) => return Err(error).context("legacy daemon is not accepting work"),
         };
-        if !stopped && (ours.is_empty() || running.build == ours) {
+        if !stopped && running.build == build {
             return Ok(true);
         }
         let _: serde_json::Value =
@@ -553,7 +556,7 @@ async fn ask_daemon(client: &Client, peer: &ProcessIdentity) -> Result<bool> {
         let reply = tokio::time::timeout(
             Duration::from_secs(15),
             client.call::<serde_json::Value>(Call::PrepareAttach {
-                build: ours.to_string(),
+                build: build.to_string(),
             }),
         )
         .await

@@ -569,20 +569,26 @@ async fn installs_the_daemon_through_csh() {
 }
 
 #[tokio::test]
-#[ignore = "requiring an app build would refuse manually installed servers; waits for Juanjose"]
-async fn a_build_is_required_even_with_an_installed_daemon() {
+async fn a_manually_installed_daemon_can_connect_with_a_matching_protocol() {
     let server = Server::new();
-    write_daemon_fixture(&server.installed(), sandhill_proto::PROTOCOL_VERSION);
-    let result = connect(&lab(), &server.options(None), &|_| {}).await;
-    match result {
-        Err(Error::NoBuild { .. }) => {}
-        Err(error) => panic!("expected a missing build error: {error}"),
-        Ok(_) => panic!("connected to the installed older daemon without an app build"),
-    }
+    let program = server.installed();
+    let options = server.options(None);
+    write_daemon_fixture(&program, sandhill_proto::PROTOCOL_VERSION + 1);
+    let Err(error) = connect(&lab(), &options, &|_| {}).await else {
+        panic!("connected to the TP53 server with a newer protocol");
+    };
+    assert!(
+        error.to_string().contains("Update this Sandhill app"),
+        "{error}"
+    );
+
+    write_daemon_fixture(&program, sandhill_proto::PROTOCOL_VERSION);
+    server
+        .connect(&options, &|_| {}, "connects to the TP53 server")
+        .await;
 }
 
 #[tokio::test]
-#[ignore = "rejecting a different protocol version may refuse working servers; waits for Juanjose"]
 async fn a_matching_build_must_answer_with_the_expected_protocol_version() {
     let server = Server::new();
     let builds = tempfile::tempdir().unwrap();
@@ -590,10 +596,34 @@ async fn a_matching_build_must_answer_with_the_expected_protocol_version() {
     write_daemon_fixture(&server.installed(), wrong);
     std::fs::copy(server.installed(), bundled_daemon(&builds)).unwrap();
     let result = connect(&lab(), &server.options(Some(builds.path())), &|_| {}).await;
-    match result {
-        Err(error) => assert!(error.to_string().contains("protocol"), "{error}"),
-        Ok(_) => panic!("connected to a daemon that answered with protocol version {wrong}"),
+    let Err(error) = result else {
+        panic!("connected to a daemon that answered with protocol version {wrong}");
+    };
+    let error = error.to_string();
+    assert!(error.contains(&format!("daemon uses {wrong}")), "{error}");
+    assert!(error.contains("Update Sandhill on the device"), "{error}");
+}
+
+#[tokio::test]
+async fn an_unreadable_server_bridge_reports_permissions() {
+    let server = Server::new();
+    let program = server.installed();
+    write_daemon_fixture(&program, sandhill_proto::PROTOCOL_VERSION);
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o111)).unwrap();
+    match std::fs::File::open(&program) {
+        Ok(_) => {
+            eprintln!("skipping: this user can read an execute-only file");
+            return;
+        }
+        Err(error) => assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied),
     }
+    let Err(error) = connect(&lab(), &server.options(None), &|_| {}).await else {
+        panic!("connected to the TP53 server with an unreadable bridge");
+    };
+    assert!(
+        error.to_string().contains("Check its file permissions"),
+        "{error}"
+    );
 }
 
 /// A stand-in for a release page: serves `files` under `<url>/`, and
@@ -815,7 +845,6 @@ async fn arm_linux_is_refused_after_the_probe_even_with_an_installed_daemon() {
     let server = Server::new();
     std::fs::create_dir_all(server.installed().parent().unwrap()).unwrap();
     std::fs::write(server.installed(), "#!/bin/sh\nexit 99\n").unwrap();
-    std::fs::set_permissions(server.installed(), std::fs::Permissions::from_mode(0o755)).unwrap();
     let uname = server.home.path().join("uname");
     std::fs::write(
         &server.ssh,
@@ -829,7 +858,9 @@ async fn arm_linux_is_refused_after_the_probe_even_with_an_installed_daemon() {
     )
     .unwrap();
     let options = server.options(None);
-    for arch in ["aarch64", "arm64"] {
+    for (arch, mode) in [("aarch64", 0o755), ("arm64", 0o111)] {
+        std::fs::set_permissions(server.installed(), std::fs::Permissions::from_mode(mode))
+            .unwrap();
         std::fs::write(
             &uname,
             format!("#!/bin/sh\ncase \"$1\" in -s) echo Linux;; -m) echo {arch};; esac\n"),

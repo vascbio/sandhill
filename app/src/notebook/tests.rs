@@ -1,18 +1,19 @@
 use super::{
     CellKind, Format, Notebook, format_of, is_binary, looks_tab_separated, parse, parse_as,
-    pick_kernel, recover_kernel, shell_shebang,
+    parse_loaded, pick_kernel, recover_kernel, shell_shebang,
 };
 use sandhill_proto::KernelspecInfo;
 use serde_json::Value;
 
 #[test]
 fn txt_tables_are_found_by_consistent_tabs() {
-    assert!(looks_tab_separated("gene\tcount\nCD3E\t12\nMS4A1\t7\n"));
-    // A preview's last line may be cut mid-row.
-    assert!(looks_tab_separated("a\tb\tc\n1\t2\t3\n4\t5"));
-    assert!(!looks_tab_separated("one line\twith a tab\n"));
-    assert!(!looks_tab_separated("a\tb\n1\t2\t3\n"));
-    assert!(!looks_tab_separated("plain\nnotes\n"));
+    assert!(looks_tab_separated(
+        "gene\tcount\nCD3E\t12\nMS4A1\t7\n",
+        false
+    ));
+    assert!(!looks_tab_separated("one line\twith a tab\n", false));
+    assert!(!looks_tab_separated("a\tb\n1\t2\t3\n", false));
+    assert!(!looks_tab_separated("plain\nnotes\n", false));
     let nb = parse("/p/counts.txt", "gene\tcount\nCD3E\t12\n").unwrap();
     assert_eq!(
         (nb.format, nb.language.as_deref()),
@@ -23,12 +24,33 @@ fn txt_tables_are_found_by_consistent_tabs() {
 }
 
 #[test]
-#[ignore = "Juanjose will decide how fully read .txt files missing a final line break open"]
 fn two_line_tsv_text_file_without_a_final_line_break_opens_as_a_table() {
-    let notebook = parse("/p/counts.txt", "gene\tTPM\nTP53\t12.5").unwrap();
+    let notebook = parse_loaded("/p/counts.txt", "gene\tTPM\nTP53\t12.5", false).unwrap();
     assert_eq!(
         (notebook.format, notebook.language.as_deref()),
         (Format::Delimited, Some("tsv"))
+    );
+}
+
+#[test]
+fn a_text_preview_counts_only_complete_tab_separated_rows() {
+    let path = "/p/counts.txt";
+    let one_complete_row = "gene\tTPM\r\nGAPDH\t4";
+    assert_eq!(
+        parse_loaded(path, one_complete_row, true).unwrap().format,
+        Format::Text
+    );
+
+    let two_complete_rows = "gene\tTPM\r\nGAPDH\t4.5\r\nACTB";
+    let preview = parse_loaded(path, two_complete_rows, true).unwrap();
+    assert_eq!(
+        (preview.format, preview.language.as_deref()),
+        (Format::Delimited, Some("tsv"))
+    );
+    assert!(preview.truncated);
+    assert_eq!(
+        parse_loaded(path, two_complete_rows, false).unwrap().format,
+        Format::Text
     );
 }
 
