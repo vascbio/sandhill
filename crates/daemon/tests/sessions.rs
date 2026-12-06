@@ -674,6 +674,7 @@ async fn images_are_stored_as_blobs() {
     if !have_kernel("python3").await {
         return;
     }
+    let hashed = checked(BLOB_NAMED_BY_HASH);
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
@@ -692,6 +693,8 @@ async fn images_are_stored_as_blobs() {
         .expect("png should be a blob reference");
     assert_eq!(display.content["data"]["text/plain"], "<plot>");
     assert_eq!(client.get_blob(hash).await.unwrap().data, "iVBORw0KGgo=");
+    // Its bytes hashed to its name when read, by the runtime check.
+    assert!(checked(BLOB_NAMED_BY_HASH) > hashed);
 
     client.shutdown(&session).await.unwrap();
 }
@@ -1946,6 +1949,7 @@ const UNREAPED: &str =
 const KILLED_AS_CHILD: &str =
     "on macOS a kernel is killed only as the daemon's own unreaped child, never by a saved number";
 const ONE_LAUNCH: &str = "a session id names one kernel launch for its whole life";
+const BLOB_NAMED_BY_HASH: &str = "a saved output's bytes always hash to its name";
 
 /// The runtime checks on a session's replies and events, driven by each
 /// kernel: runs queued behind a slow one, a quiet one and a failing one are
