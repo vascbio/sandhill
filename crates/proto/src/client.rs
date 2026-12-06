@@ -50,8 +50,39 @@ pub struct Tunnel {
     pub incoming: mpsc::UnboundedReceiver<Vec<u8>>,
 }
 
+/// The stream requests go out on, one whole line at a time.
+struct Lines {
+    stream: Box<dyn AsyncWrite + Send + Unpin>,
+    /// A line was started and not finished: the next one would be glued
+    /// to its first half. Set again only once a write failed.
+    open: bool,
+    failed: bool,
+}
+
+impl Lines {
+    async fn write(&mut self, line: &[u8]) -> std::io::Result<()> {
+        crate::rule!(
+            "a request line reaches the stream whole, even if its caller gives up halfway",
+            self.failed || !self.open
+        );
+        self.open = true;
+        let written = async {
+            self.stream.write_all(line).await?;
+            self.stream.flush().await
+        }
+        .await;
+        match &written {
+            Ok(()) => self.open = false,
+            Err(_) => self.failed = true,
+        }
+        written
+    }
+}
+
 pub struct Client {
-    writer: Mutex<Box<dyn AsyncWrite + Send + Unpin>>,
+    writer: Arc<Mutex<Lines>>,
+    /// Where each line is written, on a task of its own (see `write_line`).
+    runtime: tokio::runtime::Handle,
     pending: Pending,
     events: Option<mpsc::UnboundedReceiver<Event>>,
     terminal_events: Option<mpsc::UnboundedReceiver<TerminalEvent>>,
@@ -90,7 +121,12 @@ impl Client {
             },
         ));
         Client {
-            writer: Mutex::new(Box::new(writer)),
+            writer: Arc::new(Mutex::new(Lines {
+                stream: Box::new(writer),
+                open: false,
+                failed: false,
+            })),
+            runtime: tokio::runtime::Handle::current(),
             pending,
             events: Some(events),
             terminal_events: Some(terminal_events),
@@ -130,6 +166,18 @@ impl Client {
         let _ = closed.wait_for(|closed| *closed).await;
     }
 
+    /// Writes one request line on a task of its own, so it goes out whole
+    /// even when its caller gives up halfway (a timeout around a large
+    /// save, a window closing): half a line would be glued to the next
+    /// request, and the daemon could read neither.
+    async fn write_line(&self, line: Vec<u8>) -> std::io::Result<()> {
+        let writer = self.writer.clone();
+        self.runtime
+            .spawn(async move { writer.lock().await.write(&line).await })
+            .await
+            .unwrap_or_else(|stopped| Err(std::io::Error::other(stopped)))
+    }
+
     /// Sends a request the daemon doesn't answer.
     async fn send(&self, call: Call) -> Result<()> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -139,9 +187,7 @@ impl Client {
             project: None,
         })?;
         line.push(b'\n');
-        let mut writer = self.writer.lock().await;
-        writer.write_all(&line).await?;
-        writer.flush().await?;
+        self.write_line(line).await?;
         Ok(())
     }
 
@@ -187,17 +233,9 @@ impl Client {
         self.pending.lock().unwrap().insert(id, tx);
         let mut line = serde_json::to_vec(&Request { id, call, project })?;
         line.push(b'\n');
-        {
-            let mut writer = self.writer.lock().await;
-            if let Err(err) = async {
-                writer.write_all(&line).await?;
-                writer.flush().await
-            }
-            .await
-            {
-                self.pending.lock().unwrap().remove(&id);
-                return Err(err.into());
-            }
+        if let Err(err) = self.write_line(line).await {
+            self.pending.lock().unwrap().remove(&id);
+            return Err(err.into());
         }
         match rx.await.map_err(|_| ClientError::Disconnected)? {
             Outcome::Result(value) => Ok(serde_json::from_value(value)?),
@@ -983,6 +1021,49 @@ async fn read_loop<R: AsyncRead + Unpin>(reader: R, pending: Pending, to: Sender
 #[cfg(test)]
 mod tests {
     use super::Client;
+    use crate::{Call, Request};
+    use std::time::Duration;
+    use tokio::io::{AsyncBufReadExt, BufReader};
+
+    /// A caller that gives up while its request is still going out (a
+    /// timeout around a large save) leaves no half line for the next
+    /// request to be glued to: the daemon reads both, whole.
+    #[tokio::test]
+    async fn a_request_given_up_halfway_still_goes_out_whole() {
+        let (stream, peer) = tokio::io::duplex(64);
+        let (reader, writer) = tokio::io::split(stream);
+        let client = Client::new(reader, writer);
+        let text = "gene\tTPM\nTP53\t12.5\nGAPDH\t880.1\n".repeat(2_000);
+        let save = Call::WriteFile {
+            path: "/data/TP53_dge.tsv".into(),
+            text: text.clone(),
+            expected_mtime_ms: None,
+            base64: false,
+            create: false,
+        };
+        // Nobody reads yet, so the line can't all go out before the
+        // caller gives up.
+        let given_up =
+            tokio::time::timeout(Duration::from_millis(50), client.call::<()>(save)).await;
+        assert!(given_up.is_err());
+
+        let (peer_reader, _peer_writer) = tokio::io::split(peer);
+        let mut lines = BufReader::new(peer_reader).lines();
+        let ping = tokio::spawn(async move {
+            let _ = client.call::<serde_json::Value>(Call::Ping).await;
+        });
+        let first: Request = serde_json::from_str(&lines.next_line().await.unwrap().unwrap())
+            .expect("the first request arrived whole");
+        assert!(
+            matches!(first.call, Call::WriteFile { text: ref sent, .. } if *sent == text),
+            "{:?}",
+            first.call
+        );
+        let second: Request =
+            serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
+        assert!(matches!(second.call, Call::Ping), "{:?}", second.call);
+        ping.abort();
+    }
 
     #[tokio::test]
     async fn closed_connection_remembers_eof_for_late_and_multiple_waiters() {
