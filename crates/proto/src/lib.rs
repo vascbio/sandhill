@@ -23,6 +23,7 @@ mod pipeline;
 mod projects;
 mod quick;
 mod reads;
+pub mod rules;
 mod sessions;
 mod skills;
 mod system;
