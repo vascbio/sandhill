@@ -21,6 +21,8 @@ pub mod compare;
 pub mod pathways;
 pub mod python;
 mod run;
+#[cfg(test)]
+mod state_tests;
 pub mod view;
 
 const FILTERED: &str = "results/sc_filtered.rds";
