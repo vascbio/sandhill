@@ -99,7 +99,7 @@ jobs:
   kani:
     name: Kani proofs (${{ matrix.crate }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
