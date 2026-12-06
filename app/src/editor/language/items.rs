@@ -1264,4 +1264,114 @@ mod tests {
             }
         }
     }
+
+    mod in_cell_positions {
+        //! Completion ranges reach the editor in the caret cell's own
+        //! positions (`map_completion`; `docs/design/property-tests-plan.md`,
+        //! section 3.6), whatever the server sends.
+        use super::*;
+        use crate::editor::language::doc::{Document, byte_position, position_byte};
+        use lsp_types::{Position, Range};
+        use proptest::prelude::*;
+
+        fn cell_text() -> impl Strategy<Value = String> {
+            prop::collection::vec(
+                prop::sample::select(vec![
+                    "TP53", "GAPDH", " <- ", "mean(", "\n", "\r\n", "é", "😀", "x",
+                ]),
+                0..10,
+            )
+            .prop_map(|pieces| pieces.concat())
+        }
+
+        /// A place in the joined document: a cell's byte, or any line and
+        /// column (the blank lines between cells included).
+        fn place() -> impl Strategy<Value = (Option<(prop::sample::Index, usize)>, u32, u32)> {
+            (
+                prop::option::of((any::<prop::sample::Index>(), 0..60usize)),
+                0..30u32,
+                0..12u32,
+            )
+        }
+
+        fn at(
+            doc: &Document,
+            cells: &[String],
+            place: &(Option<(prop::sample::Index, usize)>, u32, u32),
+        ) -> Position {
+            match place {
+                (Some((cell, byte)), _, _) => doc.position(cell.index(cells.len()), *byte).unwrap(),
+                (None, line, character) => Position::new(*line, *character),
+            }
+        }
+
+        /// Whether `range` is a range of `text`'s own positions, each on a
+        /// character boundary.
+        fn own(text: &str, range: Range) -> bool {
+            [range.start, range.end].iter().all(|p| {
+                let rows =
+                    text.split_inclusive('\n').count().max(1) + usize::from(text.ends_with('\n'));
+                (p.line as usize) < rows && byte_position(text, position_byte(text, *p)) == *p
+            }) && range.start <= range.end
+        }
+
+        proptest! {
+            #[test]
+            fn completion_ranges_reach_the_editor_in_the_caret_cells_own_positions(
+                cells in prop::collection::vec(cell_text(), 1..4),
+                caret in (any::<prop::sample::Index>(), 0..60usize),
+                edit in (place(), place()),
+                extra in prop::option::of((place(), place())),
+            ) {
+                let doc = Document::new(
+                    "/data/GAPDH.ipynb",
+                    "r",
+                    false,
+                    None,
+                    cells.iter().cloned().enumerate(),
+                );
+                let cell = caret.0.index(cells.len());
+                let text = &cells[cell];
+                let byte = text.floor_char_boundary(caret.1.min(text.len()));
+                let cursor = doc.position(cell, byte).unwrap();
+                let start = word_start(text, byte, true);
+                let token = Range::new(byte_position(text, start), byte_position(text, byte));
+                let range = |(a, b): &(_, _)| {
+                    let (a, b) = (at(&doc, &cells, a), at(&doc, &cells, b));
+                    Range::new(a.min(b), a.max(b))
+                };
+                let sent = range(&edit);
+                let extra = extra.as_ref().map(range);
+                let mut item = CompletionItem {
+                    label: "TP53".into(),
+                    text_edit: Some(CompletionTextEdit::Edit(TextEdit { range: sent, new_text: "TP53".into() })),
+                    additional_text_edits: extra.map(|range| vec![TextEdit { range, new_text: "library(DESeq2)\n".into() }]),
+                    ..Default::default()
+                };
+                let kept = map_completion(&mut item, &doc, cell, cursor, token);
+                let inside = doc.component_range(cell, sent);
+                let spans = sent.start <= cursor && cursor <= sent.end;
+                let extra_inside = extra.map(|range| doc.component_range(cell, range));
+                let expected_kept = (inside.is_some() || spans) && extra_inside.is_none_or(|r| r.is_some());
+                prop_assert_eq!(kept, expected_kept);
+                if !kept {
+                    return Ok(());
+                }
+                let Some(CompletionTextEdit::Edit(primary)) = &item.text_edit else {
+                    panic!("the primary edit changed its kind");
+                };
+                prop_assert_eq!(primary.range, inside.unwrap_or(token));
+                prop_assert!(own(text, primary.range), "{:?} is not {:?}'s own", primary.range, text);
+                if let Some(local) = inside {
+                    // Mapped back, the cell's positions are the server's.
+                    let back = |p| doc.position(cell, position_byte(text, p)).unwrap();
+                    prop_assert_eq!(back(local.start), doc.position(cell, doc.local(sent.start).unwrap().1).unwrap());
+                    prop_assert_eq!(back(local.end), doc.position(cell, doc.local(sent.end).unwrap().1).unwrap());
+                }
+                for edit in item.additional_text_edits.iter().flatten() {
+                    prop_assert!(own(text, edit.range));
+                }
+            }
+        }
+    }
 }
