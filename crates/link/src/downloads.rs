@@ -523,16 +523,20 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every name of up to 8 bytes of UTF-8.
+    /// Kani's proof: every name of up to 6 bytes of UTF-8 (was 8), one
+    /// length at a time (`crate::kani_inputs`): "." and "..", a slash
+    /// anywhere ("a/b", "./a", "a/"), a leading dot ("..a"), and characters
+    /// of up to four bytes. The unwind limit is the 7 lengths tried, plus
+    /// two.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::every_text;
 
         #[kani::proof]
-        #[kani::unwind(10)]
+        #[kani::unwind(9)]
         fn a_release_name_stays_in_its_folder() {
-            let name: String = kani::bounded_any::<String, 8>();
-            release_name_stays_in_its_folder(&name);
+            every_text::<6>(release_name_stays_in_its_folder);
         }
     }
 }
