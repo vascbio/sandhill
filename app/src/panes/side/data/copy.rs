@@ -341,13 +341,16 @@ impl Table {
             _ => "Python",
         };
         let view = s.view.get_untracked();
+        let search = s.search.get_untracked();
+        // What the rows are read under, for the runtime check below.
+        let shown = (view.sort.clone(), view.filters.clone(), search.clone());
         let limit = block.height() as u32;
         let reply = daemon.call::<TableCopy>(Call::TableCopy {
             session: s.session.clone(),
             path: s.path.clone(),
             sort: view.sort,
             filters: view.filters,
-            search: s.search.get_untracked(),
+            search,
             offset: block.rows.start.into(),
             limit,
             columns: block.columns,
@@ -365,6 +368,14 @@ impl Table {
                 table.0.copying.set(None);
                 match answer {
                     Ok(answer) if answer.rows == limit && answer.columns == width => {
+                        // A change of sort, filter or search cancels a copy
+                        // still being read (`invalidate_copy`).
+                        sandhill_proto::rule!(
+                            "copied rows are the rows shown under the current sort, filters and search",
+                            table.0.view.with_untracked(|now| {
+                                now.sort == shown.0 && now.filters == shown.1
+                            }) && table.0.search.with_untracked(|now| *now == shown.2)
+                        );
                         table.finish_copy(copy, cells, answer.text);
                     }
                     Ok(_) => table.copy_message(CHANGED),
