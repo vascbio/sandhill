@@ -90,32 +90,193 @@ jobs:
           SANDHILL_DAEMON: ${{ github.workspace }}/target/release/sandhilld
 
   # The Kani trial (docs/design/property-tests-plan.md, sections 3.8 and
-  # 4.2): weekly and by hand, never on pushes. Kani builds each crate with
-  # its own pinned nightly Rust, not Sandhill's, so the first step answers
-  # the trial's first question, whether that compiler builds the crate, and
-  # the second runs the crate's proofs (the `proofs` modules, under
-  # cfg(kani)). One job per crate, so one that doesn't build hides nothing
-  # of the others. Kani and CBMC run only here: nothing ships or links.
+  # 4.2): weekly and by hand, never on pushes. One job per proof, each on
+  # its own runner with its own time limit, so a proof that runs out of
+  # time or memory can't stop the others. Each job first builds its crate
+  # with Kani's own pinned nightly Rust, which answers whether that
+  # compiler builds it, then runs its one proof and ends with a one-line
+  # verdict, also shown on the run's summary page. The limits: 15 minutes
+  # for the two proofs without text, 60 for the five heaviest, 30 for the
+  # rest. Kani and CBMC run only here: nothing ships or links.
   kani:
-    name: Kani proofs (${{ matrix.crate }})
+    name: Kani, ${{ matrix.rule }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        crate: [proto, link, daemon]
+        include:
+          - rule: checksum hex
+            crate: proto
+            proof: rules::proofs::a_checksums_hex_has_two_lowercase_digits_per_byte_and_reads_back
+            minutes: 30
+          - rule: shell quoting
+            crate: proto
+            proof: rules::proofs::a_word_quoted_for_the_shell_reads_back_as_that_word
+            minutes: 60
+          - rule: server names
+            crate: link
+            proof: ssh::rules::proofs::a_destination_that_passes_never_reads_as_an_option
+            minutes: 30
+          - rule: install script paths
+            crate: link
+            proof: ssh::rules::proofs::the_install_script_takes_only_its_four_paths
+            minutes: 60
+          - rule: install script checksums
+            crate: link
+            proof: ssh::rules::proofs::the_install_script_takes_only_lowercase_checksums
+            minutes: 60
+          - rule: release names
+            crate: link
+            proof: downloads::rules::proofs::a_release_name_stays_in_its_folder
+            minutes: 30
+          - rule: URL decoding never crashes
+            crate: daemon
+            proof: url::rules::proofs::checking_and_decoding_never_crash
+            minutes: 30
+          - rule: URL old plus form
+            crate: daemon
+            proof: url::rules::proofs::the_old_plus_form_still_reads
+            minutes: 30
+          - rule: URL path round trip
+            crate: daemon
+            proof: url::rules::proofs::strict_decoding_of_an_encoded_path_gives_it_back
+            minutes: 30
+          - rule: colour codes
+            crate: daemon
+            proof: mcp::text::rules::proofs::removing_colour_codes_leaves_no_escape_and_keeps_plain_text
+            minutes: 30
+          - rule: Quarto fence readers
+            crate: daemon
+            proof: qmd::rules::proofs::the_fence_readers_never_crash_or_cut_a_character
+            minutes: 60
+          - rule: restored run ids
+            crate: daemon
+            proof: outputs::rules::proofs::a_restored_run_id_is_never_shared
+            minutes: 30
+          - rule: blob names
+            crate: daemon
+            proof: blobs::rules::proofs::a_blob_name_never_reaches_outside_the_store
+            minutes: 30
+          - rule: results folder names
+            crate: daemon
+            proof: sidecar::rules::proofs::a_results_folder_name_never_reaches_outside_blobs
+            minutes: 60
+          - rule: archive names
+            crate: daemon
+            proof: archives::rules::proofs::an_archive_name_splits_into_stem_and_ending_on_a_character_boundary
+            minutes: 30
+          - rule: bubblewrap's kernel
+            crate: daemon
+            proof: kernel::rules::proofs::the_recorded_kernel_is_signalled_only_while_bubblewrap_runs
+            minutes: 15
+          - rule: a run's end
+            crate: daemon
+            proof: session::rules::proofs::a_run_ends_with_unknown_exactly_when_no_reply_came
+            minutes: 15
     steps:
       - uses: actions/checkout@v7
       # Installs Kani 0.68.0 (nightly-2026-08-21 and CBMC), then builds the
       # crate with Kani's compiler without checking anything yet.
       - name: Build with Kani's compiler
+        id: build
         uses: model-checking/kani-github-action@f838096619a707b0f6b2118cf435eaccfa33e51f # v1.1
         with:
           kani-version: "0.68.0"
           working-directory: crates/${{ matrix.crate }}
           args: --only-codegen
-      # Each proof gets at most 15 minutes; one that runs out is reported
-      # as such, and the others still run.
-      - name: Run the proofs
+      - name: Run the proof
         working-directory: crates/${{ matrix.crate }}
-        run: cargo kani -Z unstable-options --harness-timeout 15m
+        env:
+          RULE: ${{ matrix.rule }}
+          CRATE: ${{ matrix.crate }}
+          PROOF: ${{ matrix.proof }}
+          MINUTES: ${{ matrix.minutes }}
+        run: |
+          # CBMC, the checker under Kani, may use 12 GiB of the runner's 16:
+          # past that it stops and the proof reads "out of memory", where
+          # the first run lost whole runners.
+          ulimit -v $((12 * 1024 * 1024))
+          start=$(date +%s)
+          rc=0
+          # Kani stops CBMC after the proof's minutes; `timeout` stops
+          # everything five minutes later, should Kani itself hang.
+          timeout --kill-after=1m "$((MINUTES + 5))m" \
+            cargo kani --harness "$PROOF" --exact --output-format terse \
+              -Z unstable-options --harness-timeout "${MINUTES}m" \
+              -Z concrete-playback --concrete-playback=print \
+            > kani.log 2>&1 || rc=$?
+          took=$(($(date +%s) - start))
+          echo "::group::Kani's whole output"
+          cat kani.log
+          echo "::endgroup::"
+
+          checks=$(grep 'Failed Checks:' kani.log || true)
+          # CBMC stops with status 6 when memory runs out under the cap
+          # (also for its internal errors); the OS killing it gives 137.
+          status=$(grep -oE 'CBMC failed with status [0-9]+' kani.log | grep -oE '[0-9]+$' | head -n 1 || true)
+          if [ "$rc" = 0 ] && grep -q 'VERIFICATION:- SUCCESSFUL' kani.log; then
+            verdict="Proved"
+          elif grep -q 'Failed to match' kani.log; then
+            verdict="Not run: no proof by this name"
+          elif [ "$rc" = 124 ] || grep -q 'CBMC timed out' kani.log \
+            || { [ "$rc" = 137 ] && [ "$took" -ge $((MINUTES * 60)) ]; }; then
+            verdict="Ran out of time (${MINUTES} minutes)"
+          elif [ "$rc" = 137 ] || [ "$status" = 137 ] || grep -qiE 'out of memory|bad_alloc' kani.log; then
+            verdict="Ran out of memory (12 GiB)"
+          elif [ "$status" = 6 ]; then
+            verdict="Probably ran out of memory: CBMC stopped with status 6, its code for that (and for its own errors)"
+          elif [ -n "$checks" ] && ! grep -v 'unwinding assertion' <<<"$checks" | grep -q .; then
+            verdict="Size limit too small: raise the proof's unwind (not a bug)"
+          elif grep -qiE 'not currently supported|unsupported' <<<"$checks"; then
+            verdict="Not checked: the proof reaches code Kani doesn't support"
+          elif [ -n "$checks" ] || { [ -z "$status" ] && grep -q 'VERIFICATION:- FAILED' kani.log; }; then
+            verdict="Failed: Kani found an input that breaks the rule"
+          else
+            verdict="Kani stopped with an error (exit $rc${status:+, CBMC status $status})"
+          fi
+          time="$((took / 60))m $((took % 60))s of ${MINUTES}m"
+
+          echo "Verdict for $RULE ($PROOF): $verdict, in $time"
+          if [ -n "$checks" ]; then
+            grep -A1 'Failed Checks:' kani.log | head -n 20
+          fi
+          if grep -q 'Concrete playback unit test' kani.log; then
+            sed -n '/Concrete playback unit test/,$p' kani.log | head -n 80
+          fi
+          {
+            echo "| Rule | Proof | Verdict | Time |"
+            echo "| --- | --- | --- | --- |"
+            echo "| $RULE ($CRATE) | \`$PROOF\` | $verdict | $time |"
+            if [ -n "$checks" ]; then
+              echo
+              echo '````text'
+              grep -A1 'Failed Checks:' kani.log | head -n 20
+              echo '````'
+            fi
+            if grep -q 'Concrete playback unit test' kani.log; then
+              echo
+              echo "The input that breaks it, as a test Kani wrote:"
+              echo
+              echo '````text'
+              sed -n '/Concrete playback unit test/,$p' kani.log | head -n 80
+              echo '````'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$verdict" = Proved ]
+      # The first question too gets its verdict line: the build step above
+      # also installs Kani, so its log says which of the two failed.
+      - name: Verdict when the build failed
+        if: failure() && steps.build.outcome == 'failure'
+        env:
+          RULE: ${{ matrix.rule }}
+          CRATE: ${{ matrix.crate }}
+          PROOF: ${{ matrix.proof }}
+        run: |
+          verdict="Not run: the crate didn't build with Kani's compiler, or Kani didn't install (see that step)"
+          echo "Verdict for $RULE ($PROOF): $verdict"
+          {
+            echo "| Rule | Proof | Verdict | Time |"
+            echo "| --- | --- | --- | --- |"
+            echo "| $RULE ($CRATE) | \`$PROOF\` | $verdict | |"
+          } >> "$GITHUB_STEP_SUMMARY"
