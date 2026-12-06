@@ -701,7 +701,13 @@ Welcome, closing projects one by one, New Window) and
    - **Boxes keep the usual line** (`widgets::box_line`, which gave the
      Start page its stronger line in Dark).
    - The check aid's `welcome open HOST PATH` still works while Welcome's
-     window is closed; `welcome analysis-…` now needs Welcome open.
+     window is closed; `welcome analysis-…` now needs Welcome open. A new
+     check aid command, `plus`, presses the title bar's `+` (for the
+     pictures of stage 4).
+   - **The `welcome` screen test waits about a second and a half** after
+     the ☰ menu brings Welcome back on This Mac's page: Welcome reads the
+     projects again as it comes back, and a row pressed meanwhile could be
+     lost. No sign says when that reading ends.
 5. **Words and decisions.** The on-screen words above; the settled
    decisions rewritten with their dates; `CLAUDE.md`'s lines; this plan
    moved to `docs/design/done/`.
