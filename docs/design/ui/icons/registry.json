@@ -9,47 +9,8 @@
    "paint": "stroke",
    "source": {
     "library": "sandhill",
-    "path": "icons/layout-columns.svg",
-    "note": "The title bar's left-panes toggle: a window in three columns (Juanjose, 2026-11-26)."
-   }
-  },
-  "layout.left.on": {
-   "file": "system/layout.left.on.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Left panes (shown)",
-   "v31": [
-    "i-sbl"
-   ],
-   "paint": "stroke",
-   "source": {
-    "library": "sandhill",
-    "path": "icons/layout-left-on.svg",
-    "note": "The left panes' column filled while they show."
-   }
-  },
-  "layout.middle": {
-   "file": "system/layout.middle.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Show or hide the middle column",
-   "paint": "stroke",
-   "source": {
-    "library": "sandhill",
-    "path": "icons/layout-columns.svg",
-    "note": "The title bar's middle-column toggle: the same window."
-   }
-  },
-  "layout.middle.on": {
-   "file": "system/layout.middle.on.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Middle column (shown)",
-   "paint": "stroke",
-   "source": {
-    "library": "sandhill",
-    "path": "icons/layout-middle-on.svg",
-    "note": "The middle column filled while it shows."
+    "path": "icons/layout-left.svg",
+    "note": "The title bar's left panes button in the shape of Apple's sidebar: a window with a narrow sidebar on the left, set off by a line, three short list lines in it; the same shown or hidden (Juanjose, 2026-12-06)."
    }
   },
   "layout.right": {
@@ -60,20 +21,8 @@
    "paint": "stroke",
    "source": {
     "library": "sandhill",
-    "path": "icons/layout-columns.svg",
-    "note": "The title bar's right column toggle: the same window."
-   }
-  },
-  "layout.right.on": {
-   "file": "system/layout.right.on.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Right panes (shown)",
-   "paint": "stroke",
-   "source": {
-    "library": "sandhill",
-    "path": "icons/layout-right-on.svg",
-    "note": "The right column filled while it shows."
+    "path": "icons/layout-right.svg",
+    "note": "The title bar's right panes button: the left panes' window mirrored (Juanjose, 2026-12-06)."
    }
   },
   "layout.bottom": {
@@ -84,20 +33,8 @@
    "paint": "stroke",
    "source": {
     "library": "sandhill",
-    "path": "icons/layout-console.svg",
-    "note": "The title bar's Console toggle: the same window with the Console's place under the middle column (Juanjose's design for the window, 2026-11-28)."
-   }
-  },
-  "layout.bottom.on": {
-   "file": "system/layout.bottom.on.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Console (shown)",
-   "paint": "stroke",
-   "source": {
-    "library": "sandhill",
-    "path": "icons/layout-console-on.svg",
-    "note": "The Console's place filled while it shows."
+    "path": "icons/layout-bottom.svg",
+    "note": "The title bar's Console button: the same window with a panel along the bottom, a short line of text in it (Juanjose, 2026-12-06)."
    }
   },
   "pane.maximize": {
@@ -2719,7 +2656,7 @@
   },
   "sandhill": {
    "name": "Sandhill",
-   "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for, and (2026-11-26) Jupyter notebooks, Quarto, Word, PowerPoint and Snakemake files and the notebooks folder without their owners' logos; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop; the 2026-11-14 pane height controls were replaced by Lucide's.",
+   "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for, and (2026-11-26) Jupyter notebooks, Quarto, Word, PowerPoint and Snakemake files and the notebooks folder without their owners' logos; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop, the toggles redrawn in the shape of Apple's sidebar and bottom panel (2026-12-06, not copied from Apple's symbols); the 2026-11-14 pane height controls were replaced by Lucide's.",
    "license": "GPL-3.0-or-later, as Sandhill"
   }
  }

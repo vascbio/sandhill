@@ -1459,21 +1459,10 @@ pub fn icon_button(name: &str, round: bool, on: impl Fn() -> bool + 'static) -> 
 }
 
 /// [`icon_button`] whose `picked` shows in the text colour alone, with no
-/// wash: a favourite's filled star, or the title bar's layout toggles,
-/// whose shape shows they are on.
+/// wash: a favourite's filled star, whose shape shows it is on.
 pub fn picked_icon_button(name: &str, round: bool, picked: impl Fn() -> bool + 'static) -> View {
     let name = name.to_string();
     icon_button_as(move || name.clone(), round, picked, false)
-}
-
-/// [`picked_icon_button`] whose icon follows `name` (the title bar's
-/// layout toggles: the column filled while it shows).
-pub fn picked_icon_button_of(
-    name: impl Fn() -> String + 'static,
-    round: bool,
-    picked: impl Fn() -> bool + 'static,
-) -> View {
-    icon_button_as(name, round, picked, false)
 }
 
 fn icon_button_as(

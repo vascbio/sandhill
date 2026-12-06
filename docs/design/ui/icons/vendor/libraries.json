@@ -31,7 +31,7 @@
   },
   "sandhill": {
     "name": "Sandhill",
-    "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for, and (2026-11-26) Jupyter notebooks, Quarto, Word, PowerPoint and Snakemake files and the notebooks folder without their owners' logos; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop; the 2026-11-14 pane height controls were replaced by Lucide's.",
+    "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for, and (2026-11-26) Jupyter notebooks, Quarto, Word, PowerPoint and Snakemake files and the notebooks folder without their owners' logos; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop, the toggles redrawn in the shape of Apple's sidebar and bottom panel (2026-12-06, not copied from Apple's symbols); the 2026-11-14 pane height controls were replaced by Lucide's.",
     "license": "GPL-3.0-or-later, as Sandhill"
   }
 }

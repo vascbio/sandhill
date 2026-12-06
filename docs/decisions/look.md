@@ -310,7 +310,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   window (2026-11-28) the app no longer uses the pane buttons' drawings or
   the middle column's toggle, and the Console's toggle joins the family:
   the window in three columns with the Console's place under the middle,
-  filled while it shows (`layout.bottom`; question 388).
+  filled while it shows (`layout.bottom`; question 388). Since
+  2026-12-06 the three buttons follow Apple's look instead, one icon each
+  whether shown or hidden, and the "on" versions and the middle column's
+  icons are gone (`window.md`, Juanjose).
   Vendor pinned sources with upstream licenses and notices. Keep Sandhill's
   crane: navy `#142844` with the palette's teal feather and red crown on
   neutral white `#F5F5F7`, no cream (Juanjose, 2026-11-14). The Dock icon

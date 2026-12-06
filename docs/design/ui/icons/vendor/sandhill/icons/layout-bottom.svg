@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <!-- Drawn for Sandhill in Lucide's stroke style in the shape of Apple's bottom panel (Juanjose, 2026-12-06): the sidebars' window with a panel along the bottom, set off by a line, a short line of text in it; the title bar's Console button. -->
+  <rect x="2" y="4" width="20" height="16" rx="2" />
+  <path d="M2 14h20M4.75 17h3" />
+</svg>

@@ -150,13 +150,13 @@ fn title_bar(wb: &Workbench) -> View {
                     title_group()
                         .test_id("layout-buttons")
                         .child(
-                            layout_toggle("bottom", move || l.visible(Panel::Console))
+                            layout_toggle("bottom")
                                 .test_id("toggle-console")
                                 .tooltip(look::tip("Show or hide the Console"))
                                 .on_press(move || toggle_console(l)),
                         )
                         .child(
-                            layout_toggle("right", move || l.visible(Panel::Right))
+                            layout_toggle("right")
                                 .test_id("toggle-right")
                                 .tooltip(look::tip("Show or hide the right panes"))
                                 .on_press(move || l.toggle_column(Panel::Right)),
@@ -252,7 +252,7 @@ fn title_left_block(wb: &Workbench, over_left: Memo<Option<f32>>) -> View {
         // The sidebar button follows the window's buttons (Juanjose's
         // design for the window, 2026-11-28).
         .child(
-            layout_toggle("left", move || l.visible(Panel::Left))
+            layout_toggle("left")
                 .test_id("toggle-left")
                 .tooltip(look::tip("Show or hide the left panes"))
                 .on_press(move || l.toggle_column(Panel::Left)),
@@ -282,20 +282,12 @@ fn title_group() -> View {
         .gap(px(TITLE_BUTTON_GAP))
 }
 
-/// A title-bar layout toggle: a window in three columns, `column` filled
-/// while it shows, so the shape says it is on (no wash; the shared rules).
-fn layout_toggle(column: &'static str, shown: impl Fn() -> bool + Copy + 'static) -> View {
-    look::picked_icon_button_of(
-        move || {
-            if shown() {
-                format!("layout.{column}.on")
-            } else {
-                format!("layout.{column}")
-            }
-        },
-        true,
-        shown,
-    )
+/// A title-bar button that shows or hides `column`, in Apple's look
+/// (Juanjose, 2026-12-06): a window with a sidebar or a panel along the
+/// bottom, the same icon and colour shown or hidden, as search and the
+/// menu beside it; the column appearing or going is the only sign.
+fn layout_toggle(column: &'static str) -> View {
+    look::icon_button(&format!("layout.{column}"), true, || false)
 }
 
 /// The ☰ menu's Appearance row, with what is chosen at its right; it opens
