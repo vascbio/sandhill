@@ -741,3 +741,55 @@ fn truncated_preview_can_never_render_for_saving() {
     nb.truncated = true;
     assert!(nb.render(&["replacement".into()]).is_err());
 }
+
+mod txt_tables {
+    //! A `.txt` file opens as a table only when its first lines have the
+    //! same number of tabs (`looks_tab_separated`;
+    //! `docs/design/property-tests-plan.md`, section 3.6; phase 1 settled
+    //! the last row of a fully read file, #38, with examples): at least two
+    //! and at most 20 non-empty lines, all with the same number of tabs, at
+    //! least one; a last line cut off by a preview doesn't count.
+    use super::looks_tab_separated;
+    use proptest::prelude::*;
+
+    /// A line with this many tabs, or a blank one (spaces and tabs only).
+    fn line() -> impl Strategy<Value = String> {
+        prop_oneof![
+            6 => (0..4usize).prop_map(|tabs| {
+                let mut cells = vec!["TP53"; tabs + 1];
+                cells[0] = "GAPDH";
+                cells.join("\t")
+            }),
+            1 => prop::sample::select(vec!["", "  ", "\t", " \t "]).prop_map(str::to_string),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn a_txt_file_is_a_table_only_when_its_first_lines_share_their_tabs(
+            lines in prop::collection::vec(line(), 0..26),
+            crlf in any::<bool>(),
+            final_break in any::<bool>(),
+            cut in prop::option::of(line()),
+        ) {
+            let ending = if crlf { "\r\n" } else { "\n" };
+            let mut text = lines.join(ending);
+            let truncated = cut.is_some();
+            if truncated || final_break {
+                text.push_str(ending);
+            }
+            if let Some(cut) = &cut {
+                // A last line the preview cut off.
+                text.push_str(cut);
+            }
+            let tabs: Vec<usize> = lines
+                .iter()
+                .filter(|l| !l.trim().is_empty())
+                .take(20)
+                .map(|l| l.matches('\t').count())
+                .collect();
+            let table = tabs.len() >= 2 && tabs[0] > 0 && tabs.iter().all(|t| *t == tabs[0]);
+            prop_assert_eq!(looks_tab_separated(&text, truncated), table, "{:?}", text);
+        }
+    }
+}
