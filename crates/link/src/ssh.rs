@@ -1253,4 +1253,166 @@ mod tests {
         assert!(install_script(ARK_PATH, &"A".repeat(64)).is_err());
         assert!(install_script(ARK_PATH, "bad").is_err());
     }
+
+    /// The link's commands and records that a property test can try
+    /// (`docs/design/property-tests-plan.md`, section 3.5), read by a real
+    /// `/bin/sh`.
+    mod read_by_sh {
+        use super::*;
+        use proptest::test_runner::TestRunner;
+        use std::os::unix::fs::PermissionsExt;
+
+        fn runner() -> TestRunner {
+            TestRunner::new(ProptestConfig {
+                source_file: Some(file!()),
+                ..ProptestConfig::default()
+            })
+        }
+
+        /// Characters a folder or a PATH can hold on a server, the ones
+        /// shells treat specially among them.
+        fn word() -> impl Strategy<Value = String> {
+            prop::collection::vec(
+                prop_oneof![
+                    3 => prop::sample::select(vec!['a', 'T', 'P', '5', '3', '_', '-', '.', '/']),
+                    2 => prop::sample::select(vec![
+                        ' ', ';', '&', '|', '*', '?', '#', '~', '%', '(', ')', '<', '>', '{', '}',
+                        '[', ']', '=', ':', ',', '^', '@', 'µ', 'é', '🧬',
+                    ]),
+                    1 => prop::sample::select(vec!['\'', '"', '$', '`', '\\', '!', '\n', '\t']),
+                ],
+                1..12,
+            )
+            .prop_map(|chars| chars.into_iter().collect())
+        }
+
+        /// The command that attaches holds only constants or text that
+        /// passes the quoting check, and a program path that can't be
+        /// quoted is refused (`attach_command`): run by a shell, it starts
+        /// exactly that program with exactly that PATH, or with the
+        /// server's own PATH when the login shell's can't be quoted.
+        #[test]
+        fn the_attach_command_starts_exactly_its_program() {
+            let dir = tempfile::tempdir().unwrap();
+            let home = dir.path().join("home");
+            std::fs::create_dir_all(home.join(DAEMON_PATH).parent().unwrap()).unwrap();
+            // The stand-in daemon prints its PATH and its arguments.
+            let stand_in = "#!/bin/sh\nprintf 'PATH=%s\\n' \"$PATH\"\nprintf '<%s>\\n' \"$@\"\n";
+            let make = |path: &Path| {
+                std::fs::write(path, stand_in).unwrap();
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            };
+            make(&home.join(DAEMON_PATH));
+            let case = std::cell::Cell::new(0u32);
+            let inputs = (
+                prop_oneof![Just(None), word().prop_map(|w| Some(format!("TP53 {w}"))),],
+                prop::option::of(word()),
+            );
+            runner()
+                .run(&inputs, |(folder, path)| {
+                    case.set(case.get() + 1);
+                    // A folder of the case's own, named with the word.
+                    let program = folder.map(|folder| {
+                        let place = dir.path().join(format!("case-{}", case.get()));
+                        let name = folder.replace(['/', '\0'], "_");
+                        (place.join(name), place)
+                    });
+                    let program_text = match &program {
+                        Some((program, _)) => program.to_string_lossy().into_owned(),
+                        None => DAEMON_PATH.to_string(),
+                    };
+                    let command = attach_command(&program_text, path.as_deref());
+                    let usable = program.is_none() || quotable(&program_text);
+                    prop_assert_eq!(command.is_ok(), usable, "{:?}", command);
+                    let Ok(command) = command else {
+                        return Ok(());
+                    };
+                    if let Some((program, place)) = &program {
+                        std::fs::create_dir_all(place).unwrap();
+                        make(program);
+                    }
+                    let output = std::process::Command::new("/bin/sh")
+                        .arg("-c")
+                        .arg(&command)
+                        .env_clear()
+                        .env("HOME", &home)
+                        .env("PATH", "/usr/bin:/bin")
+                        .output()
+                        .unwrap();
+                    prop_assert!(output.status.success(), "{command}: {:?}", output);
+                    let expected_path = path
+                        .filter(|p| quotable(p))
+                        .unwrap_or_else(|| "/usr/bin:/bin".into());
+                    let expected =
+                        format!("PATH={expected_path}\n<attach>\n<--start>\n<--confirm-exit>\n");
+                    prop_assert_eq!(
+                        String::from_utf8_lossy(&output.stdout),
+                        expected,
+                        "{}",
+                        command
+                    );
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        /// The ownership record's text is the same in the Rust code
+        /// (`install_manifest`), in the install script that checks a record
+        /// before replacing a program, and in the script that removes the
+        /// old daemon; and it reads as the record the daemon checks
+        /// (version 1, the component, its path, its checksum).
+        #[test]
+        fn the_ownership_record_reads_the_same_everywhere() {
+            let targets = prop::sample::select(vec![
+                (DAEMON_PATH, "sandhilld"),
+                (ARK_PATH, "ark"),
+                (TY_PATH, "ty"),
+                (RUFF_PATH, "ruff"),
+            ]);
+            let checksum = prop::collection::vec(any::<u8>(), 32)
+                .prop_map(|bytes| sandhill_proto::hex(&bytes));
+            runner()
+                .run(&(targets, checksum), |((target, component), sha256)| {
+                    let written = install_manifest(component, target, &sha256);
+                    let record: serde_json::Value = serde_json::from_str(&written).unwrap();
+                    prop_assert_eq!(
+                        record,
+                        serde_json::json!({
+                            "version": 1, "component": component, "path": target, "sha256": sha256,
+                        })
+                    );
+                    let expected_line = |script: &str| -> String {
+                        script
+                            .lines()
+                            .find_map(|line| line.trim().strip_prefix("expected=$(printf "))
+                            .and_then(|rest| rest.strip_suffix(')'))
+                            .unwrap()
+                            .to_string()
+                    };
+                    let mut scripts =
+                        vec![(install_script(target, &sha256).unwrap(), target, component)];
+                    if target == DAEMON_PATH {
+                        scripts.push((remove_old_daemon_script(), OLD_DAEMON_PATH, "sandhilld"));
+                    }
+                    for (script, path, component) in scripts {
+                        // The script's own `printf`, with the checksum it hashed.
+                        let line = expected_line(&script)
+                            .replace("\"$old\"", "\"$1\"")
+                            .replace("\"$checksum\"", "\"$1\"");
+                        let output = std::process::Command::new("/bin/sh")
+                            .arg("-c")
+                            .arg(format!("printf '%s' \"$(printf {line})\""))
+                            .arg("sh")
+                            .arg(&sha256)
+                            .output()
+                            .unwrap();
+                        prop_assert!(output.status.success(), "{:?}", output);
+                        let shell = String::from_utf8(output.stdout).unwrap();
+                        prop_assert_eq!(shell, install_manifest(component, path, &sha256));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+    }
 }
