@@ -1,7 +1,8 @@
 # The reference from This Mac, for the full pipelines
 
-Juanjose, 2026-12-06. Status: **a plan, waiting for Juanjose's answers**
-to questions 760 to 767 (at the end). Nothing is built yet.
+Juanjose, 2026-12-06. Status: **approved by Juanjose on 2026-12-06**,
+with the recommended answer to every question (760 to 767, at the end).
+Built in stages 1 to 3; stage 4's real check waits for Juanjose.
 
 The drawings, in Light and Dark (the page's own switch flips them), with
 the questions:
@@ -370,33 +371,40 @@ Each stage is checked and committed before the next.
 - Anything on the Start page or the `+` list (another task is changing
   the Welcome window now; nothing here depends on it).
 
-## Open questions for Juanjose
+## Questions, answered
 
-Each has a recommendation and why. They are on the drawings page too,
-with the same numbers.
+Each had a recommendation and why; they are on the drawings page too,
+with the same numbers. Juanjose answered every one on 2026-12-06 with the
+recommendation.
 
 - **Q760. Which analyses get Download on This Mac and Send for the
   reference?** I recommend **both full pipelines** (RNA-seq's full
   pipeline and ATAC-seq's Find the peaks): they share the reference step
   and its failure, so it is one change, and a server that blocks EBI
   blocks both. The other choice is ATAC-seq only.
+  Juanjose, 2026-12-06: **both full pipelines**.
 - **Q761. When is it offered?** I recommend **whenever the server
   couldn't download a published reference file**: it couldn't connect,
   the download broke off, or the file came back damaged (a firewall that
   rewrites secure connections does that). In every one of those, a copy
   from this Mac helps. The other choice is only when it couldn't connect,
   today's case. Folder problems (no room, can't write) never offer it.
+  Juanjose, 2026-12-06: **whenever the server couldn't download a
+  published reference file**.
 - **Q762. What does it send?** I recommend **only the files this analysis
   needs that the server lacks** (974 MB for the genome and GTF): it is the
   least to send over a slow link. The other choice also sends the quick
   count's transcripts file (1.2 GB in all), so a later quick count on that
   server needs no download; that quick count can still send it itself
   when it needs it.
+  Juanjose, 2026-12-06: **only the files this analysis needs that the
+  server lacks** (the genome and GTF).
 - **Q763. Keep the Mac awake while it sends?** I recommend **yes**, from
   idle sleep while sending (the download already is); closing the lid
   still puts it to sleep, and Send Again picks up. An hour's send
   otherwise stops whenever the Mac dozes off. The other choice is no:
   Send Again is enough.
+  Juanjose, 2026-12-06: **yes**, keep the Mac awake while it sends.
 - **Q764. Should the reference card match cell finding's?** I recommend
   **yes, for every analysis that uses it** (single-cell, both counts):
   Send Again after a stop instead of Try Again, the server's name instead
@@ -405,15 +413,20 @@ with the same numbers.
   failure has Try Again beside the card, and a second Try Again inside the
   card means something else (send again), which is confusing. The other
   choices are only on the full pipelines' card, or keeping today's words.
+  Juanjose, 2026-12-06: **yes, for every analysis that uses it**: cell
+  finding's words everywhere.
 - **Q765. When this Mac can't download either, add Show in Finder?** I
   recommend **yes**: the words say to put files downloaded another way in
   this Mac's reference folder, and Show in Finder opens it, as it opens
   folders elsewhere in Sandhill. The other choice names the folder only.
+  Juanjose, 2026-12-06: **yes**, with Show in Finder.
 - **Q766. Does this Mac keep its copy after sending?** I recommend
   **keep it**, as single-cell and the quick count do today: about 1 GB,
   listed in Sandhill's Files under References with Remove, and ready for
   the next server. The other choice deletes it once the server has checked
   both files.
+  Juanjose, 2026-12-06: **keep it**.
 - **Q767. Approve this plan?** Approving takes the answers above, the
   drawings and the decisions' proposed words; building then starts with
   stage 1.
+  Juanjose, 2026-12-06: **approved**.
