@@ -823,6 +823,23 @@ mod tests {
                 prop_assert_eq!(cell(&text, "number").to_string(), text);
             }
         }
+
+        /// Every decimal R or Python writes reaches the table with exactly
+        /// its value, after the trip to the app as JSON (9c190cc3): in the
+        /// shortest form that reads back (Python's), in scientific form
+        /// (R's `1.27e-24`), and with 17 significant digits.
+        #[test]
+        fn numeric_table_cells_keep_every_decimal_exact(
+            x in any::<f64>().prop_filter("a finite number", |x| x.is_finite()),
+        ) {
+            for text in [format!("{x}"), format!("{x:e}"), format!("{x:.16e}")] {
+                let value = cell(&text, "number");
+                prop_assert_eq!(value.as_f64(), Some(x), "{} read as {}", text, value);
+                let sent = serde_json::to_string(&value).unwrap();
+                let read: serde_json::Value = serde_json::from_str(&sent).unwrap();
+                prop_assert_eq!(read.as_f64(), Some(x), "{} sent as {}", text, sent);
+            }
+        }
     }
 
     #[test]

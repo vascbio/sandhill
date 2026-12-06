@@ -563,3 +563,47 @@ fn channel_for_tile(state: &GuidedImaging, field: &ImageField, channel: u32) -> 
         .remove(&channel)
         .context("That Channels row has no matching channel in this field.")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn measured(unmix: bool) -> GuidedAnalysis {
+        let steps: Vec<_> = sandhill_proto::GuidedKind::Immunofluorescence
+            .steps()
+            .iter()
+            .map(|id| json!({"id": id, "status": "done", "facts": {}}))
+            .collect();
+        let mut analysis: GuidedAnalysis = serde_json::from_value(json!({
+            "version": 1, "kind": "immunofluorescence", "name": "Tumour vessels",
+            "inputs": [], "steps": steps,
+        }))
+        .unwrap();
+        analysis.steps[STEP].facts = json!({"calibration": {
+            "settings": {"unmix": unmix},
+            "model": {"pairs": [
+                {"fraction": 0.08, "markers": ["CD31", "αSMA"], "channels": [1, 2]},
+                {"fraction": 0.02, "markers": ["αSMA", "CD31"], "channels": [2, 1]},
+            ]},
+        }});
+        analysis
+    }
+
+    /// Bleed-through above 5% reaches the cells' and areas' measurements
+    /// while it isn't corrected; once corrected in every field, no warning
+    /// is carried to the cells (2d6efd06), nor to the areas.
+    #[test]
+    fn a_corrected_bleed_through_carries_no_warning() {
+        let before = uncorrected_pairs(&measured(false));
+        assert_eq!(before.len(), 1);
+        assert_eq!(before[0]["markers"], json!(["CD31", "αSMA"]));
+        assert!(uncorrected_pairs(&measured(true)).is_empty());
+        let markers = [ImageAreaMarker {
+            channel: 1,
+            vessels: true,
+            positive_area: true,
+            coverage: None,
+        }];
+        assert_eq!(area_warnings(&measured(true), &markers), json!([]));
+    }
+}

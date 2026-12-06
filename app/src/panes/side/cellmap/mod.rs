@@ -1292,4 +1292,103 @@ mod tests {
         let scale = palette(Some(&numbers), None, &BTreeSet::new(), None, true);
         assert_eq!(scale.len(), cells::STEPS as usize + 1);
     }
+
+    mod fitting {
+        use super::super::cells::MapView;
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Positions as an embedding gives them: most placed, a few without
+        /// one (NaN), at any scale.
+        fn positions() -> impl Strategy<Value = Vec<[f32; 2]>> {
+            let placed = (-1e4f32..1e4, -1e4f32..1e4).prop_map(|(x, y)| [x, y]);
+            let cell = prop_oneof![9 => placed, 1 => Just([f32::NAN; 2])];
+            prop::collection::vec(cell, 1..60)
+        }
+
+        /// A change a run can make: one cell moved by any amount, a cell
+        /// gained or lost, a position lost.
+        #[derive(Clone, Debug)]
+        enum Change {
+            Moved(prop::sample::Index, f32, f32),
+            Gained([f32; 2]),
+            Lost(prop::sample::Index),
+            Unplaced(prop::sample::Index),
+        }
+
+        fn change() -> impl Strategy<Value = Change> {
+            let shift = prop_oneof![-1e3f32..1e3, Just(1e-3f32), Just(-1e-3f32)];
+            prop_oneof![
+                (any::<prop::sample::Index>(), shift.clone(), shift)
+                    .prop_filter("moved", |(_, dx, dy)| *dx != 0.0 || *dy != 0.0)
+                    .prop_map(|(at, dx, dy)| Change::Moved(at, dx, dy)),
+                (-1e4f32..1e4, -1e4f32..1e4).prop_map(|(x, y)| Change::Gained([x, y])),
+                any::<prop::sample::Index>().prop_map(Change::Lost),
+                any::<prop::sample::Index>().prop_map(Change::Unplaced),
+            ]
+        }
+
+        fn changed(xy: &[[f32; 2]], change: &Change) -> Option<Vec<[f32; 2]>> {
+            let mut xy = xy.to_vec();
+            match change {
+                Change::Moved(at, dx, dy) => {
+                    let at = at.index(xy.len());
+                    let p = &mut xy[at];
+                    let moved = [p[0] + dx, p[1] + dy];
+                    // Too small to change an f32 this large, or a cell
+                    // without a position: nothing moved.
+                    if moved == *p || p[0].is_nan() {
+                        return None;
+                    }
+                    *p = moved;
+                }
+                Change::Gained(p) => xy.push(*p),
+                Change::Lost(at) => {
+                    xy.remove(at.index(xy.len()));
+                }
+                Change::Unplaced(at) => {
+                    let at = at.index(xy.len());
+                    let p = &mut xy[at];
+                    if p[0].is_nan() {
+                        return None;
+                    }
+                    *p = [f32::NAN; 2];
+                }
+            }
+            Some(xy)
+        }
+
+        proptest! {
+            /// Whenever the positions change, the view fits the whole new
+            /// map; when nothing changes, the view stays (bc77716c,
+            /// 94386249: a zoomed map went empty after a run moved it).
+            #[test]
+            fn a_map_fits_again_exactly_when_its_positions_change(
+                xy in positions(),
+                change in change(),
+            ) {
+                let shown = Some(Points::new(xy.clone()).fingerprint);
+                prop_assert!(!fits_again(shown, &Points::new(xy.clone())));
+                if let Some(moved) = changed(&xy, &change) {
+                    prop_assert!(fits_again(shown, &Points::new(moved)), "{change:?}");
+                }
+            }
+
+            /// And the view it fits shows every cell that has a position.
+            #[test]
+            fn the_fitted_view_shows_every_placed_cell(
+                xy in positions(),
+                size in (1.0..3000.0f64, 1.0..3000.0f64),
+            ) {
+                let points = Points::new(xy.clone());
+                let view = MapView::fit(points.bounds, size);
+                for [x, y] in xy.into_iter().filter(|p| p[0].is_finite()) {
+                    let (sx, sy) = view.to_screen((f64::from(x), f64::from(y)), size);
+                    let slack = 1e-6 * size.0.max(size.1);
+                    prop_assert!((-slack..=size.0 + slack).contains(&sx), "{x} at {sx} of {}", size.0);
+                    prop_assert!((-slack..=size.1 + slack).contains(&sy), "{y} at {sy} of {}", size.1);
+                }
+            }
+        }
+    }
 }

@@ -316,4 +316,66 @@ mod tests {
         app.run_for(SETTLE).unwrap();
         app.wait_for_within("text:Diagnostics: 0", limit).unwrap();
     }
+
+    mod marks {
+        use super::super::super::doc::Document;
+        use lsp_types::{Position, Range};
+        use proptest::prelude::*;
+
+        /// A cell's text: lines of R with any line ending, letters beyond
+        /// one UTF-16 unit included (`é`, `😀`).
+        fn cell() -> impl Strategy<Value = String> {
+            let line = "[a-z0-9 ()<-]{0,12}|TP53 <- \"é😀\"|";
+            let ending = prop::sample::select(vec!["\n", "\r\n", "\r"]);
+            prop::collection::vec((line, ending), 0..5).prop_map(|lines| {
+                lines
+                    .into_iter()
+                    .map(|(l, e)| format!("{l}{e}"))
+                    .collect::<String>()
+            })
+        }
+
+        /// The UTF-16 length of each of `text`'s lines, as the editor counts
+        /// them (CR LF, LF and a lone CR each end one).
+        fn rows(text: &str) -> Vec<u32> {
+            text.replace("\r\n", "\n")
+                .split(['\n', '\r'])
+                .map(|row| row.encode_utf16().count() as u32)
+                .collect()
+        }
+
+        fn position() -> impl Strategy<Value = Position> {
+            (0..30u32, 0..40u32).prop_map(|(line, character)| Position::new(line, character))
+        }
+
+        proptest! {
+            /// A server's problem, wherever its range points (past the end,
+            /// between cells), is marked only inside a cell's own text, in
+            /// order, and never past it (9a386206: marks stayed after an edit
+            /// had shortened the text).
+            #[test]
+            fn no_mark_points_past_its_cells_text(
+                cells in prop::collection::vec(cell(), 1..4),
+                a in position(),
+                b in position(),
+            ) {
+                let document = Document::new(
+                    "/fixture/qc.qmd",
+                    "r",
+                    false,
+                    None,
+                    cells.iter().cloned().enumerate(),
+                );
+                let range = Range::new(a.min(b), a.max(b));
+                for (cell, mark) in document.split_range(range) {
+                    let rows = rows(&cells[cell]);
+                    prop_assert!(mark.start <= mark.end, "{mark:?}");
+                    for p in [mark.start, mark.end] {
+                        let row = rows.get(p.line as usize);
+                        prop_assert!(row.is_some_and(|len| p.character <= *len), "{p:?} past {rows:?}");
+                    }
+                }
+            }
+        }
+    }
 }

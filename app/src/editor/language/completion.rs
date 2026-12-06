@@ -330,6 +330,23 @@ fn open_call(before: &str) -> Option<(String, bool)> {
     None
 }
 
+/// Whether the caret, after `before` on its line, is on the first argument
+/// of `library(`, `require(` or `requireNamespace(`: R packages are offered,
+/// also for a name typed in quotes (`library("DES`) and with spaces before
+/// the bracket (`library (`), as R allows both.
+fn offers_packages(before: &str) -> bool {
+    let typed = before.trim_end_matches(|c: char| c.is_alphanumeric() || matches!(c, '.' | '_'));
+    let before = typed.strip_suffix(['"', '\'']).unwrap_or(before);
+    let mut call = String::with_capacity(before.len());
+    for c in before.chars() {
+        if c == '(' {
+            call.truncate(call.trim_end_matches([' ', '\t']).len());
+        }
+        call.push(c);
+    }
+    open_call(&call).is_some_and(|(name, first)| first && LIBRARY.contains(&name.as_str()))
+}
+
 /// The items for `source` at byte `byte` of its cell, ready for the list:
 /// the language server's and the kernel's, ranked and made plain.
 #[allow(clippy::too_many_arguments)]
@@ -453,10 +470,7 @@ async fn fetch(
     }
     let line_start = text[..byte].rfind('\n').map_or(0, |n| n + 1);
     let call = open_call(&text[line_start..byte]);
-    let library = r
-        && call
-            .as_ref()
-            .is_some_and(|(name, first)| *first && LIBRARY.contains(&name.as_str()));
+    let library = r && offers_packages(&text[line_start..byte]);
     // Ark offers the installed packages in `library(`; other R kernels
     // (IRkernel) don't, so their session lists them (today's
     // `providers.rs`).
@@ -812,6 +826,20 @@ mod tests {
         assert_eq!(open_call("f(\"(\", "), Some(("f".into(), false)));
         assert_eq!(open_call("x[1"), None);
         assert_eq!(open_call("y <- 2"), None);
+    }
+
+    /// The shrunk inputs the property test found: a name typed in quotes,
+    /// and a space before the bracket, which R allows.
+    #[test]
+    fn packages_are_offered_in_quotes_and_after_a_space() {
+        assert!(offers_packages("library(\""));
+        assert!(offers_packages("library('DES"));
+        assert!(offers_packages("library (DES"));
+        assert!(offers_packages("  require \t( \"lim"));
+        assert!(!offers_packages("library(\"DESeq2\""));
+        assert!(!offers_packages("library(\"DESeq2\", \""));
+        assert!(!offers_packages("library(DESeq2)"));
+        assert!(!offers_packages("print (\"TP53"));
     }
 
     #[test]
@@ -1286,5 +1314,85 @@ mod tests {
         app.press_key("tab").unwrap();
         app.wait_for(r#"text:Buffer: "  x <- 1\nfor (variable in vector) {\n  \n}""#)
             .unwrap();
+    }
+
+    mod packages {
+        use super::*;
+        use proptest::prelude::*;
+
+        const PACKAGES: [&str; 5] = ["DESeq2", "dplyr", "edgeR", "limma", "Seurat"];
+
+        /// A line up to the caret inside `library(` or its kin: any code
+        /// before it on the line, any spacing, and a package name typed so
+        /// far, perhaps in quotes.
+        fn inside_library() -> impl Strategy<Value = (String, String, &'static str)> {
+            (
+                prop::sample::select(vec![
+                    "",
+                    "  ",
+                    "\t",
+                    "x <- 1; ",
+                    "suppressPackageStartupMessages(",
+                    "if (TRUE) ",
+                ]),
+                prop::sample::select(LIBRARY.to_vec()),
+                " {0,2}",
+                " {0,2}",
+                prop::sample::select(vec!["", "\"", "'"]),
+                prop::sample::select(PACKAGES.to_vec()),
+                any::<prop::sample::Index>(),
+            )
+                .prop_map(|(lead, call, before, after, quote, package, typed)| {
+                    let typed = &package[..typed.index(package.len() + 1)];
+                    (
+                        format!("{lead}{call}{before}({after}{quote}{typed}"),
+                        package.to_string(),
+                        quote,
+                    )
+                })
+        }
+
+        fn listed(package: &str, typed_from: usize, line: &str) -> CompletionItem {
+            let token = lsp_types::Range::new(
+                component_position(line, typed_from),
+                component_position(line, line.len()),
+            );
+            package_item(
+                sandhill_proto::Package {
+                    name: package.into(),
+                    title: String::new(),
+                    ..serde_json::from_value(json!({"name": "", "version": "1.0"})).unwrap()
+                },
+                token,
+            )
+        }
+
+        proptest! {
+            /// After `library(` in R, with any spacing or a half-typed name,
+            /// the list offers packages (5c436e1e), the one being typed
+            /// among them.
+            #[test]
+            fn packages_are_offered_after_library((line, package, _) in inside_library()) {
+                prop_assert!(offers_packages(&line), "{line:?}");
+                let start = items::word_start(&line, line.len(), true);
+                let found = PACKAGES.iter().map(|p| listed(p, start, &line)).collect();
+                let ranked = items::rank(found, &line, line.len(), start, true, true);
+                prop_assert!(
+                    ranked.iter().any(|item| item.label == package),
+                    "{package} not offered after {line:?}"
+                );
+            }
+
+            /// Not after its first argument, nor once it is closed.
+            #[test]
+            fn packages_are_not_offered_past_the_first_argument(
+                (line, _, quote) in inside_library(),
+                past in prop::sample::select(vec![", ", ", quietly = ", ")", ") "]),
+            ) {
+                // The name typed so far, its quotes closed.
+                let line = format!("{line}{quote}{past}");
+                prop_assert!(!offers_packages(&line), "{line:?}");
+            }
+        }
     }
 }

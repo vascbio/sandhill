@@ -24,6 +24,8 @@
 //! (`Workbench::rename_cells`).
 
 pub mod chunks;
+#[cfg(test)]
+mod chunks_edit_tests;
 mod results;
 
 use std::cell::{Cell, RefCell};

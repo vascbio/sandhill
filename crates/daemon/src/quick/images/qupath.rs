@@ -574,4 +574,88 @@ mod tests {
             }
         ));
     }
+
+    mod round_trip {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// A ring as QuPath's file writes it (`qupath.py`): closed, its first
+        /// corner repeated last unless it already is.
+        fn closed(ring: &[[f64; 2]]) -> Vec<[f64; 2]> {
+            match (ring.first(), ring.last()) {
+                (Some(first), Some(last)) if first != last => {
+                    let mut ring = ring.to_vec();
+                    ring.push(*first);
+                    ring
+                }
+                _ => ring.to_vec(),
+            }
+        }
+
+        fn written(region: &ImageRegion) -> ImageRegion {
+            ImageRegion {
+                polygons: region
+                    .polygons
+                    .iter()
+                    .map(|p| ImagePolygon {
+                        rings: p.rings.iter().map(|r| closed(r)).collect(),
+                    })
+                    .collect(),
+                ..region.clone()
+            }
+        }
+
+        /// Corners on a coarse grid, so rings that already end where they
+        /// start come up often.
+        fn ring() -> impl Strategy<Value = Vec<[f64; 2]>> {
+            let corner =
+                (0..6u32, 0..6u32).prop_map(|(x, y)| [f64::from(x) * 128.0, f64::from(y) * 128.0]);
+            prop::collection::vec(corner, 3..12)
+        }
+
+        fn region() -> impl Strategy<Value = ImageRegion> {
+            let polygon =
+                prop::collection::vec(ring(), 1..3).prop_map(|rings| ImagePolygon { rings });
+            (
+                prop::sample::select(vec!["Tumour", "Stroma", "Necrosis"]),
+                any::<bool>(),
+                prop::collection::vec(polygon, 1..3),
+            )
+                .prop_map(|(name, exclude, polygons)| ImageRegion {
+                    id: "r5".into(),
+                    field: "f6-1".into(),
+                    name: name.into(),
+                    exclude,
+                    polygons,
+                })
+        }
+
+        proptest! {
+            /// A region written for QuPath and read back is unchanged,
+            /// whether or not its outline was closed (bfaf9bb4); one corner
+            /// moved is a change.
+            #[test]
+            fn a_region_back_from_qupath_is_unchanged_unless_a_corner_moved(
+                region in region(),
+                polygon in any::<prop::sample::Index>(),
+                ring in any::<prop::sample::Index>(),
+                corner in any::<prop::sample::Index>(),
+                shift in prop::sample::select(vec![[1.0, 0.0], [0.0, -1.0], [64.0, 64.0]]),
+            ) {
+                let back = written(&region);
+                prop_assert!(same_region(&region, &back));
+                prop_assert!(same_region(&back, &region));
+                prop_assert!(same_region(&back, &written(&back)));
+
+                let mut moved = region.clone();
+                let p = polygon.index(moved.polygons.len());
+                let r = ring.index(moved.polygons[p].rings.len());
+                let points = &mut moved.polygons[p].rings[r];
+                let c = corner.index(points.len());
+                points[c] = [points[c][0] + shift[0], points[c][1] + shift[1]];
+                prop_assert!(!same_region(&moved, &back));
+                prop_assert!(!same_region(&written(&moved), &region));
+            }
+        }
+    }
 }

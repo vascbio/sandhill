@@ -597,4 +597,28 @@ pub(crate) mod tests {
                 .starts_with("lab-server: reading and checking use its processor (32 cores).")
         );
     }
+
+    mod durations {
+        use super::super::duration_words;
+        use proptest::prelude::*;
+
+        proptest! {
+            /// For every duration, the word agrees with the number
+            /// (bd635b2f: "about 1 seconds").
+            #[test]
+            fn the_time_word_agrees_with_the_number(
+                seconds in prop_oneof![0.0..200.0f64, any::<f64>()],
+            ) {
+                let words = duration_words(seconds);
+                let parts: Vec<&str> = words.split(' ').collect();
+                prop_assert_eq!(parts.len(), 3, "{}", words);
+                prop_assert_eq!(parts[0], "about");
+                let n: u64 = parts[1].parse().unwrap();
+                prop_assert!(n >= 1, "{}", words);
+                let one = if parts[2].starts_with("second") { "second" } else { "minute" };
+                prop_assert!(parts[2].starts_with(one));
+                prop_assert_eq!(parts[2] == one, n == 1, "{}", words);
+            }
+        }
+    }
 }

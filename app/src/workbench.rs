@@ -102,6 +102,26 @@ pub enum SaveAnswer {
     Cancel,
 }
 
+/// How a save ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Saved {
+    Written,
+    /// Not written: refused, failed, or not started.
+    Failed,
+    /// Not written: Cancel on the linked file's card (`crate::linked_save`).
+    Cancelled,
+}
+
+/// The open document as one save writes it.
+struct Edit {
+    path: String,
+    text: String,
+    /// The cells' text it was rendered from.
+    sources: Vec<String>,
+    mtime_ms: i64,
+    nb: Notebook,
+}
+
 /// What a cell's latest run shows.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct RunView {
@@ -222,6 +242,9 @@ pub struct Workbench {
     pub asking_save: Signal<Option<String>>,
     /// A save is under way.
     pub saving: Signal<bool>,
+    /// The question before an edit to a linked data file is saved to its
+    /// original (`crate::linked_save`).
+    pub linked: crate::linked_save::LinkedSave,
     /// The picture or PDF open as a preview, instead of a notebook.
     pub media: Signal<Option<MediaDoc>>,
     /// The preview's toolbar: what was asked, and what the view reports.
@@ -407,6 +430,7 @@ impl Workbench {
             dirty: signal(false),
             asking_save: signal(None),
             saving: signal(false),
+            linked: crate::linked_save::LinkedSave::new(),
             media: signal(None),
             preview: Preview::default(),
             md_images: Default::default(),
@@ -1277,13 +1301,21 @@ impl Workbench {
 
     /// Saves every open document with unsaved changes, one tab after
     /// another (each shown to be saved); `done(true)` once all are written.
+    /// A linked data file asks first, as [`Self::save_then`].
     pub fn save_all_then(&self, done: impl FnOnce(bool) + 'static) {
-        self.save_each(HashSet::new(), Box::new(done));
+        self.save_each(true, HashSet::new(), Box::new(done));
+    }
+
+    /// [`Self::save_all_then`] where no card can be answered (quitting,
+    /// uninstalling: their own card is in front): a linked data file stays
+    /// unsaved, as [`Self::autosave_then`].
+    pub fn autosave_all_then(&self, done: impl FnOnce(bool) + 'static) {
+        self.save_each(false, HashSet::new(), Box::new(done));
     }
 
     /// [`Self::save_all_then`]'s steps: each file tried once, so a file
     /// that stays unsaved ends it rather than going round again.
-    fn save_each(&self, mut tried: HashSet<String>, done: Box<dyn FnOnce(bool)>) {
+    fn save_each(&self, asks: bool, mut tried: HashSet<String>, done: Box<dyn FnOnce(bool)>) {
         let unsaved = self.unsaved_tabs();
         let Some(next) = unsaved.iter().find(|r| !tried.contains(*r)).cloned() else {
             done(unsaved.is_empty());
@@ -1292,13 +1324,16 @@ impl Workbench {
         tried.insert(next.clone());
         self.show_tab(next);
         let wb = self.clone();
-        self.save_then(move |written| {
-            if written {
-                wb.save_each(tried, done);
-            } else {
-                done(false);
-            }
-        });
+        self.save_with(
+            asks,
+            Box::new(move |saved| {
+                if saved == Saved::Written {
+                    wb.save_each(asks, tried, done);
+                } else {
+                    done(false);
+                }
+            }),
+        );
     }
 
     /// The shown notebook as it is now, its cells holding their current
@@ -2253,42 +2288,119 @@ impl Workbench {
     }
 
     /// File → Save (⌘S): the open document written with its cells' text
-    /// (`app/src/workbench/tabs.rs` `save_file`).
+    /// (`app/src/workbench/tabs.rs` `save_file`). A linked data file asks
+    /// first (`crate::linked_save`).
     pub fn save(&self) {
         self.save_then(|_| {});
     }
 
-    /// Saves, then calls `done` with whether it was written.
+    /// Saves, then calls `done` with whether it was written. A save the
+    /// person asked for: a linked data file asks first, and `done` waits
+    /// for the answer.
     pub fn save_then(&self, done: impl FnOnce(bool) + 'static) {
-        let (Some(daemon), Some(nb)) = (self.daemon(), self.notebook.get_untracked()) else {
-            return done(false);
-        };
-        if self.saving.get_untracked() {
-            return done(false);
+        self.save_asking(move |saved| done(saved == Saved::Written));
+    }
+
+    /// [`Self::save_then`], telling Cancel on the linked file's card apart
+    /// from a save that failed.
+    pub fn save_asking(&self, done: impl FnOnce(Saved) + 'static) {
+        self.save_with(true, Box::new(done));
+    }
+
+    /// A save Sandhill makes by itself (an agent's edit, the cell AI's
+    /// undo, quitting): a linked data file is never asked about and its
+    /// edit stays unsaved (Juanjose, 2026-12-05). `done` hears whether it
+    /// was written.
+    pub fn autosave_then(&self, done: impl FnOnce(bool) + 'static) {
+        self.save_with(false, Box::new(move |saved| done(saved == Saved::Written)));
+    }
+
+    pub fn autosave(&self) {
+        self.autosave_then(|_| {});
+    }
+
+    /// The open document's save: asked about first when `asks` and it is a
+    /// linked data file.
+    fn save_with(&self, asks: bool, done: Box<dyn FnOnce(Saved)>) {
+        // One save at a time, and none while the linked file's card waits
+        // for its answer.
+        if self.saving.get_untracked() || self.linked.asking() {
+            return done(Saved::Failed);
         }
+        let Some(edit) = self.edit_now() else {
+            return done(Saved::Failed);
+        };
+        let expected_mtime_ms = Some(edit.mtime_ms);
+        let write = match edit.nb.format {
+            notebook::Format::Ipynb => Call::WriteNotebook {
+                path: edit.path.clone(),
+                text: edit.text.clone(),
+                expected_mtime_ms,
+            },
+            _ => Call::WriteFile {
+                path: edit.path.clone(),
+                text: edit.text.clone(),
+                expected_mtime_ms,
+                base64: false,
+                create: false,
+            },
+        };
+        self.write_edit(write, edit, asks, done);
+    }
+
+    /// The open document as a save writes it now, from its cells' text and
+    /// the modification time it was last read or saved at; `None` with no
+    /// connection or document, or when it can't be written out (said).
+    fn edit_now(&self) -> Option<Edit> {
+        self.daemon()?;
+        let nb = self.notebook.get_untracked()?;
         let sources = self.current_sources();
         let text = match nb.render(&sources) {
             Ok(text) => text,
             Err(err) => {
                 self.notice.problem(format!("Saving failed: {err:#}"));
-                return done(false);
+                return None;
             }
         };
-        let path = nb.path.clone();
-        let expected_mtime_ms = Some(self.inner.mtime_ms.get());
-        let write = match nb.format {
-            notebook::Format::Ipynb => Call::WriteNotebook {
-                path: path.clone(),
-                text: text.clone(),
-                expected_mtime_ms,
-            },
-            _ => Call::WriteFile {
-                path: path.clone(),
-                text: text.clone(),
-                expected_mtime_ms,
-                base64: false,
-                create: false,
-            },
+        Some(Edit {
+            path: nb.path.clone(),
+            text,
+            sources,
+            mtime_ms: self.inner.mtime_ms.get(),
+            nb,
+        })
+    }
+
+    /// Save Original on the linked file's card: the document at `path`, as
+    /// it is now, written to `original`, the file the card named, through
+    /// the link, which stays. The modification time is still the one from
+    /// when it was opened or last saved: nothing was written since.
+    pub(crate) fn write_linked(&self, path: &str, original: String, done: Box<dyn FnOnce(Saved)>) {
+        let Some(edit) = self.edit_now().filter(|edit| edit.path == path) else {
+            return done(Saved::Failed);
+        };
+        let format = match edit.nb.format {
+            notebook::Format::Ipynb => sandhill_proto::LinkedFileFormat::Notebook,
+            _ => sandhill_proto::LinkedFileFormat::Text,
+        };
+        let write = Call::WriteLinkedFile {
+            path: edit.path.clone(),
+            original,
+            text: edit.text.clone(),
+            expected_mtime_ms: edit.mtime_ms,
+            format,
+        };
+        self.write_edit(write, edit, false, done);
+    }
+
+    /// Sends `write` for `edit` and settles what the daemon says. Written,
+    /// the edit counts as saved; refused because the file is linked, the
+    /// card asks when `asks` (and `done` waits for it); a file changed on
+    /// disk, or a link moved since the card showed, says so. Anything not
+    /// written stays unsaved.
+    fn write_edit(&self, write: Call, edit: Edit, asks: bool, done: Box<dyn FnOnce(Saved)>) {
+        let Some(daemon) = self.daemon() else {
+            return done(Saved::Failed);
         };
         self.saving.set(true);
         let written =
@@ -2299,49 +2411,67 @@ impl Workbench {
             wb.saving.set(false);
             let still_open = wb
                 .notebook
-                .with_untracked(|n| n.as_ref().is_some_and(|n| n.path == path));
-            match written {
-                Ok(written) if still_open => {
-                    wb.inner.mtime_ms.set(written.mtime_ms);
-                    *wb.inner.saved.borrow_mut() = sources;
-                    // Later saves start from what is on disk now (a Quarto
-                    // document's chunks moved with the text around them).
-                    let ids = |n: &notebook::Notebook| {
-                        n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>()
-                    };
-                    match notebook::parse_as(&path, &text, nb.format) {
-                        // A Quarto page is its text, written as it is: it
-                        // stays as it is.
-                        _ if nb.quarto_source() => {}
-                        Ok(mut again) if ids(&again) == ids(&nb) => {
-                            again.language = nb.language.clone();
-                            wb.notebook.set(Some(again));
-                        }
-                        // Quarto prose is named by where it starts, which
-                        // moves as the code above it grows: the notebook as
-                        // read still renders the right text, so it stays.
-                        Ok(_) if nb.can_add_cells() => {}
-                        _ => wb.notice.problem(
-                            "Saved. The cells changed shape; reopen the file to edit further.",
-                        ),
+                .with_untracked(|n| n.as_ref().is_some_and(|n| n.path == edit.path));
+            let err = match written {
+                Ok(written) => {
+                    if still_open {
+                        wb.saved(written, edit);
                     }
-                    let dirty = wb.current_sources() != *wb.inner.saved.borrow();
-                    wb.dirty.set(dirty);
-                    done(true);
+                    return done(Saved::Written);
                 }
-                Ok(_) => done(true),
-                Err(err) if format!("{err:#}").contains(sandhill_proto::CONFLICT_ERROR) => {
-                    wb.notice.problem(
-                        "Not saved: the file changed on disk. Reopen it to see the change.",
-                    );
-                    done(false);
+                Err(err) => err,
+            };
+            if let Some(original) = crate::linked_save::refused_original(&err) {
+                match wb.open_file.get_untracked() {
+                    Some(file) if asks && still_open => {
+                        wb.linked.ask(file, original, edit.path, done)
+                    }
+                    _ => done(Saved::Failed),
                 }
-                Err(err) => {
-                    wb.notice.problem(format!("Saving failed: {err:#}"));
-                    done(false);
-                }
+            } else if format!("{err:#}").contains(sandhill_proto::CONFLICT_ERROR) {
+                wb.notice
+                    .problem("Not saved: the file changed on disk. Reopen it to see the change.");
+                done(Saved::Failed);
+            } else {
+                wb.notice.problem(format!("Saving failed: {err:#}"));
+                done(Saved::Failed);
             }
         });
+    }
+
+    /// `edit` was written: what is on disk now is what later saves start
+    /// from, and the document is unsaved only if it changed since.
+    fn saved(&self, written: sandhill_proto::FileWritten, edit: Edit) {
+        let Edit {
+            path,
+            text,
+            sources,
+            nb,
+            ..
+        } = edit;
+        self.inner.mtime_ms.set(written.mtime_ms);
+        *self.inner.saved.borrow_mut() = sources;
+        // Later saves start from what is on disk now (a Quarto
+        // document's chunks moved with the text around them).
+        let ids = |n: &notebook::Notebook| n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>();
+        match notebook::parse_as(&path, &text, nb.format) {
+            // A Quarto page is its text, written as it is: it
+            // stays as it is.
+            _ if nb.quarto_source() => {}
+            Ok(mut again) if ids(&again) == ids(&nb) => {
+                again.language = nb.language.clone();
+                self.notebook.set(Some(again));
+            }
+            // Quarto prose is named by where it starts, which
+            // moves as the code above it grows: the notebook as
+            // read still renders the right text, so it stays.
+            Ok(_) if nb.can_add_cells() => {}
+            _ => self
+                .notice
+                .problem("Saved. The cells changed shape; reopen the file to edit further."),
+        }
+        let dirty = self.current_sources() != *self.inner.saved.borrow();
+        self.dirty.set(dirty);
     }
 
     /// The project's running kernels on its device (today's

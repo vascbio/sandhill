@@ -1023,4 +1023,152 @@ mod tests {
         assert_eq!(rows[0]["a"], "x, \"y\"");
         assert_eq!(rows[0]["b"], "2");
     }
+
+    mod as_written {
+        use super::*;
+        use proptest::prelude::*;
+        use serde_json::{Map, Value, json};
+
+        /// How a fact is in the record: written as the daemon writes it,
+        /// written as null, written in a shape the app can't read, or not
+        /// there.
+        #[derive(Clone, Debug)]
+        enum Kept {
+            Written(Value),
+            Null,
+            Unreadable,
+            Absent,
+        }
+
+        fn kept(written: impl Strategy<Value = Value>) -> impl Strategy<Value = Kept> {
+            prop_oneof![
+                3 => written.prop_map(Kept::Written),
+                1 => Just(Kept::Null),
+                1 => Just(Kept::Unreadable),
+                1 => Just(Kept::Absent),
+            ]
+        }
+
+        fn square() -> impl Strategy<Value = Value> {
+            (
+                "s[1-5]",
+                "f[1-9]-1",
+                prop::option::of(prop::sample::select(vec!["Tumour", "Stroma"])),
+                0..2000u32,
+            )
+                .prop_map(|(id, field, region, at)| {
+                    let x = f64::from(at);
+                    json!({"id": id, "field": field, "region": region,
+                           "centre": [x + 500.0, x + 500.0],
+                           "bounds": [x, x, x + 1000.0, x + 1000.0],
+                           "pixels": [at, at, at + 1000, at + 1000]})
+                })
+        }
+
+        fn facts() -> impl Strategy<Value = Vec<(&'static str, Kept)>> {
+            let table = |kind: &'static str| {
+                "[a-z0-9_]{1,8}"
+                    .prop_map(move |name| json!(format!("results/areas/{name}/{kind}.csv")))
+            };
+            (
+                kept(table("areas")),
+                kept(table("vessels")),
+                kept(table("comparison_fields")),
+                kept(any::<u32>().prop_map(|n| json!(n))),
+                kept(".{0,40}".prop_map(|text| json!(text))),
+                kept(any::<bool>().prop_map(|b| json!(b))),
+                kept(
+                    prop::collection::btree_map(
+                        "f[1-9]-1",
+                        "[a-z]{1,6}".prop_map(|n| format!("results/areas/{n}")),
+                        0..4,
+                    )
+                    .prop_map(|fields| json!(fields)),
+                ),
+                kept(
+                    prop::collection::btree_map(
+                        "[1-3]",
+                        prop::collection::vec(square(), 0..5),
+                        0..3,
+                    )
+                    .prop_map(|squares| json!(squares)),
+                ),
+            )
+                .prop_map(|(a, v, c, n, caution, hidden, fields, squares)| {
+                    vec![
+                        ("areas_table", a),
+                        ("vessels_table", v),
+                        ("comparison_fields_table", c),
+                        ("field_count", n),
+                        ("vessel_caution", caution),
+                        ("groups_hidden", hidden),
+                        ("fields", fields),
+                        ("vessel_squares", squares),
+                    ]
+                })
+        }
+
+        proptest! {
+            /// Every fact the daemon writes, null included, the app reads
+            /// back as written (b1056866, 57692cdc): a fact written as null
+            /// or in a shape the app can't read is missing on its own, and
+            /// every other fact still reads as written.
+            #[test]
+            fn every_fact_reads_back_as_written(facts in facts()) {
+                let mut record = Map::new();
+                for (key, kept) in &facts {
+                    match kept {
+                        Kept::Written(value) => {
+                            record.insert((*key).into(), value.clone());
+                        }
+                        Kept::Null => {
+                            record.insert((*key).into(), Value::Null);
+                        }
+                        // A text where a number or a table is read, a
+                        // number where a text is.
+                        Kept::Unreadable => {
+                            let text = matches!(
+                                *key,
+                                "areas_table" | "vessels_table" | "comparison_fields_table" | "vessel_caution"
+                            );
+                            let wrong = if text { json!(7) } else { json!("seven") };
+                            record.insert((*key).into(), wrong);
+                        }
+                        Kept::Absent => {}
+                    }
+                }
+                let step: sandhill_proto::GuidedStep = serde_json::from_value(json!({
+                    "id": "positive-areas", "status": "done", "facts": record,
+                }))
+                .unwrap();
+                let read: AreaFacts = of(Some(&step));
+                for (key, kept) in &facts {
+                    let expected = match kept {
+                        Kept::Written(value) => value.clone(),
+                        _ => match *key {
+                            "groups_hidden" => json!(false),
+                            "fields" | "vessel_squares" => json!({}),
+                            _ => Value::Null,
+                        },
+                    };
+                    let got = match *key {
+                        "areas_table" => json!(read.areas_table),
+                        "vessels_table" => json!(read.vessels_table),
+                        "comparison_fields_table" => json!(read.comparison_fields_table),
+                        "field_count" => json!(read.field_count),
+                        "vessel_caution" => json!(read.vessel_caution),
+                        "groups_hidden" => json!(read.groups_hidden),
+                        "fields" => json!(read.fields),
+                        _ => json!(read.vessel_squares.iter().map(|(channel, squares)| {
+                            (channel.clone(), squares.iter().map(|s| json!({
+                                "id": s.id, "field": s.field, "region": s.region,
+                                "centre": s.centre, "bounds": s.bounds, "pixels": s.pixels,
+                            })).collect::<Vec<_>>())
+                        }).collect::<BTreeMap<_, _>>()),
+                    };
+                    prop_assert_eq!(&got, &expected, "{} kept as {:?}", key, kept);
+                }
+            }
+        }
+    }
 }

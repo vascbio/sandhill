@@ -515,3 +515,69 @@ fn an_answer_before_a_last_step_still_shows_outside_the_fold() {
     );
     assert_eq!(kinds(&going), ["user", "work"]);
 }
+
+mod titles {
+    use super::title_of;
+    use proptest::prelude::*;
+
+    const SMALL: [&str; 13] = [
+        "in", "of", "for", "to", "the", "a", "an", "and", "with", "on", "from", "at", "by",
+    ];
+
+    /// A first message of plain words, some ending in a colon.
+    fn words() -> impl Strategy<Value = Vec<String>> {
+        let word = ("[a-zA-Z]{1,8}", any::<bool>(), 0..5u8).prop_map(|(w, upper, colon)| {
+            let w = if upper { w.to_uppercase() } else { w };
+            if colon == 0 { format!("{w}:") } else { w }
+        });
+        prop::collection::vec(word, 1..14)
+    }
+
+    proptest! {
+        /// Whatever the first message says, its title is never empty and
+        /// has at most six words (52587e2f).
+        #[test]
+        fn a_title_is_never_empty_and_has_at_most_six_words(text in any::<String>()) {
+            let title = title_of(&text);
+            prop_assert!(!title.trim().is_empty());
+            prop_assert!(title.split_whitespace().count() <= 6, "{title:?}");
+        }
+
+        /// A title stops at a colon once it has three words (52587e2f:
+        /// "Explain what this project does: its inputs …" ran past it), and
+        /// is otherwise the message's first words, small words left off its
+        /// end.
+        #[test]
+        fn a_title_stops_at_a_colon_once_it_has_three_words(words in words()) {
+            let text = words.join(" ");
+            let lower = text.to_lowercase();
+            prop_assume!(
+                !["please ", "can you ", "could you ", "would you "]
+                    .iter()
+                    .any(|lead| lower.starts_with(lead))
+            );
+            let plain: Vec<String> = words
+                .iter()
+                .map(|w| w.trim_end_matches(':').to_lowercase())
+                .collect();
+            // Where it stops: six words, or a colon from the third word on.
+            let colon = words
+                .iter()
+                .enumerate()
+                .position(|(i, w)| i >= 2 && w.ends_with(':'))
+                .map(|i| i + 1);
+            let kept = plain.len().min(6).min(colon.unwrap_or(usize::MAX));
+            let title: Vec<String> = title_of(&text)
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect();
+            prop_assert!(title.len() <= kept, "{title:?} from {text:?}");
+            prop_assert_eq!(&title[..], &plain[..title.len()]);
+            // Only small words are left off the end, and never below two.
+            for word in &plain[title.len()..kept] {
+                prop_assert!(SMALL.contains(&word.as_str()), "{word:?} left off {text:?}");
+            }
+            prop_assert!(title.len() >= kept.min(2));
+        }
+    }
+}

@@ -1635,20 +1635,25 @@ fn open_reply_link(wb: &Workbench, path: &str) {
         let Some(project) = wb.project_path() else {
             return;
         };
-        let root = format!("{}/", project.trim_end_matches('/'));
-        let path = path
-            .strip_prefix(&root)
-            .unwrap_or(path)
-            .split('#')
-            .next()
-            .unwrap_or_default();
-        if !path.is_empty()
-            && !path.starts_with(['/', '~'])
-            && !path.split('/').any(|part| part == "..")
-        {
+        if let Some(path) = project_file(&project, path) {
             wb.open_file(path.to_owned());
         }
     }
+}
+
+/// The file inside `project` that a reply's link names, as a path from the
+/// project's folder, or nothing for a link that leaves it, however its path
+/// is spelled (`..`, `~`, another folder).
+fn project_file<'a>(project: &str, path: &'a str) -> Option<&'a str> {
+    let root = format!("{}/", project.trim_end_matches('/'));
+    let path = path
+        .strip_prefix(&root)
+        .unwrap_or(path)
+        .split('#')
+        .next()
+        .unwrap_or_default();
+    (!path.is_empty() && !path.starts_with(['/', '~']) && !path.split('/').any(|part| part == ".."))
+        .then_some(path)
 }
 
 fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
@@ -3025,4 +3030,111 @@ fn chip(label: &str) -> View {
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .child(small(label))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::project_file;
+    use proptest::prelude::*;
+
+    const PROJECT: &str = "/Users/someone/projects/pbmc";
+
+    /// `path` with `.` and `..` worked out, as the disk reads it.
+    fn resolved(path: &str) -> String {
+        let mut parts: Vec<&str> = Vec::new();
+        for part in path.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    parts.pop();
+                }
+                part => parts.push(part),
+            }
+        }
+        format!("/{}", parts.join("/"))
+    }
+
+    fn inside(path: &str) -> bool {
+        let path = resolved(path);
+        path == PROJECT || path.starts_with(&format!("{PROJECT}/"))
+    }
+
+    /// A link as an agent writes it: from the project's folder, another
+    /// folder, the home folder or the disk's root, with any parts.
+    fn link() -> impl Strategy<Value = String> {
+        let start = prop::sample::select(vec![
+            String::new(),
+            format!("{PROJECT}/"),
+            format!("{PROJECT}//"),
+            format!("{PROJECT}-old/"),
+            "/Users/someone/projects/".into(),
+            "/".into(),
+            "~/".into(),
+            "./".into(),
+            "../".into(),
+        ]);
+        let part = prop::sample::select(vec![
+            "data",
+            "TP53.csv",
+            "results",
+            "..",
+            ".",
+            "~",
+            "",
+            "GAPDH counts.tsv",
+            "pbmc",
+        ]);
+        let fragment = prop::sample::select(vec!["", "#L12", "#/../x"]);
+        (start, prop::collection::vec(part, 1..6), fragment)
+            .prop_map(|(start, parts, fragment)| format!("{start}{}{fragment}", parts.join("/")))
+    }
+
+    proptest! {
+        /// A file named in a conversation opens only when it is inside the
+        /// project, however its path is spelled (c05ca82d).
+        #[test]
+        fn a_reply_opens_only_files_inside_the_project(link in link()) {
+            if let Some(file) = project_file(PROJECT, &link) {
+                prop_assert!(
+                    inside(&format!("{PROJECT}/{file}")),
+                    "{link:?} opens {file:?}"
+                );
+            }
+        }
+
+        /// And every plain path inside the project opens, from its folder or
+        /// in full.
+        #[test]
+        fn a_reply_opens_every_file_inside_the_project(
+            parts in prop::collection::vec("[A-Za-z0-9_][A-Za-z0-9_ .-]{0,10}", 1..5),
+            full in any::<bool>(),
+            line in prop::option::of(1..500u32),
+        ) {
+            prop_assume!(parts.iter().all(|p| p != "." && p != ".."));
+            let file = parts.join("/");
+            let mut link = if full { format!("{PROJECT}/{file}") } else { file.clone() };
+            if let Some(line) = line {
+                link.push_str(&format!("#L{line}"));
+            }
+            prop_assert_eq!(project_file(PROJECT, &link), Some(file.as_str()));
+        }
+    }
+
+    #[test]
+    fn a_link_out_of_the_project_opens_nothing() {
+        for link in [
+            "../TP53.csv",
+            "data/../../TP53.csv",
+            "~/TP53.csv",
+            "/etc/hosts",
+            "/Users/someone/projects/pbmc-old/TP53.csv",
+            "/Users/someone/projects/pbmc/../TP53.csv",
+        ] {
+            assert_eq!(project_file(PROJECT, link), None, "{link}");
+        }
+        assert_eq!(
+            project_file(PROJECT, "/Users/someone/projects/pbmc/data/TP53.csv#L3"),
+            Some("data/TP53.csv")
+        );
+    }
 }

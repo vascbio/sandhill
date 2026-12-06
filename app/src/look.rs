@@ -479,6 +479,10 @@ pub const GAP_12: f32 = 12.0;
 pub const INPUT_PAD_Y: f32 = 7.0;
 pub const PANE_PAD_X: f32 = 12.0;
 pub const PANE_PAD_Y: f32 = 8.0;
+/// A card that stops the window (closing a file, trusting a folder,
+/// quitting, saving a linked file): its width and the room inside its edge.
+pub const CARD_WIDTH: f32 = 380.0;
+pub const CARD_PAD: f32 = 20.0;
 /// Icon sizes are roles that follow General's Interface size `n`, like
 /// text: an icon is the size of the text beside it, in whole points, never
 /// under 10 (`docs/design/look-refresh-plan.md`, Icons; Juanjose, 2026-11-26).
@@ -587,6 +591,69 @@ mod see_through_tests {
             let (a, b) = (glass_mix(level), glass_mix(level + 1));
             assert!(b.solid <= a.solid && b.material <= a.material, "{level}");
             assert!(b.wall <= a.wall && b.glass <= a.glass, "{level}");
+        }
+    }
+
+    /// At every See-through setting, in Light and Dark, muted text keeps
+    /// the contrast measured at the clear end (a4bf6e8e, a55e71ba: at a
+    /// third each it fell to 1.3:1): no setting is clearer than the end,
+    /// where the window's colour covers three quarters of the blur
+    /// (`docs/decisions/look.md`). Every level a setting can hold is
+    /// tried, a complete check.
+    #[test]
+    fn no_setting_is_clearer_than_the_measured_end() {
+        use super::{GLASS_CLEAR, WALL_CLEAR};
+        let covers = |m: GlassMix| 1.0 - (1.0 - m.wall) * (1.0 - m.glass);
+        let end = glass_mix(crate::settings::SEE_THROUGH_MOST);
+        assert_eq!((end.wall, end.glass), (WALL_CLEAR, GLASS_CLEAR));
+        assert_eq!(covers(end), 0.75);
+        for level in 0..=u8::MAX {
+            let m = glass_mix(level);
+            assert!(
+                m.wall >= WALL_CLEAR && m.glass >= GLASS_CLEAR,
+                "{level}: {m:?}"
+            );
+            assert!(covers(m) >= covers(end), "{level}: {m:?}");
+            assert!((0.0..=1.0).contains(&m.solid) && (0.0..=1.0).contains(&m.material));
+        }
+    }
+}
+
+#[cfg(test)]
+mod red_button_tests {
+    use super::{danger_fill, danger_text};
+
+    fn luminance(c: nsh_core::prelude::Hsla) -> f64 {
+        let c = c.to_rgb();
+        let lin = |v: f32| {
+            let v = f64::from(v);
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+
+    fn contrast(a: nsh_core::prelude::Hsla, b: nsh_core::prelude::Hsla) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// A red button's label reads in both appearances (d0fa8dcd: dark
+    /// mode's light red couldn't carry its label). White on the buttons'
+    /// own deeper red reaches 4.5:1, the error colour of text kept as it is
+    /// (Juanjose, 2026-12-05).
+    #[test]
+    fn a_red_buttons_label_reads_in_both_appearances() {
+        let (fill, label) = (danger_fill(), danger_text());
+        for (name, fill, label) in [
+            ("light", fill.light, label.light),
+            ("dark", fill.dark, label.dark),
+        ] {
+            let ratio = contrast(label, fill);
+            assert!(ratio >= 4.5, "{name}: {ratio:.2}:1");
         }
     }
 }
@@ -1339,6 +1406,19 @@ pub fn dot(color: AdaptiveColor) -> View {
 /// Text on the accent (a primary button).
 pub fn primary_text() -> AdaptiveColor {
     both(0xFFFFFF, 0x142844)
+}
+
+/// A red button's fill (it removes or stops something): one deeper red in
+/// both appearances, so its white label reaches about 4.8:1; the error
+/// colour of text stays as it is (Juanjose, 2026-12-05,
+/// `docs/decisions/look.md`).
+pub fn danger_fill() -> AdaptiveColor {
+    both(0xDC2626, 0xDC2626)
+}
+
+/// A red button's label: white in both appearances.
+pub fn danger_text() -> AdaptiveColor {
+    both(0xFFFFFF, 0xFFFFFF)
 }
 
 /// A pane bar's backdrop. Pane bars are solid (Juanjose after stage 3,

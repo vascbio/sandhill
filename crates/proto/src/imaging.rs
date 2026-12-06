@@ -939,6 +939,16 @@ pub struct ImageTile {
 mod tests {
     use super::{AreaRole, CellCompartment, without_dye};
 
+    /// APC (allophycocyanin) is a dye written after a marker too
+    /// (f653e753); alone it stays whole, as the gene APC would.
+    #[test]
+    fn apc_after_a_marker_is_a_dye() {
+        assert_eq!(without_dye("CD45 APC"), "CD45");
+        assert_eq!(without_dye("CD3_APC"), "CD3");
+        assert_eq!(without_dye("CD31-apc"), "CD31");
+        assert_eq!(without_dye("APC"), "APC");
+    }
+
     #[test]
     fn a_dye_after_the_marker_is_left_out() {
         for (name, marker) in [

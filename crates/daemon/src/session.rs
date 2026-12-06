@@ -1102,14 +1102,8 @@ impl Actor {
         if self.kernel_alive() {
             let response = if acknowledged { "acknowledged" } else { sent };
             bail!(
-                "kernel did not stop gracefully; explicit force is required \
-                 (shutdown request {response}; {}; still running after {:.1} s)",
-                if busy {
-                    "a run was interrupted"
-                } else {
-                    "it was idle"
-                },
-                started.elapsed().as_secs_f32(),
+                "{}",
+                not_stopped(response, busy, started.elapsed().as_secs_f32())
             );
         }
         // The process may exit immediately after sending its last output.
@@ -1588,9 +1582,38 @@ fn open_question(journal: &Journal, unfinished: &[crate::journal::RunRecord]) ->
     None
 }
 
+/// Why a kernel didn't stop gracefully, so a stop that fails only now and
+/// then (seen on CI) can be told apart: a request that never got there, or
+/// a kernel that got it and was slow to exit.
+fn not_stopped(response: &str, busy: bool, seconds: f32) -> String {
+    format!(
+        "kernel did not stop gracefully; explicit force is required \
+         (shutdown request {response}; {}; still running after {seconds:.1} s)",
+        if busy {
+            "a run was interrupted"
+        } else {
+            "it was idle"
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::version_number;
+    use super::{not_stopped, version_number};
+
+    /// A stop that fails says what happened (f69f0f39): whether the
+    /// request got there, whether a run was interrupted, and how long the
+    /// kernel ran on.
+    #[test]
+    fn a_failed_stop_says_what_happened() {
+        assert_eq!(
+            not_stopped("timed out sending", true, 20.04),
+            "kernel did not stop gracefully; explicit force is required \
+             (shutdown request timed out sending; a run was interrupted; \
+             still running after 20.0 s)"
+        );
+        assert!(not_stopped("acknowledged", false, 15.0).contains("acknowledged; it was idle"));
+    }
 
     #[test]
     fn a_kernel_version_is_its_number() {

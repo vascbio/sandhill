@@ -1119,6 +1119,71 @@ fn change_sets_the_adjustment_and_says_so() {
     assert_eq!(plan().defaults.min_cells, 100);
 }
 
+/// Save for QuPath starts with cells ticked only once cells were found, and
+/// vessels once they were measured (4eb71875: cells were offered without
+/// any).
+#[test]
+fn qupath_offers_cells_only_once_found() {
+    use super::super::area_facts::qupath_export_defaults;
+    let mut a = analysis(&imaging(), true);
+    ready(&mut a);
+    step(&mut a, GuidedStepId::Channels).facts = json!({
+        "positive_cells": [{"channel": 1, "compartment": "whole_cell"}],
+        "area_markers": [{"channel": 2, "positive_area": true, "vessels": false}],
+    });
+    for status in [GuidedStatus::NotRun, GuidedStatus::OutOfDate] {
+        step(&mut a, GuidedStepId::FindCells).status = status;
+        let ticks = qupath_export_defaults(&a);
+        assert!(!ticks.cells && !ticks.vessels, "{status:?}");
+    }
+    step(&mut a, GuidedStepId::FindCells).status = GuidedStatus::Done;
+    assert!(qupath_export_defaults(&a).cells);
+    step(&mut a, GuidedStepId::Channels).facts["area_markers"][0]["vessels"] = json!(true);
+    assert!(qupath_export_defaults(&a).vessels);
+}
+
+/// Without cells (vessels only), Change asks only for the fields a sample
+/// needs and pools areas and vessels, never cells (1a0d19fb).
+#[test]
+fn change_without_cells_asks_for_fields_alone() {
+    let mut a = compared_ready();
+    step(&mut a, GuidedStepId::Channels).facts = json!({
+        "positive_cells": [],
+        "area_markers": [{"channel": 1, "positive_area": true, "vessels": true}],
+    });
+    step(&mut a, GuidedStepId::PositiveAreas).status = GuidedStatus::Done;
+    let texts = draw_with(
+        imaging(),
+        a,
+        GuidedStepId::CompareGroups,
+        |g: &mut ImagesGuide| {
+            g.cells.plan = Some(Ok(plan()));
+            g.cells.measures = Some(vec!["positive_1".into()]);
+            g.cells.compare_change = true;
+            g.cells.floors = Some((
+                nsh_core::prelude::signal("2".to_string()),
+                nsh_core::prelude::signal("100".to_string()),
+            ));
+        },
+    );
+    assert!(texts.iter().any(|t| t == "fields"), "{texts:?}");
+    for never in ["fields and", "cells"] {
+        assert!(!texts.iter().any(|t| t == never), "{never}: {texts:?}");
+    }
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.starts_with("Areas and vessel density")),
+        "{texts:?}"
+    );
+    assert!(
+        !texts
+            .iter()
+            .any(|t| t.starts_with("Shares: all positive cells")),
+        "{texts:?}"
+    );
+}
+
 #[test]
 fn missing_r_packages_say_which_and_where_to_install_them() {
     let i = imaging();
@@ -1538,4 +1603,66 @@ fn a_vessels_only_analysis_shows_the_cell_steps_skipped() {
     assert_eq!(skipped(&a, GuidedStepId::FindCells), None);
     let texts = draw(i, a, GuidedStepId::FindCells);
     assert!(!texts.iter().any(|t| t == words::SKIPPED_WHY), "{texts:?}");
+}
+
+mod vessels_only {
+    use super::super::super::{area_facts, skipped};
+    use super::*;
+    use proptest::prelude::*;
+
+    const CELL_STEPS: [GuidedStepId; 3] = [
+        GuidedStepId::FindCells,
+        GuidedStepId::CheckCells,
+        GuidedStepId::PositiveCells,
+    ];
+
+    fn status() -> impl Strategy<Value = GuidedStatus> {
+        prop::sample::select(vec![
+            GuidedStatus::NotRun,
+            GuidedStatus::Done,
+            GuidedStatus::Warning,
+            GuidedStatus::OutOfDate,
+        ])
+    }
+
+    proptest! {
+        /// In an analysis without cells (Measure counts none; areas or
+        /// vessels are measured), every cell step shows as skipped,
+        /// whatever else is recorded (939909de): its status, cells found
+        /// before Measure changed, QuPath's ticks; and the Guide never opens
+        /// one or moves on to one.
+        #[test]
+        fn every_cell_step_is_skipped_without_cells(
+            statuses in prop::collection::vec(status(), 16),
+            found_before in any::<bool>(),
+            markers in prop::collection::vec((1..4u32, any::<bool>()), 1..3),
+            asked in prop::option::of(prop::sample::select(CELL_STEPS.to_vec())),
+        ) {
+            let mut a = analysis(&imaging(), true);
+            ready(&mut a);
+            for (s, status) in a.steps.iter_mut().zip(&statuses) {
+                s.status = *status;
+            }
+            let markers: Vec<_> = markers
+                .iter()
+                .map(|(channel, vessels)| json!({"channel": channel, "positive_area": true, "vessels": vessels}))
+                .collect();
+            step(&mut a, GuidedStepId::Channels).facts =
+                json!({"positive_cells": [], "area_markers": markers});
+            if found_before {
+                step(&mut a, GuidedStepId::FindCells).facts =
+                    json!({"full": run(&[600, 620, 640, 610, 600, 590, 605, 600, 610])});
+            }
+            for id in CELL_STEPS {
+                prop_assert!(skipped(&a, id).is_some(), "{id:?} not skipped");
+            }
+            prop_assert!(!area_facts::qupath_export_defaults(&a).cells);
+            let opened = crate::quick::guided::open_step(&a, asked);
+            prop_assert!(opened.is_none_or(|id| !CELL_STEPS.contains(&id)), "opened {opened:?}");
+            for s in &a.steps {
+                let next = crate::quick::guided::next_step(&a, s.id);
+                prop_assert!(next.is_none_or(|id| !CELL_STEPS.contains(&id)), "{:?} goes to {next:?}", s.id);
+            }
+        }
+    }
 }
