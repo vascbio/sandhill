@@ -756,6 +756,21 @@ fn check_download(
     Ok(digest.agrees(expected))
 }
 
+/// A published file this device couldn't download: it couldn't connect,
+/// the download broke off, or what arrived failed its checksum. A copy
+/// from This Mac helps with each.
+#[derive(Debug)]
+pub(super) struct DownloadFailed {
+    pub(super) file: String,
+    pub(super) provider: &'static str,
+}
+
+impl std::fmt::Display for DownloadFailed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Couldn't download {} from {}", self.file, self.provider)
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct DownloadConnection {
     pub(super) host: String,
@@ -950,7 +965,10 @@ fn fetch(
     } else {
         "GENCODE"
     };
-    result.with_context(|| format!("Couldn't download {} from {provider}", file.name))
+    result.with_context(|| DownloadFailed {
+        file: file.name.clone(),
+        provider,
+    })
 }
 
 #[cfg(test)]

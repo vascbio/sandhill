@@ -507,6 +507,7 @@ fn send_review(received: u64) -> SendReview {
                 needed_bytes: 1_157_912_228 - received,
                 enough: true,
             },
+            pipeline: false,
         },
         mac: ReadsReferenceFetchPlan {
             reference: local,

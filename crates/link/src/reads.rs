@@ -17,22 +17,31 @@ pub enum SendError {
     Space(String),
     #[error("Sending stopped. You can pick up from the last part the server received.")]
     Stopped,
+    #[error("Update Sandhill on the server to send the reference for the full pipeline.")]
+    Outdated,
 }
 
 /// Send the checked files after the source device has downloaded them. The
 /// receiver commits one chunk at a time. After cancellation or disconnection,
 /// call this again with the attached clients to resume from the saved offsets.
+/// `pipeline` sends the full pipeline's genome and GTF instead of the
+/// quick count's files.
 pub async fn send_reference(
     local: &Client,
     server: &Client,
     project: &str,
+    pipeline: bool,
     mut progress: impl FnMut(&ReadsReferenceSendFile),
 ) -> Result<ReadsReferenceSend, SendError> {
     let review = server
         .call::<ReadsReferenceSend>(Call::ReadsReferenceSend {
             project: project.into(),
+            pipeline,
         })
         .await?;
+    if review.pipeline != pipeline {
+        return Err(SendError::Outdated);
+    }
     send_reviewed_reference(local, server, project, review, |file| {
         progress(file);
         true
@@ -42,6 +51,7 @@ pub async fn send_reference(
 
 /// A false progress reply stops between complete requests, leaving the
 /// connection and the receiver's saved offsets available for another try.
+/// Each part carries the review's `pipeline`.
 pub async fn send_reviewed_reference(
     local: &Client,
     server: &Client,
@@ -76,6 +86,7 @@ pub async fn send_reviewed_reference(
                     reference: review.reference.clone(),
                     file: current.name.clone(),
                     chunk,
+                    pipeline: review.pipeline,
                 })
                 .await?;
             if next.name != current.name

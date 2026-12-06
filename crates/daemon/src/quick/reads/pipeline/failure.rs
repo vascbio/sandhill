@@ -16,7 +16,7 @@ use super::state::stage_for_process;
 use super::{ATAC_PIN, Assay, PIN, SheetSample, Work, atac};
 use crate::quick::reads::failure as reads_failure;
 use crate::quick::reads::plan::size;
-use crate::quick::reads::reference::{DownloadConnection, pipeline::Sources};
+use crate::quick::reads::reference::{DownloadConnection, DownloadFailed, pipeline::Sources};
 
 fn issue(
     kind: Kind,
@@ -551,25 +551,9 @@ pub(super) fn tools(assay: Assay, detail: &str) -> PipelineFailure {
 
 pub(super) fn reference(assay: Assay, sources: &Sources, error: &anyhow::Error) -> PipelineFailure {
     let resume = assay.continue_label();
-    let actions = &[ChangeReferenceFolder, Continue];
-    if let Some(connection) = error.downcast_ref::<DownloadConnection>() {
-        let folder = sources.release.join("sources");
-        let mut failure = issue(
-            Kind::Reference,
-            format!("{connection}. The problem could be with the site or the server's network."),
-            format!(
-                "Ask whoever runs the server to allow connections to {}. Or put the missing reference files ({}, {}) in {}. Sandhill reuses files whose sizes and checksums match. Then select {resume}.",
-                connection.host,
-                sources.annotation.name,
-                sources.genome.name,
-                folder.display(),
-            ),
-            actions,
-        );
-        failure.file = Some(connection.file.clone());
-        return failure;
-    }
-
+    let folder = sources.release.join("sources");
+    // Writing the download into the folder can fail inside the download
+    // too: a folder problem wins, since sending would fail the same way.
     let folder_error = error
         .downcast_ref::<reads_failure::Reported>()
         .is_some_and(|reported| {
@@ -590,6 +574,47 @@ pub(super) fn reference(assay: Assay, sources: &Sources, error: &anyhow::Error) 
                         | io::ErrorKind::QuotaExceeded
                 )
             });
+    let connection = error.downcast_ref::<DownloadConnection>();
+    let failed = error.downcast_ref::<DownloadFailed>();
+    if !folder_error && (connection.is_some() || failed.is_some()) {
+        let (names, bytes) = missing_sources(sources);
+        let send = format!(
+            "Download on This Mac and Send brings the missing files from this Mac ({}).",
+            size(bytes)
+        );
+        let actions = &[DownloadAndSend, ChangeReferenceFolder, Continue];
+        let mut failure = match connection {
+            Some(connection) => issue(
+                Kind::Reference,
+                format!(
+                    "{connection}. The problem could be with the site or the server's network."
+                ),
+                format!(
+                    "{send} Or ask whoever runs the server to allow connections to {}, or put the files ({names}) in {} yourself: Sandhill reuses files whose sizes and checksums match. Then select {resume}.",
+                    connection.host,
+                    folder.display(),
+                ),
+                actions,
+            ),
+            None => issue(
+                Kind::Reference,
+                format!(
+                    "The reference couldn't be prepared in {}. {error:#}",
+                    sources.release.display()
+                ),
+                format!(
+                    "{send} Or put the files ({names}) in {} yourself: Sandhill reuses files whose sizes and checksums match. Then select {resume}.",
+                    folder.display(),
+                ),
+                actions,
+            ),
+        };
+        failure.file = connection
+            .map(|connection| connection.file.clone())
+            .or_else(|| failed.map(|failed| failed.file.clone()));
+        return failure;
+    }
+
     let advice = if folder_error {
         format!(
             "Check that the folder is there, that you can write to it and that it has room, then select {resume}."
@@ -604,8 +629,31 @@ pub(super) fn reference(assay: Assay, sources: &Sources, error: &anyhow::Error) 
             sources.release.display()
         ),
         advice,
-        actions,
+        &[ChangeReferenceFolder, Continue],
     )
+}
+
+/// The GTF and genome still missing from the release, by name, and their
+/// size: a checked download is only moved into place whole, so a file of
+/// the pinned size has arrived. Both, when neither is missing.
+fn missing_sources(sources: &Sources) -> (String, u64) {
+    let all = [&sources.annotation, &sources.genome];
+    let mut missing: Vec<_> = all
+        .into_iter()
+        .filter(|file| {
+            !std::fs::symlink_metadata(sources.release.join("sources").join(&file.name))
+                .is_ok_and(|meta| meta.is_file() && meta.len() == file.bytes)
+        })
+        .collect();
+    if missing.is_empty() {
+        missing = all.to_vec();
+    }
+    let names = missing
+        .iter()
+        .map(|file| file.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    (names, missing.iter().map(|file| file.bytes).sum())
 }
 
 pub(crate) fn other(detail: &str) -> PipelineFailure {
@@ -874,7 +922,8 @@ pub(super) fn atac_words(issue: &mut PipelineFailure) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::quick::reads::reference::{ConnectionProblem, pipeline};
+    use crate::quick::reads::reference::{ConnectionProblem, DownloadFailed, pipeline};
+    use std::fs;
 
     #[test]
     fn reference_failure_explains_the_connection_or_folder_and_uses_the_assays_verb() {
@@ -906,11 +955,14 @@ mod tests {
             issue.file.as_deref(),
             Some(sources.annotation.name.as_str())
         );
-        assert_eq!(issue.actions, vec![ChangeReferenceFolder, Continue]);
+        assert_eq!(
+            issue.actions,
+            vec![DownloadAndSend, ChangeReferenceFolder, Continue]
+        );
         assert_eq!(
             issue.advice,
             format!(
-                "Ask whoever runs the server to allow connections to ftp.ebi.ac.uk. Or put the missing reference files (gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz, GRCh38.primary_assembly.genome.fa.gz) in {}. Sandhill reuses files whose sizes and checksums match. Then select Continue Finding Peaks.",
+                "Download on This Mac and Send brings the missing files from this Mac (974 MB). Or ask whoever runs the server to allow connections to ftp.ebi.ac.uk, or put the files (gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz, GRCh38.primary_assembly.genome.fa.gz) in {} yourself: Sandhill reuses files whose sizes and checksums match. Then select Continue Finding Peaks.",
                 sources.release.join("sources").display(),
             )
         );
@@ -923,12 +975,92 @@ mod tests {
             issue.advice,
             "Check that the folder is there, that you can write to it and that it has room, then select Continue Counting."
         );
-        let checksum = anyhow::anyhow!("The file doesn't match its pinned checksum.");
-        let issue = reference(Assay::Atac, &sources, &checksum);
+        assert_eq!(issue.actions, vec![ChangeReferenceFolder, Continue]);
+        // Not a download: preparing ATAC-seq's own files, for one.
+        let other = anyhow::anyhow!("The reference genome has no bases MACS3 can use.");
+        let issue = reference(Assay::Atac, &sources, &other);
         assert_eq!(
             issue.advice,
             "Show Log has details. Once you have fixed the problem, select Continue Finding Peaks."
         );
+        assert_eq!(issue.actions, vec![ChangeReferenceFolder, Continue]);
+    }
+
+    #[test]
+    fn a_broken_or_damaged_download_offers_this_mac_but_a_folder_problem_never_does() {
+        let temp = crate::quick::test_common::tempdir().unwrap();
+        let sources = pipeline::sources(
+            temp.path(),
+            &sandhill_proto::ReadsSelection {
+                organism: sandhill_proto::ReadsOrganism::Human,
+                samples: Vec::new(),
+                sample_sheet: None,
+                reference: None,
+            },
+        )
+        .unwrap();
+        let failed = |cause: anyhow::Error| {
+            cause.context(DownloadFailed {
+                file: sources.genome.name.clone(),
+                provider: "GENCODE",
+            })
+        };
+        let folder = sources.release.join("sources");
+
+        // What arrived failed its checksum, or the connection ended early.
+        for cause in [
+            anyhow::anyhow!(
+                "The download for GRCh38.primary_assembly.genome.fa.gz doesn't match Sandhill's pinned checksum. Sandhill discarded it."
+            ),
+            io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "The connection ended before the reference file arrived.",
+            )
+            .into(),
+        ] {
+            let issue = reference(Assay::Atac, &sources, &failed(cause));
+            assert_eq!(
+                issue.actions,
+                vec![DownloadAndSend, ChangeReferenceFolder, Continue]
+            );
+            assert_eq!(issue.file.as_deref(), Some(sources.genome.name.as_str()));
+            assert!(issue.message.starts_with(&format!(
+                "The reference couldn't be prepared in {}. Couldn't download GRCh38.primary_assembly.genome.fa.gz from GENCODE: ",
+                sources.release.display()
+            )));
+            assert_eq!(
+                issue.advice,
+                format!(
+                    "Download on This Mac and Send brings the missing files from this Mac (974 MB). Or put the files (gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz, GRCh38.primary_assembly.genome.fa.gz) in {} yourself: Sandhill reuses files whose sizes and checksums match. Then select Continue Finding Peaks.",
+                    folder.display(),
+                )
+            );
+        }
+
+        // The GTF arrived before the genome failed: only the genome is
+        // left, as the review on This Mac will say.
+        fs::create_dir_all(&folder).unwrap();
+        fs::File::create(folder.join(&sources.annotation.name))
+            .unwrap()
+            .set_len(sources.annotation.bytes)
+            .unwrap();
+        let broke = failed(io::Error::from(io::ErrorKind::ConnectionReset).into());
+        let issue = reference(Assay::Rna, &sources, &broke);
+        assert!(
+            issue.advice.starts_with(
+                "Download on This Mac and Send brings the missing files from this Mac (846 MB). Or put the files (GRCh38.primary_assembly.genome.fa.gz) in "
+            ),
+            "{}",
+            issue.advice
+        );
+
+        // Writing the download into a full or locked folder: sending would
+        // fail the same way.
+        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::PermissionDenied] {
+            let issue = reference(Assay::Atac, &sources, &failed(io::Error::from(kind).into()));
+            assert_eq!(issue.actions, vec![ChangeReferenceFolder, Continue]);
+            assert!(issue.advice.starts_with("Check that the folder is there"));
+        }
     }
 
     #[test]

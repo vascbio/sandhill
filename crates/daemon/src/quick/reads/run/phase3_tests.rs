@@ -217,7 +217,8 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     assert!(
         client
             .call::<ReadsReferenceSend>(Call::ReadsReferenceSend {
-                project: name.clone()
+                project: name.clone(),
+                pipeline: false,
             })
             .await
             .is_err()
@@ -226,6 +227,7 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     let receiver: ReadsReferenceSend = client
         .call(Call::ReadsReferenceSend {
             project: name.clone(),
+            pipeline: false,
         })
         .await
         .unwrap();
@@ -263,6 +265,7 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     let still_saved: ReadsReferenceSend = client
         .call(Call::ReadsReferenceSend {
             project: name.clone(),
+            pipeline: false,
         })
         .await
         .unwrap();
@@ -287,6 +290,7 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
                 offset: 1,
                 data: "dGlueQ==".into(),
             },
+            pipeline: false,
         })
         .await
         .unwrap_err();
@@ -301,7 +305,10 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     let partial = path.join(format!(".{first}.send-part"));
     fs::write(&partial, b"tiny").unwrap();
     let resumed: ReadsReferenceSend = client
-        .call(Call::ReadsReferenceSend { project: name })
+        .call(Call::ReadsReferenceSend {
+            project: name,
+            pipeline: false,
+        })
         .await
         .unwrap();
     assert_eq!(resumed.files[0].received, 4);
@@ -379,6 +386,7 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
     let receiving: ReadsReferenceSend = client
         .call(Call::ReadsReferenceSend {
             project: cell_study.clone(),
+            pipeline: false,
         })
         .await
         .unwrap();
@@ -406,6 +414,7 @@ async fn the_wire_lists_pinned_species_checks_files_and_reviews_transfer_on_each
                 offset: 0,
                 data: "dGlueQ==".into(),
             },
+            pipeline: false,
         })
         .await
         .unwrap_err();

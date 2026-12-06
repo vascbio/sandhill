@@ -207,6 +207,20 @@ pub(super) fn approve(
     work(project).unwrap()
 }
 
+/// An analysis of `KEPT` whose full pipeline is approved with the human
+/// GENCODE reference in the reference folder `record` names, as the
+/// server reads it when This Mac sends the reference.
+pub(in crate::quick::reads) fn approved_for_sending(root: &Path, record: &Path) -> PathBuf {
+    let project = project(root);
+    let mut work = approve(root, &project, &root.join("tools"), |text| text);
+    let found = plan::sources_for(&guided::read(&project).unwrap(), record).unwrap();
+    work.plan.reference.reference = found.reference.reference.clone();
+    work.plan.reference.folder = found.release.to_string_lossy().into_owned();
+    work.plan.reference.files = vec![found.genome, found.annotation];
+    save_work(&project, &work).unwrap();
+    project
+}
+
 pub(super) fn standin(scenario: &str) -> Fixture {
     let dir = tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();

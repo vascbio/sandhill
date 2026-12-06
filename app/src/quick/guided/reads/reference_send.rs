@@ -243,6 +243,7 @@ impl Workbench {
                 let server = daemon
                     .call::<ReadsReferenceSend>(Call::ReadsReferenceSend {
                         project: project.clone(),
+                        pipeline: false,
                     })
                     .await?;
                 if server.files.iter().all(|file| file.ready) {

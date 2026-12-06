@@ -136,6 +136,30 @@ pub(super) fn sources_for(analysis: &GuidedAnalysis, record: &Path) -> Result<so
     }
 }
 
+/// The genome and GTF the approved review names, as the run finds them
+/// now. The run and the files sent from This Mac use the same check, so
+/// the server accepts exactly what Continue will use.
+pub(in crate::quick::reads) fn reviewed_sources(
+    analysis: &GuidedAnalysis,
+    record: &Path,
+    reviewed: &PipelineReference,
+) -> Result<sources::Sources> {
+    let found = sources_for(analysis, record)?;
+    let same = |at: usize, file: &sandhill_proto::ReadsReferenceFile| {
+        reviewed
+            .files
+            .get(at)
+            .is_some_and(|f| f.name == file.name && f.md5 == file.md5)
+    };
+    anyhow::ensure!(
+        found.release.to_string_lossy() == reviewed.folder
+            && same(0, &found.genome)
+            && same(1, &found.annotation),
+        "The reference has changed since the review. Review the full pipeline again."
+    );
+    Ok(found)
+}
+
 /// About 18 hours for 60 GB of compressed reads on 14 cores, plus the STAR
 /// index once (estimates until a real run measures them).
 fn estimate(input_bytes: u64, cores: u32, building: bool) -> u64 {

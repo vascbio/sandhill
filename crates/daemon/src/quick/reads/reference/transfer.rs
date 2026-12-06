@@ -15,7 +15,7 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{SourceReceipt, Update, barcodes};
+use super::{SourceReceipt, Update, barcodes, pipeline};
 use crate::quick::reads::{FileLock, plan, run};
 
 #[derive(Deserialize, Serialize)]
@@ -30,7 +30,13 @@ pub(crate) struct Download {
 }
 
 struct Pins {
+    /// The release's published files, noted in its receipt as they arrive.
     sources: SourceReceipt,
+    /// The source files that may be sent: all of them, or for the full
+    /// pipeline only its genome FASTA and GTF.
+    sent: Vec<ReadsReferenceFile>,
+    /// For the full pipeline's review rather than the quick count's.
+    pipeline: bool,
     barcodes: Vec<ReadsBarcodeList>,
     barcode_files: Vec<ReadsReferenceFile>,
 }
@@ -38,9 +44,30 @@ struct Pins {
 impl Pins {
     fn new(sources: SourceReceipt, barcodes: Vec<ReadsBarcodeList>) -> Self {
         Self {
+            sent: sources.files.clone(),
             sources,
+            pipeline: false,
             barcode_files: barcodes.iter().map(barcodes::reference_file).collect(),
             barcodes,
+        }
+    }
+
+    /// The full pipeline's genome FASTA and GTF, in the release's order.
+    fn pipeline(found: &pipeline::Sources) -> Self {
+        let sources = SourceReceipt {
+            reference: found.reference.reference.clone(),
+            files: found.reference.files.clone(),
+        };
+        let sent = sources
+            .files
+            .iter()
+            .filter(|file| [&found.genome.name, &found.annotation.name].contains(&&file.name))
+            .cloned()
+            .collect();
+        Self {
+            sent,
+            pipeline: true,
+            ..Self::new(sources, Vec::new())
         }
     }
 
@@ -50,7 +77,7 @@ impl Pins {
             .parent()
             .context("The reference folder has moved.")?;
         Ok([
-            Area::Sources(release, &self.sources),
+            Area::Sources(release, self),
             Area::Barcodes(root, &self.barcode_files),
         ])
     }
@@ -72,14 +99,14 @@ impl Pins {
 
 #[derive(Clone, Copy)]
 enum Area<'a> {
-    Sources(&'a Path, &'a SourceReceipt),
+    Sources(&'a Path, &'a Pins),
     Barcodes(&'a Path, &'a [ReadsReferenceFile]),
 }
 
 impl<'a> Area<'a> {
     fn files(self) -> &'a [ReadsReferenceFile] {
         match self {
-            Self::Sources(_, pins) => &pins.files,
+            Self::Sources(_, pins) => &pins.sent,
             Self::Barcodes(_, files) => files,
         }
     }
@@ -106,8 +133,10 @@ impl<'a> Area<'a> {
                     super::make_release(release)?;
                 }
                 let lock = super::release_lock(release, false)?;
-                if create {
-                    super::note_sources(release, pins)?;
+                // As the pipeline's own download: never over a kept
+                // index's receipt.
+                if create && !(pins.pipeline && pipeline::has_index(release)) {
+                    super::note_sources(release, &pins.sources)?;
                 }
                 Ok((lock, None))
             }
@@ -132,7 +161,10 @@ impl<'a> Area<'a> {
     }
 }
 
-fn receiver(record: &Path, project: &Path) -> Result<Pins> {
+fn receiver(record: &Path, project: &Path, pipeline: bool) -> Result<Pins> {
+    if pipeline {
+        return pipeline_receiver(record, project);
+    }
     let plan = run::approved_plan(project)?
         .context("Review and start the count before sending its reference.")?;
     let reference = &plan.reference.reference;
@@ -155,6 +187,32 @@ fn receiver(record: &Path, project: &Path) -> Result<Pins> {
     let lists = barcodes::pins(plan.barcode_lists.iter().map(|list| list.kit));
     barcodes::check_pins(&lists, &plan.barcode_lists)?;
     Ok(Pins::new(pins, lists))
+}
+
+/// The full pipeline's approved genome and GTF, checked as Continue will
+/// check them. Your own files are copied on the server, never sent.
+fn pipeline_receiver(record: &Path, project: &Path) -> Result<Pins> {
+    let work = crate::quick::reads::pipeline::work(project)
+        .context("Review the full pipeline before sending its reference.")?;
+    let analysis = crate::quick::guided::read(project)?;
+    let found = crate::quick::reads::pipeline::plan::reviewed_sources(
+        &analysis,
+        record,
+        &work.plan.reference,
+    )?;
+    ensure!(
+        !matches!(
+            found.reference.reference.origin,
+            ReadsReferenceOrigin::Files { .. }
+        ),
+        "These are your own reference files. Choose the files on the device that will count the reads."
+    );
+    let pins = Pins::pipeline(&found);
+    ensure!(
+        pins.sent.len() == 2,
+        "The reference has changed since the review. Review the full pipeline again."
+    );
+    Ok(pins)
 }
 
 fn local_sources(root: &Path, reference: &ReadsReferenceUsed) -> Result<SourceReceipt> {
@@ -233,8 +291,8 @@ fn state(
     })
 }
 
-pub(crate) fn review(record: &Path, project: &Path) -> Result<ReadsReferenceSend> {
-    review_pinned(&receiver(record, project)?)
+pub(crate) fn review(record: &Path, project: &Path, pipeline: bool) -> Result<ReadsReferenceSend> {
+    review_pinned(&receiver(record, project, pipeline)?)
 }
 
 fn review_pinned(pins: &Pins) -> Result<ReadsReferenceSend> {
@@ -264,6 +322,7 @@ fn review_pinned(pins: &Pins) -> Result<ReadsReferenceSend> {
         barcode_kits: pins.kits(),
         reference: pins.sources.reference.clone(),
         space,
+        pipeline: pins.pipeline,
     })
 }
 
@@ -427,13 +486,24 @@ pub(crate) fn receive(
     reference: &ReadsReferenceUsed,
     name: &str,
     chunk: ReadsReferenceChunk,
+    pipeline: bool,
 ) -> Result<ReadsReferenceSendFile> {
-    let _project = run::try_project_lock(project)
-        .context("Stop the count on this device before sending its reference files.")?;
-    let pins = receiver(record, project)?;
+    // The analysis's lock for the count or the pipeline, held while a
+    // part is written.
+    let (_count, _pipeline) = if pipeline {
+        let lock = crate::quick::reads::pipeline::try_lock(project)
+            .context("Stop the pipeline on this server before sending its reference files.")?;
+        (None, Some(lock))
+    } else {
+        let lock = run::try_project_lock(project)
+            .context("Stop the count on this device before sending its reference files.")?;
+        (Some(lock), None)
+    };
+    let pins = receiver(record, project, pipeline)?;
     ensure!(
         pins.sources.reference == *reference,
-        "The count now uses a different reference. Review the files to send again."
+        "The {} now uses a different reference. Review the files to send again.",
+        if pipeline { "full pipeline" } else { "count" }
     );
     receive_pinned(&pins, name, chunk, super::check_disk)
 }

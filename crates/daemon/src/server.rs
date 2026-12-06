@@ -664,7 +664,9 @@ impl Daemon {
                 reference,
                 single_cell,
             } => self.check_reads_reference(reference, single_cell).await?,
-            Call::ReadsReferenceSend { project } => self.reads_reference_send(project).await?,
+            Call::ReadsReferenceSend { project, pipeline } => {
+                self.reads_reference_send(project, pipeline).await?
+            }
             Call::PlanReadsReferenceFetch {
                 reference,
                 barcode_kits,
@@ -702,8 +704,9 @@ impl Daemon {
                 reference,
                 file,
                 chunk,
+                pipeline,
             } => {
-                self.receive_reads_reference_chunk(project, reference, file, chunk)
+                self.receive_reads_reference_chunk(project, reference, file, chunk, pipeline)
                     .await?
             }
             Call::GuidedCreate {

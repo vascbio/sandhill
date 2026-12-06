@@ -456,23 +456,7 @@ fn prepare_and_run(
     if assay == Assay::Atac {
         atac::verify_checksums(work, &|| check(stop))?;
     }
-    let found = plan::sources_for(&analysis, record)?;
-    ensure!(
-        found.release.to_string_lossy() == work.plan.reference.folder
-            && work
-                .plan
-                .reference
-                .files
-                .first()
-                .is_some_and(|f| f.name == found.genome.name && f.md5 == found.genome.md5)
-            && work
-                .plan
-                .reference
-                .files
-                .get(1)
-                .is_some_and(|f| f.name == found.annotation.name && f.md5 == found.annotation.md5),
-        "The reference has changed since the review. Review the full pipeline again."
-    );
+    let found = plan::reviewed_sources(&analysis, record, &work.plan.reference)?;
     let (download, copy) = found.missing();
     if download + copy > 0 {
         stage(project, PipelineStage::DownloadingGenome, "")?;

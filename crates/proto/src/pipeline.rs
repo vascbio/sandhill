@@ -405,6 +405,9 @@ pub enum PipelineAction {
     AskAdministrator,
     ChangeReferenceFolder,
     ContinueWithoutGroupTracks,
+    /// The server couldn't download a reference file: Download on This
+    /// Mac and Send.
+    DownloadAndSend,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -378,6 +378,10 @@ pub struct ReadsReferenceSend {
     pub barcode_kits: Vec<ReadsKit>,
     pub files: Vec<ReadsReferenceSendFile>,
     pub space: ReadsSpace,
+    /// The full pipeline's files: said back when asked for. An older
+    /// server leaves it out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pipeline: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

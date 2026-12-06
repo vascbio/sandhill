@@ -501,12 +501,21 @@ impl Daemon {
         .await
     }
 
-    pub(super) async fn reads_reference_send(&self, project: String) -> Result<Value> {
+    pub(super) async fn reads_reference_send(
+        &self,
+        project: String,
+        pipeline: bool,
+    ) -> Result<Value> {
         let project = self
             .reads_project(&project, "review the reference to send")
             .await?;
         let record = self.install_record();
-        blocking(move || Ok(serde_json::to_value(transfer::review(&record, &project)?)?)).await
+        blocking(move || {
+            Ok(serde_json::to_value(transfer::review(
+                &record, &project, pipeline,
+            )?)?)
+        })
+        .await
     }
 
     pub(super) async fn plan_reads_reference_fetch(
@@ -567,12 +576,13 @@ impl Daemon {
         reference: ReadsReferenceUsed,
         file: String,
         chunk: ReadsReferenceChunk,
+        pipeline: bool,
     ) -> Result<Value> {
         let project = self.reads_project(&project, "send the reference").await?;
         let record = self.install_record();
         blocking(move || {
             Ok(serde_json::to_value(transfer::receive(
-                &record, &project, &reference, &file, chunk,
+                &record, &project, &reference, &file, chunk, pipeline,
             )?)?)
         })
         .await

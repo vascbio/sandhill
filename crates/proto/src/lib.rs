@@ -2105,8 +2105,12 @@ pub enum Call {
         single_cell: bool,
     },
     /// Returns the approved reference and partial files on the receiver.
+    /// `pipeline`: the full pipeline's review (its genome and GTF), not
+    /// the quick count's; the reply says it back.
     ReadsReferenceSend {
         project: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pipeline: bool,
     },
     /// Reviews the space and downloads needed on the sending device.
     PlanReadsReferenceFetch {
@@ -2131,11 +2135,14 @@ pub enum Call {
         offset: u64,
     },
     /// Writes the next chunk for the approved reference on the receiver.
+    /// `pipeline` as for `ReadsReferenceSend`.
     ReceiveReadsReferenceChunk {
         project: String,
         reference: ReadsReferenceUsed,
         file: String,
         chunk: ReadsReferenceChunk,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        pipeline: bool,
     },
     /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
     /// the folder `parent/name` with `data/` (links to `inputs` and the

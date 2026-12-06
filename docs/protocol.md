@@ -1332,11 +1332,11 @@ parameter names.
 | `remove_reads_barcode_list` | `folder` and `kit` from a listed barcode entry | `ReadsReferences` |
 | `list_reads_organisms` | None | `ReadsReferenceSpecies[]` |
 | `check_reads_reference` | `reference` (the `files` choice below) | `ReadsReferenceCheck` |
-| `reads_reference_send` | `project` on the counting device | `ReadsReferenceSend` |
+| `reads_reference_send` | `project` on the counting device; `pipeline: true` for the full pipeline | `ReadsReferenceSend` |
 | `plan_reads_reference_fetch` | `reference` from `ReadsReferenceSend` | `ReadsReferenceFetchPlan` on this Mac |
 | `fetch_reads_reference` | `reference` from the Mac's fetch plan | `QuickInstalling` |
 | `read_reads_reference_chunk` | `reference`, `file`, `offset` on the sending device | `ReadsReferenceChunk` |
-| `receive_reads_reference_chunk` | `project`, `reference`, `file`, `chunk` on the receiving device | `ReadsReferenceSendFile` |
+| `receive_reads_reference_chunk` | `project`, `reference`, `file`, `chunk` on the receiving device; `pipeline` as the review said | `ReadsReferenceSendFile` |
 
 **Single-cell reads.** Set `single_cell` when finding reads or
 reading a sheet and pass `language` (`r` or `python`) when creating
@@ -1561,6 +1561,23 @@ reference, choose files already on the counting device. Barcode lists
 for that count can still be sent. They are kept in the selected reference
 folder and shared by counts on that device.
 
+**For the full pipeline.** The full pipelines (RNA-seq's and ATAC-seq's)
+return `download_and_send` among a `reference` failure's `actions` when
+the server couldn't download a published reference file (it couldn't
+connect, the download broke off, or what arrived failed its checksum),
+never for a folder problem. Call `reads_reference_send` with
+`pipeline: true`: the server reads the pipeline's approved review, not
+the quick count's, and lists only its genome FASTA and GTF, with
+`reference` the full index's. The reply says `pipeline: true` back; an
+older server leaves it out, and then nothing is sent (the link's
+`send_reference` returns `SendError::Outdated`). Each
+`receive_reads_reference_chunk` then carries `pipeline: true`, and the
+server refuses parts while the pipeline holds its lock ("Stop the
+pipeline on this server before sending its reference files."). Once
+every file is ready, call `continue_pipeline` as usual; its reference
+step finds the checked files and downloads nothing. `sandhill_link::reads::send_reference` takes the
+same `pipeline` switch.
+
 **Counting tools.** `ReadsToolsReview` has `plan` (the `ReadsToolsPlan`
 above), `review`, `space` (one disk row), measured `bytes`, `in_use`,
 `installed` (an `InstalledKey` for `remove_installed`),
@@ -1689,7 +1706,8 @@ samples while the pipeline runs; once counted, the table's columns).
   `other_server`, `free_space`, `continue`, `replace_fastq`, `leave_out`,
   `show_step_log`, `change_organism`, `go_on`, `try_again`,
   `repair_tools`, `show_log`, `ask_administrator`,
-  `change_reference_folder`), `step_log`, the failed step's own log,
+  `change_reference_folder`, `continue_without_group_tracks`,
+  `download_and_send`), `step_log`, the failed step's own log,
   and where Sandhill can tell: `file` (a damaged FASTQ file, as the sheet
   names it, or a reference file the server couldn't download),
   `reason` (`truncated`, `damaged`, `not_fastq`,

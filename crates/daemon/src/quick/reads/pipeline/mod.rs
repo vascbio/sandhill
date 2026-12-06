@@ -21,7 +21,7 @@ mod state;
 pub(crate) mod storage;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::quick::reads) mod tests;
 
 #[cfg(test)]
 mod both_tests;
