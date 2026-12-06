@@ -2948,4 +2948,236 @@ mod tests {
         };
         assert_eq!(settings.choices.gmt.as_deref(), Some("data/sets.gmt"));
     }
+
+    mod record_rules {
+        //! The analysis record's rules that a property test can try
+        //! (`docs/design/property-tests-plan.md`, section 3.4), on one real
+        //! analysis folder per test.
+        use super::*;
+        use proptest::prelude::*;
+        use proptest::test_runner::TestRunner;
+
+        fn runner() -> TestRunner {
+            TestRunner::new(ProptestConfig {
+                source_file: Some(file!()),
+                ..ProptestConfig::default()
+            })
+        }
+
+        fn status() -> impl Strategy<Value = GuidedStatus> {
+            prop::sample::select(vec![
+                GuidedStatus::NotRun,
+                GuidedStatus::Done,
+                GuidedStatus::Warning,
+                GuidedStatus::OutOfDate,
+            ])
+        }
+
+        fn kind() -> impl Strategy<Value = GuidedKind> {
+            prop::sample::select(vec![
+                GuidedKind::BulkRnaseq,
+                GuidedKind::BulkAtacseq,
+                GuidedKind::Immunofluorescence,
+                GuidedKind::SingleCell,
+            ])
+        }
+
+        /// How a sent record's steps differ from the Guide's order.
+        #[derive(Debug, Clone)]
+        enum Steps {
+            Same,
+            Shuffled(Vec<prop::sample::Index>),
+            Dropped(prop::sample::Index),
+            Repeated(prop::sample::Index),
+            Foreign,
+        }
+
+        fn steps() -> impl Strategy<Value = Steps> {
+            prop_oneof![
+                3 => Just(Steps::Same),
+                1 => prop::collection::vec(any::<prop::sample::Index>(), 1..6).prop_map(Steps::Shuffled),
+                1 => any::<prop::sample::Index>().prop_map(Steps::Dropped),
+                1 => any::<prop::sample::Index>().prop_map(Steps::Repeated),
+                1 => Just(Steps::Foreign),
+            ]
+        }
+
+        /// A save takes only version 1 records of the analysis's own kind and
+        /// language, with every step in the Guide's order (`save`); what it
+        /// takes reads back as sent.
+        #[test]
+        fn a_save_takes_only_records_of_the_analysis_own_shape() {
+            let dir = crate::quick::test_common::tempdir().unwrap();
+            let project = made(dir.path());
+            let inputs = (
+                prop_oneof![4 => Just(VERSION), 1 => 0..4u32],
+                prop_oneof![4 => Just(GuidedKind::BulkRnaseq), 1 => kind()],
+                prop_oneof![4 => Just(GuidedLanguage::R), 1 => Just(GuidedLanguage::Python)],
+                steps(),
+                prop::collection::vec(status(), 8),
+            );
+            runner()
+                .run(&inputs, |(version, kind, language, shape, statuses)| {
+                    let stored = read(&project).unwrap();
+                    let mut sent = stored.clone();
+                    sent.version = version;
+                    sent.kind = kind;
+                    sent.language = language;
+                    for (step, status) in sent.steps.iter_mut().zip(&statuses) {
+                        step.status = *status;
+                    }
+                    match shape {
+                        Steps::Same => {}
+                        Steps::Shuffled(swaps) => {
+                            for (i, swap) in swaps.iter().enumerate() {
+                                let n = sent.steps.len();
+                                sent.steps.swap(i % n, swap.index(n));
+                            }
+                        }
+                        Steps::Dropped(at) => {
+                            let n = sent.steps.len();
+                            sent.steps.remove(at.index(n));
+                        }
+                        Steps::Repeated(at) => {
+                            let n = sent.steps.len();
+                            let copy = sent.steps[at.index(n)].clone();
+                            sent.steps.push(copy);
+                        }
+                        Steps::Foreign => sent.steps.push(GuidedStep::new(GuidedStepId::FindCells)),
+                    }
+                    let ordered = sent
+                        .steps
+                        .iter()
+                        .map(|step| step.id)
+                        .eq(stored.step_order().iter().copied());
+                    let takes = version == VERSION
+                        && kind == stored.kind
+                        && language == stored.language
+                        && ordered;
+                    let saved = save(&project, sent.clone());
+                    prop_assert_eq!(saved.is_ok(), takes, "{:?}", saved);
+                    let now = read(&project).unwrap();
+                    if takes {
+                        prop_assert_eq!(now, sent);
+                    } else {
+                        prop_assert_eq!(now, stored);
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+
+        /// Step ids are unique and in the Guide's order: every kind, in
+        /// either language, lists each step once, and a new analysis records
+        /// its steps in that order (the app finds a step by its id).
+        #[test]
+        fn every_kind_lists_each_step_once_in_order() {
+            for kind in [
+                GuidedKind::BulkRnaseq,
+                GuidedKind::BulkAtacseq,
+                GuidedKind::Immunofluorescence,
+                GuidedKind::SingleCell,
+            ] {
+                for language in [GuidedLanguage::R, GuidedLanguage::Python] {
+                    let steps = kind.steps_in(language);
+                    let unique: HashSet<_> = steps.iter().collect();
+                    assert_eq!(unique.len(), steps.len(), "{kind:?} {language:?}");
+                    assert!(!steps.is_empty());
+                }
+            }
+            let dir = crate::quick::test_common::tempdir().unwrap();
+            let made = read(&made(dir.path())).unwrap();
+            assert!(
+                made.steps
+                    .iter()
+                    .map(|s| s.id)
+                    .eq(made.step_order().iter().copied())
+            );
+        }
+
+        /// Every saved analysis an older build wrote still loads, and saves
+        /// again (`read`): records without a language (older than Python
+        /// analyses), single-cell records without the steps added since
+        /// (Compare conditions and Pathways came on 2026-11-22), and records
+        /// with a step written twice. Each loads with every step in the
+        /// Guide's order, keeping the first copy of a repeated step and what
+        /// every step recorded.
+        #[test]
+        fn every_older_record_loads_and_saves_again() {
+            let dir = crate::quick::test_common::tempdir().unwrap();
+            let project = made(dir.path());
+            let fresh = read(&project).unwrap();
+            let inputs = (
+                any::<bool>(),
+                any::<bool>(),
+                prop::collection::vec((any::<bool>(), status()), 9),
+                prop::collection::vec(
+                    (any::<prop::sample::Index>(), any::<prop::sample::Index>()),
+                    0..3,
+                ),
+                any::<bool>(),
+            );
+            runner()
+                .run(
+                    &inputs,
+                    |(single_cell, python, kept, repeats, unnamed_language)| {
+                        let mut old = fresh.clone();
+                        if single_cell {
+                            old.kind = GuidedKind::SingleCell;
+                            old.language = if python {
+                                GuidedLanguage::Python
+                            } else {
+                                GuidedLanguage::R
+                            };
+                        }
+                        let order = old.step_order();
+                        let mut steps = Vec::new();
+                        for (n, (id, (keep, status))) in order.iter().zip(&kept).enumerate() {
+                            // Only a single-cell record lacks steps added since.
+                            if *keep || !single_cell {
+                                let mut step = GuidedStep::new(*id);
+                                step.status = *status;
+                                step.sentence = Some(format!("TP53 step {n}"));
+                                steps.push(step);
+                            }
+                        }
+                        prop_assume!(!steps.is_empty());
+                        let firsts = steps.clone();
+                        for (which, at) in &repeats {
+                            let mut copy = steps[which.index(steps.len())].clone();
+                            copy.sentence = Some("GAPDH: a later copy".into());
+                            let at = at.index(steps.len() + 1);
+                            // A copy comes after the step it repeats.
+                            let first = steps.iter().position(|s| s.id == copy.id).unwrap();
+                            steps.insert(at.max(first + 1), copy);
+                        }
+                        old.steps = steps;
+                        let mut record = serde_json::to_value(&old).unwrap();
+                        if unnamed_language && old.language == GuidedLanguage::R {
+                            record.as_object_mut().unwrap().remove("language");
+                        }
+                        fs::write(
+                            project.join(GUIDED_RECORD),
+                            serde_json::to_vec(&record).unwrap(),
+                        )
+                        .unwrap();
+
+                        let loaded = read(&project).unwrap();
+                        prop_assert!(
+                            loaded.steps.iter().map(|s| s.id).eq(order.iter().copied()),
+                            "{:?}",
+                            loaded.steps.iter().map(|s| s.id).collect::<Vec<_>>()
+                        );
+                        for first in &firsts {
+                            let step = loaded.steps.iter().find(|s| s.id == first.id).unwrap();
+                            prop_assert_eq!(step, first);
+                        }
+                        save(&project, loaded.clone()).unwrap();
+                        prop_assert_eq!(read(&project).unwrap(), loaded);
+                        Ok(())
+                    },
+                )
+                .unwrap();
+        }
+    }
 }
