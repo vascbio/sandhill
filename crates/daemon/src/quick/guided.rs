@@ -2372,10 +2372,17 @@ mod tests {
         let dir = crate::quick::test_common::tempdir().unwrap();
         let project = made(dir.path());
         assert!(sandhill_proto::checks::checked(LOCKED) > before);
-        assert!(
-            !record_locked(&project),
-            "the lock is let go once it is made"
-        );
+        // Making it closes the lock file. A program another test starts at
+        // that moment holds a copy of every open file until it is running
+        // (fork, then exec), this lock with it, so allow it that moment.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while record_locked(&project) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the lock is let go once it is made"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 
     #[test]

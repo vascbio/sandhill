@@ -1302,6 +1302,11 @@ mod tests {
             ],
         )
         .unwrap();
+        // `read` saves what it prunes only if it takes the lock at once, so
+        // let the lock go first. Closing the file isn't enough: a program
+        // another test starts at that moment holds a copy of every open
+        // file until it is running (fork, then exec), this lock with it.
+        record_lock.unlock().unwrap();
         drop(record_lock);
         let items = read(&path);
         assert_eq!(items.len(), 2);
