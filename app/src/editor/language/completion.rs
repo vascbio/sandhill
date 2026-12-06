@@ -871,6 +871,41 @@ mod tests {
         assert_eq!(utf16_byte("ab", 9), 2);
     }
 
+    proptest::proptest! {
+        /// UTF-16 offsets turn into byte offsets on character boundaries,
+        /// and back (`utf16_byte`; `docs/design/property-tests-plan.md`,
+        /// section 3.6): every character boundary's UTF-16 offset gives that
+        /// boundary back; an offset inside a character of two units, or past
+        /// the end, gives the next boundary; and later offsets never give
+        /// earlier bytes.
+        #[test]
+        fn utf16_offsets_and_bytes_turn_into_each_other(
+            chars in proptest::collection::vec(
+                proptest::prop_oneof![
+                    proptest::sample::select(vec!['T', 'P', '5', '3', '(', '\n']),
+                    proptest::sample::select(vec!['é', 'µ', '→', '\u{301}', '😀', '🧬']),
+                ],
+                0..16,
+            ),
+            units in 0..40u32,
+        ) {
+            let text: String = chars.into_iter().collect();
+            for (byte, _) in text.char_indices().chain([(text.len(), ' ')]) {
+                let offset = text[..byte].encode_utf16().count() as u32;
+                proptest::prop_assert_eq!(utf16_byte(&text, offset), byte);
+            }
+            let at = utf16_byte(&text, units);
+            proptest::prop_assert!(text.is_char_boundary(at));
+            let before = text[..at].encode_utf16().count() as u32;
+            proptest::prop_assert!(before >= units.min(text.encode_utf16().count() as u32));
+            if at > 0 {
+                let previous = text.floor_char_boundary(at - 1);
+                proptest::prop_assert!((text[..previous].encode_utf16().count() as u32) < units);
+            }
+            proptest::prop_assert!(utf16_byte(&text, units + 1) >= at);
+        }
+    }
+
     #[derive(Clone, PartialEq, Props)]
     struct CompletionFixture {
         before: String,
