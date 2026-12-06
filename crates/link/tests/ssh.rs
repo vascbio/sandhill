@@ -12,7 +12,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use sandhill_link::{Connection, Error, Options, Target, connect};
+use sandhill_link::{Connection, Error, Helper, Missing, Options, Target, Why, connect};
 use sandhill_proto::{
     ARK_PATH, DAEMON_PATH, INSTALL_PATH, OLD_DAEMON_LAYOUT, OLD_DAEMON_PATH, RUFF_PATH, STATE_PATH,
     TY_PATH,
@@ -800,13 +800,14 @@ async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
     );
 }
 
-/// Nothing on a server changes until every download it needs has arrived
-/// and matched its checksum (property tests plan, section 3.5). Today a
-/// damaged ty is thrown away, as it should be, but sandhilld is still
-/// installed and the connection made, without ty and without a word.
+/// A program on a server only ever comes from a checked download, and one
+/// that couldn't be checked is named (Juanjose, 2026-12-06, Q707; property
+/// tests plan, section 3.5). ty arrives damaged: it is thrown away and
+/// never reaches the server, sandhilld still installs, the connection
+/// opens, and it says ty is missing because it arrived damaged. A later
+/// Connect that downloads ty cleanly installs it and names nothing.
 #[tokio::test]
-#[ignore = "a damaged ty download is skipped while sandhilld still installs; whether Connect stops or says so waits for Juanjose"]
-async fn a_damaged_helper_download_changes_nothing_on_the_server() {
+async fn a_damaged_helper_download_is_thrown_away_and_named() {
     let Some(source_builds) = daemon_builds() else {
         eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
         return;
@@ -828,46 +829,68 @@ async fn a_damaged_helper_download_changes_nothing_on_the_server() {
     let packed_sizes: Vec<_> = packed.iter().map(|(_, bytes)| bytes.len()).collect();
     let web = release(packed);
     let builds = tempfile::tempdir().unwrap();
-    let listed: Vec<_> = files
-        .iter()
-        .zip(&packed_sizes)
-        .map(|((name, bytes), packed_size)| {
-            // sandhilld arrives as listed; ty's checksum can't match.
-            let sha256 = if name.starts_with("ty-") {
-                "0".repeat(64)
-            } else {
-                sandhill_proto::hex(&Sha256::digest(bytes))
-            };
-            serde_json::json!({
-                "name": name, "sha256": sha256, "bytes": bytes.len(),
-                "packed_bytes": packed_size,
+    let list = |ty_damaged: bool| {
+        let listed: Vec<_> = files
+            .iter()
+            .zip(&packed_sizes)
+            .map(|((name, bytes), packed_size)| {
+                let sha256 = if ty_damaged && name.starts_with("ty-") {
+                    "0".repeat(64)
+                } else {
+                    sandhill_proto::hex(&Sha256::digest(bytes))
+                };
+                serde_json::json!({
+                    "name": name, "sha256": sha256, "bytes": bytes.len(),
+                    "packed_bytes": packed_size,
+                })
             })
-        })
-        .collect();
-    let list = serde_json::json!({
-        "version": 1, "release": "v9", "url": web.url,
-        "page": "https://github.com/vascbio/sandhill/releases/tag/v9",
-        "files": listed,
-    });
-    std::fs::write(builds.path().join("downloads.json"), list.to_string()).unwrap();
+            .collect();
+        let list = serde_json::json!({
+            "version": 1, "release": "v9", "url": web.url,
+            "page": "https://github.com/vascbio/sandhill/releases/tag/v9",
+            "files": listed,
+        });
+        std::fs::write(builds.path().join("downloads.json"), list.to_string()).unwrap();
+    };
+    list(true);
     let downloads = tempfile::tempdir().unwrap();
     let server = Server::new();
     let options = Options {
         downloads: Some(downloads.path().into()),
         ..server.options(Some(builds.path()))
     };
-    let connected = connect(&lab(), &options, &|_| {}).await;
+    let connection = server
+        .connect(&options, &|_| {}, "connects without ty")
+        .await;
+    connection.client.ping().await.unwrap();
+    assert_eq!(
+        connection.missing,
+        [Missing {
+            helper: Helper::Ty,
+            why: Why::Damaged,
+        }]
+    );
+    assert_eq!(std::fs::read(server.installed()).unwrap(), files[0].1);
     assert!(
         !server.home.path().join(TY_PATH).exists(),
         "a damaged ty reached the server"
     );
     assert!(
-        connected.is_err(),
-        "connected though ty's download was damaged"
+        !downloads.path().join("v9").join(&files[1].0).exists(),
+        "a damaged ty was kept on this computer"
     );
-    assert!(
-        !server.installed().exists(),
-        "sandhilld was installed before every download was checked"
+    drop(connection);
+
+    // ty arrives as listed: installed, and nothing is missing.
+    list(false);
+    let connection = server
+        .connect(&options, &|_| {}, "connects again with ty")
+        .await;
+    connection.client.ping().await.unwrap();
+    assert!(connection.missing.is_empty(), "{:?}", connection.missing);
+    assert_eq!(
+        std::fs::read(server.home.path().join(TY_PATH)).unwrap(),
+        files[1].1
     );
 }
 
