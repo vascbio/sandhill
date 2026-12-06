@@ -60,9 +60,9 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
         Kind::Plain => (secondary, p.text, p.line),
         Kind::Primary => (p.accent, look::primary_text(), p.accent),
         Kind::Danger => (
-            p.err,
-            AdaptiveColor::new(hex(0xFFFFFF), hex(0xFFFFFF)),
-            p.err,
+            look::danger_fill(),
+            look::danger_text(),
+            look::danger_fill(),
         ),
     };
     let mut b = view()

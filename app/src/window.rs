@@ -2030,9 +2030,8 @@ pub fn button(label: &str, primary: bool) -> View {
 
 /// The red verb of a question asked in a row (the shared rules: Cancel,
 /// then the verb, red only when it removes or stops something): white on
-/// the error colour in both appearances.
+/// the red buttons' own deeper red in both appearances (`look::danger_fill`).
 pub fn danger_button(label: &str) -> View {
-    let p = palette();
     view()
         .flex_row()
         .items_center()
@@ -2040,15 +2039,12 @@ pub fn danger_button(label: &str) -> View {
         .px(px(12.0))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
-        .bg(p.err)
+        .bg(look::danger_fill())
         .hover(|s| s.opacity(0.9))
         .child(
             text(label.to_string())
                 .text_size(move || px(look::label()))
-                .text_color(AdaptiveColor::new(
-                    rgb(0xFFFFFF).to_hsla(),
-                    rgb(0xFFFFFF).to_hsla(),
-                )),
+                .text_color(look::danger_text()),
         )
 }
 

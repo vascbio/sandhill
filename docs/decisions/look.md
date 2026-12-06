@@ -184,7 +184,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   card, wherever the keyboard is, a text box included (`look::on_escape`;
   Git asked while the commit message kept the keys, 2026-11-26); the
   Files delete and Welcome's sample and Recent deletes took the neutral
-  tint. Popups over the editor float too: the completion list and
+  tint. Red buttons (the red verb, Stop, Remove, Uninstall, Force Stop)
+  are white on their own deeper red, `#DC2626`, in both appearances,
+  about 4.8:1; the error colour of text keeps its colour (Juanjose,
+  2026-12-05; white on the error colour was 2.8:1 in Dark and 3.8:1 in
+  Light; `look::danger_fill`). Popups over the editor float too: the completion list and
   its documentation joined in one box, the hover box, the signature hint,
   and one tooltip (6-point corners) wherever a tooltip shows.
   Clicking the same dropdown trigger again closes it; outside clicks and

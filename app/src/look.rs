@@ -617,7 +617,7 @@ mod see_through_tests {
 
 #[cfg(test)]
 mod red_button_tests {
-    use super::Palette;
+    use super::{danger_fill, danger_text};
 
     fn luminance(c: nsh_core::prelude::Hsla) -> f64 {
         let c = c.to_rgb();
@@ -632,22 +632,25 @@ mod red_button_tests {
         0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
     }
 
-    /// A red button's label reads in dark mode (d0fa8dcd, Juanjose,
-    /// 2026-11-15: the light red's red label couldn't be read; a near-black
-    /// red label gave about 6:1). Today's red buttons (`window::danger_button`,
-    /// the Settings window's `Kind::Danger`) are white on the error colour:
-    /// about 2.8:1 on dark mode's light red, under the 4.5:1 text needs.
+    fn contrast(a: nsh_core::prelude::Hsla, b: nsh_core::prelude::Hsla) -> f64 {
+        let (a, b) = (luminance(a), luminance(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// A red button's label reads in both appearances (d0fa8dcd: dark
+    /// mode's light red couldn't carry its label). White on the buttons'
+    /// own deeper red reaches 4.5:1, the error colour of text kept as it is
+    /// (Juanjose, 2026-12-05).
     #[test]
-    #[ignore = "today's red buttons are white on the error colour (look refresh, 2026-11-26) against the 2026-11-15 rule for dark mode; waits for Juanjose"]
-    fn a_red_buttons_label_reads_in_dark_mode() {
-        let err = Palette::new(true).err;
-        let white = super::hex(0xFFFFFF);
-        let (a, b) = (luminance(white), luminance(err.dark));
-        let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-        assert!(
-            contrast >= 4.5,
-            "white on the dark error colour: {contrast:.2}:1"
-        );
+    fn a_red_buttons_label_reads_in_both_appearances() {
+        let (fill, label) = (danger_fill(), danger_text());
+        for (name, fill, label) in [
+            ("light", fill.light, label.light),
+            ("dark", fill.dark, label.dark),
+        ] {
+            let ratio = contrast(label, fill);
+            assert!(ratio >= 4.5, "{name}: {ratio:.2}:1");
+        }
     }
 }
 
@@ -1399,6 +1402,19 @@ pub fn dot(color: AdaptiveColor) -> View {
 /// Text on the accent (a primary button).
 pub fn primary_text() -> AdaptiveColor {
     both(0xFFFFFF, 0x142844)
+}
+
+/// A red button's fill (it removes or stops something): one deeper red in
+/// both appearances, so its white label reaches about 4.8:1; the error
+/// colour of text stays as it is (Juanjose, 2026-12-05,
+/// `docs/decisions/look.md`).
+pub fn danger_fill() -> AdaptiveColor {
+    both(0xDC2626, 0xDC2626)
+}
+
+/// A red button's label: white in both appearances.
+pub fn danger_text() -> AdaptiveColor {
+    both(0xFFFFFF, 0xFFFFFF)
 }
 
 /// A pane bar's backdrop. Pane bars are solid (Juanjose after stage 3,
