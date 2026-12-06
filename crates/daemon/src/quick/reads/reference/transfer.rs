@@ -376,7 +376,16 @@ pub(crate) fn plan_fetch(record: &Path, download: &Download) -> Result<ReadsRefe
     })
 }
 
+/// The Mac's download job. Its log keeps every cause of a failure; its
+/// last line is one sentence, which the card shows.
 pub(crate) fn fetch(record: &Path, download: &Download) -> Result<()> {
+    fetch_checked(record, download).map_err(|error| {
+        eprintln!("{error:?}");
+        anyhow::Error::msg(super::download_sentence(&error))
+    })
+}
+
+fn fetch_checked(record: &Path, download: &Download) -> Result<()> {
     let root = super::root(record)?;
     let pins = local_pins(&root, download)?;
     ensure!(

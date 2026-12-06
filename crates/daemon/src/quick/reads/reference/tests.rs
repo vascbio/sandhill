@@ -166,6 +166,48 @@ fn reference_connection_errors_name_the_download_host_and_file() {
 }
 
 #[test]
+fn the_macs_download_ends_with_its_sentence_not_its_lowest_cause() {
+    let file = file_pin(
+        "https://ftp.ebi.ac.uk",
+        "gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz",
+        b"",
+    );
+    let refused = download_connection(
+        &file,
+        3,
+        ureq::Error::Io(io::ErrorKind::ConnectionRefused.into()).into(),
+    )
+    .context(DownloadFailed {
+        file: file.name.clone(),
+        provider: "GENCODE",
+    })
+    .context("Couldn't prepare the reference.");
+    assert_eq!(
+        download_sentence(&refused),
+        "Sandhill couldn't connect to ftp.ebi.ac.uk after 3 tries while downloading gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz. The connection was refused."
+    );
+    // As the job's last line: the sentence alone, with no list of causes.
+    let last = format!(
+        "Error: {:?}",
+        anyhow::Error::msg(download_sentence(&refused))
+    );
+    assert_eq!(last.lines().count(), 1);
+    assert!(!last.contains("Caused by"));
+
+    let damaged = anyhow::anyhow!(
+        "The download for GRCh38.primary_assembly.genome.fa.gz doesn't match Sandhill's pinned checksum. Sandhill discarded it."
+    )
+    .context(DownloadFailed {
+        file: "GRCh38.primary_assembly.genome.fa.gz".into(),
+        provider: "GENCODE",
+    });
+    assert_eq!(
+        download_sentence(&damaged),
+        "Couldn't download GRCh38.primary_assembly.genome.fa.gz from GENCODE: The download for GRCh38.primary_assembly.genome.fa.gz doesn't match Sandhill's pinned checksum. Sandhill discarded it."
+    );
+}
+
+#[test]
 fn a_refused_reference_connection_can_recover_and_stops_after_three_tries() {
     let file = file_pin(
         "https://ftp.ebi.ac.uk",

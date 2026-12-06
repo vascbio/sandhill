@@ -753,6 +753,7 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
             } else {
                 CONTINUE_COUNTING
             },
+            server: page.device.label,
         };
         return body
             .child(transfer_view(transfer, &card, &a.transfer))

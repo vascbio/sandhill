@@ -1155,7 +1155,7 @@ fn the_rna_seq_pipelines_card_continues_counting() {
         .unwrap();
     for words in [
         "text:Count the reads",
-        "text:The server checked the files against their pinned checksums. Continue Counting uses them.",
+        "text:lab-server checked the files against their pinned checksums. Continue Counting uses them.",
         "text:Continue Counting",
     ] {
         assert!(has(&app, &format!("id:rna-sent >> {words}")), "{words}");

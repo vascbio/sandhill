@@ -12,7 +12,7 @@ use sandhill_proto::{
     ReadsReferenceSend, ReadsReferenceSendFile, ReadsReferenceSpecies, ReadsReferenceUsed,
 };
 
-use super::super::reference_send::{SendReview, Sender, Transfer, outdated};
+use super::super::reference_send::{MacFailed, SendReview, Sender, Transfer, outdated};
 use super::super::references::{BULK_FILES, Custom, Picker, ReferenceFile};
 
 fn species() -> Vec<ReadsReferenceSpecies> {
@@ -555,6 +555,8 @@ fn sending(transfer: Transfer) -> ReadsGuide {
 fn Send() -> impl IntoElement {
     let mut short = send_review(0);
     short.server.space.enough = false;
+    let mut have = send_review(0);
+    have.mac.download_bytes = 0;
     view()
         .child(count_drawing(
             "offline",
@@ -590,6 +592,85 @@ fn Send() -> impl IntoElement {
             false,
             false,
         ))
+        .child(count_drawing(
+            "send-stopped",
+            &sending(Transfer::Stopped(
+                "Sending stopped. You can pick up from the last part the server received.",
+            )),
+            false,
+            false,
+        ))
+        .child(count_drawing(
+            "send-have",
+            &sending(Transfer::Review(Box::new(have))),
+            false,
+            false,
+        ))
+        .child(count_drawing(
+            "mac-failed",
+            &sending(Transfer::MacFailed(Box::new(mac_refused()))),
+            false,
+            false,
+        ))
+}
+
+/// This Mac's download refused too, as its job ends.
+fn mac_refused() -> MacFailed {
+    let mut mac = send_review(0).mac;
+    mac.files = vec![sandhill_proto::ReadsReferenceFile {
+        name: "GRCh38.primary_assembly.genome.fa.gz".into(),
+        url: "https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_50/GRCh38.primary_assembly.genome.fa.gz".into(),
+        md5: "0".repeat(32),
+        bytes: 845_635_028,
+        ready: false,
+        sha256: None,
+        role: None,
+        input: None,
+    }];
+    let output = "Checking the published reference files.\n\
+        Couldn't download GRCh38.primary_assembly.genome.fa.gz from GENCODE\n\n\
+        Caused by:\n    0: Sandhill couldn't connect to ftp.ebi.ac.uk after 3 tries\n    \
+        1: io: Connection refused (os error 61)\n\
+        Error: Sandhill couldn't connect to ftp.ebi.ac.uk after 3 tries while downloading GRCh38.primary_assembly.genome.fa.gz. The connection was refused.\n";
+    MacFailed::new(output, &mac, "/Users/someone")
+}
+
+#[test]
+fn a_failed_mac_download_names_its_sentence_the_site_and_the_folder() {
+    let failed = mac_refused();
+    assert_eq!(
+        failed.sentence,
+        "Sandhill couldn't connect to ftp.ebi.ac.uk after 3 tries while downloading GRCh38.primary_assembly.genome.fa.gz. The connection was refused."
+    );
+    assert_eq!(failed.host, "ftp.ebi.ac.uk");
+    assert_eq!(
+        failed.folder,
+        "/Users/someone/.sandhill/references/human-50/sources"
+    );
+    assert_eq!(failed.shown, "~/.sandhill/references/human-50/sources");
+    // The site comes from the files' addresses, whatever the error says.
+    let mut mac = send_review(0).mac;
+    mac.files = mac_refused_files("https://ftp.ensembl.org/pub/release-116/x.gtf.gz");
+    let other = MacFailed::new("Error: Couldn't reach proxy.example\n", &mac, "/home/x");
+    assert_eq!(other.host, "ftp.ensembl.org");
+    assert_eq!(other.sentence, "Couldn't reach proxy.example");
+    assert_eq!(
+        other.shown,
+        "/Users/someone/.sandhill/references/human-50/sources"
+    );
+}
+
+fn mac_refused_files(url: &str) -> Vec<sandhill_proto::ReadsReferenceFile> {
+    vec![sandhill_proto::ReadsReferenceFile {
+        name: "x.gtf.gz".into(),
+        url: url.into(),
+        md5: String::new(),
+        bytes: 1,
+        ready: false,
+        sha256: None,
+        role: None,
+        input: None,
+    }]
 }
 
 #[test]
@@ -600,7 +681,15 @@ fn download_on_this_mac_and_send_is_single_cells_transfer() {
     // The failure offers it on a server; it opens the transfer in place.
     assert!(has(&app, "id:offline >> id:reads-send"));
     assert!(!has(&app, "id:offline >> id:reads-reference-transfer"));
-    for id in ["send-review", "send-short", "sending", "sent"] {
+    for id in [
+        "send-review",
+        "send-short",
+        "sending",
+        "sent",
+        "send-stopped",
+        "send-have",
+        "mac-failed",
+    ] {
         assert!(has(
             &app,
             &format!("id:{id} >> id:reads-reference-transfer")
@@ -609,7 +698,10 @@ fn download_on_this_mac_and_send_is_single_cells_transfer() {
     for (id, words) in [
         ("offline", "Download on This Mac and Send"),
         ("send-review", "This Mac · 1.2 GB to download · 412 GB free"),
-        ("send-review", "Server · 758 MB left to send · 400 GB free"),
+        (
+            "send-review",
+            "lab-server · 758 MB left to send · 400 GB free",
+        ),
         (
             "send-review",
             "GRCh38.primary_assembly.genome.fa.gz · 1.2 GB",
@@ -617,22 +709,43 @@ fn download_on_this_mac_and_send_is_single_cells_transfer() {
         ("send-review", "Download and Send"),
         (
             "send-short",
-            "The server needs more free space to receive the files.",
+            "lab-server needs more free space to receive the files.",
         ),
         ("send-short", "Choose Another Folder…"),
-        ("sending", "Sending to the server · 640 MB of 1.2 GB"),
+        ("sending", "Sending to lab-server · 640 MB of 1.2 GB"),
         ("sending", "Stop Sending"),
         (
             "sent",
-            "The server checked the files against their pinned checksums. Continue Counting uses them.",
+            "lab-server checked the files against their pinned checksums. Continue Counting uses them.",
         ),
         ("sent", "Continue Counting"),
+        ("send-have", "This Mac has the checked files · 412 GB free"),
+        ("send-have", "Send Files"),
+        (
+            "send-stopped",
+            "Sending stopped. You can pick up from the last part the server received.",
+        ),
+        ("mac-failed", "This Mac couldn’t download the files."),
+        (
+            "mac-failed",
+            "Sandhill couldn't connect to ftp.ebi.ac.uk after 3 tries while downloading GRCh38.primary_assembly.genome.fa.gz. The connection was refused.",
+        ),
+        (
+            "mac-failed",
+            "When neither device can reach ftp.ebi.ac.uk, the site may be turning connections away for now. Try again later or from another network, or download the files another way and put them in this Mac’s reference folder (~/.sandhill/references/human-50/sources): Sandhill reuses files whose sizes and checksums match.",
+        ),
+        ("mac-failed", "Try Again"),
     ] {
         assert!(
             has(&app, &format!("id:{id} >> text:{words}")),
             "{id}: {words}"
         );
     }
+    // After a stop, Send Again picks up; Try Again stays the failure's.
+    assert!(has(&app, "id:send-stopped >> id:reads-send-again"));
+    assert!(!has(&app, "id:send-stopped >> text:Try Again"));
+    assert!(has(&app, "id:mac-failed >> id:reads-send-reveal"));
+    assert!(has(&app, "id:mac-failed >> text:Show in Finder"));
 }
 
 #[test]

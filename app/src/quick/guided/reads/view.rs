@@ -1654,6 +1654,7 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
             Rc::new(move |action| fix(cells::Fix::Transfer(action)));
         let card = reference_send::Card {
             resume: reference_send::CONTINUE_COUNTING,
+            server: page.device.label,
         };
         return body
             .child(reference_send::transfer_view(transfer, &card, &act))

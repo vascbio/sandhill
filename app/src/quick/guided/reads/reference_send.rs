@@ -7,12 +7,14 @@ use std::rc::Rc;
 
 use anyhow::{Result, ensure};
 use nsh_core::prelude::*;
+use sandhill_proto::GuidedOutcome;
 use sandhill_proto::{
     Call, QuickInstalling, ReadsKit, ReadsReferenceFetchPlan, ReadsReferenceSend,
 };
 
 use super::ReadsGuide;
-use super::view::{muted, ok_line};
+use super::pipeline::view::busy_line;
+use super::view::{mark_line, muted, ok_line};
 use crate::daemon::Daemon;
 use crate::quick::guided::view::{bold, column, row};
 use crate::quick::single_cell::python::download::decimal_size;
@@ -38,6 +40,8 @@ pub(crate) struct Card<'a> {
     /// The verb that goes on once the files are there: Continue Counting,
     /// or Continue Finding Peaks.
     pub resume: &'a str,
+    /// The server's name, as the device capsule shows it.
+    pub server: &'a str,
 }
 
 /// The words when the server's Sandhill is too old to send for the full
@@ -73,6 +77,102 @@ pub(crate) enum Transfer {
     Ready,
     Stopped(&'static str),
     Failed(String),
+    /// This Mac couldn't download the files either.
+    MacFailed(Box<MacFailed>),
+}
+
+/// What the card says when this Mac's download failed too.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MacFailed {
+    /// The download's own sentence: the job's last line.
+    pub(crate) sentence: String,
+    /// The site, from the files' addresses, never from the error's words.
+    pub(crate) host: String,
+    /// This Mac's reference folder for these files, and as shown (`~/…`).
+    pub(crate) folder: String,
+    pub(crate) shown: String,
+}
+
+impl MacFailed {
+    /// From the download job's output and the Mac's reviewed files.
+    pub(crate) fn new(output: &str, mac: &ReadsReferenceFetchPlan, home: &str) -> Self {
+        let last = output
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default()
+            .trim();
+        let host = mac
+            .files
+            .iter()
+            .filter(|file| !file.ready)
+            .chain(&mac.files)
+            .find_map(|file| site(&file.url))
+            .unwrap_or("the site")
+            .to_owned();
+        let folder = std::path::Path::new(&mac.reference.folder)
+            .parent()
+            .map(|release| release.join("sources").to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let shown = match folder.strip_prefix(home) {
+            Some(rest) if !home.is_empty() && rest.starts_with('/') => format!("~{rest}"),
+            _ => folder.clone(),
+        };
+        Self {
+            sentence: last.strip_prefix("Error: ").unwrap_or(last).to_owned(),
+            host,
+            folder,
+            shown,
+        }
+    }
+}
+
+/// The site a file's address names: `ftp.ebi.ac.uk`.
+fn site(url: &str) -> Option<&str> {
+    let rest = url.split_once("://")?.1;
+    let host = rest.split(['/', ':', '?']).next()?;
+    (!host.is_empty()).then_some(host)
+}
+
+/// Keeps this Mac from idle sleep while it sends, as jobs do; closing the
+/// lid still puts it to sleep. It ends with the guard, and with Sandhill.
+pub(crate) struct Awake(Option<std::process::Child>);
+
+impl Awake {
+    pub(crate) fn new() -> Self {
+        Self::with(
+            "/usr/bin/caffeinate",
+            &["-i", "-s", "-w", &std::process::id().to_string()],
+        )
+    }
+
+    fn with(program: &str, args: &[&str]) -> Self {
+        Self(
+            std::process::Command::new(program)
+                .args(args)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .ok(),
+        )
+    }
+}
+
+impl Drop for Awake {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+/// Runs `send` with this Mac kept awake, from before its first part until
+/// it returns: sent, stopped or failed.
+pub(crate) async fn kept_awake<T>(awake: Awake, send: impl std::future::Future<Output = T>) -> T {
+    let _awake = awake;
+    send.await
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +209,8 @@ pub(crate) enum TransferAction {
     Stop,
     Continue,
     Folder,
+    /// Show in Finder: this Mac's reference folder.
+    Reveal,
 }
 
 pub(super) fn transfer_view(
@@ -131,13 +233,21 @@ pub(super) fn transfer_view(
             let mac = &review.mac;
             let server = &review.server;
             let mut body = body
+                .child(muted(if mac.download_bytes == 0 {
+                    format!(
+                        "This Mac has the checked files · {} free",
+                        decimal_size(mac.space.free_bytes)
+                    )
+                } else {
+                    format!(
+                        "This Mac · {} to download · {} free",
+                        decimal_size(mac.download_bytes),
+                        decimal_size(mac.space.free_bytes)
+                    )
+                }))
                 .child(muted(format!(
-                    "This Mac · {} to download · {} free",
-                    decimal_size(mac.download_bytes),
-                    decimal_size(mac.space.free_bytes)
-                )))
-                .child(muted(format!(
-                    "Server · {} left to send · {} free",
+                    "{} · {} left to send · {} free",
+                    card.server,
                     decimal_size(server.space.needed_bytes),
                     decimal_size(server.space.free_bytes)
                 )));
@@ -153,9 +263,10 @@ pub(super) fn transfer_view(
             }
             if !server.space.enough {
                 body = body
-                    .child(muted(
-                        "The server needs more free space to receive the files.",
-                    ))
+                    .child(muted(format!(
+                        "{} needs more free space to receive the files.",
+                        card.server
+                    )))
                     .child(button(
                         "Choose Another Folder…",
                         TransferAction::Folder,
@@ -179,7 +290,7 @@ pub(super) fn transfer_view(
             )
         }
         Transfer::Downloading { job, stopping } => {
-            let mut body = body.child(muted("Downloading the checked files on this Mac…"));
+            let mut body = body.child(busy_line("Downloading the checked files on this Mac…"));
             if let Some(job) = job {
                 if let Some(progress) = job
                     .output
@@ -203,8 +314,9 @@ pub(super) fn transfer_view(
             bytes,
             stopping,
         } => body
-            .child(muted(format!(
-                "Sending to the server · {} of {}",
+            .child(busy_line(format!(
+                "Sending to {} · {} of {}",
+                card.server,
                 decimal_size(*received),
                 decimal_size(*bytes)
             )))
@@ -216,8 +328,8 @@ pub(super) fn transfer_view(
             )),
         Transfer::Ready => body
             .child(ok_line(format!(
-                "The server checked the files against their pinned checksums. {} uses them.",
-                card.resume
+                "{} checked the files against their pinned checksums. {} uses them.",
+                card.server, card.resume
             )))
             .child(
                 button(card.resume, TransferAction::Continue, Kind::Primary, true)
@@ -226,23 +338,48 @@ pub(super) fn transfer_view(
         Transfer::Stopped(message) => body.child(muted(*message)).child(
             row()
                 .child(button("Close", TransferAction::Close, Kind::Plain, true))
-                .child(button(
-                    "Try Again",
-                    TransferAction::Open,
-                    Kind::Primary,
-                    true,
-                )),
+                .child(
+                    button("Send Again", TransferAction::Open, Kind::Primary, true)
+                        .test_id("reads-send-again"),
+                ),
         ),
-        Transfer::Failed(error) => body.child(muted(error.clone())).child(
-            row()
-                .child(button("Close", TransferAction::Close, Kind::Plain, true))
-                .child(button(
-                    "Try Again",
-                    TransferAction::Open,
-                    Kind::Primary,
-                    true,
-                )),
-        ),
+        Transfer::Failed(error) => body
+            .child(mark_line(GuidedOutcome::Fail, error.clone(), true))
+            .child(
+                row()
+                    .child(button("Close", TransferAction::Close, Kind::Plain, true))
+                    .child(button(
+                        "Try Again",
+                        TransferAction::Open,
+                        Kind::Primary,
+                        true,
+                    )),
+            ),
+        Transfer::MacFailed(failed) => body
+            .child(mark_line(
+                GuidedOutcome::Fail,
+                "This Mac couldn’t download the files.",
+                false,
+            ))
+            .children((!failed.sentence.is_empty()).then(|| muted(failed.sentence.clone())))
+            .child(muted(format!(
+                "When neither device can reach {}, the site may be turning connections away for now. Try again later or from another network, or download the files another way and put them in this Mac’s reference folder ({}): Sandhill reuses files whose sizes and checksums match.",
+                failed.host, failed.shown
+            )))
+            .child(
+                row()
+                    .child(button("Close", TransferAction::Close, Kind::Plain, true))
+                    .child(
+                        button("Show in Finder", TransferAction::Reveal, Kind::Plain, true)
+                            .test_id("reads-send-reveal"),
+                    )
+                    .child(button(
+                        "Try Again",
+                        TransferAction::Open,
+                        Kind::Primary,
+                        true,
+                    )),
+            ),
     }
 }
 
@@ -271,6 +408,11 @@ impl Workbench {
             TransferAction::Folder => {
                 self.reads_update(|r| *card(r, sender) = None);
                 self.reads_reference_folder();
+            }
+            TransferAction::Reveal => {
+                if let Some(Transfer::MacFailed(failed)) = self.reads_card(sender) {
+                    crate::panes::files::reveal(self, failed.folder);
+                }
             }
         }
     }
@@ -380,12 +522,14 @@ impl Workbench {
             self.project_path().as_deref() == Some(project),
             "The analysis has changed."
         );
+        let home = std::env::var("HOME").unwrap_or_default();
+        let mac_failed = |output: &str| MacFailed::new(output, &review.mac, &home);
         if review.mac.download_bytes != 0 {
             let started = mac
                 .call::<QuickInstalling>(Call::FetchReadsReference {
-                    reference: review.mac.reference,
-                    barcode_kits: review.mac.barcode_kits,
-                    source_files: Some(review.sources),
+                    reference: review.mac.reference.clone(),
+                    barcode_kits: review.mac.barcode_kits.clone(),
+                    source_files: Some(review.sources.clone()),
                 })
                 .await?;
             let job =
@@ -426,14 +570,12 @@ impl Workbench {
             };
             if stopping {
                 return Ok(Transfer::Stopped(
-                    "Download stopped. Try again when you’re ready to send the files.",
+                    "Download stopped. This Mac keeps the files it finished; Send Again downloads the rest.",
                 ));
             }
-            ensure!(
-                job.finished == Some(true),
-                "The Mac download failed. {}",
-                job.output.lines().last().unwrap_or_default()
-            );
+            if job.finished != Some(true) {
+                return Ok(Transfer::MacFailed(Box::new(mac_failed(&job.output))));
+            }
         }
         // Use the reviewed server plan throughout this send. A new approval
         // cannot silently redirect the in-flight files to a different folder.
@@ -455,9 +597,10 @@ impl Workbench {
                 stopping: false,
             })
         });
-        let sent = sandhill_link::reads::send_reviewed_reference(
-            &mac.client(),
-            &server.client(),
+        let (local, remote) = (mac.client(), server.client());
+        let sending = sandhill_link::reads::send_reviewed_reference(
+            &local,
+            &remote,
             project,
             review.server,
             |file| {
@@ -483,8 +626,8 @@ impl Workbench {
                 }
                 keep_going
             },
-        )
-        .await;
+        );
+        let sent = kept_awake(Awake::new(), sending).await;
         match sent {
             Ok(_) => Ok(Transfer::Ready),
             Err(sandhill_link::reads::SendError::Stopped) => Ok(Transfer::Stopped(
@@ -531,5 +674,43 @@ impl Workbench {
                 });
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alive(pid: u32) -> bool {
+        std::process::Command::new("/bin/kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
+
+    #[test]
+    fn the_mac_stays_awake_from_the_first_part_to_the_end_stop_or_error() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        for outcome in [
+            Ok(()),
+            Err(sandhill_link::reads::SendError::Stopped),
+            Err(sandhill_link::reads::SendError::Progress),
+        ] {
+            // A stand-in for caffeinate, which is still running while the
+            // parts go and gone once the send returns, however it ends.
+            let awake = Awake::with("/bin/sleep", &["30"]);
+            let pid = awake.0.as_ref().unwrap().id();
+            let ended = runtime.block_on(kept_awake(awake, async {
+                assert!(alive(pid), "awake while sending");
+                outcome
+            }));
+            assert!(!alive(pid), "asleep again after {ended:?}");
+        }
+        // The real one keeps the Mac from idle sleep as jobs do.
+        let awake = Awake::new();
+        assert!(awake.0.is_some());
     }
 }

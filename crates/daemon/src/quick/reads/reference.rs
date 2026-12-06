@@ -806,6 +806,15 @@ impl std::fmt::Display for DownloadConnection {
     }
 }
 
+/// A failed download in one plain sentence, the same words the server's
+/// failure uses: the connection's, else the download's with its cause.
+pub(super) fn download_sentence(error: &anyhow::Error) -> String {
+    match error.downcast_ref::<DownloadConnection>() {
+        Some(connection) => format!("{connection}."),
+        None => format!("{error:#}"),
+    }
+}
+
 fn download_connection(
     file: &ReadsReferenceFile,
     attempts: u8,

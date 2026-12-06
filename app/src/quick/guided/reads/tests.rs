@@ -1024,7 +1024,7 @@ fn single_cell_review_kit_question_and_finding_cells_use_the_reads_pages() {
     ));
     assert!(has(
         &app,
-        "id:cell-files-sent >> text:The server checked the files against their pinned checksums. Continue Counting uses them."
+        "id:cell-files-sent >> text:lab-server checked the files against their pinned checksums. Continue Counting uses them."
     ));
 }
 

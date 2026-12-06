@@ -690,13 +690,13 @@ fn the_reference_card_opens_in_place_and_continues_finding_peaks() {
     all(
         &app,
         "atac-sending",
-        &["Sending to the server · 512 MB of 974 MB"],
+        &["Sending to lab-server · 512 MB of 974 MB"],
     );
     all(
         &app,
         "atac-sent",
         &[
-            "The server checked the files against their pinned checksums. Continue Finding Peaks uses them.",
+            "lab-server checked the files against their pinned checksums. Continue Finding Peaks uses them.",
             "/Continue Finding Peaks",
         ],
     );
