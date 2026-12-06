@@ -5,8 +5,10 @@
 //!
 //! A save Sandhill makes by itself (the check aid's `autosave`, the path
 //! an agent's edit takes) asks nothing and leaves the edit unsaved. ⌘S
-//! shows "Save changes to the original?" with the original's full path:
-//! Cancel and Escape keep the edit unsaved, and so does Cancel after the
+//! shows "Save changes to the original?" with the original's full path,
+//! and an agent's edit is refused until it is answered (the check aid's
+//! `agent-edit`, the guard its tools meet). Cancel and Escape keep the
+//! edit unsaved, and so does Cancel after the
 //! close card's Save and Close, which the card replaces. Save Original
 //! writes to the original and keeps the link, from ⌘S and from Save and
 //! Close. An original changed on disk while the card shows is the save
@@ -200,6 +202,16 @@ fn a_linked_data_file_asks_before_its_original_is_saved() {
         "{said}"
     );
     untouched(first);
+    // An agent's edit waits for the answer: Save Original writes the
+    // document as it is, and would undo a change made meanwhile.
+    let said = check(&checks, &mut sent, "agent-edit EGFR", "agent-edit:");
+    assert!(
+        said.ends_with(
+            "agent-edit: refused: Wait for the person to answer whether to save the linked file"
+        ),
+        "{said}"
+    );
+    assert!(!app.screen().matches("id:document >> text:/EGFR/").unwrap());
 
     // Cancel, then Escape: the card closes and the edit stays unsaved.
     app.press("id:linked-cancel").unwrap();
@@ -210,6 +222,13 @@ fn a_linked_data_file_asks_before_its_original_is_saved() {
         "{said}"
     );
     untouched(first);
+    // Answered, the card no longer holds an agent's edit back (a table
+    // opened as text has no cells for one, which it says instead).
+    let said = check(&checks, &mut sent, "agent-edit EGFR", "agent-edit:");
+    assert!(
+        said.contains("agent-edit: refused:") && !said.contains("linked file"),
+        "{said}"
+    );
     app.press_key("mod+s").unwrap();
     app.wait_for_within("id:linked-card", long).unwrap();
     app.press_key("escape").unwrap();

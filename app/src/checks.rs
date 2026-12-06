@@ -44,6 +44,9 @@
 //! - `save`: File → Save; `autosave`: a save Sandhill makes by itself,
 //!   as an agent's edit does (a linked data file is not asked about),
 //!   logged `autosave: written=true|false` once it has ended;
+//!   `agent-edit CODE`: an agent's `add_cell` with CODE in the shown
+//!   document, unsaved, logged `agent-edit: added CELL` or
+//!   `agent-edit: refused: WHY`;
 //! - `scroll Y`: scroll the cells to Y points from their top;
 //! - `window`: Welcome (Window → New Window opened it before one main
 //!   window, question 434); `close`: close the project (its capsule's
@@ -335,6 +338,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "hand"
             | "save"
             | "autosave"
+            | "agent-edit"
             | "run"
             | "scroll"
             | "close"
@@ -483,6 +487,20 @@ async fn run(dir: &std::path::Path, line: &str) {
             });
             let written = rx.await.unwrap_or(false);
             log(dir, &format!("autosave: written={written}"));
+        }
+        "agent-edit" => {
+            let wb = wb();
+            let file = wb
+                .notebook
+                .get_untracked()
+                .map(|nb| nb.path)
+                .unwrap_or_default();
+            let params = serde_json::json!({"file": file, "code": arg, "by": "Codex"});
+            let said = match crate::agents::make_edit(&wb, "add_cell", &params) {
+                Ok((cell, _)) => format!("added {cell}"),
+                Err(err) => format!("refused: {err:#}"),
+            };
+            log(dir, &format!("agent-edit: {said}"));
         }
         "fold" => wb().layout.fold_console(),
         "column" => {

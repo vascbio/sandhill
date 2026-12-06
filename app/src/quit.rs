@@ -3,9 +3,15 @@
 //! card, the crane and "Quit Sandhill?" on one row, one sentence naming the
 //! connected devices, then full-width buttons stacked: Keep Running and Quit
 //! (default, Return), Stop All and Quit, Cancel (Escape). Edited documents
-//! are saved first; a failure keeps the app open. A stop failure shows one
-//! red line, each device's reason behind Show details, and Force Stop and
-//! Quit in place of Stop All.
+//! are saved first; a failure keeps the app open. An edit to a linked data
+//! file asks first (Juanjose, 2026-12-05, `docs/decisions/devices.md`, the
+//! analysis links entry): its project comes to the front and its "Save
+//! changes to the original?" card shows in the quit card's place, one file
+//! at a time (`crate::linked_save`). Save Original writes it and the quit
+//! goes on; Cancel, Escape or a refused Save Original stops the quit and
+//! the edit stays unsaved. A stop failure shows one red line, each
+//! device's reason behind Show details, and Force Stop and Quit in place
+//! of Stop All.
 //!
 //! nsh asks the app before ⌘Q and the Quit item quit while a listener is
 //! registered (`on_quit_request`); the app then quits with `quit()`.
@@ -22,7 +28,7 @@ use crate::look::motion::Moves as _;
 use crate::look::{self, Floats as _, palette};
 use crate::shell::Shell;
 use crate::welcome::{self, host_label};
-use crate::workbench::Workbench;
+use crate::workbench::{Saved, Workbench};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Phase {
@@ -217,12 +223,7 @@ pub fn answer(answer: Answer) {
         return;
     }
     if answer == Answer::Cancel {
-        desktop::cancel_quit_request();
-        batch(|| {
-            s.phase.set(Phase::Idle);
-            s.error.set(None);
-            s.details.set(None);
-        });
+        stop(&s);
         return;
     }
     if matches!(answer, Answer::Stop | Answer::Force)
@@ -261,22 +262,36 @@ async fn complete(s: State, attempt: u64, answer: Answer) {
         if !wb.any_unsaved() {
             continue;
         }
-        // The quit card is in front: a linked data file is not asked
-        // about and stays unsaved, so the quit stops with what it says.
+        // A linked data file asks first, in its project: brought to the
+        // front, where its card shows in the quit card's place (`card`).
+        if let Some(shell) = Shell::current_shell()
+            && let Some(id) = shell.id_of(wb)
+        {
+            shell.show(id);
+        }
         let (tx, rx) = tokio::sync::oneshot::channel();
-        wb.autosave_all_then(move |saved| {
+        let quit = s.clone();
+        wb.save_all_asking(move |saved| {
+            // Stopped as the linked card closes, so the quit card never
+            // shows again between them.
+            if saved == Saved::Kept
+                && quit.phase.get_untracked() == Phase::Saving
+                && quit.attempt.get_untracked() == attempt
+            {
+                stop(&quit);
+            }
             let _ = tx.send(saved);
         });
-        let saved = tokio::select! {
-            result = rx => result.unwrap_or(false),
-            _ = timer(Duration::from_secs(60)) => false,
-        };
+        let saved = saved_within(wb, rx).await;
         if !still_saving() {
             return;
         }
-        if !saved {
-            save_failed(&s);
-            return;
+        match saved {
+            Saved::Written => {}
+            // Cancel on a linked file's card, or Save Original refused
+            // (the project says why): the quit stops, the edit unsaved.
+            Saved::Kept => return stop(&s),
+            Saved::Failed => return save_failed(&s),
         }
     }
     if open.iter().any(|wb| wb.any_unsaved()) {
@@ -331,6 +346,39 @@ async fn complete(s: State, attempt: u64, answer: Answer) {
     }
 }
 
+/// What a project's saves said, waited for a minute at most. The time a
+/// linked data file's card waits for the person does not count; writing
+/// what they answered does.
+async fn saved_within(wb: &Workbench, mut rx: tokio::sync::oneshot::Receiver<Saved>) -> Saved {
+    let tick = Duration::from_secs(1);
+    let mut waited = Duration::ZERO;
+    loop {
+        tokio::select! {
+            result = &mut rx => return result.unwrap_or(Saved::Failed),
+            _ = timer(tick) => {
+                if wb.linked.asking() && !wb.saving.get_untracked() {
+                    waited = Duration::ZERO;
+                } else {
+                    waited += tick;
+                    if waited >= Duration::from_secs(60) {
+                        return Saved::Failed;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The quit called off: the card closes and nothing quits.
+fn stop(s: &State) {
+    desktop::cancel_quit_request();
+    batch(|| {
+        s.phase.set(Phase::Idle);
+        s.error.set(None);
+        s.details.set(None);
+    });
+}
+
 fn save_failed(s: &State) {
     batch(|| {
         s.phase.set(Phase::Asking);
@@ -340,11 +388,24 @@ fn save_failed(s: &State) {
     });
 }
 
-/// The card, over the main window: the only window that asks.
+/// The card, over the main window: the only window that asks. While a
+/// project's linked data file card shows (quitting saves it), that card
+/// is in its place: one card at a time, Escape its alone.
 pub fn card() -> AnyElement {
     let s = state();
     let phase = s.phase;
-    when(move || phase.get() != Phase::Idle, move || card_view(&s)).into_element()
+    when(
+        move || phase.get() != Phase::Idle && !linked_card_shows(),
+        move || card_view(&s),
+    )
+    .into_element()
+}
+
+/// Whether an open project's "Save changes to the original?" card shows.
+fn linked_card_shows() -> bool {
+    open_workbenches()
+        .iter()
+        .any(|wb| wb.linked.shown.with(Option::is_some))
 }
 
 fn card_view(s: &State) -> View {

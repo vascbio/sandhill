@@ -646,12 +646,12 @@ fn blocked(host: &str) -> bool {
 
 /// `then` once the open document is saved, when it has unsaved changes
 /// and can be (today's `forget_connection` saves them first). Cancel on a
-/// linked data file's card keeps the edit, so nothing goes on
-/// (`crate::linked_save`).
+/// linked data file's card, or a refused Save Original, keeps the edit, so
+/// nothing goes on (`crate::linked_save`).
 fn after_saving(wb: &Workbench, then: impl FnOnce() + 'static) {
     if wb.dirty.get_untracked() && wb.link.get_untracked() == Link::Ready {
         wb.save_asking(move |saved| {
-            if saved != Saved::Cancelled {
+            if saved != Saved::Kept {
                 then();
             }
         });
