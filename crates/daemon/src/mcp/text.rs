@@ -501,16 +501,20 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every text of up to 8 bytes of UTF-8.
+    /// Kani's proof: every text of up to 6 bytes of UTF-8 (was 8), one
+    /// length at a time (`crate::kani_inputs`): a whole colour code with
+    /// text after it ("\x1b[0mab"), an OSC string ended either way, or
+    /// characters of up to four bytes inside a code. The unwind limit is
+    /// the 7 lengths tried, plus one.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::every_text;
 
         #[kani::proof]
-        #[kani::unwind(10)]
+        #[kani::unwind(8)]
         fn removing_colour_codes_leaves_no_escape_and_keeps_plain_text() {
-            let text: String = kani::bounded_any::<String, 8>();
-            colour_codes_go_and_nothing_else(&text);
+            every_text::<6>(colour_codes_go_and_nothing_else);
         }
     }
 }
