@@ -122,6 +122,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         support::daemon_command(&exe, &state)
             .env("HOME", &home)
             .env("PATH", search)
+            // The conversation's Codex lists its models only after the first
+            // turn, so the limits it reports in that turn come before
+            // Sandhill asks who is signed in: the order that lost the
+            // allowance line on GitHub's Mac (2026-12-06).
+            .env("FAKE_CODEX_MODELS_AFTER_FIRST_TURN", "1")
             .env("JUPYTER_PATH", &jupyter)
             .env("CODEX_HOME", home.join("codex"))
             .env("CLAUDE_CONFIG_DIR", home.join("claude"))
@@ -245,6 +250,9 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     // The user's selectable message opens Sandhill's menu. Copy uses the
     // whole message without a selection and only the highlighted text with one.
     let message = "id:agent-transcript >> text:Say hello";
+    // The message is written in after Codex starts its turn, so it can
+    // follow the reply and the limits.
+    app.wait_for_within(message, wait).unwrap();
     app.right_click(message).unwrap();
     app.choose_menu_item("Copy Message").unwrap();
     assert_eq!(app.screen().clipboard(), Some("Say hello"));
@@ -280,6 +288,15 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     let scoped = |needle: &str| format!("id:agent-transcript >> text:/{needle}/");
     app.wait_for_within(&scoped("to find the average"), wait)
         .unwrap();
+    // Codex answered who is signed in before this turn began; the limits
+    // it reported in the first turn are still shown.
+    assert!(
+        app.screen()
+            .matches("id:agent-allowance >> text:/^5-hour: 69% left/")
+            .unwrap(),
+        "{:?}",
+        app.screen().texts()
+    );
     // Its steps fold into "Worked for …" once the reply is in (Juanjose,
     // 2026-11-26): a click opens them, in plain words, and a click on a
     // step shows its code and output.

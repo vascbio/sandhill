@@ -87,6 +87,12 @@ elif "app-server" in sys.argv:
     streaming = None
     stop_stream = threading.Event()
     directory = Path(__file__).parent
+    # The conversation's own app-server is given Sandhill's tools; the one
+    # asked only for the model menu or skills is not.
+    conversation = any(arg.startswith("mcp_servers.sandhill.") for arg in sys.argv)
+    # The model list's answer, held back until the first turn ends.
+    late_models = None
+    held_back = False
     for line in sys.stdin:
         request = json.loads(line)
         method = request.get("method")
@@ -121,6 +127,13 @@ elif "app-server" in sys.argv:
                  "isDefault": True, "defaultReasoningEffort": "medium",
                  "supportedReasoningEfforts": [{"reasoningEffort": "low"},
                                                {"reasoningEffort": "medium"}]}]}
+            if conversation and not held_back and os.environ.get("FAKE_CODEX_MODELS_AFTER_FIRST_TURN"):
+                # A busy Codex answers late: the first turn, and the limits
+                # it reports, come before Sandhill asks who is signed in
+                # (`account/read` follows this answer).
+                held_back = True
+                late_models = {"id": request["id"], "result": result}
+                continue
         elif method == "account/read":
             result = {"account": None, "requiresOpenaiAuth": False}
         elif method == "turn/start":
@@ -261,5 +274,8 @@ elif "app-server" in sys.argv:
                                   "resetsAt": now + 3 * 86400}}}})
                 answer = "Local agent reply."
             finish(turn, answer)
+            if late_models is not None:
+                send(late_models)
+                late_models = None
             continue
         send({"id": request["id"], "result": result})

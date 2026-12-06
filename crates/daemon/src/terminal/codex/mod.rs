@@ -163,6 +163,8 @@ pub async fn run(mut options: Options) -> Result<i32> {
                                 }
                             };
                             *bridge.rpc.stdin.lock().await = Some(child.stdin.take().context("no stdin")?);
+                            // Terminal may have signed in to another account.
+                            bridge.forget_limits();
                             reader = tokio::spawn(bridge.clone().read(child.stdout.take().context("no stdout")?));
                             if let Err(err) = bridge.start(&options, true).await {
                                 bridge.chat(json!({"kind": "error", "text": format!("Codex couldn't resume Chat: {err:#}")})).await;
@@ -952,8 +954,9 @@ impl Bridge {
         };
         let account = &read["account"];
         let summary = account_summary(account);
-        // A refreshed identity must not inherit another account's windows.
-        self.state.lock().unwrap().status.remove("rate_limits");
+        // The limits stay: another account's were forgotten when Codex said
+        // the account changed (`forget_limits`), and any reported since are
+        // this account's.
         self.report(json!({"account": summary, "observed_at_ms": now_ms(),
             "auth_required": read["requiresOpenaiAuth"]}))
             .await;
@@ -969,6 +972,18 @@ impl Bridge {
                     .insert("reset_credits".into(), credits);
             }
         }
+    }
+
+    /// Forgets the plan limits when the account may have changed, so a new
+    /// account never shows the last one's. Called where the change is seen
+    /// (Codex's `account/updated`, a sign-in, a new app-server after
+    /// Terminal), in the order Codex says things: limits Codex reports after
+    /// that are the new account's. Forgetting them instead when the answer
+    /// to `account/read` came lost the limits of the first message's turn
+    /// whenever they arrived before that answer, and the allowance line
+    /// never showed (2026-12-06).
+    fn forget_limits(&self) {
+        self.state.lock().unwrap().status.remove("rate_limits");
     }
 
     fn limits(&self, snapshot: &Value) {

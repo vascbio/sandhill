@@ -115,6 +115,7 @@ impl Bridge {
             }
             "account/login/completed" => {
                 if params["success"] == true {
+                    self.forget_limits();
                     self.report(json!({"login": null})).await;
                     let me = self.clone();
                     self.spawn(async move { me.account().await });
@@ -124,6 +125,7 @@ impl Bridge {
                 }
             }
             "account/updated" => {
+                self.forget_limits();
                 let me = self.clone();
                 self.spawn(async move { me.account().await });
             }
