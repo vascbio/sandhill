@@ -428,3 +428,165 @@ mod tests {
         assert!(record.members.is_empty());
     }
 }
+
+/// Which processes Stop All may signal (`docs/design/property-tests-plan.md`,
+/// section 3.3), for any snapshot of the process table: `refresh_with_liveness`
+/// takes a snapshot and a liveness check, so made-up tables can be tried.
+#[cfg(test)]
+mod property_tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    const PIDS: std::ops::Range<u32> = 100..110;
+
+    fn me() -> u32 {
+        unsafe { libc::getuid() }
+    }
+
+    fn identity() -> impl Strategy<Value = ProcessIdentity> {
+        (
+            PIDS,
+            prop::bool::weighted(0.85),
+            prop::sample::select(vec!["a", "b"]),
+        )
+            .prop_map(|(pid, mine, birth)| ProcessIdentity {
+                pid,
+                uid: if mine { me() } else { me() + 1 },
+                birth: birth.into(),
+            })
+    }
+
+    type Row = (ProcessIdentity, u32, u32, Option<u32>, bool);
+
+    /// A process table, as rows (made into one, at most one process per
+    /// number, by `table_of`).
+    fn table() -> impl Strategy<Value = Vec<Row>> {
+        prop::collection::vec(
+            (
+                identity(),
+                prop_oneof![Just(1u32), PIDS],
+                PIDS,
+                prop::option::of(PIDS),
+                prop::bool::weighted(0.15),
+            ),
+            0..10,
+        )
+    }
+
+    fn table_of(rows: Vec<Row>) -> HashMap<u32, Process> {
+        rows.into_iter()
+            .map(|(identity, parent, group, session, zombie)| {
+                (
+                    identity.pid,
+                    Process {
+                        identity,
+                        parent,
+                        group,
+                        session,
+                        zombie,
+                    },
+                )
+            })
+            .collect()
+    }
+
+    fn record() -> impl Strategy<Value = Ownership> {
+        (
+            prop::collection::vec(identity(), 1..3),
+            prop::collection::vec(identity(), 0..4),
+        )
+            .prop_map(|(roots, members)| Ownership {
+                roots,
+                members,
+                unverified: Vec::new(),
+            })
+    }
+
+    /// Whether the snapshot holds this very process, alive.
+    fn live(all: &HashMap<u32, Process>, id: &ProcessIdentity) -> bool {
+        all.get(&id.pid)
+            .is_some_and(|p| p.identity == *id && !p.zombie)
+    }
+
+    proptest! {
+        /// Only processes proven to be Sandhill's are ever signalled; the
+        /// others are only reported. Every member is this very process,
+        /// alive, in the snapshot (never a saved number alone); a member that
+        /// was not recorded is the user's and tied to a proven one: its
+        /// parent is a member, or it shares a recorded root's group or
+        /// session. What is only reported is never also a member.
+        #[test]
+        fn only_proven_processes_are_signalled(
+            rows in table(),
+            mut record in record(),
+            // Processes that end between the snapshot and the check.
+            ended in prop::collection::btree_set(PIDS, 0..3),
+        ) {
+            let all = table_of(rows);
+            let recorded: Vec<ProcessIdentity> =
+                record.roots.iter().chain(&record.members).cloned().collect();
+            let alive = |id: &ProcessIdentity| live(&all, id) && !ended.contains(&id.pid);
+            refresh_with_liveness(&mut record, &all, &HashSet::new(), alive).unwrap();
+            for member in &record.members {
+                prop_assert!(alive(member), "{member:?} is not this process, alive");
+                prop_assert!(!record.unverified.contains(member));
+                if recorded.contains(member) {
+                    continue;
+                }
+                let process = &all[&member.pid];
+                prop_assert_eq!(member.uid, me());
+                let parent_owned = record.members.iter().any(|m| m.pid == process.parent);
+                let grouped = record.roots.iter().any(|root| {
+                    process.group == root.pid || process.session == Some(root.pid)
+                });
+                prop_assert!(parent_owned || grouped, "{member:?} has no tie to a proven process");
+            }
+            for reported in &record.unverified {
+                let process = &all[&reported.pid];
+                prop_assert!(!process.zombie && reported.uid == me());
+                let grouped = record
+                    .roots
+                    .iter()
+                    .any(|root| process.group == root.pid || process.session == Some(root.pid));
+                prop_assert!(grouped, "{reported:?} is reported without a root");
+            }
+        }
+
+        /// When another process now holds a recorded kernel's number,
+        /// anything grouped under that number belongs to the newcomer: no
+        /// process is reported for it, and with none of the kernel's own
+        /// processes still alive, none is signalled.
+        #[test]
+        fn a_reused_kernel_number_and_its_group_are_the_newcomers(
+            rows in table(),
+            old in identity(),
+            members in prop::collection::vec(identity(), 0..4),
+            newcomer in prop::sample::select(vec!["holder", "short"]),
+            parent in prop_oneof![Just(1u32), PIDS],
+        ) {
+            let mut all = table_of(rows);
+            let mut foreign = HashSet::new();
+            if newcomer == "holder" {
+                // A new process holds the number, leading its own group.
+                all.insert(old.pid, Process {
+                    identity: ProcessIdentity { birth: "newcomer".into(), ..old.clone() },
+                    parent,
+                    group: old.pid,
+                    session: Some(old.pid),
+                    zombie: false,
+                });
+            } else {
+                // One only another user's short form can be read for.
+                all.remove(&old.pid);
+                foreign.insert(old.pid);
+            }
+            let mut record = Ownership { roots: vec![old], members, unverified: Vec::new() };
+            let none_alive = !record.members.iter().any(|m| live(&all, m));
+            refresh_with_liveness(&mut record, &all, &foreign, |id| live(&all, id)).unwrap();
+            prop_assert!(record.unverified.is_empty(), "{:?}", record.unverified);
+            if none_alive {
+                prop_assert!(record.members.is_empty(), "{:?}", record.members);
+            }
+        }
+    }
+}
