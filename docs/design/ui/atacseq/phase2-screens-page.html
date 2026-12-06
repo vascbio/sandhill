@@ -394,13 +394,13 @@
   </gx-wide>
 
   <h3>The cutoffs for a changed region</h3>
-  <p class="how">The plan proposes genes’ cutoffs for regions too. The paper’s 73,415 opened and 29,993 closed regions came from DiffBind, whose report uses the adjusted p alone. Phase 2’s gate asks for at least 10,000 opened regions, so this is best settled before the LNCaP run. Both cards show made-up numbers.</p>
+  <p class="how">The plan proposes genes’ cutoffs for regions too. The paper’s 73,415 opened and 29,993 closed regions came from DiffBind 3.6.5; it states no cutoff, and DiffBind’s report uses the adjusted p alone unless told otherwise. Phase 2’s gate asks for at least 10,000 opened regions, so this is best settled before the LNCaP run. Both cards show made-up numbers.</p>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q789" data-choice="adjusted p and 2-fold"><span class="gx-ribbon">Recommended</span><h3>A. Adjusted p and 2-fold</h3><p class="how">Genes’ cutoffs, the plan’s proposal: one rule across Sandhill, and shorter lists for Motifs and Pathways.</p><div class="gx-frame"><div data-draw="q789-a"></div></div></section>
-    <section data-question="Q789" data-choice="adjusted p alone"><h3>B. Adjusted p alone</h3><p class="how">DiffBind’s default: counts like the paper’s, but most tested regions can count as changed in a strong study.</p><div class="gx-frame"><div data-draw="q789-b"></div></div></section>
+    <section data-question="Q789" data-choice="adjusted p alone"><h3>B. Adjusted p alone</h3><p class="how">DiffBind’s default, so likely closer to the paper’s counts, but most tested regions can count as changed in a strong study.</p><div class="gx-frame"><div data-draw="q789-b"></div></div></section>
   </div></gx-wide>
   <gx-question tag="Q789" title="Find changed regions’ cutoffs: adjusted p below 0.05 and more than 2-fold, or the adjusted p alone?">
-    <p>Pick one; either can be changed under Change… › Cutoffs. I recommend A: regions then mean what genes mean in Sandhill, and Motifs and Pathways get lists short enough to say something. Its cost: fewer changed regions than the paper reports, so phase 2’s gate (at least 10,000 opened, more opened than closed) is judged on a stricter count. B matches DiffBind and the paper, at the cost of very long lists (around 100,000 regions here) and longer Motifs runs.</p>
+    <p>Pick one; either can be changed under Change… › Cutoffs. I recommend A: regions then mean what genes mean in Sandhill, and Motifs and Pathways get lists short enough to say something. Its cost: fewer changed regions than the paper reports, so phase 2’s gate (at least 10,000 opened, more opened than closed) is judged on a stricter count. B is DiffBind’s default and likely closer to the paper’s counts, at the cost of very long lists (around 100,000 regions here) and longer Motifs runs.</p>
     <gx-choice value="adjusted p and 2-fold" recommended>A. Adjusted p and 2-fold</gx-choice>
     <gx-choice value="adjusted p alone">B. Adjusted p alone</gx-choice>
   </gx-question>
@@ -440,7 +440,7 @@
   </gx-wide>
 
   <h3>Which regions give Pathways its genes</h3>
-  <p class="how">The plan offers “a choice” that keeps only regions within the promoter distance, without saying which is the default. Both cards show made-up numbers.</p>
+  <p class="how">The plan offers “a choice” that keeps only regions within the promoter distance, without saying which is the default. (The paper used the nearest genes within 25 kb, ranked for GSEA.) Both cards show made-up numbers.</p>
   <gx-wide><div class="gx-options" style="--gx-option-min:420px">
     <section data-question="Q791" data-choice="every changed region"><span class="gx-ribbon">Recommended</span><h3>A. Every changed region</h3><p class="how">Each changed region’s nearest gene, wherever the region is: the plan as approved.</p><div class="gx-frame"><div data-draw="q791-a"></div></div></section>
     <section data-question="Q791" data-choice="only regions at promoters"><h3>B. Only regions at promoters</h3><p class="how">Only regions within 3 kb of a gene start, against the genes with a tested region there.</p><div class="gx-frame"><div data-draw="q791-b"></div></div></section>
