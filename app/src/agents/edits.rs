@@ -95,7 +95,7 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
                 .as_str()
                 .unwrap_or_default()
                 .to_owned();
-            wb.clone().save_then(move |saved| {
+            wb.clone().autosave_then(move |saved| {
                 let (result, error) = if saved {
                     (
                         Some(json!({"cell_id": cell_id, "language": language})),

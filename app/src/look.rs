@@ -479,6 +479,10 @@ pub const GAP_12: f32 = 12.0;
 pub const INPUT_PAD_Y: f32 = 7.0;
 pub const PANE_PAD_X: f32 = 12.0;
 pub const PANE_PAD_Y: f32 = 8.0;
+/// A card that stops the window (closing a file, trusting a folder,
+/// quitting, saving a linked file): its width and the room inside its edge.
+pub const CARD_WIDTH: f32 = 380.0;
+pub const CARD_PAD: f32 = 20.0;
 /// Icon sizes are roles that follow General's Interface size `n`, like
 /// text: an icon is the size of the text beside it, in whole points, never
 /// under 10 (`docs/design/look-refresh-plan.md`, Icons; Juanjose, 2026-11-26).
