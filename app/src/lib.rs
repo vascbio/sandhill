@@ -63,8 +63,10 @@ use tracing_subscriber::EnvFilter;
 static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 
 /// The projects open at the last quit, read once as Sandhill starts,
-/// before the main window saves its own: reopened (`App`), and first in
-/// Recent throughout this launch.
+/// before the main window saves its own: first in Recent throughout this
+/// launch, one click away. Nothing reopens by itself (stage 2 of
+/// `docs/design/welcome-back-plan.md`; they reopened from 2026-12-01 to
+/// 2026-12-06).
 static LAST_OPEN: OnceLock<settings::Places> = OnceLock::new();
 
 fn last_open() -> &'static settings::Places {
@@ -75,12 +77,11 @@ pub(crate) fn last_open_projects() -> &'static [settings::Place] {
     &last_open().tabs
 }
 
-/// The app's root: it opens the main window (stage 4 of
-/// `docs/design/done/welcome-to-main-window-plan.md`), reopening the projects
-/// open at the last quit with the folder named on the command line in
-/// front, or on the Start page when there are none. The Settings window
-/// (Welcome's, stage 5) opens only when asked. Since nsh 0.7 the root
-/// itself is an invisible host: only windows the app opens show.
+/// The app's root: Welcome alone, on Recent (stage 2 of
+/// `docs/design/welcome-back-plan.md`, as before 2026-12-01), or the main
+/// window on the folder named on the command line. The projects open at
+/// the last quit are first in Recent; none reopens by itself. Since nsh 0.7
+/// the root itself is an invisible host: only windows the app opens show.
 #[component]
 pub fn App() -> impl IntoElement {
     let folder = FOLDER.get().cloned().flatten();
@@ -88,19 +89,29 @@ pub fn App() -> impl IntoElement {
     // windows (inert without SANDHILL_CHECKS).
     checks::start_reader();
     glass::follow_setting();
-    let (tabs, front) = shell::at_start(last_open(), folder.as_deref());
-    desktop::open_window(shell::window_spec(tabs, front));
+    // Last time's projects on a server left alone stay saved (question
+    // 445).
+    shell::keep_left_out(last_open());
+    let _ = match folder {
+        Some(folder) => desktop::open_window(shell::window_spec(
+            vec![shell::Opening {
+                host: sandhill_link::LOCAL.to_string(),
+                folder: Some(folder),
+            }],
+            0,
+        )),
+        None => desktop::open_window(welcome::window_spec()),
+    };
     desktop::on_reopen(reopen);
     view()
 }
 
-/// A click on the Dock icon: the main window comes forward, un-minimized.
-/// It is always open (closing it quits), but if it isn't, it opens on the
-/// Start page. nsh 0.6 brought its launch window forward itself; nsh 0.7
+/// A click on the Dock icon: the main window comes forward if it is open,
+/// else Welcome. nsh 0.6 brought its launch window forward itself; nsh 0.7
 /// leaves it to the app.
 fn reopen() {
     if !shell::focus_main() {
-        desktop::open_window(shell::window_spec(Vec::new(), 0));
+        welcome::show();
     }
 }
 

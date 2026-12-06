@@ -140,7 +140,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    app.wait_for_within("id:start-page", long).unwrap();
+    app.wait_for_within("id:welcome-sidebar", long).unwrap();
     // File → Open Folder…, its dialog answered with the project.
     app.on_pick_paths(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();

@@ -603,6 +603,30 @@ Welcome, closing projects one by one, New Window) and
    wait for Welcome instead and press ⌘O there: 8 of them through the
    shared helper `support::open_project`, which changes once, the rest
    in their own first lines.
+   Built on 2026-12-06 (tests `first_start` and `start_reopen`, rewritten;
+   `tabs_back`, `welcome`, `welcome_start`, `guided`, `python_choice`,
+   `geo` and `server_helpers` starting on Welcome; 19 files that begin
+   with ⌘O, and the shared helpers `support::open_project` and
+   `support::recovery`, waiting for Welcome instead of the Start page).
+   What the plan didn't say:
+   - **Closing Welcome alone asks to quit**, as before 2026-12-01: with
+     Sandhill starting on Welcome and no main window open, Welcome's red
+     button would otherwise leave Sandhill running with no window. This is
+     the one part of stage 3 brought forward; the rest of stage 3 (the
+     last project or the main window closing bringing Welcome back, New
+     Window) is still to build.
+   - **The three tests of the Start page itself** (`start_page`,
+     `plus_list`, `device_menu`) start the main window on its Start page
+     through a test helper (`support::start_page_config`), as Sandhill
+     started until now, instead of waiting for Welcome: they test the Start
+     page, the `+` list and the This Mac menu's devices, which go in
+     stage 4.
+   - **A folder named on the command line** opens the main window alone,
+     as before 2026-12-01, without Welcome.
+   - **Last time's projects on an uninstalled server** (question 445) stay
+     in the saved list as before: as Sandhill starts it notes them
+     (`shell::keep_left_out`) and the main window keeps them when it saves
+     its own.
 3. **Closing as before.** Closing the last project closes the main window
    and brings Welcome back; closing the main window closes the projects
    one by one, Cancel stopping it; closing Welcome hides it while the main

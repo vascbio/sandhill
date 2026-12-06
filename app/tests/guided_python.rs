@@ -187,7 +187,7 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
     let config = support::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
-    app.wait_for_within("id:start-page", wait).unwrap();
+    app.wait_for_within("id:welcome-sidebar", wait).unwrap();
     app.on_pick_paths(vec![PathBuf::from(&project)]).unwrap();
     app.press_key("mod+o").unwrap();
 

@@ -1,5 +1,6 @@
-//! Start an Analysis → A study in GEO on the main window's Start page, on
-//! nsh's headless driver, against a
+//! Start an Analysis → A study in GEO in Welcome (where Sandhill starts
+//! again since stage 2 of `docs/design/welcome-back-plan.md`), on nsh's
+//! headless driver, against a
 //! test-owned sandhilld whose GEO is a local stand-in serving saved copies
 //! of NCBI's pages for GSE159851 (`crates/daemon/tests/fixtures/geo`), so
 //! nothing is fetched from NCBI: the study is looked up, a sample unticked,
@@ -188,8 +189,9 @@ fn a_geo_study_becomes_a_guided_analysis() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    // The Start page's Start an Analysis → A study in GEO.
-    app.wait_for_within("id:start-page", long).unwrap();
+    // Welcome's Start an Analysis → A study in GEO.
+    app.wait_for_within("id:welcome-sidebar", long).unwrap();
+    app.press("id:page-analysis").unwrap();
     app.wait_for_within("text:A study in GEO", long).unwrap();
     app.press("text:A study in GEO").unwrap();
     app.wait_for_within("text:Find the study", long).unwrap();

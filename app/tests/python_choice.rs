@@ -3,8 +3,8 @@
 //! `docs/design/ui/single-cell-python/screens-page.html`): R and Python
 //! offers sandhill-omicverse with Make… and shows its review (both
 //! commands, the size measured for this computer, the privacy line) without
-//! installing anything (in Settings); the main window's Start an Analysis
-//! asks "Work in R or Python?" after
+//! installing anything; Welcome's Start an Analysis asks "Work in R or
+//! Python?" after
 //! Single-cell RNA-seq, says what Python needs, opens "How the two differ",
 //! and makes a Python analysis whose record reads back as Python.
 //!
@@ -165,16 +165,15 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     let config = support::app_config(1400.0, 1100.0);
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
-    // The main window's Start page, on Start an Analysis.
-    app.wait_for_within("id:start-page", wait).unwrap();
+    // Sandhill starts on Welcome (stage 2 of
+    // `docs/design/welcome-back-plan.md`). With no recent projects, Welcome
+    // opens Start an Analysis once the local daemon answers. Wait for that
+    // redraw before pressing R and Python.
+    app.wait_for_within("id:welcome-sidebar", wait).unwrap();
     app.wait_for_within("text:What do you have?", wait).unwrap();
 
-    // Settings → R and Python: sandhill-omicverse offered as its own row,
-    // with what it is for and that the person's own Python stays as it is.
-    app.press("id:main-menu").unwrap();
-    app.wait_for_within("id:mm-welcome", wait).unwrap();
-    app.press("id:mm-welcome").unwrap();
-    app.wait_for_within("id:page-ready", wait).unwrap();
+    // R and Python: sandhill-omicverse offered as its own row, with what
+    // it is for and that the person's own Python stays as it is.
     app.press("id:page-ready").unwrap();
     app.wait_for_within("id:omicverse-offer >> text:sandhill-omicverse", wait)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
@@ -224,8 +223,9 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     app.wait_for_gone("id:omicverse-review", wait).unwrap();
     assert!(!folder.exists(), "the review made {}", folder.display());
 
-    // Single-cell FASTQ reaches the language, reads and place in order, on
-    // the main window's Start page.
+    // Single-cell FASTQ reaches the language, reads and place in order, in
+    // Welcome's Start an Analysis.
+    app.press("id:page-analysis").unwrap();
     app.wait_for_within("text:What do you have?", wait).unwrap();
     app.press("id:analysis-own-data").unwrap();
     app.press("id:analysis-single-cell").unwrap();

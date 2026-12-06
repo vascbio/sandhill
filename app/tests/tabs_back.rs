@@ -3,8 +3,9 @@
 //! the one shown, as Recent's footnote promises ("Reopening it reattaches
 //! to them and restores your tabs"); a file gone since is left out. A
 //! guided analysis comes back with its tabs too, its Guide and guided
-//! layout as they were. The same restore runs for the projects reopened as
-//! Sandhill starts.
+//! layout as they were. Nothing reopens by itself as Sandhill starts
+//! (stage 2 of `docs/design/welcome-back-plan.md`): each project's tabs
+//! are saved with the project and come back when it is opened.
 //!
 //! Against a test-owned sandhilld and a temporary home. Skips (with a
 //! message) when sandhilld isn't built. A file of its own, so its `HOME` is
@@ -150,11 +151,13 @@ fn a_project_comes_back_with_its_tabs() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
     let mut sent = String::new();
-    app.wait_for_within("id:start-page", long).unwrap();
+    // Sandhill starts on Welcome (stage 2 of
+    // `docs/design/welcome-back-plan.md`).
+    app.wait_for_within("id:welcome-sidebar", long).unwrap();
 
     // gbm with three files open, notes/plan.md shown.
     app.on_pick_paths(vec![project.clone()]).unwrap();
-    app.press("id:start-open-folder").unwrap();
+    app.press_key("mod+o").unwrap();
     restricted_if_asked(&mut app, "gbm");
     for rel in ["analysis.R", "README.md", "notes/plan.md"] {
         check(
@@ -177,7 +180,8 @@ fn a_project_comes_back_with_its_tabs() {
     app.press("id:close-project-gbm").unwrap();
     app.wait_for_within("id:start-page", long).unwrap();
     std::fs::rename(project.join("README.md"), root.join("README.md")).unwrap();
-    let row = format!("id:project-{}", project.display());
+    // The Start page's Recent (Welcome, hidden, lists it too).
+    let row = format!("id:recent-side >> id:project-{}", project.display());
     app.wait_for_within(&row, long).unwrap();
     app.press(&row).unwrap();
     restricted_if_asked(&mut app, "gbm");
@@ -212,7 +216,7 @@ fn a_project_comes_back_with_its_tabs() {
     assert!(before.contains("guided layout true"), "{before}");
     app.press("id:close-project-counts analysis").unwrap();
     app.wait_for_within("id:start-page", long).unwrap();
-    let row = format!("id:project-{guided}");
+    let row = format!("id:recent-side >> id:project-{guided}");
     app.wait_for_within(&row, long).unwrap();
     app.press(&row).unwrap();
     app.wait_for_within("id:guide-header", long).unwrap();

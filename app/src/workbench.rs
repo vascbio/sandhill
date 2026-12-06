@@ -555,19 +555,6 @@ impl Workbench {
         self.link_up(folder, None);
     }
 
-    /// A server project reopened at start while its device's Connect
-    /// automatically is off (question 435 of
-    /// `docs/design/done/welcome-to-main-window-plan.md`): everything
-    /// [`Self::connect`] starts but the link, so it waits, not connected,
-    /// as after Disconnect. Choosing its device in the This Mac menu, or
-    /// the menu's Connect, connects it and opens `folder`
-    /// (`crate::shell::Shell::wake`).
-    pub fn wait(&self, folder: String) {
-        self.watch();
-        self.device.waits_for(folder);
-        self.link.set(Link::Failed("Not connected".into()));
-    }
-
     /// What follows the project as it connects: the agents, the Guide and
     /// missing packages.
     fn watch(&self) {

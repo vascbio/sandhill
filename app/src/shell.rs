@@ -68,20 +68,15 @@ pub struct Shell {
     close_after: Rc<RefCell<HashMap<u64, AfterClose>>>,
     /// Projects whose close question is showing.
     close_asking: Rc<RefCell<std::collections::HashSet<u64>>>,
-    /// Server projects reopened at start, not connected, while their
-    /// device's Connect automatically is off (question 435): they connect
-    /// when the device is chosen, a project on it opens, or its Connect is
-    /// pressed ([`Shell::wake`]).
-    waiting: Rc<RefCell<std::collections::HashSet<u64>>>,
 }
 
 thread_local! {
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
     /// Projects asked for before the main window was made.
     static PENDING: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
-    /// The projects open at the last quit left out of the reopen, on a
-    /// server Sandhill was uninstalled from or under maintenance (question
-    /// 445): kept in the saved list until one opens here.
+    /// The projects open at the last quit on a server Sandhill was
+    /// uninstalled from or under maintenance (question 445): kept in the
+    /// saved list until one opens here.
     static LEFT_OUT: RefCell<Vec<crate::settings::Place>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -150,36 +145,6 @@ impl Shell {
         };
         self.set_entries(list);
         self.show(front);
-        self.wake(host);
-    }
-
-    /// Whether entry `id` was reopened waiting and still waits.
-    pub fn waits(&self, id: u64) -> bool {
-        self.waiting.borrow().contains(&id)
-    }
-
-    /// Whether `wb`'s project was reopened waiting and still waits.
-    pub fn is_waiting(&self, wb: &Workbench) -> bool {
-        self.id_of(wb).is_some_and(|id| self.waits(id))
-    }
-
-    /// Connects the projects reopened waiting on `host` (question 435):
-    /// its device was chosen, a project on it opened, or its Connect was
-    /// pressed. Each opens its folder as Connect does after Disconnect.
-    pub fn wake(&self, host: &str) {
-        let ids: Vec<u64> = self
-            .entries
-            .with_untracked(|e| e.iter().filter(|e| e.host == host).map(|e| e.id).collect());
-        let woken: Vec<Workbench> = {
-            let mut waiting = self.waiting.borrow_mut();
-            ids.into_iter()
-                .filter(|id| waiting.remove(id))
-                .filter_map(|id| self.workbench(id))
-                .collect()
-        };
-        for wb in woken {
-            crate::device_menu::reconnect(&wb);
-        }
     }
 
     /// The device's Start page: a Start tab after its projects (the `+`
@@ -250,7 +215,6 @@ impl Shell {
             .with_untracked(|e| rules::open(e, host, folder, opened, next_id()));
         self.set_entries(list);
         self.show(front);
-        self.wake(host);
     }
 
     /// The projects and the one in front, as saved for the next start
@@ -281,8 +245,7 @@ impl Shell {
         // Those left out at start on a server Sandhill was uninstalled from
         // (or under maintenance) stay saved, in their order, while the
         // server is still in the list (question 445): Recent lists them
-        // first, and they reopen once Sandhill is back there, also when it
-        // is put back during this session.
+        // first, and open from there once Sandhill is back on the server.
         let servers = crate::devices::devices().hosts();
         LEFT_OUT.with(|left| {
             for place in left.borrow().iter() {
@@ -356,7 +319,6 @@ impl Shell {
         };
         self.set_entries(list);
         self.last_used.borrow_mut().remove(&id);
-        self.waiting.borrow_mut().remove(&id);
         if let Some(next) = next {
             self.show(next);
         }
@@ -457,22 +419,13 @@ pub fn close_pressed() {
     crate::quit::request();
 }
 
-/// What the main window opens with as Sandhill starts, and which is in
-/// front ([`rules::reopen`]): the projects `saved` at the last quit (no
-/// server Sandhill was uninstalled from or that is under maintenance;
-/// waiting on one whose Connect automatically is off), then `folder`.
-pub fn at_start(saved: &crate::settings::Places, folder: Option<&str>) -> (Vec<Opening>, usize) {
-    let devices = crate::devices::devices();
-    let auto = devices.auto_connect.get_untracked();
-    // Those left out stay saved for the next start (question 445).
-    let left: Vec<crate::settings::Place> = saved
-        .tabs
-        .iter()
-        .filter(|p| blocked(&p.host))
-        .cloned()
-        .collect();
+/// As Sandhill starts: the projects `saved` at the last quit on a server
+/// Sandhill was uninstalled from, or under maintenance, stay in the saved
+/// list while the main window saves its own (question 445). Nothing
+/// reopens by itself (stage 2 of `docs/design/welcome-back-plan.md`).
+pub fn keep_left_out(saved: &crate::settings::Places) {
+    let left = rules::left_out(saved, blocked);
     LEFT_OUT.with(|l| *l.borrow_mut() = left);
-    rules::reopen(saved, folder, &auto, blocked)
 }
 
 /// A server not to be connected by itself: Sandhill was uninstalled from
@@ -603,7 +556,8 @@ pub fn close_project_unasked(wb: &Workbench) -> bool {
     }
 }
 
-/// The main window's root. `tabs` are what it opens with ([`at_start`]),
+/// The main window's root. `tabs` are what it opens with (the folder named
+/// on the command line),
 /// `front` the one in front, then the projects asked for while it wasn't
 /// open, the last of them in front; with none, This Mac's Start page
 /// (`crate::welcome::start_page`), where Open Folder… and Recent open one.
@@ -622,16 +576,11 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
         close_answered: Rc::default(),
         close_after: Rc::default(),
         close_asking: Rc::default(),
-        waiting: Rc::default(),
     };
     let (mut tabs, mut front) = (tabs, front);
     for (host, folder) in PENDING.with(|p| p.take()) {
         front = tabs.len();
-        tabs.push(Opening {
-            host,
-            folder,
-            waiting: false,
-        });
+        tabs.push(Opening { host, folder });
     }
     if tabs.is_empty() {
         tabs.push(Opening::start_page());
@@ -640,9 +589,6 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
     let mut front_id = None;
     for (at, tab) in tabs.into_iter().enumerate() {
         let id = next_id();
-        if tab.waiting {
-            shell.waiting.borrow_mut().insert(id);
-        }
         if at == front {
             front_id = Some(id);
         }
@@ -785,12 +731,7 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
     provide_context(crate::editor::language::blanks::walk_keys(
         wb.language.signature.clone(),
     ));
-    // Reopened at start on a server whose Connect automatically is off: it
-    // waits, not connected (question 435).
-    match entry.folder.clone() {
-        Some(folder) if shell.waiting.borrow().contains(&entry.id) => wb.wait(folder),
-        folder => wb.connect(folder),
-    }
+    wb.connect(entry.folder.clone());
     crate::checks::start(&wb);
     shell.tick.update(|t| *t += 1);
     body.child(crate::window::project_view(&wb).absolute().inset_0())

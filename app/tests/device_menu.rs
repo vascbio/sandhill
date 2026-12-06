@@ -135,7 +135,9 @@ fn the_device_menu_measures_and_lists_the_device() {
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    let config = support::app_config(1400.0, 900.0);
+    // The main window on its Start page, as Sandhill started before stage
+    // 2 of `docs/design/welcome-back-plan.md`.
+    let config = support::start_page_config(1400.0, 900.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 

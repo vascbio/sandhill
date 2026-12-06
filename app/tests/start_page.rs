@@ -77,7 +77,10 @@ fn the_start_page_opens_projects_and_comes_back() {
     }
     sandhill::init().unwrap();
 
-    let config = support::app_config(1400.0, 900.0);
+    // Sandhill starts on Welcome since stage 2 of
+    // `docs/design/welcome-back-plan.md`; the main window opens here on its
+    // Start page, as it started before.
+    let config = support::start_page_config(1400.0, 900.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 

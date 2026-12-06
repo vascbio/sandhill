@@ -101,7 +101,7 @@ pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
     sandhill::init().unwrap();
     let config = super::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
-    app.wait_for_within("id:start-page", Duration::from_secs(120))
+    app.wait_for_within("id:welcome-sidebar", Duration::from_secs(120))
         .unwrap();
     app.on_pick_paths(vec![PathBuf::from(project)]).unwrap();
     app.press_key("mod+o").unwrap();

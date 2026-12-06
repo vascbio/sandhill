@@ -7,7 +7,7 @@
 //! per device. It never becomes a project: a project opened on its device
 //! takes its place in the list.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use sandhill_link::LOCAL;
 
@@ -20,10 +20,6 @@ pub struct Opening {
     pub host: String,
     /// The project's folder; `None` for the device's Start page.
     pub folder: Option<String>,
-    /// A server project reopened while its device's Connect automatically
-    /// is off: it connects only when its device is chosen or its Connect
-    /// is pressed (question 435).
-    pub waiting: bool,
 }
 
 impl Opening {
@@ -32,66 +28,21 @@ impl Opening {
         Opening {
             host: LOCAL.to_string(),
             folder: None,
-            waiting: false,
         }
     }
 }
 
-/// What the main window opens with as Sandhill starts, and which of them
-/// is in front: the projects `saved` at the last quit, each on its device,
-/// in their order, the one in front then in front again; then `folder`
-/// (named on the command line, on this Mac), in front. A project on a
-/// server that is `blocked` (Sandhill was uninstalled from it, or it is
-/// under maintenance) is left out, since connecting would install Sandhill
-/// there again; one on a server whose Connect automatically is off comes
-/// back waiting (question 435). With none, This Mac's Start page.
-pub fn reopen(
-    saved: &Places,
-    folder: Option<&str>,
-    auto: &BTreeMap<String, bool>,
-    blocked: impl Fn(&str) -> bool,
-) -> (Vec<Opening>, usize) {
-    let mut tabs: Vec<Opening> = Vec::new();
-    let mut front = None;
-    for place in &saved.tabs {
-        let server = place.host != LOCAL;
-        let twice = tabs
-            .iter()
-            .any(|t| t.host == place.host && t.folder.as_deref() == Some(place.path.as_str()));
-        if twice || place.path.is_empty() || server && blocked(&place.host) {
-            continue;
-        }
-        if saved.current.as_ref() == Some(place) {
-            front = Some(tabs.len());
-        }
-        tabs.push(Opening {
-            host: place.host.clone(),
-            folder: Some(place.path.clone()),
-            waiting: server && !crate::welcome::auto_connect_host(&place.host, auto),
-        });
-    }
-    if let Some(folder) = folder {
-        let at = tabs
-            .iter()
-            .position(|t| t.host == LOCAL && t.folder.as_deref() == Some(folder));
-        front = Some(at.unwrap_or_else(|| {
-            tabs.push(Opening {
-                host: LOCAL.to_string(),
-                folder: Some(folder.to_string()),
-                waiting: false,
-            });
-            tabs.len() - 1
-        }));
-    }
-    if tabs.is_empty() {
-        return (vec![Opening::start_page()], 0);
-    }
-    // The one in front at the last quit was left out: the first that
-    // connects by itself, else the first.
-    let front = front
-        .or_else(|| tabs.iter().position(|t| !t.waiting))
-        .unwrap_or(0);
-    (tabs, front)
+/// The projects `saved` at the last quit on a server that is `blocked`
+/// (Sandhill was uninstalled from it, or it is under maintenance): kept in
+/// the saved list, first in Recent, until one opens (question 445). This
+/// Mac never is.
+pub fn left_out(saved: &Places, blocked: impl Fn(&str) -> bool) -> Vec<crate::settings::Place> {
+    saved
+        .tabs
+        .iter()
+        .filter(|p| p.host != LOCAL && blocked(&p.host))
+        .cloned()
+        .collect()
 }
 
 /// Whether `e` is a Start page (or tab).
@@ -325,86 +276,24 @@ mod tests {
         }
     }
 
-    fn tab(host: &str, folder: &str, waiting: bool) -> Opening {
-        Opening {
-            host: host.into(),
-            folder: Some(folder.into()),
-            waiting,
-        }
-    }
-
     #[test]
-    fn the_last_quits_projects_reopen_but_not_on_a_server_left_alone() {
-        // This Mac, lab (Connect automatically on), cluster (Sandhill was
-        // uninstalled from it, or it is under maintenance) and hpc
-        // (Connect automatically off); lab's project was in front.
+    fn last_times_projects_on_a_server_left_alone_stay_saved() {
+        // This Mac, lab, and cluster (Sandhill was uninstalled from it, or
+        // it is under maintenance).
         let saved = Places {
             tabs: vec![
                 place("local", "/a"),
                 place("cluster", "/c"),
                 place("lab", "/b"),
-                place("hpc", "/h"),
-                place("local", "/a"),
             ],
             current: Some(place("lab", "/b")),
         };
-        let auto: BTreeMap<String, bool> = [("hpc".to_string(), false)].into();
-        let blocked = |h: &str| h == "cluster";
-        let (tabs, front) = reopen(&saved, None, &auto, blocked);
         assert_eq!(
-            tabs,
-            [
-                tab("local", "/a", false),
-                tab("lab", "/b", false),
-                tab("hpc", "/h", true),
-            ]
+            left_out(&saved, |h| h == "cluster"),
+            [place("cluster", "/c")]
         );
-        assert_eq!(front, 1);
-        // This Mac is never left out, even when "blocked".
-        let (tabs, _) = reopen(&saved, None, &auto, |_| true);
-        assert_eq!(tabs, [tab("local", "/a", false)]);
-    }
-
-    #[test]
-    fn the_folder_named_comes_in_front_and_nothing_gives_the_start_page() {
-        let saved = Places {
-            tabs: vec![place("local", "/a"), place("hpc", "/h")],
-            current: Some(place("hpc", "/h")),
-        };
-        let auto: BTreeMap<String, bool> = [("hpc".to_string(), false)].into();
-        let never = |_: &str| false;
-        // A new folder goes last, in front.
-        let (tabs, front) = reopen(&saved, Some("/n"), &auto, never);
-        assert_eq!(tabs.len(), 3);
-        assert_eq!((&tabs[2], front), (&tab("local", "/n", false), 2));
-        // One already reopened comes in front, once.
-        let (tabs, front) = reopen(&saved, Some("/a"), &auto, never);
-        assert_eq!((tabs.len(), front), (2, 0));
-        // The one in front at quit, waiting, stays in front, waiting.
-        assert_eq!(reopen(&saved, None, &auto, never).1, 1);
-        // The one in front at quit left out: the first that connects.
-        let (_, front) = reopen(
-            &Places {
-                tabs: vec![
-                    place("hpc", "/h"),
-                    place("local", "/a"),
-                    place("cluster", "/c"),
-                ],
-                current: Some(place("cluster", "/c")),
-            },
-            None,
-            &auto,
-            |h| h == "cluster",
-        );
-        assert_eq!(front, 1);
-        // Nothing saved (a quit with nothing open), or only left out:
-        // This Mac's Start page.
-        let start = (vec![Opening::start_page()], 0);
-        assert_eq!(reopen(&Places::default(), None, &auto, never), start);
-        let gone = Places {
-            tabs: vec![place("cluster", "/c")],
-            current: None,
-        };
-        assert_eq!(reopen(&gone, None, &auto, |h| h == "cluster"), start);
+        // This Mac never is, even when "blocked"; nothing saved, nothing.
+        assert_eq!(left_out(&saved, |_| true).len(), 2);
+        assert!(left_out(&Places::default(), |_| true).is_empty());
     }
 }

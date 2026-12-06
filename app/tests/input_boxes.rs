@@ -141,7 +141,7 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     // Tall enough for the panes' least heights at Interface size 18.
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(45);
-    app.wait_for_within("id:start-page", wait).unwrap();
+    app.wait_for_within("id:welcome-sidebar", wait).unwrap();
     app.on_pick_paths(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("id:trust-folder", wait).unwrap();

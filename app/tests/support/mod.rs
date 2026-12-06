@@ -69,6 +69,32 @@ pub fn app_config(width: f32, height: f32) -> nsh_engine::EngineConfig {
     config
 }
 
+/// The main window on its Start page, as Sandhill started from 2026-12-01
+/// until stage 2 of `docs/design/welcome-back-plan.md` (it starts on
+/// Welcome since): for the tests of the Start page, the `+` list and the
+/// This Mac menu's devices, which go in that plan's stage 4.
+pub fn start_page_config(width: f32, height: f32) -> nsh_engine::EngineConfig {
+    use nsh_core::{
+        element::{Root, desktop},
+        geometry::{px, size},
+        platform::Os,
+        prelude::*,
+    };
+
+    #[component]
+    fn StartPageApp() -> impl IntoElement {
+        sandhill::checks::start_reader();
+        sandhill::glass::follow_setting();
+        let _ = desktop::open_window(sandhill::shell::window_spec(Vec::new(), 0));
+        view()
+    }
+
+    let mut config = nsh_engine::EngineConfig::new(Root::of::<StartPageApp>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(width), px(height));
+    config
+}
+
 /// Ark, when R is installed too.
 pub fn ark() -> Option<PathBuf> {
     let r = Command::new("R")
@@ -171,9 +197,10 @@ fn wait_for_daemon(socket: &Path, serve: &mut Child) {
     );
 }
 
-/// Opens a project from Start using the folder picker and the app shortcut.
+/// Opens a project from Welcome, where Sandhill starts, using the folder
+/// picker and File → Open Folder… (⌘O).
 pub fn open_project(app: &mut nsh_testing::Headless, project: &Path, wait: Duration) {
-    app.wait_for_within("id:start-page", wait).unwrap();
+    app.wait_for_within("id:welcome-sidebar", wait).unwrap();
     app.on_pick_paths(vec![project.to_path_buf()]).unwrap();
     app.press_key("mod+o").unwrap();
 }

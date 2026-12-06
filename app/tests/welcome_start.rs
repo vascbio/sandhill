@@ -117,16 +117,11 @@ fn welcome_holds_recent_and_start_an_analysis_again() {
     let long = Duration::from_secs(60);
     let mut sent = Vec::new();
 
-    // The main window starts on its Start page until stage 2; Welcome
-    // isn't open.
-    app.wait_for_within("id:start-page", long).unwrap();
-    assert!(!app.window_ids().unwrap().iter().any(|w| w == "welcome"));
-
-    // ---- Welcome brought up with no page asked: Recent, then Start an
-    // Analysis once This Mac says nothing is recent ----
-    command(&checks, &mut sent, "welcome show");
+    // ---- Sandhill starts on Welcome alone (stage 2): Recent, then Start
+    // an Analysis once This Mac says nothing is recent ----
     app.wait_for_within("id:welcome-sidebar >> id:sidebar-start", long)
         .unwrap();
+    assert!(!app.window_ids().unwrap().iter().any(|w| w == "main"));
     wait_raised(&mut app, "page-analysis");
     app.wait_for_within(&page("text:What do you have?"), long)
         .unwrap();

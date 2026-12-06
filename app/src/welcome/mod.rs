@@ -1029,14 +1029,6 @@ pub fn project_window_opened(wb: &Workbench) {
     crate::devices::project_opened(wb, || {});
 }
 
-/// The Start page's Set Up…: Welcome on R and Python's set-up, at its
-/// first step (question 431).
-pub(crate) fn set_up_r_and_python() {
-    let w = Welcome::shared();
-    show();
-    ready::begin_first_setup(&w);
-}
-
 /// A device's projects were read: with nothing recent on this Mac, Welcome
 /// opens on Start an Analysis (Juanjose, 2026-11-21), unless a page was
 /// chosen.
@@ -1152,13 +1144,18 @@ fn hide() {
     }
 }
 
-/// Closing Welcome (its red button, File → Close Window ⇧⌘W): it hides,
-/// and whatever it was doing goes on (an install, Resources' stop or clean,
-/// an uninstall's report, a sign-in). The main window is always open until
-/// stage 3 of `docs/design/welcome-back-plan.md`, which makes closing
-/// Welcome alone quit again.
+/// Closing Welcome (its red button, File → Close Window ⇧⌘W): it hides
+/// while the main window is open, and whatever it was doing goes on (an
+/// install, Resources' stop or clean, an uninstall's report, a sign-in).
+/// Alone, as Sandhill starts on it, the app quits, asking first
+/// (`docs/design/welcome-back-plan.md`; it only hid from 2026-12-01 to
+/// 2026-12-06).
 pub fn close_pressed() {
-    hide();
+    if crate::shell::Shell::current_shell().is_some() {
+        hide();
+    } else {
+        crate::quit::request();
+    }
 }
 
 /// Welcome fits its content and takes half the chosen screen's height.
@@ -1203,6 +1200,8 @@ pub fn welcome_window() -> impl IntoElement {
 
     crate::menus::bind_welcome_keys();
     checks::start(&w);
+    // The first time Sandhill runs, where R and Python come from.
+    ready::offer_first_setup(&w);
 
     // The list of devices connects each device it should, as Welcome first
     // opens and as servers are added, and keeps its links after Welcome

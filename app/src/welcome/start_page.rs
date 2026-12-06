@@ -227,15 +227,14 @@ fn sides(w: &Welcome, stacked: bool, step: bool, tall: impl Fn() -> f32 + Copy +
         )
 }
 
-/// The Start side: the crane, R and Python's set-up row until it is chosen,
-/// the line about an install cut off part way, Start an Analysis (or its
+/// The Start side: the crane, the line about an install cut off part way, Start an Analysis (or its
 /// step, or Explore a Table), and Open Folder….
 fn start_side(w: &Welcome, step: bool) -> View {
     let p = wp();
     let content_w = w.clone();
     let mut side = view().w_full().gap(px(look::GAP_12));
     if !step {
-        side = side.child(brand()).child(set_up_row(w));
+        side = side.child(brand());
     }
     side = side
         .child(ready::interrupted_notice(w))
@@ -309,44 +308,6 @@ fn brand() -> View {
                 )
                 .child(widgets::small("Elegance in discovery.", p.muted)),
         )
-}
-
-/// R and Python's own row, in the words it has today, until a choice of
-/// where they come from is made (Set up later included; question 431).
-/// Set Up… opens R and Python's set-up in Welcome, on its first step.
-fn set_up_row(w: &Welcome) -> AnyElement {
-    let w = w.clone();
-    dynamic(move || {
-        let p = wp();
-        ready::first_setup_waits(&w).then(|| {
-            widgets::list_box().test_id("start-set-up-row").child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(look::GAP_12))
-                    .px(px(look::GAP_12))
-                    .py(px(look::GAP_8))
-                    .min_h(move || px(look::row()))
-                    .child(
-                        view()
-                            .flex_1()
-                            .min_w(px(0.0))
-                            .gap(px(look::GAP_2))
-                            .child(text("Set up R and Python"))
-                            .child(widgets::small(
-                                "Choose where they come from and which kits to install.",
-                                p.muted,
-                            )),
-                    )
-                    .child(
-                        crate::window::button("Set Up…", false)
-                            .test_id("start-set-up")
-                            .on_press(super::set_up_r_and_python),
-                    ),
-            )
-        })
-    })
-    .into_element()
 }
 
 /// The Recent side: Recent, or what will show there; a problem under the
@@ -461,7 +422,6 @@ pub fn dropped_on_window(uris: &[String]) {
 ///   `back`: back to the question;
 /// - `open-folder`: Open Folder… on the device in front;
 /// - `drop PATH…` (separated by `|`): files dropped on the page;
-/// - `set-up`: the Set up R and Python row's Set Up…;
 /// - `plus`: the title bar's `+` (its list open or closed); `plus-state`:
 ///   logs the list's (host, folder) for the device in front;
 /// - `tab`: the `+` list's Start an Analysis… (the device's Start tab);
@@ -526,7 +486,6 @@ pub async fn check(line: &str) -> Result<String, String> {
                 .collect::<Vec<_>>();
             dropped(&w, &uris);
         }
-        "set-up" => super::set_up_r_and_python(),
         "plus" => {
             let shell = Shell::current_shell().ok_or("the main window is not open")?;
             shell.plus.update(|o| *o = !*o);

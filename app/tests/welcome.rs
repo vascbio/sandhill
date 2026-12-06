@@ -1,7 +1,6 @@
-//! The Settings window (Welcome until stage 5 of
-//! `docs/design/done/welcome-to-main-window-plan.md`) on nsh's headless driver,
-//! with no window: Sandhill starts on the main window, and the ☰ menu's
-//! Settings… opens Settings on General; a folder opened from This Mac's
+//! Welcome (the Settings window from 2026-12-01 to 2026-12-06) on nsh's
+//! headless driver, with no window: Sandhill starts on Welcome alone (stage
+//! 2 of `docs/design/welcome-back-plan.md`), and ⌘, opens it on General; a folder opened from This Mac's
 //! page opens in the main window, lists there and can be pinned; General's
 //! theme is saved; Connect to Server refuses names it can't use; a device
 //! is renamed from its right-click menu; Trusted Folders lists the folder
@@ -94,20 +93,14 @@ fn settings_opens_projects_and_keeps_its_settings() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    // Sandhill starts on the main window's Start page, its Recent with
-    // nothing yet; Settings isn't open.
-    app.wait_for_within("id:start-page", long).unwrap();
-    app.wait_for_within("text:Nothing open, running, pinned or explored yet", long)
-        .unwrap();
-    assert!(!app.window_ids().unwrap().iter().any(|w| w == "welcome"));
-    // The ☰ menu's Settings… (the cog): Settings on General. The selected
-    // page is raised and neutral, like the picked tab (white in light, as
-    // the headless driver draws), not filled with the accent; the others
-    // are clear.
-    app.press("id:main-menu").unwrap();
-    app.wait_for_within("id:mm-welcome >> text:Settings…", long)
-        .unwrap();
-    app.press("id:mm-welcome").unwrap();
+    // Sandhill starts on Welcome alone; the main window isn't open.
+    app.wait_for_within("id:welcome-sidebar", long).unwrap();
+    assert!(!app.window_ids().unwrap().iter().any(|w| w == "main"));
+    // ⌘, (Sandhill → Settings…): Welcome on General. The selected page is
+    // raised and neutral, like the picked tab (white in light, as the
+    // headless driver draws), not filled with the accent; the others are
+    // clear.
+    app.press_key("mod+,").unwrap();
     app.wait_for_within("text:Code font", long).unwrap();
     let picked = app.screen().view_style("id:page-general").unwrap().unwrap();
     assert_eq!(picked.background_color, Some(0xFFFFFFFF), "{picked:?}");

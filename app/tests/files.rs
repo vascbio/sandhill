@@ -71,7 +71,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    app.wait_for_within("id:start-page", long).unwrap();
+    app.wait_for_within("id:welcome-sidebar", long).unwrap();
     app.on_pick_paths(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("text:a.txt", long).unwrap();

@@ -1,14 +1,12 @@
-//! Stage 4 of `docs/design/done/welcome-to-main-window-plan.md` on nsh's
-//! headless driver: Sandhill starts on the main window, reopening the
-//! projects open at the last quit, each on its device, the one in front
-//! then in front again; a server Sandhill was uninstalled from is left out
-//! but stays in the saved list and first in Recent, its row opening the
-//! server's page without connecting (question 445); one whose Connect
-//! automatically is off comes back waiting, not connected (question 435).
-//! Closing the window asks the quit question at
-//! once and closes nothing one by one, so the saved list is kept; Cancel
-//! leaves everything as it was; the Dock brings the main window and no
-//! Welcome. Quitting from the window keeps the list for the next start.
+//! Stage 2 of `docs/design/welcome-back-plan.md` on nsh's headless driver:
+//! a start after a quit with projects open is Welcome alone, on Recent,
+//! those projects first, one click away; none reopens by itself (they did
+//! from 2026-12-01 to 2026-12-06, questions 435 and 446). A project on a
+//! server Sandhill was uninstalled from stays listed, its row opening the
+//! server's page without connecting (question 445). One opened from Recent
+//! opens alone in the main window, and the list saved for the next start
+//! keeps the uninstalled server's project. The Dock brings the main window
+//! once it is open, else Welcome.
 //!
 //! Everything runs against a test-owned sandhilld and a temporary home.
 //! The two servers are never connected: their names end in `.invalid`,
@@ -24,6 +22,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use nsh_testing::Headless;
+use sandhill_proto::{Call, ProjectInfo, client};
 use serde_json::{Value, json};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -54,9 +53,31 @@ fn check(checks: &Path, sent: &mut String, command: &str, answer: &str) -> Strin
 }
 
 /// The main window's projects, as the check aid lists them (each
-/// `host:folder`, the one in front starred, those waiting marked).
+/// `host:folder`, the one in front starred).
 fn projects(checks: &Path, sent: &mut String) -> String {
     check(checks, sent, "projects", "projects:")
+}
+
+/// Opens `path` as a project on the test daemon, as an earlier session
+/// did, so it is among the daemon's recent projects.
+fn opened_before(socket: &Path, path: &str) {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let client = client::Client::connect_unix(socket).await.unwrap();
+            client
+                .call::<ProjectInfo>(Call::OpenProject {
+                    path: path.to_string(),
+                })
+                .await
+                .unwrap();
+        })
+        .await
+        .unwrap();
+    });
 }
 
 /// The list of projects saved for the next start.
@@ -83,7 +104,7 @@ fn restricted_if_asked(app: &mut Headless, name: &str, shown: &str) {
 }
 
 #[test]
-fn the_last_quits_projects_reopen_and_closing_the_window_asks_to_quit() {
+fn the_last_quits_projects_are_first_in_welcomes_recent_none_reopened() {
     let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
@@ -105,6 +126,7 @@ fn the_last_quits_projects_reopen_and_closing_the_window_asks_to_quit() {
     };
     let gbm = folder("gbm", "analysis.R");
     let atac = folder("atac", "peaks.bed");
+    let notes = folder("notes", "notes.md");
     // Two saved servers, Connect automatically off for both; Sandhill was
     // uninstalled from cluster.
     std::fs::write(
@@ -122,20 +144,16 @@ fn the_last_quits_projects_reopen_and_closing_the_window_asks_to_quit() {
     // Open at the last quit: gbm, a project on cluster, one on hpc, then
     // atac, in front.
     let place = |host: &str, path: &str| json!({"host": host, "path": path});
-    std::fs::write(
-        app_dir.join("gpui-windows.json"),
-        json!({"windows": [{
-            "tabs": [
-                place("local", &gbm),
-                place("cluster.invalid", "/srv/cluster/rnaseq"),
-                place("hpc.invalid", "/srv/hpc/atlas"),
-                place("local", &atac),
-            ],
-            "current": place("local", &atac),
-        }]})
-        .to_string(),
-    )
-    .unwrap();
+    let last = json!({"windows": [{
+        "tabs": [
+            place("local", &gbm),
+            place("cluster.invalid", "/srv/cluster/rnaseq"),
+            place("hpc.invalid", "/srv/hpc/atlas"),
+            place("local", &atac),
+        ],
+        "current": place("local", &atac),
+    }]});
+    std::fs::write(app_dir.join("gpui-windows.json"), last.to_string()).unwrap();
     let mut serve = support::start_daemon(
         support::daemon_command(&exe, &state)
             .env("HOME", &home)
@@ -144,6 +162,12 @@ fn the_last_quits_projects_reopen_and_closing_the_window_asks_to_quit() {
             .stderr(Stdio::null()),
         &socket,
     );
+    // This Mac's daemon knows the three; notes was opened last, so by
+    // recency alone it would come first.
+    for path in [&gbm, &atac, &notes] {
+        opened_before(&socket, path);
+        std::thread::sleep(Duration::from_millis(20));
+    }
     // SAFETY: this test is the only one in its process that reads them.
     unsafe {
         std::env::set_var("HOME", &home);
@@ -160,81 +184,84 @@ fn the_last_quits_projects_reopen_and_closing_the_window_asks_to_quit() {
     let long = Duration::from_secs(60);
     let mut sent = String::new();
 
-    // The main window, on atac (in front at the last quit), not the Start
-    // page; Welcome doesn't open.
-    restricted_if_asked(&mut app, "atac", "peaks.bed");
-    app.wait_for_within("id:project-capsule-atac", long)
+    // Welcome alone, on Recent: nothing reopened, no main window, no trust
+    // question.
+    let row = |path: &str| format!("id:welcome-page >> id:project-{path}");
+    app.wait_for_within(&row(&notes), long).unwrap();
+    app.wait_for_within(&row(&gbm), long).unwrap();
+    app.wait_for_within(&row(&atac), long).unwrap();
+    assert_eq!(app.window_ids().unwrap(), ["welcome"]);
+    assert!(!app.screen().matches("text:Trust gbm?").unwrap());
+    assert!(!app.screen().matches("text:Trust atac?").unwrap());
+    let raised = app
+        .screen()
+        .view_style("id:welcome-sidebar >> id:page-projects")
+        .unwrap()
         .unwrap();
-    app.wait_for_within("id:project-capsule-gbm", long).unwrap();
-    assert!(!app.screen().matches("id:start-page").unwrap());
-    let windows = app.window_ids().unwrap();
-    assert!(!windows.iter().any(|w| w == "welcome"), "{windows:?}");
-    // In their order; cluster's left out (connecting would install
-    // Sandhill there again); hpc's back, waiting, never connected.
-    let reopened =
-        format!("projects: local:{gbm} hpc.invalid:/srv/hpc/atlas (waiting) *local:{atac}");
-    let said = projects(&checks, &mut sent);
-    assert!(said.ends_with(&reopened), "{said}");
-    // The list saved for the next start follows what is open.
-    // The list saved for the next start follows what is open, and keeps
-    // cluster's project, left out but still listed (question 445).
-    let kept = json!({"windows": [{
-        "tabs": [
-            place("local", &gbm),
-            place("hpc.invalid", "/srv/hpc/atlas"),
-            place("local", &atac),
-            place("cluster.invalid", "/srv/cluster/rnaseq"),
-        ],
-        "current": place("local", &atac),
-    }]});
-    assert_eq!(saved(&home), kept);
+    assert_eq!(raised.background_color, Some(0xFFFFFFFF), "{raised:?}");
+    // Last time's projects come first, notes after them though it was
+    // opened last.
+    let top = |app: &Headless, path: &str| {
+        app.screen()
+            .layout(&row(path))
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y
+            .0
+    };
+    assert!(top(&app, &gbm) < top(&app, &notes), "gbm before notes");
+    assert!(top(&app, &atac) < top(&app, &notes), "atac before notes");
 
-    // Closing the window: the quit question at once. No project closes
-    // (no "Close atac?"), the list stays, and Cancel leaves everything.
-    app.press_window_close("main").unwrap();
-    app.wait_for_within("id:quit-card", long).unwrap();
-    app.wait_for_within("id:quit-card >> text:Quit Sandhill?", long)
+    // cluster's project is listed though cluster isn't connected, saying
+    // so; pressing it opens cluster's page, where Connect installs
+    // Sandhill there again, and connects nothing (question 445).
+    let cluster = row("/srv/cluster/rnaseq");
+    app.wait_for_within(&format!("{cluster} >> text:Not connected"), long)
         .unwrap();
-    assert!(!app.screen().matches("text:Close atac?").unwrap());
-    assert!(!app.screen().matches("text:Close gbm?").unwrap());
-    assert!(projects(&checks, &mut sent).ends_with(&reopened));
-    assert_eq!(saved(&home), kept);
-    app.press("id:quit-cancel").unwrap();
-    app.wait_for_gone("id:quit-card", long).unwrap();
-    assert!(!app.quit());
-    assert!(projects(&checks, &mut sent).ends_with(&reopened));
-    app.wait_for_within("id:project-capsule-atac", long)
-        .unwrap();
-
-    // The Dock: the main window comes forward; nothing else opens.
-    app.reopen().unwrap();
-    assert_eq!(app.window_ids().unwrap(), windows);
-
-    // cluster's project is listed, first, though cluster isn't connected;
-    // pressing it opens cluster's page, where Connect installs Sandhill
-    // there again, and connects nothing (question 445).
-    app.press("id:new-project").unwrap();
-    let row = "id:plus-row-/srv/cluster/rnaseq";
-    app.wait_for_within(&format!("{row} >> text:Not connected"), long)
-        .unwrap();
-    let said = check(&checks, &mut sent, "start plus-state", "plus-state");
-    assert!(
-        said.contains("rows [(\"cluster.invalid\", \"/srv/cluster/rnaseq\")"),
-        "{said}"
-    );
-    app.press(row).unwrap();
+    app.press(&cluster).unwrap();
     app.wait_for_within(
         "text:Use Connect to install Sandhill on this server again.",
         long,
     )
     .unwrap();
-    let said = check(&checks, &mut sent, "start devices-state", "devices-state");
-    assert!(said.contains("cluster.invalid 0 (Not connected)"), "{said}");
-    assert!(projects(&checks, &mut sent).ends_with(&reopened));
+    assert_eq!(app.window_ids().unwrap(), ["welcome"]);
+    // Nothing reopened, nothing saved over the list.
+    assert_eq!(saved(&home), last);
 
-    // Closing it again and quitting, keeping background work: the list is
-    // kept for the next start.
-    app.press_window_close("main").unwrap();
+    // gbm from Recent: it opens alone in the main window, Welcome
+    // stepping aside. The list saved for the next start follows what is
+    // open, keeping cluster's project (question 445).
+    app.press("id:welcome-sidebar >> id:page-projects").unwrap();
+    app.wait_for_within(&row(&gbm), long).unwrap();
+    app.press(&row(&gbm)).unwrap();
+    restricted_if_asked(&mut app, "gbm", "analysis.R");
+    let said = projects(&checks, &mut sent);
+    assert!(said.ends_with(&format!("projects: *local:{gbm}")), "{said}");
+    let kept = json!({"windows": [{
+        "tabs": [
+            place("local", &gbm),
+            place("cluster.invalid", "/srv/cluster/rnaseq"),
+        ],
+        "current": place("local", &gbm),
+    }]});
+    for _ in 0..100 {
+        if saved(&home) == kept {
+            break;
+        }
+        app.wait(Duration::from_millis(50)).unwrap();
+    }
+    assert_eq!(saved(&home), kept);
+
+    // The Dock: the main window comes forward; nothing else opens.
+    let windows = app.window_ids().unwrap();
+    app.reopen().unwrap();
+    assert_eq!(app.window_ids().unwrap(), windows);
+
+    // Quitting, keeping background work: the list is kept for the next
+    // start.
+    app.quit_request().unwrap();
     app.wait_for_within("id:quit-keep-running-and-quit", long)
         .unwrap();
     app.press("id:quit-keep-running-and-quit").unwrap();

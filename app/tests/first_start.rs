@@ -1,12 +1,12 @@
-//! Stage 4 of `docs/design/done/welcome-to-main-window-plan.md` on nsh's
-//! headless driver: a start after a quit with nothing open (the saved list
-//! empty), before R and Python's first set-up, is the main window on its
-//! Start page with the "Set up R and Python" row; Welcome doesn't open by
-//! itself (question 431). Set Up… opens the set-up on its first step, and
-//! the row shows until a choice is made (Set up later here: nothing is
-//! installed). Closing the window asks the quit question; quitting with
-//! nothing open saves an empty list, so the next start is the Start page
-//! again.
+//! Stage 2 of `docs/design/welcome-back-plan.md` on nsh's headless driver:
+//! a first start, before R and Python's first set-up, is Welcome alone,
+//! which moves by itself to R and Python's set-up on its first step, Start
+//! → R and Python selected, as before 2026-12-01 (from then to 2026-12-06
+//! the main window's Start page offered it in a row, question 431). Set up
+//! later is a choice: it is saved, and Welcome goes on to Start an
+//! Analysis, nothing being recent. Closing Welcome alone asks the quit
+//! question there, and quitting leaves the saved list of open projects as
+//! it was.
 //!
 //! Everything runs against a test-owned sandhilld and a temporary home.
 //! Skips (with a message) when sandhilld isn't built. A file of its own,
@@ -44,7 +44,7 @@ fn wait_settings(home: &Path, ok: impl Fn(&Value) -> bool) {
 }
 
 #[test]
-fn a_first_start_shows_the_start_page_and_its_set_up_row() {
+fn a_first_start_is_welcome_offering_r_and_pythons_set_up() {
     let Some(exe) = support::sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
@@ -82,34 +82,40 @@ fn a_first_start_shows_the_start_page_and_its_set_up_row() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    // The Start page, with its set-up row once This Mac's R and Python are
-    // read; only the main window is open.
-    app.wait_for_within("id:start-page", long).unwrap();
-    app.wait_for_within("id:start-set-up-row >> text:Set up R and Python", long)
+    // Welcome alone: once This Mac's R and Python are read, it moves to
+    // their set-up's first step, R and Python the row selected (white in
+    // light, as the headless driver draws).
+    app.wait_for_within("id:welcome-sidebar >> id:sidebar-start", long)
         .unwrap();
-    let opened = app.window_ids().unwrap();
-    assert!(!opened.iter().any(|w| w == "welcome"), "{opened:?}");
-    // Still there a moment later: nothing takes the set-up elsewhere.
-    app.wait(Duration::from_millis(500)).unwrap();
-    assert!(app.screen().matches("id:start-set-up-row").unwrap());
-    assert_eq!(app.window_ids().unwrap(), opened);
-
-    // Set Up…: the set-up's first step, in Welcome.
-    app.press("id:start-set-up").unwrap();
     app.wait_for_within("text:Set up R and Python · Step 1 of 3", long)
         .unwrap();
-    assert!(app.window_ids().unwrap().iter().any(|w| w == "welcome"));
-    // Set up later is a choice: the row goes.
+    app.wait_for_within("text:Use what's on this computer", long)
+        .unwrap();
+    app.wait_for_within("text:Everything in one folder", long)
+        .unwrap();
+    let row = app
+        .screen()
+        .view_style("id:welcome-sidebar >> id:page-ready")
+        .unwrap()
+        .unwrap();
+    assert_eq!(row.background_color, Some(0xFFFFFFFF), "{row:?}");
+    let opened = app.window_ids().unwrap();
+    assert_eq!(opened, ["welcome"], "only Welcome opens");
+
+    // Set up later is a choice: it is saved, and Welcome goes on to Start
+    // an Analysis, as nothing is recent.
     app.press("id:setup-later").unwrap();
     wait_settings(&home, |s| s["environmentSetupDeferred"] == true);
-    app.wait_for_gone("id:start-set-up-row", long).unwrap();
-    app.wait_for_within("id:start-page", long).unwrap();
+    app.wait_for_within("text:What do you have?", long).unwrap();
+    app.wait_for_gone("text:Set up R and Python · Step 1 of 3", long)
+        .unwrap();
 
-    // Closing the main window asks the quit question; quitting with
-    // nothing open saves an empty list: the Start page next time.
-    app.press_window_close("main").unwrap();
+    // Closing Welcome alone asks the quit question, in Welcome; quitting
+    // leaves the saved list as it was.
+    app.press_window_close("welcome").unwrap();
     app.wait_for_within("id:quit-card >> text:Quit Sandhill?", long)
         .unwrap();
+    assert!(!app.window_ids().unwrap().iter().any(|w| w == "main"));
     app.press("id:quit-keep-running-and-quit").unwrap();
     let start = std::time::Instant::now();
     while !app.quit() {

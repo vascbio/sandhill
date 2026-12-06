@@ -152,7 +152,7 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     let config = support::app_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     let wait = Duration::from_secs(60);
-    app.wait_for_within("id:start-page", wait).unwrap();
+    app.wait_for_within("id:welcome-sidebar", wait).unwrap();
 
     // A bulk analysis's menu has no Start Again.
     app.on_pick_paths(vec![PathBuf::from(&bulk)]).unwrap();
@@ -272,7 +272,10 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     app.wait_for_within("id:server-field", wait).unwrap();
     app.press("text:Cancel").unwrap();
     app.wait_for_gone("id:server-field", wait).unwrap();
-    assert!(!app.window_ids().unwrap().iter().any(|w| w == "welcome"));
+    // Welcome, where Sandhill started (stage 2 of
+    // `docs/design/welcome-back-plan.md`), stays hidden behind the project.
+    let welcome = app.window_state("welcome").unwrap();
+    assert!(welcome.is_none_or(|w| !w.visible), "{welcome:?}");
 
     drop(app);
     let _ = serve.kill();

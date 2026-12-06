@@ -24,7 +24,7 @@ mod reads_tools;
 mod reviews;
 mod terminal_here;
 
-pub(crate) use environment::{begin_first_setup, first_setup_waits};
+pub use environment::offer_first_setup;
 pub(crate) use omicverse::{Answer, KITS_LINE, Tone, python_line};
 
 use std::cell::{Cell, RefCell};

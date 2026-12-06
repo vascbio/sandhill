@@ -51,7 +51,7 @@
 //! - `window`: Welcome (Window → New Window opened it before one main
 //!   window, question 434); `close`: close the project (its capsule's
 //!   ×); `projects`: log the main window's projects, the one in front
-//!   starred and those reopened waiting marked `(waiting)`;
+//!   starred;
 //! - `@N command`: the command in window N (the projects still open, in
 //!   the order they opened);
 //! - `shot NAME`: save a picture of each of the app's windows as
@@ -595,9 +595,7 @@ async fn run(dir: &std::path::Path, line: &str) {
                                 .and_then(|w| w.project_path())
                                 .or_else(|| e.folder.clone())
                                 .unwrap_or_default();
-                            // Reopened waiting (question 435).
-                            let waiting = if s.waits(e.id) { " (waiting)" } else { "" };
-                            format!("{mark}{}:{path}{waiting}", e.host)
+                            format!("{mark}{}:{path}", e.host)
                         })
                         .collect::<Vec<_>>()
                         .join(" ")

@@ -231,12 +231,10 @@ fn a_damaged_ty_is_named_on_the_servers_page_until_a_clean_connect() {
     // Installing sandhilld over the stand-in takes a while.
     let install = Duration::from_secs(240);
 
-    // Settings → lab: connected, and what it works without.
-    app.wait_for_within("id:start-page", long).unwrap();
-    app.press("id:main-menu").unwrap();
-    app.wait_for_within("id:mm-welcome >> text:Settings…", long)
-        .unwrap();
-    app.press("id:mm-welcome").unwrap();
+    // Welcome, where Sandhill starts (stage 2 of
+    // `docs/design/welcome-back-plan.md`) → lab: connected, and what it
+    // works without.
+    app.wait_for_within("id:welcome-sidebar", long).unwrap();
     app.wait_for_within(&format!("id:device-{SERVER}"), long)
         .unwrap();
     app.press(&format!("id:device-{SERVER}")).unwrap();

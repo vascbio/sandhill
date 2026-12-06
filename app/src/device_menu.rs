@@ -99,12 +99,6 @@ impl Device {
     pub(crate) fn project_opened(&self) {
         self.last.set(None);
     }
-
-    /// A project reopened waiting (`Workbench::wait`): Connect opens
-    /// `project`, as after Disconnect.
-    pub(crate) fn waits_for(&self, project: String) {
-        self.last.set(Some((project, None)));
-    }
 }
 
 // ---- Words ----------------------------------------------------------------
@@ -671,14 +665,6 @@ pub fn reconnect(wb: &Workbench) {
         return;
     }
     if !may_connect(&wb.host) {
-        return;
-    }
-    // A project reopened waiting (question 435): its device's waiting
-    // projects connect together, this one with them.
-    if let Some(shell) = Shell::current_shell()
-        && shell.is_waiting(wb)
-    {
-        shell.wake(&wb.host);
         return;
     }
     // After Disconnect the window is empty: what was open comes back.

@@ -127,7 +127,9 @@ fn the_plus_list_start_tab_and_device_menu() {
     }
     sandhill::init().unwrap();
 
-    let config = support::app_config(1650.0, 962.0);
+    // The main window on its Start page, as Sandhill started before stage
+    // 2 of `docs/design/welcome-back-plan.md`.
+    let config = support::start_page_config(1650.0, 962.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
     let mut sent = String::new();
