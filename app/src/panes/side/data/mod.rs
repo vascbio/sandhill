@@ -1004,6 +1004,7 @@ pub use ui::editor;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn table_numbers_read_from_json_are_shown_and_copied_at_the_same_precision() {
@@ -1024,6 +1025,33 @@ mod tests {
                 .unwrap(),
             "1.27e-24\t0.30000000000000004\t5560"
         );
+    }
+
+    proptest! {
+        /// Every number R or Python writes reaches the table, and its copy,
+        /// with exactly the same value (9c190cc3): read from the JSON the
+        /// background program sends, any finite number shows and copies as
+        /// text that reads back as that number. Whole numbers past 2^53
+        /// keep every digit.
+        #[test]
+        fn every_number_is_shown_and_copied_exactly(
+            x in any::<f64>().prop_filter("a finite number", |x| x.is_finite()),
+            whole in any::<i64>(),
+        ) {
+            let sent = serde_json::to_string(&[[serde_json::json!(x), serde_json::json!(whole)]]).unwrap();
+            let values: Vec<Vec<Value>> = serde_json::from_str(&sent).unwrap();
+            let shown: Vec<String> = values[0].iter().map(cell_text).collect();
+            prop_assert_eq!(shown[0].parse::<f64>().unwrap(), x, "{}", shown[0]);
+            prop_assert_eq!(&shown[1], &whole.to_string());
+            let page = buffered(0, vec![0, 1], vec!["1".into()], values);
+            let block = copy::Block {
+                rows: 0..1,
+                labels: false,
+                columns: vec![0, 1],
+            };
+            let copied = copy::from_page(&page, &block, None, false).unwrap().unwrap();
+            prop_assert_eq!(copied, format!("{}\t{}", shown[0], shown[1]));
+        }
     }
 
     #[test]
