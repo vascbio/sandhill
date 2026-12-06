@@ -230,10 +230,11 @@ differs, this wins.
   saying Not connected, and a press opens the server's page in Welcome,
   never connecting (question 445). A folder named on the command line
   opens in the main window. `+` brings Welcome up beside the main window
-  on the device in front's page, as do the ☰ menu's Welcome and Window →
-  New Window, and the project chosen opens there, Welcome hiding. Closing
-  the main window closes its projects one by one, each asking as its ×
-  does, and brings Welcome back, as closing its last project does;
+  on the device in front's page, and the ☰ menu's Welcome and Window →
+  New Window bring it up on the page it was last left on; the project
+  chosen opens there, Welcome hiding. Closing the main window closes its
+  projects one by one, each asking as its × does, and brings Welcome
+  back, as closing its last project does;
   closing Welcome while the main window is open hides it, and with none
   open quits, after the quit question. The Dock brings the main window
   forward, else Welcome. From 2026-12-01 to 2026-12-06 Sandhill started

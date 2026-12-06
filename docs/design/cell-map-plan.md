@@ -774,8 +774,8 @@ none is replaced:
 >   Python and lands here like any plot (Juanjose, 2026-12-04; see Cell
 >   map).
 
-**`docs/decisions/window.md`, Title bar, windows, the Start page and
-Settings.** The line "A new Sandhill window (the main window, Settings, a
+**`docs/decisions/window.md`, Title bar, windows and Welcome.** The line
+"A new Sandhill window (the main window, Settings, a
 Data Explorer of its own) opens on the screen of the Sandhill window used
 last" is kept, not replaced. It gains a dated note, as the Quarto page's
 lines did:
