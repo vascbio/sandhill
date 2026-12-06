@@ -714,8 +714,9 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             .span_style("id:data-grid >> text:number")
             .unwrap();
         assert_eq!(header.font_weight, 500, "{header:?}");
-        // Filtered to nothing, the table says so and offers Clear All,
-        // which takes the filters and the search away.
+        // Filtered to nothing, the table says so and offers Clear Filters
+        // (e70c6bcc: it was named Clear All), which takes the filters and
+        // the search away.
         app.type_text("id:data-search", "nothing-like-this")
             .unwrap();
         app.wait_for_within(
@@ -723,6 +724,8 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             long,
         )
         .unwrap();
+        app.wait_for_within("id:data-clear-all >> text:Clear Filters", long)
+            .unwrap();
         app.press("id:data-clear-all").unwrap();
         app.wait_for_within("text:1,000,000 of 1,000,000 rows · 2 columns", long)
             .unwrap();

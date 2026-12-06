@@ -1640,3 +1640,35 @@ fn export_csv(wb: &Workbench, table: &Table) {
         }
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Int64 and uint8 columns are badged int, as R's integer and pandas's
+    /// int64 are (d8938084); decimals are numbers.
+    #[test]
+    fn whole_number_columns_of_every_width_are_badged_int() {
+        let column = |kind: &str, detail: &str| TableColumn {
+            name: "TP53".into(),
+            kind: kind.into(),
+            kind_detail: detail.into(),
+        };
+        for detail in [
+            "int", "integer", "int64", "Int64", "uint8", "UInt32", "int32",
+        ] {
+            assert_eq!(
+                data_type(&column("number", detail)),
+                DataType::Int,
+                "{detail}"
+            );
+        }
+        for detail in ["dbl", "float64", "Float32", "numeric"] {
+            assert_eq!(
+                data_type(&column("number", detail)),
+                DataType::Num,
+                "{detail}"
+            );
+        }
+    }
+}
