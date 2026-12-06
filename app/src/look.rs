@@ -616,6 +616,42 @@ mod see_through_tests {
 }
 
 #[cfg(test)]
+mod red_button_tests {
+    use super::Palette;
+
+    fn luminance(c: nsh_core::prelude::Hsla) -> f64 {
+        let c = c.to_rgb();
+        let lin = |v: f32| {
+            let v = f64::from(v);
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+
+    /// A red button's label reads in dark mode (d0fa8dcd, Juanjose,
+    /// 2026-11-15: the light red's red label couldn't be read; a near-black
+    /// red label gave about 6:1). Today's red buttons (`window::danger_button`,
+    /// the Settings window's `Kind::Danger`) are white on the error colour:
+    /// about 2.8:1 on dark mode's light red, under the 4.5:1 text needs.
+    #[test]
+    #[ignore = "today's red buttons are white on the error colour (look refresh, 2026-11-26) against the 2026-11-15 rule for dark mode; waits for Juanjose"]
+    fn a_red_buttons_label_reads_in_dark_mode() {
+        let err = Palette::new(true).err;
+        let white = super::hex(0xFFFFFF);
+        let (a, b) = (luminance(white), luminance(err.dark));
+        let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+        assert!(
+            contrast >= 4.5,
+            "white on the dark error colour: {contrast:.2}:1"
+        );
+    }
+}
+
+#[cfg(test)]
 mod icon_role_tests {
     use super::icon_line_at;
 
