@@ -65,6 +65,10 @@ impl Lines {
             "a request line reaches the stream whole, even if its caller gives up halfway",
             self.failed || !self.open
         );
+        crate::rule!(
+            "every line is valid UTF-8: one bad byte closes the whole connection",
+            std::str::from_utf8(line).is_ok()
+        );
         self.open = true;
         let written = async {
             self.stream.write_all(line).await?;
@@ -974,7 +978,15 @@ async fn read_loop<R: AsyncRead + Unpin>(reader: R, pending: Pending, to: Sender
         }
         match serde_json::from_str::<ServerMessage>(&line) {
             Ok(ServerMessage::Response { id, outcome }) => {
-                if let Some(tx) = pending.lock().unwrap().remove(&id) {
+                let waiting = pending.lock().unwrap().remove(&id);
+                // A caller that gave up still waits here; only a request
+                // that couldn't be written is forgotten.
+                crate::rule!(
+                    "every request gets exactly one reply with its id",
+                    waiting.is_some(),
+                    "a second reply, or a reply to no request, under {id}"
+                );
+                if let Some(tx) = waiting {
                     let _ = tx.send(outcome);
                 }
             }

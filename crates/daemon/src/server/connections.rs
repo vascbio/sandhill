@@ -86,7 +86,8 @@ impl Daemon {
             let subscriptions = subscriptions.clone();
             let stop_reply = stop_reply.clone();
             let map_transfers = map_transfers.clone();
-            tokio::spawn(async move {
+            let id = request.id;
+            let handler = tokio::spawn(async move {
                 daemon
                     .handle(
                         request,
@@ -101,6 +102,19 @@ impl Daemon {
                     memory::release_free_memory();
                 }
             });
+            if cfg!(debug_assertions) {
+                // A handler that panics never answers, and nothing tells
+                // its caller, who waits for good.
+                tokio::spawn(async move {
+                    if let Err(ended) = handler.await {
+                        sandhill_proto::rule!(
+                            "every request gets exactly one reply with its id",
+                            !ended.is_panic(),
+                            "the handler of request {id} panicked"
+                        );
+                    }
+                });
+            }
         }
         for (_, task) in subscriptions.lock().unwrap().drain() {
             task.abort();
@@ -430,6 +444,10 @@ async fn write_loop<W: AsyncWrite + Unpin>(
             continue;
         };
         drop(message);
+        sandhill_proto::rule!(
+            "every line is valid UTF-8: one bad byte closes the whole connection",
+            std::str::from_utf8(&line).is_ok()
+        );
         line.push(b'\n');
         let failed = writer.write_all(&line).await.is_err() || writer.flush().await.is_err();
         if shutdown || (failed && stop_reply.lock().unwrap().is_some()) {
@@ -450,6 +468,7 @@ async fn write_loop<W: AsyncWrite + Unpin>(
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+    use sandhill_proto::Request;
     use sandhill_proto::client::Client;
     use std::time::Duration;
 
@@ -459,6 +478,76 @@ mod lifecycle_tests {
         tokio::spawn(daemon.serve_connection(reader, writer));
         let (reader, writer) = tokio::io::split(client);
         Client::new(reader, writer)
+    }
+
+    /// Requests that work and requests that fail, side by side, each get
+    /// one reply under their own id, and every line both ways is valid
+    /// UTF-8, gene notes in other scripts included: the runtime checks of
+    /// the property tests plan. One bad byte still closes the whole
+    /// connection, not just the request it was in.
+    #[tokio::test]
+    async fn every_request_gets_one_reply_and_a_bad_byte_closes_the_connection() {
+        const ONE_REPLY: &str = "every request gets exactly one reply with its id";
+        const UTF8: &str = "every line is valid UTF-8: one bad byte closes the whole connection";
+        let (replies, lines) = (
+            sandhill_proto::rules::checked(ONE_REPLY),
+            sandhill_proto::rules::checked(UTF8),
+        );
+        let temp = tempfile::tempdir().unwrap();
+        let state = StateDir::new(temp.path().join("state"));
+        let daemon = Daemon::open(state.clone()).await.unwrap();
+        let client = Arc::new(connect(daemon.clone()));
+        let file = temp.path().join("ACTB β-actin, TP53 “p53”.tsv");
+        let file = file.to_string_lossy().into_owned();
+        let text = "gene\tnote\nACTB\tβ-actin\nTP53\tp53 — “guardian”\n";
+        client.write_file(&file, text, None).await.unwrap();
+        let calls: Vec<_> = (0..20)
+            .map(|n| {
+                let (client, file) = (client.clone(), file.clone());
+                tokio::spawn(async move {
+                    match n % 4 {
+                        0 => client.ping().await.is_ok(),
+                        1 => client.read_file(&file).await.unwrap().text == text,
+                        2 => client.subscribe("no-such-session", None).await.is_err(),
+                        _ => client.read_file("/no/such/GAPDH.tsv").await.is_err(),
+                    }
+                })
+            })
+            .collect();
+        for call in calls {
+            let answered = tokio::time::timeout(Duration::from_secs(20), call)
+                .await
+                .expect("a request was never answered");
+            assert!(answered.unwrap());
+        }
+        assert!(sandhill_proto::rules::checked(ONE_REPLY) >= replies + 21);
+        assert!(sandhill_proto::rules::checked(UTF8) > lines);
+
+        let (server, peer) = tokio::io::duplex(8192);
+        let (reader, writer) = tokio::io::split(server);
+        tokio::spawn(daemon.serve_connection(reader, writer));
+        let (peer_reader, mut peer_writer) = tokio::io::split(peer);
+        let ping = |id| {
+            let mut line = serde_json::to_vec(&Request {
+                id,
+                call: Call::Ping,
+                project: None,
+            })
+            .unwrap();
+            line.push(b'\n');
+            line
+        };
+        peer_writer.write_all(&ping(1)).await.unwrap();
+        peer_writer.write_all(b"TP53\xff\n").await.unwrap();
+        peer_writer.write_all(&ping(3)).await.unwrap();
+        let mut answers = BufReader::new(peer_reader).lines();
+        let first: ServerMessage =
+            serde_json::from_str(&answers.next_line().await.unwrap().unwrap()).unwrap();
+        assert!(matches!(first, ServerMessage::Response { id: 1, .. }));
+        let rest = tokio::time::timeout(Duration::from_secs(20), answers.next_line())
+            .await
+            .expect("the connection stayed open");
+        assert!(matches!(rest, Ok(None)), "{rest:?}");
     }
 
     #[tokio::test]
