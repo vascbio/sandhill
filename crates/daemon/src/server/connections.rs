@@ -311,6 +311,16 @@ impl Daemon {
             Some(seq) => seq,
             None => self.journal.last_seq(&session)?,
         };
+        // Positions come from one counter for the whole journal: a client
+        // asks from the last one it saw for this session, never one from
+        // another device's journal or one this journal never gave out.
+        sandhill_proto::rule!(
+            "a subscription starts from a position this journal gave out",
+            self.journal
+                .highest_given()
+                .is_ok_and(|highest| (0..=highest).contains(&from_seq)),
+            "{session} from {from_seq}"
+        );
         let _ = out.send(response(
             id,
             Ok(serde_json::to_value(Subscribed {

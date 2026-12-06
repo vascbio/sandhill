@@ -1624,7 +1624,7 @@ async fn reopening_mid_run_shows_output_so_far_then_the_rest() {
 
     // A step printed between the snapshot and the subscription comes from
     // the journal, the rest live: each once, by the runtime check.
-    let after_snapshot = checked(AFTER_THE_SNAPSHOT);
+    let (after_snapshot, given) = (checked(AFTER_THE_SNAPSHOT), checked(GIVEN_OUT));
     tokio::time::sleep(Duration::from_millis(600)).await;
     client
         .subscribe(&session, Some(snapshot.seq))
@@ -1646,6 +1646,8 @@ async fn reopening_mid_run_shows_output_so_far_then_the_rest() {
     }
     assert_eq!(text, "step 0\nstep 1\nstep 2\nstep 3\n");
     assert!(checked(AFTER_THE_SNAPSHOT) > after_snapshot);
+    // Its position was one this journal gave out, by the runtime check.
+    assert!(checked(GIVEN_OUT) > given);
 
     client.shutdown(&session).await.unwrap();
 }
@@ -1955,6 +1957,7 @@ const KILLED_AS_CHILD: &str =
     "on macOS a kernel is killed only as the daemon's own unreaped child, never by a saved number";
 const ONE_LAUNCH: &str = "a session id names one kernel launch for its whole life";
 const BLOB_NAMED_BY_HASH: &str = "a saved output's bytes always hash to its name";
+const GIVEN_OUT: &str = "a subscription starts from a position this journal gave out";
 const AFTER_THE_SNAPSHOT: &str = "a snapshot taken at position N, plus the events after N, gives every output exactly once, in order";
 
 /// The runtime checks on a session's replies and events, driven by each

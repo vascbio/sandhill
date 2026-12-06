@@ -711,6 +711,16 @@ impl Journal {
         })
     }
 
+    /// The highest position this journal ever gave out, even if its row
+    /// has gone since (a forgotten quiet run, Clear History).
+    pub fn highest_given(&self) -> Result<i64> {
+        Ok(self.conn.lock().unwrap().query_row(
+            "SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'events'",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Highest sequence number in the whole journal.
     pub fn max_seq(&self) -> Result<i64> {
         Ok(self.conn.lock().unwrap().query_row(
