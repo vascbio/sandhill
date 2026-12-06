@@ -51,15 +51,19 @@ one of the new parts is a real choice, it is a question at the end.
   "Quit Sandhill?" question.
 - The title bar's **`+`**, the ☰ menu's **Welcome** (the house again) and
   **Window → New Window** open Welcome.
-- **The Start page, the `+` list and the Start tab go.** The This Mac menu
-  goes back to the devices with open projects and Open on Another Device….
+- **The Start page and the `+` list go**, and the Start tab too (proposed,
+  question Q710). The This Mac menu goes back to the devices with open
+  projects and Open on Another Device… (proposed, question Q709).
 - **What stays from the move**, because nobody sees it or it fixed
   something: the one list of devices for the whole app (it keeps long work
   going when Welcome hides), a project reopened from Recent coming back
   with its tabs (question 446), another device's project coming forward
   when a device's last project closes (question 441), last time's projects
   on a server Sandhill was uninstalled from staying in Recent (question
-  445), and Recent's "Other projects on…" line (question 450).
+  445), and Recent's "Other projects on…" line (question 450). A
+  project's tabs are saved with the project itself, not in the list of
+  last time's projects, so they still come back when it is reopened from
+  Recent.
 - Everything built since 2026-12-01 keeps working: images as a new kind of
   analysis, the Name and place page, sandhill-imaging in R and Python, the
   See-through slider, the pipe choice, the server's missing-helper line,
@@ -567,7 +571,9 @@ Welcome, closing projects one by one, New Window) and
    projects open shows Welcome with them first in Recent and none reopened,
    their tabs coming back when one is opened (`start_reopen`, rewritten,
    with `tabs_back`); an uninstalled server's projects stay first and don't
-   connect. The 30 test files that wait for the Start page as they begin
+   connect. Only the automatic reopening goes: the list of last time's
+   projects stays (Recent puts them first from it), and each project's
+   saved tabs, kept with the project, stay untouched. The 30 test files that wait for the Start page as they begin
    wait for Welcome instead and press ⌘O there: 8 of them through the
    shared helper `support::open_project`, which changes once, the rest
    in their own first lines.
