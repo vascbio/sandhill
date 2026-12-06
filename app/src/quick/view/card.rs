@@ -531,25 +531,28 @@ pub fn cutoffs_editor(
         let now = wb
             .with_quick_untracked(|q| q.card.cutoffs)
             .unwrap_or_default();
-        let padj = wb
-            .quick_input(|i| i.padj)
-            .trim()
-            .parse::<f64>()
-            .ok()
+        let padj = wb.quick_input(|i| i.padj);
+        let lfc = wb.quick_input(|i| i.lfc);
+        save(typed_cutoffs(&padj, &lfc, now, omnibus));
+    }))
+}
+
+/// The cutoffs typed: an adjusted p above 0 and at most 1, and a log2 fold
+/// change of 0 or more (none for an omnibus test), each a real number:
+/// JSON writes infinity and NaN as null, which the daemon can't read.
+/// Anything else keeps the cutoff as it was.
+fn typed_cutoffs(padj: &str, lfc: &str, now: QuickCutoffs, omnibus: bool) -> QuickCutoffs {
+    let number = |text: &str| text.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    QuickCutoffs {
+        padj: number(padj)
             .filter(|v| *v > 0. && *v <= 1.)
-            .unwrap_or(now.padj);
-        let lfc = if omnibus {
+            .unwrap_or(now.padj),
+        lfc: if omnibus {
             now.lfc
         } else {
-            wb.quick_input(|i| i.lfc)
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .filter(|v| *v >= 0.)
-                .unwrap_or(now.lfc)
-        };
-        save(QuickCutoffs { padj, lfc });
-    }))
+            number(lfc).filter(|v| *v >= 0.).unwrap_or(now.lfc)
+        },
+    }
 }
 
 /// "Suggested by AI": each suggestion with Accept, and Accept All.
@@ -605,4 +608,85 @@ pub(crate) fn suggestions(wb: &Workbench, q: &Quick) -> Option<View> {
                 crate::agents::quick::quick_accept(&all, None)
             })),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// What a person can type in a number field: numbers in many forms,
+    /// and the words Rust reads as numbers that JSON can't hold.
+    fn typed() -> impl Strategy<Value = String> {
+        prop_oneof![
+            prop::sample::select(vec![
+                "inf",
+                "-inf",
+                "+inf",
+                "Inf",
+                "infinity",
+                "-Infinity",
+                "NaN",
+                "nan",
+                "1e999",
+                "-1e400",
+                "0.05",
+                "1",
+                "0",
+                "-0",
+                " 2.5 ",
+                "1,234.5",
+                "TP53",
+                "",
+            ])
+            .prop_map(str::to_string),
+            any::<f64>().prop_map(|v| v.to_string()),
+            (-1e6..1e6f64).prop_map(|v| format!("{v:.3}")),
+        ]
+    }
+
+    proptest! {
+        /// Every decimal a typed field takes is a real number
+        /// (`docs/design/property-tests-plan.md`, section 3.1): JSON writes
+        /// infinity and NaN as null, which the daemon can't read, so a
+        /// request carrying one would fail whole.
+        #[test]
+        fn typed_cutoffs_are_real_numbers_in_range(
+            padj in typed(),
+            lfc in typed(),
+            omnibus in any::<bool>(),
+        ) {
+            let now = QuickCutoffs { padj: 0.05, lfc: 1.0 };
+            let cut = typed_cutoffs(&padj, &lfc, now, omnibus);
+            prop_assert!(cut.padj.is_finite() && cut.padj > 0.0 && cut.padj <= 1.0);
+            prop_assert!(cut.lfc.is_finite() && cut.lfc >= 0.0);
+            if let Ok(v) = padj.trim().parse::<f64>()
+                && v.is_finite() && v > 0.0 && v <= 1.0
+            {
+                prop_assert_eq!(cut.padj, v);
+            }
+            if omnibus {
+                prop_assert_eq!(cut.lfc, now.lfc);
+            }
+        }
+    }
+
+    #[test]
+    fn a_typed_infinity_keeps_the_cutoffs_as_they_were() {
+        let now = QuickCutoffs {
+            padj: 0.05,
+            lfc: 1.0,
+        };
+        // The input proptest shrank to.
+        assert_eq!(typed_cutoffs("inf", "+inf", now, false), now);
+        assert_eq!(typed_cutoffs("1e999", "inf", now, false), now);
+        assert_eq!(typed_cutoffs("NaN", "infinity", now, false), now);
+        assert_eq!(
+            typed_cutoffs("0.01", "2", now, false),
+            QuickCutoffs {
+                padj: 0.01,
+                lfc: 2.0
+            }
+        );
+    }
 }

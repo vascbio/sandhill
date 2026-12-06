@@ -232,6 +232,17 @@ pub(super) fn number(v: f64) -> String {
     }
 }
 
+/// A line's value typed by hand ("1,250" or "0.8"), when it is a real
+/// number: JSON writes infinity and NaN as null, which the daemon can't
+/// read, so a typed "inf" would fail every request that carries the line.
+pub(super) fn typed_value(text: &str) -> Option<f64> {
+    text.trim()
+        .replace(',', "")
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+}
+
 /// A marker's colour from Channels (never the accent).
 pub(super) fn colour_of(page: &Page, channel: u32) -> AdaptiveColor {
     let ix = channel as usize;
@@ -243,4 +254,41 @@ pub(super) fn colour_of(page: &Page, channel: u32) -> AdaptiveColor {
     let ch = page.imaging.fields.first().and_then(|f| f.channels.get(ix));
     super::data_colour(&super::channel_colour(ch, chosen.as_deref(), ix))
         .unwrap_or_else(|| look::both(0x2bff4f, 0x2bff4f))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::typed_value;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// Every value a line's field takes is a real number
+        /// (`docs/design/property-tests-plan.md`, section 3.1): whatever is
+        /// typed, and a number typed with thousands separators reads as
+        /// itself.
+        #[test]
+        fn a_typed_line_value_is_a_real_number(
+            text in prop_oneof![
+                prop::sample::select(vec![
+                    "inf", "-inf", "+inf", "Infinity", "NaN", "nan", "1e999", "-1e400", "TP53", "",
+                ])
+                .prop_map(str::to_string),
+                "[0-9,.e+-]{0,12}",
+                any::<f64>().prop_map(|v| v.to_string()),
+            ],
+            whole in 0..10_000_000u64,
+        ) {
+            prop_assert!(typed_value(&text).is_none_or(f64::is_finite));
+            let grouped = crate::quick::guided::count(whole);
+            prop_assert_eq!(typed_value(&format!(" {grouped} ")), Some(whole as f64));
+        }
+    }
+
+    #[test]
+    fn a_typed_infinity_is_not_a_line() {
+        for text in ["inf", "+inf", "-Infinity", "NaN", "1e999"] {
+            assert_eq!(typed_value(text), None, "{text}");
+        }
+        assert_eq!(typed_value("1,250.5"), Some(1250.5));
+    }
 }

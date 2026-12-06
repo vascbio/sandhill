@@ -251,7 +251,7 @@ fn setting(page: &Page, a: &Actions, l: &MarkerLine) -> View {
             .child(field(typed, "Value").w(px(80.0)).test_id("positive-type"))
             .child(
                 small_button("Set", Kind::Plain, true, move || {
-                    if let Ok(v) = typed.get_untracked().trim().replace(',', "").parse::<f64>() {
+                    if let Some(v) = lines::typed_value(&typed.get_untracked()) {
                         set_typed(v)
                     }
                 })
