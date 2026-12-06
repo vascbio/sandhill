@@ -152,18 +152,25 @@ pub fn mixed_tile(
         .collect();
     let rgba = mix::mix(ow as usize, oh as usize, &slices, &channels);
     let src = ImageSrc::rgba(ow, oh, rgba);
-    let mut mixed = images.mixed.borrow_mut();
-    // At most about 100 MB of mixed pictures: past that, what shows is
-    // mixed again as it draws.
-    if mixed.len() >= MIXED_KEPT {
-        mixed.clear();
-    }
-    mixed.insert(key, (signature, src.clone()));
+    keep_mixed(
+        &mut images.mixed.borrow_mut(),
+        key,
+        (signature, src.clone()),
+    );
     Some(src)
 }
 
 /// Mixed tiles kept (a full-resolution one is 256 KB).
 const MIXED_KEPT: usize = 384;
+
+/// Keeps a mixed picture, at most about 100 MB of them: past that, what
+/// shows is mixed again as it draws.
+fn keep_mixed<K: Hash + Eq, V>(mixed: &mut std::collections::HashMap<K, V>, key: K, value: V) {
+    if mixed.len() >= MIXED_KEPT {
+        mixed.clear();
+    }
+    mixed.insert(key, value);
+}
 
 /// A length snapped to half a point (a Retina pixel), so neighbouring
 /// tiles meet without a seam.
@@ -315,6 +322,18 @@ pub fn scale_words(shown_um: f64) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mixed pictures are kept up to a bound, never more (33e32fc1: they
+    /// grew without one while fields were browsed).
+    #[test]
+    fn mixed_pictures_stay_within_their_bound() {
+        let mut mixed = std::collections::HashMap::new();
+        for n in 0..MIXED_KEPT * 3 {
+            keep_mixed(&mut mixed, n, n);
+            assert!(mixed.len() <= MIXED_KEPT, "{} kept", mixed.len());
+            assert_eq!(mixed.get(&n), Some(&n), "the newest is kept");
+        }
+    }
 
     #[test]
     fn thumbnails_take_every_nth_value() {
