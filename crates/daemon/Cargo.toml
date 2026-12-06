@@ -57,3 +57,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 [dev-dependencies]
 proptest.workspace = true
 sandhill-link.workspace = true
+
+# Kani's proofs (`docs/design/property-tests-plan.md`, section 3.8) sit
+# behind `cfg(kani)`, which only Kani's own compiler sets, in GitHub's
+# Deep checks.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

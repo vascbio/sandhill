@@ -21,3 +21,9 @@ ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 [dev-dependencies]
 libc.workspace = true
 proptest.workspace = true
+
+# Kani's proofs (`docs/design/property-tests-plan.md`, section 3.8) sit
+# behind `cfg(kani)`, which only Kani's own compiler sets, in GitHub's
+# Deep checks.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
