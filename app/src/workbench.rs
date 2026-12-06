@@ -108,8 +108,11 @@ pub enum Saved {
     Written,
     /// Not written: refused, failed, or not started.
     Failed,
-    /// Not written: Cancel on the linked file's card (`crate::linked_save`).
-    Cancelled,
+    /// Not written, and the person was asked: the linked file's card
+    /// (`crate::linked_save`) was cancelled, or Save Original was refused
+    /// (the original or the link changed; a notice says so). The edit
+    /// stays unsaved, and what waited on the save stops.
+    Kept,
 }
 
 /// The open document as one save writes it.
@@ -1333,22 +1336,38 @@ impl Workbench {
     /// another (each shown to be saved); `done(true)` once all are written.
     /// A linked data file asks first, as [`Self::save_then`].
     pub fn save_all_then(&self, done: impl FnOnce(bool) + 'static) {
+        self.save_all_asking(move |saved| done(saved == Saved::Written));
+    }
+
+    /// [`Self::save_all_then`], telling a linked file's card's answer
+    /// ([`Saved::Kept`]) apart from a save that failed: quitting stops on
+    /// it (Juanjose, 2026-12-05). Each linked file asks in turn, one card
+    /// at a time.
+    pub fn save_all_asking(&self, done: impl FnOnce(Saved) + 'static) {
         self.save_each(true, HashSet::new(), Box::new(done));
     }
 
-    /// [`Self::save_all_then`] where no card can be answered (quitting,
-    /// uninstalling: their own card is in front): a linked data file stays
-    /// unsaved, as [`Self::autosave_then`].
+    /// [`Self::save_all_then`] where no card can be answered (uninstalling,
+    /// from the Settings window): a linked data file stays unsaved, as
+    /// [`Self::autosave_then`].
     pub fn autosave_all_then(&self, done: impl FnOnce(bool) + 'static) {
-        self.save_each(false, HashSet::new(), Box::new(done));
+        self.save_each(
+            false,
+            HashSet::new(),
+            Box::new(move |saved| done(saved == Saved::Written)),
+        );
     }
 
     /// [`Self::save_all_then`]'s steps: each file tried once, so a file
     /// that stays unsaved ends it rather than going round again.
-    fn save_each(&self, asks: bool, mut tried: HashSet<String>, done: Box<dyn FnOnce(bool)>) {
+    fn save_each(&self, asks: bool, mut tried: HashSet<String>, done: Box<dyn FnOnce(Saved)>) {
         let unsaved = self.unsaved_tabs();
         let Some(next) = unsaved.iter().find(|r| !tried.contains(*r)).cloned() else {
-            done(unsaved.is_empty());
+            done(if unsaved.is_empty() {
+                Saved::Written
+            } else {
+                Saved::Failed
+            });
             return;
         };
         tried.insert(next.clone());
@@ -1360,7 +1379,7 @@ impl Workbench {
                 if saved == Saved::Written {
                     wb.save_each(asks, tried, done);
                 } else {
-                    done(false);
+                    done(saved);
                 }
             }),
         );
@@ -2352,14 +2371,14 @@ impl Workbench {
         self.save_asking(move |saved| done(saved == Saved::Written));
     }
 
-    /// [`Self::save_then`], telling Cancel on the linked file's card apart
-    /// from a save that failed.
+    /// [`Self::save_then`], telling the linked file's card's answer
+    /// ([`Saved::Kept`]) apart from a save that failed.
     pub fn save_asking(&self, done: impl FnOnce(Saved) + 'static) {
         self.save_with(true, Box::new(done));
     }
 
     /// A save Sandhill makes by itself (an agent's edit, the cell AI's
-    /// undo, quitting): a linked data file is never asked about and its
+    /// undo): a linked data file is never asked about and its
     /// edit stays unsaved (Juanjose, 2026-12-05). `done` hears whether it
     /// was written.
     pub fn autosave_then(&self, done: impl FnOnce(bool) + 'static) {

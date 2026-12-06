@@ -191,7 +191,7 @@ pub(crate) fn selection_menu(
     ));
 }
 
-pub(super) fn make_edit(
+pub(crate) fn make_edit(
     wb: &Workbench,
     method: &str,
     params: &Value,

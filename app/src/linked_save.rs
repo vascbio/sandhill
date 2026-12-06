@@ -5,12 +5,15 @@
 //! original it names (`ClientError::LinkedFile`).
 //!
 //! A save the person asked for (⌘S, File → Save, the editor's Save button,
-//! Save on the close card, closing a project) shows "Save changes to the
-//! original?" with the original's full path. Save Original writes there
-//! and keeps the link (`Call::WriteLinkedFile`, with what the card showed
-//! and the modification time from when the file was opened); Cancel,
-//! Escape or a click outside keeps the edit unsaved. A save Sandhill makes
-//! by itself (an agent's edit, quitting) never asks: the edit stays
+//! Save on the close card, closing a project, quitting) shows "Save
+//! changes to the original?" with the original's full path. Save Original
+//! writes there and keeps the link (`Call::WriteLinkedFile`, with what the
+//! card showed and the modification time from when the file was opened);
+//! Cancel, Escape or a click outside keeps the edit unsaved, and so does a
+//! refused Save Original: what waited on the save (a quit, Save and Close)
+//! stops ([`Saved::Kept`]). Quitting asks about each linked file in turn,
+//! in the quit card's place (`crate::quit`). A save Sandhill makes by
+//! itself (an agent's edit, the cell AI's undo) never asks: the edit stays
 //! unsaved ([`Workbench::autosave_then`]).
 
 use std::cell::RefCell;
@@ -69,7 +72,8 @@ impl LinkedSave {
     }
 
     /// Cancel, Escape or a click outside: the card closes and the edit
-    /// stays unsaved. Not while Save Original is being written.
+    /// stays unsaved ([`Saved::Kept`]). Not while Save Original is being
+    /// written.
     fn cancel(&self, wb: &Workbench) {
         if wb.saving.get_untracked() {
             return;
@@ -78,7 +82,7 @@ impl LinkedSave {
         batch(|| {
             self.shown.set(None);
             if let Some((_, done)) = pending {
-                done(Saved::Cancelled);
+                done(Saved::Kept);
             }
         });
     }
@@ -86,7 +90,9 @@ impl LinkedSave {
     /// Save Original: the document as it is now written to the original
     /// the card shows, through the link, which stays. The card stays,
     /// saying Saving…, until the daemon answers; the edit stays unsaved
-    /// unless it was written.
+    /// unless it was written. Refused, the answer is [`Saved::Kept`], as
+    /// for Cancel: the person asked for this file to be saved, and what
+    /// waited on it stops.
     fn save_original(&self, wb: &Workbench) {
         if wb.saving.get_untracked() {
             return;
@@ -107,7 +113,10 @@ impl LinkedSave {
             Box::new(move |saved| {
                 batch(|| {
                     shown.set(None);
-                    done(saved);
+                    done(match saved {
+                        Saved::Written => Saved::Written,
+                        _ => Saved::Kept,
+                    });
                 })
             }),
         );

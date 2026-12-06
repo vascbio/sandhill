@@ -28,7 +28,7 @@ use crate::{settings, workbench::Workbench};
 use composer::{Mention, Models};
 
 pub use edits::ask_cell;
-pub(crate) use edits::{on_request, selection_menu, watch_focus};
+pub(crate) use edits::{make_edit, on_request, selection_menu, watch_focus};
 pub(crate) use terminal::AgentTerminal;
 pub use view::pane;
 

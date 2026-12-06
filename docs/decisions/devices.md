@@ -187,7 +187,10 @@ where an older plan differs, this wins.
   SHA-256). Analyses made before keep their copies. Saving an edit to a
   linked input shows the original’s location and offers Save Original or
   Cancel. Save Original writes to that file and keeps the link. Autosave
-  leaves the edit pending (Juanjose, 2026-12-05).
+  leaves the edit pending (Juanjose, 2026-12-05). Quitting asks the same
+  for each unsaved linked edit, one at a time: Save Original writes it and
+  the quit goes on; Cancel stops the quit and keeps the edit (Juanjose,
+  2026-12-05).
 
 - Immunofluorescence (Juanjose, 2026-12-01, questions 464, 471, 485, 486
   and 491): sandhill-imaging is a dedicated environment made on request on
