@@ -338,8 +338,10 @@ impl FootprintPage {
         let (page, w) = (self.clone(), w.clone());
         self.task(async move {
             for wb in &dirty {
+                // Nothing here can answer a linked data file's card: it
+                // stays unsaved, and nothing is removed.
                 let (tx, rx) = tokio::sync::oneshot::channel();
-                wb.save_all_then(move |saved| {
+                wb.autosave_all_then(move |saved| {
                     let _ = tx.send(saved);
                 });
                 let _ = rx.await;

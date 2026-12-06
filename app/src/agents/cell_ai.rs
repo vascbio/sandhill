@@ -188,7 +188,7 @@ fn undo_change(wb: &Workbench, file: &str, id: &str) {
         .cell_ai
         .changes
         .update(|all| drop(all.remove(&(file.to_owned(), id.to_owned()))));
-    wb.save();
+    wb.autosave();
 }
 
 /// Brings back the deleted cell, `n`th in the list, and saves.
@@ -235,7 +235,7 @@ fn undo_delete(wb: &Workbench, n: usize) {
         wb.notebook.set(Some(nb));
         wb.dirty.set(true);
     });
-    wb.save();
+    wb.autosave();
 }
 
 /// The lines where the agent deleted cells, above the cell now at `at`
@@ -586,7 +586,7 @@ fn accept_ghost(wb: &Workbench, run: bool) {
                 ai.added(&file, ix);
             }
             let wb = wb.clone();
-            wb.clone().save_then(move |saved| {
+            wb.clone().autosave_then(move |saved| {
                 if saved && run {
                     wb.run_cell(id);
                 }

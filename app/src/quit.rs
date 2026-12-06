@@ -261,8 +261,10 @@ async fn complete(s: State, attempt: u64, answer: Answer) {
         if !wb.any_unsaved() {
             continue;
         }
+        // The quit card is in front: a linked data file is not asked
+        // about and stays unsaved, so the quit stops with what it says.
         let (tx, rx) = tokio::sync::oneshot::channel();
-        wb.save_all_then(move |saved| {
+        wb.autosave_all_then(move |saved| {
             let _ = tx.send(saved);
         });
         let saved = tokio::select! {

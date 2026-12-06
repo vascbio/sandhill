@@ -17,6 +17,7 @@ pub mod icons;
 // fields (`images/mod.rs`).
 pub mod images;
 pub mod layout;
+pub mod linked_save;
 pub mod locked;
 #[allow(
     dead_code,

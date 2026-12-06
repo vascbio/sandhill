@@ -41,6 +41,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(trust_card(wb))
         .child(crate::guide::start_again::card(wb))
         .child(save_card(wb))
+        .child(crate::linked_save::card(wb))
         .child(crate::welcome::project_settings::card(wb))
         .child(crate::panes::packages::irkernel::card(wb))
         .child(crate::device_menu::log_dialog(wb))
@@ -712,13 +713,16 @@ pub fn close_asks(wb: &Workbench) -> bool {
 /// conversation about it to stop (none ticked, so closing keeps
 /// background work), then Cancel, Don't Save (with unsaved changes) and
 /// Save and Close (or Close). Opening another file while one has unsaved
-/// changes asks "Save changes to x?" the same way. Escape cancels.
+/// changes asks "Save changes to x?" the same way. Escape cancels. A
+/// linked data file's card takes its place while it asks; its answer
+/// carries this one on (`crate::linked_save`).
 fn save_card(wb: &Workbench) -> AnyElement {
     let p = palette();
     let asking = wb.asking_save;
+    let linked = wb.linked.shown;
     let wb = wb.clone();
     when(
-        move || asking.with(Option::is_some),
+        move || asking.with(Option::is_some) && linked.with(Option::is_none),
         move || {
             let (save, discard, cancel) = (wb.clone(), wb.clone(), wb.clone());
             let esc = wb.clone();
