@@ -1,8 +1,10 @@
 # Welcome comes back
 
-Juanjose, 2026-12-06. Status: **a plan, waiting for Juanjose's approval.**
-Nothing in the app, the settled decisions or the tests changes until he
-approves it; building is a separate step, in the stages below.
+Juanjose, 2026-12-06. Status: **approved by Juanjose on 2026-12-06** with
+his answers to questions 724 to 729, each the recommended one (below, "His
+answers to the open questions"). Built in the stages below, Juanjose
+seeing each before the next; the settled decisions are rewritten in the
+last stage.
 
 The drawings, in Light and Dark (the page's own switch flips them), with
 the questions:
@@ -35,6 +37,25 @@ unless something built since needs it to be a little different. Where that
 happens, the plan says why and proposes the closest version. Where keeping
 one of the new parts is a real choice, it is a question at the end.
 
+## His answers to the open questions (2026-12-06)
+
+He approved the plan with these answers, each the recommended one:
+
+- **Q724**: reopening last time's projects at start **goes**; Welcome
+  opens on Recent with them first, one click away.
+- **Q725**: the This Mac menu goes **back to before**: the devices with
+  open projects, then Open on Another Device…, which opens Welcome on the
+  device's page.
+- **Q726**: the **Start tab goes**; Start an Analysis happens in Welcome,
+  and the Guide's Start Again opens Welcome there.
+- **Q727**: the File menu's **Start an Analysis… and Connect to Server…
+  stay**, opening Welcome on Start an Analysis and the Connect to Server
+  card over Welcome.
+- **Q728**: **folders dropped on the main window** keep opening as
+  projects on this Mac, and dropping on Welcome works again too.
+- **Q729**: the plan is **approved**, with its words on screen and the
+  settled decisions' proposed wording.
+
 ## In short
 
 - Sandhill starts on **Welcome**, on Recent (or on Start an Analysis when
@@ -51,9 +72,9 @@ one of the new parts is a real choice, it is a question at the end.
   "Quit Sandhill?" question.
 - The title bar's **`+`**, the ☰ menu's **Welcome** (the house again) and
   **Window → New Window** open Welcome.
-- **The Start page and the `+` list go**, and the Start tab too (proposed,
-  question Q726). The This Mac menu goes back to the devices with open
-  projects and Open on Another Device… (proposed, question Q725).
+- **The Start page, the `+` list and the Start tab go** (question Q726).
+  The This Mac menu goes back to the devices with open projects and Open
+  on Another Device… (question Q725).
 - **What stays from the move**, because nobody sees it or it fixed
   something: the one list of devices for the whole app (it keeps long work
   going when Welcome hides), a project reopened from Recent coming back
@@ -655,7 +676,9 @@ Welcome, closing projects one by one, New Window) and
 
 ## Open questions
 
-Numbered after question 707, the last one asked; renumber if needed.
+None left: Juanjose answered all six on 2026-12-06, each with its
+recommended answer (A), and approved the plan (above, "His answers to the
+open questions"). Kept as he was asked them:
 
 - **Q724. Reopening last time's projects at start.** A (recommended): it
   goes; Welcome opens on Recent with those projects first, one click away,
