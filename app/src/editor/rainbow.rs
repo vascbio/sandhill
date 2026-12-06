@@ -265,4 +265,118 @@ mod tests {
         );
         assert_eq!(depths(text, Lang::Python), "0110");
     }
+
+    mod pairs {
+        //! Each closing bracket's colour is its opening bracket's, at the
+        //! depth still open (`docs/design/property-tests-plan.md`, section
+        //! 3.6): checked against bracket trees whose depths are known, with
+        //! strings, comments and stray closers put in.
+        use super::*;
+        use proptest::prelude::*;
+
+        #[derive(Debug, Clone)]
+        enum Piece {
+            Text(&'static str),
+            Group(u8, Vec<Piece>),
+            /// A string or comment holding brackets, which count for nothing.
+            Hidden,
+            /// A closer that matches no open bracket here.
+            Stray,
+        }
+
+        fn piece() -> impl Strategy<Value = Piece> {
+            let leaf = prop_oneof![
+                4 => prop::sample::select(vec!["x", " ", "\n", "TP53", "1", ", "]).prop_map(Piece::Text),
+                1 => Just(Piece::Hidden),
+                1 => Just(Piece::Stray),
+            ];
+            leaf.prop_recursive(4, 32, 4, |inner| {
+                (
+                    prop::sample::select(vec![b'(', b'[', b'{']),
+                    prop::collection::vec(inner, 0..4),
+                )
+                    .prop_map(|(open, inside)| Piece::Group(open, inside))
+            })
+        }
+
+        fn close(open: u8) -> u8 {
+            match open {
+                b'(' => b')',
+                b'[' => b']',
+                _ => b'}',
+            }
+        }
+
+        /// Writes the pieces, noting where each counted bracket is and the
+        /// depth it should show (`None` for a stray closer).
+        fn write(
+            pieces: &[Piece],
+            lang: Lang,
+            open: &mut Vec<u8>,
+            text: &mut String,
+            marks: &mut Vec<Bracket>,
+            hidden: &mut usize,
+        ) {
+            for piece in pieces {
+                match piece {
+                    Piece::Text(t) => text.push_str(t),
+                    Piece::Group(o, inside) => {
+                        marks.push(Bracket {
+                            at: text.len(),
+                            depth: Some(open.len()),
+                        });
+                        text.push(char::from(*o));
+                        open.push(*o);
+                        write(inside, lang, open, text, marks, hidden);
+                        open.pop();
+                        marks.push(Bracket {
+                            at: text.len(),
+                            depth: Some(open.len()),
+                        });
+                        text.push(char::from(close(*o)));
+                    }
+                    Piece::Hidden => {
+                        let forms: &[&str] = match lang {
+                            Lang::R => {
+                                &["\"([\"", "'{)'", "`a(b`", "# ( ]\n", "r\"(])\"", "x %(% y"]
+                            }
+                            Lang::Python => {
+                                &["\"([\"", "'{)'", "# ( ]\n", "\"\"\"\n(\n\"\"\"", "'''])'''"]
+                            }
+                        };
+                        text.push(' ');
+                        text.push_str(forms[*hidden % forms.len()]);
+                        text.push(' ');
+                        *hidden += 1;
+                    }
+                    Piece::Stray => {
+                        // A closer of a kind other than the innermost open one.
+                        let stray = b")]}"
+                            .iter()
+                            .copied()
+                            .find(|c| open.last().is_none_or(|o| close(*o) != *c))
+                            .unwrap();
+                        marks.push(Bracket {
+                            at: text.len(),
+                            depth: None,
+                        });
+                        text.push(char::from(stray));
+                    }
+                }
+            }
+        }
+
+        proptest! {
+            #[test]
+            fn each_closer_shows_its_openers_depth(
+                pieces in prop::collection::vec(piece(), 0..6),
+                python in any::<bool>(),
+            ) {
+                let lang = if python { Lang::Python } else { Lang::R };
+                let (mut text, mut marks, mut open, mut hidden) = (String::new(), Vec::new(), Vec::new(), 0);
+                write(&pieces, lang, &mut open, &mut text, &mut marks, &mut hidden);
+                prop_assert_eq!(brackets(&text, lang), marks, "{:?}", text);
+            }
+        }
+    }
 }
