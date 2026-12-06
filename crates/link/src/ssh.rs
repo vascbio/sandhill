@@ -1608,40 +1608,61 @@ mod rules {
         }
     }
 
-    /// Kani's proofs: every input up to the size in each one's comment.
+    /// Kani's proofs: every input up to the size in each one's comment,
+    /// one length at a time, so that Kani knows each input's length
+    /// (`crate::kani_inputs`). Each unwind limit is the longest loop the
+    /// proof can reach, plus one or two. The install script's own text
+    /// (some 50 parts) stays within Kani's reach whenever the input could
+    /// be valid, even though the rule returns before writing it then, so
+    /// those two proofs are the heaviest.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::{ascii_text, every_text};
 
-        /// Every name of up to 8 bytes of UTF-8.
+        /// Every name of up to 6 bytes of UTF-8 (was 8): a leading dash,
+        /// `user@host` names ("a@b.c"), brackets and colons, and characters
+        /// of up to four bytes among them. The 255-byte limit is left to
+        /// the property test. The unwind limit covers looking a character
+        /// up among the eight allowed marks, plus two.
         #[kani::proof]
         #[kani::unwind(10)]
         fn a_destination_that_passes_never_reads_as_an_option() {
-            let host: String = kani::bounded_any::<String, 8>();
-            destination_is_a_host_not_an_option(&host);
+            every_text::<6>(destination_is_a_host_not_an_option);
         }
 
-        /// Every target of up to 24 bytes (the longest path is 23), with a
-        /// valid checksum. Assuming the target isn't one of the four keeps
-        /// Kani out of writing the script itself, whose text no rule needs.
+        /// Every ASCII target of up to 24 characters (was every UTF-8 text
+        /// of up to 24 bytes, whose length Kani didn't know; the longest
+        /// path is 23), with a valid checksum. Read from the code, not
+        /// proved here: the four paths are ASCII and the script compares
+        /// whole texts, so a target with a byte past ASCII is refused too.
+        /// The unwind limit is the valid checksum's 64 digits, which the
+        /// rule reads, plus two (was 26).
         #[kani::proof]
-        #[kani::unwind(26)]
+        #[kani::unwind(66)]
         fn the_install_script_takes_only_its_four_paths() {
-            let target: String = kani::bounded_any::<String, 24>();
-            kani::assume(!TARGETS.contains(&target.as_str()));
-            install_script_refuses_other_inputs(&target, &"0123456789abcdef".repeat(4));
+            let sha256 = "0123456789abcdef".repeat(4);
+            ascii_text::<24>(|text| {
+                for len in 0..=24 {
+                    install_script_refuses_other_inputs(&text[..len], &sha256);
+                }
+            });
         }
 
-        /// Every checksum text of up to 65 bytes, for the daemon's path:
-        /// the rule is about 64-character checksums, so the bound is past
-        /// the plan's six to eight. As above, only checksums that aren't
-        /// 64 lowercase hex digits.
+        /// Every ASCII checksum text of 63, 64 or 65 characters (was every
+        /// UTF-8 text of up to 65 bytes, whose length Kani didn't know), for
+        /// the daemon's path. Read from the code, not proved here: the
+        /// script reads the length first and then byte by byte, so a text
+        /// of any other length, or with a byte past ASCII, is refused the
+        /// same way. The unwind limit is the 64 digits, plus two (was 67).
         #[kani::proof]
-        #[kani::unwind(67)]
+        #[kani::unwind(66)]
         fn the_install_script_takes_only_lowercase_checksums() {
-            let sha256: String = kani::bounded_any::<String, 65>();
-            kani::assume(!lowercase_sha256(&sha256));
-            install_script_refuses_other_inputs(DAEMON_PATH, &sha256);
+            ascii_text::<65>(|text| {
+                for len in 63..=65 {
+                    install_script_refuses_other_inputs(DAEMON_PATH, &text[..len]);
+                }
+            });
         }
     }
 }

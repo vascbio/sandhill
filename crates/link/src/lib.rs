@@ -10,6 +10,8 @@
 
 mod downloads;
 pub mod forward;
+#[cfg(kani)]
+mod kani_inputs;
 mod local;
 pub mod reads;
 mod ssh;
