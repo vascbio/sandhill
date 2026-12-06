@@ -542,18 +542,26 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every line of up to 8 bytes of UTF-8, with every other
-    /// line or chunk code of up to 6.
+    /// Kani's proof: every line of up to 6 bytes of UTF-8 (was 8), one
+    /// length at a time, each with every other line or chunk code of up to
+    /// 3 bytes (was 6), whose length is left unknown so that the two
+    /// sizes don't multiply (`crate::kani_inputs`). That is room for a
+    /// fence with its info string ("```r"), a header ("{r a}", "```{r}"),
+    /// "label=" and characters of up to four bytes after a fence or an
+    /// indent. A `#| label:` line is longer than 3 bytes, so reading one is
+    /// left to the property test. The unwind limit is the 7 lengths tried,
+    /// plus two.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::{any_text, every_text};
 
         #[kani::proof]
-        #[kani::unwind(10)]
+        #[kani::unwind(9)]
         fn the_fence_readers_never_crash_or_cut_a_character() {
-            let line: String = kani::bounded_any::<String, 8>();
-            let other: String = kani::bounded_any::<String, 6>();
-            fence_readers_keep_characters_whole(&line, &other);
+            every_text::<6>(|line| {
+                any_text::<3>(|other| fence_readers_keep_characters_whole(line, other));
+            });
         }
     }
 }
