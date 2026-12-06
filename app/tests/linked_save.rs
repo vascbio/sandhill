@@ -100,9 +100,7 @@ fn a_linked_data_file_asks_before_its_original_is_saved() {
     let long = Duration::from_secs(60);
     let mut sent = String::new();
 
-    app.wait_for_within("id:start-page", long).unwrap();
-    app.on_pick_paths(vec![project.clone()]).unwrap();
-    app.press_key("mod+o").unwrap();
+    support::open_project(&mut app, &project, long);
     support::trust_project(&mut app, long);
     if app
         .wait_for_within("text:Not now", Duration::from_secs(5))
