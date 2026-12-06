@@ -77,8 +77,11 @@
 //!   `pipeline-continue` (Continue Counting and Try Again), `pipeline-log`,
 //!   `pipeline-delete work|alignments` (asks in the row),
 //!   `pipeline-delete-confirm`, `pipeline-ask-cancel`, `pipeline-report`
-//!   (Read quality's Open the Full Report) and `pipeline-state` (the run's
-//!   stage, samples done, the work folder and the alignments);
+//!   (Read quality's Open the Full Report), `pipeline-send` (a reference
+//!   failure's Download on This Mac and Send: its review), `pipeline-send-run`
+//!   (Download and Send or Send Files), `pipeline-send-stop` and
+//!   `pipeline-state` (the run's stage, samples done, the work folder and the
+//!   alignments);
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem; in a Python
 //!   analysis also the Python it uses (kernel, OmicVerse's version and
@@ -480,6 +483,7 @@ fn python_cutoffs_open(wb: &Workbench) -> Result<(), String> {
 /// The full pipeline's commands, each doing what its click does.
 fn pipeline(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
     use crate::quick::guided::reads::pipeline::Way;
+    use crate::quick::guided::reads::reference_send::{Sender, TransferAction};
     use sandhill_proto::PipelineDeleteKind;
     match cmd {
         "pipeline-way" => wb.reads_set_way(match arg {
@@ -516,6 +520,9 @@ fn pipeline(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, Stri
         "pipeline-stop" => wb.pipeline_stop(),
         "pipeline-continue" => wb.pipeline_continue(),
         "pipeline-log" => wb.pipeline_show_log(),
+        "pipeline-send" => wb.reads_transfer_action(Sender::Pipeline, TransferAction::Open),
+        "pipeline-send-run" => wb.reads_transfer_action(Sender::Pipeline, TransferAction::Start),
+        "pipeline-send-stop" => wb.reads_transfer_action(Sender::Pipeline, TransferAction::Stop),
         "pipeline-delete" => wb.pipeline_ask_delete(match arg {
             "work" => PipelineDeleteKind::WorkFolder,
             "alignments" => PipelineDeleteKind::Alignments,

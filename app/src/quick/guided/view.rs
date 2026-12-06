@@ -3035,7 +3035,8 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
         let wb = wb.clone();
         std::rc::Rc::new(move || f(&wb))
     };
-    let (way, allow, step_log, ask) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    let (way, allow, step_log, ask, transfer) =
+        (wb.clone(), wb.clone(), wb.clone(), wb.clone(), wb.clone());
     reads::pipeline::view::PipelineActions {
         way: std::rc::Rc::new(move |w| way.reads_set_way(w)),
         review: w(Workbench::pipeline_review),
@@ -3080,6 +3081,9 @@ fn pipeline_actions(wb: &Workbench) -> reads::pipeline::view::PipelineActions {
             }
         }),
         table: w(Workbench::pipeline_open_table),
+        transfer: std::rc::Rc::new(move |action| {
+            transfer.reads_transfer_action(reads::reference_send::Sender::Pipeline, action)
+        }),
     }
 }
 

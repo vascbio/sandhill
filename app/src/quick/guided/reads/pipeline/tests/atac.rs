@@ -8,6 +8,7 @@ use sandhill_proto::{
 };
 
 use super::*;
+use crate::quick::guided::reads::reference_send::Transfer;
 
 const NAMES: [&str; 4] = ["GM12878_1", "GM12878_2", "K562_1", "K562_2"];
 
@@ -604,6 +605,112 @@ fn an_early_reference_failure_offers_continue_finding_peaks_when_the_worker_exit
             crate::quick::guided::reads::tests::text_contains("Continue Counting")
         ),
     ));
+}
+
+/// The card's presses on the ATAC-seq page, by name.
+static PRESSED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn drawing_card(id: &str, transfer: Transfer) -> View {
+    let guide = PipelineGuide {
+        state: Some(reference_stop()),
+        reference_transfer: Some(transfer),
+        ..Default::default()
+    };
+    let page = PipelinePage {
+        device: lab(),
+        organism: "human".into(),
+        samples: 4,
+        input_bytes: 18_600_000_000,
+        groups_ready: true,
+        guide: &guide,
+        finished: false,
+        cores: signal("16".into()),
+        genes: None,
+        wide: true,
+        pills: None,
+        way_line: false,
+        second: false,
+        now: 1000,
+        library: None,
+        release: ("nf-core/atacseq".into(), "2.2.0dev".into()),
+        reference: Some(human()),
+        container: Some(PipelineContainerKind::Apptainer),
+        star_built_here: false,
+    };
+    let mut a = actions();
+    a.transfer = Rc::new(|action| PRESSED.lock().unwrap().push(format!("{action:?}")));
+    a.resume = Rc::new(|| PRESSED.lock().unwrap().push("pipeline resume".into()));
+    drawn(id, view::body(&page, &a), view::footer(&page, &a))
+}
+
+#[component]
+fn SendCard() -> impl IntoElement {
+    view()
+        .child(drawing_card("atac-send-checking", Transfer::Checking))
+        .child(drawing_card(
+            "atac-sending",
+            Transfer::Sending {
+                received: 512_000_000,
+                bytes: 974_357_307,
+                stopping: false,
+            },
+        ))
+        .child(drawing_card("atac-sent", Transfer::Ready))
+}
+
+#[test]
+fn the_reference_card_opens_in_place_and_continues_finding_peaks() {
+    let mut app = headless::<ReferenceFailure>(2800.);
+    app.wait_for_within("id:atac-reference-stopped >> id:pipeline-send", LIMIT)
+        .unwrap();
+    all(
+        &app,
+        "atac-reference-stopped",
+        &[
+            "/Download on This Mac and Send",
+            "Download on This Mac and Send brings the missing files from this Mac (974 MB).",
+        ],
+    );
+
+    let mut app = headless::<SendCard>(2400.);
+    app.wait_for_within("id:atac-sent >> id:reads-reference-transfer", LIMIT)
+        .unwrap();
+    for id in ["atac-send-checking", "atac-sending", "atac-sent"] {
+        // In place of the failure, with the step's title; the footer
+        // steps aside.
+        all(
+            &app,
+            id,
+            &["/Find the peaks", "/Download on This Mac and Send"],
+        );
+        assert!(!has(&app, &format!("id:{id} >> id:pipeline-send")));
+        assert!(!has(&app, &format!("id:{id} >> id:pipeline-continue")));
+        assert!(!has(&app, &format!("id:{id} >> id:pipeline-show-log")));
+    }
+    all(
+        &app,
+        "atac-sending",
+        &["Sending to the server · 512 MB of 974 MB"],
+    );
+    all(
+        &app,
+        "atac-sent",
+        &[
+            "The server checked the files against their pinned checksums. Continue Finding Peaks uses them.",
+            "/Continue Finding Peaks",
+        ],
+    );
+    assert!(!has(
+        &app,
+        &format!(
+            "id:atac-sent >> {}",
+            crate::quick::guided::reads::tests::text_contains("Continue Counting")
+        ),
+    ));
+    // Its Continue goes to the pipeline's card, which continues the run.
+    PRESSED.lock().unwrap().clear();
+    app.press("id:atac-sent >> id:reads-send-continue").unwrap();
+    assert_eq!(*PRESSED.lock().unwrap(), ["Continue"]);
 }
 
 #[component]

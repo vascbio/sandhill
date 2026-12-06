@@ -55,6 +55,7 @@ pub(in crate::quick::guided::reads) fn actions() -> PipelineActions {
         organism: nothing.clone(),
         next: nothing.clone(),
         table: nothing,
+        transfer: Rc::new(|_| {}),
     }
 }
 
@@ -1135,6 +1136,31 @@ fn which_way_count_the_reads_shows() {
     guide.way = Some(Way::Pipeline);
     assert_eq!(showing(&analysis, &guide, true).way, Way::Pipeline);
     assert_eq!(super::header_way(&analysis), None);
+}
+
+#[component]
+fn CountingCard() -> impl IntoElement {
+    let guide = PipelineGuide {
+        state: Some(stopped_state()),
+        reference_transfer: Some(crate::quick::guided::reads::reference_send::Transfer::Ready),
+        ..Default::default()
+    };
+    drawing("rna-sent", &guide, Shape::default())
+}
+
+#[test]
+fn the_rna_seq_pipelines_card_continues_counting() {
+    let mut app = headless::<CountingCard>(1600.);
+    app.wait_for_within("id:rna-sent >> id:reads-reference-transfer", LIMIT)
+        .unwrap();
+    for words in [
+        "text:Count the reads",
+        "text:The server checked the files against their pinned checksums. Continue Counting uses them.",
+        "text:Continue Counting",
+    ] {
+        assert!(has(&app, &format!("id:rna-sent >> {words}")), "{words}");
+    }
+    assert!(!has(&app, "id:rna-sent >> id:pipeline-continue"));
 }
 
 mod atac;

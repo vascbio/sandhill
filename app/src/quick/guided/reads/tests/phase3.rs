@@ -12,7 +12,7 @@ use sandhill_proto::{
     ReadsReferenceSend, ReadsReferenceSendFile, ReadsReferenceSpecies, ReadsReferenceUsed,
 };
 
-use super::super::reference_send::{SendReview, Transfer};
+use super::super::reference_send::{SendReview, Sender, Transfer, outdated};
 use super::super::references::{BULK_FILES, Custom, Picker, ReferenceFile};
 
 fn species() -> Vec<ReadsReferenceSpecies> {
@@ -624,7 +624,7 @@ fn download_on_this_mac_and_send_is_single_cells_transfer() {
         ("sending", "Stop Sending"),
         (
             "sent",
-            "The server checked the files. It will use them when counting continues.",
+            "The server checked the files against their pinned checksums. Continue Counting uses them.",
         ),
         ("sent", "Continue Counting"),
     ] {
@@ -633,4 +633,30 @@ fn download_on_this_mac_and_send_is_single_cells_transfer() {
             "{id}: {words}"
         );
     }
+}
+
+#[test]
+fn an_older_server_asks_for_an_update_before_sending_for_the_pipeline() {
+    let words = "Update Sandhill on lab-server to send the reference for the full pipeline.";
+    let mut review = send_review(0).server;
+    // RNA-seq with a quick count: the reply is the quick count's, without
+    // the switch said back.
+    let quick = Ok(review.clone());
+    assert_eq!(
+        outdated(Sender::Pipeline, &quick, "lab-server").as_deref(),
+        Some(words)
+    );
+    assert_eq!(outdated(Sender::Count, &quick, "lab-server"), None);
+    // ATAC-seq has no quick count: the older server refuses as for one.
+    let refused = Err("Review and start the count before sending its reference.".to_owned());
+    assert_eq!(
+        outdated(Sender::Pipeline, &refused, "lab-server").as_deref(),
+        Some(words)
+    );
+    assert_eq!(outdated(Sender::Count, &refused, "lab-server"), None);
+    review.pipeline = true;
+    assert_eq!(outdated(Sender::Pipeline, &Ok(review), "lab-server"), None);
+    let other =
+        Err("Stop the pipeline on this server before sending its reference files.".to_owned());
+    assert_eq!(outdated(Sender::Pipeline, &other, "lab-server"), None);
 }

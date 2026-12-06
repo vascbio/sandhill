@@ -421,17 +421,20 @@ pub(crate) fn failure(
 }
 
 pub(crate) fn reference_download_failure() -> PipelineFailure {
-    failure(
+    let mut failure = failure(
         PipelineFailureKind::Reference,
         None,
         None,
         "Sandhill couldn't connect to ftp.ebi.ac.uk after 3 tries while downloading gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz. The connection was refused. The problem could be with the site or the server's network.",
-        "Ask whoever runs the server to allow connections to ftp.ebi.ac.uk. Or put the missing reference files (gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz, GRCh38.primary_assembly.genome.fa.gz) in /scratch/refs/human-50/sources. Sandhill reuses files whose sizes and checksums match. Then select Continue Counting.",
+        "Download on This Mac and Send brings the missing files from this Mac (974 MB). Or ask whoever runs the server to allow connections to ftp.ebi.ac.uk, or put the files (gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz, GRCh38.primary_assembly.genome.fa.gz) in /scratch/refs/human-50/sources yourself: Sandhill reuses files whose sizes and checksums match. Then select Continue Counting.",
         &[
+            PipelineAction::DownloadAndSend,
             PipelineAction::ChangeReferenceFolder,
             PipelineAction::Continue,
         ],
-    )
+    );
+    failure.file = Some("gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz".into());
+    failure
 }
 
 #[test]
@@ -444,8 +447,39 @@ fn a_reference_download_failure_keeps_the_hosts_files_and_counting_advice() {
         shown.footer,
         "Sandhill couldn’t connect to ftp.ebi.ac.uk after 3 tries while downloading gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz."
     );
-    assert_eq!(shown.buttons, vec![Button::ReferenceFolder]);
+    assert_eq!(shown.buttons, vec![Button::Send, Button::ReferenceFolder]);
+    assert_eq!(
+        Button::Send.label(),
+        "Download on This Mac and Send",
+        "the quick count's own words"
+    );
     assert!(shown.resume);
+}
+
+#[test]
+fn download_on_this_mac_and_send_comes_before_change_for_downloads_only() {
+    // Saved before the server offered it: the failure names its file.
+    let mut saved = reference_download_failure();
+    saved.actions = vec![
+        PipelineAction::ChangeReferenceFolder,
+        PipelineAction::Continue,
+    ];
+    let shown = super::failure(&saved, &stopped_state(), &lab(), None);
+    assert_eq!(shown.buttons, vec![Button::Send, Button::ReferenceFolder]);
+    // A folder problem: sending would fail the same way.
+    let folder = failure(
+        PipelineFailureKind::Reference,
+        None,
+        None,
+        "The reference couldn't be prepared in /scratch/refs/human-50. No space left on device (os error 28)",
+        "Check that the folder is there, that you can write to it and that it has room, then select Continue Counting.",
+        &[
+            PipelineAction::ChangeReferenceFolder,
+            PipelineAction::Continue,
+        ],
+    );
+    let shown = super::failure(&folder, &stopped_state(), &lab(), None);
+    assert_eq!(shown.buttons, vec![Button::ReferenceFolder]);
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Review and transfer the pinned files between a Mac and the counting
-//! device: Download on This Mac and Send, for single-cell and the quick
-//! count alike.
+//! device: Download on This Mac and Send, for single-cell, the quick count
+//! and the full pipelines alike (`docs/design/reference-from-mac-plan.md`).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -11,7 +11,7 @@ use sandhill_proto::{
     Call, QuickInstalling, ReadsKit, ReadsReferenceFetchPlan, ReadsReferenceSend,
 };
 
-use super::cells::Fix;
+use super::ReadsGuide;
 use super::view::{muted, ok_line};
 use crate::daemon::Daemon;
 use crate::quick::guided::view::{bold, column, row};
@@ -21,6 +21,41 @@ use crate::welcome::{install_job, widgets::Kind};
 use crate::workbench::Workbench;
 
 pub(super) const DOWNLOAD_AND_SEND: &str = "Download on This Mac and Send";
+pub(crate) const CONTINUE_COUNTING: &str = "Continue Counting";
+
+/// Who the card works for: the quick count (single-cell's too), or a full
+/// pipeline (RNA-seq's, or ATAC-seq's Find the peaks), whose genome and GTF
+/// the server takes from the pipeline's own review.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Sender {
+    #[default]
+    Count,
+    Pipeline,
+}
+
+/// The analysis's own words on the card.
+pub(crate) struct Card<'a> {
+    /// The verb that goes on once the files are there: Continue Counting,
+    /// or Continue Finding Peaks.
+    pub resume: &'a str,
+}
+
+/// The words when the server's Sandhill is too old to send for the full
+/// pipeline: its reply doesn't say the switch back, or, with no quick
+/// count to send for, it refused as for the quick count.
+pub(super) fn outdated(
+    sender: Sender,
+    reply: &Result<ReadsReferenceSend, String>,
+    server: &str,
+) -> Option<String> {
+    let old = match reply {
+        Ok(review) => !review.pipeline,
+        Err(error) => error.contains("Review and start the count before sending its reference."),
+    };
+    (sender == Sender::Pipeline && old).then(|| {
+        format!("Update Sandhill on {server} to send the reference for the full pipeline.")
+    })
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Transfer {
@@ -76,10 +111,14 @@ pub(crate) enum TransferAction {
     Folder,
 }
 
-pub(super) fn transfer_view(transfer: &Transfer, act: &Rc<dyn Fn(Fix)>) -> View {
+pub(super) fn transfer_view(
+    transfer: &Transfer,
+    card: &Card,
+    act: &Rc<dyn Fn(TransferAction)>,
+) -> View {
     let button = |label: &str, action: TransferAction, kind: Kind, enabled| {
         let act = act.clone();
-        small_button(label, kind, enabled, move || act(Fix::Transfer(action)))
+        small_button(label, kind, enabled, move || act(action))
     };
     let body = column()
         .test_id("reads-reference-transfer")
@@ -176,15 +215,14 @@ pub(super) fn transfer_view(transfer: &Transfer, act: &Rc<dyn Fn(Fix)>) -> View 
                 !*stopping,
             )),
         Transfer::Ready => body
-            .child(ok_line(
-                "The server checked the files. It will use them when counting continues.",
-            ))
-            .child(button(
-                "Continue Counting",
-                TransferAction::Continue,
-                Kind::Primary,
-                true,
-            )),
+            .child(ok_line(format!(
+                "The server checked the files against their pinned checksums. {} uses them.",
+                card.resume
+            )))
+            .child(
+                button(card.resume, TransferAction::Continue, Kind::Primary, true)
+                    .test_id("reads-send-continue"),
+            ),
         Transfer::Stopped(message) => body.child(muted(*message)).child(
             row()
                 .child(button("Close", TransferAction::Close, Kind::Plain, true))
@@ -208,25 +246,44 @@ pub(super) fn transfer_view(transfer: &Transfer, act: &Rc<dyn Fn(Fix)>) -> View 
     }
 }
 
+/// The card's state for `sender`.
+fn card(r: &mut ReadsGuide, sender: Sender) -> &mut Option<Transfer> {
+    match sender {
+        Sender::Count => &mut r.reference_transfer,
+        Sender::Pipeline => &mut r.pipeline.reference_transfer,
+    }
+}
+
 impl Workbench {
-    pub(super) fn reads_transfer_action(&self, action: TransferAction) {
+    pub(crate) fn reads_transfer_action(&self, sender: Sender, action: TransferAction) {
         match action {
-            TransferAction::Open => self.reads_review_reference_send(),
-            TransferAction::Start => self.reads_start_reference_send(),
-            TransferAction::Stop => self.reads_stop_reference_send(),
-            TransferAction::Close => self.reads_update(|r| r.reference_transfer = None),
+            TransferAction::Open => self.reads_review_reference_send(sender),
+            TransferAction::Start => self.reads_start_reference_send(sender),
+            TransferAction::Stop => self.reads_stop_reference_send(sender),
+            TransferAction::Close => self.reads_update(|r| *card(r, sender) = None),
             TransferAction::Continue => {
-                self.reads_update(|r| r.reference_transfer = None);
-                self.reads_continue();
+                self.reads_update(|r| *card(r, sender) = None);
+                match sender {
+                    Sender::Count => self.reads_continue(),
+                    Sender::Pipeline => self.pipeline_continue(),
+                }
             }
             TransferAction::Folder => {
-                self.reads_update(|r| r.reference_transfer = None);
+                self.reads_update(|r| *card(r, sender) = None);
                 self.reads_reference_folder();
             }
         }
     }
 
-    fn reads_review_reference_send(&self) {
+    /// The card's state for `sender`, as last drawn.
+    fn reads_card(&self, sender: Sender) -> Option<Transfer> {
+        self.guide.reads.with_untracked(|r| match sender {
+            Sender::Count => r.reference_transfer.clone(),
+            Sender::Pipeline => r.pipeline.reference_transfer.clone(),
+        })
+    }
+
+    fn reads_review_reference_send(&self, sender: Sender) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -234,18 +291,25 @@ impl Workbench {
             return;
         }
         self.reads_update(|r| {
-            r.reference_transfer = Some(Transfer::Checking);
+            *card(r, sender) = Some(Transfer::Checking);
             r.action_error = None;
+            r.pipeline.action_error = None;
         });
+        let server_name = crate::welcome::host_label(&self.host);
         let wb = self.clone();
         self.task(async move {
             let result: Result<Transfer> = async {
-                let server = daemon
+                let reply = daemon
                     .call::<ReadsReferenceSend>(Call::ReadsReferenceSend {
                         project: project.clone(),
-                        pipeline: false,
+                        pipeline: sender == Sender::Pipeline,
                     })
-                    .await?;
+                    .await
+                    .map_err(|err| format!("{err:#}"));
+                if let Some(words) = outdated(sender, &reply, &server_name) {
+                    return Ok(Transfer::Failed(words));
+                }
+                let server = reply.map_err(anyhow::Error::msg)?;
                 if server.files.iter().all(|file| file.ready) {
                     return Ok(Transfer::Ready);
                 }
@@ -265,48 +329,47 @@ impl Workbench {
                 })))
             }
             .await;
-            wb.reads_set_transfer(&project, result);
+            wb.reads_set_transfer(sender, &project, result);
         });
     }
 
-    fn reads_set_transfer(&self, project: &str, result: Result<Transfer>) {
+    fn reads_set_transfer(&self, sender: Sender, project: &str, result: Result<Transfer>) {
         if self.project_path().as_deref() == Some(project) {
             self.reads_update(|r| {
-                r.reference_transfer =
+                *card(r, sender) =
                     Some(result.unwrap_or_else(|err| Transfer::Failed(format!("{err:#}"))))
             });
         }
     }
 
-    fn reads_start_reference_send(&self) {
+    fn reads_start_reference_send(&self, sender: Sender) {
         let (Some(server), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
-        let Some(Transfer::Review(review)) = self
-            .guide
-            .reads
-            .with_untracked(|r| r.reference_transfer.clone())
-        else {
+        let Some(Transfer::Review(review)) = self.reads_card(sender) else {
             return;
         };
         if !review.server.space.enough || !review.mac.problems.is_empty() {
             return;
         }
         self.reads_update(|r| {
-            r.reference_transfer = Some(Transfer::Downloading {
+            *card(r, sender) = Some(Transfer::Downloading {
                 job: None,
                 stopping: false,
             });
         });
         let wb = self.clone();
         self.task(async move {
-            let result = wb.reads_send_reference(&server, &project, *review).await;
-            wb.reads_set_transfer(&project, result);
+            let result = wb
+                .reads_send_reference(sender, &server, &project, *review)
+                .await;
+            wb.reads_set_transfer(sender, &project, result);
         });
     }
 
     async fn reads_send_reference(
         &self,
+        sender: Sender,
         server: &Daemon,
         project: &str,
         review: SendReview,
@@ -332,7 +395,7 @@ impl Workbench {
                 anyhow::bail!("The analysis has changed.");
             }
             self.reads_update(|r| {
-                r.reference_transfer = Some(Transfer::Downloading {
+                *card(r, sender) = Some(Transfer::Downloading {
                     job: Some(Box::new(job.clone())),
                     stopping: false,
                 })
@@ -342,8 +405,7 @@ impl Workbench {
             install_job::watch(mac.clone(), &job, move |status| {
                 if wb.project_path().as_deref() == Some(&watching) {
                     wb.reads_update(|r| {
-                        if let Some(Transfer::Downloading { job: Some(job), .. }) =
-                            &mut r.reference_transfer
+                        if let Some(Transfer::Downloading { job: Some(job), .. }) = card(r, sender)
                         {
                             job.update(status);
                         }
@@ -354,10 +416,7 @@ impl Workbench {
                 }
             })
             .await;
-            let state = self
-                .guide
-                .reads
-                .with_untracked(|r| r.reference_transfer.clone());
+            let state = self.reads_card(sender);
             let Some(Transfer::Downloading {
                 job: Some(job),
                 stopping,
@@ -390,7 +449,7 @@ impl Workbench {
             .collect();
         let bytes = review.server.files.iter().map(|f| f.bytes).sum();
         self.reads_update(|r| {
-            r.reference_transfer = Some(Transfer::Sending {
+            *card(r, sender) = Some(Transfer::Sending {
                 received: received.values().sum(),
                 bytes,
                 stopping: false,
@@ -405,19 +464,17 @@ impl Workbench {
                 if self.project_path().as_deref() != Some(project) {
                     return false;
                 }
-                let keep_going = self.guide.reads.with_untracked(|r| {
-                    matches!(
-                        r.reference_transfer,
-                        Some(Transfer::Sending {
-                            stopping: false,
-                            ..
-                        })
-                    )
-                });
+                let keep_going = matches!(
+                    self.reads_card(sender),
+                    Some(Transfer::Sending {
+                        stopping: false,
+                        ..
+                    })
+                );
                 if keep_going {
                     received.insert(file.name.clone(), file.received);
                     self.reads_update(|r| {
-                        r.reference_transfer = Some(Transfer::Sending {
+                        *card(r, sender) = Some(Transfer::Sending {
                             received: received.values().sum(),
                             bytes,
                             stopping: false,
@@ -437,9 +494,9 @@ impl Workbench {
         }
     }
 
-    fn reads_stop_reference_send(&self) {
+    fn reads_stop_reference_send(&self, sender: Sender) {
         let mut terminal = None;
-        self.reads_update(|r| match &mut r.reference_transfer {
+        self.reads_update(|r| match card(r, sender) {
             Some(Transfer::Sending { stopping, .. }) => *stopping = true,
             Some(Transfer::Downloading {
                 job: Some(job),
@@ -463,10 +520,13 @@ impl Workbench {
             .await;
             if let Err(err) = result {
                 wb.reads_update(|r| {
-                    if let Some(Transfer::Downloading { stopping, .. }) = &mut r.reference_transfer
-                    {
+                    if let Some(Transfer::Downloading { stopping, .. }) = card(r, sender) {
                         *stopping = false;
-                        r.action_error = Some(format!("{err:#}"));
+                        let error = Some(format!("{err:#}"));
+                        match sender {
+                            Sender::Count => r.action_error = error,
+                            Sender::Pipeline => r.pipeline.action_error = error,
+                        }
                     }
                 });
             }

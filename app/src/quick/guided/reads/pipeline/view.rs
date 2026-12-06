@@ -17,6 +17,9 @@ use super::words::{self, Button, Mark, RefLine};
 use super::{Asking, PipelineGuide, Way, atac};
 use crate::icons::{icon, picture};
 use crate::look;
+use crate::quick::guided::reads::reference_send::{
+    CONTINUE_COUNTING, Card, TransferAction, transfer_view,
+};
 use crate::quick::guided::reads::view::{
     Act, act, cell, cell_text, footer_bar, mark_line, muted, numeric_cell, numeric_column_width,
     ok_line, review_box, scrolling_table, stop_row, table_box, table_row, title, top,
@@ -117,6 +120,9 @@ pub struct PipelineActions {
     pub organism: Act,
     pub next: Act,
     pub table: Act,
+    /// The reference card's buttons, Download on This Mac and Send's
+    /// Open among them.
+    pub(crate) transfer: Rc<dyn Fn(TransferAction)>,
 }
 
 /// Where the run is, for the page and the footer.
@@ -740,6 +746,18 @@ pub fn body(page: &PipelinePage, a: &PipelineActions) -> View {
     if let Some(note) = &page.pills {
         body = body.child(pills(Way::Pipeline, note.clone(), &a.way));
     }
+    if let Some(transfer) = &page.guide.reference_transfer {
+        let card = Card {
+            resume: if page.is_atac() {
+                atac::CONTINUE
+            } else {
+                CONTINUE_COUNTING
+            },
+        };
+        return body
+            .child(transfer_view(transfer, &card, &a.transfer))
+            .children(page.guide.action_error.clone().map(error_line));
+    }
     let phase = phase(page);
     if phase != Phase::Done {
         body = body.child(prose(words::explanation(
@@ -1282,6 +1300,13 @@ fn failure_buttons(buttons: &[Button], page: &PipelinePage, a: &PipelineActions)
                     small_button(label, Kind::Plain, true, act(&a.reference_folder))
                         .test_id("pipeline-reference-change")
                 }
+                Button::Send => {
+                    let transfer = a.transfer.clone();
+                    small_button(label, Kind::Plain, on, move || {
+                        transfer(TransferAction::Open)
+                    })
+                    .test_id("pipeline-send")
+                }
             };
         r = r.child(button);
     }
@@ -1700,6 +1725,9 @@ fn kept(page: &PipelinePage, a: &PipelineActions) -> Option<View> {
 /// The footer: the line, then Change… and the verb, Show Log and Stop,
 /// Continue Counting, or Continue; Stop asks in its row.
 pub fn footer(page: &PipelinePage, a: &PipelineActions) -> View {
+    if page.guide.reference_transfer.is_some() {
+        return view();
+    }
     let p = gp();
     let phase = phase(page);
     let guide = page.guide;

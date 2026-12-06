@@ -726,7 +726,9 @@ impl Workbench {
             }
             Fix::Organism => self.guided_open(sandhill_proto::GuidedStepId::Reads),
             Fix::ReferenceFolder => self.reads_reference_folder(),
-            Fix::Transfer(action) => self.reads_transfer_action(action),
+            Fix::Transfer(action) => {
+                self.reads_transfer_action(super::reference_send::Sender::Count, action)
+            }
             Fix::Space => self.reads_free_space(),
             Fix::Server => self.reads_use_server(),
             Fix::RepairTools => {

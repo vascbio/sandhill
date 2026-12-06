@@ -1649,8 +1649,14 @@ pub fn count_body(page: &CountPage, a: &CountActions) -> View {
     let phase = phase(page);
     let single_cell = page.reads.single_cell;
     if let Some(transfer) = &page.reads.reference_transfer {
+        let fix = a.fix.clone();
+        let act: Rc<dyn Fn(reference_send::TransferAction)> =
+            Rc::new(move |action| fix(cells::Fix::Transfer(action)));
+        let card = reference_send::Card {
+            resume: reference_send::CONTINUE_COUNTING,
+        };
         return body
-            .child(reference_send::transfer_view(transfer, &a.fix))
+            .child(reference_send::transfer_view(transfer, &card, &act))
             .children(
                 page.reads
                     .action_error

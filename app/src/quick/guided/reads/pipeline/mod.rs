@@ -100,6 +100,8 @@ pub struct PipelineGuide {
     /// The full pipeline's Read quality, read when its counts aren't the
     /// analysis's (the record holds the one in use).
     pub quality: Option<ReadsQuality>,
+    /// Download on This Mac and Send, open in place of the page.
+    pub(crate) reference_transfer: Option<super::reference_send::Transfer>,
 }
 
 impl PipelineGuide {

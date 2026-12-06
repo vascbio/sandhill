@@ -1414,6 +1414,9 @@ pub enum Button {
     Repair,
     ChangeOrganism,
     ReferenceFolder,
+    /// Download on This Mac and Send, when the server couldn't download
+    /// the reference.
+    Send,
 }
 
 impl Button {
@@ -1427,6 +1430,7 @@ impl Button {
             Button::Repair => "Check and Repair",
             Button::ChangeOrganism => "Change the Organism…",
             Button::ReferenceFolder => "Change…",
+            Button::Send => super::super::reference_send::DOWNLOAD_AND_SEND,
         }
     }
 }
@@ -1615,7 +1619,13 @@ pub fn failure(
             top: None,
             message: Some(curly(&f.message)),
             advice: Some(f.advice.clone()),
-            buttons: vec![Button::ReferenceFolder],
+            // A failure saved before Download on This Mac and Send names
+            // the file it couldn't download, and gets the button too.
+            buttons: if wants(PipelineAction::DownloadAndSend) || f.file.is_some() {
+                vec![Button::Send, Button::ReferenceFolder]
+            } else {
+                vec![Button::ReferenceFolder]
+            },
             footer,
             resume: true,
         },
