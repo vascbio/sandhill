@@ -589,6 +589,30 @@ mod see_through_tests {
             assert!(b.wall <= a.wall && b.glass <= a.glass, "{level}");
         }
     }
+
+    /// At every See-through setting, in Light and Dark, muted text keeps
+    /// the contrast measured at the clear end (a4bf6e8e, a55e71ba: at a
+    /// third each it fell to 1.3:1): no setting is clearer than the end,
+    /// where the window's colour covers three quarters of the blur
+    /// (`docs/decisions/look.md`). Every level a setting can hold is
+    /// tried, a complete check.
+    #[test]
+    fn no_setting_is_clearer_than_the_measured_end() {
+        use super::{GLASS_CLEAR, WALL_CLEAR};
+        let covers = |m: GlassMix| 1.0 - (1.0 - m.wall) * (1.0 - m.glass);
+        let end = glass_mix(crate::settings::SEE_THROUGH_MOST);
+        assert_eq!((end.wall, end.glass), (WALL_CLEAR, GLASS_CLEAR));
+        assert_eq!(covers(end), 0.75);
+        for level in 0..=u8::MAX {
+            let m = glass_mix(level);
+            assert!(
+                m.wall >= WALL_CLEAR && m.glass >= GLASS_CLEAR,
+                "{level}: {m:?}"
+            );
+            assert!(covers(m) >= covers(end), "{level}: {m:?}");
+            assert!((0.0..=1.0).contains(&m.solid) && (0.0..=1.0).contains(&m.material));
+        }
+    }
 }
 
 #[cfg(test)]
