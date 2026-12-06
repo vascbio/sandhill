@@ -581,3 +581,294 @@ mod lifecycle_tests {
         task.await.unwrap();
     }
 }
+
+/// The protocol's rules that a property test can try
+/// (`docs/design/property-tests-plan.md`, section 3.1). One daemon or
+/// journal per test, each case in a session of its own, so the cases stay
+/// cheap.
+#[cfg(test)]
+mod property_tests {
+    use super::*;
+    use crate::journal::SessionRecord;
+    use proptest::prelude::*;
+    use proptest::test_runner::TestRunner;
+    use sandhill_proto::client::Client;
+    use sandhill_proto::{Call, HistoryPage, Outcome, Request, ServerMessage, SessionStatus};
+    use std::cell::Cell;
+    use std::time::Duration;
+
+    fn runner() -> TestRunner {
+        TestRunner::new(ProptestConfig {
+            source_file: Some(file!()),
+            ..ProptestConfig::default()
+        })
+    }
+
+    fn add_session(journal: &Journal, id: &str) {
+        journal
+            .insert_session(&SessionRecord {
+                id: id.into(),
+                kernel: "python3".into(),
+                language: "python".into(),
+                cwd: "/".into(),
+                connection_file: "/kernel.json".into(),
+                client_session: "c".into(),
+                pid: None,
+                interrupt_mode: "signal".into(),
+                status: SessionStatus::Ended,
+                created_ms: 0,
+                ended_ms: Some(0),
+                project: None,
+                language_version: None,
+            })
+            .unwrap();
+    }
+
+    fn print(journal: &Journal, session: &str, gene: &str) -> Event {
+        journal
+            .append(
+                session,
+                None,
+                "stream",
+                json!({ "name": "stdout", "text": gene }),
+            )
+            .unwrap()
+    }
+
+    const GENES: [&str; 4] = ["TP53", "GAPDH", "ACTB", "BRCA1"];
+
+    /// A request that can't be read, such as an unknown method from a
+    /// newer app, gets an error under its own id (`serve_connection`), so
+    /// the app's call ends instead of waiting for ever.
+    #[test]
+    fn an_unreadable_request_gets_an_error_under_its_own_id() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let (replies, requests) = rt.block_on(async {
+            let daemon = Daemon::open(StateDir::new(temp.path().join("state")))
+                .await
+                .unwrap();
+            let (server, client) = tokio::io::duplex(1 << 16);
+            let (reader, writer) = tokio::io::split(server);
+            tokio::spawn(daemon.serve_connection(reader, writer));
+            let (reader, writer) = tokio::io::split(client);
+            (BufReader::new(reader).lines(), writer)
+        });
+        let (replies, requests) = (
+            tokio::sync::Mutex::new(replies),
+            tokio::sync::Mutex::new(requests),
+        );
+        let unreadable = prop_oneof![
+            // A method only a newer daemon knows.
+            "[a-z][a-z_]{0,24}"
+                .prop_map(|method| json!({ "method": method, "params": { "gene": "TP53" } })),
+            // Known methods with params this daemon can't read.
+            any::<i64>().prop_map(|n| json!({ "method": "interrupt", "params": { "session": n } })),
+            Just(json!({ "method": "execute", "params": { "session": "s", "code": 53 } })),
+            Just(json!({ "method": "history" })),
+            Just(json!({ "params": { "session": "GAPDH" } })),
+        ];
+        runner()
+            .run(&(any::<u64>(), unreadable), |(id, mut request)| {
+                request["id"] = json!(id);
+                let line = request.to_string();
+                prop_assume!(serde_json::from_str::<Request>(&line).is_err());
+                let reply = rt.block_on(async {
+                    let mut requests = requests.lock().await;
+                    requests.write_all(line.as_bytes()).await.unwrap();
+                    requests.write_all(b"\n").await.unwrap();
+                    let mut replies = replies.lock().await;
+                    tokio::time::timeout(Duration::from_secs(10), replies.next_line())
+                        .await
+                        .expect("no reply came")
+                        .unwrap()
+                        .expect("the connection closed")
+                });
+                let reply: ServerMessage = serde_json::from_str(&reply).unwrap();
+                prop_assert!(
+                    matches!(
+                        &reply,
+                        ServerMessage::Response { id: got, outcome: Outcome::Error(_) } if *got == id
+                    ),
+                    "{line} got {reply:?}"
+                );
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// Paging through history always moves forward (`Call::History`, read
+    /// by the Console's `read_pending_prefix`): from any start, with any
+    /// page size, each page's `next_seq` passes every event it holds, and
+    /// the pages give each of the session's later events once, in order,
+    /// whatever other sessions wrote in between.
+    #[test]
+    fn paging_through_history_always_moves_forward() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let (daemon, client) = rt.block_on(async {
+            let daemon = Daemon::open(StateDir::new(temp.path().join("state")))
+                .await
+                .unwrap();
+            let (server, client) = tokio::io::duplex(1 << 20);
+            let (reader, writer) = tokio::io::split(server);
+            tokio::spawn(daemon.clone().serve_connection(reader, writer));
+            let (reader, writer) = tokio::io::split(client);
+            (daemon, Client::new(reader, writer))
+        });
+        let case = Cell::new(0u32);
+        let inputs = (
+            // Which session writes each event: 0 is the one paged through.
+            prop::collection::vec(0..3usize, 0..40),
+            prop::option::of(1..9u32),
+            any::<prop::sample::Index>(),
+        );
+        runner()
+            .run(&inputs, |(writers, limit, start)| {
+                case.set(case.get() + 1);
+                let sessions: Vec<String> =
+                    (0..3).map(|n| format!("case-{}-{n}", case.get())).collect();
+                for session in &sessions {
+                    add_session(&daemon.journal, session);
+                }
+                let mut written = Vec::new();
+                for (i, writer) in writers.iter().enumerate() {
+                    let event = print(&daemon.journal, &sessions[*writer], GENES[i % 4]);
+                    if *writer == 0 {
+                        written.push(event.seq);
+                    }
+                }
+                // Start before the first event, or at any event of its own.
+                let mut starts = vec![0];
+                starts.extend(&written);
+                let mut since = starts[start.index(starts.len())];
+                let expected: Vec<i64> =
+                    written.iter().copied().filter(|seq| *seq > since).collect();
+                let mut read = Vec::new();
+                loop {
+                    let page: HistoryPage = rt
+                        .block_on(client.call(Call::History {
+                            session: sessions[0].clone(),
+                            since_seq: since,
+                            limit,
+                        }))
+                        .unwrap();
+                    if page.events.is_empty() {
+                        prop_assert_eq!(page.next_seq, since);
+                        break;
+                    }
+                    prop_assert!(page.next_seq > since);
+                    for event in &page.events {
+                        prop_assert!(event.seq > since && event.seq <= page.next_seq);
+                        prop_assert_eq!(&event.session, &sessions[0]);
+                        read.push(event.seq);
+                    }
+                    since = page.next_seq;
+                    prop_assert!(read.len() <= expected.len(), "paging went round again");
+                }
+                prop_assert_eq!(read, expected);
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// Replaying the journal and then following live events gives each
+    /// event once, in order (`forward_events`): whatever was journaled
+    /// before the subscription, whatever reached the live channel both
+    /// before and after the replay, however small the channel (so a slow
+    /// client falls behind and catches up from the journal), and wherever
+    /// the session publishes while the subscription runs.
+    #[test]
+    fn replay_then_live_gives_each_event_once_in_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let journal = Arc::new(
+            Journal::open(
+                &temp.path().join("journal.db"),
+                BlobStore::new(temp.path().join("blobs")),
+            )
+            .unwrap(),
+        );
+        let case = Cell::new(0u32);
+        let inputs = (
+            0..6usize,
+            0..6usize,
+            // While the subscription runs: publish an event (true) or let
+            // it forward what it has (false).
+            prop::collection::vec(any::<bool>(), 0..24),
+            1..6usize,
+            any::<bool>(),
+            prop::option::of(any::<prop::sample::Index>()),
+        );
+        runner()
+            .run(
+                &inputs,
+                |(before, between, during, capacity, running, since)| {
+                    case.set(case.get() + 1);
+                    let session = format!("case-{}", case.get());
+                    add_session(&journal, &session);
+                    let rt = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    let (seqs, expected) = rt.block_on(async {
+                        let mut all = Vec::new();
+                        // Journaled before anyone subscribed.
+                        for i in 0..before {
+                            all.push(print(&journal, &session, GENES[i % 4]).seq);
+                        }
+                        // The subscription takes the live channel first, then
+                        // reads the journal: events published in between are
+                        // in both, as `publish` journals each before sending it.
+                        let (live, receiver) = broadcast::channel(capacity);
+                        for i in 0..between {
+                            let event = print(&journal, &session, GENES[i % 4]);
+                            all.push(event.seq);
+                            let _ = live.send(event);
+                        }
+                        // From the last position the app saw, or from now.
+                        let from_seq = match since {
+                            Some(at) => {
+                                let mut seen = vec![0];
+                                seen.extend(&all);
+                                seen[at.index(seen.len())]
+                            }
+                            None => journal.last_seq(&session).unwrap(),
+                        };
+                        let (out, mut messages) = mpsc::unbounded_channel();
+                        let task = tokio::spawn(forward_events(
+                            journal.clone(),
+                            session.clone(),
+                            from_seq,
+                            running.then_some(receiver),
+                            out,
+                        ));
+                        for (i, publish) in during.iter().enumerate() {
+                            // Only a running session publishes.
+                            if *publish && running {
+                                let event = print(&journal, &session, GENES[i % 4]);
+                                all.push(event.seq);
+                                let _ = live.send(event);
+                            } else {
+                                tokio::task::yield_now().await;
+                            }
+                        }
+                        // The session ends: the subscription catches up and stops.
+                        drop(live);
+                        task.await.unwrap();
+                        let mut seqs = Vec::new();
+                        while let Ok(message) = messages.try_recv() {
+                            if let ServerMessage::Event { event } = message {
+                                seqs.push(event.seq);
+                            }
+                        }
+                        let expected: Vec<i64> =
+                            all.into_iter().filter(|seq| *seq > from_seq).collect();
+                        (seqs, expected)
+                    });
+                    prop_assert_eq!(seqs, expected);
+                    Ok(())
+                },
+            )
+            .unwrap();
+    }
+}
