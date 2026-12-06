@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use std::io::Read as _;
+use std::io::{self, Read as _};
 
 use sandhill_proto::{
     PipelineAction::{self, *},
@@ -14,7 +14,9 @@ use sandhill_proto::{
 use super::events::{Progress, Task, TaskState};
 use super::state::stage_for_process;
 use super::{ATAC_PIN, Assay, PIN, SheetSample, Work, atac};
+use crate::quick::reads::failure as reads_failure;
 use crate::quick::reads::plan::size;
+use crate::quick::reads::reference::{DownloadConnection, pipeline::Sources};
 
 fn issue(
     kind: Kind,
@@ -86,7 +88,12 @@ fn doing(process: &str) -> &'static str {
     }
 }
 
-pub(crate) fn restarted(done: usize, total: usize, restarted: bool) -> PipelineFailure {
+pub(super) fn restarted(
+    assay: Assay,
+    done: usize,
+    total: usize,
+    restarted: bool,
+) -> PipelineFailure {
     let when = if restarted {
         "when the server restarted"
     } else {
@@ -95,12 +102,12 @@ pub(crate) fn restarted(done: usize, total: usize, restarted: bool) -> PipelineF
     issue(
         Kind::Restarted,
         format!("The full pipeline stopped {when}. {done} of {total} samples are done."),
-        "Continue Counting reuses the finished steps.",
+        format!("{} reuses the finished steps.", assay.continue_label()),
         &[Continue],
     )
 }
 
-pub(crate) fn disk(path: &Path, free: u64) -> PipelineFailure {
+pub(super) fn disk(assay: Assay, path: &Path, free: u64) -> PipelineFailure {
     issue(
         Kind::Disk,
         format!(
@@ -108,8 +115,9 @@ pub(crate) fn disk(path: &Path, free: u64) -> PipelineFailure {
             size(free)
         ),
         format!(
-            "Free some space on the disk with {}, then Continue Counting.",
-            path.display()
+            "Free some space on the disk with {}, then {}.",
+            path.display(),
+            assay.continue_label(),
         ),
         &[FreeSpace, Continue],
     )
@@ -529,21 +537,74 @@ fn docker_pull(process: &str, text: &str) -> Option<PipelineFailure> {
     Some(image(Some(process), url, registry_reason(text, None)))
 }
 
-pub(crate) fn tools(detail: &str) -> PipelineFailure {
+pub(super) fn tools(assay: Assay, detail: &str) -> PipelineFailure {
     issue(
         Kind::Tools,
         detail.to_owned(),
-        "Check and repair sandhill-nextflow, then Continue Counting.",
+        format!(
+            "Check and repair sandhill-nextflow, then {}.",
+            assay.continue_label()
+        ),
         &[RepairTools, Continue],
     )
 }
 
-pub(crate) fn reference(folder: &str, detail: &str) -> PipelineFailure {
+pub(super) fn reference(assay: Assay, sources: &Sources, error: &anyhow::Error) -> PipelineFailure {
+    let resume = assay.continue_label();
+    let actions = &[ChangeReferenceFolder, Continue];
+    if let Some(connection) = error.downcast_ref::<DownloadConnection>() {
+        let folder = sources.release.join("sources");
+        let mut failure = issue(
+            Kind::Reference,
+            format!("{connection}. The problem could be with the site or the server's network."),
+            format!(
+                "Ask whoever runs the server to allow connections to {}. Or put the missing reference files ({}, {}) in {}. Sandhill reuses files whose sizes and checksums match. Then select {resume}.",
+                connection.host,
+                sources.annotation.name,
+                sources.genome.name,
+                folder.display(),
+            ),
+            actions,
+        );
+        failure.file = Some(connection.file.clone());
+        return failure;
+    }
+
+    let folder_error = error
+        .downcast_ref::<reads_failure::Reported>()
+        .is_some_and(|reported| {
+            reported.0.kind == sandhill_proto::ReadsFailureKind::ReferenceFolder
+        })
+        || error
+            .chain()
+            .filter_map(|cause| cause.downcast_ref::<io::Error>())
+            .any(|error| {
+                matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound
+                        | io::ErrorKind::NotADirectory
+                        | io::ErrorKind::IsADirectory
+                        | io::ErrorKind::PermissionDenied
+                        | io::ErrorKind::ReadOnlyFilesystem
+                        | io::ErrorKind::StorageFull
+                        | io::ErrorKind::QuotaExceeded
+                )
+            });
+    let advice = if folder_error {
+        format!(
+            "Check that the folder is there, that you can write to it and that it has room, then select {resume}."
+        )
+    } else {
+        format!("Show Log has details. Once you have fixed the problem, select {resume}.")
+    };
     issue(
         Kind::Reference,
-        format!("The reference couldn't be prepared in {folder}. {detail}"),
-        "Check the folder is there and has room, then Continue Counting.",
-        &[ChangeReferenceFolder, Continue],
+        format!(
+            "The reference couldn't be prepared in {}. {error:#}",
+            sources.release.display()
+        ),
+        advice,
+        actions,
     )
 }
 
@@ -619,7 +680,8 @@ const NETWORK_WORDS: &[&str] = &[
 pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<PipelineFailure> {
     let all = super::names(work);
     let active = work.active_samples();
-    let is_atac = work.assay() == Assay::Atac;
+    let assay = work.assay();
+    let is_atac = assay == Assay::Atac;
     let pulled = pull_failure(log);
     let mut found = Vec::new();
     let failed: Vec<&Task> = progress
@@ -676,7 +738,7 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
                 )
             }
         } else if text.contains("No space left on device") {
-            let mut issue = disk(&work.work_folder, 0);
+            let mut issue = disk(assay, &work.work_folder, 0);
             issue.message = "The disk with the work folder filled up.".into();
             issue
         } else if let Some(pull) = docker_pull(&task.process, &text).or_else(|| {
@@ -761,11 +823,14 @@ pub(crate) fn classify(work: &Work, progress: &Progress, log: &str) -> Vec<Pipel
             || log.contains("Unable to load plugin")
             || log.contains("No such function") && log.contains("plugin"))
     {
-        tools("Nextflow couldn't load the pinned ATAC-seq pipeline or its plugin.")
+        tools(
+            Assay::Atac,
+            "Nextflow couldn't load the pinned ATAC-seq pipeline or its plugin.",
+        )
     } else if NETWORK_WORDS.iter().any(|w| log.contains(w)) {
         network()
     } else if log.contains("JAVA_HOME") || log.contains("Cannot find Java") {
-        tools("Nextflow couldn't start its Java.")
+        tools(assay, "Nextflow couldn't start its Java.")
     } else if log.contains("Process requirement exceeds available memory") {
         memory(
             "NEXTFLOW",
@@ -803,12 +868,68 @@ pub(super) fn atac_words(issue: &mut PipelineFailure) {
     }
     issue.advice = issue
         .advice
-        .replace("Continue Counting", "Continue Finding Peaks");
+        .replace(Assay::Rna.continue_label(), Assay::Atac.continue_label());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::quick::reads::reference::{ConnectionProblem, pipeline};
+
+    #[test]
+    fn reference_failure_explains_the_connection_or_folder_and_uses_the_assays_verb() {
+        let temp = crate::quick::test_common::tempdir().unwrap();
+        let sources = pipeline::sources(
+            temp.path(),
+            &sandhill_proto::ReadsSelection {
+                organism: sandhill_proto::ReadsOrganism::Human,
+                samples: Vec::new(),
+                sample_sheet: None,
+                reference: None,
+            },
+        )
+        .unwrap();
+        let network = anyhow::Error::new(ureq::Error::Io(io::ErrorKind::ConnectionRefused.into()))
+            .context(DownloadConnection {
+                host: "ftp.ebi.ac.uk".into(),
+                file: sources.annotation.name.clone(),
+                problem: ConnectionProblem::Refused,
+                attempts: 3,
+            });
+        let issue = reference(Assay::Atac, &sources, &network);
+        assert_eq!(issue.kind, Kind::Reference);
+        assert_eq!(
+            issue.message,
+            "Sandhill couldn't connect to ftp.ebi.ac.uk after 3 tries while downloading gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz. The connection was refused. The problem could be with the site or the server's network."
+        );
+        assert_eq!(
+            issue.file.as_deref(),
+            Some(sources.annotation.name.as_str())
+        );
+        assert_eq!(issue.actions, vec![ChangeReferenceFolder, Continue]);
+        assert_eq!(
+            issue.advice,
+            format!(
+                "Ask whoever runs the server to allow connections to ftp.ebi.ac.uk. Or put the missing reference files (gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz, GRCh38.primary_assembly.genome.fa.gz) in {}. Sandhill reuses files whose sizes and checksums match. Then select Continue Finding Peaks.",
+                sources.release.join("sources").display(),
+            )
+        );
+        let issue = reference(Assay::Rna, &sources, &network);
+        assert!(issue.advice.ends_with("Then select Continue Counting."));
+
+        let disk = io::Error::from(io::ErrorKind::StorageFull).into();
+        let issue = reference(Assay::Rna, &sources, &disk);
+        assert_eq!(
+            issue.advice,
+            "Check that the folder is there, that you can write to it and that it has room, then select Continue Counting."
+        );
+        let checksum = anyhow::anyhow!("The file doesn't match its pinned checksum.");
+        let issue = reference(Assay::Atac, &sources, &checksum);
+        assert_eq!(
+            issue.advice,
+            "Show Log has details. Once you have fixed the problem, select Continue Finding Peaks."
+        );
+    }
 
     #[test]
     fn tools_and_memory_in_plain_words() {
@@ -832,7 +953,7 @@ mod tests {
         assert_eq!(issue.actions, vec![UseQuickCount, OtherServer]);
         assert_eq!(issue.step.as_deref(), Some("STAR_ALIGN"));
         assert_eq!(
-            disk(Path::new("/scratch/work"), 20_000_000_000).message,
+            disk(Assay::Rna, Path::new("/scratch/work"), 20_000_000_000).message,
             "Stopped: the disk with the work folder has 20 GB left."
         );
     }

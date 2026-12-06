@@ -1614,7 +1614,7 @@ pub fn failure(
         K::Reference => Failed {
             top: None,
             message: Some(curly(&f.message)),
-            advice: Some(curly(&f.advice)),
+            advice: Some(f.advice.clone()),
             buttons: vec![Button::ReferenceFolder],
             footer,
             resume: true,

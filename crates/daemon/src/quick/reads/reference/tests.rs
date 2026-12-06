@@ -106,6 +106,139 @@ fn local_agent() -> ureq::Agent {
 }
 
 #[test]
+fn reference_connection_errors_name_the_download_host_and_file() {
+    use ConnectionProblem as Problem;
+    use io::ErrorKind as Io;
+
+    let cases = [
+        (
+            ureq::Error::Io(Io::ConnectionRefused.into()),
+            Problem::Refused,
+        ),
+        (ureq::Error::HostNotFound, Problem::HostNotFound),
+        (
+            ureq::Error::Io(io::Error::other(
+                "failed to lookup address information: Name or service not known",
+            )),
+            Problem::HostNotFound,
+        ),
+        (
+            ureq::Error::Timeout(ureq::Timeout::Connect),
+            Problem::TimedOut,
+        ),
+        (
+            ureq::Error::Io(Io::NetworkUnreachable.into()),
+            Problem::Unreachable,
+        ),
+    ];
+    for (error, problem) in cases {
+        let file = file_pin(
+            "https://ftp.ebi.ac.uk",
+            "gencode.v50.annotation.gtf.gz",
+            b"",
+        );
+        let error = download_connection(&file, 1, error.into());
+        let connection = error.downcast_ref::<DownloadConnection>().unwrap();
+        assert_eq!(connection.problem, problem);
+        assert_eq!(connection.host, "ftp.ebi.ac.uk");
+        assert_eq!(connection.file, file.name);
+    }
+
+    let file = file_pin("https://ftp.ensembl.org", "Homo_sapiens.GRCh38.gtf.gz", b"");
+    let timeout = download_connection(&file, 1, io::Error::from(Io::TimedOut).into());
+    let connection = timeout.downcast_ref::<DownloadConnection>().unwrap();
+    assert_eq!(connection.host, "ftp.ensembl.org");
+    assert_eq!(connection.problem, Problem::TimedOut);
+    let read_timeout = ureq::Error::Timeout(ureq::Timeout::PerRead).into_io();
+    let error = download_connection(&file, 1, read_timeout.into());
+    assert_eq!(
+        error.downcast_ref::<DownloadConnection>().unwrap().problem,
+        Problem::TimedOut
+    );
+
+    for error in [
+        ureq::Error::StatusCode(403),
+        ureq::Error::Io(Io::PermissionDenied.into()),
+    ] {
+        let error = download_connection(&file, 1, error.into());
+        assert!(!error.is::<DownloadConnection>());
+    }
+}
+
+#[test]
+fn a_refused_reference_connection_can_recover_and_stops_after_three_tries() {
+    let file = file_pin(
+        "https://ftp.ebi.ac.uk",
+        "gencode.v50.annotation.gtf.gz",
+        b"",
+    );
+    for recovers in [true, false] {
+        let mut attempts = Vec::new();
+        let mut pauses = 0;
+        let result = retry_reference_download(
+            |attempt| {
+                attempts.push(attempt);
+                if recovers && attempt == 3 {
+                    return Ok(());
+                }
+                let error = ureq::Error::Io(io::ErrorKind::ConnectionRefused.into());
+                Err(download_connection(&file, attempt, error.into()))
+            },
+            || {
+                pauses += 1;
+                Ok(())
+            },
+        );
+        assert_eq!(attempts, [1, 2, 3]);
+        assert_eq!(pauses, 2);
+        if recovers {
+            result.unwrap();
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<DownloadConnection>().unwrap().attempts,
+                3
+            );
+        }
+    }
+}
+
+#[test]
+fn a_failed_pipeline_download_reuses_files_copied_into_its_sources_folder() {
+    let temp = tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let selection = ReadsSelection {
+        organism: ReadsOrganism::Human,
+        samples: Vec::new(),
+        sample_sheet: None,
+        reference: None,
+    };
+    let mut sources = pipeline::sources(&root, &selection).unwrap();
+    let (_, quick_files) =
+        specification(&root, ReadsOrganism::Human, ReadsIndex::Full, "2.12.0").unwrap();
+    assert_eq!(quick_files[1], sources.annotation);
+    assert_eq!(quick_files[2], sources.genome);
+    assert_eq!(sources.release, root.join("human-50"));
+
+    let annotation = fs::read(Path::new(FIXTURE).join("annotation.gtf")).unwrap();
+    let fasta = fs::read(Path::new(FIXTURE).join("transcripts.fa")).unwrap();
+    sources.annotation = file_pin("invalid url", &sources.annotation.name, &annotation);
+    sources.genome = file_pin("invalid url", &sources.genome.name, &fasta);
+    let prepare = || pipeline::prepare(&sources, &|| Ok(()), &mut |_| Ok(()));
+    assert!(
+        prepare()
+            .unwrap_err()
+            .to_string()
+            .contains("Couldn't download")
+    );
+    assert!(sources.release.join(SOURCE_RECEIPT).is_file());
+    assert!(sources.release.join(".build.lock").is_file());
+    fs::write(sources.annotation_path(), annotation).unwrap();
+    fs::write(sources.genome_path(), fasta).unwrap();
+    prepare().unwrap();
+}
+
+#[test]
 fn a_dropped_connection_retries_from_the_start() {
     let dir = tempdir().unwrap();
     let data = b"the complete reference";

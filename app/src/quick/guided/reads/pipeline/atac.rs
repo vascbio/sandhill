@@ -426,7 +426,7 @@ pub(super) fn failure(
     let mut out = Failed {
         top: None,
         message: Some(curly(&f.message)),
-        advice: (!f.advice.is_empty()).then(|| resume_words(&curly(&f.advice))),
+        advice: (!f.advice.is_empty()).then(|| curly(&f.advice)),
         buttons: Vec::new(),
         footer,
         resume: f.actions.contains(&PipelineAction::Continue),
@@ -471,9 +471,6 @@ pub(super) fn failure(
         }
         K::Disk | K::Network | K::Restarted | K::Reference => {
             out = words::failure(f, state, &page.device, page.container);
-            out.top = out
-                .top
-                .map(|(text, detail)| (resume_words(&text), detail.map(|d| resume_words(&d))));
         }
         K::LowMapping | K::StepFailed | K::Other => {
             if f.sample.is_some() && state.samples.len() > 1 {
@@ -484,6 +481,20 @@ pub(super) fn failure(
                 out.buttons.push(Button::TryAgain);
             }
         }
+    }
+    out.top = out
+        .top
+        .map(|(text, detail)| (resume_words(&text), detail.map(|d| resume_words(&d))));
+    if f.kind == K::Reference {
+        // Older saved failures still use the counting verb. Leave the
+        // source folder and filenames as they were recorded.
+        if let Some(advice) = &mut out.advice
+            && let Some(prefix) = advice.strip_suffix("Continue Counting.")
+        {
+            *advice = format!("{prefix}{CONTINUE}.");
+        }
+    } else {
+        out.advice = out.advice.map(|advice| resume_words(&advice));
     }
     out
 }

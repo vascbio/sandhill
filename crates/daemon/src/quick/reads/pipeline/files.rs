@@ -296,10 +296,7 @@ pub(crate) fn script(inputs: &Inputs) -> String {
         Assay::Rna => "nf-core's default settings",
         Assay::Atac => "nf-core's defaults with narrow peaks",
     };
-    let resume = match assay {
-        Assay::Rna => "Continue Counting",
-        Assay::Atac => "Continue Finding Peaks",
-    };
+    let resume = assay.continue_label();
     let mut text = format!(
         "#!/bin/bash\n\
          # Runs {} with {settings}, as Sandhill reviewed it.\n\

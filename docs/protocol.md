@@ -1658,7 +1658,9 @@ or downloads changed, writes the four files and starts the job.
 **Progress.** `PipelineRunState` has `stage` (`not_started`,
 `installing_nextflow`, `downloading_genome`, `waiting_for_star_index`,
 `starting`, `running`, `handing_over`, `done`, `stopped`, `failed`),
-`terminal` (Show Log), `started_at`, `elapsed_seconds`,
+`terminal` (Show Log), `terminal_running` (present while the worker is
+still running, including after it writes its final stage), `started_at`,
+`elapsed_seconds`,
 `estimated_remaining_seconds` (only once samples finished),
 `completed_samples`, `samples`, `study`, `setup`, `message`, `failures`,
 `can_continue`, `reused_steps`, `counts`, `counts_in_use`,
@@ -1689,7 +1691,8 @@ samples while the pipeline runs; once counted, the table's columns).
   `repair_tools`, `show_log`, `ask_administrator`,
   `change_reference_folder`), `step_log`, the failed step's own log,
   and where Sandhill can tell: `file` (a damaged FASTQ file, as the sheet
-  names it), `reason` (`truncated`, `damaged`, `not_fastq`,
+  names it, or a reference file the server couldn't download),
+  `reason` (`truncated`, `damaged`, `not_fastq`,
   `pair_names`, `pair_lengths`, `registry_timeout`,
   `registry_unreachable`, `registry_refused`) and `image` (the tool's
   image that couldn't be fetched; `tool` names the tool).

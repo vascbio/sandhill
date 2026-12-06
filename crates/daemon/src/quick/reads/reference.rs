@@ -756,6 +756,116 @@ fn check_download(
     Ok(digest.agrees(expected))
 }
 
+#[derive(Debug)]
+pub(super) struct DownloadConnection {
+    pub(super) host: String,
+    pub(super) file: String,
+    pub(super) problem: ConnectionProblem,
+    pub(super) attempts: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ConnectionProblem {
+    Refused,
+    HostNotFound,
+    TimedOut,
+    Unreachable,
+}
+
+impl std::fmt::Display for DownloadConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let tries = if self.attempts == 1 { "try" } else { "tries" };
+        write!(
+            f,
+            "Sandhill couldn't connect to {} after {} {tries} while downloading {}",
+            self.host, self.attempts, self.file
+        )?;
+        match self.problem {
+            ConnectionProblem::Refused => f.write_str(". The connection was refused"),
+            ConnectionProblem::HostNotFound => {
+                f.write_str(". The server couldn't find its address")
+            }
+            ConnectionProblem::TimedOut => f.write_str(". The connection timed out"),
+            ConnectionProblem::Unreachable => Ok(()),
+        }
+    }
+}
+
+fn download_connection(
+    file: &ReadsReferenceFile,
+    attempts: u8,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    use ConnectionProblem as Problem;
+    use io::ErrorKind as Io;
+
+    // The response reader can wrap a ureq timeout in an io::Error.
+    let request_error = error.downcast_ref::<ureq::Error>().or_else(|| {
+        error
+            .downcast_ref::<io::Error>()?
+            .get_ref()?
+            .downcast_ref::<ureq::Error>()
+    });
+    let problem = match request_error {
+        Some(ureq::Error::HostNotFound) => Some(Problem::HostNotFound),
+        Some(ureq::Error::Timeout(_)) => Some(Problem::TimedOut),
+        Some(ureq::Error::ConnectionFailed) => Some(Problem::Unreachable),
+        // ureq's resolver also passes through the standard library's
+        // getaddrinfo error as an io::Error without a DNS error kind.
+        Some(ureq::Error::Io(error))
+            if error
+                .to_string()
+                .starts_with("failed to lookup address information:") =>
+        {
+            Some(Problem::HostNotFound)
+        }
+        _ => match download::connection_error(&error) {
+            Some(Io::ConnectionRefused) => Some(Problem::Refused),
+            Some(Io::TimedOut) => Some(Problem::TimedOut),
+            Some(Io::HostUnreachable | Io::NetworkUnreachable) => Some(Problem::Unreachable),
+            _ => None,
+        },
+    };
+    let uri = file.url.parse::<ureq::http::Uri>();
+    match (problem, uri.as_ref().ok().and_then(|uri| uri.host())) {
+        (Some(problem), Some(host)) => error.context(DownloadConnection {
+            host: host.to_owned(),
+            file: file.name.clone(),
+            problem,
+            attempts,
+        }),
+        _ => error,
+    }
+}
+
+fn retry_reference_download(
+    mut attempt: impl FnMut(u8) -> Result<()>,
+    mut pause: impl FnMut() -> Result<()>,
+) -> Result<()> {
+    let mut attempts = 1;
+    loop {
+        let Err(error) = attempt(attempts) else {
+            return Ok(());
+        };
+        let limit = match download::connection_error(&error) {
+            Some(io::ErrorKind::ConnectionRefused) => 3,
+            Some(
+                io::ErrorKind::UnexpectedEof
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::TimedOut,
+            ) => 2,
+            _ if download::http_busy(&error) => 2,
+            _ => 1,
+        };
+        if attempts >= limit {
+            return Err(error);
+        }
+        pause()?;
+        attempts += 1;
+    }
+}
+
 fn fetch(
     agent: &ureq::Agent,
     file: &ReadsReferenceFile,
@@ -767,11 +877,15 @@ fn fetch(
         .parent()
         .context("No folder for the reference download.")?;
     let part = download_part(parent, file);
-    let result = download::retry(
-        || {
+    let result = retry_reference_download(
+        |attempts| {
             check()?;
             progress(0)?;
-            let mut body = download::Body::open(agent.get(&file.url).call()?)?;
+            let response = agent
+                .get(&file.url)
+                .call()
+                .map_err(|error| download_connection(file, attempts, error.into()))?;
+            let mut body = download::Body::open(response)?;
             let mut output = fs::OpenOptions::new()
                 .write(true)
                 .create(true)
@@ -784,7 +898,9 @@ fn fetch(
             let mut last = Instant::now();
             loop {
                 check()?;
-                let n = body.read(&mut buffer)?;
+                let n = body
+                    .read(&mut buffer)
+                    .map_err(|error| download_connection(file, attempts, error.into()))?;
                 if n == 0 {
                     break;
                 }
@@ -818,18 +934,6 @@ fn fetch(
             progress(body.bytes)?;
             Ok(())
         },
-        |error| {
-            download::http_busy(error)
-                || matches!(
-                    download::connection_error(error),
-                    Some(
-                        io::ErrorKind::UnexpectedEof
-                            | io::ErrorKind::ConnectionReset
-                            | io::ErrorKind::ConnectionAborted
-                            | io::ErrorKind::TimedOut
-                    )
-                )
-        },
         || {
             check()?;
             std::thread::sleep(Duration::from_millis(500));
@@ -846,7 +950,7 @@ fn fetch(
     } else {
         "GENCODE"
     };
-    result.with_context(|| format!("Couldn't download {} from {provider}.", file.name))
+    result.with_context(|| format!("Couldn't download {} from {provider}", file.name))
 }
 
 #[cfg(test)]

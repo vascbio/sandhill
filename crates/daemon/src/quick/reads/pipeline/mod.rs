@@ -103,6 +103,13 @@ pub(super) enum Assay {
 }
 
 impl Assay {
+    fn continue_label(self) -> &'static str {
+        match self {
+            Self::Rna => "Continue Counting",
+            Self::Atac => "Continue Finding Peaks",
+        }
+    }
+
     fn pin(self) -> &'static Pin {
         match self {
             Self::Rna => &PIN,

@@ -404,6 +404,7 @@ fn prepare_and_run(
     resume: bool,
     stop: &AtomicBool,
 ) -> Result<()> {
+    let assay = work.assay();
     let terminal = std::env::var_os("SANDHILL_TERMINAL").and_then(|folder| {
         PathBuf::from(folder)
             .file_name()
@@ -440,6 +441,7 @@ fn prepare_and_run(
                 return error;
             }
             reported(failure::tools(
+                assay,
                 &match NEXTFLOW.first_missing(&work.environment) {
                     Some(tool) => format!("{tool} isn't where Sandhill installed it."),
                     None => format!("sandhill-nextflow couldn't be made: {error:#}"),
@@ -451,7 +453,6 @@ fn prepare_and_run(
     }
     check(stop)?;
     let analysis = guided::read(project)?;
-    let assay = work.assay();
     if assay == Assay::Atac {
         atac::verify_checksums(work, &|| check(stop))?;
     }
@@ -493,10 +494,8 @@ fn prepare_and_run(
             if error.is::<Stopped>() {
                 return error;
             }
-            reported(failure::reference(
-                &found.release.to_string_lossy(),
-                &format!("{error:#}"),
-            ))
+            let issue = failure::reference(assay, &found, &error);
+            error.context(Reported(issue))
         })?;
         setup(project, Setup::DownloadingGenome, PipelineStepState::Done)?;
     }
@@ -603,10 +602,8 @@ fn prepare_atac_reference(
                 if error.is::<Stopped>() {
                     error
                 } else {
-                    reported(failure::reference(
-                        &sources.release.to_string_lossy(),
-                        &format!("{error:#}"),
-                    ))
+                    let issue = failure::reference(Assay::Atac, sources, &error);
+                    error.context(Reported(issue))
                 }
             },
         )?;
@@ -904,7 +901,7 @@ fn run_with_reference(
                     crate::quick::reads::plan::size(disk.available)
                 );
                 disk_stop = Some(disk.available);
-                let issue = failure::disk(&work.work_folder, disk.available);
+                let issue = failure::disk(work.assay(), &work.work_folder, disk.available);
                 event(project, "failure", "", &serde_json::to_string(&issue)?)?;
                 signal(&child, libc::SIGTERM);
                 stopping_since = Some(Instant::now());
@@ -954,7 +951,7 @@ fn run_with_reference(
         stage(
             project,
             PipelineStage::Stopped,
-            &failure::disk(&work.work_folder, free).message,
+            &failure::disk(work.assay(), &work.work_folder, free).message,
         )?;
         return Ok(());
     }

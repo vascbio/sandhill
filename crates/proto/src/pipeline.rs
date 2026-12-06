@@ -421,7 +421,7 @@ pub struct PipelineFailure {
     /// The failed step's own log in the work folder, for Show the Step's Log.
     pub step_log: Option<String>,
     /// The file the failure is about, where Sandhill can name it: a damaged
-    /// FASTQ file, as the sheet names it.
+    /// FASTQ file as the sheet names it, or a reference download.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
     /// What exactly went wrong, when Sandhill can tell.
@@ -517,6 +517,9 @@ pub struct PipelineDeletePlan {
 pub struct PipelineRunState {
     pub stage: PipelineStage,
     pub terminal: Option<String>,
+    /// The worker can write its final stage before the job actually exits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terminal_running: bool,
     pub started_at: Option<u64>,
     pub elapsed_seconds: u64,
     /// Only once samples have finished.

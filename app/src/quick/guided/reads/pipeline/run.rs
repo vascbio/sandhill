@@ -57,9 +57,7 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
-            let running = state
-                .as_ref()
-                .is_ok_and(|s| words::running(s.stage) || deleting(s));
+            let running = state.as_ref().is_ok_and(needs_follow);
             let ready = state.as_ref().is_ok_and(|s| {
                 if atac {
                     s.stage == sandhill_proto::PipelineStage::Done && !atac_finished
@@ -429,7 +427,7 @@ impl Workbench {
                 });
                 let (busy, counts, in_use, deleting_now) = match &state {
                     Ok(s) => (
-                        words::running(s.stage) || deleting(s),
+                        needs_follow(s),
                         s.counts.is_some(),
                         s.counts_in_use,
                         deleting(s),
@@ -798,4 +796,9 @@ impl Workbench {
 /// The work folder's delete job is under way.
 pub fn deleting(state: &PipelineRunState) -> bool {
     state.work_folder.as_ref().is_some_and(|w| w.deleting)
+}
+
+/// Keep checking after the last stage until the worker actually exits.
+pub(super) fn needs_follow(state: &PipelineRunState) -> bool {
+    words::running(state.stage) || state.terminal_running || deleting(state)
 }

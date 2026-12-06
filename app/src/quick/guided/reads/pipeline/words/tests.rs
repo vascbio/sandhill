@@ -420,6 +420,34 @@ pub(crate) fn failure(
     }
 }
 
+pub(crate) fn reference_download_failure() -> PipelineFailure {
+    failure(
+        PipelineFailureKind::Reference,
+        None,
+        None,
+        "Sandhill couldn't connect to ftp.ebi.ac.uk after 3 tries while downloading gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz. The connection was refused. The problem could be with the site or the server's network.",
+        "Ask whoever runs the server to allow connections to ftp.ebi.ac.uk. Or put the missing reference files (gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz, GRCh38.primary_assembly.genome.fa.gz) in /scratch/refs/human-50/sources. Sandhill reuses files whose sizes and checksums match. Then select Continue Counting.",
+        &[
+            PipelineAction::ChangeReferenceFolder,
+            PipelineAction::Continue,
+        ],
+    )
+}
+
+#[test]
+fn a_reference_download_failure_keeps_the_hosts_files_and_counting_advice() {
+    let failure = reference_download_failure();
+    let shown = super::failure(&failure, &stopped_state(), &lab(), None);
+    assert_eq!(shown.message, Some(curly(&failure.message)));
+    assert_eq!(shown.advice, Some(failure.advice));
+    assert_eq!(
+        shown.footer,
+        "Sandhill couldn’t connect to ftp.ebi.ac.uk after 3 tries while downloading gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz."
+    );
+    assert_eq!(shown.buttons, vec![Button::ReferenceFolder]);
+    assert!(shown.resume);
+}
+
 #[test]
 fn the_way_lines_and_the_first_page_read_as_drawn() {
     assert_eq!(

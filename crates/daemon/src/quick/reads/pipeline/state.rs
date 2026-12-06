@@ -539,7 +539,7 @@ pub(crate) fn state(
             .started_at
             .zip(crate::system::boot_time())
             .is_some_and(|(start, boot)| boot > start);
-        let issue = failure::restarted(completed, rows.len(), restarted);
+        let issue = failure::restarted(assay, completed, rows.len(), restarted);
         progress.message = issue.message.clone();
         progress.failures.push(issue);
     }
@@ -610,8 +610,8 @@ pub(crate) fn state(
     })
     .flatten();
     let deleting = deleting || outputs::deleting(project);
-    // After a stop or failure; without the work folder (deleted, or never
-    // made) the next start begins from the start.
+    // The worker must have exited. A preparation failure can be continued
+    // even if Nextflow never got as far as creating the work folder.
     let can_continue = !running
         && !deleting
         && (assay == Assay::Rna || !progress.work_deleted)
@@ -631,6 +631,7 @@ pub(crate) fn state(
     Ok(PipelineRunState {
         stage: progress.stage,
         terminal: terminal.map(|job| job.id.clone()),
+        terminal_running: running,
         started_at: progress.started_at,
         elapsed_seconds,
         estimated_remaining_seconds,

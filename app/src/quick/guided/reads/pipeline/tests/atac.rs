@@ -535,6 +535,77 @@ fn all_ten_peak_failures_have_their_drawn_way_forward() {
     assert!(!has(&app, "id:atac-failure-4 >> id:pipeline-continue"));
 }
 
+fn reference_stop() -> PipelineRunState {
+    let mut state = state(&[PipelineSampleStage::Waiting; 4], PipelineStage::Failed);
+    state.work_folder = None;
+    state
+        .failures
+        .push(super::super::words::tests::reference_download_failure());
+    state
+}
+
+#[component]
+fn ReferenceFailure() -> impl IntoElement {
+    let stopped = reference_stop();
+    let mut closing = stopped.clone();
+    closing.terminal_running = true;
+    closing.can_continue = false;
+    view()
+        .child(drawing_atac(
+            "atac-reference-closing",
+            PipelineGuide {
+                state: Some(closing),
+                ..Default::default()
+            },
+        ))
+        .child(drawing_atac(
+            "atac-reference-stopped",
+            PipelineGuide {
+                state: Some(stopped),
+                ..Default::default()
+            },
+        ))
+}
+
+#[test]
+fn an_early_reference_failure_offers_continue_finding_peaks_when_the_worker_exits() {
+    let mut state = reference_stop();
+    assert!(!super::super::run::needs_follow(&state));
+    state.terminal_running = true;
+    state.can_continue = false;
+    assert!(super::super::run::needs_follow(&state));
+
+    let mut app = headless::<ReferenceFailure>(2800.);
+    app.wait_for_within("id:atac-reference-stopped >> id:pipeline-continue", LIMIT)
+        .unwrap();
+    all(
+        &app,
+        "atac-reference-stopped",
+        &[
+            "The pipeline stopped before its first step.",
+            "Sandhill couldn’t connect to ftp.ebi.ac.uk after 3 tries",
+            "The problem could be with the site or the server’s network.",
+            "gencode.v50.chr_patch_hapl_scaff.annotation.gtf.gz",
+            "GRCh38.primary_assembly.genome.fa.gz",
+            "in /scratch/refs/human-50/sources",
+            "Then select Continue Finding Peaks.",
+            "/Continue Finding Peaks",
+            "Change…",
+        ],
+    );
+    assert!(!has(
+        &app,
+        "id:atac-reference-closing >> id:pipeline-continue"
+    ));
+    assert!(!has(
+        &app,
+        &format!(
+            "id:atac-reference-stopped >> {}",
+            crate::quick::guided::reads::tests::text_contains("Continue Counting")
+        ),
+    ));
+}
+
 #[component]
 fn Finished() -> impl IntoElement {
     let done = state(&[PipelineSampleStage::Done; 4], PipelineStage::Done);

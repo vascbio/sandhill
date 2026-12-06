@@ -311,6 +311,48 @@ fn attempt(
 }
 
 #[test]
+fn a_reference_failure_before_nextflow_can_continue_once_the_worker_exits() {
+    use sandhill_proto::TerminalInfo;
+
+    let fixture = fixture(None, |script| script);
+    let mut job: TerminalInfo = serde_json::from_value(serde_json::json!({
+        "id": "find-peaks",
+        "kind": "job",
+        "title": ATAC_TITLE,
+        "cwd": fixture.project,
+        "created_ms": 0,
+        "running": true,
+        "end": 0
+    }))
+    .unwrap();
+    let project = &fixture.project;
+    events::event(project, "begin", "", &job.id).unwrap();
+    events::stage(project, PipelineStage::DownloadingGenome, "").unwrap();
+    let error = anyhow::Error::new(run::Reported(failure::reference(
+        Assay::Atac,
+        &fixture.sources,
+        &std::io::Error::from(std::io::ErrorKind::StorageFull).into(),
+    )));
+    run::finish(
+        project,
+        &fixture.work,
+        Some(&error),
+        &AtomicBool::new(false),
+    );
+
+    assert!(!fixture.work.work_folder.exists());
+    let closing = run_state(project, Some(&job), false).unwrap();
+    assert_eq!(closing.stage, PipelineStage::Failed);
+    assert!(closing.terminal_running);
+    assert!(!closing.can_continue);
+    job.running = false;
+    let stopped = run_state(project, Some(&job), false).unwrap();
+    assert_eq!(stopped.failures[0].kind, PipelineFailureKind::Reference);
+    assert!(!stopped.terminal_running);
+    assert!(stopped.can_continue);
+}
+
+#[test]
 fn atac_imports_lanes_and_confirms_the_display_and_pipeline_names() {
     let folder = tempdir().unwrap();
     let path = folder.path().join("samples.csv");
