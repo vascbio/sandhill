@@ -742,4 +742,163 @@ mod tests {
         assert_eq!(contents, "TP53\t1\n");
         assert_eq!(fs::read(&existing).unwrap(), b"GAPDH\t2\n");
     }
+
+    mod free_names {
+        //! A numbered free name ("results 2") never overwrites anything
+        //! (`docs/design/property-tests-plan.md`, section 3.2): the names
+        //! part of the rule, on real folders.
+        use super::*;
+        use proptest::prelude::*;
+
+        /// What can already sit at a name.
+        #[derive(Debug, Clone, Copy)]
+        enum Taken {
+            File,
+            Folder,
+            /// A link to nothing: still a name in use.
+            DanglingLink,
+            /// The same name in other letter case.
+            OtherCase,
+        }
+
+        fn taken() -> impl Strategy<Value = Option<Taken>> {
+            prop::option::of(prop_oneof![
+                Just(Taken::File),
+                Just(Taken::Folder),
+                Just(Taken::DanglingLink),
+                Just(Taken::OtherCase),
+            ])
+        }
+
+        fn flip_case(name: &str) -> String {
+            name.chars()
+                .map(|c| {
+                    if c.is_uppercase() {
+                        c.to_lowercase().next().unwrap()
+                    } else {
+                        c.to_uppercase().next().unwrap()
+                    }
+                })
+                .collect()
+        }
+
+        /// Makes what `taken` says at the `n`th numbered name, and returns
+        /// the name used, with what a file there holds.
+        fn make(dir: &Path, name: &str, n: u32, taken: Taken) -> (String, Option<Vec<u8>>) {
+            let at = match taken {
+                Taken::OtherCase => flip_case(&numbered(name, n, false)),
+                _ => numbered(name, n, false),
+            };
+            let path = dir.join(&at);
+            let bytes = format!("GAPDH\t{n}\n").into_bytes();
+            match taken {
+                Taken::File | Taken::OtherCase => {
+                    fs::write(&path, &bytes).unwrap();
+                    (at, Some(bytes))
+                }
+                Taken::Folder => {
+                    fs::create_dir(&path).unwrap();
+                    (at, None)
+                }
+                Taken::DanglingLink => {
+                    std::os::unix::fs::symlink(dir.join("gone-TP53"), &path).unwrap();
+                    (at, None)
+                }
+            }
+        }
+
+        /// The name picked, made or moved to is the first numbered name free
+        /// in the folder (and in a scratch session's kept copy), and nothing
+        /// already there changes. One temporary folder for every case
+        /// (removing one looks for kernels), each case in its own folder.
+        #[test]
+        fn a_numbered_free_name_never_overwrites_anything() {
+            let dir = common::tempdir().unwrap();
+            // Does this disk tell letter case apart?
+            fs::write(dir.path().join("Case"), b"").unwrap();
+            let blind = dir.path().join("case").exists();
+            let case = std::cell::Cell::new(0u32);
+            let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
+                source_file: Some(file!()),
+                ..ProptestConfig::default()
+            });
+            let inputs = (
+                prop::sample::select(vec![
+                    "GAPDH.tsv",
+                    "results",
+                    "TP53_counts.tsv.gz",
+                    "reads.fastq.gz",
+                    ".hidden",
+                    "ACTB",
+                ]),
+                prop::collection::vec(taken(), 6),
+                prop::option::of(prop::collection::vec(taken(), 6)),
+            );
+            runner
+                .run(&inputs, |(name, here, kept)| {
+                    case.set(case.get() + 1);
+                    let root = dir.path().join(format!("case-{}", case.get()));
+                    let folder = root.join("folder");
+                    let mirror = root.join("kept");
+                    fs::create_dir_all(&folder).unwrap();
+                    fs::create_dir_all(&mirror).unwrap();
+                    let mut made = Vec::new();
+                    for (n, taken) in (1..).zip(&here) {
+                        if let Some(taken) = taken {
+                            made.push(make(&folder, name, n, *taken));
+                        }
+                    }
+                    let mut made_kept = Vec::new();
+                    for (n, taken) in (1..).zip(kept.iter().flatten()) {
+                        if let Some(taken) = taken {
+                            made_kept.push(make(&mirror, name, n, *taken));
+                        }
+                    }
+                    let used = |names: &[(String, Option<Vec<u8>>)], candidate: &str| {
+                        names.iter().any(|(at, _)| {
+                            at == candidate
+                                || (blind && at.to_lowercase() == candidate.to_lowercase())
+                        })
+                    };
+                    let free_in = |n: u32, both: bool| {
+                        let candidate = numbered(name, n, false);
+                        !used(&made, &candidate) && !(both && used(&made_kept, &candidate))
+                    };
+                    let first_free = (1..).find(|n| free_in(*n, kept.is_some())).unwrap();
+                    let picked = free_path_in(
+                        &folder,
+                        kept.is_some().then_some(mirror.as_path()),
+                        name,
+                        false,
+                    )
+                    .unwrap();
+                    prop_assert_eq!(picked, folder.join(numbered(name, first_free, false)));
+
+                    let (created, _file) =
+                        create_free(&folder, |n| numbered(name, n, false)).unwrap();
+                    let first_here = (1..).find(|n| free_in(*n, false)).unwrap();
+                    prop_assert_eq!(&created, &folder.join(numbered(name, first_here, false)));
+                    let staged = root.join("staged");
+                    fs::write(&staged, b"BRCA1\t3\n").unwrap();
+                    let moved = move_free(&staged, &folder, |n| numbered(name, n, false)).unwrap();
+                    prop_assert!(moved != created);
+                    prop_assert_eq!(fs::read(&moved).unwrap(), b"BRCA1\t3\n".to_vec());
+
+                    let all = made
+                        .iter()
+                        .map(|m| (&folder, m))
+                        .chain(made_kept.iter().map(|m| (&mirror, m)));
+                    for (place, (at, bytes)) in all {
+                        let path = place.join(at);
+                        let meta = fs::symlink_metadata(&path).unwrap();
+                        match bytes {
+                            Some(bytes) => prop_assert_eq!(&fs::read(&path).unwrap(), bytes),
+                            None => prop_assert!(meta.is_dir() || meta.file_type().is_symlink()),
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+    }
 }
