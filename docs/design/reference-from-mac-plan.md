@@ -222,6 +222,12 @@ is the card as built.
   and only while the pipeline is not running (the pipeline's own lock):
   "Stop the pipeline on this server before sending its reference files."
 - Nothing changes in how parts are written or checked.
+- This Mac's download job (on This Mac, the same code) ends by writing
+  its error's own sentence as its last line. It downloads through the
+  same retries and words as the server, but today the job's last line is
+  the error's lowest-level cause (such as the system's "Connection
+  refused"), which is all the card shows after "The Mac download
+  failed.".
 
 **The protocol** (`crates/proto`, `docs/protocol.md`):
 
@@ -324,7 +330,11 @@ Each stage is checked and committed before the next.
    transcripts file; it refuses parts while the pipeline's lock is held;
    an RNA-seq analysis with a quick count gets the pipeline's files with
    the switch and the quick count's without; a part received earlier is
-   picked up. The reference failure test in `pipeline/failure.rs`: the
+   picked up. The existing test that sends between two connected
+   background programs (`send_over_attached_clients_resumes_and_publishes_only_verified_sources`)
+   also sends with the switch on, for an analysis with only a full
+   pipeline, and both files arrive and are published: the switch must
+   ride on every part. The reference failure test in `pipeline/failure.rs`: the
    new way forward and words for a failed download, none for a folder
    problem. The rules for writing and checking parts don't change, so no
    new property test is needed.
@@ -342,7 +352,8 @@ Each stage is checked and committed before the next.
    dot, keeping the Mac awake while sending, the words and Show in Finder
    when this Mac can't download either, what this Mac keeps. Tests: the
    reads card's tests in `reads/tests/phase3.rs` follow the new words; a
-   failed Mac download names the site from the files' addresses; the Mac
+   failed Mac download shows the error's sentence, not its lowest-level
+   cause, and names the site from the files' addresses; the Mac
    is kept awake from the first part to the end, stop or error.
 4. **The settled decisions and a real check.** The decisions above
    written in. Then, when Juanjose asks for a build and approves using his
