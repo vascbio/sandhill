@@ -458,3 +458,59 @@ mod tests {
         }
     }
 }
+
+/// The rule Kani proves for every short text, and the property test tries
+/// for longer ones (`docs/design/property-tests-plan.md`, sections 3.1 and
+/// 3.8). Kani runs only in GitHub's Deep checks; normal builds leave out
+/// the `proofs` module.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::strip_ansi;
+
+    /// Removing colour codes leaves no escape character, leaves text
+    /// without one unchanged, and doing it twice is the same as once.
+    pub(super) fn colour_codes_go_and_nothing_else(text: &str) {
+        let once = strip_ansi(text);
+        assert!(!once.contains('\u{1b}'));
+        if !text.contains('\u{1b}') {
+            assert_eq!(once, text);
+        }
+        assert_eq!(strip_ansi(&once), once);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            /// Text thick with escapes, the codes' parts and their ends.
+            #[test]
+            fn removing_colour_codes_leaves_no_escape_and_keeps_plain_text(
+                text in prop::collection::vec(
+                    prop_oneof![
+                        3 => prop::sample::select(vec!['\u{1b}', '[', ']', '\u{7}', '\\']),
+                        3 => prop::sample::select(vec!['0', '1', ';', 'm', 'K', '@', '~']),
+                        2 => prop::sample::select(vec!['T', 'P', '5', '3', ' ', '\n', 'é', '🧬']),
+                    ],
+                    0..32,
+                ).prop_map(|c| c.into_iter().collect::<String>()),
+            ) {
+                colour_codes_go_and_nothing_else(&text);
+            }
+        }
+    }
+
+    /// Kani's proof: every text of up to 8 bytes of UTF-8.
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        #[kani::unwind(10)]
+        fn removing_colour_codes_leaves_no_escape_and_keeps_plain_text() {
+            let text: String = kani::bounded_any::<String, 8>();
+            colour_codes_go_and_nothing_else(&text);
+        }
+    }
+}
