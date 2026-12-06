@@ -48,10 +48,9 @@
 //!   document, unsaved, logged `agent-edit: added CELL` or
 //!   `agent-edit: refused: WHY`;
 //! - `scroll Y`: scroll the cells to Y points from their top;
-//! - `window`: Welcome (Window → New Window opened it before one main
-//!   window, question 434); `close`: close the project (its capsule's
-//!   ×); `projects`: log the main window's projects, the one in front
-//!   starred;
+//! - `window`: Window → New Window (Welcome); `close`: close the
+//!   project (its capsule's ×); `projects`: log the main window's
+//!   projects, the one in front starred;
 //! - `@N command`: the command in window N (the projects still open, in
 //!   the order they opened);
 //! - `shot NAME`: save a picture of each of the app's windows as
@@ -113,7 +112,8 @@
 //!   `samples combine`, `samples new`, `samples done`, `samples state`:
 //!   Your samples' menus and panels (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
-//!   `close-window`: the main window's red button (the same question);
+//!   `close-window`: the main window's red button (its projects close
+//!   one by one, then Welcome comes back);
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
 //!   `settings COMMAND` is another name for it (the window was the
 //!   Settings window from 2026-12-01 to 2026-12-06);
@@ -576,7 +576,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             let y: f32 = arg.parse().unwrap_or(0.0);
             wb().cells_scroll.scroll_to(point(px(0.0), px(y)), false);
         }
-        "window" => crate::welcome::show(),
+        "window" => crate::menus::new_window(),
         // Closes window N's project (its capsule's ×).
         "close" => {
             crate::shell::close_project(&wb());

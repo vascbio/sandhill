@@ -158,7 +158,8 @@ pub fn every_device<T>(list: Vec<(String, T)>, projects: Vec<(String, T)>) -> Ve
     out
 }
 
-/// Asks before quitting (⌘Q, the Quit item, closing the main window).
+/// Asks before quitting (⌘Q, the Quit item, closing Welcome with no main
+/// window open).
 pub fn request() {
     let s = state();
     if s.phase.get_untracked() != Phase::Idle {

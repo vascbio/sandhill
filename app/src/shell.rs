@@ -259,12 +259,17 @@ impl Shell {
 
     /// Closes project `id`. With unsaved changes it doesn't: the project
     /// comes to the front with its save question. The last project closing
-    /// leaves the window on the Start page. Whether it closed. Closing the
-    /// window never closes projects one by one: it asks the quit question
-    /// ([`close_pressed`]).
+    /// closes the window and brings Welcome back (stage 3 of
+    /// `docs/design/welcome-back-plan.md`). Whether it closed.
     pub fn close(&self, id: u64) -> bool {
+        self.close_then(id, false)
+    }
+
+    /// [`Shell::close`]; `all` goes on closing the others once this one's
+    /// question is answered (closing the window, [`Shell::close_all`]).
+    fn close_then(&self, id: u64, all: bool) -> bool {
         // A Start page alone on its device stays: there is nothing to close
-        // (⌘W does nothing on it).
+        // (⌘W does nothing on it). It goes with the window.
         if !self.entries.with_untracked(|e| rules::closes(e, id)) {
             return false;
         }
@@ -277,7 +282,7 @@ impl Shell {
             && (wb.any_unsaved() || !kernels.is_empty())
         {
             self.show(id);
-            self.ask_close(id, &wb, kernels);
+            self.ask_close(id, &wb, kernels, all);
             return false;
         }
         if let Some(wb) = self.workbench(id)
@@ -302,33 +307,60 @@ impl Shell {
             wb.side.data.close_all();
         }
         // In front: another project on its device comes forward, else one on
-        // another device (question 441), else its device's Start page; the
-        // last project closing leaves the window on the Start page (Welcome
-        // came back before stage 2).
+        // another device (question 441). The last project closing closes
+        // the window, any Start page with it, and Welcome comes back as it
+        // was left (stage 3 of `docs/design/welcome-back-plan.md`).
         let front = self.current.get_untracked() == Some(id);
         let (list, next) = {
             let used = self.last_used.borrow();
-            self.entries.with_untracked(|e| {
-                if front {
-                    let (list, next) = rules::close(e, &used, id, next_id());
-                    (list, Some(next))
-                } else {
-                    (e.iter().filter(|e| e.id != id).cloned().collect(), None)
-                }
-            })
+            self.entries.with_untracked(|e| rules::close(e, &used, id))
         };
         self.set_entries(list);
         self.last_used.borrow_mut().remove(&id);
-        if let Some(next) = next {
-            self.show(next);
+        match next {
+            Some(next) if front => self.show(next),
+            Some(_) => {}
+            None => self.close_window(),
         }
         true
     }
 
+    /// Closing the window (its red button, File → Close Window ⇧⌘W): every
+    /// project closes in turn, each asking what its × asks; Cancel on any
+    /// of them stops there, the window staying with the projects not yet
+    /// closed. The last one closing brings Welcome back; with none, the
+    /// window closes at once (stage 3 of `docs/design/welcome-back-plan.md`).
+    pub fn close_all(&self) -> bool {
+        let ids = self.entries.with_untracked(|e| rules::projects(e));
+        if ids.is_empty() {
+            self.close_window();
+            return true;
+        }
+        for id in ids {
+            if !self.close_then(id, true) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The window closes and Welcome comes back, as it was left. Once: the
+    /// last project closing after its question, while the window closes,
+    /// asks for it again ([`Shell::close_all`] finding no project left).
+    fn close_window(&self) {
+        let Some(window) = self.window.borrow_mut().take() else {
+            return;
+        };
+        SHELL.with(|s| *s.borrow_mut() = None);
+        welcome::show();
+        window.close();
+    }
+
     /// "Close x?": Save and Close (or Close; kernels keep running), Save,
     /// Stop Kernels and Close (or Stop Kernels and Close) when kernels
-    /// run, and Cancel (Juanjose's window.md; today's `close_tab`).
-    fn ask_close(&self, id: u64, wb: &Workbench, kernels: Vec<String>) {
+    /// run, and Cancel (Juanjose's window.md; today's `close_tab`). `all`
+    /// goes on closing the window's other projects once this one closes.
+    fn ask_close(&self, id: u64, wb: &Workbench, kernels: Vec<String>, all: bool) {
         let name = wb
             .project_path()
             .map(|p| crate::panes::files::names::base_name(&p).to_string())
@@ -387,10 +419,13 @@ impl Shell {
                     }
                 }
                 shell.close_answered.borrow_mut().insert(id);
-                let closed = shell.close(id);
+                let closed = shell.close_then(id, all);
                 let after = shell.close_after.borrow_mut().remove(&id);
                 if closed && let Some(after) = after {
                     after();
+                }
+                if closed && all {
+                    shell.close_all();
                 }
             };
             if wb.any_unsaved() {
@@ -409,14 +444,13 @@ impl Shell {
     }
 }
 
-/// Closing the main window (its red button, File → Close Window ⇧⌘W): the
-/// quit question at once, as ⌘Q asks it (stage 4 of
-/// `docs/design/done/welcome-to-main-window-plan.md`). Its projects stay open
-/// behind it, so the list saved for the next start is kept; Cancel leaves
-/// everything as it was. Closing them one by one would rewrite that list
-/// until it was empty.
+/// Closing the main window (its red button, File → Close Window ⇧⌘W): its
+/// projects close one by one, then Welcome comes back ([`Shell::close_all`]),
+/// as before 2026-12-01 (stage 3 of `docs/design/welcome-back-plan.md`).
 pub fn close_pressed() {
-    crate::quit::request();
+    if let Some(shell) = Shell::current_shell() {
+        shell.close_all();
+    }
 }
 
 /// As Sandhill starts: the projects `saved` at the last quit on a server
@@ -604,9 +638,9 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
     // used before it.
     shell.show(front_id);
     SHELL.with(|s| *s.borrow_mut() = Some(shell.clone()));
-    // Keep the saved list current, and keep the last open projects when
-    // quitting (the windows closing don't rewrite it): they reopen at the
-    // next start, first in Recent.
+    // Keep the saved list current (a project that closes leaves it), and
+    // keep the last open projects when quitting (the windows closing don't
+    // rewrite it): they are first in Recent at the next start.
     let saver = shell.clone();
     let saved: Rc<RefCell<Option<crate::settings::Places>>> = Rc::default();
     effect(move || {
@@ -636,15 +670,27 @@ pub fn main_window(tabs: Vec<Opening>, front: usize) -> impl IntoElement {
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(size(px(720.0), px(480.0))));
-    // Closing the window asks the quit question at once; it stays open
-    // behind it ([`close_pressed`]).
+    // Closing the window closes its projects first (asking about unsaved
+    // ones), then Welcome comes back ([`close_pressed`]).
     attributes.close_on_press = Some(false);
     let this_window = desktop::current_window();
     crate::screens::follow(&this_window);
     this_window.set(attributes);
     *shell.window.borrow_mut() = Some(this_window.clone());
     this_window.on_close_press(|_| close_pressed());
-    cleanup(|| SHELL.with(|s| *s.borrow_mut() = None));
+    // Only this window's: a main window opened from Welcome while this one
+    // was going keeps its own.
+    let mine = Rc::downgrade(&shell.workbenches);
+    cleanup(move || {
+        SHELL.with(|s| {
+            let mut s = s.borrow_mut();
+            if s.as_ref()
+                .is_some_and(|s| Rc::as_ptr(&s.workbenches) == mine.as_ptr())
+            {
+                *s = None;
+            }
+        })
+    });
 
     // The menus act on the project in front.
     crate::menus::bind_main_keys(&shell);

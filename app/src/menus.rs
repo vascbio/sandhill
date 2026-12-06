@@ -140,7 +140,8 @@ fn set_menus(wb: &Workbench) {
                 // An item of Sandhill's own, not AppKit's Close: nsh takes
                 // the first menu with a window action for macOS's Window
                 // menu, so a Close role here put the window list in File.
-                // As the red button: the quit question (stage 4).
+                // As the red button: the projects close one by one, then
+                // Welcome comes back.
                 MenuItem::new("Close Window")
                     .shortcut("shift+mod+w")
                     .on_select(crate::shell::close_pressed),
@@ -197,10 +198,11 @@ fn set_menus(wb: &Workbench) {
         MenuItem::submenu(
             "Window",
             vec![
-                // One main window (question 434): no New Window.
                 MenuItem::role(MenuRole::Minimize),
                 MenuItem::role(MenuRole::Zoom),
                 MenuItem::role(MenuRole::ToggleFullScreen),
+                MenuItem::separator(),
+                MenuItem::new("New Window").on_select(new_window),
             ],
         ),
     ]);
@@ -305,7 +307,8 @@ fn settings_item() -> MenuItem {
 
 /// The Settings window's menus, put up while it has the focus: File →
 /// Open Folder… on the device chosen in Settings (opening in the main
-/// window), Connect to Server…, and Close Window, which hides it.
+/// window), Connect to Server…, Close Window, which hides it while the
+/// main window is open and else asks to quit, and Window → New Window.
 pub fn bind_welcome_keys() {
     set_welcome_menus();
     desktop::current_window().on_focus_change(|focused| {
@@ -370,6 +373,8 @@ fn set_welcome_menus() {
             vec![
                 MenuItem::role(MenuRole::Minimize),
                 MenuItem::role(MenuRole::Zoom),
+                MenuItem::separator(),
+                MenuItem::new("New Window").on_select(new_window),
             ],
         ),
     ]);
@@ -383,4 +388,11 @@ pub fn open_folder(wb: &Workbench) {
     // window, or Sandhill's chooser on a server, as the Start page's
     // button and the `+` list do.
     crate::welcome::start_page::open_folder(&wb.host);
+}
+
+/// Window → New Window, in both windows' Window menus: Welcome, as it was
+/// left; projects open in the one main window (stage 3 of
+/// `docs/design/welcome-back-plan.md`, as before 2026-12-01).
+pub fn new_window() {
+    crate::welcome::show();
 }

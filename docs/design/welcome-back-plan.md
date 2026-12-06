@@ -637,6 +637,33 @@ Welcome, closing projects one by one, New Window) and
    the window; with an edited linked data file it asks "Save changes to the
    original?"; closing Welcome alone asks "Quit Sandhill?"; closing Welcome
    with the main window open hides it; New Window shows Welcome.
+   Built on 2026-12-06 (new test `closing`; `tabs_back`, `welcome`,
+   `plus_list` and `start_page` changed where they closed the last
+   project). Closing Welcome alone was built in stage 2, and the Dock was
+   already right. What the plan didn't say:
+   - **The Start page and the Start tab are still there until stage 4.**
+     Once no project is left, the main window closes and any Start page or
+     Start tab goes with it; closing the window when it holds only a Start
+     page closes it at once. ⌘W still does nothing on a Start page alone.
+   - **"As it was left"** is the page Welcome was on when it stepped
+     aside. Opening a folder from Welcome leaves it on that device's page,
+     so that is where it comes back, unless another page was picked since.
+   - **An explored table's "Keep the plots and steps…?"**, asked while
+     the window closes, closes that project alone when answered; the other
+     projects stay open, as before 2026-12-01.
+   - **The first risk below is back**: each project that closes leaves the
+     list of open projects, so after closing the window and quitting from
+     Welcome, Recent puts nothing first at the next start.
+   - **The Start page's own tests** couldn't close the last project to get
+     the page back. `start_page` now checks Explore a Table and the narrow
+     layout before any project opens, and the dropped folder and the
+     Recent row on a Start tab beside a project. `plus_list` opens atac
+     before closing gbm.
+   - **A main window opened from Welcome just as the old one closed**
+     keeps its own place in the app: the old one, going, no longer clears
+     it.
+   - The check aid's `window` is Window → New Window again, and
+     `close-window` closes the projects one by one.
 4. **The main window's own ways back, and the new parts removed.** `+`
    opens Welcome on the device in front's page; the ☰ menu's Welcome with
    the house; the This Mac menu as before (question Q725); the Guide's

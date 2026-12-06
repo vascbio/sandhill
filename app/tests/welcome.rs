@@ -4,8 +4,10 @@
 //! page opens in the main window, lists there and can be pinned; General's
 //! theme is saved; Connect to Server refuses names it can't use; a device
 //! is renamed from its right-click menu; Trusted Folders lists the folder
-//! trusted; closing Settings (its red button, ⇧⌘W) hides it and never asks
-//! to quit, and ⌘Q with it in front asks in the main window. Everything
+//! trusted; the last project going closes the main window, Welcome
+//! staying (stage 3); closing Welcome (its red button, ⇧⌘W) while the
+//! main window is open hides it and never asks to quit, and ⌘Q with it in
+//! front asks in the main window. Everything
 //! runs against a test-owned sandhilld and a temporary home, so nothing of
 //! this Mac's settings is touched.
 //!
@@ -312,15 +314,39 @@ fn settings_opens_projects_and_keeps_its_settings() {
     app.wait_for_gone(&second_row, Duration::from_secs(10))
         .unwrap();
     app.wait_for_gone("id:project-capsule-atac", long).unwrap();
+    // It was the last project: the main window closes and Welcome stays
+    // (stage 3 of `docs/design/welcome-back-plan.md`). gbm opens again,
+    // and Welcome comes back from the ☰ menu.
+    support::welcome_back(&mut app, long);
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_until("gbm opens again", long, |s| {
+        s.matches("text:analysis.R").unwrap_or(false)
+            || s.matches("text:Trust gbm?").unwrap_or(false)
+    })
+    .unwrap();
+    if app.screen().matches("text:Trust gbm?").unwrap() {
+        app.press("text:Open in Restricted Mode").unwrap();
+    }
+    app.wait_for_within("text:analysis.R", long).unwrap();
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:mm-welcome", long).unwrap();
+    app.press("id:mm-welcome").unwrap();
+    app.wait_for_within("id:welcome-sidebar", long).unwrap();
 
-    // Closing Settings hides it and asks nothing: it never quits Sandhill,
-    // from its red button or from its File → Close Window (⇧⌘W).
+    // Closing Welcome while the main window is open hides it and asks
+    // nothing, from its red button or from its File → Close Window (⇧⌘W).
     let hidden = |app: &mut Headless| {
         let state = app.window_state("welcome").unwrap();
         assert!(state.is_none_or(|s| !s.visible), "{state:?}");
         assert!(!app.screen().matches("id:quit-card").unwrap());
         assert!(!app.quit());
     };
+    assert!(
+        app.window_state("welcome")
+            .unwrap()
+            .is_some_and(|s| s.visible)
+    );
     app.press_window_close("welcome").unwrap();
     hidden(&mut app);
     app.press("id:main-menu").unwrap();

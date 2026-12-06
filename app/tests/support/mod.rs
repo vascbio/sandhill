@@ -205,6 +205,24 @@ pub fn open_project(app: &mut nsh_testing::Headless, project: &Path, wait: Durat
     app.press_key("mod+o").unwrap();
 }
 
+/// Waits until the main window has closed and Welcome shows: what the last
+/// project closing does (stage 3 of `docs/design/welcome-back-plan.md`).
+pub fn welcome_back(app: &mut nsh_testing::Headless, wait: Duration) {
+    let start = Instant::now();
+    loop {
+        let main = app.window_state("main").unwrap();
+        let welcome = app.window_state("welcome").unwrap();
+        if main.is_none() && welcome.as_ref().is_some_and(|w| w.visible) {
+            return;
+        }
+        assert!(
+            start.elapsed() < wait,
+            "Welcome never came back: main {main:?}, welcome {welcome:?}"
+        );
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+}
+
 pub fn trust_project(app: &mut nsh_testing::Headless, wait: Duration) {
     app.wait_for_within("id:trust-folder", wait).unwrap();
     app.press("id:trust-folder").unwrap();

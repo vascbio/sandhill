@@ -4,7 +4,8 @@
 //! them: the window was the Settings window from 2026-12-01 to 2026-12-06).
 //! It is found by its title, "Welcome to Sandhill".
 //!
-//! - `press-close`: its close button, as AppKit presses it (it hides);
+//! - `press-close`: its close button, as AppKit presses it (it hides
+//!   while the main window is open, else asks to quit);
 //! - `show`: brings it up (the ☰ menu's Welcome);
 //! - `page NAME`: a sidebar row (`recent`, `analysis`, `ready`,
 //!   `general`, `agents`, `resources`, `trusted`), one of Agents' tabs

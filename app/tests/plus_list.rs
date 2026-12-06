@@ -165,16 +165,19 @@ fn the_plus_list_start_tab_and_device_menu() {
     app.press("text:Cancel").unwrap();
     app.wait_for_gone("id:server-field", long).unwrap();
 
-    // Two projects: gbm opened and closed (Recent lists it), atac open.
-    app.on_pick_paths(vec![gbm.clone()]).unwrap();
-    app.press("id:start-open-folder").unwrap();
-    restricted_if_asked(&mut app, "gbm", "analysis.R");
-    app.press("id:close-project-gbm").unwrap();
-    app.wait_for_within("id:start-page", long).unwrap();
+    // Two projects: atac open, gbm opened and closed (Recent lists it).
+    // atac first: the last project closing would close the window (stage
+    // 3 of `docs/design/welcome-back-plan.md`).
     app.on_pick_paths(vec![atac.clone()]).unwrap();
-    app.press_key("mod+o").unwrap();
+    app.press("id:start-open-folder").unwrap();
     restricted_if_asked(&mut app, "atac", "peaks.bed");
     app.wait_for_gone("id:start-page", long).unwrap();
+    app.on_pick_paths(vec![gbm.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    restricted_if_asked(&mut app, "gbm", "analysis.R");
+    app.press("id:close-project-gbm").unwrap();
+    app.wait_for_gone("id:project-capsule-gbm", long).unwrap();
+    app.wait_for_within("text:peaks.bed", long).unwrap();
 
     // The + list: gbm, not atac (open on the device in front), then Start
     // an Analysis… and Open Folder… ⌘O.

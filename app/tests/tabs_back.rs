@@ -177,11 +177,12 @@ fn a_project_comes_back_with_its_tabs() {
 
     // Closed, README.md moved away, then gbm from Recent: its tabs come
     // back, the one gone left out, notes/plan.md shown.
+    // The last project: the main window closes and Welcome comes back
+    // (stage 3 of `docs/design/welcome-back-plan.md`), on This Mac.
     app.press("id:close-project-gbm").unwrap();
-    app.wait_for_within("id:start-page", long).unwrap();
+    support::welcome_back(&mut app, long);
     std::fs::rename(project.join("README.md"), root.join("README.md")).unwrap();
-    // The Start page's Recent (Welcome, hidden, lists it too).
-    let row = format!("id:recent-side >> id:project-{}", project.display());
+    let row = format!("id:welcome-page >> id:project-{}", project.display());
     app.wait_for_within(&row, long).unwrap();
     app.press(&row).unwrap();
     restricted_if_asked(&mut app, "gbm");
@@ -195,13 +196,13 @@ fn a_project_comes_back_with_its_tabs() {
         "{said}"
     );
     app.press("id:close-project-gbm").unwrap();
-    app.wait_for_within("id:start-page", long).unwrap();
+    support::welcome_back(&mut app, long);
 
     // The guided analysis, with a file open beside its Guide: closed and
     // reopened from Recent, its tab comes back and the Guide and the
     // guided layout stay.
     app.on_pick_paths(vec![PathBuf::from(&guided)]).unwrap();
-    app.press("id:start-open-folder").unwrap();
+    app.press_key("mod+o").unwrap();
     app.wait_for_within("id:guide-header", long)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     check(
@@ -215,8 +216,8 @@ fn a_project_comes_back_with_its_tabs() {
     let before = check(&checks, &mut sent, "guide state", "guide:");
     assert!(before.contains("guided layout true"), "{before}");
     app.press("id:close-project-counts analysis").unwrap();
-    app.wait_for_within("id:start-page", long).unwrap();
-    let row = format!("id:recent-side >> id:project-{guided}");
+    support::welcome_back(&mut app, long);
+    let row = format!("id:welcome-page >> id:project-{guided}");
     app.wait_for_within(&row, long).unwrap();
     app.press(&row).unwrap();
     app.wait_for_within("id:guide-header", long).unwrap();
