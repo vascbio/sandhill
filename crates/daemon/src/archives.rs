@@ -902,3 +902,74 @@ mod tests {
         }
     }
 }
+
+/// The rule Kani proves for every short name, and the property test tries
+/// for longer ones (`docs/design/property-tests-plan.md`, sections 3.2 and
+/// 3.8). Kani runs only in GitHub's Deep checks; normal builds leave out
+/// the `proofs` module.
+#[cfg(any(test, kani))]
+mod rules {
+    use super::*;
+
+    /// An archive's name splits into its stem and its ending on a character
+    /// boundary: the stem is the name's start and never empty, and the rest
+    /// is one of its kind's endings, in any letter case.
+    pub(super) fn archive_names_split_whole(name: &str) {
+        let Some((kind, stem)) = archive_kind(name) else {
+            return;
+        };
+        assert!(!stem.is_empty() && name.starts_with(stem));
+        let ending = name[stem.len()..].to_ascii_lowercase();
+        let endings: &[&str] = match kind {
+            Kind::TarGz => &[".tar.gz", ".tgz"],
+            Kind::Zip => &[".zip"],
+            Kind::Gzip => &[".gz", ".bgz"],
+        };
+        assert!(endings.contains(&ending.as_str()));
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// A name, maybe with letters that change length when lower-cased
+        /// by Unicode's rules, then an ending in mixed case, or none.
+        fn name() -> impl Strategy<Value = String> {
+            (
+                prop::collection::vec(
+                    prop::sample::select(vec!['T', 'P', '5', '3', '.', ' ', 'é', 'İ', 'ẞ', '🧬']),
+                    0..10,
+                ),
+                prop::sample::select(vec![
+                    "", ".tar.gz", ".TAR.GZ", ".Tgz", ".zip", ".ZIP", ".gz", ".bgz", ".gZ", "gz",
+                ]),
+            )
+                .prop_map(|(stem, ending)| {
+                    format!("{}{ending}", stem.into_iter().collect::<String>())
+                })
+        }
+
+        proptest! {
+            #[test]
+            fn an_archive_name_splits_into_stem_and_ending_on_a_character_boundary(
+                name in name(),
+            ) {
+                archive_names_split_whole(&name);
+            }
+        }
+    }
+
+    /// Kani's proof: every name of up to 8 bytes of UTF-8 (".tar.gz" is 7).
+    #[cfg(kani)]
+    mod proofs {
+        use super::*;
+
+        #[kani::proof]
+        #[kani::unwind(10)]
+        fn an_archive_name_splits_into_stem_and_ending_on_a_character_boundary() {
+            let name: String = kani::bounded_any::<String, 8>();
+            archive_names_split_whole(&name);
+        }
+    }
+}
