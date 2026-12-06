@@ -23,6 +23,8 @@ mod pipeline;
 mod projects;
 mod quick;
 mod reads;
+#[cfg(any(test, kani))]
+mod rules;
 mod sessions;
 mod skills;
 mod system;
