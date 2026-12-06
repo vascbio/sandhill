@@ -263,6 +263,8 @@ fn quality_page(
 
 #[component]
 fn Quality() -> impl IntoElement {
+    const TITLED_MULTIQC: &str =
+        "results/pipeline/multiqc/narrow_peak/atac-encode-reads-analysis_multiqc_report.html";
     let wb = Workbench::new("lab-server".into());
     let project = "/data/gm12878-k562";
     wb.project.set(Some(ProjectInfo {
@@ -276,7 +278,7 @@ fn Quality() -> impl IntoElement {
     // The report buttons use the real Viewer. Supply what the daemon would
     // return for exactly these two files so no browser or server is needed.
     wb.pages.set(
-        [ATAC_MULTIQC, ATAC_ATAQV]
+        [TITLED_MULTIQC, ATAC_ATAQV]
             .into_iter()
             .map(|path| {
                 let page = crate::notebook::Page::File(format!("{project}/{path}"));
@@ -285,14 +287,10 @@ fn Quality() -> impl IntoElement {
             })
             .collect(),
     );
+    let mut top = report(false, false);
+    top.multiqc_report = Some(TITLED_MULTIQC.into());
     view()
-        .child(quality_page(
-            "quality-top",
-            Some(report(false, false)),
-            false,
-            false,
-            &wb,
-        ))
+        .child(quality_page("quality-top", Some(top), false, false, &wb))
         .child(quality_page("quality-before", None, false, false, &wb))
         .child(quality_page(
             "quality-single-end",

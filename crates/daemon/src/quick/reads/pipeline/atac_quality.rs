@@ -369,6 +369,27 @@ fn fragment_pattern(bins: &[(u32, u64)]) -> Option<bool> {
     Some(bump(17, 100) && bump(147, 295))
 }
 
+fn multiqc_report(project: &Path) -> Option<String> {
+    let default = Assay::Atac.multiqc();
+    if project.join(default).is_file() {
+        return Some(default.into());
+    }
+    let folder = Path::new(default).parent()?;
+    let mut reports = fs::read_dir(project.join(folder))
+        .ok()?
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name();
+            let prefix = name.to_str()?.strip_suffix("multiqc_report.html")?;
+            (!prefix.is_empty() && entry.path().is_file()).then(|| folder.join(name))
+        });
+    let path = reports.next()?;
+    if reports.next().is_some() {
+        return None;
+    }
+    path.to_str().map(str::to_owned)
+}
+
 pub(super) fn measure(
     project: &Path,
     work: &Work,
@@ -398,7 +419,7 @@ pub(super) fn measure(
         advisories,
         notes: words::NOTES.iter().map(|line| (*line).into()).collect(),
         table: TABLE.into(),
-        multiqc_report: has(Assay::Atac.multiqc()),
+        multiqc_report: multiqc_report(project),
         ataqv_report: has(ATAC_ATAQV),
     };
     save(project, &quality)?;
@@ -476,6 +497,7 @@ pub(crate) fn for_view(project: &Path) -> Option<AtacQuality> {
     if !report.encode_tss {
         apply_tss(&mut report.samples, &[], None);
     }
+    report.multiqc_report = multiqc_report(project);
     let analysis = crate::quick::guided::read(project).ok();
     let pipeline = analysis
         .as_ref()
@@ -527,4 +549,51 @@ fn update_words(
     (report.checks, report.advisories) = words::assess(&mut report.samples, organism);
     report.sentence = words::sentence(&report.samples);
     report.notes = words::NOTES.iter().map(|line| (*line).into()).collect();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multiqc_opens_the_default_or_one_title_prefixed_report_on_reopen() {
+        let temporary = crate::quick::test_common::tempdir().unwrap();
+        let project = temporary.path();
+        let default = Path::new(Assay::Atac.multiqc());
+        let folder = default.parent().unwrap();
+        fs::create_dir_all(project.join(folder)).unwrap();
+        fs::create_dir_all(project.join(QUALITY).parent().unwrap()).unwrap();
+        let previous = AtacQuality {
+            sentence: "4 samples.".into(),
+            samples: Vec::new(),
+            encode_tss: true,
+            checks: Vec::new(),
+            advisories: Vec::new(),
+            notes: Vec::new(),
+            table: TABLE.into(),
+            multiqc_report: None,
+            ataqv_report: None,
+        };
+        fs::write(
+            project.join(QUALITY),
+            serde_json::to_vec(&previous).unwrap(),
+        )
+        .unwrap();
+        let report = || for_view(project).unwrap().multiqc_report;
+
+        let prefixed = folder.join("atac-encode-reads-analysis_multiqc_report.html");
+        let second = folder.join("another_multiqc_report.html");
+        fs::write(
+            project.join(folder).join("summary.html"),
+            "<html>Summary</html>",
+        )
+        .unwrap();
+        assert_eq!(report(), None);
+        fs::write(project.join(&prefixed), "<html>MultiQC</html>").unwrap();
+        assert_eq!(report().as_deref(), prefixed.to_str());
+        fs::write(project.join(&second), "<html>Another report</html>").unwrap();
+        assert_eq!(report(), None);
+        fs::write(project.join(default), "<html>Default report</html>").unwrap();
+        assert_eq!(report().as_deref(), default.to_str());
+    }
 }
