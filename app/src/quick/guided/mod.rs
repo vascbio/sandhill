@@ -13,6 +13,9 @@ pub mod run;
 pub mod stopped;
 pub mod view;
 
+#[cfg(test)]
+mod state_tests;
+
 use sandhill_proto::{
     GEO_SYMBOL_COLUMN, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedLeftOut, GuidedOutcome,
     GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCardTable, QuickComparison, QuickCutoffs,
