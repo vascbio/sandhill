@@ -498,17 +498,23 @@ mod rules {
         }
     }
 
-    /// Kani's proof: every file and cell of up to 6 bytes of UTF-8 each.
+    /// Kani's proof: every file and cell of up to 3 bytes of UTF-8 each
+    /// (was 6), every pair of lengths on its own (`crate::kani_inputs`):
+    /// room for the pairs only the length tells apart ("a:" with "b", "a"
+    /// with ":b") and for a character of up to three bytes. With known
+    /// lengths the number in the id is known too. The unwind limit is the
+    /// 8 bytes of "sidecar:", plus two.
     #[cfg(kani)]
     mod proofs {
         use super::*;
+        use crate::kani_inputs::every_text;
 
         #[kani::proof]
-        #[kani::unwind(24)]
+        #[kani::unwind(10)]
         fn a_restored_run_id_is_never_shared() {
-            let file: String = kani::bounded_any::<String, 6>();
-            let cell_id: String = kani::bounded_any::<String, 6>();
-            restored_run_ids_are_their_own(&file, &cell_id);
+            every_text::<3>(|file| {
+                every_text::<3>(|cell_id| restored_run_ids_are_their_own(file, cell_id));
+            });
         }
     }
 }
