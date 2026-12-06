@@ -23,10 +23,13 @@ impl Machine {
     async fn start(program: Option<&Path>) -> Self {
         let dir = common::tempdir().unwrap();
         let home = dir.path().join("home");
+        let codex_home = home.join(".codex");
+        let tmp = dir.path().join("tmp");
         let project = dir.path().join("project");
         let state = dir.path().join("state");
-        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&codex_home).unwrap();
         std::fs::create_dir_all(&project).unwrap();
+        std::fs::create_dir_all(&tmp).unwrap();
         let mut paths: Vec<PathBuf> = program
             .and_then(Path::parent)
             .into_iter()
@@ -37,8 +40,12 @@ impl Machine {
         ));
         let daemon = tokio::process::Command::new(env!("CARGO_BIN_EXE_sandhilld"))
             .args(["--state-dir", state.to_str().unwrap(), "serve"])
+            .current_dir(dir.path())
             .env_clear()
             .env("HOME", &home)
+            .env("CODEX_HOME", &codex_home)
+            // Codex skips creating its helpers when CODEX_HOME is under TMPDIR.
+            .env("TMPDIR", &tmp)
             .envs(common::daemon_env(home.parent().unwrap(), false))
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("SHELL", "/bin/sh")

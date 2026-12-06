@@ -1,12 +1,12 @@
 use std::path::Path;
 use std::process::Stdio;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdin, Command};
 
-const TIMEOUT: Duration = Duration::from_secs(5);
+use crate::terminal::codex::LIST_TIMEOUT;
+
 const MAX_REPLY_BYTES: u64 = 4 * 1024 * 1024;
 
 pub(super) async fn list(cwd: &Path) -> Option<Vec<Value>> {
@@ -58,10 +58,16 @@ pub(super) async fn list(cwd: &Path) -> Option<Vec<Value>> {
         }
         None
     };
-    let result = tokio::time::timeout(TIMEOUT, ask).await.ok().flatten();
+    let result = tokio::time::timeout(LIST_TIMEOUT, ask).await;
     let _ = child.start_kill();
     let _ = child.wait().await;
-    result
+    match result {
+        Ok(skills) => skills,
+        Err(_) => {
+            tracing::warn!(?LIST_TIMEOUT, "Codex timed out listing skills");
+            None
+        }
+    }
 }
 
 async fn send(stdin: &mut ChildStdin, message: Value) -> Option<()> {
