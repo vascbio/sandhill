@@ -61,8 +61,24 @@ pub fn write_notebook(
     expected_mtime_ms: Option<i64>,
     store: &BlobStore,
 ) -> Result<FileWritten> {
+    write_to(
+        files::SaveTarget {
+            path,
+            expected_mtime_ms,
+            original: None,
+        },
+        text,
+        store,
+    )
+}
+
+pub(crate) fn write_to(
+    target: files::SaveTarget<'_>,
+    text: &str,
+    store: &BlobStore,
+) -> Result<FileWritten> {
     let notebook: Value = serde_json::from_str(text).context("not a Jupyter notebook")?;
-    files::write_with(path, expected_mtime_ms, |file| {
+    target.write(|file| {
         let mut out = std::io::BufWriter::with_capacity(64 * 1024, file);
         let mut json =
             serde_json::Serializer::with_formatter(&mut out, PrettyFormatter::with_indent(b" "));
