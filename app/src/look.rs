@@ -1227,29 +1227,6 @@ pub fn menu_separator() -> View {
         .bg(palette().line)
 }
 
-/// The hairline of the Start page's boxes and choices, on the middle
-/// column's surface: the line's own in Light, one step stronger in Dark
-/// (#333333 for #262626, which barely shows on the middle's #1E1E1E;
-/// drawn in `docs/design/ui/welcome-move/`, approved with the plan by
-/// Juanjose, 2026-11-30). Menus, buttons and Welcome keep [`Palette::line`].
-pub fn start_line() -> AdaptiveColor {
-    both(0xE5E5E5, 0x333333)
-}
-
-/// The Start page's sides (`docs/design/done/welcome-to-main-window-plan.md`):
-/// Start's width, Recent's widest, the room between them, the window width
-/// below which they stack, Start above Recent, and the widest a step of
-/// Start an Analysis takes when it spans the page (Welcome's page column).
-pub const START_SIDE: f32 = 380.0;
-pub const START_RECENT_MAX: f32 = 640.0;
-pub const START_SIDES_GAP: f32 = 40.0;
-pub const START_STACK_BELOW: f32 = 900.0;
-pub const START_STEP_MAX: f32 = 720.0;
-/// The room around the Start page's sides, as around Welcome's pages, and
-/// its crane's size.
-pub const START_PAD: f32 = 28.0;
-pub const START_CRANE: f32 = 44.0;
-
 /// A page's group of rows (Welcome's lists and settings, R and Python's
 /// boxes, the agents' pages, the explored table's cards): one hairline
 /// edge, 12-point corners, no fill (the look refresh's "groups unified";

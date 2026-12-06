@@ -614,8 +614,8 @@ impl RecentGroups {
         }
     }
 
-    /// The rows' (host, folder), group by group, for the check aid and
-    /// tests.
+    /// The rows' (host, folder), group by group, for the tests.
+    #[cfg(test)]
     pub fn listed(&self) -> Vec<(&'static str, Vec<(String, String)>)> {
         self.clone()
             .groups()
@@ -813,90 +813,9 @@ pub(crate) fn recent_now(w: &Welcome) -> RecentGroups {
     )
 }
 
-/// One of the title bar's `+` list's rows (stage 3 of
-/// `docs/design/done/welcome-to-main-window-plan.md`): a project, or a table
-/// explored, with its live words.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct PlusRow {
-    pub host: String,
-    pub path: String,
-    pub name: String,
-    /// The state words at its right, and whether the waiting mark goes
-    /// before them (none for an explored table).
-    pub words: String,
-    pub waiting: bool,
-    pub table: bool,
-}
-
-impl RecentGroups {
-    /// The `+` list's projects, in Recent's order (Pinned, Open, Running,
-    /// Opened before), without those open on the device in front: they are
-    /// its capsules.
-    fn plus(self, front: &str) -> Vec<Entry> {
-        self.groups()
-            .into_iter()
-            .flat_map(|(_, rows)| rows)
-            .filter(|e| !(e.open && e.host == front))
-            .collect()
-    }
-
-    /// The `+` list's (host, folder), the tables explored first, as
-    /// [`plus_rows`] lists them.
-    pub fn plus_listed(&self, front: &str) -> Vec<(String, String)> {
-        let tables = self
-            .tables
-            .iter()
-            .map(|path| (sandhill_link::LOCAL.to_string(), path.clone()));
-        tables
-            .chain(
-                self.clone()
-                    .plus(front)
-                    .into_iter()
-                    .map(|e| (e.host, e.path)),
-            )
-            .collect()
-    }
-}
-
-/// The `+` list's rows now (tracked): the tables explored, then Recent's
-/// projects but those open on the device in front ([`RecentGroups::plus`]).
-pub(crate) fn plus_rows(w: &Welcome, front: &str) -> Vec<PlusRow> {
-    let groups = recent_now(w);
-    let tables = groups.tables.clone().into_iter().map(|path| PlusRow {
-        host: sandhill_link::LOCAL.to_string(),
-        name: crate::panes::files::names::base_name(&path).to_string(),
-        path,
-        words: String::new(),
-        waiting: false,
-        table: true,
-    });
-    let projects = groups.plus(front).into_iter().map(|e| {
-        let pipeline = w
-            .recent_cell_reads(&e.host, &e.path)
-            .or_else(|| w.pipeline_line(&e.host, &e.path, e.pipeline));
-        let (words, waiting) = if e.away {
-            ("Not connected".to_string(), false)
-        } else {
-            state_words(e.exists, e.open, &e.work, e.opened_ms, pipeline)
-        };
-        PlusRow {
-            host: e.host,
-            path: e.path,
-            name: e.name,
-            words,
-            waiting,
-            table: false,
-        }
-    });
-    tables.chain(projects).collect()
-}
-
 /// Recent: pinned projects from every connected device, then those open,
 /// then those with live kernels or agents, then the newest few opened
-/// before ([`recent_groups`]). On Welcome its head is a page title and an
-/// empty list offers the next steps; on the Start page its head is at the
-/// title size and an empty list only says what will show, Start an
-/// Analysis and Open Folder… being beside it.
+/// before ([`recent_groups`]). An empty list offers the next steps.
 pub fn recent_page(w: &Welcome) -> AnyElement {
     let p = wp();
     let groups = recent_now(w);
@@ -904,12 +823,10 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
     let empty = groups.is_empty();
     let unconnected = groups.unconnected;
     let groups_listed = groups.some_listed;
-    let start = w.is_start();
-    let mut column = view().w_full().gap(px(look::GAP_12)).child(if start {
-        start_head("Recent", summary)
-    } else {
-        widgets::page_head("Recent", summary)
-    });
+    let mut column = view()
+        .w_full()
+        .gap(px(look::GAP_12))
+        .child(widgets::page_head("Recent", summary));
     // Explored tables are listed first (`quick_recent`).
     column = column.child(crate::quick::welcome::recent(w));
     for (title, rows) in groups.groups() {
@@ -928,9 +845,7 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 .child(list),
         );
     }
-    // The Start page says what will show itself, in its own room
-    // (`start_page`).
-    if empty && !start {
+    if empty {
         // What is missing, what will show, and the next step (idea D).
         let (start, open) = (w.clone(), w.clone());
         column = column.child(
@@ -982,26 +897,6 @@ pub(crate) fn unconnected_line(unconnected: usize, some_listed: bool) -> Option<
             "{other} on {n} devices that aren't connected are not shown."
         )),
     }
-}
-
-/// A heading on the Start page: the title size, semibold, over its line
-/// (the main window has no page titles elsewhere; Welcome's are
-/// `widgets::page_head`).
-pub(crate) fn start_head(title: &str, detail: impl Into<String>) -> View {
-    let p = wp();
-    view()
-        .gap(px(look::GAP_6))
-        .child(
-            text(title.to_string())
-                .text_size(move || px(look::title()))
-                .line_height(look::title_line())
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-        .child(
-            text(detail.into())
-                .text_size(move || px(look::label()))
-                .text_color(p.muted),
-        )
 }
 
 // ---- A device's page -------------------------------------------------------
@@ -1342,9 +1237,6 @@ pub fn icon_dialog(w: &Welcome, host: String, path: String) -> AnyElement {
 mod tests {
     use super::{pinned_order, recent_groups};
 
-    /// The `+` list: Recent's order, the tables explored first, without the
-    /// projects open on the device in front (they are its capsules); those
-    /// open on another device stay.
     #[test]
     fn the_line_says_other_projects_once_some_of_those_devices_are_listed() {
         assert_eq!(super::unconnected_line(0, false), None);
@@ -1421,51 +1313,9 @@ mod tests {
         assert_eq!(groups.unconnected, 2);
         // So the line under the rows says "Other projects…".
         assert!(groups.some_listed);
-        // In the `+` list too, whatever device is in front.
-        assert_eq!(groups.plus_listed("local")[0], at("cluster", "/srv/rnaseq"));
     }
 
-    #[test]
-    fn the_plus_list_keeps_recents_order_without_whats_open_in_front() {
-        use crate::devices::{Link, Machine};
-        let info = |path: &str, opened_ms: i64| sandhill_proto::ProjectInfo {
-            path: path.into(),
-            name: path.trim_start_matches('/').into(),
-            opened_ms,
-            exists: true,
-            state: serde_json::Value::Null,
-            trusted: true,
-        };
-        let mut here = Machine::new(Link::Ready, 1);
-        here.recent = Some(Ok(vec![info("/a", 3), info("/c", 1), info("/d", 2)]));
-        let mut lab = Machine::new(Link::Ready, 2);
-        lab.recent = Some(Ok(vec![info("/b", 5)]));
-        let machines: std::collections::HashMap<String, Machine> =
-            [("local".to_string(), here), ("lab".to_string(), lab)].into();
-        let at = |host: &str, path: &str| (host.to_string(), path.to_string());
-        let groups = recent_groups(
-            &["local".to_string(), "lab".to_string()],
-            &machines,
-            &[at("local", "/a"), at("lab", "/b")],
-            &Default::default(),
-            &["/t".to_string()],
-            &[],
-            &|_| false,
-        );
-        assert_eq!(
-            groups.plus_listed("local"),
-            [
-                at("local", "/t"),
-                at("lab", "/b"),
-                at("local", "/d"),
-                at("local", "/c")
-            ]
-        );
-        // With lab in front, This Mac's open project is listed instead.
-        assert_eq!(groups.plus_listed("lab")[1], at("local", "/a"));
-    }
-
-    /// Recent's groups, as the Start page and Welcome list them: the tables
+    /// Recent's groups, as Welcome lists them: the tables
     /// explored first, then Pinned, Open, Running and Opened before, each
     /// project once, in the first group that has it; those open at the last
     /// quit first; the newest eight opened before.

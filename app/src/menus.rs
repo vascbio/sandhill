@@ -101,14 +101,12 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Open Folder…")
                     .shortcut("mod+o")
                     .on_select(move || open_folder(&open)),
-                // The Start page, or a Start tab beside the device's
-                // projects, on the device in front; then the card that adds
-                // a server (stage 5 of
-                // `docs/design/done/welcome-to-main-window-plan.md`).
+                // Welcome on Start an Analysis, on the device in front, and
+                // Welcome with the card that adds a server (question Q727
+                // of `docs/design/welcome-back-plan.md`).
                 MenuItem::new("Start an Analysis…")
-                    .on_select(move || crate::welcome::start_page::start_an_analysis(&start.host)),
-                MenuItem::new("Connect to Server…")
-                    .on_select(crate::welcome::start_page::ask_server),
+                    .on_select(move || crate::welcome::start_an_analysis(&start.host)),
+                MenuItem::new("Connect to Server…").on_select(crate::welcome::ask_server),
                 MenuItem::separator(),
                 MenuItem::new("Save")
                     .shortcut("mod+s")
@@ -123,12 +121,6 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Close Tab")
                     .shortcut("mod+w")
                     .on_select(move || {
-                        // A Start tab beside projects closes; the Start
-                        // page alone stays.
-                        if crate::shell::is_start(&close) {
-                            crate::shell::close_start(&close);
-                            return;
-                        }
                         // A Git diff in front closes first, as its tab's ×;
                         // then the data explorer, then the document.
                         if close.git.diff_shown.get_untracked() {
@@ -383,11 +375,9 @@ fn set_welcome_menus() {
 /// File → Open Folder… (⌘O) and the ☰ menu's Open project…: Open Folder… on
 /// the device in front.
 pub fn open_folder(wb: &Workbench) {
-    // Open Folder… on the device in front (stage 3 of
-    // `docs/design/done/welcome-to-main-window-plan.md`): this Mac's folder
-    // window, or Sandhill's chooser on a server, as the Start page's
-    // button and the `+` list do.
-    crate::welcome::start_page::open_folder(&wb.host);
+    // This Mac's folder window, or Sandhill's chooser on a server, in
+    // Welcome on its page.
+    crate::welcome::open_folder_from_main(&wb.host);
 }
 
 /// Window → New Window, in both windows' Window menus: Welcome, as it was

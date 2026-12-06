@@ -394,16 +394,6 @@ impl Devices {
         self.set_machine(host, Link::Disconnected);
     }
 
-    /// Makes the link again after its daemon stopped (Restart sandhilld on
-    /// a Start page), which starts a new one on This Mac.
-    pub fn relink(&self, host: &str) {
-        self.inner.daemons.borrow_mut().remove(host);
-        self.machines.update(|m| {
-            m.remove(host);
-        });
-        self.connect(host, true, None);
-    }
-
     /// After a device's work was stopped: the list shows it stopped, and
     /// doesn't reconnect by itself.
     pub fn forget_host(&self, host: &str) {

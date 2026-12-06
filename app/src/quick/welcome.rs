@@ -245,11 +245,7 @@ pub fn page(w: &Welcome) -> AnyElement {
     let mut page = view()
         .w_full()
         .gap(px(look::GAP_12))
-        .child(if w.is_start() {
-            crate::welcome::projects::start_head(title, line)
-        } else {
-            widgets::page_head(title, line)
-        });
+        .child(widgets::page_head(title, line));
     if let Some(line) = not_ready_line(w) {
         page = page.child(line);
     }

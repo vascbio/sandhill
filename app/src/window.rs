@@ -352,11 +352,11 @@ fn choose_appearance(theme: Option<&str>) {
     });
 }
 
-/// The ☰ menu's Settings…: the Settings window on General, as ⌘, opens
-/// it (stage 5 of `docs/design/done/welcome-to-main-window-plan.md`; Welcome
-/// and its house before).
-pub fn show_settings(_wb: &Workbench) {
-    crate::welcome::show_page(crate::welcome::Page::General);
+/// The ☰ menu's Welcome: brings Welcome up as it was left, beside the
+/// main window (stage 4 of `docs/design/welcome-back-plan.md`, as before
+/// 2026-12-01).
+pub fn show_welcome(_wb: &Workbench) {
+    crate::welcome::show();
 }
 
 /// The title bar's mark of Restricted Mode; it asks again.
@@ -932,7 +932,6 @@ pub(crate) fn main_menu(wb: &Workbench) -> AnyElement {
             let folder = wb.clone();
             let welcome = wb.clone();
             let project_wb = wb.clone();
-            let start_wb = wb.clone();
             on_key("escape", move |_| open.set(false));
             let row = |id: &str, symbol: Option<&str>, label: &str, keys: &str| {
                 look::menu_row(symbol, label, (!keys.is_empty()).then_some(keys), false).test_id(id)
@@ -961,55 +960,40 @@ pub(crate) fn main_menu(wb: &Workbench) -> AnyElement {
                                 },
                             ),
                         )
-                        // Settings… with the cog, in Welcome's place (stage
-                        // 5 of `docs/design/done/welcome-to-main-window-plan.md`):
-                        // the Settings window on General. Its id stays.
-                        .child(
-                            row("mm-welcome", Some("settings"), "Settings…", "").on_press(
-                                move || {
-                                    open.set(false);
-                                    show_settings(&welcome);
-                                },
-                            ),
-                        )
+                        // Welcome with the house, as it was left (stage 4 of
+                        // `docs/design/welcome-back-plan.md`).
+                        .child(row("mm-welcome", Some("welcome"), "Welcome", "").on_press(
+                            move || {
+                                open.set(false);
+                                show_welcome(&welcome);
+                            },
+                        ))
                         .child(device_row(&wb, open))
-                        // The panes' rows, with a project (the Start page
-                        // alone has no panes).
-                        .child(dynamic(move || {
-                            (!crate::shell::is_start(&start_wb)).then(|| {
-                                view()
-                                    .gap(px(look::GAP_2))
-                                    .child(look::menu_separator())
-                                    .child(dynamic(move || {
-                                        row(
-                                            "mm-middle",
-                                            check(l.show_middle.get()),
-                                            "Show editor",
-                                            "",
-                                        )
-                                        .on_press(
-                                            move || {
-                                                open.set(false);
-                                                l.toggle_column(Panel::Editor);
-                                            },
-                                        )
-                                    }))
-                                    .child(dynamic(move || {
-                                        row(
-                                            "mm-console",
-                                            check(l.show_middle.get() && l.show_console.get()),
-                                            "Show console",
-                                            "⌘J",
-                                        )
-                                        .on_press(
-                                            move || {
-                                                open.set(false);
-                                                toggle_console(l);
-                                            },
-                                        )
-                                    }))
-                            })
-                        }))
+                        // The panes' rows.
+                        .child(
+                            view()
+                                .gap(px(look::GAP_2))
+                                .child(look::menu_separator())
+                                .child(dynamic(move || {
+                                    row("mm-middle", check(l.show_middle.get()), "Show editor", "")
+                                        .on_press(move || {
+                                            open.set(false);
+                                            l.toggle_column(Panel::Editor);
+                                        })
+                                }))
+                                .child(dynamic(move || {
+                                    row(
+                                        "mm-console",
+                                        check(l.show_middle.get() && l.show_console.get()),
+                                        "Show console",
+                                        "⌘J",
+                                    )
+                                    .on_press(move || {
+                                        open.set(false);
+                                        toggle_console(l);
+                                    })
+                                })),
+                        )
                         // A guided project's layout and its Guide tab.
                         .child(crate::guide::menu_rows(&wb, open, row))
                         // The project's own: its settings, and closing it.
@@ -1155,8 +1139,7 @@ fn middle_shown(l: Layout) -> bool {
     l.visible(Panel::Editor) || l.visible(Panel::Console)
 }
 
-/// Keeps `wb`'s layout told of its window's size (the columns, and the
-/// Start page, which has none).
+/// Keeps `wb`'s layout told of its window's size (the columns).
 pub(crate) fn keep_window_size(wb: &Workbench) {
     let l = wb.layout;
     let this = wb.window.borrow().clone();

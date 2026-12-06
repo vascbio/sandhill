@@ -166,8 +166,8 @@ fn pressed_work_runs_to_its_end() {
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     app.press("text:Open in Restricted Mode").unwrap();
     app.wait_for_gone("text:Trust atac?", long).unwrap();
-    // The main window's ☰ menu brings Welcome back (its Settings… row, on
-    // General, until stage 4 of `docs/design/welcome-back-plan.md`).
+    // The main window's ☰ menu brings Welcome back (its Welcome row, as it
+    // was left).
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();

@@ -19,8 +19,8 @@
 //!   `server-dialog`: only opens it;
 //! - `pin HOST PATH`, `forget HOST PATH`, `delete-ask HOST PATH`,
 //!   `delete HOST PATH`, `icon HOST PATH ICON`, `icon-dialog HOST PATH`;
-//! - `open HOST PATH`: a project row's click (the Start page's while
-//!   Welcome isn't open);
+//! - `open HOST PATH`: a project row's click (also while Welcome isn't
+//!   open);
 //! - `chooser HOST`: Sandhill's folder chooser on HOST (servers' Open
 //!   Folder…); `chooser-go PATH`, `chooser-pick`, `chooser-cancel`,
 //!   `chooser-hidden`, `chooser-new NAME`: its path field, Open, Cancel,
@@ -123,16 +123,11 @@ pub async fn run(line: &str) -> Result<String, String> {
             }
             return Ok(String::new());
         }
-        // Without Welcome, as the Start page's Recent row opens it.
+        // Without Welcome's window, as its Recent row opens it.
         "open" if Welcome::current().is_none() => {
             let (host, path) = two(arg)?;
-            Welcome::start_view().open_projects_at(host, vec![path]);
+            Welcome::shared().open_projects_at(host, vec![path]);
             return Ok(String::new());
-        }
-        // Start an Analysis on the main window's Start page, without
-        // Welcome (the page draws Welcome's own state).
-        cmd if cmd.starts_with("analysis-") && Welcome::current().is_none() => {
-            return super::start_analysis::check(&Welcome::start_view(), cmd, arg);
         }
         _ => {}
     }

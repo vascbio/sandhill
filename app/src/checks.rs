@@ -29,7 +29,8 @@
 //! - `tab NAME`: a pane's tab (files, variables, git, packages on the
 //!   left; ai, plots, viewer, help on the right; console, terminal,
 //!   jobs under the editor);
-//! - `menu`: the title bar's menu, opened or closed;
+//! - `menu`: the title bar's menu, opened or closed; `plus`: the title
+//!   bar's `+` (Welcome on the device's page);
 //! - `device-menu`: the device capsule's menu, opened or closed;
 //!   `device-menu main`: it opened under the ☰ button, as the ☰ menu's
 //!   device row does;
@@ -117,9 +118,6 @@
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
 //!   `settings COMMAND` is another name for it (the window was the
 //!   Settings window from 2026-12-01 to 2026-12-06);
-//! - `start COMMAND`: one of the main window's Start page's (`state`, `row`,
-//!   `menu`, `pin`, `choice`, `back`, `open-folder`, `drop`, `set-up`,
-//!   `close`: `src/welcome/start_page.rs`);
 //! - `agent new|history|models|dismiss|draft|attach|mention|send|status`:
 //!   the AI pane in this project window;
 //! - `quick ...`: Explore a Table's session and Guide (`crate::quick::checks`);
@@ -303,14 +301,6 @@ async fn run(dir: &std::path::Path, line: &str) {
         }
         return;
     }
-    // The main window's Start page (`start state`, `start row HOST PATH`...).
-    if cmd == "start" {
-        match crate::welcome::start_page::check(&arg).await {
-            Ok(said) => log(dir, &format!("did: {line}{said}")),
-            Err(err) => log(dir, &format!("{line}: {err}")),
-        }
-        return;
-    }
     let needs_window = matches!(
         cmd,
         "folder"
@@ -346,6 +336,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "latency"
             | "samples"
             | "device-menu"
+            | "plus"
             | "image"
     );
     // Window N among the projects still open: a closed project's
@@ -380,8 +371,6 @@ async fn run(dir: &std::path::Path, line: &str) {
             "light" => Appearance::Light,
             _ => Appearance::System,
         }),
-        // A Start page has no link of its own: the folder opens in its place.
-        "folder" if crate::shell::is_start(&wb()) => crate::shell::open_project(&wb().host, &arg),
         "folder" => wb().open_project(arg.clone()),
         "open" => wb().open_file(arg.clone()),
         "show-tab" => wb().open_file(arg.clone()),
@@ -433,6 +422,7 @@ async fn run(dir: &std::path::Path, line: &str) {
         "restricted" => wb().asking_trust.set(false),
         "ask" => wb().asking_trust.set(true),
         "menu" => wb().main_menu.update(|m| *m = !*m),
+        "plus" => crate::shell::plus_pressed(&wb().host),
         "device-menu" => {
             if let Err(err) = crate::device_menu::check(&wb(), &arg) {
                 log(dir, &format!("{line}: {err}"));
@@ -593,8 +583,7 @@ async fn run(dir: &std::path::Path, line: &str) {
                             let path = s
                                 .workbench(e.id)
                                 .and_then(|w| w.project_path())
-                                .or_else(|| e.folder.clone())
-                                .unwrap_or_default();
+                                .unwrap_or_else(|| e.folder.clone());
                             format!("{mark}{}:{path}", e.host)
                         })
                         .collect::<Vec<_>>()

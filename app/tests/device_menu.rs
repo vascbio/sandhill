@@ -1,6 +1,8 @@
 //! The device capsule's menu on nsh's headless driver, against a
-//! test-owned sandhilld in its own state folder: the devices, USAGE and
-//! its rings (one opens its details in the menu's place), the device's
+//! test-owned sandhilld in its own state folder: the devices with open
+//! projects, Open on Another Device… and the title bar's `+`, which open
+//! Welcome on the device's page (stage 4 of
+//! `docs/design/welcome-back-plan.md`), USAGE and its rings (one opens its details in the menu's place), the device's
 //! header, Restart sandhilld (this Mac's running daemon offers it rather
 //! than Reconnect and Disconnect), the sandhilld log, and the KERNELS list
 //! once a kernel runs, with the Kernels tab's rows (what uses it, Shut down
@@ -135,23 +137,42 @@ fn the_device_menu_measures_and_lists_the_device() {
     support::settings_already_asked(&home, &project);
     sandhill::init().unwrap();
 
-    // The main window on its Start page, as Sandhill started before stage
-    // 2 of `docs/design/welcome-back-plan.md`.
-    let config = support::start_page_config(1400.0, 900.0);
+    let config = support::app_config(1400.0, 900.0);
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    app.wait_for_within("id:start-page", long).unwrap();
+    // The project, opened from Welcome, where Sandhill starts.
+    support::open_project(&mut app, &project, long);
+    app.wait_for_within("text:first.ipynb", long).unwrap();
+    support::trust_project(&mut app, long);
+    if app
+        .wait_for_within("id:settings-cancel", Duration::from_secs(5))
+        .is_ok()
+    {
+        app.press("id:settings-cancel").unwrap();
+    }
 
-    // The menu: Devices, with this Mac's row (no project open on its Start
-    // page, so no count), Connect to Server…, USAGE and its rings once
-    // measured, the header, the actions and the version.
+    // The menu: the devices with open projects (this Mac's row, with its
+    // count, ticked), Open on Another Device…, USAGE and its rings once
+    // measured, the header, the actions and the version (question Q725 of
+    // `docs/design/welcome-back-plan.md`, as before 2026-12-01).
     app.press("id:device-capsule").unwrap();
     app.wait_for_within("id:device-menu", long).unwrap();
-    app.wait_for_within("id:device-rows >> id:device-local >> text:This Mac", long)
+    app.wait_for_within(
+        "id:device-rows >> id:device-local >> text:This Mac · 1 project",
+        long,
+    )
+    .unwrap();
+    app.wait_for_within("id:open-other-device >> text:Open on Another Device…", long)
         .unwrap();
-    app.wait_for_within("id:device-connect-server >> text:Connect to Server…", long)
-        .unwrap();
+    for gone in ["text:Devices", "text:Connect to Server…"] {
+        assert!(
+            !app.screen()
+                .matches(&format!("id:device-menu >> {gone}"))
+                .unwrap(),
+            "{gone}"
+        );
+    }
     app.wait_for_within("id:device-usage >> text:Usage", long)
         .unwrap();
     // The rings come first (window.md, 2026-11-23), above the devices.
@@ -224,21 +245,38 @@ fn the_device_menu_measures_and_lists_the_device() {
     app.press("id:log-close").unwrap();
     app.wait_for_gone("id:log-card", long).unwrap();
 
-    // The project, opened with or without Python: the menu's connection
-    // below is the project's own (a Start page follows Sandhill's own link
-    // to the device, where This Mac's isn't dropped).
-    app.on_pick_paths(vec![project.clone()]).unwrap();
-    app.press_key("mod+o").unwrap();
-    app.wait_for_within("text:first.ipynb", long).unwrap();
-    app.wait_for_within("id:trust-folder", long).unwrap();
-    app.press("id:trust-folder").unwrap();
-    app.wait_for_gone("id:trust-folder", long).unwrap();
-    if app
-        .wait_for_within("id:settings-cancel", Duration::from_secs(5))
-        .is_ok()
-    {
-        app.press("id:settings-cancel").unwrap();
-    }
+    // Open on Another Device…: Welcome, on this device's page; then the
+    // title bar's `+` does the same (stage 4 of
+    // `docs/design/welcome-back-plan.md`).
+    let welcome_on_this_mac = |app: &mut Headless| {
+        for _ in 0..100 {
+            if app
+                .window_state("welcome")
+                .unwrap()
+                .is_some_and(|s| s.visible)
+            {
+                break;
+            }
+            app.wait(Duration::from_millis(100)).unwrap();
+        }
+        let state = app.window_state("welcome").unwrap();
+        assert!(state.as_ref().is_some_and(|s| s.visible), "{state:?}");
+        // This Mac's page lists the project, open.
+        app.wait_for_within(
+            &format!("id:welcome-page >> id:project-{}", project.display()),
+            long,
+        )
+        .unwrap();
+        app.press_window_close("welcome").unwrap();
+    };
+    app.press("id:device-capsule").unwrap();
+    app.wait_for_within("id:open-other-device", long).unwrap();
+    app.press("id:open-other-device").unwrap();
+    app.wait_for_gone("id:device-menu", long).unwrap();
+    welcome_on_this_mac(&mut app);
+    app.press("id:new-project").unwrap();
+    welcome_on_this_mac(&mut app);
+    assert!(!app.screen().matches("id:plus-list").unwrap());
 
     // A running kernel shows under KERNELS, with the document using it.
     let mut original = None;

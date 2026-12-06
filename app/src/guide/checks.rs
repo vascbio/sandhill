@@ -35,9 +35,9 @@
 //!   `start-again-confirm`: the card's Cancel and Start Again in R (which
 //!   makes the new analysis, only ever with a test home and a test daemon);
 //! - `start-an-analysis`: the single-sample ATAC result's Start an
-//!   Analysis… (a Start tab in the main window, on the analysis's device);
-//!   `use-server`: the reads' Use a Server… (the Connect to Server card
-//!   over the main window);
+//!   Analysis… (Welcome on Start an Analysis, on the analysis's device);
+//!   `use-server`: the reads' Use a Server… (Welcome with the Connect to
+//!   Server card);
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `figure N`: the open step's figure thumbnail N (from 1), pressed;
 //! - the FASTQ steps (`quick::guided::reads`): `reads-organism

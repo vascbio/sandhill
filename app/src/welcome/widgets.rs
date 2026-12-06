@@ -318,20 +318,11 @@ pub fn note(s: impl Into<String>) -> View {
         .child(text(s.into()).text_color(p.muted))
 }
 
-/// Drawing for the main window's Start page: provided over it, so the
-/// boxes and choices drawn there (Recent, Start an Analysis and its steps)
-/// take its stronger line ([`box_line`]).
-#[derive(Clone, Copy)]
-pub struct OnStartPage;
-
-/// The hairline of a box or a choice: `look::start_line` on the Start
-/// page, else the line. Buttons, menus and dialogs keep the line.
+/// The hairline of a box or a choice: the line, as buttons, menus and
+/// dialogs have it (the main window's Start page had a stronger one in
+/// Dark until stage 4 of `docs/design/welcome-back-plan.md`).
 pub fn box_line() -> AdaptiveColor {
-    if use_context::<OnStartPage>().is_some() {
-        look::start_line()
-    } else {
-        wp().line
-    }
+    wp().line
 }
 
 /// A list's box: the page's group of rows (`look::group()`), its edge

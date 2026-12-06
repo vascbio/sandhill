@@ -770,8 +770,6 @@ pub fn page(w: &Welcome) -> AnyElement {
     let p = wp();
     let s = setup();
     let geo_shows = geo::active();
-    // On the Start page at the title size: the main window has no page
-    // titles elsewhere.
     let (title, line) = (
         "Start an Analysis",
         "Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.",
@@ -779,11 +777,7 @@ pub fn page(w: &Welcome) -> AnyElement {
     let mut page = view()
         .w_full()
         .gap(px(look::GAP_12))
-        .child(if w.is_start() {
-            super::projects::start_head(title, line)
-        } else {
-            widgets::page_head(title, line)
-        });
+        .child(widgets::page_head(title, line));
     // R and Python's check, for "This Mac needs a few things", hidden for
     // a study read on a server.
     untracked(|| super::ready::check(w));
@@ -796,19 +790,12 @@ pub fn page(w: &Welcome) -> AnyElement {
                 .items_center()
                 .px(px(look::PANE_PAD_X))
                 .gap(px(look::GAP_8))
-                .child({
-                    let line = "This Mac needs a few things before an analysis can run.";
-                    // On the Start page's narrower side it wraps rather
-                    // than be cut short.
-                    if w.is_start() {
-                        text(line)
-                    } else {
-                        widgets::line(line)
-                    }
-                    .text_color(p.warn)
-                    .flex_1()
-                    .min_w(px(0.0))
-                })
+                .child(
+                    widgets::line("This Mac needs a few things before an analysis can run.")
+                        .text_color(p.warn)
+                        .flex_1()
+                        .min_w(px(0.0)),
+                )
                 .child(button(
                     "Open R and Python",
                     "analysis-get-ready",
@@ -889,20 +876,13 @@ fn question(w: &Welcome, page: View) -> View {
             "Results, counts or enrichment terms: look at it and make the usual plots.",
             explore_a_table(w),
         ));
-    // On the Start page a project folder is Open Folder…, beside the
-    // choices, so the question has three (Juanjose, 2026-11-30, the Welcome
-    // move's plan); Welcome keeps the fourth until its Start group goes.
-    let page = if w.is_start() {
-        page
-    } else {
-        page.child(choice(
-            "analysis-a-folder",
-            "A project folder",
-            "Open it as a project, with everything Sandhill has.",
-            move || folder.pick_folder(LOCAL.to_string()),
-        ))
-    };
     page.child(choice(
+        "analysis-a-folder",
+        "A project folder",
+        "Open it as a project, with everything Sandhill has.",
+        move || folder.pick_folder(LOCAL.to_string()),
+    ))
+    .child(choice(
         "analysis-geo",
         "A study in GEO",
         "Enter its GSE number and Sandhill downloads its counts and sets up the analysis.",

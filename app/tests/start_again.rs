@@ -5,10 +5,10 @@
 //! what the new analysis is and that this one stays as it is; Escape is
 //! Cancel; Start Again in Python makes the new analysis beside the first,
 //! with the same sample and no results, and opens it. A bulk analysis has
-//! no such row. The Guide's other ways to start again open in the main
-//! window (stage 5 of `docs/design/done/welcome-to-main-window-plan.md`): Start
-//! an Analysis… a Start tab on the analysis's device, Use a Server… the
-//! Connect to Server card; Welcome (now Settings) doesn't open.
+//! no such row. The Guide's other ways to start again open Welcome (stage
+//! 4 of `docs/design/welcome-back-plan.md`, as before 2026-12-01): Start an
+//! Analysis… on Start an Analysis, on the analysis's device; Use a Server…
+//! with the Connect to Server card.
 //!
 //! Against a test-owned sandhilld whose environment is cleared, a temporary
 //! home and made-up 10x data. Nothing here starts R or Python. A file of
@@ -253,29 +253,38 @@ fn an_r_analysis_starts_again_in_python_beside_itself() {
     assert_eq!(made.inputs.len(), first.inputs.len());
     assert_eq!(made.inputs[0].file, first.inputs[0].file);
 
-    // The Guide's Start an Analysis… (a single-sample ATAC result's): a
-    // Start tab after the projects, on Start an Analysis; the Guide's Use a
-    // Server…: the Connect to Server card over the main window. Neither
-    // opens Settings (Welcome before).
+    // The Guide's Start an Analysis… (a single-sample ATAC result's, and
+    // the Guide's Start Again): Welcome, shown, on Start an Analysis; the
+    // Guide's Use a Server…: Welcome with the Connect to Server card.
+    let welcome_shows = |app: &mut Headless| {
+        for _ in 0..100 {
+            if app
+                .window_state("welcome")
+                .unwrap()
+                .is_some_and(|w| w.visible)
+            {
+                return;
+            }
+            app.wait(Duration::from_millis(100)).unwrap();
+        }
+        panic!("Welcome never showed: {:?}", app.window_state("welcome"));
+    };
     std::fs::write(checks.join("commands"), "guide start-an-analysis\n").unwrap();
-    app.wait_for_within("id:start-capsule", wait)
+    welcome_shows(&mut app);
+    app.wait_for_within("id:welcome-page >> text:What do you have?", wait)
         .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
-    app.wait_for_within("text:What do you have?", wait).unwrap();
-    app.press("id:close-start").unwrap();
-    app.wait_for_gone("id:start-capsule", wait).unwrap();
+    assert!(!app.screen().matches("id:start-capsule").unwrap());
+    app.press_window_close("welcome").unwrap();
     // The check aid runs the lines added since.
     std::fs::write(
         checks.join("commands"),
         "guide start-an-analysis\nguide use-server\n",
     )
     .unwrap();
+    welcome_shows(&mut app);
     app.wait_for_within("id:server-field", wait).unwrap();
     app.press("text:Cancel").unwrap();
     app.wait_for_gone("id:server-field", wait).unwrap();
-    // Welcome, where Sandhill started (stage 2 of
-    // `docs/design/welcome-back-plan.md`), stays hidden behind the project.
-    let welcome = app.window_state("welcome").unwrap();
-    assert!(welcome.is_none_or(|w| !w.visible), "{welcome:?}");
 
     drop(app);
     let _ = serve.kill();

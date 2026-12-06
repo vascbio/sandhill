@@ -7,7 +7,7 @@
 //! and the project in the main window; a folder dropped on Welcome opens
 //! as a project on this Mac, and another file opens Explore a Table there,
 //! with Start an Analysis still selected; asking Welcome for Recent or
-//! Start an Analysis shows its own page, not the main window's Start page.
+//! Start an Analysis shows its own page.
 //! Everything runs against a test-owned sandhilld and a temporary home, so
 //! nothing of this Mac's settings is touched.
 //!
@@ -192,7 +192,6 @@ fn welcome_holds_recent_and_start_an_analysis_again() {
     app.wait_for_within(&page(&row), long).unwrap();
     app.wait_for_within(&page(&format!("{row} >> text:Open")), long)
         .unwrap();
-    assert!(!app.screen().matches("id:start-page").unwrap());
 
     // ---- A folder dropped on Welcome opens as a project on this Mac ----
     app.drop_files("id:welcome-page", vec![file_url(&dropped)])
@@ -217,7 +216,6 @@ fn welcome_holds_recent_and_start_an_analysis_again() {
     )
     .unwrap();
     wait_raised(&mut app, "page-analysis");
-    assert!(!app.screen().matches("id:start-page").unwrap());
 
     drop(app);
     let _ = serve.kill();

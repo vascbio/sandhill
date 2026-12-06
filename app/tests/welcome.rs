@@ -43,6 +43,30 @@ fn wait_settings(home: &std::path::Path, ok: impl Fn(&serde_json::Value) -> bool
     panic!("settings never became as expected: {}", settings(home));
 }
 
+/// Waits until Welcome shows, in front: the ☰ menu's Welcome brings it
+/// back as it was left (stage 4 of `docs/design/welcome-back-plan.md`).
+fn shown(app: &mut Headless) {
+    for _ in 0..100 {
+        if app
+            .window_state("welcome")
+            .unwrap()
+            .is_some_and(|s| s.visible && s.focused)
+        {
+            return;
+        }
+        app.wait(Duration::from_millis(100)).unwrap();
+    }
+    panic!("Welcome never came back: {:?}", app.window_state("welcome"));
+}
+
+/// Welcome reads each device's projects again as it comes back and as a
+/// device is chosen, redrawing its rows when the answers arrive; a press
+/// on a row meanwhile can be lost. No sign says the reading ended, so this
+/// leaves it a moment.
+fn settle(app: &mut Headless) {
+    app.wait(Duration::from_millis(1500)).unwrap();
+}
+
 #[test]
 fn settings_opens_projects_and_keeps_its_settings() {
     let Some(exe) = support::sandhilld() else {
@@ -160,7 +184,9 @@ fn settings_opens_projects_and_keeps_its_settings() {
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();
+    shown(&mut app);
     app.press("id:device-local").unwrap();
+    settle(&mut app);
     let path = project.to_string_lossy().into_owned();
     app.wait_for_within(&format!("id:project-{path}"), long)
         .unwrap();
@@ -213,7 +239,9 @@ fn settings_opens_projects_and_keeps_its_settings() {
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();
+    shown(&mut app);
     app.press("id:device-local").unwrap();
+    settle(&mut app);
     app.wait_for_within(&format!("id:project-{path}"), long)
         .unwrap();
 
@@ -332,6 +360,7 @@ fn settings_opens_projects_and_keeps_its_settings() {
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();
+    shown(&mut app);
     app.wait_for_within("id:welcome-sidebar", long).unwrap();
 
     // Closing Welcome while the main window is open hides it and asks
@@ -349,24 +378,21 @@ fn settings_opens_projects_and_keeps_its_settings() {
     );
     app.press_window_close("welcome").unwrap();
     hidden(&mut app);
+    // The ☰ menu's Welcome brings it back as it was left, in front.
     app.press("id:main-menu").unwrap();
-    app.wait_for_within("id:mm-welcome", long).unwrap();
+    app.wait_for_within("id:mm-welcome >> text:Welcome", long)
+        .unwrap();
     app.press("id:mm-welcome").unwrap();
-    app.wait_for_within("text:Code font", long).unwrap();
-    assert!(
-        app.window_state("welcome")
-            .unwrap()
-            .is_some_and(|s| s.visible && s.focused)
-    );
+    shown(&mut app);
     app.press_key("shift+mod+w").unwrap();
     hidden(&mut app);
 
-    // ⌘Q with Settings in front: the question in the main window, brought
+    // ⌘Q with Welcome in front: the question in the main window, brought
     // forward; Cancel leaves both as they were.
     app.press("id:main-menu").unwrap();
     app.wait_for_within("id:mm-welcome", long).unwrap();
     app.press("id:mm-welcome").unwrap();
-    app.wait_for_within("text:Code font", long).unwrap();
+    shown(&mut app);
     app.quit_request().unwrap();
     app.wait_for_within("id:quit-card", long).unwrap();
     let main = app.window_state("main").unwrap().expect("the main window");

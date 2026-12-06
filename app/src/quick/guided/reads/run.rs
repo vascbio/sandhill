@@ -1437,17 +1437,17 @@ impl Workbench {
         }
     }
 
-    /// Use a Server…: the Connect to Server card, over the main window
-    /// (stage 5 of `docs/design/done/welcome-to-main-window-plan.md`).
+    /// Use a Server…: Connect to Server, in Welcome (stage 4 of
+    /// `docs/design/welcome-back-plan.md`, as before 2026-12-01).
     pub fn reads_use_server(&self) {
-        crate::welcome::start_page::ask_server();
+        crate::welcome::ask_server();
     }
 
-    /// A single-sample ATAC result's Start an Analysis…: a Start tab in the
-    /// main window, on the analysis's device (stage 5 of
-    /// `docs/design/done/welcome-to-main-window-plan.md`; Welcome before).
+    /// A single-sample ATAC result's Start an Analysis…, and the Guide's
+    /// Start Again: Welcome on Start an Analysis, on the analysis's device
+    /// (stage 4 of `docs/design/welcome-back-plan.md`).
     pub fn guide_start_an_analysis(&self) {
-        crate::welcome::start_page::start_an_analysis(&self.host);
+        crate::welcome::start_an_analysis(&self.host);
     }
 
     /// Free Up Space: the device's Resources and Storage.

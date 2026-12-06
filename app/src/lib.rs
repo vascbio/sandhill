@@ -96,7 +96,7 @@ pub fn App() -> impl IntoElement {
         Some(folder) => desktop::open_window(shell::window_spec(
             vec![shell::Opening {
                 host: sandhill_link::LOCAL.to_string(),
-                folder: Some(folder),
+                folder,
             }],
             0,
         )),

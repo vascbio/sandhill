@@ -7,10 +7,10 @@
 //!
 //! The menu, in the decision's order (rings first; today's app put them
 //! after the devices): USAGE (a ring each for CPU, memory, GPUs and disk;
-//! selecting one opens its details in the menu's place), every device (how
-//! many projects, or its state, a dot for attention, the one in front
-//! ticked; stage 3 of `docs/design/done/welcome-to-main-window-plan.md`), Connect
-//! to Server…, the device and its connection, its
+//! selecting one opens its details in the menu's place), the devices with
+//! open projects (how many, a dot for attention, the current one ticked),
+//! Open on Another Device… (as before 2026-12-01: question Q725 of
+//! `docs/design/welcome-back-plan.md`), the device and its connection, its
 //! running kernels with what uses them and Shut down (the left column's
 //! Kernels tab until 2026-11-29), the connection's actions,
 //! Manage resources and storage…, Open the sandhilld log, and Sandhill's
@@ -455,58 +455,6 @@ pub fn group_devices(projects: &[(String, bool)]) -> Vec<OpenDevice> {
     devices
 }
 
-/// A row of the menu's devices (stage 3 of
-/// `docs/design/done/welcome-to-main-window-plan.md`): every device, This Mac
-/// first, then each saved server, A to Z.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DeviceRow {
-    pub host: String,
-    /// Projects open there ("· 2 projects" after its name).
-    pub projects: usize,
-    /// Its state when it isn't connected and has no project open: Not
-    /// connected, Connecting…, Connection failed (Welcome's words).
-    pub state: Option<&'static str>,
-    /// One of its projects needs you.
-    pub attention: bool,
-    /// The device in front (ticked).
-    pub front: bool,
-}
-
-/// The device rows from the devices (`hosts`, in order), Sandhill's link
-/// to each (`links`), the open projects (each its device and whether it
-/// needs attention) and the device in front.
-pub fn device_rows_of(
-    hosts: &[String],
-    links: &std::collections::HashMap<String, crate::devices::Link>,
-    projects: &[(String, bool)],
-    front: &str,
-) -> Vec<DeviceRow> {
-    use crate::devices::Link as Linked;
-    let open = group_devices(projects);
-    hosts
-        .iter()
-        .map(|host| {
-            let here = open.iter().find(|d| d.host == *host);
-            let count = here.map_or(0, |d| d.projects);
-            let state = (count == 0)
-                .then(|| match links.get(host) {
-                    Some(Linked::Ready) => None,
-                    Some(Linked::Connecting) => Some("Connecting…"),
-                    Some(Linked::Failed(_)) => Some("Connection failed"),
-                    Some(Linked::Disconnected) | None => Some("Not connected"),
-                })
-                .flatten();
-            DeviceRow {
-                host: host.clone(),
-                projects: count,
-                state,
-                attention: here.is_some_and(|d| d.attention),
-                front: host == front,
-            }
-        })
-        .collect()
-}
-
 /// A project on a device other than `host` needs attention: the capsule's
 /// dot.
 pub fn hidden_attention(projects: &[(String, bool)], host: &str) -> bool {
@@ -515,15 +463,13 @@ pub fn hidden_attention(projects: &[(String, bool)], host: &str) -> bool {
         .any(|(h, attention)| h != host && *attention)
 }
 
-/// The open projects' devices and whether each needs attention (Start
-/// pages aren't projects). Tracked.
+/// The open projects' devices and whether each needs attention. Tracked.
 fn projects(shell: &Shell) -> Vec<(String, bool)> {
     let _ = shell.tick.get();
     shell
         .entries
         .get()
         .into_iter()
-        .filter(|e| e.folder.is_some())
         .map(|e| {
             let attention = shell.workbench(e.id).is_some_and(|wb| needs_attention(&wb));
             (e.host, attention)
@@ -656,14 +602,6 @@ fn after_saving(wb: &Workbench, then: impl FnOnce() + 'static) {
 
 /// Connects again, reopening the project and the document open now.
 pub fn reconnect(wb: &Workbench) {
-    // A Start page: Sandhill's own link to the device, which Recent and the
-    // Start page read (stage 3 of `docs/design/done/welcome-to-main-window-plan.md`).
-    if wb.follows_list() {
-        if !crate::quit::quitting() {
-            crate::devices::devices().reconnect(&wb.host, None);
-        }
-        return;
-    }
     if !may_connect(&wb.host) {
         return;
     }
@@ -692,10 +630,6 @@ pub fn reconnect(wb: &Workbench) {
 
 /// Leaves the daemon. Kernels keep running there; Connect comes back.
 pub fn disconnect(wb: &Workbench) {
-    if wb.follows_list() {
-        crate::devices::devices().disconnect(&wb.host);
-        return;
-    }
     let wb = wb.clone();
     after_saving(&wb.clone(), move || {
         if let Some(project) = wb.project_path() {
@@ -720,22 +654,6 @@ pub fn restart_daemon(wb: &Workbench) {
     let Some(daemon) = wb.daemon() else {
         return;
     };
-    if wb.follows_list() {
-        // The list's link: stopped, then made again, which starts a new
-        // daemon.
-        let wb = wb.clone();
-        let stopped = daemon.stop_confirmed();
-        wb.clone().task(async move {
-            match stopped.await {
-                Ok(()) if !blocked(&wb.host) => crate::devices::devices().relink(&wb.host),
-                Ok(()) => {}
-                Err(err) => wb
-                    .notice
-                    .problem(format!("Could not restart sandhilld: {err:#}")),
-            }
-        });
-        return;
-    }
     let wb2 = wb.clone();
     let restart = move || {
         wb2.link.set(Link::Connecting);
@@ -945,7 +863,7 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
         // after the devices, and the decision wins.
         .child(usage(shell, wb))
         .child(device_rows(shell, wb))
-        .child(connect_server(shell))
+        .child(open_other(shell, wb))
         .child(separator())
         .child(header(wb))
         .child(kernels(shell, wb))
@@ -960,140 +878,71 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
         )
 }
 
-/// Devices: every device, This Mac first, then each saved server A to Z,
-/// each with "· 2 projects" when projects are open there, or its state when
-/// it isn't connected; a dot when one of its projects needs you; the one in
-/// front ticked (stage 3 of `docs/design/done/welcome-to-main-window-plan.md`).
-/// With many servers they scroll, about six showing.
+/// The devices with open projects: how many, a dot for attention, the
+/// current one ticked (as before 2026-12-01: question Q725 of
+/// `docs/design/welcome-back-plan.md`).
 fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
     let p = palette();
     let (shell, here) = (shell.clone(), wb.host.clone());
     dynamic(move || {
-        let devices = crate::devices::devices();
-        let links: std::collections::HashMap<String, crate::devices::Link> = devices
-            .machines
-            .with(|m| m.iter().map(|(h, m)| (h.clone(), m.link.clone())).collect());
-        let rows = device_rows_of(&devices.hosts(), &links, &projects(&shell), &here);
-        let count = rows.len();
         let mut list = view().test_id("device-rows");
-        for row in rows {
+        for device in group_devices(&projects(&shell)) {
+            let current = device.host == here;
+            let count = device.projects;
+            let label = format!(
+                "{} · {count} {}",
+                host_label(&device.host),
+                if count == 1 { "project" } else { "projects" },
+            );
             // The device's logo, from the system its daemon reports.
             let kind = shell
                 .entries
                 .get_untracked()
                 .iter()
-                .find(|e| e.host == row.host)
+                .find(|e| e.host == device.host)
                 .and_then(|e| shell.workbench(e.id))
                 .map(|wb| wb.system.get())
                 .unwrap_or_default();
-            let mark = crate::shell::device_mark(&row.host, &kind);
-            let label = if row.projects > 0 {
-                format!(
-                    "{} · {} {}",
-                    host_label(&row.host),
-                    row.projects,
-                    if row.projects == 1 {
-                        "project"
-                    } else {
-                        "projects"
-                    },
-                )
-            } else {
-                host_label(&row.host)
-            };
-            let (s, host) = (shell.clone(), row.host.clone());
-            let mut line = view()
+            let mark = crate::shell::device_mark(&device.host, &kind);
+            let (s, host) = (shell.clone(), device.host.clone());
+            let mut row = view()
                 .flex_row()
                 .items_center()
-                .flex_none()
                 .h(move || px(look::row()))
                 .px(px(look::GAP_8))
                 .gap(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-                .test_id(&format!("device-{}", row.host))
+                .test_id(&format!("device-{}", device.host))
                 .child(icon(mark, look::icon, p.muted))
                 .child(text(label).flex_1().number_of_lines(1));
-            if row.front {
-                line = line.bg(p.ink(look::ROW_HOVER));
+            if current {
+                row = row.bg(p.ink(look::ROW_HOVER));
             }
-            if let Some(state) = row.state {
-                line = line.child(text(state).flex_none().text_color(p.muted));
+            if device.attention {
+                row = row.child(look::dot(p.accent));
             }
-            if row.attention {
-                line = line.child(look::dot(p.accent));
+            if current {
+                row = row.child(icon("check", look::icon, p.text));
             }
-            if row.front {
-                line = line.child(icon("check", look::icon, p.text));
-            }
-            list = list.child(line.on_press(move || choose_device(&s, &host)));
+            list = list.child(row.on_press(move || {
+                s.device_menu.set(false);
+                if !current {
+                    s.show_device(&host);
+                }
+            }));
         }
-        let rows_shown = 6.0;
-        view().gap(px(look::GAP_2)).child(heading("Devices")).child(
-            if count > rows_shown as usize {
-                scroll()
-                    .max_h(move || px(rows_shown * look::row()))
-                    .child(list)
-                    .into_element()
-            } else {
-                list.into_element()
-            },
-        )
+        list
     })
     .into_element()
 }
 
-/// The device rows now, for the check aid: each device with its count or
-/// state, `*` for the one in front.
-pub fn rows_state(shell: &Shell) -> String {
-    untracked(|| {
-        let devices = crate::devices::devices();
-        let links: std::collections::HashMap<String, crate::devices::Link> = devices
-            .machines
-            .with(|m| m.iter().map(|(h, m)| (h.clone(), m.link.clone())).collect());
-        let front = shell
-            .device()
-            .unwrap_or_else(|| sandhill_link::LOCAL.to_string());
-        device_rows_of(&devices.hosts(), &links, &projects(shell), &front)
-            .into_iter()
-            .map(|r| {
-                format!(
-                    "{}{} {}{}",
-                    if r.front { "*" } else { "" },
-                    r.host,
-                    r.projects,
-                    r.state.map(|s| format!(" ({s})")).unwrap_or_default()
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ")
-    })
-}
-
-/// A device chosen in the menu: its project used last comes back, or its
-/// Start page; one not connected is connected first. A server Sandhill was
-/// uninstalled from, or one under maintenance, opens its page in Welcome
-/// instead, where Connect installs Sandhill there on purpose.
-pub fn choose_device(shell: &Shell, host: &str) {
-    shell.device_menu.set(false);
-    let devices = crate::devices::devices();
-    if !shell.has_projects(host) && blocked(host) {
-        crate::welcome::show_device(host);
-        return;
-    }
-    if !crate::quit::quitting() {
-        devices.reconnect(host, None);
-    }
-    shell.show_device(host);
-}
-
-/// Connect to Server… (in the place of Open on Another Device…): its card
-/// over the main window; once the server answers it joins the list and
-/// comes to the front, on its Start page.
-fn connect_server(shell: &Shell) -> View {
+/// Open on Another Device…: Welcome's Devices, on this device's page
+/// (today's `StartMode::Showing`).
+fn open_other(shell: &Shell, wb: &Workbench) -> View {
     let p = palette();
-    let close = shell.device_menu;
+    let (close, host) = (shell.device_menu, wb.host.clone());
     view()
         .flex_row()
         .items_center()
@@ -1103,12 +952,12 @@ fn connect_server(shell: &Shell) -> View {
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-        .test_id("device-connect-server")
+        .test_id("open-other-device")
         .child(icon("add", look::icon, p.muted))
-        .child(text("Connect to Server…"))
+        .child(text("Open on Another Device…"))
         .on_press(move || {
             close.set(false);
-            crate::welcome::start_page::ask_server();
+            crate::welcome::show_device(&host);
         })
 }
 
@@ -1304,13 +1153,7 @@ fn actions_view(shell: &Shell, wb: &Workbench) -> AnyElement {
         let ready = link == Link::Ready;
         let close = shell.device_menu;
         let mut list = view();
-        // A Start tab acts on Sandhill's own link, which can't be dropped
-        // while projects on the device are open.
-        let kept = wb.follows_list() && shell.has_projects(&wb.host);
-        for action in actions(local, &link)
-            .into_iter()
-            .filter(|a| !(kept && *a == Action::Disconnect))
-        {
+        for action in actions(local, &link) {
             let (id, name, label) = match action {
                 Action::Restart => ("c-restart", "refresh", "Restart sandhilld"),
                 Action::Connect => (
@@ -1602,45 +1445,6 @@ pub fn check(wb: &Workbench, arg: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_device_rows_list_every_device_with_its_count_or_state() {
-        use crate::devices::Link as Linked;
-        let hosts: Vec<String> = ["local", "cluster", "lab", "old", "new"]
-            .map(str::to_string)
-            .to_vec();
-        let links = [
-            ("local".to_string(), Linked::Ready),
-            ("cluster".to_string(), Linked::Connecting),
-            ("lab".to_string(), Linked::Failed("no route".into())),
-            ("old".to_string(), Linked::Disconnected),
-        ]
-        .into();
-        // Two projects on This Mac, one needing you; one on lab, whose
-        // own link answers though Sandhill's failed.
-        let projects = [
-            ("local".to_string(), false),
-            ("local".to_string(), true),
-            ("lab".to_string(), false),
-        ];
-        let rows = device_rows_of(&hosts, &links, &projects, "local");
-        let short: Vec<_> = rows
-            .iter()
-            .map(|r| (r.host.as_str(), r.projects, r.state, r.attention, r.front))
-            .collect();
-        assert_eq!(
-            short,
-            [
-                ("local", 2, None, true, true),
-                ("cluster", 0, Some("Connecting…"), false, false),
-                ("lab", 1, None, false, false),
-                ("old", 0, Some("Not connected"), false, false),
-                ("new", 0, Some("Not connected"), false, false),
-            ]
-        );
-        let failed = device_rows_of(&hosts[2..3], &links, &[], "local");
-        assert_eq!(failed[0].state, Some("Connection failed"));
-    }
 
     fn ping(user: &str, started_ms: i64) -> PingReply {
         serde_json::from_value(serde_json::json!({

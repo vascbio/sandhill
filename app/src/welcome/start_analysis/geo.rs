@@ -698,8 +698,8 @@ pub fn start(w: &Welcome) {
 
 /// Whether a GEO stage shows (reactive).
 pub fn active() -> bool {
-    // The app's list of devices holds the study's state, so Welcome and
-    // the Start page show the same one.
+    // The app's list of devices holds the study's state, which outlasts
+    // Welcome's window.
     crate::devices::devices().geo.stage() != Stage::Off
 }
 

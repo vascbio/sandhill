@@ -676,6 +676,32 @@ Welcome, closing projects one by one, New Window) and
    on Another Device… opens Welcome on the device's page (`device_menu`);
    `+` opens Welcome on the device's page; the Guide's links open Welcome
    (`start_again`); `start_page.rs` and `plus_list.rs` tests are deleted.
+   Built on 2026-12-06 (tests `device_menu`, with `+`, and `start_again`
+   rewritten; `window_frame` and `welcome` for the ☰ menu's Welcome;
+   `start_page.rs`, `plus_list.rs` and the test helper that opened the
+   main window on its Start page deleted). What the plan didn't say:
+   - **The two menus' own words came with them**: the ☰ menu's Welcome
+     with the house, and the This Mac menu's Open on Another Device…,
+     with no Devices heading and no device states. The other words in the
+     table above wait for stage 5.
+   - **Open Folder… from the main window** (⌘O, the ☰ menu's Open
+     project…) shows this Mac's folder window as before, leaving Welcome
+     as it is. On a server it now opens Welcome on that server's page with
+     Sandhill's chooser, since the chooser drew over the main window from
+     the Start page.
+   - **A folder dropped on the main window** still opens on this Mac
+     (question Q728); a problem opening it shows in Welcome.
+   - **The main window only ever holds projects.** It never opens empty;
+     should it ever be asked to, Welcome shows instead.
+   - **Gone with the Start page as well**: its own link to a device
+     (followed by the This Mac menu's Connect, Disconnect and Restart on a
+     Start page), the "Devices" check of every device's state, and the
+     server just added coming to the front in the main window; once added,
+     Welcome stays on the server's page.
+   - **Boxes keep the usual line** (`widgets::box_line`, which gave the
+     Start page its stronger line in Dark).
+   - The check aid's `welcome open HOST PATH` still works while Welcome's
+     window is closed; `welcome analysis-…` now needs Welcome open.
 5. **Words and decisions.** The on-screen words above; the settled
    decisions rewritten with their dates; `CLAUDE.md`'s lines; this plan
    moved to `docs/design/done/`.

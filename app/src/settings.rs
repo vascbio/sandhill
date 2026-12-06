@@ -1000,8 +1000,8 @@ mod tests {
             };
             save_windows(std::slice::from_ref(&open));
             assert_eq!(last_open_places(), open);
-            // The window on its Start page alone holds no project: the
-            // list saved is empty, and the next start shows the Start page.
+            // No project open: the list saved is empty, and Recent puts
+            // nothing first at the next start.
             save_windows(&[Places::default()]);
             assert_eq!(last_open_places(), Places::default());
         });
