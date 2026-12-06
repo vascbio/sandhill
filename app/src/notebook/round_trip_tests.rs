@@ -134,3 +134,25 @@ proptest! {
         prop_assert_eq!(again.render(&sources).unwrap(), saved);
     }
 }
+
+proptest! {
+    /// A notebook's text split into lines and joined back is the same,
+    /// line endings included (`lines`, `multiline`;
+    /// `docs/design/property-tests-plan.md`, section 3.6): carriage returns
+    /// alone or before a line feed, no final line break or several, empty
+    /// text. Each line but the last ends in a line feed, as nbformat writes
+    /// them, and no line is empty.
+    #[test]
+    fn a_notebook_text_split_into_lines_joins_back_the_same(
+        text in "(TP53|GAPDH|\n|\r\n|\r|é|😀| ){0,12}",
+    ) {
+        let split = super::lines(&text);
+        let parts: Vec<&str> = split.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        prop_assert_eq!(super::multiline(&split), text.clone());
+        prop_assert!(parts.iter().all(|part| !part.is_empty()));
+        if let Some((_, rest)) = parts.split_last() {
+            prop_assert!(rest.iter().all(|part| part.ends_with('\n')));
+        }
+        prop_assert!(parts.iter().all(|part| part.find('\n').is_none_or(|at| at == part.len() - 1)));
+    }
+}
