@@ -10,6 +10,26 @@ pub const CONFLICT_ERROR: &str = "conflict:";
 /// would replace what is already there.
 pub const EXISTS_ERROR: &str = "exists:";
 
+/// A save needs confirmation because the path links to a different file.
+/// The wire error starts with this sentence fragment, followed by the full
+/// original path. It is also readable by clients that predate confirmation.
+pub const LINKED_FILE_ERROR: &str = "This file is linked to the original at ";
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{LINKED_FILE_ERROR}{original}")]
+pub struct LinkedFile {
+    pub original: String,
+}
+
+/// How to write the contents in [`Call::WriteLinkedFile`].
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkedFileFormat {
+    Text,
+    Notebook,
+    Base64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FileText {
     pub path: String,

@@ -1,14 +1,16 @@
 //! File access for clients. The app edits notebooks through the daemon so the
 //! same code works whether the files are on the Mac or on a server.
 
-use std::fs::{File, Permissions};
+use std::fs::{self, File, Metadata, Permissions};
 use std::io::{self, Read, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use anyhow::{Context, Result, bail};
-use sandhill_proto::{CONFLICT_ERROR, DirEntry, EntryKind, FileStat, FileText, FileWritten};
+use sandhill_proto::{
+    CONFLICT_ERROR, DirEntry, EntryKind, FileStat, FileText, FileWritten, GUIDED_RECORD, LinkedFile,
+};
 
 /// Notebooks bigger than this are almost certainly a mistake to open as text.
 const MAX_READ: u64 = 256 * 1024 * 1024;
@@ -100,28 +102,137 @@ pub fn write_with(
     expected_mtime_ms: Option<i64>,
     write: impl FnOnce(&mut std::fs::File) -> Result<()>,
 ) -> Result<FileWritten> {
-    let resolved = resolve(path)?;
-    let existing = std::fs::metadata(&resolved).ok();
-    if let (Some(expected), Some(meta)) = (expected_mtime_ms, &existing)
-        && mtime_ms(meta) != expected
-    {
-        bail!(
-            "{CONFLICT_ERROR} {} changed on disk since it was opened",
-            resolved.display()
-        );
+    SaveTarget {
+        path,
+        expected_mtime_ms,
+        original: None,
     }
-    if existing.is_none()
-        && let Some(dir) = resolved.parent()
-    {
-        std::fs::create_dir_all(dir)
-            .with_context(|| format!("cannot make the folder {}", dir.display()))?;
+    .write(write)
+}
+
+pub(crate) struct SaveTarget<'a> {
+    pub path: &'a str,
+    pub expected_mtime_ms: Option<i64>,
+    /// The original the user explicitly approved.
+    pub original: Option<&'a str>,
+}
+
+impl SaveTarget<'_> {
+    pub(crate) fn write_bytes(&self, bytes: &[u8]) -> Result<FileWritten> {
+        self.write(|file| Ok(file.write_all(bytes)?))
     }
-    write_atomic_with(&resolved, write)?;
-    let meta = std::fs::metadata(&resolved)?;
-    Ok(FileWritten {
-        path: resolved.to_string_lossy().into_owned(),
-        mtime_ms: mtime_ms(&meta),
+
+    pub(crate) fn write(&self, write: impl FnOnce(&mut File) -> Result<()>) -> Result<FileWritten> {
+        let resolved = resolve(self.path)?;
+        let (target, existing) = self.destination(&resolved)?;
+        if existing.is_none()
+            && let Some(dir) = target.parent()
+        {
+            fs::create_dir_all(dir)
+                .with_context(|| format!("cannot make the folder {}", dir.display()))?;
+        }
+        write_atomic_checked(&target, write, || {
+            let (latest_target, latest) = self.destination(&resolved)?;
+            if target != latest_target
+                || self.original.is_some() && !same_file(existing.as_ref(), latest.as_ref())
+            {
+                return Err(changed_on_disk(&resolved));
+            }
+            Ok(())
+        })?;
+        Ok(FileWritten {
+            path: resolved.to_string_lossy().into_owned(),
+            mtime_ms: mtime_ms(&fs::metadata(target)?),
+        })
+    }
+
+    fn destination(&self, path: &Path) -> Result<(PathBuf, Option<Metadata>)> {
+        let entry = save_metadata(path)?;
+        let linked =
+            entry.as_ref().is_some_and(|meta| meta.is_symlink()) || linked_analysis_folder(path)?;
+        let (target, meta) = match (linked, self.original) {
+            (false, None) => (path.to_path_buf(), entry),
+            (false, Some(_)) => return Err(changed_on_disk(path)),
+            (true, expected) => {
+                let target = path.canonicalize().with_context(|| {
+                    format!(
+                        "{} links to an original that could not be opened",
+                        path.display()
+                    )
+                })?;
+                let original = target
+                    .to_str()
+                    .context("the original's path is not UTF-8")?;
+                let meta = save_metadata(&target)?
+                    .filter(Metadata::is_file)
+                    .with_context(|| {
+                        format!("{} does not link to a regular file", path.display())
+                    })?;
+                match expected {
+                    None => {
+                        return Err(LinkedFile {
+                            original: original.into(),
+                        }
+                        .into());
+                    }
+                    Some(expected) if expected != original => return Err(changed_on_disk(path)),
+                    Some(_) => (target, Some(meta)),
+                }
+            }
+        };
+        if let (Some(expected), Some(meta)) = (self.expected_mtime_ms, &meta)
+            && mtime_ms(meta) != expected
+        {
+            return Err(changed_on_disk(path));
+        }
+        Ok((target, meta))
+    }
+}
+
+fn changed_on_disk(path: &Path) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{CONFLICT_ERROR} {} changed on disk since it was opened",
+        path.display()
+    )
+}
+
+fn save_metadata(path: &Path) -> Result<Option<Metadata>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => Ok(Some(meta)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err).with_context(|| format!("cannot inspect {}", path.display())),
+    }
+}
+
+fn same_file(before: Option<&Metadata>, after: Option<&Metadata>) -> bool {
+    before.zip(after).is_some_and(|(a, b)| {
+        a.dev() == b.dev() && a.ino() == b.ino() && a.modified().ok() == b.modified().ok()
     })
+}
+
+/// Matrices and other inputs can be linked as a whole folder inside data/.
+fn linked_analysis_folder(path: &Path) -> Result<bool> {
+    for data in path.ancestors().skip(1).filter(|folder| {
+        folder
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("data"))
+    }) {
+        if data
+            .parent()
+            .is_some_and(|project| project.join(GUIDED_RECORD).is_file())
+        {
+            for folder in path
+                .ancestors()
+                .skip(1)
+                .take_while(|folder| folder.starts_with(data))
+            {
+                if save_metadata(folder)?.is_some_and(|meta| meta.is_symlink()) {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -131,6 +242,14 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 fn write_atomic_with(
     path: &Path,
     write: impl FnOnce(&mut std::fs::File) -> Result<()>,
+) -> Result<()> {
+    write_atomic_checked(path, write, || Ok(()))
+}
+
+fn write_atomic_checked(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> Result<()>,
+    before_publish: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let dir = path
         .parent()
@@ -152,6 +271,7 @@ fn write_atomic_with(
         file.set_permissions(meta.permissions())?;
     }
     file.sync_all()?;
+    before_publish()?;
     temp.persist(path)?;
     Ok(())
 }
@@ -279,7 +399,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Saving replaces the link. Whether to write to the original or ask first waits for Juanjose."]
     fn saving_a_linked_analysis_input_preserves_the_link() {
         let dir = common::tempdir().unwrap();
         let data = dir.path().join("analysis/data");
@@ -291,19 +410,48 @@ mod tests {
 
         let path = linked.to_str().unwrap();
         let opened = read_text(path).unwrap();
-        let saved = write_text(path, "TP53\t2\n", Some(opened.mtime_ms));
-
-        let expected = if saved.is_ok() {
-            "TP53\t2\n"
-        } else {
-            "TP53\t1\n"
-        };
+        let error = write_text(path, "TP53\t2\n", Some(opened.mtime_ms)).unwrap_err();
+        let needs_confirmation = error.downcast::<LinkedFile>().unwrap();
         assert_eq!(
-            std::fs::read_link(&linked).ok().as_ref(),
-            Some(&original),
-            "saving must preserve the analysis input link"
+            Path::new(&needs_confirmation.original),
+            original.canonicalize().unwrap()
         );
-        assert_eq!(std::fs::read_to_string(original).unwrap(), expected);
+        assert_eq!(fs::read_link(&linked).unwrap(), original);
+        assert_eq!(fs::read_to_string(&original).unwrap(), "TP53\t1\n");
+
+        let written = SaveTarget {
+            path,
+            expected_mtime_ms: Some(opened.mtime_ms),
+            original: Some(&needs_confirmation.original),
+        }
+        .write_bytes(b"TP53\t2\n")
+        .unwrap();
+        assert_eq!(written.path, path);
+        assert_eq!(fs::read_link(&linked).unwrap(), original);
+        assert_eq!(fs::read_to_string(&original).unwrap(), "TP53\t2\n");
+    }
+
+    #[test]
+    fn a_linked_input_folder_also_needs_confirmation() {
+        let tmp = common::tempdir().unwrap();
+        let sources = tmp.path().join("originals");
+        let project = tmp.path().join("analysis");
+        fs::create_dir(&sources).unwrap();
+        fs::create_dir_all(project.join("data")).unwrap();
+        fs::create_dir_all(project.join(".sandhill")).unwrap();
+        fs::write(project.join(GUIDED_RECORD), "{}").unwrap();
+        let original = sources.join("GAPDH.tsv");
+        fs::write(&original, b"GAPDH\t1\n").unwrap();
+        let linked_folder = project.join("data/matrix");
+        std::os::unix::fs::symlink(&sources, &linked_folder).unwrap();
+        let link_file = linked_folder.join("GAPDH.tsv");
+        let err = write_text(link_file.to_str().unwrap(), "GAPDH\t2\n", None).unwrap_err();
+        let needs_confirmation = err.downcast::<LinkedFile>().unwrap();
+        assert_eq!(
+            Path::new(&needs_confirmation.original),
+            original.canonicalize().unwrap()
+        );
+        assert_eq!(fs::read(&original).unwrap(), b"GAPDH\t1\n");
     }
 
     #[test]

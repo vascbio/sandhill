@@ -5,6 +5,11 @@ use sandhill_proto::FileVersionReason;
 
 use super::file_history::{before_first_write, is_ipynb, remember, remember_before_write};
 
+pub(super) enum FileSave {
+    Create,
+    Replace { original: Option<String> },
+}
+
 impl Daemon {
     pub(super) async fn suggest_cell(
         &self,
@@ -75,14 +80,19 @@ impl Daemon {
         path: String,
         text: String,
         expected_mtime_ms: Option<i64>,
+        original: Option<String>,
         project: Option<String>,
     ) -> Result<Value> {
         let journal = self.journal.clone();
         let limits = *self.history_limits.lock().unwrap();
         let written = blocking(move || {
             let prior = before_first_write(&journal, limits, project.as_deref(), &path);
-            let written =
-                notebook::write_notebook(&path, &text, expected_mtime_ms, journal.blobs());
+            let target = files::SaveTarget {
+                path: &path,
+                expected_mtime_ms,
+                original: original.as_deref(),
+            };
+            let written = notebook::write_to(target, &text, journal.blobs());
             if written.is_ok() {
                 remember_before_write(&journal, limits, prior);
                 remember(
@@ -108,7 +118,7 @@ impl Daemon {
         text: String,
         expected_mtime_ms: Option<i64>,
         base64: bool,
-        create: bool,
+        save: FileSave,
         project: Option<String>,
     ) -> Result<Value> {
         let bytes = if base64 {
@@ -123,13 +133,17 @@ impl Daemon {
                 let text = (!base64)
                     .then(|| std::str::from_utf8(&bytes).ok())
                     .flatten();
-                let prior = (!create && text.is_some())
+                let prior = (!matches!(save, FileSave::Create) && text.is_some())
                     .then(|| before_first_write(&journal, limits, project.as_deref(), &path))
                     .flatten();
-                let written = if create {
-                    fileops::create_file(&path, &bytes)?
-                } else {
-                    files::write_bytes(&path, &bytes, expected_mtime_ms)?
+                let written = match &save {
+                    FileSave::Create => fileops::create_file(&path, &bytes)?,
+                    FileSave::Replace { original } => files::SaveTarget {
+                        path: &path,
+                        expected_mtime_ms,
+                        original: original.as_deref(),
+                    }
+                    .write_bytes(&bytes)?,
                 };
                 if let Some(text) = text {
                     remember_before_write(&journal, limits, prior);

@@ -179,7 +179,10 @@ where an older plan differs, this wins.
   files (Juanjose, 2026-11-22, `docs/design/analysis-links-plan.md`): `data/`
   and a kept session hold links to them; a moved or deleted original is
   named in the Guide with Locate…, which takes only the same file (same
-  SHA-256). Analyses made before keep their copies.
+  SHA-256). Analyses made before keep their copies. Saving an edit to a
+  linked input shows the original’s location and offers Save Original or
+  Cancel. Save Original writes to that file and keeps the link. Autosave
+  leaves the edit pending (Juanjose, 2026-12-05).
 
 - Immunofluorescence (Juanjose, 2026-12-01, questions 464, 471, 485, 486
   and 491): sandhill-imaging is a dedicated environment made on request on

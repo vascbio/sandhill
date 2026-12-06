@@ -715,7 +715,7 @@ pub enum Call {
     /// [`Call::ReadNotebook`] returns them, putting the stored values back.
     /// `text` is the notebook as nbformat lays it out (keys sorted, one-space
     /// indent); values put back are laid out the same way. Conflicts and the
-    /// reply are as for [`Call::WriteFile`].
+    /// reply are as for [`Call::WriteFile`], including linked originals.
     WriteNotebook {
         path: String,
         text: String,
@@ -727,7 +727,8 @@ pub enum Call {
     /// [`CONFLICT_ERROR`] if the file changed on disk since it was read. With
     /// `base64`, `text` holds the file's bytes in base64 (a saved plot).
     /// With `create`, fails if anything is already at `path`, for a new
-    /// file. Returns [`FileWritten`].
+    /// file. An edit through a link returns [`LINKED_FILE_ERROR`] and the
+    /// original path for display. Returns [`FileWritten`].
     WriteFile {
         path: String,
         text: String,
@@ -737,6 +738,17 @@ pub enum Call {
         base64: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         create: bool,
+    },
+    /// Saves a linked file after explicit confirmation. `path` is the path
+    /// the user opened. `original` must match the original shown for approval
+    /// and the link must still point there. `expected_mtime_ms` is from the
+    /// opened file. Returns [`FileWritten`] with the linked path.
+    WriteLinkedFile {
+        path: String,
+        original: String,
+        text: String,
+        expected_mtime_ms: i64,
+        format: LinkedFileFormat,
     },
     /// Reads a document and records its text in file history. `max_bytes`
     /// bounds a standalone text read; notebooks are read without that bound.
