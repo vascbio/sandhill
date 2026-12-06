@@ -1543,17 +1543,22 @@ pub fn names_in_folders(imaging: &GuidedImaging) -> BTreeMap<String, String> {
 
 /// The folders that tell fields of one name apart. Keep the final
 /// folder of the shortest path even if every path starts with it.
+/// Twins that share a folder while others are elsewhere (`data/s2.tif`
+/// and `data/s2.czi` beside `data/z/s2.tif`) add their file's name.
 /// `None` when one name is alone or all are in one folder.
 fn folders_apart(twins: &[&ImageField]) -> Option<Vec<String>> {
     if twins.len() < 2 {
         return None;
     }
-    let dirs: Vec<Vec<&str>> = twins
+    let files: Vec<&str> = twins
         .iter()
-        .map(|f| {
-            f.planes
-                .first()
-                .map_or("", |p| p.file.rsplit_once('/').map_or("", |(dir, _)| dir))
+        .map(|f| f.planes.first().map_or("", |p| p.file.as_str()))
+        .collect();
+    let dirs: Vec<Vec<&str>> = files
+        .iter()
+        .map(|file| {
+            file.rsplit_once('/')
+                .map_or("", |(dir, _)| dir)
                 .split('/')
                 .filter(|part| !part.is_empty())
                 .collect()
@@ -1568,11 +1573,21 @@ fn folders_apart(twins: &[&ImageField]) -> Option<Vec<String>> {
         .count();
     Some(
         dirs.iter()
-            .map(|d| {
-                if d.is_empty() {
+            .enumerate()
+            .map(|(at, d)| {
+                let folder = if d.is_empty() {
                     ".".into()
                 } else {
                     d[common..].join("/")
+                };
+                let shared = dirs
+                    .iter()
+                    .enumerate()
+                    .any(|(other, o)| other != at && o == d);
+                if shared {
+                    format!("{folder}/{}", file_name(files[at]))
+                } else {
+                    folder
                 }
             })
             .collect(),

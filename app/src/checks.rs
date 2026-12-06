@@ -41,7 +41,9 @@
 //! - `rendered`: a Markdown document's Rendered view, on or off;
 //! - `zoom fit|X`: a preview fitted, or at scale X (1 = actual size);
 //!   `page N`: a PDF's page N (from 1); `hand`: the hand tool on or off;
-//! - `save`: File → Save;
+//! - `save`: File → Save; `autosave`: a save Sandhill makes by itself,
+//!   as an agent's edit does (a linked data file is not asked about),
+//!   logged `autosave: written=true|false` once it has ended;
 //! - `scroll Y`: scroll the cells to Y points from their top;
 //! - `window`: Welcome (Window → New Window opened it before one main
 //!   window, question 434); `close`: close the project (its capsule's
@@ -332,6 +334,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "page"
             | "hand"
             | "save"
+            | "autosave"
             | "run"
             | "scroll"
             | "close"
@@ -408,11 +411,15 @@ async fn run(dir: &std::path::Path, line: &str) {
             log(
                 dir,
                 &format!(
-                    "file-tabs: {} · asking={:?} · session={:?} · console={:?}",
+                    "file-tabs: {} · asking={:?} · session={:?} · console={:?} · linked={:?}",
                     tabs.join(" | "),
                     wb.asking_save.get_untracked(),
                     wb.session.get_untracked(),
-                    wb.bottom.console.kernel().map(|(id, _)| id)
+                    wb.bottom.console.kernel().map(|(id, _)| id),
+                    wb.linked
+                        .shown
+                        .get_untracked()
+                        .map(|(_, original)| original)
                 ),
             );
         }
@@ -469,6 +476,14 @@ async fn run(dir: &std::path::Path, line: &str) {
             .set(arg.parse::<usize>().unwrap_or(1).saturating_sub(1)),
         "hand" => wb().preview.hand.update(|h| *h = !*h),
         "save" => wb().save(),
+        "autosave" => {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            wb().autosave_then(move |written| {
+                let _ = tx.send(written);
+            });
+            let written = rx.await.unwrap_or(false);
+            log(dir, &format!("autosave: written={written}"));
+        }
         "fold" => wb().layout.fold_console(),
         "column" => {
             use crate::layout::Panel;

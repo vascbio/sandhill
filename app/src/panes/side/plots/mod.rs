@@ -632,4 +632,24 @@ mod name_tests {
         item.plot.by = None;
         assert_eq!(item.filename(), "plot");
     }
+
+    /// A saved figure (a guided step's PNG, no session) is named after its
+    /// file and says where it is, not "plot" (e0d0f79e).
+    #[test]
+    fn a_saved_figure_is_named_after_its_file() {
+        let plot: sandhill_proto::Plot = serde_json::from_value(serde_json::json!({
+            "run": "results/figures/TP53_volcano.png", "seq": 1, "ts_ms": 0, "code": "",
+            "data": {}, "metadata": {},
+        }))
+        .unwrap();
+        let item = super::Item {
+            session: String::new(),
+            plot,
+            mime: "image/png".into(),
+            image: serde_json::Value::Null,
+            index: 0,
+        };
+        assert_eq!(item.filename(), "TP53_volcano");
+        assert_eq!(item.origin(), "TP53_volcano.png");
+    }
 }

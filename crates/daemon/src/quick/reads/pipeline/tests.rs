@@ -1018,3 +1018,54 @@ fn work_folders_on_another_disk_are_listed_and_kept_apart() {
     assert!(!folder.exists() && !folder.parent().unwrap().exists());
     assert!(outputs::outside_work_folders(&record).unwrap().is_empty());
 }
+
+/// Continue is offered after every kind of stop (b49a011b): whichever stage
+/// the run was in when it ended without finishing, also one before
+/// Nextflow made its work folder. Never before a start or after the end.
+/// Every stage is tried: a complete check, not a sample.
+#[test]
+fn continue_is_offered_after_a_stop_at_every_stage() {
+    use PipelineStage as S;
+    let fixture = standin("success");
+    let every = [
+        S::NotStarted,
+        S::InstallingNextflow,
+        S::DownloadingGenome,
+        S::WaitingForStarIndex,
+        S::WaitingForBwaIndex,
+        S::Starting,
+        S::Running,
+        S::HandingOver,
+        S::Done,
+        S::Stopped,
+        S::Failed,
+    ];
+    // A stage added later fails to build here until it is in the list.
+    for stage in every {
+        match stage {
+            S::NotStarted
+            | S::InstallingNextflow
+            | S::DownloadingGenome
+            | S::WaitingForStarIndex
+            | S::WaitingForBwaIndex
+            | S::Starting
+            | S::Running
+            | S::HandingOver
+            | S::Done
+            | S::Stopped
+            | S::Failed => {}
+        }
+    }
+    for stage in every {
+        events::stage(&fixture.project, stage, "").unwrap();
+        let shown = state(&fixture.project);
+        let ended = !matches!(stage, S::NotStarted | S::Done);
+        assert_eq!(shown.can_continue, ended, "after {stage:?}: {shown:#?}");
+        if ended && stage != S::Failed {
+            assert_eq!(shown.stage, S::Stopped, "after {stage:?}");
+        }
+        // While its folder is being deleted, nothing continues.
+        let deleting = super::state::state(&fixture.project, None, true).unwrap();
+        assert!(!deleting.can_continue, "deleting after {stage:?}");
+    }
+}

@@ -777,6 +777,13 @@ fn counting_shows_words_and_a_row_per_sample() {
     assert!(has(&app, "id:ask >> id:reads-stop-cancel >> text:Cancel"));
     assert!(!has(&app, "id:running >> id:reads-continue"));
     assert!(!has(&app, "id:stopped >> id:reads-stop"));
+    // The reference is ready only once its index exists: not while the
+    // tools are still being set up, before any sample or quick check
+    // (d6903bcd).
+    assert!(!has(
+        &app,
+        "id:setup >> text:Human reference GENCODE 50: ready, built today (full index)."
+    ));
 }
 
 #[component]

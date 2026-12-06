@@ -686,4 +686,154 @@ mod tests {
             }
         }
     }
+
+    use proptest::prelude::*;
+
+    /// How a gene column's IDs look, as R's load template counts them.
+    #[derive(Clone, Copy, Debug)]
+    enum Ids {
+        /// Whole, positive numbers (NCBI's `GeneID`).
+        EntrezNumbers,
+        /// The same numbers read as text.
+        EntrezText,
+        /// `ENSG00000141510`; R's symbol pattern matches these too.
+        Ensembl,
+        /// TP53, GAPDH, ACTB.
+        Symbols,
+    }
+
+    fn gene_label() -> impl Strategy<Value = String> {
+        let spelled = prop::sample::select(vec![
+            "gene",
+            "Gene",
+            "genes",
+            "GeneID",
+            "gene_id",
+            "Gene ID",
+            "gene.id",
+            "Gene-ID",
+            "gene_name",
+            "GeneName",
+            "symbol",
+            "SYMBOL",
+            "Gene_Symbol",
+            "gene symbol",
+            "ensembl",
+            "Ensembl_ID",
+            "ensembl_gene_id",
+            "entrez",
+            "EntrezID",
+            "entrez_gene_id",
+        ]);
+        (spelled, any::<bool>()).prop_map(|(name, upper)| {
+            if upper {
+                name.to_ascii_uppercase()
+            } else {
+                name.to_string()
+            }
+        })
+    }
+
+    fn gene_column(name: String, ids: Ids, genes: u64) -> QuickColumn {
+        let mut column = QuickColumn {
+            name,
+            kind: QuickColumnKind::Text,
+            missing: 0,
+            distinct: genes,
+            whole: false,
+            min: None,
+            max: None,
+            examples: Vec::new(),
+            patterns: Default::default(),
+        };
+        match ids {
+            Ids::EntrezNumbers => {
+                column.kind = QuickColumnKind::Number;
+                column.whole = true;
+                column.min = Some(1.0);
+                column.max = Some(127_848_850.0);
+            }
+            Ids::EntrezText => {
+                column.patterns.entrez = genes;
+                column.examples = vec!["7157".into(), "2597".into(), "60".into()];
+            }
+            Ids::Ensembl => {
+                column.patterns.ensembl_human = genes;
+                column.patterns.symbol = genes;
+                column.examples = vec![
+                    "ENSG00000141510".into(),
+                    "ENSG00000111640".into(),
+                    "ENSG00000075624".into(),
+                ];
+            }
+            Ids::Symbols => {
+                column.patterns.symbol = genes;
+                column.examples = vec!["TP53".into(), "GAPDH".into(), "ACTB".into()];
+            }
+        }
+        column
+    }
+
+    fn count_column(name: String, genes: u64) -> QuickColumn {
+        QuickColumn {
+            name,
+            kind: QuickColumnKind::Number,
+            missing: 0,
+            distinct: genes.min(5_000),
+            whole: true,
+            min: Some(0.0),
+            max: Some(300_000.0),
+            examples: Vec::new(),
+            patterns: Default::default(),
+        }
+    }
+
+    fn sample_names() -> impl Strategy<Value = Vec<String>> {
+        let stem = prop::sample::select(vec!["ctrl", "treated", "KO", "WT", "dex", "N61311"]);
+        prop::collection::vec((stem, 1..5u32, any::<bool>()), 2..9).prop_map(|names| {
+            names
+                .into_iter()
+                .enumerate()
+                .map(|(i, (stem, n, geo))| {
+                    if geo {
+                        format!("GSM{}", 1_000_000 + i)
+                    } else {
+                        format!("{stem}_{n}_{i}")
+                    }
+                })
+                .collect()
+        })
+    }
+
+    proptest! {
+        /// A count table's gene column, named like a gene ID and placed
+        /// anywhere, reads as the gene with the IDs its values hold
+        /// (345871ab: a GeneID column of numbers wasn't read as Entrez).
+        #[test]
+        fn a_gene_column_reads_as_the_ids_its_values_hold(
+            label in gene_label(),
+            ids in prop::sample::select(vec![
+                Ids::EntrezNumbers, Ids::EntrezText, Ids::Ensembl, Ids::Symbols,
+            ]),
+            genes in 2..60_000u64,
+            samples in sample_names(),
+            at in any::<prop::sample::Index>(),
+        ) {
+            let mut columns: Vec<QuickColumn> = samples
+                .iter()
+                .map(|name| count_column(name.clone(), genes))
+                .collect();
+            columns.insert(at.index(columns.len() + 1), gene_column(label.clone(), ids, genes));
+            let found = recognise(&columns);
+            let expected = match ids {
+                Ids::EntrezNumbers | Ids::EntrezText => GeneIds::Entrez,
+                Ids::Ensembl => GeneIds::Ensembl,
+                Ids::Symbols => GeneIds::Symbol,
+            };
+            prop_assert_eq!(found.kind, QuickTableKind::Counts);
+            prop_assert_eq!(found.gene.as_deref(), Some(label.as_str()));
+            prop_assert_eq!(found.gene_ids, Some(expected));
+            prop_assert_eq!(found.samples, samples);
+        }
+    }
 }

@@ -724,4 +724,108 @@ mod tests {
             }
         );
     }
+
+    mod alignments {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// A file name ending in an alignment extension in any letter case,
+        /// whatever comes before it: a sample name, read and lane tokens,
+        /// even a FASTQ extension (`TP53_R1.fastq.gz.bam`).
+        fn alignment_name() -> impl Strategy<Value = String> {
+            let stem = "[A-Za-z0-9][A-Za-z0-9_.-]{0,16}";
+            let middle = prop::sample::select(vec![
+                "",
+                "_R1",
+                "_R2",
+                "_1",
+                "_2",
+                "_S1_L001_R1_001",
+                ".fastq",
+                ".fq.gz",
+                ".fastq.gz",
+                ".sorted",
+                "_I1",
+            ]);
+            let extension = prop::sample::select(vec!["bam", "sam", "cram"]);
+            (
+                stem,
+                middle,
+                extension,
+                prop::collection::vec(any::<bool>(), 4),
+            )
+                .prop_map(|(stem, middle, extension, upper)| {
+                    let extension: String = extension
+                        .chars()
+                        .zip(upper.iter().cycle())
+                        .map(|(c, up)| if *up { c.to_ascii_uppercase() } else { c })
+                        .collect();
+                    format!("{stem}{middle}.{extension}")
+                })
+        }
+
+        /// No BAM, CRAM or SAM file is taken as a FASTQ read file, whatever
+        /// it is named (b927d8c6): the folder's alignment files are all set
+        /// aside, none is a sample's reads, and none can be chosen as one.
+        /// One temporary folder for every case (removing one looks for
+        /// kernels), each case in its own folder inside it.
+        #[test]
+        fn no_alignment_file_is_taken_as_reads() {
+            let dir = tempdir().unwrap();
+            let base = dir.path().canonicalize().unwrap();
+            let case = std::cell::Cell::new(0u32);
+            let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
+                source_file: Some(file!()),
+                ..ProptestConfig::default()
+            });
+            let inputs = (
+                prop::collection::btree_set(alignment_name(), 1..5),
+                any::<bool>(),
+            );
+            let ran = runner.run(&inputs, |(names, single_cell)| {
+                case.set(case.get() + 1);
+                let root = base.join(format!("case-{}", case.get()));
+                fs::create_dir(&root).unwrap();
+                // Real reads beside them, so the folder has samples.
+                let mut reads = vec!["GAPDH_KO_1_R1.fastq.gz", "GAPDH_KO_1_R2.fastq.gz"];
+                if !single_cell {
+                    reads.push("ACTB_WT_1.fq");
+                }
+                for name in &reads {
+                    fs::write(root.join(name), b"reads").unwrap();
+                }
+                // Case-blind disks keep one of two names that differ by case.
+                let mut written = BTreeMap::new();
+                for name in &names {
+                    written.insert(name.to_ascii_lowercase(), name.clone());
+                }
+                for name in written.values() {
+                    fs::write(root.join(name), b"alignment").unwrap();
+                    prop_assert!(extension(name).is_none(), "{name} has a FASTQ extension");
+                    prop_assert!(file_at(&root.join(name)).is_err(), "{name} was accepted");
+                }
+                let found = find(&root, single_cell).unwrap();
+                let in_samples: Vec<&str> = found
+                    .samples
+                    .iter()
+                    .flat_map(|sample| &sample.lanes)
+                    .flat_map(|lane| std::iter::once(&lane.read1).chain(lane.read2.as_ref()))
+                    .map(|file| file.path.as_str())
+                    .collect();
+                for name in written.values() {
+                    let path = root.join(name);
+                    let path = path.to_str().unwrap();
+                    prop_assert!(!in_samples.contains(&path), "{name} counted as reads");
+                    prop_assert!(
+                        found.excluded.iter().any(|row| row.file.path == path),
+                        "{name} not set aside"
+                    );
+                }
+                Ok(())
+            });
+            if let Err(failure) = ran {
+                panic!("{failure}\n{runner}");
+            }
+        }
+    }
 }

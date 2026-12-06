@@ -1332,58 +1332,93 @@ fn drafts_of(a: &AreasGuide) -> Vec<CellThreshold> {
         .collect()
 }
 
-/// The field a QuPath file's name matches: its name without the
-/// extension, or one that starts with the field's name. A field from a
-/// file of several pictures is named "file · series", and QuPath names
-/// the same picture "file.ome.tif - series": the file part matches, and the
-/// series chooses between one file's fields.
+/// The field a QuPath file's name matches. Sandhill's own file is named
+/// after the field ("P01_T_field01 · Image0.geojson"); QuPath names a
+/// picture after its file ("P01_T_field01.geojson" for a file's only
+/// picture) and, for a file of several pictures, its series too
+/// ("Slide.czi - Scene 2"). Names are compared whole, letter case aside,
+/// with only a picture file's extension left off, so dots and hyphens in
+/// file and series names count (2024.01.15_P01). Else a name that starts
+/// with the name of a file of one picture ("A_10 - cells").
 pub fn match_field(path: &str, fields: &[(String, String)]) -> Option<String> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let stem = name
-        .trim_end_matches(".geojson")
-        .trim_end_matches(".json")
-        .to_ascii_lowercase();
-    let plain = |s: &str| {
-        s.rsplit('/')
-            .next()
-            .unwrap_or(s)
-            .split('.')
-            .next()
-            .unwrap_or(s)
-            .to_ascii_lowercase()
-    };
-    let file = |n: &str| plain(n.split(" · ").next().unwrap_or(n));
-    let series = |n: &str| n.split_once(" · ").map(|(_, s)| s.to_ascii_lowercase());
-    let (stem_file, stem_series) = match stem.split_once(" - ") {
-        Some((f, s)) => (plain(f), Some(s.to_string())),
-        None => (plain(&stem), None),
-    };
-    if let Some((id, _)) = fields.iter().find(|(_, n)| plain(n) == stem) {
-        return Some(id.clone());
-    }
-    let same_file: Vec<_> = fields
+        .strip_suffix(".geojson")
+        .or_else(|| name.strip_suffix(".json"))
+        .unwrap_or(name)
+        .to_lowercase();
+    let named: Vec<(&String, String)> = fields
         .iter()
-        .filter(|(_, n)| file(n) == stem_file)
+        .map(|(id, n)| (id, n.to_lowercase()))
         .collect();
-    match same_file.as_slice() {
-        [(id, _)] => return Some(id.clone()),
-        [] => {}
-        several => {
-            let by_series: Vec<_> = several
-                .iter()
-                .filter(|(_, n)| series(n).is_some() && series(n) == stem_series)
-                .collect();
-            if let [(id, _)] = by_series.as_slice() {
-                return Some(id.clone());
-            }
-            return None;
-        }
+    let file = |n: &str| bare(n.split(" · ").next().unwrap_or(n)).to_string();
+    let series = |n: &str| n.split_once(" · ").map(|(_, s)| s.to_string());
+    let one = |found: Vec<&String>| match found.as_slice() {
+        [id] => Some((*id).clone()),
+        _ => None,
+    };
+    // The field's own name, or its file's name for a one-picture file.
+    if let Some((id, _)) = named.iter().find(|(_, n)| *n == stem) {
+        return Some((*id).clone());
     }
-    fields
+    let same_file = |f: &str| -> Vec<&(&String, String)> {
+        named.iter().filter(|(_, n)| file(n) == f).collect()
+    };
+    if let [(id, _)] = same_file(bare(&stem)).as_slice() {
+        return Some((*id).clone());
+    }
+    // QuPath's "file - series", at whichever " - " the names allow.
+    let found: Vec<&String> = stem
+        .match_indices(" - ")
+        .flat_map(|(at, _)| {
+            let (f, s) = (bare(&stem[..at]), &stem[at + 3..]);
+            same_file(f)
+                .into_iter()
+                .filter(move |(_, n)| series(n).as_deref() == Some(s))
+                .map(|(id, _)| *id)
+        })
+        .collect();
+    if !found.is_empty() {
+        return one(found);
+    }
+    // A name that starts with a one-picture file's name.
+    named
         .iter()
-        .filter(|(_, n)| !file(n).is_empty() && stem.starts_with(&file(n)))
+        .filter(|(_, n)| {
+            let f = file(n);
+            !f.is_empty() && stem.starts_with(&f) && same_file(&f).len() == 1
+        })
         .max_by_key(|(_, n)| file(n).len())
-        .map(|(id, _)| id.clone())
+        .map(|(id, _)| (*id).clone())
+}
+
+/// `name` without a picture file's extension, as QuPath and older records
+/// keep it ("p01.ome.tif").
+fn bare(name: &str) -> &str {
+    const EXTENSIONS: [&str; 18] = [
+        ".ome.tiff",
+        ".ome.tif",
+        ".ome-tiff",
+        ".tiff",
+        ".tif",
+        ".czi",
+        ".lif",
+        ".nd2",
+        ".oir",
+        ".oib",
+        ".oif",
+        ".ims",
+        ".vsi",
+        ".svs",
+        ".ndpi",
+        ".png",
+        ".jpg",
+        ".jpeg",
+    ];
+    EXTENSIONS
+        .iter()
+        .find_map(|ext| name.strip_suffix(ext))
+        .unwrap_or(name)
 }
 
 #[cfg(test)]
@@ -1427,6 +1462,28 @@ mod tests {
         assert_eq!(match_field("/x/Slide.geojson", &fields), None);
     }
 
+    /// The shrunk input the property test found: a series name with a dot
+    /// matched the file's other field. And file names with dots, as dates
+    /// often are.
+    #[test]
+    fn qupath_names_with_dots_match_their_own_field() {
+        let fields = vec![
+            ("f0".to_string(), "a · A.0".to_string()),
+            ("f1".to_string(), "a · aa".to_string()),
+            ("f2".to_string(), "2024.01.15_P01".to_string()),
+            ("f3".to_string(), "2024.01.15_P02".to_string()),
+        ];
+        let matched = |path: &str| match_field(path, &fields);
+        assert_eq!(matched("/x/a · A.0.geojson").as_deref(), Some("f0"));
+        assert_eq!(matched("/x/a.czi - A.0.geojson").as_deref(), Some("f0"));
+        assert_eq!(matched("/x/2024.01.15_P02.geojson").as_deref(), Some("f3"));
+        assert_eq!(
+            matched("/x/2024.01.15_P01.ome.tif.geojson").as_deref(),
+            Some("f2")
+        );
+        assert_eq!(matched("/x/a.geojson"), None);
+    }
+
     #[test]
     fn saved_area_markers_read_back_as_choices() {
         let saved = vec![ImageAreaMarker {
@@ -1446,5 +1503,77 @@ mod tests {
             })
         );
         assert_eq!(picks_of(None, 2), vec![AreaPick::Guess, AreaPick::Guess]);
+    }
+
+    mod qupath_names {
+        use super::*;
+        use proptest::prelude::*;
+        use std::collections::BTreeSet;
+
+        /// A microscope file's name before its extension, as people name
+        /// them: dates and versions with dots, spaces, hyphens, any case.
+        const STEM: &str = "[A-Za-z0-9][A-Za-z0-9_.-]{0,6}( [A-Za-z0-9_.-]{1,6})?";
+        /// A series' name inside a file: "Image0", "Scene 2", "Region #3".
+        const SERIES: &str = "[A-Za-z0-9][A-Za-z0-9 #_.-]{0,7}[A-Za-z0-9]";
+
+        /// Files, each with its series (one series: the file's name alone).
+        fn files() -> impl Strategy<Value = Vec<(String, &'static str, Vec<String>)>> {
+            let file = (
+                STEM,
+                prop::sample::select(vec!["czi", "ome.tif", "tif", "nd2", "lif"]),
+                prop::collection::vec(SERIES, 1..4),
+            );
+            prop::collection::vec(file, 1..5).prop_map(|files| {
+                let mut stems = BTreeSet::new();
+                files
+                    .into_iter()
+                    .filter(|(stem, _, _)| stems.insert(stem.to_lowercase()))
+                    .map(|(stem, ext, series)| {
+                        let mut seen = BTreeSet::new();
+                        let series = series
+                            .into_iter()
+                            .filter(|s| seen.insert(s.to_lowercase()))
+                            .collect();
+                        (stem, ext, series)
+                    })
+                    .collect()
+            })
+        }
+
+        proptest! {
+            /// Every field is matched to its own QuPath file, whatever
+            /// characters its file and series names hold (71553f96): the
+            /// file Sandhill wrote for it ("name.geojson"), and QuPath's own
+            /// ("file.ome.tif - series.geojson").
+            #[test]
+            fn every_field_matches_its_own_qupath_file(files in files()) {
+                let mut fields = Vec::new();
+                let mut named = Vec::new();
+                for (stem, ext, series) in &files {
+                    for title in series {
+                        let id = format!("f{}", fields.len());
+                        let (name, qupath) = if series.len() == 1 {
+                            (stem.clone(), format!("{stem}.{ext}"))
+                        } else {
+                            (format!("{stem} · {title}"), format!("{stem}.{ext} - {title}"))
+                        };
+                        fields.push((id.clone(), name.clone()));
+                        named.push((id, name, qupath));
+                    }
+                }
+                for (id, name, qupath) in &named {
+                    for file in [format!("/x/{name}.geojson"), format!("/x/{qupath}.geojson")] {
+                        let matched = match_field(&file, &fields);
+                        prop_assert_eq!(
+                            matched.as_deref(),
+                            Some(id.as_str()),
+                            "{} among {:?}",
+                            file,
+                            fields
+                        );
+                    }
+                }
+            }
+        }
     }
 }

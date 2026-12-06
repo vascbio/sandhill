@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2c4e339646c7d13c0d3408a05640d4006e4c050eaa587af4138efa1d07955b75 # shrinks to before = [Written { language: "r", label: None, code: "summary(TP53_counts[0])" }, Written { language: "r", label: None, code: "summary(TP53_counts[1])" }, Written { language: "r", label: None, code: "summary(TP53_counts[2])" }], edit = Move(Index(6148914691236517206), Index(0)), stale = [true, true, false, false, false, false, false]

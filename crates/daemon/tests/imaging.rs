@@ -485,26 +485,46 @@ for c in range(3):
     assert!(Path::new(&project).join(&table.file).is_file() && table.sha256.len() == 64);
 
     // How the fields were chosen feeds only the methods: Channels and Your
-    // samples keep their states.
+    // samples keep their states, from every choice to every other (7806fa4e,
+    // a complete check: the saves make all twelve changes, starting at Not
+    // recorded and ending on By staining).
     let before = read(&client, &project).await;
     let settings = before.imaging.as_ref().unwrap().settings.clone();
-    let state: GuidedImaging = client
-        .call(Call::SaveImages {
-            project: project.clone(),
-            revision: state.revision,
-            assignments: Vec::new(),
-            projection: settings.projection,
-            field_choice: FieldChoice::ByStaining,
-            manual_pixel_um: settings.manual_pixel_um,
-            without_brightness: None,
-        })
-        .await
-        .unwrap();
-    assert_eq!(state.settings.field_choice, FieldChoice::ByStaining);
-    let after = read(&client, &project).await;
+    assert_eq!(settings.field_choice, FieldChoice::NotRecorded);
     assert_eq!(before.steps[1].status, GuidedStatus::Done);
-    assert_eq!(after.steps[1].status, before.steps[1].status);
-    assert_eq!(after.steps[2].status, before.steps[2].status);
+    let mut state = state;
+    for choice in [
+        FieldChoice::RandomOrFixed,
+        FieldChoice::NotRecorded,
+        FieldChoice::ByNuclei,
+        FieldChoice::NotRecorded,
+        FieldChoice::ByStaining,
+        FieldChoice::RandomOrFixed,
+        FieldChoice::ByNuclei,
+        FieldChoice::RandomOrFixed,
+        FieldChoice::ByStaining,
+        FieldChoice::ByNuclei,
+        FieldChoice::ByStaining,
+        FieldChoice::NotRecorded,
+        FieldChoice::ByStaining,
+    ] {
+        state = client
+            .call(Call::SaveImages {
+                project: project.clone(),
+                revision: state.revision,
+                assignments: Vec::new(),
+                projection: settings.projection,
+                field_choice: choice,
+                manual_pixel_um: settings.manual_pixel_um,
+                without_brightness: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(state.settings.field_choice, choice);
+        let after = read(&client, &project).await;
+        assert_eq!(after.steps[1].status, before.steps[1].status, "{choice:?}");
+        assert_eq!(after.steps[2].status, before.steps[2].status, "{choice:?}");
+    }
 
     let opened: ImageOpen = client
         .call(Call::OpenImage {

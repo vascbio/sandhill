@@ -1,0 +1,225 @@
+//! Which results are whose after a Quarto document is edited
+//! (`docs/design/property-tests-plan.md`, section 2.1, c1c5d09b: a chunk
+//! added above others took the results of the chunk below it). Phase 1
+//! tested pasting copies (`chunks.rs`); these try adding, editing, moving
+//! and deleting.
+
+use std::collections::HashMap;
+
+use proptest::prelude::*;
+
+use super::chunks::{Saved, code_of, keyed, read, tie, tie_saved};
+
+/// A chunk of the document: its language, label (if any) and code.
+#[derive(Clone, Debug)]
+struct Written {
+    language: &'static str,
+    label: Option<String>,
+    code: String,
+}
+
+fn text(chunks: &[Written]) -> String {
+    let mut text = String::from("---\ntitle: QC\n---\n\nThe counts.\n\n");
+    for c in chunks {
+        text.push_str(&format!("```{{{}}}\n", c.language));
+        if let Some(label) = &c.label {
+            text.push_str(&format!("#| label: {label}\n"));
+        }
+        text.push_str(&c.code);
+        text.push_str("\n```\n\nText about it.\n\n");
+    }
+    text
+}
+
+/// Chunks of distinct code, some labelled with labels of their own.
+fn document() -> impl Strategy<Value = Vec<Written>> {
+    prop::collection::vec(
+        (
+            prop::sample::select(vec!["r", "python"]),
+            any::<bool>(),
+            prop::sample::select(vec!["TP53", "GAPDH", "ACTB"]),
+        ),
+        1..7,
+    )
+    .prop_map(|chunks| {
+        chunks
+            .into_iter()
+            .enumerate()
+            .map(|(i, (language, labelled, gene))| Written {
+                language,
+                label: labelled.then(|| format!("{}-{i}", gene.to_lowercase())),
+                code: format!("summary({gene}_counts[{i}])"),
+            })
+            .collect()
+    })
+}
+
+/// An edit, and for each chunk after it the chunk it was (`None`: new).
+#[derive(Clone, Debug)]
+enum Edit {
+    Add {
+        at: prop::sample::Index,
+        labelled: bool,
+    },
+    Change(prop::sample::Index),
+    Move(prop::sample::Index, prop::sample::Index),
+    Delete(prop::sample::Index),
+}
+
+fn edit() -> impl Strategy<Value = Edit> {
+    let at = any::<prop::sample::Index>;
+    prop_oneof![
+        (at(), any::<bool>()).prop_map(|(at, labelled)| Edit::Add { at, labelled }),
+        at().prop_map(Edit::Change),
+        (at(), at()).prop_map(|(from, to)| Edit::Move(from, to)),
+        at().prop_map(Edit::Delete),
+    ]
+}
+
+fn edited(before: &[Written], edit: &Edit) -> (Vec<Written>, Vec<Option<usize>>) {
+    let mut after: Vec<Written> = before.to_vec();
+    let mut was: Vec<Option<usize>> = (0..before.len()).map(Some).collect();
+    match edit {
+        Edit::Add { at, labelled } => {
+            let at = at.index(after.len() + 1);
+            after.insert(
+                at,
+                Written {
+                    language: "r",
+                    label: labelled.then(|| "new-plot".to_string()),
+                    code: "plot(ACTB_counts)".into(),
+                },
+            );
+            was.insert(at, None);
+        }
+        Edit::Change(at) => {
+            let at = at.index(after.len());
+            after[at].code.push_str("\nhead(GAPDH_counts)");
+        }
+        Edit::Move(from, to) => {
+            let from = from.index(after.len());
+            let chunk = after.remove(from);
+            let moved = was.remove(from);
+            let to = to.index(after.len() + 1);
+            after.insert(to, chunk);
+            was.insert(to, moved);
+        }
+        Edit::Delete(at) => {
+            let at = at.index(after.len());
+            after.remove(at);
+            was.remove(at);
+        }
+    }
+    (after, was)
+}
+
+/// A saved result: the id it is kept under and the code that made it.
+struct Result(String, Option<String>);
+
+impl Saved for Result {
+    fn id(&self) -> &str {
+        &self.0
+    }
+    fn code(&self) -> Option<&str> {
+        self.1.as_deref()
+    }
+}
+
+proptest! {
+    /// While typing: adding, editing, moving or deleting a chunk never
+    /// moves another chunk's results to it; each chunk stays itself and a
+    /// new one has none.
+    #[test]
+    fn an_edit_moves_no_results_while_typing(before in document(), edit in edit()) {
+        let (after, was) = edited(&before, &edit);
+        let found = read(&text(&before));
+        let keys: Vec<u64> = (1..=found.len() as u64).collect();
+        let known = keyed(&found, &keys);
+        let tied = tie(&known, &read(&text(&after)), &HashMap::new());
+        prop_assert_eq!(tied, was);
+    }
+
+    /// On open: with results saved by each chunk's code before the edit,
+    /// adding, moving or deleting a chunk ties every result to the chunk
+    /// that made it, and none to a new chunk; an edited chunk keeps its
+    /// own (its run line then says "edited since run").
+    #[test]
+    fn an_edit_moves_no_saved_results(before in document(), edit in edit()) {
+        let (after, was) = edited(&before, &edit);
+        let saved: Vec<Result> = read(&text(&before))
+            .iter()
+            .map(|c| Result(c.cell_id.clone(), Some(code_of(c))))
+            .collect();
+        let tied = tie_saved(&read(&text(&after)), &saved);
+        prop_assert_eq!(tied, was);
+    }
+}
+
+proptest! {
+    /// On open, with some results saved before their chunk's code changed
+    /// ("edited since run"): adding, moving or deleting a chunk never
+    /// moves another chunk's result to it. (A result whose chunk both
+    /// changed and moved can be lost: nothing is left to know it by.)
+    #[test]
+    #[ignore = "the last \"by id\" step on open is the approved Quarto page plan's (Tying results to chunks); a fix waits for Juanjose"]
+    fn an_edit_moves_no_results_saved_before_a_chunk_changed(
+        before in document(),
+        edit in edit(),
+        stale in prop::collection::vec(any::<bool>(), 7),
+    ) {
+        let (after, was) = edited(&before, &edit);
+        let saved: Vec<Result> = read(&text(&before))
+            .iter()
+            .zip(&stale)
+            .map(|(c, stale)| {
+                let code = code_of(c);
+                Result(c.cell_id.clone(), Some(if *stale { format!("{code}\nprint(1)") } else { code }))
+            })
+            .collect();
+        let tied = tie_saved(&read(&text(&after)), &saved);
+        for (j, (tied, was)) in tied.iter().zip(&was).enumerate() {
+            prop_assert!(tied.is_none() || tied == was, "chunk {j} got result {tied:?}, made by {was:?}");
+        }
+    }
+}
+
+/// What the property test found, as a person meets it: `summary(TP53_counts)`
+/// was run, then edited since; outside the page (another editor, a merge,
+/// an agent), a new chunk is added above it. Reopened, the new chunk shows
+/// TP53's old result, marked "edited since run", and the TP53 chunk shows
+/// none.
+#[test]
+#[ignore = "the last \"by id\" step on open is the approved Quarto page plan's (Tying results to chunks); a fix waits for Juanjose"]
+fn a_chunk_added_above_an_edited_chunk_takes_none_of_its_results() {
+    let before = [
+        Written {
+            language: "r",
+            label: None,
+            code: "summary(TP53_counts)".into(),
+        },
+        Written {
+            language: "r",
+            label: None,
+            code: "summary(GAPDH_counts)".into(),
+        },
+    ];
+    let saved: Vec<Result> = read(&text(&before))
+        .iter()
+        .map(|c| Result(c.cell_id.clone(), Some(code_of(c))))
+        .collect();
+    let mut after = before.to_vec();
+    after[0].code = "summary(TP53_counts, digits = 3)".into();
+    after.insert(
+        0,
+        Written {
+            language: "r",
+            label: None,
+            code: "plot(ACTB_counts)".into(),
+        },
+    );
+    // Today: [Some(0), None, Some(1)], the new chunk with TP53's result.
+    let tied = tie_saved(&read(&text(&after)), &saved);
+    assert_eq!(tied[0], None, "the new chunk took a result");
+    assert!(matches!(tied[1], None | Some(0)), "{tied:?}");
+    assert_eq!(tied[2], Some(1));
+}
