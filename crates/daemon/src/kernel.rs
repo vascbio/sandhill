@@ -524,8 +524,31 @@ pub fn send_signal(pid: u32, signal: libc::c_int) -> std::io::Result<()> {
     }
 }
 
+/// True while `pid` is a child of this process that it hasn't reaped,
+/// running or exited: until then no other process can get its number.
+pub fn unreaped_child(pid: u32) -> bool {
+    // SAFETY: WNOWAIT leaves the child to be waited for; info is written
+    // only by the call.
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+        ) == 0
+    }
+}
+
 /// Kills the kernel's whole process group (the kernel and anything it spawned).
 pub fn kill_process_group(pid: u32) {
+    // Linux kills an adopted kernel by its pidfd (see `lifecycle`), and a
+    // kernel under bubblewrap is bubblewrap's child, not the daemon's.
+    sandhill_proto::rule!(
+        "on macOS a kernel is killed only as the daemon's own unreaped child, never by a saved number",
+        cfg!(target_os = "linux") || unreaped_child(pid),
+        "killing the group of {pid}"
+    );
     // SAFETY: the kernel was started with process_group(0), so its pgid is its pid.
     unsafe {
         libc::kill(-(pid as libc::pid_t), libc::SIGKILL);

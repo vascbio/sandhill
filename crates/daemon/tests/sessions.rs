@@ -187,6 +187,7 @@ async fn kernel_and_running_cell_survive_a_daemon_restart() {
         return;
     }
     let dir = common::tempdir().unwrap();
+    let one_launch = checked(ONE_LAUNCH);
     let first = TestDaemon::start(dir.path()).await;
     let session = {
         let mut client = first.client().await;
@@ -206,6 +207,9 @@ async fn kernel_and_running_cell_survive_a_daemon_restart() {
     first.stop();
 
     let second = TestDaemon::start(dir.path()).await;
+    // Adopted under its id as the kernel recorded at launch, by the
+    // runtime check: once when started, then on adoption.
+    assert!(checked(ONE_LAUNCH) >= one_launch + 2);
     let mut client = second.client().await;
     // Variables from before the restart are still there.
     let (events, _) = run(&mut client, &session, "x + 1").await;
@@ -236,6 +240,7 @@ async fn kernel_and_running_cell_survive_a_daemon_restart() {
 
 #[tokio::test]
 async fn interrupt_stops_a_long_running_cell() {
+    let unreaped = checked(UNREAPED);
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
@@ -273,6 +278,8 @@ async fn interrupt_stops_a_long_running_cell() {
             );
         }
         client.shutdown(&session).await.unwrap();
+        // Signalled as the daemon's own child, by the runtime check.
+        assert!(checked(UNREAPED) > unreaped);
     }
 }
 
@@ -838,6 +845,7 @@ async fn force_stop_kills_a_kernel_this_daemon_started_or_adopted() {
     if !have_kernel("python3").await {
         return;
     }
+    let (unreaped, killed) = (checked(UNREAPED), checked(KILLED_AS_CHILD));
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let client = daemon.client().await;
@@ -853,6 +861,7 @@ async fn force_stop_kills_a_kernel_this_daemon_started_or_adopted() {
         .await
         .unwrap();
     assert!(!sandhill_daemon::kernel::pid_alive(own.pid.unwrap()));
+    assert!(checked(UNREAPED) > unreaped && checked(KILLED_AS_CHILD) > killed);
 
     let adopted = client.start_session("python3", None).await.unwrap();
     drop(client);
@@ -1915,5 +1924,147 @@ async fn finds_missing_packages_in_files_and_real_sessions() {
                 "a file scan can't run an untrusted R profile"
             );
         }
+    }
+}
+
+/// How many times this test program has checked the runtime rule `name`
+/// (`sandhill_proto::rules`): a broken rule stops the program, so a count
+/// that rose says the check ran and held.
+fn checked(name: &str) -> u64 {
+    sandhill_proto::rules::checked(name)
+}
+
+const ANSWERED_IN_ORDER: &str =
+    "a kernel answers requests in order, so a reply to a later request means earlier runs ended";
+const COUNTS_RISE: &str = "run counts never go down within a session";
+const EVENTS_IN_ORDER: &str = "a session's events go out in position order";
+const RUN_IDS: &str =
+    "every event of a run carries that run's id, and the run belongs to the session that sent it";
+const FIRST_CODE: &str = "the code each new kernel runs first succeeds (its reply is never read)";
+const UNREAPED: &str =
+    "a child the daemon hasn't reaped keeps its process number, so signalling it is safe";
+const KILLED_AS_CHILD: &str =
+    "on macOS a kernel is killed only as the daemon's own unreaped child, never by a saved number";
+const ONE_LAUNCH: &str = "a session id names one kernel launch for its whole life";
+
+/// The runtime checks on a session's replies and events, driven by each
+/// kernel: runs queued behind a slow one, a quiet one and a failing one are
+/// answered in order, their counts never go down, every event goes out in
+/// position order and names a run of its own session, and the code the
+/// kernel ran at start succeeded. Python also prints after its run ended.
+#[tokio::test]
+async fn queued_runs_keep_the_session_rules() {
+    let before = [
+        ANSWERED_IN_ORDER,
+        COUNTS_RISE,
+        EVENTS_IN_ORDER,
+        RUN_IDS,
+        FIRST_CODE,
+    ]
+    .map(checked);
+    let mut ran = 0;
+    for (kernel, slow, fails) in [
+        (
+            "python3",
+            "import time\ntime.sleep(1)\nprint('TP53')",
+            "raise ValueError('ACTB')",
+        ),
+        ("ir", "Sys.sleep(1); print('TP53')", "stop('ACTB')"),
+        ("ark", "Sys.sleep(1); print('TP53')", "stop('ACTB')"),
+    ] {
+        if !have_kernel(kernel).await {
+            continue;
+        }
+        ran += 1;
+        let dir = common::tempdir().unwrap();
+        let daemon = TestDaemon::start(dir.path()).await;
+        let mut client = daemon.client().await;
+        let session = client
+            .start_session(kernel, dir.path().to_str())
+            .await
+            .unwrap()
+            .id;
+        client.subscribe(&session, Some(0)).await.unwrap();
+        let mut runs = vec![client.execute(&session, slow, None).await.unwrap().run];
+        runs.push(client.execute_quietly(&session, "1").await.unwrap().run);
+        for code in ["'GAPDH'", fails, "'MYC'"] {
+            runs.push(client.execute(&session, code, None).await.unwrap().run);
+        }
+        let mut left = runs.clone();
+        let mut events = Vec::new();
+        while !left.is_empty() {
+            let event = tokio::time::timeout(TIMEOUT, client.next_event())
+                .await
+                .unwrap_or_else(|_| panic!("{kernel}: {} runs never finished", left.len()))
+                .unwrap();
+            if event.msg_type == EVENT_RUN_FINISHED {
+                left.retain(|run| Some(run.as_str()) != event.run.as_deref());
+            }
+            events.push(event);
+        }
+        if kernel == "python3" {
+            // Printed by a timer after its run ended: the event still
+            // carries that run's id.
+            let late = client
+                .execute(
+                    &session,
+                    "import threading\nthreading.Timer(0.5, lambda: print('GAPDH late', flush=True)).start()",
+                    None,
+                )
+                .await
+                .unwrap()
+                .run;
+            runs.push(late.clone());
+            let printed = loop {
+                let event = tokio::time::timeout(TIMEOUT, client.next_event())
+                    .await
+                    .expect("python3: the late output never came")
+                    .unwrap();
+                let late_text = event.msg_type == "stream"
+                    && event.content["text"]
+                        .as_str()
+                        .is_some_and(|t| t.contains("GAPDH late"));
+                events.push(event.clone());
+                if late_text {
+                    break event;
+                }
+            };
+            assert_eq!(printed.run.as_deref(), Some(late.as_str()), "{printed:?}");
+        }
+        assert!(
+            events.windows(2).all(|pair| pair[0].seq < pair[1].seq),
+            "{kernel}: events out of order"
+        );
+        for event in &events {
+            assert_eq!(event.session, session, "{event:?}");
+            if let Some(run) = &event.run {
+                assert!(runs.contains(run), "{kernel}: a foreign run: {event:?}");
+            }
+        }
+        client.shutdown(&session).await.unwrap();
+    }
+    if ran == 0 {
+        eprintln!("skipping: no kernel to drive the session rules");
+        return;
+    }
+    let after = [
+        ANSWERED_IN_ORDER,
+        COUNTS_RISE,
+        EVENTS_IN_ORDER,
+        RUN_IDS,
+        FIRST_CODE,
+    ]
+    .map(checked);
+    for (name, (before, after)) in [
+        ANSWERED_IN_ORDER,
+        COUNTS_RISE,
+        EVENTS_IN_ORDER,
+        RUN_IDS,
+        FIRST_CODE,
+    ]
+    .iter()
+    .zip(before.iter().zip(after))
+    {
+        assert!(after > *before, "the rule was never checked: {name}");
     }
 }
