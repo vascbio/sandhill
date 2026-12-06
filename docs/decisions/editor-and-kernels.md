@@ -75,6 +75,11 @@ by sentence); where an older plan differs, this wins.
   id and keeps its own results. The document text stays as written.
   Sandhill asks for a rerun when it cannot identify the owner of an
   older saved result (Juanjose, 2026-12-05).
+- Quarto results keep the document text from their run. When reopening
+  after an outside edit, Sandhill compares that text with the current
+  file and shows a result only when it can identify its chunk. Edited
+  chunks keep "edited since run". Older results without saved text use
+  the previous matching rules (Juanjose, 2026-12-05).
 - Clicking notebook code or output strengthens both frame borders without
   changing width or showing a left selection stripe. [Replaced for Quarto
   on 2026-12-04: the Quarto page has no cells to select, and the caret

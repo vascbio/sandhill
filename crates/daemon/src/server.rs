@@ -812,7 +812,12 @@ impl Daemon {
                 cell,
                 quiet,
                 by,
-            } => serde_json::to_value(self.live(&session)?.execute(code, cell, quiet, by).await?)?,
+                quarto_text,
+            } => serde_json::to_value(
+                self.live(&session)?
+                    .execute(code, cell, quiet, by, quarto_text)
+                    .await?,
+            )?,
             Call::SessionPlots { session, limit } => {
                 let journal = self.journal.clone();
                 let limit = limit.unwrap_or(PLOTS).min(MAX_PLOTS);

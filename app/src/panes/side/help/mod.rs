@@ -312,6 +312,7 @@ impl Help {
                     cell: None,
                     quiet: false,
                     by: None,
+                    quarto_text: None,
                 });
                 let notice = wb.notice;
                 wb.task(async move {

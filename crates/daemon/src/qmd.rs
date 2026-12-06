@@ -118,6 +118,85 @@ pub fn collision_base(id: &str) -> Option<&str> {
     (number.parse::<usize>().ok()? > 0).then_some(base)
 }
 
+/// Which earlier chunk each current chunk can be identified with after an
+/// outside edit. Positions delimit the search for edited code between
+/// surviving chunks. Position alone is never evidence of identity.
+pub fn match_edited_chunks(before: &[Chunk], after: &[Chunk]) -> Vec<Option<usize>> {
+    let mut matched = vec![None; after.len()];
+    match_unique(before, after, &mut matched, |old, new| {
+        before[old].label.is_some()
+            && before[old].label == after[new].label
+            && before[old].language == after[new].language
+    });
+    match_unique(before, after, &mut matched, |old, new| {
+        before[old].label == after[new].label
+            && before[old].language == after[new].language
+            && before[old].code == after[new].code
+    });
+    let bounds: Vec<_> = (0..after.len())
+        .map(|i| {
+            let start = matched[..i].iter().flatten().max().map_or(0, |i| i + 1);
+            let end = matched[i + 1..]
+                .iter()
+                .flatten()
+                .min()
+                .copied()
+                .unwrap_or(before.len());
+            start..end
+        })
+        .collect();
+    match_unique(before, after, &mut matched, |old, new| {
+        bounds[new].contains(&old)
+            && before[old].language == after[new].language
+            && before[old].label == after[new].label
+            && continues_code(&before[old].code, &after[new].code)
+    });
+    matched
+}
+
+fn match_unique(
+    before: &[Chunk],
+    after: &[Chunk],
+    matched: &mut [Option<usize>],
+    compatible: impl Fn(usize, usize) -> bool,
+) {
+    let used: HashSet<_> = matched.iter().flatten().copied().collect();
+    for (new, slot) in matched.iter_mut().enumerate() {
+        if slot.is_some() {
+            continue;
+        }
+        let mut candidates = (0..before.len()).filter(|&old| compatible(old, new));
+        if let Some(old) = candidates.next()
+            && !used.contains(&old)
+            && candidates.next().is_none()
+            && (0..after.len()).filter(|&i| compatible(old, i)).count() == 1
+        {
+            *slot = Some(old);
+        }
+    }
+}
+
+fn continues_code(before: &str, after: &str) -> bool {
+    // An unchanged statement is evidence even if the lines around it
+    // changed. A call with added arguments can also keep its original
+    // identifying words, such as summary(TP53_counts).
+    if before.lines().map(str::trim).any(|line| {
+        !line.is_empty()
+            && !line.starts_with('#')
+            && line.chars().any(char::is_alphabetic)
+            && after.lines().map(str::trim).any(|new| line == new)
+    }) {
+        return true;
+    }
+    fn words(code: &str) -> impl Iterator<Item = &str> {
+        code.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|word| !word.is_empty())
+    }
+    let old: Vec<_> = words(before).collect();
+    let new: Vec<_> = words(after).collect();
+    old.len().min(new.len()) >= 2 && old != new && (old.starts_with(&new) || new.starts_with(&old))
+}
+
 /// The kernel the YAML front matter names with `jupyter: python3` or
 /// `jupyter: {kernelspec: {name: ...}}`, as Quarto reads it.
 pub fn front_matter_kernel(text: &str) -> Option<String> {
@@ -365,6 +444,14 @@ mod tests {
                 assert_eq!(chunk.code, want["code"], "{name}");
                 assert_eq!(chunk.open_line as u64, want["open_line"], "{name}");
                 assert_eq!(chunk.close_line as u64, want["close_line"], "{name}");
+            }
+            if let Some(previous) = case["previous_text"].as_str() {
+                let matched = match_edited_chunks(&parse_chunks(previous), &chunks);
+                assert_eq!(
+                    serde_json::json!(matched),
+                    case["previous_chunks"],
+                    "{name}"
+                );
             }
         }
     }

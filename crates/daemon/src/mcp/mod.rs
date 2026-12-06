@@ -646,6 +646,7 @@ async fn run(
             cell,
             quiet: false,
             by: by.map(Into::into),
+            quarto_text: None,
         })
         .await?;
     let run = started_run.run;

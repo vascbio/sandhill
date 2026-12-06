@@ -323,6 +323,7 @@ impl Client {
             cell,
             quiet: false,
             by: None,
+            quarto_text: None,
         })
         .await
     }
@@ -336,6 +337,7 @@ impl Client {
             cell: None,
             quiet: true,
             by: None,
+            quarto_text: None,
         })
         .await
     }

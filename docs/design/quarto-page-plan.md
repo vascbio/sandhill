@@ -181,7 +181,7 @@ it (`crates/daemon/src/sidecar.rs`):
 analysis.qmd
 .analysis.qmd.out/
   index.json      chunk id -> its code, kernel, status, times and results
-  blobs/<sha256>  plots and other large values the results point to
+  blobs/<sha256>  plots, other large results, and saved document text
 ```
 
 - Every run's messages are also in the daemon's journal. When a chunk's run
@@ -202,14 +202,18 @@ analysis.qmd
 
 ### Tying results to chunks
 
-- **On open**: by unique label; else by id when the saved code still matches;
-  else by identical code (an unlabelled chunk that moved); else by id,
-  marked "edited since run". Today's unused Source-to-cells switch
-  matches much the same way (`as_quarto_notebook`: label or identical
-  code, then place). For an older result saved under a shared id, the
-  code and language must identify exactly one of its chunks. If the
-  owner is ambiguous, Sandhill asks for a rerun of the affected chunks
-  that still need results (Juanjose, 2026-12-05).
+- **On open**: Sandhill compares the text saved with the run to the
+  current file. It uses each surviving chunk's old id to find its
+  result and keeps "edited since run" if its code changed. It leaves
+  uncertain results unattached. This replaces the plain "by id" step
+  on open (Juanjose, 2026-12-05). The results folder keeps one copy of
+  each distinct document snapshot still used by its results.
+- Results saved without a copy of the text still match by unique
+  label, then by id with matching code, then by identical code for
+  unlabelled chunks, then by id. For an older result saved under a shared
+  id, the code and language must identify exactly one of its chunks.
+  If the owner is ambiguous, Sandhill asks for a rerun of the affected
+  chunks that still need results (Juanjose, 2026-12-05).
 - **While typing**: the editor carries each block with its line. A moment
   after typing stops, the app reads the chunks again and ties results by
   unique label, then identical code, then order. The editor's carried

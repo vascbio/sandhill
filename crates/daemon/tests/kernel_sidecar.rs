@@ -51,6 +51,10 @@ async fn chunks_with_the_same_label_keep_both_results() {
     };
     let saved = client.file_outputs(file).await.unwrap();
     assert_eq!(saved.cells.len(), 2);
+    let source = saved.cells[0].quarto_source.as_deref().unwrap();
+    assert_eq!(saved.cells[1].quarto_source.as_deref(), Some(source));
+    assert_eq!(saved.quarto_sources.len(), 1);
+    assert_eq!(saved.quarto_sources[source], text);
     assert!(matches(&chunks[0].cell_id, "TP53\n", &saved));
     assert!(matches(&chunks[1].cell_id, "GAPDH\n", &saved));
     let path = sandhill_daemon::sidecar::dir_for(&doc)
@@ -66,6 +70,8 @@ async fn chunks_with_the_same_label_keep_both_results() {
                     index.cells[&chunks[1].cell_id].outputs[0]["text"],
                     "GAPDH\n"
                 );
+                let snapshot = sandhill_daemon::sidecar::blob_path(&doc, source).unwrap();
+                assert_eq!(std::fs::read_to_string(snapshot).unwrap(), text);
                 break;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -73,6 +79,14 @@ async fn chunks_with_the_same_label_keep_both_results() {
     })
     .await
     .expect("both results were not saved beside the document");
+    let copied = sandhill_daemon::journal::Journal::open(
+        &dir.path().join("other-journal.sqlite"),
+        sandhill_daemon::blobs::BlobStore::new(dir.path().join("no-global-blobs")),
+    )
+    .unwrap();
+    let restored = sandhill_daemon::outputs::file_outputs(&copied, file).unwrap();
+    assert_eq!(restored.quarto_sources, saved.quarto_sources);
+    assert_eq!(restored.cells.len(), 2);
     assert_eq!(std::fs::read_to_string(&doc).unwrap(), text);
     client.shutdown(&session).await.unwrap();
 }

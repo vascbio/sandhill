@@ -53,6 +53,7 @@ impl Kernel {
                 cell: None,
                 quiet: false,
                 by: None,
+                quarto_text: None,
             })
             .await
             .unwrap()

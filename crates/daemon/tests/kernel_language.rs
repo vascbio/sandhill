@@ -61,7 +61,7 @@ impl TestSession {
         let mut events = self.session.subscribe();
         let run = self
             .session
-            .execute(code.into(), None, false, None)
+            .execute(code.into(), None, false, None, None)
             .await
             .unwrap();
         tokio::time::timeout(TIMEOUT, async {
@@ -503,7 +503,7 @@ async fn completion_rejects_busy_kernel(name: &str, code: &str) {
     let mut events = test.session.subscribe();
     let run = test
         .session
-        .execute(code.into(), None, false, None)
+        .execute(code.into(), None, false, None, None)
         .await
         .unwrap();
     let started = tokio::time::Instant::now();

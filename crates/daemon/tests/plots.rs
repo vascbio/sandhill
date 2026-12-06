@@ -33,6 +33,7 @@ async fn run(
             cell,
             quiet,
             by: by.map(Into::into),
+            quarto_text: None,
         })
         .await
         .unwrap();
