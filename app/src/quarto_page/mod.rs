@@ -26,6 +26,8 @@
 pub mod chunks;
 #[cfg(test)]
 mod chunks_edit_tests;
+#[cfg(test)]
+mod reopen_tests;
 mod results;
 
 use std::cell::{Cell, RefCell};
