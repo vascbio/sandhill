@@ -454,9 +454,9 @@ fn card_view(s: &State) -> View {
                 None => "Nothing is running in the background.".into(),
             };
             let mut card = view()
-                .w(px(380.0))
+                .w(px(look::CARD_WIDTH))
                 .max_w(relative(0.95))
-                .p(px(20.0))
+                .p(px(look::CARD_PAD))
                 .gap(px(look::GAP_12))
                 .on_float()
                 .test_id("quit-card")

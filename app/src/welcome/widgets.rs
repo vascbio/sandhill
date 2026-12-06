@@ -480,7 +480,7 @@ pub fn on_escape(field: Input, close: impl Fn() + 'static) -> Input {
 /// A dialog's card over the window, on a dimmed backdrop: a click on the
 /// backdrop or Escape closes it (`render_start_dialog`).
 pub fn dialog(card: View, close: impl Fn() + Clone + 'static) -> AnyElement {
-    dialog_of_width(card, 560.0, close)
+    dialog_of_width(card, look::CARD_FORM_WIDTH, close)
 }
 
 /// [`dialog`] of another width (the server folder chooser's 720).
@@ -507,7 +507,7 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
                         .max_w(percentage(0.9))
                         .max_h(percentage(0.9))
                         .gap(px(look::GAP_12))
-                        .p(px(20.0))
+                        .p(px(look::CARD_PAD))
                         .on_float()
                         .rises_in()
                         .text_color(p.text)

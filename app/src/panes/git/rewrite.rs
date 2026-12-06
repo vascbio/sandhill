@@ -460,7 +460,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                     .on_press(move || finish(&w))
                 })),
         );
-    crate::welcome::widgets::dialog_of_width(card, 580.0, move || state.set(None))
+    crate::welcome::widgets::dialog_of_width(card, look::CARD_FORM_WIDTH, move || state.set(None))
 }
 
 #[cfg(test)]
