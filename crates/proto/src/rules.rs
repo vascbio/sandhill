@@ -22,25 +22,31 @@ pub(crate) fn hex_reads_back(bytes: &[u8]) {
 
 /// A word quoted for the shell reads back as exactly that word.
 pub(crate) fn quoted_word_reads_back(word: &str) {
-    assert_eq!(read_as_sh(&shell_quote(word)).as_deref(), Some(word));
+    assert_eq!(
+        read_as_sh(&shell_quote(word)).as_deref(),
+        Some(word.as_bytes())
+    );
 }
 
 /// The one word a POSIX shell reads from `text`, if it is made only of
 /// single-quoted parts (everything kept up to the next quote) and
-/// backslashes outside them (the next character kept); otherwise `None`.
-/// The property test checks this against a real `/bin/sh`.
-fn read_as_sh(text: &str) -> Option<String> {
-    let mut word = String::new();
+/// backslashes outside them (the next byte kept); otherwise `None`. It
+/// reads bytes: quotes, backslashes and line breaks are single bytes that
+/// are never part of a longer UTF-8 character, and reading bytes keeps
+/// Kani's proof small. The property test checks this against a real
+/// `/bin/sh`.
+fn read_as_sh(text: &str) -> Option<Vec<u8>> {
+    let mut word = Vec::new();
     let mut quoted = false;
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        match (quoted, c) {
-            (_, '\'') => quoted = !quoted,
-            (true, c) => word.push(c),
+    let mut bytes = text.bytes();
+    while let Some(byte) = bytes.next() {
+        match (quoted, byte) {
+            (_, b'\'') => quoted = !quoted,
+            (true, byte) => word.push(byte),
             // A backslash before a line break joins lines instead.
-            (false, '\\') => match chars.next()? {
-                '\n' => return None,
-                c => word.push(c),
+            (false, b'\\') => match bytes.next()? {
+                b'\n' => return None,
+                byte => word.push(byte),
             },
             (false, _) => return None,
         }
@@ -93,24 +99,49 @@ mod tests {
     }
 }
 
-/// Kani's proofs: every input up to the size in each one's comment.
+/// Kani's proofs: every input up to the size in each one's comment, one
+/// length at a time, so that Kani knows each input's length. Kani unrolls
+/// a loop over an input of unknown length to the proof's whole unwind
+/// limit, the standard library's loops included; that is what made the
+/// first proofs too big to finish. Each unwind limit is the longest loop
+/// the proof can reach, plus one or two.
 #[cfg(kani)]
 mod proofs {
     use super::*;
 
-    /// Every run of up to 8 bytes.
-    #[kani::proof]
-    #[kani::unwind(10)]
-    fn a_checksums_hex_has_two_lowercase_digits_per_byte_and_reads_back() {
-        let bytes: Vec<u8> = kani::bounded_any::<Vec<u8>, 8>();
-        hex_reads_back(&bytes);
+    /// Every UTF-8 text of up to `N` bytes, one length at a time. Every
+    /// shorter text is the start of some valid `N`-byte text, so the starts
+    /// of one symbolic text cover them all.
+    fn every_text<const N: usize>(mut check: impl FnMut(&str)) {
+        let bytes: [u8; N] = kani::any();
+        if let Ok(text) = std::str::from_utf8(&bytes) {
+            for len in 0..=N {
+                if text.is_char_boundary(len) {
+                    check(&text[..len]);
+                }
+            }
+        }
     }
 
-    /// Every word of up to 6 bytes of UTF-8; quoted, it is at most 26.
+    /// Every run of up to 4 bytes (was 8): each byte is written the same
+    /// two-digit way wherever it sits, so four places with all 256 values
+    /// each, at every length up to four, cover the rule.
     #[kani::proof]
-    #[kani::unwind(28)]
+    #[kani::unwind(8)]
+    fn a_checksums_hex_has_two_lowercase_digits_per_byte_and_reads_back() {
+        let bytes: [u8; 4] = kani::any();
+        for len in 0..=4 {
+            hex_reads_back(&bytes[..len]);
+        }
+    }
+
+    /// Every word of up to 3 bytes of UTF-8 (was 6): a quote between two
+    /// characters ("a'b"), quotes and backslashes side by side, or one
+    /// character of up to three bytes. Quoted, a word is at most 14 bytes,
+    /// which sets the unwind limit (was 28).
+    #[kani::proof]
+    #[kani::unwind(16)]
     fn a_word_quoted_for_the_shell_reads_back_as_that_word() {
-        let word: String = kani::bounded_any::<String, 6>();
-        quoted_word_reads_back(&word);
+        every_text::<3>(quoted_word_reads_back);
     }
 }
