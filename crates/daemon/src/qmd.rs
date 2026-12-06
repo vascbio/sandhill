@@ -547,8 +547,8 @@ mod rules {
     /// 3 bytes (was 6), whose length is left unknown so that the two
     /// sizes don't multiply (`crate::kani_inputs`). That is room for a
     /// fence with its info string ("```r"), a header ("{r a}", "```{r}"),
-    /// "label=" and characters of up to four bytes after a fence or an
-    /// indent. A `#| label:` line is longer than 3 bytes, so reading one is
+    /// "label=", and a character of up to three bytes after a fence or of
+    /// up to four after an indent. A `#| label:` line is longer than 3 bytes, so reading one is
     /// left to the property test. The unwind limit is the 7 lengths tried,
     /// plus two.
     #[cfg(kani)]
