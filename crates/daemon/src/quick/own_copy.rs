@@ -887,6 +887,8 @@ printf '{{}}' > '{}'
             route: Route::Conda,
         },
     ];
+    // As the install job does around it.
+    let _record = record::lock(&record, true).unwrap();
     run(&record, &plan, &tasks, &Sources::default()).unwrap();
     let report = report(&record, &folder).unwrap();
     assert_eq!(report.copied, 1);

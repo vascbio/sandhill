@@ -160,7 +160,31 @@ pub(crate) fn rewrite_places(text: &str, rewrite: impl Fn(&str) -> Option<String
 }
 
 pub(super) fn save(record: &Path, items: &[QuickInstalled]) -> Result<()> {
+    // R adds its lines to the file itself, while an install holds the
+    // lock: a rewrite without it could replace the file under R's line.
+    sandhill_proto::rule!(
+        "lines R adds to the install record are whole and never lost: every rewrite holds its lock",
+        locked(record),
+        "{}",
+        record.display()
+    );
     crate::files::write_atomic(record, format_record(items)?.as_bytes())
+}
+
+/// Whether the record's lock is held: another open of its lock file
+/// can't take it, as locks conflict between open files even within one
+/// process. For the runtime check in [`save`].
+fn locked(record: &Path) -> bool {
+    let Ok(file) = File::open(record.with_file_name(".install-record.lock")) else {
+        return false;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(_) => true,
+    }
 }
 
 fn format_record(items: &[QuickInstalled]) -> Result<String> {
@@ -1114,6 +1138,42 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
 
+    /// A line R adds while an install holds the record's lock survives the
+    /// next rewrite, which holds the lock too: the runtime check counts it.
+    #[test]
+    fn a_line_r_adds_survives_the_next_rewrite_under_the_lock() {
+        const LOCKED: &str = "lines R adds to the install record are whole and never lost: every rewrite holds its lock";
+        let before = sandhill_proto::rules::checked(LOCKED);
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(FILE);
+        let _record = lock(&path, true).unwrap();
+        add(
+            &path,
+            [entry(R_PACKAGE, "DESeq2", "1.44.0", "/lib/R", "r", "")],
+        )
+        .unwrap();
+        // As `r_append`'s R writes it, in one go.
+        use std::io::Write as _;
+        fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(format!("{R_PACKAGE}\tlimma\t3.60.0\t/lib/R\t2026-12-06\tr\t\n").as_bytes())
+            .unwrap();
+        add(
+            &path,
+            [entry(R_PACKAGE, "edgeR", "4.2.0", "/lib/R", "r", "")],
+        )
+        .unwrap();
+        let names: Vec<_> = load(&path)
+            .unwrap()
+            .into_iter()
+            .map(|item| item.name)
+            .collect();
+        assert_eq!(names, ["DESeq2", "limma", "edgeR"]);
+        assert!(sandhill_proto::rules::checked(LOCKED) >= before + 2);
+    }
+
     fn recorded_kernel(place: String) -> QuickInstalled {
         QuickInstalled {
             kind: KERNEL.into(),
@@ -1232,6 +1292,7 @@ mod tests {
         fs::write(meta.join("r-foo-bar-1.8-build_0.json"), "{}").unwrap();
         let at = prefix.to_str().unwrap();
         let path = tmp.path().join(FILE);
+        let record_lock = lock(&path, true).unwrap();
         add(
             &path,
             [
@@ -1241,6 +1302,7 @@ mod tests {
             ],
         )
         .unwrap();
+        drop(record_lock);
         let items = read(&path);
         assert_eq!(items.len(), 2);
         assert!(items[0].ours && !items[1].ours);

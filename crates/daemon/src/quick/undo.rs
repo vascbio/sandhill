@@ -680,7 +680,11 @@ mod tests {
                 .contains("outside Sandhill")
         );
         r_package(&library, "added", "1.1");
-        run(&record, &id, &cmd).unwrap();
+        {
+            // As the install job does around it.
+            let _record = record::lock(&record, true).unwrap();
+            run(&record, &id, &cmd).unwrap();
+        }
         assert_eq!(
             record::package_version(&library, "test").as_deref(),
             Some("1.0")
@@ -796,10 +800,13 @@ fn undo_new_renv_library_keeps_activation_and_shared_cache() {
         "renv",
         "Set up this project's packages",
     );
+    // The install job holds the record's lock around these.
+    let record_lock = record::lock(&record_path, true).unwrap();
     record::add(&record_path, [row.clone()]).unwrap();
     created(&record_path, "test-r", row).unwrap();
     let (_, command, _) = plan(&record_path, "test-r").unwrap();
     run(&record_path, "test-r", &command).unwrap();
+    drop(record_lock);
     assert!(!library.exists());
     assert!(project.join("renv/activate.R").is_file());
     assert!(cache.is_dir());
